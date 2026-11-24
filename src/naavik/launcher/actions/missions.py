@@ -1,0 +1,261 @@
+"""Compiling a mission file (or a session file as a mission) and launching it."""
+
+from __future__ import annotations
+
+import socket
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from naavik.launcher.actions.hosts import HostSelection, host_ports, load_host, require_tools
+from naavik.launcher.actions.reporting import Reporter
+from naavik.launcher.errors import HpcError
+from naavik.launcher.ports.repository import GitRepository
+
+#: Makes the compiler's `LocalFacts` (files and their content keys on this
+#: machine) for a repository root.
+FactsFactory = Callable[[Path], Any]
+
+
+@dataclass
+class CompiledMission:
+    """A compiled mission and the repository it was compiled from."""
+
+    compiled: Any
+    repository: GitRepository
+    #: How the receipt names the mission file (a repository path, or the
+    #: command that made it).
+    label: str
+
+    @property
+    def plan(self):
+        return self.compiled.plan
+
+
+@dataclass
+class LaunchResult:
+    receipt: Any
+    #: Said once the mission is submitted, after its jobs.
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def submitted(self) -> bool:
+        return self.receipt.status == "submitted"
+
+
+def code_check(repository, profile, report: Reporter, *, fetch_here: bool = False):
+    """The compiler's `code_facts` port: every experiment config checked with
+    the mission's own code before anything is staged; None (with a warning)
+    when the check is turned off. `fetch_here` (launch): data the host
+    uploads is first fetched on this machine when it is missing."""
+    from naavik.launcher.services.evaluation import enabled, evaluate_batch, switch_name
+
+    if not enabled():
+        report.warning(f"the experiment configs were not checked ({switch_name()}=0)")
+        return None
+
+    def port(sha, manifest, managed, tasks):
+        report.progress(f"checking {len(tasks)} experiment config(s) with the code of {sha[:12]}")
+        facts = evaluate_batch(sha, manifest, managed, tasks, repository, profile)
+        if fetch_here and not facts.problems and profile.data is not None:
+            _fetch_uploads_here(sha, manifest, tasks, facts, repository, profile, report)
+        return facts
+
+    return port
+
+
+def checkpoint_lookup(profile, report: Reporter):
+    """The compiler's `checkpoint_facts` port: another mission's complete
+    checkpoints, for a recipe's `from_mission` (asked only when one has it;
+    on the host it reads, never writes)."""
+    from naavik.launcher.services.source_mission import read_source_mission
+
+    def port(mission_id):
+        report.progress(f"listing the checkpoints of {mission_id}")
+        return read_source_mission(mission_id, profile, require_tools=require_tools)
+
+    return port
+
+
+def _fetch_uploads_here(sha, manifest, tasks, facts, repository, profile, report) -> None:
+    """Fetch, on this machine, every missing requirement the host uploads
+    (once per location), unless a hand-written data source covers it."""
+    from naavik.launcher import framework
+    from naavik.launcher.config import address as addresses
+    from naavik.launcher.services.evaluation import fetch_here
+
+    covered = set()
+    for item in manifest.data_sources:
+        target, _ = addresses.parse_address(item.get("address") if isinstance(item, dict) else None, "")
+        covered.add(target)
+    done = set()
+    for name, config in tasks:
+        for requirement in facts.requirements.get(name, ()):
+            spec = requirement.requirement
+            address = addresses.Address(requirement.component, (spec["path"],))
+            if (profile.data.mode(spec["name"]) != "upload" or not spec["fetchable"]
+                    or address in covered or requirement.location in done
+                    or _ready_here(requirement)):
+                continue
+            done.add(requirement.location)
+            entry = dict(framework.component_entry_of(config["sessions"][0], requirement.component))
+            fetch_here(sha, manifest, requirement, entry, repository, profile,
+                       progress=report.progress)
+
+
+def _ready_here(requirement) -> bool:
+    """Whether this machine has the requirement's data, marked ready."""
+    from naavik.data import DataRequirement, requirement_key
+    from naavik.launcher.remote.lease import read_marker
+    from naavik.launcher.remote.runtime import StdlibFilesystem
+
+    key = requirement_key(DataRequirement(**requirement.requirement))
+    return read_marker(StdlibFilesystem(), requirement.location) == key
+
+
+def _report_compiled(compiled, repository, report: Reporter) -> None:
+    """One warning for mission and project files written with earlier names
+    (their paths as they are from here, to open and edit), and what the code
+    check could not check."""
+    if compiled.renamed:
+        files = sorted({item.split(": ", 1)[0] for item in compiled.renamed})
+        here = []
+        for name in files:
+            path = Path(repository.root, name).resolve()
+            # Relative when it is under the current directory, else absolute.
+            here.append(str(path.relative_to(Path.cwd().resolve()))
+                        if path.is_relative_to(Path.cwd().resolve()) else str(path))
+        verb = "uses" if len(here) == 1 else "use"
+        report.warning(f"{', '.join(here)} {verb} earlier names ({'; '.join(compiled.renamed)}); "
+                       "rename them by hand (old -> new)")
+    for note in compiled.code_facts.notes if compiled.code_facts is not None else ():
+        report.note(note)
+
+
+def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, report: Reporter,
+                    jobs: Sequence[str] = (), recipes: Sequence[str] = (),
+                    fresh_env: bool = False, fetch_here: bool = False) -> CompiledMission:
+    """Compile a committed mission file for `profile`'s host (every check;
+    nothing is staged). `jobs` / `recipes` select part of it."""
+    # Imported here so the command line's `--help` stays fast.
+    from naavik.launcher.compile.compiler import Selection, compile_plan
+
+    mission_file = Path(mission_file).resolve()
+    repository = GitRepository(mission_file.parent)
+    manifest_path = mission_file.relative_to(repository.root.resolve()).as_posix()
+    compiled = compile_plan(
+        manifest_path=manifest_path,
+        repository=repository,
+        profile=profile,
+        facts=facts_for(repository.root),
+        clock=datetime.now(timezone.utc),
+        fresh_env=fresh_env,
+        code_facts=code_check(repository, profile, report, fetch_here=fetch_here),
+        selection=Selection(tuple(jobs), tuple(recipes)),
+        checkpoint_facts=checkpoint_lookup(profile, report),
+    )
+    _report_compiled(compiled, repository, report)
+    return CompiledMission(compiled, repository, manifest_path)
+
+
+def compile_session_mission(session_file: Path, selection: HostSelection, *,
+                            facts_for: FactsFactory, report: Reporter,
+                            overrides: Sequence[str] = (), note: str | None = None,
+                            gpus: int | None = None, walltime: str | None = None,
+                            fresh_env: bool = False):
+    """A session file as a mission of one experiment, built from its
+    repository's project file: (CompiledMission, host profile)."""
+    from naavik.launcher.compile.compiler import compile_plan
+    from naavik.launcher.config.schema import PROJECT_FILE, parse_project
+    from naavik.launcher.ports.targets import target_of_profile
+    from naavik.launcher.services import quick_run
+
+    config = Path(session_file).resolve()
+    if not config.is_file():
+        raise HpcError(f"{session_file} does not exist")
+    # The project is the repository holding the config.
+    repository = GitRepository(config.parent)
+    root = repository.root.resolve()
+    project_file = root / PROJECT_FILE
+    if not project_file.is_file():
+        raise HpcError(f"naavik launch --session needs a project file: {project_file} does not exist "
+                       "(it holds the code, python_packages, and quick_run_defaults of the project)")
+    try:
+        project = parse_project(yaml.safe_load(project_file.read_text()), PROJECT_FILE)
+    except yaml.YAMLError as error:
+        raise HpcError(f"{PROJECT_FILE} is not valid YAML ({error})") from None
+    if selection.host is None and project.run_defaults.target:
+        selection = HostSelection(selection.hosts_file, project.run_defaults.target)
+    profile = load_host(selection, report)
+    require_tools(*target_of_profile(profile).tools(transfer=True))
+    relative = config.relative_to(root).as_posix()
+    manifest = quick_run.run_manifest(
+        config=relative, project=PROJECT_FILE, run_defaults=project.run_defaults,
+        overrides=list(overrides), note=note, gpus=gpus, walltime=walltime)
+    label = f"naavik launch --session {relative}"
+    compiled = compile_plan(
+        manifest_path=label, repository=repository, profile=profile,
+        facts=facts_for(repository.root), clock=datetime.now(timezone.utc),
+        fresh_env=fresh_env, manifest_data=quick_run.manifest_bytes(manifest),
+        code_facts=code_check(repository, profile, report, fetch_here=True))
+    _report_compiled(compiled, repository, report)
+    return CompiledMission(compiled, repository, label), profile
+
+
+def launch_mission(profile, mission: CompiledMission, *, review, report: Reporter) -> LaunchResult:
+    """Stage and submit a compiled mission. `review(plan, summary) -> bool`
+    decides, once the uploads are known, whether to submit. An error (and an
+    interrupt) raised once the receipt exists carries it as `.receipt`."""
+    from naavik.launcher.remote.runtime import current_process_owner
+    from naavik.launcher.ports.targets import target_of_profile
+    from naavik.launcher.scheduler import get_scheduler
+    from naavik.launcher.services.evaluation import enabled as code_check_enabled
+    from naavik.launcher.services.staging import SourceStager
+    from naavik.launcher.services.submit import submit
+
+    plan = mission.plan
+    for note in plan.notes:
+        report.note(note)
+    ports = host_ports(profile, report)
+    bundle = get_scheduler(profile.scheduler)
+    if bundle.target_check is not None:
+        problems = bundle.target_check(ports["executor"], profile.scheduler_settings, plan)
+        if problems:
+            raise HpcError("the host cannot run this mission:\n  " + "\n  ".join(problems))
+    manifest = mission.compiled.manifest
+    repository = mission.repository
+    snapshot_info = {}
+    if plan.base_sha:
+        # Kept before anything is staged: the commit that runs stays reachable,
+        # whatever happens to the launch.
+        ref = repository.keep_snapshot(plan.sha, plan.batch_id)
+        snapshot_info = {"base_sha": plan.base_sha, "snapshot": True, "snapshot_ref": ref}
+        report.info(f"snapshot {plan.sha[:12]} kept as {ref} (git diff {plan.base_sha[:12]} {ref})")
+    stager = SourceStager(repository, ports["executor"], ports["transfer"],
+                          manifest.source_strategy, manifest.source_url)
+    receipt = submit(
+        plan, manifest.raw, stager=stager, filesystem=ports["filesystem"],
+        executor=ports["executor"], submitter=ports["submitter"],
+        transfer=ports["transfer"], probe=ports["probe"], owner=current_process_owner(),
+        upload_limit=profile.upload_limit, review=review, progress=report.progress,
+        receipt_info={
+            **target_of_profile(profile).receipt_fields(),
+            **snapshot_info,
+            "code_check": "done" if code_check_enabled() else "skipped",
+            "repository": str(repository.root),
+            "manifest": mission.label,
+            **({"description": plan.description} if plan.description else {}),
+            **({"selection": plan.selection} if plan.selection else {}),
+            "submitted_from": socket.gethostname(),
+        },
+    )
+    # Said where it matters, once per launch: every session file sets
+    # sessions_dir, and a mission puts each experiment's sessions elsewhere.
+    return LaunchResult(receipt, [
+        f"each experiment's sessions are in {plan.batch_dir}/tasks/<experiment>/"
+        "sessions: a mission sets session_config.sessions_dir; the session file's "
+        "value is not used"])

@@ -1,0 +1,346 @@
+"""Acting on a launched mission's experiments: resume, cancel, fetch,
+follow, and their logs.
+
+What changes anything is split in two: `prepare_*` reads and decides (it
+changes nothing, so a client can show the result and ask), and the call
+named after the action applies what was prepared.
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from naavik.launcher.actions.hosts import HostSelection, require_tools, target_ports
+from naavik.launcher.actions.receipts import (
+    load_receipt,
+    mission_on_host,
+    queued_states,
+    receipt_host,
+)
+from naavik.launcher.actions.reporting import Reporter
+from naavik.launcher.errors import HpcError
+
+
+# -- resume ----------------------------------------------------------------------------
+
+
+@dataclass
+class ResumePlan:
+    receipt_path: Path
+    receipt: dict
+    host: Any
+    scheduler: Any
+    ports: Any
+    #: `services.resume` attempt: its groups (jobs) and scripts.
+    attempt: Any
+    #: Candidates resumed, and those skipped (each with its `reason`).
+    chosen: list
+    skipped: list
+
+    @property
+    def batch_dir(self) -> str:
+        return self.receipt["batch_dir"]
+
+
+def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
+                   report: Reporter, changes, experiments: Sequence[str] | None = None,
+                   include_failed: bool = False, checkpoints: Sequence[str] = (),
+                   restart: bool = False) -> ResumePlan:
+    """Which experiments of a launched mission can resume, from which
+    checkpoint, as which attempt (`changes`: a `services.resume.
+    ResourceChanges`; `experiments` None: every one that can; `checkpoints`:
+    NAME=PATH choices). Checks the host; submits nothing."""
+    from naavik.launcher.scheduler import get_scheduler
+    from naavik.launcher.services import resume as resuming
+    from naavik.launcher.services.status import fetch_batches, missing_files, task_rows
+
+    path, data = load_receipt(mission, receipts_dir)
+    if not data.get("staged") or data.get("status") != "submitted":
+        raise HpcError(f"{data['batch_id']} was not submitted ({data.get('status')}); "
+                       "only a launched mission can be resumed")
+    for attempt in data.get("attempts", []):
+        if attempt.get("status") == "needs reconciliation":
+            raise HpcError(f"attempt {attempt['attempt']} needs reconciliation: "
+                           f"{attempt.get('error')}; resolve it before resuming again")
+    # The receipt names the host; the plan holds the scheduler settings the
+    # mission was rendered with, so the current hosts file does not matter.
+    host, scheduler, _ = receipt_host(data, selection, report)
+    changes.check()
+    require_tools(*host.tools(transfer=False))
+    ports = target_ports(host, report)
+    executor, filesystem = ports.executor, ports.filesystem
+    bundle = get_scheduler(scheduler)
+    batch_dir = data["batch_dir"]
+
+    live = bundle.user_job_states(executor) if bundle.user_job_states else {}
+    if running := resuming.active_jobs(data, live):
+        raise HpcError(f"{data['batch_id']} still has jobs in the queue ({', '.join(running[:5])}"
+                       f"{' ...' if len(running) > 5 else ''}); resume after they end, or cancel them")
+    files = fetch_batches(executor, [batch_dir]).get(batch_dir)
+    if problem := missing_files(data, files):
+        raise HpcError(f"{problem} on {host}")
+    rows = task_rows(data, files, live)
+    candidates = resuming.select_tasks(data, rows, resuming.task_index(files.tables),
+                                       experiments, include_failed)
+    if not candidates:
+        raise HpcError(f"{data['batch_id']} has no interrupted experiments and none that ended "
+                       "without a record; name them with --experiment (or --include-failed)")
+    explicit = resuming.explicit_checkpoints(filesystem, batch_dir, checkpoints)
+    if unknown := sorted(set(explicit) - {c.task for c in candidates}):
+        raise HpcError(f"--checkpoint names {', '.join(unknown)}, which this command does not "
+                       "resume; name it with --experiment too, or fix the experiment name")
+    found, configs = resuming.find_checkpoints(executor, batch_dir, [c.task for c in candidates])
+    resuming.choose_checkpoints(candidates, found, configs, explicit)
+    restarted = resuming.restart_without_checkpoint(candidates) if restart else []
+    chosen = [c for c in candidates if c.reason is None]
+    skipped = [c for c in candidates if c.reason is not None]
+    for candidate in skipped:
+        report.info(f"skip {candidate.task} ({candidate.state}): {candidate.reason}")
+    if not chosen:
+        hint = ("" if restart or not any(c.no_checkpoint for c in skipped) else
+                "; --restart runs experiments without a checkpoint again from their config")
+        raise HpcError(f"nothing can be resumed (see above){hint}")
+    plan = resuming.read_plan(filesystem, batch_dir)
+    attempt = resuming.build_attempt(plan, data, chosen, resuming.plan_dialect(plan), changes)
+    attempt.skipped = skipped
+    report.progress("checking the mission's source, environment, and task entry point on the host")
+    resuming.check_cluster(plan, filesystem, executor, restart=bool(restarted))
+    return ResumePlan(path, data, host, bundle, ports, attempt, chosen, skipped)
+
+
+def resume_experiments(plan: ResumePlan, *, report: Reporter) -> dict:
+    """Submit a prepared resume; the attempt's receipt entry."""
+    from naavik.launcher.services import resume as resuming
+    from naavik.launcher.services.receipt import Receipt
+
+    receipt = Receipt(str(plan.receipt_path), plan.receipt)
+    receipt.mirror_to(plan.ports.filesystem, f"{plan.batch_dir}/receipt.json")
+    return resuming.submit_attempt(receipt, plan.attempt, plan.ports.filesystem,
+                                   plan.scheduler.submitter(plan.ports.executor),
+                                   submitted_from=socket.gethostname(), progress=report.progress)
+
+
+# -- cancel ----------------------------------------------------------------------------
+
+
+@dataclass
+class CancelPlan:
+    receipt_path: Path
+    receipt: dict
+    host: Any
+    scheduler: Any
+    ports: Any
+    #: `services.control` items: what each job is and its reference.
+    chosen: list
+    #: Why each other named experiment is left alone.
+    skipped: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Cancelled:
+    item: Any
+    ok: bool
+    detail: str
+
+
+def prepare_cancel(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
+                   report: Reporter, experiments: Sequence[str] = ()) -> CancelPlan:
+    """Which jobs of a launched mission would be cancelled (all, or those
+    of `experiments`). Cancels nothing."""
+    from naavik.launcher.services import control
+
+    path, data = load_receipt(mission, receipts_dir)
+    found = mission_on_host(data, selection, report)
+    live = queued_states(found.scheduler, found.ports.executor, data)
+    chosen, notes = control.to_cancel(data, found.files.tables, experiments, live)
+    return CancelPlan(path, data, found.target, found.scheduler, found.ports, chosen, notes)
+
+
+def cancel_jobs(plan: CancelPlan) -> list[Cancelled]:
+    """Cancel the prepared jobs, recording each in the receipt."""
+    from naavik.launcher.services import control
+    from naavik.launcher.services.receipt import Receipt
+
+    receipt = Receipt(str(plan.receipt_path), plan.receipt)
+    receipt.mirror_to(plan.ports.filesystem, f"{plan.receipt['batch_dir']}/receipt.json")
+    submitter = plan.scheduler.submitter(plan.ports.executor)
+    outcomes = []
+    for item in plan.chosen:
+        result = submitter.cancel(item.job_ref)
+        control.record_cancel(receipt, item, result.ok, result.detail)
+        outcomes.append(Cancelled(item, result.ok, result.detail))
+    return outcomes
+
+
+# -- fetch -----------------------------------------------------------------------------
+
+
+@dataclass
+class FetchPlan:
+    receipt: dict
+    host: Any
+    #: Set when the mission ran on this machine and no destination was
+    #: given: its results are already here, nothing is fetched.
+    results_here: str | None = None
+    ports: Any = None
+    tasks: list = field(default_factory=list)
+    #: Remote path (relative to the mission) -> size, for every file.
+    files: dict = field(default_factory=dict)
+    local_root: Path | None = None
+    present: int = 0
+    present_bytes: int = 0
+
+    @property
+    def total_bytes(self) -> int:
+        return sum(self.files.values())
+
+    @property
+    def bytes_to_fetch(self) -> int:
+        return self.total_bytes - self.present_bytes
+
+
+@dataclass
+class FetchResult:
+    summary: Any
+    #: Checkpoint path -> its problems ([] when it verified).
+    verified: dict
+    index: str
+
+    @property
+    def bad_checkpoints(self) -> int:
+        return sum(1 for problems in self.verified.values() if problems)
+
+
+def prepare_fetch(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
+                  report: Reporter, experiments: Sequence[str] | None = None,
+                  state: str = "done", checkpoints: str = "latest",
+                  include: Sequence[str] = (), logs: bool = True,
+                  destination: Path | None = None) -> FetchPlan:
+    """What fetching a launched mission's results would copy here (into
+    `destination`/<mission>, by default ./hpc-results): `experiments` (None:
+    those in `state`, done | finished | all), `checkpoints` latest | all |
+    none, files matching `include`, and the logs. Copies nothing."""
+    from naavik.launcher.scheduler import get_scheduler
+    from naavik.launcher.services import fetch as fetching
+    from naavik.launcher.services.resume import task_index
+    from naavik.launcher.services.status import fetch_batches, missing_files, task_rows
+
+    _, receipt = load_receipt(mission, receipts_dir)
+    if not receipt.get("staged"):
+        raise HpcError(f"{receipt['batch_id']} never reached the cluster ({receipt.get('status')}); "
+                       "there is nothing to fetch")
+    host, scheduler, _ = receipt_host(receipt, selection, report)
+    if host.is_local and destination is None:
+        # Its results are already on this machine; copying needs a reason.
+        return FetchPlan(receipt, host, results_here=receipt["batch_dir"])
+    require_tools(*host.tools(transfer=True))
+    ports = target_ports(host, report)
+    executor = ports.executor
+    bundle = get_scheduler(scheduler)
+    batch_dir = receipt["batch_dir"]
+    live = bundle.user_job_states(executor) if bundle.user_job_states else {}
+    files = fetch_batches(executor, [batch_dir]).get(batch_dir)
+    if problem := missing_files(receipt, files):
+        raise HpcError(f"{problem} on {host}")
+    rows = task_rows(receipt, files, live)
+    tasks, skipped = fetching.select(receipt, rows, task_index(files.tables),
+                                     experiments, state)
+    for name, reason in skipped:
+        report.info(f"skip {name}: {reason}")
+    if not tasks:
+        raise HpcError("no experiment to fetch (see above)")
+    listing = fetching.plan_files(executor, batch_dir, tasks, checkpoints, include)
+    if logs:
+        fetching.add_logs(executor, batch_dir, receipt, tasks, listing)
+    local_root = (destination or Path("hpc-results")) / receipt["batch_id"]
+    present, present_bytes = fetching.already_here(listing, str(local_root))
+    return FetchPlan(receipt, host, None, ports, tasks, listing, local_root, present, present_bytes)
+
+
+def fetch_sessions(plan: FetchPlan, *, report: Reporter) -> FetchResult:
+    """Copy the prepared files here, verify each checkpoint, write the index."""
+    from naavik.launcher.services import fetch as fetching
+
+    if plan.results_here is not None:
+        raise HpcError(f"{plan.receipt['batch_id']} ran on this machine; nothing to fetch")
+    batch_dir = plan.receipt["batch_dir"]
+    summary = plan.ports.transfer.fetch(batch_dir, sorted(plan.files), str(plan.local_root))
+    verified = {}
+    for task in plan.tasks:
+        for relative, _ in task.checkpoints:
+            problems = fetching.verify_checkpoint(str(plan.local_root / relative))
+            verified[relative] = problems
+            for problem in problems:
+                report.warning(f"checkpoint {relative}: {problem}")
+    index = fetching.write_index(str(plan.local_root), plan.receipt, str(plan.host), plan.tasks,
+                                 verified, summary)
+    return FetchResult(summary, verified, index)
+
+
+# -- follow and logs -------------------------------------------------------------------
+
+
+def follow_experiment(receipt_path: Path, receipt: dict, experiment: str, *,
+                      write: Callable[[bytes], None], say: Callable[[str], None],
+                      cancel: Callable[[], None], report: Reporter):
+    """Follow one experiment of a launched mission to its end: its log, as
+    it grows, to `write`; what happens to it to `say`; `cancel` is called
+    when following is interrupted (see `services.follow`). Its outcome."""
+    from naavik.launcher.ports.targets import target_of_receipt
+    from naavik.launcher.scheduler import get_scheduler
+    from naavik.launcher.services import control
+    from naavik.launcher.services.follow import Follower
+    from naavik.launcher.services.status import fetch_batches, task_rows
+
+    executor = target_ports(target_of_receipt(receipt), report).executor
+    bundle = get_scheduler(receipt["scheduler"])
+    batch_dir = receipt["batch_dir"]
+    tables = {}
+
+    def rows():
+        # The queue first, then the files: a task gone from the queue has
+        # already written its record.
+        live = queued_states(bundle, executor, receipt)
+        files = fetch_batches(executor, [batch_dir]).get(batch_dir)
+        if files is not None:
+            tables.update(files.tables)
+        # Re-read: a cancel is recorded in the receipt.
+        return task_rows(json.loads(Path(receipt_path).read_text()), files, live)
+
+    def log():
+        if not tables:
+            return None
+        return f"{batch_dir}/{control.log_path(receipt, tables, experiment)}"
+
+    def read(path, offset):
+        result = executor.run(["sh", "-c", 'test -f "$1" && tail -c "+$2" "$1" || true',
+                               "sh", path, str(offset + 1)])
+        return result.stdout.encode()
+
+    return Follower(task=experiment, rows=rows, log=log, read=read, cancel=cancel,
+                    write=write, say=say).run()
+
+
+@dataclass(frozen=True)
+class ExperimentLog:
+    host: Any
+    executor: Any
+    path: str
+
+
+def experiment_log(mission: str, experiment: str, *, receipts_dir: Path | None,
+                   selection: HostSelection, report: Reporter,
+                   attempt: int | None = None) -> ExperimentLog:
+    """Where an experiment's log is on its host (the latest attempt's, or
+    `attempt`'s), and the executor that reads it."""
+    from naavik.launcher.services import control
+
+    _, data = load_receipt(mission, receipts_dir)
+    found = mission_on_host(data, selection, report)
+    relative = control.log_path(data, found.files.tables, experiment, attempt)
+    return ExperimentLog(found.target, found.ports.executor, f"{data['batch_dir']}/{relative}")

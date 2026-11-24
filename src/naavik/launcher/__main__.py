@@ -8,55 +8,60 @@ import argparse
 import json
 import os
 import shutil
-import socket
 import sys
 import time
 import warnings
-from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
 
 from naavik.cli.arguments import count
+from naavik.launcher.actions.experiments import (
+    cancel_jobs,
+    experiment_log,
+    fetch_sessions,
+    follow_experiment,
+    prepare_cancel,
+    prepare_fetch,
+    prepare_resume,
+    resume_experiments,
+)
+from naavik.launcher.actions.hosts import (
+    EARLIER_HOSTS_FILES,
+    HOSTS_FILE,
+    HostSelection,
+    host_ports,
+    hosts_file_path,
+    load_host,
+    require_tools,
+)
+from naavik.launcher.actions.listing import list_missions, mission_status
+from naavik.launcher.actions.missions import (
+    CompiledMission,
+    compile_mission,
+    compile_session_mission,
+    launch_mission,
+)
+from naavik.launcher.actions.reporting import ConsoleReporter
 from naavik.launcher.compile.content import HashCache, content_summary, default_cache_path
-from naavik.launcher.config.schema import parse_profiles
 from naavik.launcher.errors import HpcError
 from naavik.launcher.ports.repository import GitRepository
 from naavik.launcher.ports.ssh import SSH_HINT, TransportError
 
 
-HOSTS_FILE = "hosts.yaml"
-#: The hosts file's earlier names, newest first; still read when
-#: `hosts.yaml` is absent.
-EARLIER_HOSTS_FILES = ("targets.yaml", "hpc.yaml")
+#: Every command prints what its actions report, as it comes.
+_REPORT = ConsoleReporter()
 #: Kept for code that imports the earlier names.
 TARGETS_FILE, LEGACY_TARGETS_FILE = EARLIER_HOSTS_FILES
 
 
-def _config_dir() -> Path:
-    from naavik.paths import app_dir
-
-    return app_dir("config")
+def _selection(args) -> HostSelection:
+    return HostSelection(args.profiles, args.profile)
 
 
 def default_profiles_path() -> Path:
-    """The hosts file: `hosts.yaml`, else an earlier name (`targets.yaml`,
-    then `hpc.yaml`) if only that exists (with a note on stderr), else
-    `hosts.yaml` (to create)."""
-    directory = _config_dir()
-    current = directory / HOSTS_FILE
-    earlier = [directory / name for name in EARLIER_HOSTS_FILES if (directory / name).exists()]
-    if current.exists():
-        for path in earlier:
-            print(f"note: {path} is ignored; hosts are read from {current}", file=sys.stderr)
-        return current
-    if earlier:
-        print(f"note: reading hosts from {earlier[0]}; rename it to {current} "
-              f"({earlier[0].name} is an earlier name)", file=sys.stderr)
-        for path in earlier[1:]:
-            print(f"note: {path} is ignored; hosts are read from {earlier[0]}", file=sys.stderr)
-        return earlier[0]
-    return current
+    """The hosts file (see `actions.hosts.hosts_file_path`)."""
+    return hosts_file_path(_REPORT)
 
 
 class HashProgress:
@@ -358,152 +363,17 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
 
 
 def _profile(args):
-    path = args.profiles or default_profiles_path()
-    if not path.exists():
-        if args.profiles is None:
-            raise HpcError(f"no hosts file: {path} does not exist (nor do its earlier names "
-                           f"{', '.join(EARLIER_HOSTS_FILES)})")
-        raise HpcError(f"hosts file {path} does not exist")
-    profile = parse_profiles(yaml.safe_load(path.read_text()), args.profile, str(path))
-    if profile.renamed:
-        print(f"warning: {path} uses earlier names ({'; '.join(profile.renamed)}); "
-              "rename them by hand (old -> new)", file=sys.stderr)
-    return profile
+    return load_host(_selection(args), _REPORT)
 
 
-def _compile(args, profile, fresh_env=False, fetch_here=False):
-    # Imported here so `--help` stays fast.
-    from naavik.launcher.compile.compiler import Selection, compile_plan
-
-    batch = Path(args.batch).resolve()
-    repository = GitRepository(batch.parent)
-    manifest_path = batch.relative_to(repository.root.resolve()).as_posix()
-    compiled = compile_plan(
-        manifest_path=manifest_path,
-        repository=repository,
-        profile=profile,
-        facts=WorkstationFacts(repository.root),
-        clock=datetime.now(timezone.utc),
-        fresh_env=fresh_env,
-        code_facts=_code_facts(repository, profile, fetch_here=fetch_here),
-        selection=Selection(tuple(args.job), tuple(args.recipe)),
-        checkpoint_facts=_checkpoint_facts(profile),
-    )
-    _warn_earlier_names(compiled, repository)
-    _print_code_notes(compiled)
-    return compiled, repository
-
-
-def _code_facts(repository, profile, fetch_here=False):
-    """The compiler's `code_facts` port: every task config checked with the
-    batch's own code before anything is staged; None (with a warning) when
-    the check is turned off. `fetch_here` (launch, run): data the target's
-    profile uploads is first fetched on this machine when it is missing."""
-    from naavik.launcher.services.evaluation import enabled, evaluate_batch, switch_name
-
-    if not enabled():
-        print(f"warning: the experiment configs were not checked ({switch_name()}=0)", file=sys.stderr)
-        return None
-
-    def port(sha, manifest, managed, tasks):
-        _progress(f"checking {len(tasks)} experiment config(s) with the code of {sha[:12]}")
-        facts = evaluate_batch(sha, manifest, managed, tasks, repository, profile)
-        if fetch_here and not facts.problems and profile.data is not None:
-            _fetch_uploads_here(sha, manifest, tasks, facts, repository, profile)
-        return facts
-
-    return port
-
-
-def _checkpoint_facts(profile):
-    """The compiler's `checkpoint_facts` port: another mission's complete
-    checkpoints, for a recipe's `from_mission` (asked only when one has it;
-    on the host it reads, never writes)."""
-    from naavik.launcher.services.source_mission import read_source_mission
-
-    def port(mission_id):
-        _progress(f"listing the checkpoints of {mission_id}")
-        return read_source_mission(mission_id, profile, require_tools=_require_tools)
-
-    return port
-
-
-def _fetch_uploads_here(sha, manifest, tasks, facts, repository, profile) -> None:
-    """Fetch, on this machine, every missing requirement the target uploads
-    (once per location), unless a hand-written data source covers it."""
-    from naavik.launcher import framework
-    from naavik.launcher.config import address as addresses
-    from naavik.launcher.services.evaluation import fetch_here
-
-    covered = set()
-    for item in manifest.data_sources:
-        target, _ = addresses.parse_address(item.get("address") if isinstance(item, dict) else None, "")
-        covered.add(target)
-    done = set()
-    for name, config in tasks:
-        for requirement in facts.requirements.get(name, ()):
-            spec = requirement.requirement
-            address = addresses.Address(requirement.component, (spec["path"],))
-            if (profile.data.mode(spec["name"]) != "upload" or not spec["fetchable"]
-                    or address in covered or requirement.location in done
-                    or _ready_here(requirement)):
-                continue
-            done.add(requirement.location)
-            entry = dict(framework.component_entry_of(config["sessions"][0], requirement.component))
-            fetch_here(sha, manifest, requirement, entry, repository, profile, progress=_progress)
-
-
-def _ready_here(requirement) -> bool:
-    """Whether this machine has the requirement's data, marked ready."""
-    from naavik.data import DataRequirement, requirement_key
-    from naavik.launcher.remote.lease import read_marker
-    from naavik.launcher.remote.runtime import StdlibFilesystem
-
-    key = requirement_key(DataRequirement(**requirement.requirement))
-    return read_marker(StdlibFilesystem(), requirement.location) == key
-
-
-def _warn_earlier_names(compiled, repository) -> None:
-    """One warning for mission and project files written with earlier names
-    (their paths as they are from here, to open and edit)."""
-    if not compiled.renamed:
-        return
-    files = sorted({item.split(": ", 1)[0] for item in compiled.renamed})
-    here = []
-    for name in files:
-        path = Path(repository.root, name).resolve()
-        # Relative when it is under the current directory, else absolute.
-        here.append(str(path.relative_to(Path.cwd().resolve()))
-                    if path.is_relative_to(Path.cwd().resolve()) else str(path))
-    verb = "uses" if len(here) == 1 else "use"
-    print(f"warning: {', '.join(here)} {verb} earlier names ({'; '.join(compiled.renamed)}); "
-          "rename them by hand (old -> new)", file=sys.stderr)
-
-
-def _print_code_notes(compiled) -> None:
-    """What the code check could not check, once."""
-    for note in compiled.code_facts.notes if compiled.code_facts is not None else ():
-        print(f"note: {note}")
+def _compile(args, profile, fresh_env=False, fetch_here=False) -> CompiledMission:
+    return compile_mission(Path(args.batch), profile, facts_for=WorkstationFacts, report=_REPORT,
+                           jobs=args.job, recipes=args.recipe, fresh_env=fresh_env,
+                           fetch_here=fetch_here)
 
 
 def _cluster(profile):
-    from naavik.launcher.ports.local import LocalProcessProbe
-    from naavik.launcher.ports.targets import ports_for, target_of_profile
-    from naavik.launcher.scheduler import get_scheduler
-    from naavik.launcher.services.artifacts import WorkstationProbe
-
-    # A terminal shows the transfer's own live line; elsewhere (an IDE
-    # console, a log) a timestamped line every 30s, or a long upload looks hung.
-    ports = ports_for(target_of_profile(profile), progress=_progress)
-    executor = ports.executor
-    scheduler = get_scheduler(profile.scheduler)
-    return {
-        "executor": executor,
-        "filesystem": ports.filesystem,
-        "transfer": ports.transfer,
-        "submitter": scheduler.submitter(executor),
-        "probe": WorkstationProbe(scheduler.owner_probe(executor), LocalProcessProbe()),
-    }
+    return host_ports(profile, _REPORT)
 
 
 def _size(value) -> str:
@@ -538,79 +408,28 @@ def _review(assume_yes: bool, only_over_limit: bool = False):
 
 
 def _progress(message: str) -> None:
-    stamp = datetime.now(timezone.utc).strftime("%H:%M:%S")
-    print(f"[{stamp}] {message}", flush=True)
+    _REPORT.progress(message)
 
 
 def _require_tools(*names: str) -> None:
-    """Fail before any slow work (hashing, staging) when a tool is missing."""
-    missing = [name for name in names if shutil.which(name) is None]
-    if missing:
-        raise HpcError(
-            f"{' and '.join(missing)} not found on this machine's PATH; submit uses "
-            "ssh to reach the cluster and rsync to copy the source and data "
-            "(install them, e.g. `apt install openssh-client rsync` or "
-            "`conda install -c conda-forge rsync`)"
-        )
+    require_tools(*names)
 
 
 def _submit(args, profile) -> int:
     from naavik.launcher.ports.targets import target_of_profile
 
     _require_tools(*target_of_profile(profile).tools(transfer=True))
-    compiled, repository = _compile(args, profile, fresh_env=args.fresh_env, fetch_here=True)
-    label = Path(args.batch).resolve().relative_to(repository.root.resolve()).as_posix()
-    status, _ = _launch(profile, compiled, repository, manifest_label=label,
-                        review=_review(args.yes))
+    mission = _compile(args, profile, fresh_env=args.fresh_env, fetch_here=True)
+    status, _ = _launch(profile, mission, review=_review(args.yes))
     return status
 
 
-def _launch(profile, compiled, repository, *, manifest_label: str, review):
-    """Stage and submit a compiled batch; (exit status, receipt or None)."""
-    from naavik.launcher.remote.runtime import current_process_owner
-    from naavik.launcher.services.evaluation import enabled as code_check_enabled
-    from naavik.launcher.services.staging import SourceStager
-    from naavik.launcher.services.submit import submit
-    from naavik.launcher.ports.targets import target_of_profile
-
-    plan = compiled.plan
-    for note in plan.notes:
-        print(f"note: {note}")
-    ports = _cluster(profile)
-    from naavik.launcher.scheduler import get_scheduler
-
-    bundle = get_scheduler(profile.scheduler)
-    if bundle.target_check is not None:
-        problems = bundle.target_check(ports["executor"], profile.scheduler_settings, plan)
-        if problems:
-            raise HpcError("the host cannot run this mission:\n  " + "\n  ".join(problems))
-    manifest = compiled.manifest
-    snapshot_info = {}
-    if plan.base_sha:
-        # Kept before anything is staged: the commit that runs stays reachable,
-        # whatever happens to the launch.
-        ref = repository.keep_snapshot(plan.sha, plan.batch_id)
-        snapshot_info = {"base_sha": plan.base_sha, "snapshot": True, "snapshot_ref": ref}
-        print(f"snapshot {plan.sha[:12]} kept as {ref} (git diff {plan.base_sha[:12]} {ref})")
-    stager = SourceStager(repository, ports["executor"], ports["transfer"],
-                          manifest.source_strategy, manifest.source_url)
+def _launch(profile, mission: CompiledMission, *, review):
+    """Stage and submit a compiled mission, printing the outcome; (exit
+    status, receipt or None)."""
+    plan = mission.plan
     try:
-        receipt = submit(
-            plan, manifest.raw, stager=stager, filesystem=ports["filesystem"],
-            executor=ports["executor"], submitter=ports["submitter"],
-            transfer=ports["transfer"], probe=ports["probe"], owner=current_process_owner(),
-            upload_limit=profile.upload_limit, review=review, progress=_progress,
-            receipt_info={
-                **target_of_profile(profile).receipt_fields(),
-                **snapshot_info,
-                "code_check": "done" if code_check_enabled() else "skipped",
-                "repository": str(repository.root),
-                "manifest": manifest_label,
-                **({"description": plan.description} if plan.description else {}),
-                **({"selection": plan.selection} if plan.selection else {}),
-                "submitted_from": socket.gethostname(),
-            },
-        )
+        result = launch_mission(profile, mission, review=review, report=_REPORT)
     except HpcError as error:
         receipt = getattr(error, "receipt", None)
         if receipt is not None:
@@ -626,154 +445,42 @@ def _launch(profile, compiled, repository, *, manifest_label: str, review):
                 print(f"  {receipt.data['error']}")
             print(f"receipt: {receipt.path}")
         return 130, receipt
+    receipt = result.receipt
     print(f"{receipt.status}: {plan.batch_dir}")
     for node_id, job_ref in receipt.submitted_jobs():
         print(f"  {node_id}: job {job_ref}")
-    # Said where it matters, once per launch: every session file sets
-    # sessions_dir, and a mission puts each experiment's sessions elsewhere.
-    print(f"note: each experiment's sessions are in {plan.batch_dir}/tasks/<experiment>/"
-          "sessions: a mission sets session_config.sessions_dir; the session file's "
-          "value is not used")
+    for note in result.notes:
+        _REPORT.note(note)
     print(f"receipt: {receipt.path}")
-    return (0 if receipt.status == "submitted" else 1), receipt
-
-
-def _load_receipt(args) -> tuple[Path, dict]:
-    from naavik.launcher.services.receipt import default_receipts_dir
-    from naavik.launcher.services.status import receipt_problem
-
-    path = Path(args.batch_id)
-    if not path.is_file():
-        path = Path(args.receipts or default_receipts_dir()) / f"{args.batch_id}.json"
-    if not path.is_file():
-        raise HpcError(f"no receipt for {args.batch_id} (looked at {path})")
-    try:
-        receipt = json.loads(path.read_text())
-    except ValueError as error:
-        raise HpcError(f"{path} is not valid JSON: {error}") from None
-    if problem := receipt_problem(receipt):
-        raise HpcError(f"{path} is not a valid receipt ({problem})")
-    return path, receipt
-
-
-def _receipt_target(args, receipt: dict):
-    """(target, scheduler, profile or None) for a receipt: where its batch
-    went. A profile is read only for older receipts that do not record it,
-    or when named; a named profile must point at the receipt's target."""
-    from naavik.launcher.ports.targets import target_of_profile, target_of_receipt
-    from naavik.launcher.scheduler import LEGACY_SCHEDULER
-
-    target, scheduler = target_of_receipt(receipt), receipt.get("scheduler") or LEGACY_SCHEDULER
-    profile = None
-    if target is None or args.profile or args.profiles:
-        profile = _profile(args)
-        named = target_of_profile(profile)
-        if target is None:
-            target, scheduler = named, profile.scheduler
-        elif (named, profile.scheduler) != (target, scheduler):
-            raise HpcError(
-                f"{receipt['batch_id']} was launched on {target} ({scheduler}), but host "
-                f"'{profile.name}' is {named} ({profile.scheduler}); drop --host "
-                "to use the receipt's cluster")
-    return target, scheduler, profile
+    return (0 if result.submitted else 1), receipt
 
 
 def _status(args) -> int:
-    from naavik.launcher.ports.targets import ports_for
-    from naavik.launcher.scheduler import get_scheduler
-    from naavik.launcher.services.status import (
-        fetch_batches,
-        format_rows,
-        missing_files,
-        reconciliation_lines,
-        task_rows,
-    )
+    from naavik.launcher.services.status import format_rows, reconciliation_lines
 
-    _, receipt = _load_receipt(args)
-    # The batch went where its receipt says (see _receipt_target).
-    host, scheduler, _ = _receipt_target(args, receipt)
-    _require_tools(*host.tools(transfer=False))
-    executor = ports_for(host).executor
-    bundle = get_scheduler(scheduler)
-    refs = [node["job_ref"] for node in receipt["nodes"].values() if node.get("job_ref")]
-    live = bundle.job_states(executor)(refs) if bundle.job_states and refs else {}
-    files = fetch_batches(executor, [receipt["batch_dir"]]).get(receipt["batch_dir"])
-    print(f"mission {receipt['batch_id']}: {receipt['status']} | {host}:{receipt['batch_dir']}")
+    status = mission_status(args.batch_id, receipts_dir=args.receipts,
+                            selection=_selection(args), report=_REPORT)
+    receipt = status.receipt
+    print(f"mission {receipt['batch_id']}: {receipt['status']} | {status.host}:{receipt['batch_dir']}")
     if receipt.get("description"):
         print(f"note: {receipt['description']}")
     for line in reconciliation_lines(receipt):
         print(line)
-    if problem := missing_files(receipt, files):
-        raise HpcError(f"{problem} on {host}")
-    print(format_rows(task_rows(receipt, files, live)))
+    if status.problem:
+        raise HpcError(status.problem)
+    print(format_rows(status.rows))
     return 0
 
 
 def _batches(args) -> int:
-    from naavik.launcher.ports.targets import ports_for, target_of_profile
-    from naavik.launcher.scheduler import get_scheduler
     from naavik.launcher.services import batches as listing
-    from naavik.launcher.services.receipt import default_receipts_dir
 
     live = args.live or args.tasks or args.active
-    since = None
-    if args.since:
-        try:
-            since = listing.parse_age(args.since)
-        except ValueError as error:
-            raise HpcError(str(error)) from None
-    # Receipts name their cluster, so the profile is read only when it is
-    # needed: for --remote, when one is named explicitly, or (lazily) for a
-    # live lookup of a receipt written before receipts recorded the cluster.
-    # A plain listing never reads it.
-    if args.all_hosts and (args.profile or args.remote):
-        raise HpcError("--all-hosts lists every host; drop --host and --remote")
-    explicit = bool(args.profile or args.profiles)
-    profile = _profile(args) if args.remote or (explicit and not args.all_hosts) else None
-    receipts_dir = str(args.receipts or default_receipts_dir())
-    views = listing.load_receipts(receipts_dir)
-    unreachable_targets = []
-    if args.all_hosts:
-        unreachable_targets = _list_every_target(args, views)
-        views = listing.sort_views(views)
-
-    def connect(target, scheduler: str):
-        _require_tools(*target.tools(transfer=False))
-        executor = ports_for(target).executor
-        bundle = get_scheduler(scheduler)
-        return executor, (lambda: bundle.user_job_states(executor)) if bundle.user_job_states else None
-
-    if args.remote:
-        if profile is None:
-            raise HpcError("--remote needs a host (it lists the host's directories.missions)")
-        known = {view.batch_id for view in views}
-        _require_tools(*target_of_profile(profile).tools(transfer=False))
-        executor = ports_for(target_of_profile(profile)).executor
-        for receipt in listing.remote_receipts(executor, profile.roots["batches"]):
-            if receipt["batch_id"] not in known:
-                views.append(listing.BatchView(receipt, "cluster"))
-        views = listing.sort_views(views)
-    # Cheap filters first, so --live only reads the batches that are shown.
-    views = listing.select(views, since=since, name=args.name,
-                           limit=None if args.active else args.limit)
-    if live:
-        def fallback():
-            selected = profile or _profile(args)
-            return target_of_profile(selected), selected.scheduler
-
-        listing.add_live_state(views, connect, fallback)
-        if args.active:
-            views = listing.select(views, active=True, limit=args.limit)
-    if live and not views:
-        # Nothing to look up, but a live listing should still say whether the
-        # cluster can be reached (e.g. after a submit failed before its receipt).
-        try:
-            selected = profile or _profile(args)
-        except HpcError:
-            selected = None
-        if selected is not None:
-            _require_tools(*target_of_profile(selected).tools(transfer=False))
-            ports_for(target_of_profile(selected)).executor.run(["true"])   # raises TransportError
+    found = list_missions(receipts_dir=args.receipts, selection=_selection(args), report=_REPORT,
+                          since=args.since, name=args.name, limit=args.limit,
+                          live=live, active=args.active, remote=args.remote,
+                          all_hosts=args.all_hosts)
+    views, unreachable_targets = found.views, found.unreachable_hosts
     if args.json:
         print(json.dumps(listing.as_json(views, tasks=args.tasks)
                          + [{"target": target.name, "unreachable": target.reason}
@@ -784,7 +491,7 @@ def _batches(args) -> int:
                                    unreachable=unreachable_targets))
         if not views and not args.all_hosts:
             print(f"note: no missions were launched from this machine (receipts in "
-                  f"{receipts_dir}){'' if args.remote else '; `missions --remote` also lists the missions on the host'}",
+                  f"{found.receipts_dir}){'' if args.remote else '; `missions --remote` also lists the missions on the host'}",
                   file=sys.stderr)
     unreachable = sorted({view.unreachable for view in views if view.unreachable})
     for host in unreachable:
@@ -797,106 +504,17 @@ def _batches(args) -> int:
     return 1 if unreachable or unreachable_targets else 0
 
 
-def _list_every_target(args, views) -> list:
-    """Add the batches found on every target of the target file to `views`
-    (those without a receipt here); the targets that could not be read."""
-    from naavik.launcher.config.schema import parse_profiles, target_names
-    from naavik.launcher.ports.targets import ports_for, target_of_profile
-    from naavik.launcher.services import batches as listing
-
-    path = args.profiles or default_profiles_path()
-    if not path.exists():
-        raise HpcError(f"no hosts file: {path} does not exist")
-    raw = yaml.safe_load(path.read_text())
-    names = target_names(raw)
-    if not names:
-        raise HpcError(f"{path} lists no hosts")
-    known = {view.batch_id for view in views}
-    missing = []
-    for name in names:
-        try:
-            profile = parse_profiles(raw, name, str(path))
-            target = target_of_profile(profile)
-            _require_tools(*target.tools(transfer=False))
-            receipts = listing.remote_receipts(ports_for(target).executor, profile.roots["batches"])
-        except HpcError as error:          # transport errors too: one row, the others go on
-            missing.append(listing.UnreachableTarget(name, str(error).replace("\n", " ")))
-            continue
-        for receipt in receipts:
-            if receipt["batch_id"] not in known:
-                known.add(receipt["batch_id"])
-                views.append(listing.BatchView(receipt, "cluster"))
-    return missing
-
-
 def _resume(args) -> int:
-    from naavik.launcher.ports.targets import ports_for
-    from naavik.launcher.scheduler import get_scheduler
     from naavik.launcher.services import resume as resuming
-    from naavik.launcher.services.receipt import Receipt
-    from naavik.launcher.services.status import (
-        fetch_batches,
-        missing_files,
-        task_rows,
-    )
 
-    path, data = _load_receipt(args)
-    if not data.get("staged") or data.get("status") != "submitted":
-        raise HpcError(f"{data['batch_id']} was not submitted ({data.get('status')}); "
-                       "only a launched mission can be resumed")
-    for attempt in data.get("attempts", []):
-        if attempt.get("status") == "needs reconciliation":
-            raise HpcError(f"attempt {attempt['attempt']} needs reconciliation: "
-                           f"{attempt.get('error')}; resolve it before resuming again")
-    # The receipt names the cluster; the plan holds the scheduler settings the
-    # batch was rendered with, so the current profile does not matter.
-    host, scheduler, _ = _receipt_target(args, data)
-    changes = resuming.ResourceChanges(args.walltime, args.cpus, args.memory, args.max_parallel)
-    changes.check()
-    _require_tools(*host.tools(transfer=False))
-    ports = ports_for(host)
-    executor, filesystem = ports.executor, ports.filesystem
-    bundle = get_scheduler(scheduler)
-    batch_dir = data["batch_dir"]
-
-    live = bundle.user_job_states(executor) if bundle.user_job_states else {}
-    if running := resuming.active_jobs(data, live):
-        raise HpcError(f"{data['batch_id']} still has jobs in the queue ({', '.join(running[:5])}"
-                       f"{' ...' if len(running) > 5 else ''}); resume after they end, or cancel them")
-    files = fetch_batches(executor, [batch_dir]).get(batch_dir)
-    if problem := missing_files(data, files):
-        raise HpcError(f"{problem} on {host}")
-    rows = task_rows(data, files, live)
-    candidates = resuming.select_tasks(data, rows, resuming.task_index(files.tables),
-                                       args.task, args.include_failed)
-    if not candidates:
-        raise HpcError(f"{data['batch_id']} has no interrupted experiments and none that ended "
-                       "without a record; name them with --experiment (or --include-failed)")
-    explicit = resuming.explicit_checkpoints(filesystem, batch_dir, args.checkpoint)
-    if unknown := sorted(set(explicit) - {c.task for c in candidates}):
-        raise HpcError(f"--checkpoint names {', '.join(unknown)}, which this command does not "
-                       "resume; name it with --experiment too, or fix the experiment name")
-    checkpoints, configs = resuming.find_checkpoints(executor, batch_dir,
-                                                     [c.task for c in candidates])
-    resuming.choose_checkpoints(candidates, checkpoints, configs, explicit)
-    restarted = resuming.restart_without_checkpoint(candidates) if args.restart else []
-    chosen = [c for c in candidates if c.reason is None]
-    skipped = [c for c in candidates if c.reason is not None]
-    for candidate in skipped:
-        print(f"skip {candidate.task} ({candidate.state}): {candidate.reason}")
-    if not chosen:
-        hint = ("" if args.restart or not any(c.no_checkpoint for c in skipped) else
-                "; --restart runs experiments without a checkpoint again from their config")
-        raise HpcError(f"nothing can be resumed (see above){hint}")
-    plan = resuming.read_plan(filesystem, batch_dir)
-    dialect = resuming.plan_dialect(plan)
-    attempt = resuming.build_attempt(plan, data, chosen, dialect, changes)
-    attempt.skipped = skipped
-    _progress("checking the mission's source, environment, and task entry point on the host")
-    resuming.check_cluster(plan, filesystem, executor, restart=bool(restarted))
-
-    print(f"resume {data['batch_id']} as attempt {attempt.attempt}: {len(chosen)} experiment(s)")
-    for candidate in chosen:
+    plan = prepare_resume(
+        args.batch_id, receipts_dir=args.receipts, selection=_selection(args), report=_REPORT,
+        changes=resuming.ResourceChanges(args.walltime, args.cpus, args.memory, args.max_parallel),
+        experiments=args.task, include_failed=args.include_failed,
+        checkpoints=args.checkpoint, restart=args.restart)
+    data, attempt, batch_dir = plan.receipt, plan.attempt, plan.batch_dir
+    print(f"resume {data['batch_id']} as attempt {attempt.attempt}: {len(plan.chosen)} experiment(s)")
+    for candidate in plan.chosen:
         if candidate.restarts:
             print(f"  {candidate.task:<30} {candidate.state:<24} restart from its config "
                   "(no checkpoint)")
@@ -921,19 +539,16 @@ def _resume(args) -> int:
         if input("Resume? [y/N] ").strip().lower() not in ("y", "yes"):
             print("not resumed")
             return 1
-    receipt = Receipt(str(path), data)
-    receipt.mirror_to(filesystem, f"{batch_dir}/receipt.json")
     try:
-        entry = resuming.submit_attempt(receipt, attempt, filesystem, bundle.submitter(executor),
-                                        submitted_from=socket.gethostname(), progress=_progress)
+        entry = resume_experiments(plan, report=_REPORT)
     except KeyboardInterrupt:
-        print(f"\ninterrupted; receipt: {path}", file=sys.stderr)
+        print(f"\ninterrupted; receipt: {plan.receipt_path}", file=sys.stderr)
         return 130
     except HpcError:
-        print(f"receipt: {path}")
+        print(f"receipt: {plan.receipt_path}")
         raise
     print(f"resumed: attempt {entry['attempt']} of {data['batch_id']}")
-    print(f"receipt: {path}")
+    print(f"receipt: {plan.receipt_path}")
     return 0
 
 
@@ -1054,49 +669,17 @@ def _write_new(path: Path, text: str, *, replace: bool = False) -> None:
 def _launch_session(args) -> int:
     """`naavik launch --session CONFIG`: CONFIG as a mission of one
     experiment, followed (see the `launch` parser)."""
-    from naavik.launcher.compile.compiler import compile_plan
-    from naavik.launcher.config.schema import PROJECT_FILE, parse_project
-    from naavik.launcher.ports.targets import target_of_profile
-    from naavik.launcher.services import quick_run
-
-    config = Path(args.session).resolve()
-    if not config.is_file():
-        raise HpcError(f"{args.session} does not exist")
-    # The project is the repository holding the config.
-    repository = GitRepository(config.parent)
-    root = repository.root.resolve()
-    project_file = root / PROJECT_FILE
-    if not project_file.is_file():
-        raise HpcError(f"naavik launch --session needs a project file: {project_file} does not exist "
-                       "(it holds the code, python_packages, and quick_run_defaults of the project)")
-    try:
-        project = parse_project(yaml.safe_load(project_file.read_text()), PROJECT_FILE)
-    except yaml.YAMLError as error:
-        raise HpcError(f"{PROJECT_FILE} is not valid YAML ({error})") from None
-    if args.profile is None and project.run_defaults.target:
-        args.profile = project.run_defaults.target
-    profile = _profile(args)
-    _require_tools(*target_of_profile(profile).tools(transfer=True))
-    relative = config.relative_to(root).as_posix()
-    manifest = quick_run.run_manifest(
-        config=relative, project=PROJECT_FILE, run_defaults=project.run_defaults,
-        overrides=args.override, note=args.note, gpus=args.gpus, walltime=args.walltime)
-    label = f"naavik launch --session {relative}"
-    compiled = compile_plan(
-        manifest_path=label, repository=repository, profile=profile,
-        facts=WorkstationFacts(repository.root), clock=datetime.now(timezone.utc),
-        fresh_env=args.fresh_env, manifest_data=quick_run.manifest_bytes(manifest),
-        code_facts=_code_facts(repository, profile, fetch_here=True))
-    _warn_earlier_names(compiled, repository)
-    _print_code_notes(compiled)
-    status, receipt = _launch(profile, compiled, repository, manifest_label=label,
-                              review=_review(args.yes, only_over_limit=True))
+    mission, profile = compile_session_mission(
+        Path(args.session), _selection(args), facts_for=WorkstationFacts, report=_REPORT,
+        overrides=args.override, note=args.note, gpus=args.gpus, walltime=args.walltime,
+        fresh_env=args.fresh_env)
+    status, receipt = _launch(profile, mission, review=_review(args.yes, only_over_limit=True))
+    task = mission.plan.tasks[0].name
     if status != 0 or receipt is None or args.detach:
         if status == 0 and receipt is not None:
-            print(f"follow: naavik logs {receipt.data['batch_id']} "
-                  f"{compiled.plan.tasks[0].name} --follow")
+            print(f"follow: naavik logs {receipt.data['batch_id']} {task} --follow")
         return status
-    return _follow(receipt.path, receipt.data, compiled.plan.tasks[0].name)
+    return _follow(receipt.path, receipt.data, task)
 
 
 #: `naavik run`'s mission-only options: the attribute each lands in.
@@ -1183,40 +766,7 @@ def _run(args) -> int:
 
 
 def _follow(receipt_path, receipt: dict, task: str) -> int:
-    """Follow `task` of a launched batch to its end (see services.follow)."""
-    from naavik.launcher.ports.targets import ports_for, target_of_receipt
-    from naavik.launcher.scheduler import get_scheduler
-    from naavik.launcher.services import control
-    from naavik.launcher.services.follow import Follower
-    from naavik.launcher.services.status import fetch_batches, task_rows
-
-    target = target_of_receipt(receipt)
-    executor = ports_for(target).executor
-    bundle = get_scheduler(receipt["scheduler"])
-    refs = [node["job_ref"] for node in receipt["nodes"].values() if node.get("job_ref")]
-    batch_dir = receipt["batch_dir"]
-    tables = {}
-
-    def rows():
-        # The queue first, then the files: a task gone from the queue has
-        # already written its record.
-        live = bundle.job_states(executor)(refs) if bundle.job_states and refs else {}
-        files = fetch_batches(executor, [batch_dir]).get(batch_dir)
-        if files is not None:
-            tables.update(files.tables)
-        # Re-read: a cancel is recorded in the receipt.
-        return task_rows(json.loads(Path(receipt_path).read_text()), files, live)
-
-    def log():
-        if not tables:
-            return None
-        return f"{batch_dir}/{control.log_path(receipt, tables, task)}"
-
-    def read(path, offset):
-        result = executor.run(["sh", "-c", 'test -f "$1" && tail -c "+$2" "$1" || true',
-                               "sh", path, str(offset + 1)])
-        return result.stdout.encode()
-
+    """Follow `task` of a launched mission to its end (see services.follow)."""
     def cancel():
         _cancel(argparse.Namespace(batch_id=str(receipt_path), receipts=None, profile=None,
                                     profiles=None, task=[task], yes=True))
@@ -1226,8 +776,9 @@ def _follow(receipt_path, receipt: dict, task: str) -> int:
         sys.stdout.flush()
 
     print(f"following {task} (Ctrl-C cancels it)", flush=True)
-    outcome = Follower(task=task, rows=rows, log=log, read=read, cancel=cancel, write=write,
-                       say=lambda message: print(message, file=sys.stderr, flush=True)).run()
+    outcome = follow_experiment(
+        Path(receipt_path), receipt, task, write=write, cancel=cancel, report=_REPORT,
+        say=lambda message: print(message, file=sys.stderr, flush=True))
     if outcome.state is None:
         print(f"follow again: naavik logs {receipt['batch_id']} {task} --follow")
     else:
@@ -1235,40 +786,16 @@ def _follow(receipt_path, receipt: dict, task: str) -> int:
     return outcome.status
 
 
-def _batch_files(args, receipt):
-    """(target, bundle, ports, files) of a launched batch, from where its
-    receipt says it went."""
-    from naavik.launcher.ports.targets import ports_for
-    from naavik.launcher.scheduler import get_scheduler
-    from naavik.launcher.services.status import fetch_batches, missing_files
-
-    if not receipt.get("staged"):
-        raise HpcError(f"{receipt['batch_id']} never reached its host ({receipt.get('status')})")
-    host, scheduler, _ = _receipt_target(args, receipt)
-    _require_tools(*host.tools(transfer=False))
-    ports = ports_for(host)
-    files = fetch_batches(ports.executor, [receipt["batch_dir"]]).get(receipt["batch_dir"])
-    if problem := missing_files(receipt, files):
-        raise HpcError(f"{problem} on {host}")
-    return host, get_scheduler(scheduler), ports, files
-
-
 def _cancel(args) -> int:
-    from naavik.launcher.services import control
-    from naavik.launcher.services.receipt import Receipt
-
-    path, data = _load_receipt(args)
-    host, bundle, ports, files = _batch_files(args, data)
-    refs = [node["job_ref"] for node in data["nodes"].values() if node.get("job_ref")]
-    live = bundle.job_states(ports.executor)(refs) if bundle.job_states and refs else {}
-    chosen, notes = control.to_cancel(data, files.tables, args.task, live)
-    for note in notes:
+    plan = prepare_cancel(args.batch_id, receipts_dir=args.receipts, selection=_selection(args),
+                          report=_REPORT, experiments=args.task)
+    for note in plan.skipped:
         print(f"skip {note}")
-    if not chosen:
-        print(f"nothing to cancel in {data['batch_id']}")
+    if not plan.chosen:
+        print(f"nothing to cancel in {plan.receipt['batch_id']}")
         return 0
-    print(f"cancel in {data['batch_id']} on {host}:")
-    for item in chosen:
+    print(f"cancel in {plan.receipt['batch_id']} on {plan.host}:")
+    for item in plan.chosen:
         print(f"  {item.label:<30} job {item.job_ref}")
     if not args.yes:
         if not sys.stdin.isatty():
@@ -1277,85 +804,51 @@ def _cancel(args) -> int:
         if input("Cancel? [y/N] ").strip().lower() not in ("y", "yes"):
             print("not cancelled")
             return 1
-    receipt = Receipt(str(path), data)
-    receipt.mirror_to(ports.filesystem, f"{data['batch_dir']}/receipt.json")
-    submitter = bundle.submitter(ports.executor)
-    failed = 0
-    for item in chosen:
-        result = submitter.cancel(item.job_ref)
-        control.record_cancel(receipt, item, result.ok, result.detail)
-        print(f"{'cancelled' if result.ok else 'could not cancel'} {item.label}: {result.detail}")
-        failed += not result.ok
-    return 1 if failed else 0
+    outcomes = cancel_jobs(plan)
+    for outcome in outcomes:
+        print(f"{'cancelled' if outcome.ok else 'could not cancel'} {outcome.item.label}: "
+              f"{outcome.detail}")
+    return 1 if any(not outcome.ok for outcome in outcomes) else 0
 
 
 def _logs(args) -> int:
-    from naavik.launcher.services import control
-
-    _, data = _load_receipt(args)
-    host, _, ports, files = _batch_files(args, data)
-    relative = control.log_path(data, files.tables, args.task, args.attempt)
-    path = f"{data['batch_dir']}/{relative}"
+    log = experiment_log(args.batch_id, args.task, receipts_dir=args.receipts,
+                         selection=_selection(args), report=_REPORT, attempt=args.attempt)
     if args.follow:
         try:
-            return ports.executor.stream(["tail", "-n", "+1", "-F", path])
+            return log.executor.stream(["tail", "-n", "+1", "-F", log.path])
         except KeyboardInterrupt:
             return 0                     # stops following; the task goes on
-    result = ports.executor.run(["cat", path])
+    result = log.executor.run(["cat", log.path])
     if result.status != 0:
-        raise HpcError(f"no log at {host}:{path} yet ({result.stderr.strip()})")
+        raise HpcError(f"no log at {log.host}:{log.path} yet ({result.stderr.strip()})")
     sys.stdout.write(result.stdout)
     return 0
 
 
 def _fetch(args) -> int:
-    from naavik.launcher.ports.targets import ports_for
-    from naavik.launcher.scheduler import get_scheduler
     from naavik.launcher.services import fetch as fetching
-    from naavik.launcher.services.resume import task_index
-    from naavik.launcher.services.status import fetch_batches, missing_files, task_rows
 
-    _, receipt = _load_receipt(args)
-    if not receipt.get("staged"):
-        raise HpcError(f"{receipt['batch_id']} never reached the cluster ({receipt.get('status')}); "
-                       "there is nothing to fetch")
-    host, scheduler, _ = _receipt_target(args, receipt)
-    if host.is_local and args.dest is None:
-        # Its results are already on this machine; copying needs a reason.
+    plan = prepare_fetch(
+        args.batch_id, receipts_dir=args.receipts, selection=_selection(args), report=_REPORT,
+        experiments=args.task, state=args.state, checkpoints=args.checkpoints,
+        include=args.include, logs=not args.no_logs, destination=args.dest)
+    receipt = plan.receipt
+    if plan.results_here is not None:
         print(f"{receipt['batch_id']} ran on this machine; its results are in "
-              f"{receipt['batch_dir']} (pass --dest to copy them elsewhere)")
+              f"{plan.results_here} (pass --dest to copy them elsewhere)")
         return 0
-    _require_tools(*host.tools(transfer=True))
-    ports = ports_for(host, progress=_progress)
-    executor = ports.executor
-    bundle = get_scheduler(scheduler)
-    batch_dir = receipt["batch_dir"]
-    live = bundle.user_job_states(executor) if bundle.user_job_states else {}
-    files = fetch_batches(executor, [batch_dir]).get(batch_dir)
-    if problem := missing_files(receipt, files):
-        raise HpcError(f"{problem} on {host}")
-    rows = task_rows(receipt, files, live)
-    tasks, skipped = fetching.select(receipt, rows, task_index(files.tables), args.task, args.state)
-    for name, reason in skipped:
-        print(f"skip {name}: {reason}")
-    if not tasks:
-        raise HpcError("no experiment to fetch (see above)")
-    listing = fetching.plan_files(executor, batch_dir, tasks, args.checkpoints, args.include)
-    if not args.no_logs:
-        fetching.add_logs(executor, batch_dir, receipt, tasks, listing)
-    local_root = (args.dest or Path("hpc-results")) / receipt["batch_id"]
-    present, present_bytes = fetching.already_here(listing, str(local_root))
-    total = sum(listing.values())
-    print(f"fetch {receipt['batch_id']}: {len(tasks)} experiment(s) from {host} into {local_root}")
-    for task in tasks:
+    print(f"fetch {receipt['batch_id']}: {len(plan.tasks)} experiment(s) from {plan.host} "
+          f"into {plan.local_root}")
+    for task in plan.tasks:
         checkpoint = (", ".join(f"iteration {it}" for _, it in task.checkpoints)
                       if task.checkpoints else "no checkpoint")
         print(f"  {task.task:<30} {task.state:<24} {checkpoint}")
-    print(f"{len(listing)} file(s), {_size(total)}; already here: {present} file(s), "
-          f"{_size(present_bytes)}")
+    print(f"{len(plan.files)} file(s), {_size(plan.total_bytes)}; already here: {plan.present} "
+          f"file(s), {_size(plan.present_bytes)}")
     if args.dry_run:
         return 0
-    to_fetch = total - present_bytes
+    to_fetch = plan.bytes_to_fetch
     if to_fetch > fetching.CONFIRM_BYTES and not args.yes:
         if not sys.stdin.isatty():
             print(f"error: {_size(to_fetch)} to download; pass --yes to confirm", file=sys.stderr)
@@ -1363,23 +856,14 @@ def _fetch(args) -> int:
         if input(f"Download {_size(to_fetch)}? [y/N] ").strip().lower() not in ("y", "yes"):
             print("not fetched")
             return 1
-    transfer = ports.transfer
-    summary = transfer.fetch(batch_dir, sorted(listing), str(local_root))
-    verified = {}
-    for task in tasks:
-        for relative, _ in task.checkpoints:
-            problems = fetching.verify_checkpoint(str(local_root / relative))
-            verified[relative] = problems
-            for problem in problems:
-                print(f"warning: checkpoint {relative}: {problem}", file=sys.stderr)
-    index = fetching.write_index(str(local_root), receipt, str(host), tasks, verified, summary)
-    bad = sum(1 for problems in verified.values() if problems)
+    result = fetch_sessions(plan, report=_REPORT)
+    summary, verified, bad = result.summary, result.verified, result.bad_checkpoints
     print(f"fetched {summary.fetched} of {summary.files} file(s) ({_size(summary.bytes)}); "
           f"{summary.files - summary.fetched} were already here")
     if verified:
         print(f"checkpoints: {len(verified) - bad} verified" + (f", {bad} with problems" if bad else ""))
-    print(f"results: {local_root}  (index: {index})")
-    print(f"view: tensorboard --logdir {local_root / 'tasks'}")
+    print(f"results: {plan.local_root}  (index: {result.index})")
+    print(f"view: tensorboard --logdir {plan.local_root / 'tasks'}")
     return 1 if bad else 0
 
 
@@ -1445,7 +929,7 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
             return _probe_python(profile)
         if args.command == "launch":
             return _submit(args, profile)
-        compiled, _ = _compile(args, profile)
+        compiled = _compile(args, profile).compiled
     except HpcError as error:  # includes PlanError, with every problem
         print(f"error: {error}", file=sys.stderr)
         if isinstance(error, TransportError):

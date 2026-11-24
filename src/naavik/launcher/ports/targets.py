@@ -90,15 +90,17 @@ class Ports:
     transfer: Any
 
 
-def ports_for(target: Target, progress: Callable[[str], None] | None = None) -> Ports:
+def ports_for(target: Target, progress: Callable[[str], None] | None = None, *,
+              live_terminal: bool = True) -> Ports:
     """The executor, filesystem, and file transfer reaching `target`.
     `progress` receives the transfer's periodic progress lines when standard
     error is not a terminal (an IDE console, a log); on a terminal the
-    transfer shows its own live line."""
+    transfer shows its own live line, unless `live_terminal` is False (a
+    server whose clients are elsewhere): then `progress` always gets them."""
     if target.is_local:
         return Ports(LocalExecutor(), LocalFilesystem(), LocalFileTransfer())
     executor = SshExecutor(target.host)
-    if sys.stderr.isatty() or progress is None:
+    if live_terminal and (sys.stderr.isatty() or progress is None):
         transfer = RsyncTransfer(target.host, show_progress=sys.stderr.isatty())
     else:
         transfer = RsyncTransfer(target.host, report=progress)
