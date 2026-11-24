@@ -18,6 +18,7 @@ import time
 import uuid
 
 from naavik.launcher.errors import HpcError
+from naavik.launcher.names import check_command_argument
 from naavik.launcher.compile.plan import ExecutionContext
 from naavik.launcher.ports import ExecResult, FetchSummary, Stat
 from naavik.launcher.ports.shell import exec_script
@@ -48,13 +49,20 @@ def ssh_reason(stderr: str) -> str:
     return "; ".join(lines) or "ssh exited 255 without a message"
 
 
+def _require_destination(host) -> None:
+    """Refuse a host that `ssh` or `rsync` would read as an option."""
+    if problem := check_command_argument(host, "the SSH host"):
+        raise ValueError(problem)
+
+
 class SshExecutor:
     def __init__(self, host: str, ssh: tuple[str, ...] = ("ssh",)):
+        _require_destination(host)
         self.host = host
         self.ssh = tuple(ssh)
 
     def _command(self, remote: list[str]) -> list[str]:
-        return [*self.ssh, *SSH_OPTIONS, self.host, "--", shlex.join(remote)]
+        return [*self.ssh, *SSH_OPTIONS, "--", self.host, shlex.join(remote)]
 
     def run_bytes(self, argv: list[str], data: bytes | None = None,
                   timeout: float | None = None) -> tuple[int, bytes, str]:
@@ -181,6 +189,7 @@ class RsyncTransfer:
     def __init__(self, host: str, ssh: tuple[str, ...] = ("ssh",), rsync: str = "rsync",
                  show_progress: bool = False, report=None, report_interval: float = 30.0,
                  clock=time.monotonic):
+        _require_destination(host)
         self.host = host
         self.ssh = tuple(ssh)
         self.rsync = rsync

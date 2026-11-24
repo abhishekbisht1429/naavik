@@ -21,6 +21,20 @@ def check_name(value: Any, what: str) -> str | None:
     return None
 
 
+def check_command_argument(value: Any, what: str) -> str | None:
+    """The problem with `value` as an argument given to a program (`ssh`,
+    `rsync`, `git`), or None. A value starting with '-' would be read as an
+    option (e.g. `-oProxyCommand=...` runs a command), so it is refused, as
+    are whitespace and control characters, which no host or URL has."""
+    if not isinstance(value, str) or not value:
+        return f"{what} must be a non-empty string; got {value!r}"
+    if value.startswith("-"):
+        return f"{what} must not start with '-' (it would be read as an option); got {value!r}"
+    if any(character.isspace() or not character.isprintable() for character in value):
+        return f"{what} must not contain whitespace or control characters; got {value!r}"
+    return None
+
+
 #: A mission's id, as `compile_plan` makes it: `<name>-<UTC time>-<commit[:12]>`.
 _MISSION_ID = re.compile(r"\A[A-Za-z0-9_-]+-\d{8}T\d{6}Z-[0-9a-f]{12}\Z")
 

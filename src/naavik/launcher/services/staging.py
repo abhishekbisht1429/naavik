@@ -11,6 +11,7 @@ import os
 import tempfile
 
 from naavik.launcher.errors import HpcError
+from naavik.launcher.names import check_command_argument
 from naavik.launcher.ports import FileTransfer, RemoteExecutor
 
 
@@ -19,6 +20,8 @@ class SourceStager:
                  strategy: str = "bundle", url: str | None = None):
         if strategy not in ("bundle", "fetch") or (strategy == "fetch") != (url is not None):
             raise ValueError("strategy 'fetch' needs a url; 'bundle' takes none")
+        if url is not None and (problem := check_command_argument(url, "the clone url")):
+            raise ValueError(problem)
         self.repository = repository
         self.executor = executor
         self.transfer = transfer
@@ -45,7 +48,7 @@ class SourceStager:
                        self.repository.bundle_ref(sha)], "git fetch")
         else:
             origin = self.url
-            self._git(["clone", "--quiet", "--no-checkout", origin, target], "git clone")
+            self._git(["clone", "--quiet", "--no-checkout", "--", origin, target], "git clone")
         verify = self.executor.run(["git", "-C", target, "cat-file", "-e", f"{sha}^{{commit}}"])
         if verify.status != 0:
             raise HpcError(f"commit {sha} is not reachable from {origin}")
