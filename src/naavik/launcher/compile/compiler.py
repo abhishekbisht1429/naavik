@@ -30,7 +30,7 @@ from naavik.launcher import EXECUTION_PROTOCOL_VERSION, task_module
 from naavik.launcher.config import address as addresses
 from naavik.launcher.compile import data as data_module
 from naavik.launcher.compile.data import LocalFacts
-from naavik.launcher.errors import HpcError, Problems
+from naavik.launcher.errors import HpcError, Problem, Problems
 from naavik.launcher.names import hash_bytes, hash_value
 from naavik.launcher.compile.plan import (
     Artifact,
@@ -938,8 +938,9 @@ def _expand(manifest, session_of, dialect, problems, chosen=None, files_of=None)
                     into = _check_into(experiment, origin, base_session, overrides, matrix,
                                        e_where, found)
                 if found is not problems:
-                    for problem in found._items:
-                        problems.add(f"{problem} (in {path})")
+                    for problem in found:
+                        problems.add(Problem(f"{problem.message} (in {path})",
+                                             problem.kind, problem.location))
                 per_file.append((path, session, matrix, into))
             sources: list = [None]
             if origin is not None:

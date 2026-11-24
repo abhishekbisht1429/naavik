@@ -253,3 +253,27 @@ documented in [`ModuleResource`](../concepts/module-resource.md#members).
 
 **See also:** [built-in components](builtin-components.md) for the components
 these APIs register and configure.
+
+## Launcher errors
+
+```python
+from naavik.launcher import HpcError, Item, Location, PlanError, Problem, ProblemKind
+```
+
+`PlanError` (an `HpcError`) is raised when a mission, project or hosts file
+cannot be compiled, with every problem found:
+
+- `problems`: the messages, as the CLI prints them;
+- `located`: the same problems as `Problem(message, kind, location)`, in the
+  same order. `location` is a `Location(file, path)` -- `path` the keys and
+  list positions (`Item(index, name)`) leading to the value -- or None when
+  it is not known. `as_json()` gives `{message, kind, location: {file,
+  path}}`.
+
+A program acting on a problem branches on `kind`, never on the message,
+whose wording may change. The kinds are `unknown_key`, `missing_key`,
+`invalid_value`, `unknown_component`, `missing_reference`, `conflict` and
+`other` (any problem not yet classified). The set only grows; a kind is
+never renamed. Locations use the current key names: a file written with
+earlier names (see [Earlier names](earlier-names.md)) gets its messages but
+no locations.

@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from naavik.launcher.errors import Problems
+from naavik.launcher.errors import Item, Location, ProblemKind, Problems
 from naavik.launcher.names import check_name
 
 _SIZE = re.compile(r"\A(\d+)([KMGT]?)\Z")
@@ -97,47 +97,83 @@ def parse_duration(value: Any) -> int | None:
     return int(match.group(1)) * _DURATION_FACTORS[match.group(2)]
 
 
-class _Reader:
-    """Reads one mapping strictly, collecting problems."""
+def _location(where: str | Location, *segments: str | Item) -> Location | None:
+    """`where`'s child as a Location, or None when `where` is plain text."""
+    return _child(where, *segments) if isinstance(where, Location) else None
 
-    def __init__(self, raw: Any, where: str, problems: Problems,
+
+def _child(where: str | Location, *segments: str | Item) -> str | Location:
+    """The location inside `where`: a `Location` stays one; text gets the
+    same text it always had (`where.key`, `where[0]`)."""
+    if isinstance(where, Location):
+        for segment in segments:
+            where = where / segment
+        return where
+    return str(Location(where, segments))
+
+
+_MISSING_KEY = ProblemKind.MISSING_KEY
+_INVALID = ProblemKind.INVALID_VALUE
+
+
+class _Reader:
+    """Reads one mapping strictly, collecting problems.
+
+    `where` is the mapping's `Location` (its text starts every message), or
+    plain text for a caller that does not know it yet: the messages are the
+    same, only without a location.
+    """
+
+    def __init__(self, raw: Any, where: str | Location, problems: Problems,
                  allowed: frozenset[str] | set[str],
                  refused: Mapping[str, str] | None = None):
         self.where = where
         self.problems = problems
         if not isinstance(raw, Mapping):
-            problems.add(f"{where} must be a mapping")
+            self._add(f"{where} must be a mapping", _INVALID)
             raw = {}
         self.raw = raw
         for key in raw:
             if refused and key in refused:
-                problems.add(f"{where}.{key}: {refused[key]}")
+                self._add(f"{where}.{key}: {refused[key]}", ProblemKind.UNKNOWN_KEY, key)
             elif key not in allowed:
-                problems.add(
+                self._add(
                     f"{where}: unknown field '{key}' (allowed: "
-                    f"{', '.join(sorted(allowed))})"
+                    f"{', '.join(sorted(allowed))})",
+                    ProblemKind.UNKNOWN_KEY, key,
                 )
+
+    def at(self, key: str) -> str | Location:
+        """The location of `key` in this mapping, to read a nested one."""
+        return _child(self.where, key)
+
+    def _add(self, message: str, kind: ProblemKind, key: str | None = None) -> None:
+        if not isinstance(self.where, Location):
+            self.problems.add(message)
+            return
+        self.problems.add(message, kind=kind,
+                          at=self.where if key is None else self.where / str(key))
 
     def get(self, key, default=None, *, required=False):
         if key not in self.raw:
             if required:
-                self.problems.add(f"{self.where}.{key} is required")
+                self._add(f"{self.where}.{key} is required", _MISSING_KEY, key)
             return default
         return self.raw[key]
 
     def string(self, key, default=None, *, required=False):
         value = self.get(key, default, required=required)
         if value is not None and (not isinstance(value, str) or not value):
-            self.problems.add(f"{self.where}.{key} must be a non-empty string")
+            self._add(f"{self.where}.{key} must be a non-empty string", _INVALID, key)
             return default
         return value
 
     def choice(self, key, choices, default=None, *, required=False):
         value = self.get(key, default, required=required)
         if value is not None and value not in choices:
-            self.problems.add(
+            self._add(
                 f"{self.where}.{key} must be one of {', '.join(choices)}; "
-                f"got {value!r}"
+                f"got {value!r}", _INVALID, key,
             )
             return default
         return value
@@ -148,9 +184,9 @@ class _Reader:
                 isinstance(value, bool) or not isinstance(value, int)
                 or value < minimum
         ):
-            self.problems.add(
+            self._add(
                 f"{self.where}.{key} must be an integer >= {minimum}; "
-                f"got {value!r}"
+                f"got {value!r}", _INVALID, key,
             )
             return default
         return value
@@ -158,7 +194,7 @@ class _Reader:
     def boolean(self, key, default=None):
         value = self.get(key, default)
         if not isinstance(value, bool):
-            self.problems.add(f"{self.where}.{key} must be a boolean")
+            self._add(f"{self.where}.{key} must be a boolean", _INVALID, key)
             return default
         return value
 
@@ -167,16 +203,14 @@ class _Reader:
         if not isinstance(value, list) or not all(
                 isinstance(item, str) and item for item in value
         ):
-            self.problems.add(
-                f"{self.where}.{key} must be a list of non-empty strings"
-            )
+            self._add(f"{self.where}.{key} must be a list of non-empty strings", _INVALID, key)
             return tuple(default)
         return tuple(value)
 
     def absolute_path(self, key, default=None, *, required=False):
         value = self.string(key, default, required=required)
         if value is not None and not posixpath.isabs(value):
-            self.problems.add(f"{self.where}.{key} must be an absolute path")
+            self._add(f"{self.where}.{key} must be an absolute path", _INVALID, key)
             return default
         return value
 
@@ -313,7 +347,10 @@ def parse_profiles(raw: Any, selected: str | None, source: str) -> Profile:
     for problem in renaming_problems:
         problems.add(problem)
     problems.raise_if_any()
-    top = _Reader(raw, source, problems, {"default_host", "hosts"})
+    # Locations are in the current names: a file written with earlier ones
+    # gets none (they would point at keys it does not have).
+    at = Location(source) if not renamed else source
+    top = _Reader(raw, at, problems, {"default_host", "hosts"})
     hosts = top.get("hosts", required=True)
     if not isinstance(hosts, Mapping) or not hosts:
         if hosts is not None:
@@ -323,9 +360,12 @@ def parse_profiles(raw: Any, selected: str | None, source: str) -> Profile:
     if name is None:
         problems.add(f"{source}: no host selected; pass --host or set default_host")
     elif name not in hosts:
-        problems.add(f"{source}: host '{name}' not found (have: {', '.join(sorted(hosts))})")
+        problems.add(f"{source}: host '{name}' not found (have: {', '.join(sorted(hosts))})",
+                     kind=ProblemKind.MISSING_REFERENCE, at=_location(at, "hosts"))
     problems.raise_if_any()
-    profile = _parse_profile(hosts[name], f"{source}:hosts.{name}", name, problems)
+    host_at = (Location(source, ("hosts", name), file_separator=":") if not renamed
+               else f"{source}:hosts.{name}")
+    profile = _parse_profile(hosts[name], host_at, name, problems)
     problems.raise_if_any()
     mine = tuple(item for item in renamed if not item.startswith("hosts.")
                  or item.startswith(f"hosts.{name}:"))
@@ -359,7 +399,7 @@ def _parse_profile(raw, where, name, problems) -> Profile:
         problems.add(f"{where}.connection must be `local` (this machine) or "
                      f"{{ssh: <host or ~/.ssh/config alias>}}; got {connection!r}")
 
-    directories = _Reader(reader.get("directories", {}, required=True), f"{where}.directories",
+    directories = _Reader(reader.get("directories", {}, required=True), _child(where, "directories"),
                           problems, {"missions", "python_environments", "datasets"})
     roots = {inside: directories.absolute_path(written, required=True)
              for written, inside in (("missions", "batches"), ("python_environments", "envs"),
@@ -379,16 +419,16 @@ def _parse_profile(raw, where, name, problems) -> Profile:
             scheduler = kinds[kind]
             settings = SCHEDULERS[scheduler].parse_settings(
                 {key: value for key, value in scheduler_raw.items() if key != "kind"},
-                f"{where}.scheduler", problems, _Reader)
+                _child(where, "scheduler"), problems, _Reader)
 
-    shell = _Reader(reader.get("shell_commands_before", {}), f"{where}.shell_commands_before",
+    shell = _Reader(reader.get("shell_commands_before", {}), _child(where, "shell_commands_before"),
                     problems, {"everything", "environment_build", "data_preparation", "experiments"})
     hooks = {inside: shell.strings(written) for written, inside in (
         ("everything", "common"), ("environment_build", "setup"),
         ("data_preparation", "prepare"), ("experiments", "task"))}
 
     env_reader = _Reader(
-        reader.get("python_environment", {}), f"{where}.python_environment", problems,
+        reader.get("python_environment", {}), _child(where, "python_environment"), problems,
         {"kind", "interpreter_from", "site_interpreter", "use_existing",
          "conda_packages", "activate_with_conda_run", "bootstrap_interpreter"},
     )
@@ -396,7 +436,7 @@ def _parse_profile(raw, where, name, problems) -> Profile:
     if "site_interpreter" in env_reader.raw:
         id_reader = _Reader(
             env_reader.raw["site_interpreter"],
-            f"{where}.python_environment.site_interpreter", problems,
+            _child(where, "python_environment", "site_interpreter"), problems,
             {"implementation", "version", "executable", "platform"},
         )
         fields = {
@@ -417,11 +457,11 @@ def _parse_profile(raw, where, name, problems) -> Profile:
 
     def step(key):
         """(location, resources) of `environment_build` / `data_preparation`."""
-        step_reader = _Reader(reader.get(key, {}), f"{where}.{key}", problems, {"on", "allocation"})
+        step_reader = _Reader(reader.get(key, {}), _child(where, key), problems, {"on", "allocation"})
         location = STEP_LOCATIONS[step_reader.choice("on", tuple(STEP_LOCATIONS), "compute_node")
                                   or "compute_node"]
         resources = parse_resources(step_reader.get("allocation", DEFAULT_SETUP_RESOURCES),
-                                    f"{where}.{key}.allocation", problems)
+                                    _child(where, key, "allocation"), problems)
         return location, resources
 
     setup_location, setup_resources = step("environment_build")
@@ -466,7 +506,7 @@ def _parse_profile(raw, where, name, problems) -> Profile:
         local=local,
         worktree=CODE_FROM[code_from],
         snapshot_limit=snapshot_limit or 0,
-        data=_parse_data_modes(reader.get("dataset_delivery"), f"{where}.dataset_delivery",
+        data=_parse_data_modes(reader.get("dataset_delivery"), _child(where, "dataset_delivery"),
                                problems),
         preparation_resources=preparation_resources,
     )
@@ -599,12 +639,14 @@ def parse_resources(raw, where, problems) -> Resources | None:
     walltime = reader.string("walltime")
     seconds = parse_walltime(walltime) if walltime else None
     if walltime and seconds is None:
-        problems.add(f"{where}.walltime must be [D-]HH:MM:SS; got {walltime!r}")
+        problems.add(f"{where}.walltime must be [D-]HH:MM:SS; got {walltime!r}",
+                     kind=_INVALID, at=_location(where, "walltime"))
     gpus = reader.positive_int("gpus", 0, minimum=0)
     cpus = reader.positive_int("cpus")
     memory = reader.string("memory")
     if memory and parse_size(memory) is None:
-        problems.add(f"{where}.memory must be a size such as 64G; got {memory!r}")
+        problems.add(f"{where}.memory must be a size such as 64G; got {memory!r}",
+                     kind=_INVALID, at=_location(where, "memory"))
     if len(problems) > problems_before:
         return None
     return Resources(walltime, seconds, gpus or 0, cpus, memory, {})
@@ -652,8 +694,11 @@ def parse_project(raw: Any, source: str) -> Project:
     for problem in renaming_problems:
         problems.add(problem)
     problems.raise_if_any()
-    reader = _Reader(raw, source, problems, PROJECT_KEYS)
-    defaults = _Reader(reader.get("quick_run_defaults", {}), f"{source}.quick_run_defaults",
+    # Locations are in the current names: a file written with earlier ones
+    # gets none (they would point at keys it does not have).
+    at = Location(source) if not renamed else source
+    reader = _Reader(raw, at, problems, PROJECT_KEYS)
+    defaults = _Reader(reader.get("quick_run_defaults", {}), _child(at, "quick_run_defaults"),
                        problems, {"per_experiment", "max_parallel_experiments", "host"})
     resources = defaults.get("per_experiment", {})
     if not isinstance(resources, Mapping):
@@ -703,16 +748,20 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
         key: _PROFILE_KEY_MESSAGE
         for key in PROFILE_KEYS | {"profile", "account", "partition", "qos"}
     }
-    reader = _Reader(raw, source, problems, MISSION_FILE_KEYS, refused=refused)
+    # Locations are in the current names: a file written with earlier ones
+    # gets none (they would point at keys it does not have).
+    at = Location(source) if not renamed else source
+    reader = _Reader(raw, at, problems, MISSION_FILE_KEYS, refused=refused)
 
     version = reader.get("format_version", required=True)
     if version is not None and version != 1:
-        problems.add(f"{source}.format_version must be 1; got {version!r}")
+        problems.add(f"{source}.format_version must be 1; got {version!r}",
+                     kind=_INVALID, at=_location(at, "format_version"))
     name = reader.get("name", required=True)
-    if name is not None and (problem := check_name(name, f"{source}.name")):
+    if name is not None and (problem := check_name(name, _child(at, "name"))):
         problems.add(problem)
 
-    transfer = _Reader(reader.get("code_transfer", {}), f"{source}.code_transfer", problems,
+    transfer = _Reader(reader.get("code_transfer", {}), _child(at, "code_transfer"), problems,
                        {"method", "commit", "clone_url"})
     method = transfer.choice("method", tuple(TRANSFER_METHODS), "git_bundle")
     strategy = TRANSFER_METHODS[method or "git_bundle"]
@@ -723,7 +772,7 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
     if strategy == "bundle" and url is not None:
         problems.add(f"{source}.code_transfer.clone_url is only used with method 'git_clone'")
 
-    code = _Reader(reader.get("code", {}, required=True), f"{source}.code",
+    code = _Reader(reader.get("code", {}, required=True), _child(at, "code"),
                    problems, {"framework_from", "python_paths"})
     framework_from = code.choice("framework_from", tuple(FRAMEWORK_FROM), required=True)
     framework = FRAMEWORK_FROM.get(framework_from)
@@ -742,7 +791,7 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
         else:
             code_paths = tuple(posixpath.normpath(path) for path in paths)
 
-    packages = _Reader(reader.get("python_packages", {}), f"{source}.python_packages", problems,
+    packages = _Reader(reader.get("python_packages", {}), _child(at, "python_packages"), problems,
                        {"requirements_file", "python_version"})
     requirements = packages.string("requirements_file")
     python_pin = packages.get("python_version")
@@ -762,7 +811,7 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
             python_pin = None
 
     base_raw = reader.get("base", {}, required=True)
-    base = _Reader(base_raw, f"{source}.base", problems,
+    base = _Reader(base_raw, _child(at, "base"), problems,
                    {"config_file", "session_index", "engine_options"})
     config = base.string("config_file", required=True)
     session_index_given = isinstance(base_raw, Mapping) and "session_index" in base_raw
@@ -786,7 +835,7 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
             problems.add(f"{source}.jobs must be a non-empty mapping")
         else:
             for job_name, job_raw in jobs_raw.items():
-                group = _parse_group(job_name, job_raw, f"{source}.jobs.{job_name}", problems)
+                group = _parse_group(job_name, job_raw, _child(at, "jobs", job_name), problems)
                 if group is not None:
                     groups.append(group)
 
@@ -820,23 +869,25 @@ def _parse_group(name, raw, where, problems) -> Group | None:
                      {"per_experiment", "scheduler_options", "max_parallel_experiments",
                       "stop_grace_period", "recipes"})
     resources = parse_resources(reader.get("per_experiment", {}, required=True),
-                                f"{where}.per_experiment", problems)
+                                _child(where, "per_experiment"), problems)
     options = _scheduler_options(reader.get("scheduler_options"),
-                                 f"{where}.scheduler_options", problems)
+                                 _child(where, "scheduler_options"), problems)
     max_parallel = reader.positive_int("max_parallel_experiments")
     grace = reader.get("stop_grace_period", "120s")
     grace_seconds = parse_duration(grace)
     if grace_seconds is None:
-        problems.add(f"{where}.stop_grace_period must be a duration such as 120s; got {grace!r}")
+        problems.add(f"{where}.stop_grace_period must be a duration such as 120s; got {grace!r}",
+                     kind=_INVALID, at=_location(where, "stop_grace_period"))
     recipes_raw = reader.get("recipes", required=True)
     experiments = []
     if recipes_raw is not None:
         if not isinstance(recipes_raw, list) or not recipes_raw:
-            problems.add(f"{where}.recipes must be a non-empty list")
+            problems.add(f"{where}.recipes must be a non-empty list",
+                         kind=_INVALID, at=_location(where, "recipes"))
         else:
             seen = set()
             for index, recipe_raw in enumerate(recipes_raw):
-                experiment = _parse_experiment(recipe_raw, f"{where}.recipes[{index}]", problems)
+                experiment = _parse_experiment(recipe_raw, _child(where, "recipes", Item(index)), problems)
                 if experiment is None:
                     continue
                 if experiment.name in seen:
@@ -855,14 +906,14 @@ def _parse_experiment(raw, where, problems) -> Experiment | None:
                      {"name", "overrides", "vary", "config_file", "config_files", "from_mission"})
     name = reader.get("name", required=True)
     config = reader.string("config_file")
-    configs = _config_files(reader.get("config_files"), f"{where}.config_files", problems)
+    configs = _config_files(reader.get("config_files"), _child(where, "config_files"), problems)
     if config is not None and reader.get("config_files") is not None:
         problems.add(f"{where}: config_file and config_files cannot both be given (config_file "
                      "names one session config, config_files several)")
     from_mission = None
     if reader.get("from_mission") is not None:
-        from_mission = _parse_from_mission(reader.get("from_mission"), f"{where}.from_mission", problems)
-    if name is not None and (problem := check_name(name, f"{where}.name")):
+        from_mission = _parse_from_mission(reader.get("from_mission"), _child(where, "from_mission"), problems)
+    if name is not None and (problem := check_name(name, _child(where, "name"))):
         problems.add(problem)
         name = None
     overrides = reader.get("overrides", [])
@@ -922,7 +973,7 @@ def _parse_from_mission(raw, where, problems) -> FromMission | None:
         return None
     reader = _Reader(raw, where, problems, FROM_MISSION_KEYS)
     mission_id = reader.get("id", required=True)
-    if mission_id is not None and (problem := check_mission_id(mission_id, f"{where}.id")):
+    if mission_id is not None and (problem := check_mission_id(mission_id, _child(where, "id"))):
         problems.add(problem)
         mission_id = None
     patterns = reader.get("experiments", [])

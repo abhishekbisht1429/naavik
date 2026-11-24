@@ -59,7 +59,7 @@ def parse_settings(raw, where, problems, reader_class, names: str = "hosts_file"
         problems.add(f"{where}.{options_key} must map option names (strings) to string "
                      "or integer values")
         defaults = {}
-    partitions_reader = reader_class(reader.get("partitions", {}), f"{where}.partitions",
+    partitions_reader = reader_class(reader.get("partitions", {}), reader.at("partitions"),
                                      problems, {f"gpu{partition_suffix}", f"cpu{partition_suffix}"})
     # Kept inside as `gpu` / `cpu` (plans name them so).
     partitions = {kind: partitions_reader.string(f"{kind}{partition_suffix}") for kind in ("gpu", "cpu")}
