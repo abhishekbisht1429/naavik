@@ -1,8 +1,13 @@
 """How an action says what it is doing while it runs.
 
-An action never prints: it tells its `Reporter`. The command line prints
-each event as it comes (`ConsoleReporter`), in the order it always did; the
-bridge streams them to its clients; `RecordingReporter` keeps them.
+An action never prints: it tells its `Reporter`. Each report is an
+operation event (`operation.progress`, `.info`, `.note`, `.warning`;
+`naavik.events`). An `OperationReporter` delivers it, in order and in the
+action's own thread, to its listeners, and appends it to an operation's
+`EventLog` when given one (the bridge follows that log). The command line's
+`ConsoleReporter` is an `OperationReporter` whose listener prints each event
+as it comes (`print_operation_event`), in the order it always did;
+`RecordingReporter` keeps them.
 """
 
 from __future__ import annotations
@@ -10,7 +15,9 @@ from __future__ import annotations
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Literal, Protocol
+from typing import Callable, Literal, Protocol, Sequence
+
+from naavik import events
 
 EventKind = Literal["progress", "info", "note", "warning"]
 
@@ -35,50 +42,123 @@ class Reporter(Protocol):
         """Something that may be wrong but did not stop the action."""
 
 
-class ConsoleReporter:
-    """The command line's reporter: each event printed as it comes."""
+# The operation events an action reports.
 
-    live_terminal = True
+@events.event_type("operation.progress")
+@dataclass(frozen=True)
+class OperationProgress:
+    text: str
+
+
+@events.event_type("operation.info")
+@dataclass(frozen=True)
+class OperationInfo:
+    text: str
+
+
+@events.event_type("operation.note")
+@dataclass(frozen=True)
+class OperationNote:
+    text: str
+    #: About how the command was set up, not about its result.
+    diagnostic: bool = False
+
+
+@events.event_type("operation.warning")
+@dataclass(frozen=True)
+class OperationWarning:
+    text: str
+
+
+#: Every report an action makes, as its event type.
+OperationReport = OperationProgress | OperationInfo | OperationNote | OperationWarning
+
+_KINDS: dict[type, EventKind] = {OperationProgress: "progress", OperationInfo: "info",
+                                 OperationNote: "note", OperationWarning: "warning"}
+
+
+class OperationReporter:
+    """A `Reporter` whose reports are operation events: each goes to every
+    listener (called with the event's data, in this thread, in order), then
+    to `log` when given."""
+
+    def __init__(self, log: events.EventLog | None = None, *,
+                 listeners: Sequence[Callable[[OperationReport], None]] = (),
+                 live_terminal: bool = False):
+        self.log = log
+        self.listeners = list(listeners)
+        self.live_terminal = live_terminal
+
+    def _report(self, data: OperationReport) -> None:
+        for listener in self.listeners:
+            listener(data)
+        if self.log is not None:
+            self.log.emit(data)
 
     def progress(self, text: str) -> None:
-        stamp = datetime.now(timezone.utc).strftime("%H:%M:%S")
-        print(f"[{stamp}] {text}", flush=True)
+        self._report(OperationProgress(text))
 
     def info(self, text: str) -> None:
-        print(text)
+        self._report(OperationInfo(text))
 
     def note(self, text: str, *, diagnostic: bool = False) -> None:
-        print(f"note: {text}", file=sys.stderr if diagnostic else sys.stdout)
+        self._report(OperationNote(text, diagnostic))
 
     def warning(self, text: str) -> None:
-        print(f"warning: {text}", file=sys.stderr)
+        self._report(OperationWarning(text))
+
+
+def print_operation_event(data: OperationReport) -> None:
+    """The command line's rendering of one operation event (a progress step
+    stamped with the time it is printed)."""
+    if isinstance(data, OperationProgress):
+        stamp = datetime.now(timezone.utc).strftime("%H:%M:%S")
+        print(f"[{stamp}] {data.text}", flush=True)
+    elif isinstance(data, OperationInfo):
+        print(data.text)
+    elif isinstance(data, OperationNote):
+        print(f"note: {data.text}", file=sys.stderr if data.diagnostic else sys.stdout)
+    elif isinstance(data, OperationWarning):
+        print(f"warning: {data.text}", file=sys.stderr)
+    else:
+        raise TypeError(f"not an operation event: {data!r}")
+
+
+class ConsoleReporter(OperationReporter):
+    """The command line's reporter: each event printed as it comes (and
+    appended to `log` too, when given)."""
+
+    def __init__(self, log: events.EventLog | None = None):
+        super().__init__(log, listeners=[print_operation_event], live_terminal=True)
 
 
 @dataclass(frozen=True)
 class Event:
+    """A report as `RecordingReporter` keeps it."""
+
     kind: EventKind
     text: str
     diagnostic: bool = False
 
+    @classmethod
+    def of(cls, data: OperationReport) -> "Event":
+        return cls(_KINDS[type(data)], data.text, getattr(data, "diagnostic", False))
+
 
 @dataclass
-class RecordingReporter:
+class RecordingReporter(OperationReporter):
     """Keeps every event, in order (a client that reports them later, tests)."""
 
     events: list[Event] = field(default_factory=list)
     live_terminal: bool = False
+    log: events.EventLog | None = None
 
-    def progress(self, text: str) -> None:
-        self.events.append(Event("progress", text))
+    def __post_init__(self):
+        OperationReporter.__init__(self, self.log, listeners=[self._keep],
+                                   live_terminal=self.live_terminal)
 
-    def info(self, text: str) -> None:
-        self.events.append(Event("info", text))
-
-    def note(self, text: str, *, diagnostic: bool = False) -> None:
-        self.events.append(Event("note", text, diagnostic))
-
-    def warning(self, text: str) -> None:
-        self.events.append(Event("warning", text))
+    def _keep(self, data: OperationReport) -> None:
+        self.events.append(Event.of(data))
 
     def texts(self, kind: EventKind) -> list[str]:
         return [event.text for event in self.events if event.kind == kind]
