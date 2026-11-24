@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from naavik.launcher.errors import Item, Location, ProblemKind, Problems
-from naavik.launcher.names import check_name
+from naavik.launcher.names import check_command_argument, check_name
 
 _SIZE = re.compile(r"\A(\d+)([KMGT]?)\Z")
 _SIZE_FACTORS = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
@@ -394,7 +394,10 @@ def _parse_profile(raw, where, name, problems) -> Profile:
         local = True
     elif isinstance(connection, Mapping) and set(connection) == {"ssh"} \
             and isinstance(connection["ssh"], str) and connection["ssh"]:
-        ssh_host = connection["ssh"]
+        if problem := check_command_argument(connection["ssh"], f"{where}.connection.ssh"):
+            problems.add(problem, kind=_INVALID, at=_location(where, "connection", "ssh"))
+        else:
+            ssh_host = connection["ssh"]
     elif connection is not None:
         problems.add(f"{where}.connection must be `local` (this machine) or "
                      f"{{ssh: <host or ~/.ssh/config alias>}}; got {connection!r}")
@@ -767,7 +770,11 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
     strategy = TRANSFER_METHODS[method or "git_bundle"]
     ref = transfer.string("commit", "HEAD")
     url = transfer.string("clone_url")
-    if strategy == "fetch" and url is None:
+    if url is not None and (problem := check_command_argument(
+            url, f"{source}.code_transfer.clone_url")):
+        problems.add(problem, kind=_INVALID, at=_location(at, "code_transfer", "clone_url"))
+        url = None
+    elif strategy == "fetch" and url is None:
         problems.add(f"{source}.code_transfer.clone_url is required with method 'git_clone'")
     if strategy == "bundle" and url is not None:
         problems.add(f"{source}.code_transfer.clone_url is only used with method 'git_clone'")

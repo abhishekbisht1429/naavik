@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from naavik.launcher.errors import HpcError
+from naavik.launcher.names import check_command_argument
 from naavik.launcher.ports.local import LocalExecutor, LocalFilesystem, LocalFileTransfer
 from naavik.launcher.ports.ssh import RsyncTransfer, SshExecutor, SshFilesystem
 
@@ -32,6 +33,8 @@ class Target:
     def __post_init__(self):
         if self.transport not in TRANSPORTS:
             raise ValueError(f"unknown transport {self.transport!r} (known: {', '.join(TRANSPORTS)})")
+        if self.transport == "ssh" and (problem := check_command_argument(self.host, "the SSH host")):
+            raise ValueError(problem)
 
     def __str__(self) -> str:
         return self.host
@@ -80,7 +83,12 @@ def target_of_receipt(receipt: dict) -> Target | None:
         except (KeyError, TypeError, ValueError) as error:
             raise HpcError(f"the receipt's target {recorded!r} is not valid ({error})") from None
     host = receipt.get("ssh_host")
-    return Target("ssh", host) if host else None
+    if not host:
+        return None
+    try:
+        return Target("ssh", host)
+    except ValueError as error:
+        raise HpcError(f"the receipt's ssh_host is not valid ({error})") from None
 
 
 @dataclass(frozen=True)
