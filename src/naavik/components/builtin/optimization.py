@@ -41,6 +41,7 @@ from naavik.components import (
     step,
 )
 from naavik.components.config import DEPENDENCY_BINDINGS_KEY
+from naavik.components.config_schema import NoOptions
 from naavik.components.builtin.parameter_patterns import (
     check_patterns_match,
     matches_any,
@@ -336,6 +337,12 @@ class _OptimizerSettings:
     accumulate_steps: int
 
 
+def _is_metric_driven(scheduler_class: type) -> bool:
+    """Whether a scheduler's `step` takes a metric (ReduceLROnPlateau and
+    its subclasses) rather than counting steps."""
+    return issubclass(scheduler_class, optim.lr_scheduler.ReduceLROnPlateau)
+
+
 @activates("optimizer_step")
 @requires_resource("ddp")
 @resource("optimizer", session_type="training")
@@ -380,7 +387,11 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
         self._iteration: int | None = None
         self._group_size = 1
         self._group_start = 1
+        self._first_iteration: int | None = None
         self._backward_iteration: int | None = None
+        # The iteration whose update `step` last applied: running it again
+        # (the runtime's retry after a later failure) would apply it twice.
+        self._stepped_iteration: int | None = None
 
     # -- configuration ------------------------------------------------------
 
@@ -446,16 +457,18 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
                 "optimizer.lr_scheduler.stages must be a non-empty list"
             )
         stages = []
+        metric_driven = []
         for index, stage_value in enumerate(stages_value):
             stage = _normalize_spec(
                 stage_value, f"optimizer.lr_scheduler.stages[{index}]"
             )
-            _resolve_class(
+            scheduler_class = _resolve_class(
                 optim.lr_scheduler,
                 stage["name"],
                 optim.lr_scheduler.LRScheduler,
                 "scheduler",
             )
+            metric_driven.append(_is_metric_driven(scheduler_class))
             if "optimizer" in stage["kwargs"]:
                 raise ValueError(
                     "Scheduler kwargs must not contain 'optimizer'; it is "
@@ -506,6 +519,22 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
                     "a single scheduler stage"
                 )
             metric_key = metric_key.strip()
+        # Checked here, not at the first step: a metric-driven schedule
+        # stepped without its metric fails mid-run, and a metric handed to
+        # any other schedule is taken as its `epoch` argument.
+        if any(metric_driven) and (metric_key is None or len(stages) != 1):
+            name = stages[metric_driven.index(True)]["name"]
+            raise ValueError(
+                f"optimizer.lr_scheduler: {name} steps on a metric, so it must "
+                "be the only stage and lr_scheduler.metric_key must name the "
+                "iteration_context value it reads"
+            )
+        if metric_key is not None and not metric_driven[0]:
+            raise ValueError(
+                f"optimizer.lr_scheduler.metric_key is given, but "
+                f"{stages[0]['name']} does not step on a metric (it would take "
+                "the metric as its epoch); metric_key is for ReduceLROnPlateau"
+            )
 
         return {
             "stages": stages,
@@ -643,6 +672,9 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
 
     @override
     def setup(self, session: Session) -> None:
+        # The first iteration this run computes (set by `begin_iteration`):
+        # gradients from before it were never computed here.
+        self._first_iteration = None
         wrapped_model = self.get_dependency("ddp").wrapped_model
         self._module = _unwrapped(wrapped_model)
         self._max_iterations = session.session_config.max_iterations
@@ -974,6 +1006,13 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
         `backward` -- is closed first.
         """
         self.close_contexts()
+        if self._stepped_iteration == iteration:
+            raise RuntimeError(
+                f"Iteration {iteration} failed after its optimizer step: its "
+                "update was already applied to the model, the optimizer and "
+                "the schedule, so running it again would apply it twice. "
+                "Resume from the last checkpoint instead."
+            )
         self._processed = set()
         self._stepped = False
         accumulate_steps = self._settings.accumulate_steps
@@ -982,13 +1021,17 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
             or iteration % accumulate_steps == 0
             or iteration >= self._max_iterations
         )
-        # The group this iteration belongs to. Only the last group of a run
-        # can be short; its losses are averaged over its own size.
-        self._group_start = (
-            (iteration - 1) // accumulate_steps * accumulate_steps + 1
-        )
+        # The group this iteration belongs to. Only the first and the last
+        # group of a run can be short; their losses are averaged over their
+        # own size. The first is short when the run starts mid-group (resumed
+        # or extended there): the group's earlier micro-batches ran in
+        # another run, and their gradients are not here to be averaged.
+        if self._first_iteration is None:
+            self._first_iteration = iteration
+        absolute_start = (iteration - 1) // accumulate_steps * accumulate_steps + 1
+        self._group_start = max(absolute_start, self._first_iteration)
         group_end = min(
-            self._group_start + accumulate_steps - 1, self._max_iterations,
+            absolute_start + accumulate_steps - 1, self._max_iterations,
         )
         self._group_size = max(1, group_end - self._group_start + 1)
         if self._backward_iteration == iteration:
@@ -1165,6 +1208,9 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
         schedule then does not advance either, since no step was taken.
         """
         skipped = False
+        # Even a step fp16 skips has changed the scaler, so the iteration is
+        # never run again either way.
+        self._stepped_iteration = self._iteration
         if self._grad_scaler is not None:
             scale = self._grad_scaler.get_scale()
             self._grad_scaler.step(self._optimizer)
@@ -1221,6 +1267,7 @@ class ForwardContext(LifecycleHook):
     """Open each iteration on the optimizer before the forward pass runs."""
 
     call_every = 1
+    config_schema = NoOptions
 
     @override
     def pre_session(self, session: Session) -> None:
@@ -1340,6 +1387,23 @@ class FreezeGradientsConfig:
         self.rules = tuple(rules)
 
 
+def _check_cutoff_ends_a_group(until: int, accumulate_steps: int, max_iterations: int,
+                               path: str) -> None:
+    """Gradients are processed once per accumulation group, at its last
+    iteration, so a cutoff inside a group would let the group's frozen
+    micro-batches through (or freeze its unfrozen ones): refuse it."""
+    if until == 0 or until >= max_iterations or until % accumulate_steps == 0:
+        return
+    below = until - until % accumulate_steps
+    choices = (f"{below} or {below + accumulate_steps}" if below
+               else f"{accumulate_steps} (or 0, never frozen)")
+    raise ValueError(
+        f"{path} is {until}, inside an accumulation group of "
+        f"optimizer.accumulate_steps={accumulate_steps}: gradients are "
+        f"processed once per group, so the cutoff must end one. Use {choices}."
+    )
+
+
 @requires_step("backward")
 @step("freeze_gradients", session_type="training")
 class FreezeGradients(GradientProcessor):
@@ -1363,11 +1427,17 @@ class FreezeGradients(GradientProcessor):
     @override
     def run(self, session: Session) -> None:
         if not self._patterns_checked and self._cfg.rules:
-            names = self.get_dependency("optimizer").parameter_names()
+            optimizer = self.get_dependency("optimizer")
+            names = optimizer.parameter_names()
             for index, rule in enumerate(self._cfg.rules):
                 check_patterns_match(
                     rule["match"], names,
                     f"freeze_gradients.rules[{index}].match",
+                )
+                _check_cutoff_ends_a_group(
+                    rule["until_iteration"], optimizer.accumulate_steps,
+                    session.session_config.max_iterations,
+                    f"freeze_gradients.rules[{index}].until_iteration",
                 )
             self._patterns_checked = True
         super().run(session)
@@ -1456,6 +1526,8 @@ class ClipGradients(GradientProcessor):
 @step("optimizer_step", session_type="training")
 class OptimizerStep(Step):
     """Step the optimizer and its schedule on iterations that end a group."""
+
+    config_schema = NoOptions
 
     @override
     def context_reads(self) -> dict[str, str]:

@@ -503,20 +503,11 @@ def test_dino_self_distillation_matches_plain_torch(tmp_path, monkeypatch):
     _run_dino(tmp_path, monkeypatch, pinned=True)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Known hazard: a step with no declared link to the chain is placed "
-        "by the sort, not by its config position. The EMA step, listed after "
-        "the optimizer, runs first in each iteration: an extra update before "
-        "the first forward and none after the last step. The teacher drifts "
-        "from the reference, and AdamW amplifies the resulting loss "
-        "differences into the student's weights. Pin such steps with "
-        "@requires_step until the framework places or rejects them."
-    ),
-)
-def test_dino_with_unplaced_update_steps_matches_plain_torch(tmp_path, monkeypatch):
-    _run_dino(tmp_path, monkeypatch, pinned=False)
+def test_dino_with_an_unplaced_update_step_is_refused(tmp_path, monkeypatch):
+    # Unpinned, the EMA step has no link to the chain: the sort would run it
+    # first in each iteration and the teacher would drift from the reference.
+    with pytest.raises(RuntimeError, match=r"no place in the iteration: 'dino_ema'"):
+        _run_dino(tmp_path, monkeypatch, pinned=False)
 
 
 # -- 3. the real launch path, and a resume --------------------------------------------

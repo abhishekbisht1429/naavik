@@ -330,7 +330,7 @@ def test_pickled_ddp_resource_and_optimizer_run_through_public_session_api(
         assert distributed_calls["initializations"] == [{
             "backend": "gloo",
             "init_method": "tcp://localhost:12355",
-            "rank": -1,
+            "rank": 0,
             "world_size": 1,
         }]
         assert next(session) == 1

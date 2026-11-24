@@ -58,9 +58,9 @@ def test_analyses_of_one_training_setting_are_one_group_over_its_seeds(tmp_path)
     assert not [name for name in columns if "model_checkpoint_path" in name]
     assert result.shared["source iteration"] == 6000
     assert {group.hyperparameters["source optimizer:optimizer.kwargs.lr"] for group in result.groups} == {0.001, 0.01}
-    # Each run's seeds: its own (the same in every analysis) and its source's.
-    assert sorted(group.seeds for group in result.groups) == [
-        [f"session_config.rng_seed=0, source session_config.rng_seed={seed}" for seed in (41, 42)]] * 2
+    # Each run's seeds: its source's. Its own (the same in every analysis)
+    # tells the members apart no more than the group does, so it is left out.
+    assert sorted(group.seeds for group in result.groups) == [["41", "42"]] * 2
 
 
 def test_checkpoints_of_different_iterations_are_never_one_group(tmp_path):

@@ -1,5 +1,9 @@
 """Component name syntax shared by the registry and the session.
 
+Internal to naavik (not part of the public API): the syntax itself is
+documented in the wiring guide, and code outside the framework should use
+instance names as configuration text.
+
 Two kinds of name pass through here, and they are not interchangeable:
 
 * a **registered name** identifies a component *class* (`@resource("logger")`).
@@ -28,13 +32,13 @@ in use could not be given a new meaning later without breaking it.
 
 
 def validate_component_name(name, *, kind: str = "Component name") -> None:
-    """Reject `name` if it uses the reserved instance separator.
-
-    Names that are not strings are left alone: each caller reports a wrong
-    type in its own terms, and this check has nothing to say about one.
-    """
+    """Reject `name` unless it is a non-empty string without the reserved
+    instance separator. A name of another type (`None`, a number) would be
+    registered and then never match any configuration key."""
     if not isinstance(name, str):
-        return
+        raise TypeError(f"{kind} must be a string; got {type(name).__name__} {name!r}")
+    if not name.strip():
+        raise ValueError(f"{kind} must not be empty")
     if INSTANCE_SEPARATOR in name:
         raise ValueError(
             f"{kind} '{name}' must not contain '{INSTANCE_SEPARATOR}': the "

@@ -1915,13 +1915,11 @@ class SessionComponents:
             )
         )
         if using_ddp:
-            warnings.warn(
+            raise ValueError(
                 "ddp.rank_zero_components excludes components that require "
-                f"the DDP resource: {using_ddp}. They are built on rank 0 "
-                "only, so a collective they take part in can hang. Mark them "
-                "@rank_zero_only if they really are rank-zero-only work.",
-                RuntimeWarning,
-                stacklevel=2,
+                f"the DDP resource: {using_ddp}. Built on rank 0 only, a "
+                "collective they take part in would hang the other ranks. Mark "
+                "them @rank_zero_only if they really are rank-zero-only work."
             )
         return rank_zero
 

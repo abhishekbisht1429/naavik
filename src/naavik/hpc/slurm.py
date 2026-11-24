@@ -126,9 +126,9 @@ class SlurmDialect:
                 f"{where}: {', '.join(missing)} must be given on a Slurm host (only the "
                 "builtin scheduler runs an experiment without a limit)")
         if resources.gpus > 0 and "gpu" not in self.settings.partitions:
-            problems.append(f"{where}: requests GPUs but the profile sets no slurm.partitions.gpu")
+            problems.append(f"{where}: requests GPUs but the host sets no scheduler.partitions.gpu_jobs")
         if resources.gpus == 0 and "cpu" not in self.settings.partitions:
-            problems.append(f"{where}: requests no GPUs but the profile sets no slurm.partitions.cpu")
+            problems.append(f"{where}: requests no GPUs but the host sets no scheduler.partitions.cpu_jobs")
         return problems
 
     def signal_lead(self, process_timeout_on_join: float, stop_grace: int) -> int:

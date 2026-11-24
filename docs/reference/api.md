@@ -110,12 +110,6 @@ text `"tag[:min|:max]"`. Options that cannot be met raise `ReportError`.
 name: `weighted_sum(*, weights=None, **terms)`; see
 [`naavik.functions`](generic-steps.md#naavikfunctions).
 
-`naavik.components.naming` holds the instance-name syntax:
-`INSTANCE_SEPARATOR`, `parse_instance_name(name)` (returning the component
-name and the suffix), `format_instance_name`, `is_instance_name` and
-`implementation_of`. It is the only module that parses the separator; see
-[configuring a component more than once](../guide/02-wiring-components.md#configuring-a-component-more-than-once).
-
 ## `Configurator`
 
 | Member | Purpose |

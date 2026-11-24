@@ -43,6 +43,9 @@ class SessionConfig:
 
 
 class SessionPhase(Enum):
+    # PAUSED and INTERRUPTED are never set (a stop is recorded in the run
+    # record); kept because the enum is exported. Remove with the next
+    # deprecation pass.
     NEW = auto()
     READY = auto()
     RUNNING = auto()

@@ -161,29 +161,51 @@ def test_a_hook_read_is_checked_for_a_writer(tmp_path):
     build_session(tmp_path, {"df_reporter": {}, "df_metric": {}})
 
 
-def test_undeclared_steps_keep_their_order(tmp_path):
-    ran = []
-
+def test_a_step_with_no_place_among_the_others_is_refused(tmp_path):
     @step("df_second")
     @requires_step("df_first")
     class Second(Step):
         def run(self, session):
-            ran.append("df_second")
+            pass
 
     @step("df_first")
     class First(Step):
         def run(self, session):
-            ran.append("df_first")
+            pass
 
-    _recording_step("df_independent", ran)
+    # Listed last, it would run first: nothing links it to the other two.
+    _recording_step("df_independent", [])
+
+    with pytest.raises(RuntimeError, match=r"no place in the iteration: 'df_independent'\. "
+                                           r".*@requires_step"):
+        build_session(tmp_path, {"df_second": {}, "df_independent": {}})
+
+
+def test_a_step_placed_by_what_it_requires_runs_after_it(tmp_path):
+    ran = []
+    _recording_step("df_loss", ran, write=["loss"])
+    _recording_step("df_backward", ran, read=["loss"])
+
+    @step("df_after_backward")
+    @requires_step("df_backward")
+    class AfterBackward(Step):
+        def run(self, session):
+            ran.append("df_after_backward")
 
     session = build_session(
-        tmp_path, {"df_second": {}, "df_independent": {}},
+        tmp_path, {"df_after_backward": {}, "df_backward": {}, "df_loss": {}},
     )
     _run_one(session)
+    assert ran == ["df_loss", "df_backward", "df_after_backward"]
 
-    # The order these three got before dataflow existed.
-    assert ran == ["df_first", "df_independent", "df_second"]
+
+def test_steps_that_declare_no_order_at_all_are_accepted(tmp_path):
+    ran = []
+    _recording_step("df_one", ran)
+    _recording_step("df_two", ran)
+    session = build_session(tmp_path, {"df_one": {}, "df_two": {}})
+    _run_one(session)
+    assert sorted(ran) == ["df_one", "df_two"]
 
 
 def test_a_cycle_through_keys_is_reported_with_its_chain(tmp_path):

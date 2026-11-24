@@ -35,8 +35,9 @@ want to configure one. Every post-iteration hook -- `checkpointer`, `logger`,
 | `clip_gradients` | Step | Clips, or only measures, the total gradient norm | [`clip_gradients`](#clip_gradients) |
 | `optimizer_step` | Step | Steps the optimizer and the schedule; the gradients stay until the next iteration (group) begins | none |
 
-`forward_context` and `optimizer_step` have no configuration options. They
-currently do not validate supplied keys, so misspelled keys are silently ignored.
+`forward_context` and `optimizer_step` have no configuration options: an
+entry may hold only their `dependency_bindings`, and any other key is refused
+(a checkpoint written before they refused keys still restores, dropping them).
 
 `optimizer.completed_steps` counts the optimizer steps actually taken in the
 run -- a step `fp16` skipped because its gradients overflowed is not one --
@@ -128,7 +129,7 @@ without a `module.` prefix. A pattern that matches no parameter is an error.
 |---|---|---|
 | `stages` | required | A non-empty list of `{name, kwargs}`; `name` is a class in `torch.optim.lr_scheduler`, `kwargs` its arguments (not `optimizer`) |
 | `milestones` | `[]` | One boundary between each pair of stages: positive, strictly increasing optimizer-step counts. Several stages are combined with `SequentialLR` |
-| `metric_key` | none | Single-stage schedules only: pass `iteration_context[metric_key]` to `scheduler.step(...)` (e.g. `ReduceLROnPlateau`). `optimizer_step` then reads that key, so some step or hook [must write it](../guide/02-wiring-components.md#ordering-by-dataflow) |
+| `metric_key` | none | Required by `ReduceLROnPlateau` (and its subclasses), which must then be the only stage, and refused for every other schedule: pass `iteration_context[metric_key]` to `scheduler.step(...)`. `optimizer_step` then reads that key, so some step or hook [must write it](../guide/02-wiring-components.md#ordering-by-dataflow) |
 
 Scheduler kwargs may use the exact string values `$max_iterations` and
 `$stage_iterations`, resolved when the session starts. The latter is the
@@ -163,7 +164,7 @@ freeze_gradients:
 |---|---|---|
 | `rules` | `[]` (does nothing) | A list of `{match, until_iteration}` |
 | `rules[].match` | required | Parameter-name [patterns](#optimizer) |
-| `rules[].until_iteration` | required | Non-negative integer; the gradients are dropped while `iteration <= until_iteration` |
+| `rules[].until_iteration` | required | Non-negative integer; the gradients are dropped while `iteration <= until_iteration`. With `accumulate_steps` above 1 it must end an accumulation group (a multiple of `accumulate_steps`, 0, or at least the run's length): gradients are processed once per group |
 
 A parameter whose gradient is None is skipped by the optimizer entirely,
 weight decay and moment updates included. The backward pass still computes
@@ -195,21 +196,25 @@ of the step the last iteration took, or none if that iteration did not step
 With `accumulate_steps: k`, each iteration is one micro-batch and the
 optimizer steps on every k-th iteration and on the final one. `backward`
 divides the loss by the size of its group -- k, except for a shorter last
-group when `max_iterations` is not a multiple of k -- so every step applies
-the mean over its micro-batches. DDP skips its gradient all-reduce
+group when `max_iterations` is not a multiple of k, and a shorter first group
+when a resume or an extension starts in the middle of one -- so every step
+applies the mean over the micro-batches it has. DDP skips its gradient all-reduce
 (`no_sync`) on the iterations in between. The schedule advances once per optimizer step, so
 `$max_iterations` resolves to `ceil(max_iterations / k)` and `milestones`
 count optimizer steps.
 
 Gradients of an unfinished group are not checkpointed: choose a
 `checkpoint_every` that is a multiple of `k`, or the first step after a resume
-uses fewer micro-batches.
+uses fewer micro-batches (averaged over those, not over k). Steps stay on the
+same iterations either way.
 
 An iteration that raises can be run again (the session rolls its counter
 back). If it had already run `backward`, its gradients are discarded first
 when it starts a group -- always so with `k = 1`; in the middle of a group they
 cannot be told apart from the group's earlier micro-batches, so running it
-again is refused: resume from the last checkpoint.
+again is refused: resume from the last checkpoint. So is running again an
+iteration that raised after its optimizer step (in a later step or a
+post-iteration hook): its update is already applied.
 
 ## Custom gradient stages
 

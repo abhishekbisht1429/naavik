@@ -164,3 +164,39 @@ def test_needs_reconciliation_is_never_called_finished():
                                "group-b": {"status": "unknown", "job_ref": None}})
     rows = [Row("a/e/000", "", "cancelled", ""), Row("b/e/000", "", "unknown", "")]
     assert summarize(uncertain, rows) == "needs reconciliation: 1 cancelled, 1 unknown"
+
+
+def test_status_prints_how_to_reconcile_an_uncertain_submission(
+        fake_cluster, tmp_path, monkeypatch, capsys):
+    batch_dir, _ = submitted_batch(fake_cluster, tmp_path, monkeypatch, capsys)
+    receipt_file = (Path(os.environ["XDG_STATE_HOME"]) / "naavik" / "submissions"
+                    / f"{batch_dir.name}.json")
+    data = json.loads(receipt_file.read_text())
+    data["status"] = "needs reconciliation"
+    data["error"] = "sbatch outcome unknown; check: squeue --name=x.group-g"
+    data["attempts"] = [{"attempt": 2, "status": "needs reconciliation", "tasks": {},
+                         "error": "check: squeue --name=x.group-g.resume-2"}]
+    receipt_file.write_text(json.dumps(data))
+    capsys.readouterr()
+    assert main(["status", batch_dir.name]) == 0
+    out = capsys.readouterr().out
+    assert "needs reconciliation: sbatch outcome unknown; check: squeue --name=x.group-g" in out
+    assert "attempt 2 needs reconciliation: check: squeue --name=x.group-g.resume-2" in out
+
+
+def test_an_ordinary_status_has_no_reconciliation_line(fake_cluster, tmp_path, monkeypatch, capsys):
+    batch_dir, _ = submitted_batch(fake_cluster, tmp_path, monkeypatch, capsys)
+    capsys.readouterr()
+    assert main(["status", batch_dir.name]) == 0
+    assert "reconciliation" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("change", [
+    {"error": {"not": "text"}}, {"profile": 3}, {"task_count": "many"},
+    {"created": "2026-10-15T11:00:00"}, {"cancelled_tasks": []},
+])
+def test_a_receipt_with_a_malformed_optional_field_is_unreadable_alone(tmp_path, change):
+    write_receipts(tmp_path, receipt("good", 1), {**receipt("bad", 2), **change})
+    views = {view.batch_id: view for view in listing.load_receipts(str(tmp_path))}
+    assert views["good"].receipt["status"] == "submitted"
+    assert views["bad"].receipt["status"] == "unreadable receipt"

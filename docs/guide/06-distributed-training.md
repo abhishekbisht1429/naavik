@@ -131,8 +131,9 @@ The two declarations are not treated alike. A class-level mark is its author's
 settled decision and is taken at face value — a reporter may reach `ddp`
 through what it requires and still be rank-zero-only on purpose. A name in `rank_zero_components`
 is a per-run override, so naming a component whose dependencies include `ddp`
-warns: that is the shape of a component that takes part in the collectives,
-and excluding one leaves the other ranks waiting. Every name is resolved
+is an error: that is the shape of a component that takes part in the
+collectives, and excluding one would leave the other ranks waiting. Mark the
+class `@rank_zero_only` when it really is rank-zero-only work. Every name is resolved
 through the bindings and checked against the session before any worker is
 spawned, so a typo fails the launch rather than one rank — including on a
 single-rank launch, which has no ranks to prune for but would otherwise carry
@@ -232,10 +233,14 @@ Before each DDP iteration, every rank casts its local cooperative-stop state
 as an asynchronous `all_reduce(MAX)` vote, and reads the result after that
 iteration. A stop request received by any rank therefore causes all ranks to
 leave the training loop after the same iteration instead of allowing another
-rank to enter a mismatched forward or backward collective. Ranks never wait on
-the vote while they train: it completes during the iteration. The vote is a
-CPU tensor; with NCCL it travels on a separate gloo process group, so reading
-it never waits for the GPU.
+rank to enter a mismatched forward or backward collective. The vote overlaps
+the iteration, so it usually has completed when it is read. It is not
+guaranteed to: one still pending at the end of the iteration is waited for
+there, at the iteration boundary, before the ranks decide whether to go on
+(polled for `--stop-sync-grace-period`, then every `--stop-sync-poll-interval`;
+see [the engine options](../reference/engine.md)). The vote is a CPU tensor;
+with NCCL it travels on a separate gloo process group, so reading it never
+waits for the GPU.
 
 A stop requested before the first iteration runs none. A request that arrives
 during an iteration lets every rank finish that iteration and one more. The

@@ -953,3 +953,86 @@ def test_post_iteration_hooks_can_read_the_gradients_of_the_step(tmp_path):
         assert all(gradient is not None for gradient in gradients)
         for gradient in gradients:
             torch.testing.assert_close(gradient, torch.full_like(gradient, expected))
+
+
+def test_an_iteration_that_fails_after_its_optimizer_step_is_not_run_again(tmp_path):
+    # Its update is already in the model, optimizer and schedule: a retry
+    # would apply it twice, so it is refused and nothing changes again.
+    failures = {1}
+
+    @hook("chain_fails_after_the_step", overwrite=True)
+    class FailsAfterTheStep(IterationHook):
+        call_every = 1
+
+        def pre_iteration_callback(self, session):
+            pass
+
+        def post_iteration_callback(self, session):
+            if session.iteration in failures:
+                failures.discard(session.iteration)
+                raise RuntimeError("hook failed on purpose")
+
+    session = _session(tmp_path)
+    session.register_hook(FailsAfterTheStep())
+    with session:
+        with pytest.raises(RuntimeError, match="hook failed on purpose"):
+            next(session)
+        after_step = _linear(session).weight.detach().clone()
+        optimizer_state = repr(resource_named(session, "optimizer").get_state())
+        with pytest.raises(RuntimeError, match="failed after its optimizer step"):
+            next(session)
+        torch.testing.assert_close(_linear(session).weight, after_step)
+        assert repr(resource_named(session, "optimizer").get_state()) == optimizer_state
+
+
+def test_an_iteration_that_fails_before_its_optimizer_step_can_still_run_again(tmp_path):
+    session = _session(tmp_path, **_failing_stage({1}))
+    with session:
+        with pytest.raises(RuntimeError, match="stage failed on purpose"):
+            next(session)
+        assert next(session) == 1
+
+
+def test_the_first_group_of_an_extension_is_averaged_over_its_own_gradients(tmp_path):
+    # accumulate_steps 2, a run of 5 iterations extended to 10: iteration 6
+    # is in the group {5, 6}, but 5's gradient was applied (and cleared) by
+    # the first run. 6 is averaged over itself: an update of lr * 1, not
+    # lr * 1 / 2 as if 5's gradient had been there.
+    optimizer = {"optimizer": {"name": "SGD", "kwargs": {"lr": 0.1}}, "accumulate_steps": 2}
+    session = _gradient_session(tmp_path, [1.0] * 10, max_iterations=5, optimizer=optimizer)
+    _run(session)
+    before = _weights(session)
+    extended = _extended(session, ["session_config.max_iterations=10"])
+    with extended:
+        assert next(extended) == 6
+    torch.testing.assert_close(_weights(extended), before - 0.1 * 1.0)
+
+
+def test_an_uninterrupted_run_still_averages_each_full_group(tmp_path):
+    optimizer = {"optimizer": {"name": "SGD", "kwargs": {"lr": 0.1}}, "accumulate_steps": 2}
+    session = _gradient_session(tmp_path, [1.0, 3.0], max_iterations=2, optimizer=optimizer)
+    _run(session)
+    torch.testing.assert_close(_weights(session), _initial_weights() - 0.1 * (1.0 + 3.0) / 2)
+
+
+def _accumulating(**config):
+    return {"optimizer": {"optimizer": {"name": "SGD", "kwargs": {"lr": 0.1}},
+                          "accumulate_steps": 2}, **config}
+
+
+def test_a_freeze_cutoff_inside_an_accumulation_group_is_refused(tmp_path):
+    # Processed at iteration 2, the group's end, a cutoff of 1 would let
+    # iteration 1's frozen gradient through.
+    session = _session(tmp_path, max_iterations=4, **_accumulating(
+        freeze_gradients={"rules": [{"match": "*bias", "until_iteration": 1}]}))
+    with session:
+        with pytest.raises(ValueError, match=r"until_iteration is 1, inside an accumulation "
+                                             r"group.*Use 2 \(or 0, never frozen\)"):
+            next(session)
+
+
+@pytest.mark.parametrize("until", [0, 2, 4, 9])
+def test_a_freeze_cutoff_that_ends_a_group_or_the_run_is_accepted(tmp_path, until):
+    session = _session(tmp_path, max_iterations=4, **_accumulating(
+        freeze_gradients={"rules": [{"match": "*bias", "until_iteration": until}]}))
+    assert len(_run(session)) == 4

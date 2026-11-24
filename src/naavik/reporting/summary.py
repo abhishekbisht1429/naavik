@@ -572,13 +572,19 @@ def _groups(summaries, flat, columns, seeds, session_seeds, chosen, last_n, prob
     groups = []
     for index, members in enumerate(keyed.values(), 1):
         name = f"#{index}"
-        seed_texts = []
+        seed_parts = []
         for member in members:
             member.group = name
-            seed_texts.append(_seed_text(member.record, flat[member.session_id], seeds, session_seeds[member.session_id]))
-        repeated = sorted({text for text in seed_texts if seed_texts.count(text) > 1})
+            seed_parts.append(_seed_parts(member.record, flat[member.session_id], seeds,
+                                          session_seeds[member.session_id]))
+        # Repeats are found on every seed value; the cells leave out values
+        # equal in every member (an analysis session's own seed, say), which
+        # tell the members apart no more than the group's name does.
+        full_texts = [_format_seeds(parts) for parts in seed_parts]
+        repeated = sorted({text for text in full_texts if full_texts.count(text) > 1})
+        seed_texts = _distinguishing_seed_texts(seed_parts)
         for text in repeated:
-            sessions = [m.session_id for m, s in zip(members, seed_texts) if s == text]
+            sessions = [m.session_id for m, s in zip(members, full_texts) if s == text]
             problems.append(
                 f"group {name}: sessions {', '.join(sessions)} have the same seed ({text}); "
                 "a repeated session is counted twice in the group's statistics"
@@ -608,9 +614,9 @@ def _groups(summaries, flat, columns, seeds, session_seeds, chosen, last_n, prob
     return groups
 
 
-def _seed_text(session: SessionRecord, config: dict | None, seeds: list[str], config_seeds: list[str]) -> str:
-    """The session's seed values, `path=value` for each, from its config and its
-    matrix values."""
+def _seed_parts(session: SessionRecord, config: dict | None, seeds: list[str],
+                config_seeds: list[str]) -> dict[str, Any]:
+    """The session's seed values by path, from its config and its matrix values."""
     parts = {}
     for path, value in (config or {}).items():
         if any(covers(seed, path) for seed in config_seeds):
@@ -618,9 +624,29 @@ def _seed_text(session: SessionRecord, config: dict | None, seeds: list[str], co
     for label, value in session.variant.items():
         if _is_seed(label, "matrix", session.variant_paths, seeds):
             parts.setdefault(session.variant_paths[label] or label, value)
+    return parts
+
+
+def _format_seeds(parts: dict[str, Any]) -> str:
+    """`value` for one seed, `path=value, ...` for several, `none` for none."""
     if len(parts) == 1:
         return canonical(next(iter(parts.values())))
     return ", ".join(f"{path}={canonical(value)}" for path, value in sorted(parts.items())) or "none"
+
+
+def _distinguishing_seed_texts(seed_parts: list[dict[str, Any]]) -> list[str]:
+    """Each member's seeds without those equal in every member of a group of
+    more than one (all kept when that would leave a member with none)."""
+    if len(seed_parts) < 2:
+        return [_format_seeds(parts) for parts in seed_parts]
+    common = {path for path in seed_parts[0]
+              if all(path in parts and canonical(parts[path]) == canonical(seed_parts[0][path])
+                     for parts in seed_parts)}
+    texts = []
+    for parts in seed_parts:
+        kept = {path: value for path, value in parts.items() if path not in common}
+        texts.append(_format_seeds(kept if kept else parts))
+    return texts
 
 
 def _stats(members, tag, name_field) -> Stats:

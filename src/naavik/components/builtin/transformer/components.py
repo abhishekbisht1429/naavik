@@ -33,6 +33,7 @@ from naavik.components.dependencies import local_role_deprecation
 from naavik.components.builtin.transformer.modules import (
     _ACTIVATIONS,
     _MODULE_DICT_ATTRIBUTES,
+    _boolean,
     _check_token_shape,
     _choice,
     _non_negative_float,
@@ -181,7 +182,7 @@ class ConvPatchEmbeddingConfig:
         self.in_channels = _positive_int(self.in_channels, "in_channels")
         self.patch_size = _pair(self.patch_size, "patch_size")
         self.embed_dim = _positive_int(self.embed_dim, "embed_dim")
-        self.bias = bool(self.bias)
+        self.bias = _boolean(self.bias, "bias")
 
 
 @resource("conv_patch_embedding")
@@ -422,9 +423,9 @@ class TorchTransformerEncoderConfig:
         )
         self.dropout = _probability(self.dropout, "dropout")
         self.activation = _choice(self.activation, "activation", ("relu", "gelu"))
-        self.norm_first = bool(self.norm_first)
+        self.norm_first = _boolean(self.norm_first, "norm_first")
         self.layer_norm_eps = _positive_float(self.layer_norm_eps, "layer_norm_eps")
-        self.final_norm = bool(self.final_norm)
+        self.final_norm = _boolean(self.final_norm, "final_norm")
 
 
 @resource("torch_transformer_encoder")
@@ -491,9 +492,9 @@ class AttentionPoolingConfig:
                 f"num_heads ({self.num_heads})"
             )
         self.dropout = _probability(self.dropout, "dropout")
-        self.bias = bool(self.bias)
-        self.need_weights = bool(self.need_weights)
-        self.average_attn_weights = bool(self.average_attn_weights)
+        self.bias = _boolean(self.bias, "bias")
+        self.need_weights = _boolean(self.need_weights, "need_weights")
+        self.average_attn_weights = _boolean(self.average_attn_weights, "average_attn_weights")
 
 
 @resource("attention_pooling")

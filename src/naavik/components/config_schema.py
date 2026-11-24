@@ -10,8 +10,17 @@ values stay hand-parsed by the component that understands them.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import MISSING, fields, is_dataclass
-from typing import Any, get_origin
+from dataclasses import MISSING, dataclass, fields, is_dataclass
+from typing import Any, ClassVar, get_origin
+
+
+@dataclass(frozen=True)
+class NoOptions:
+    """The `config_schema` of a component that has no options: any key given
+    to it is refused, as a misspelling would otherwise be ignored. Keys of a
+    checkpoint written before it had a schema are dropped on restore."""
+
+    unknown_keys_dropped_on_restore: ClassVar[bool] = True
 
 
 def _plain(value: Any) -> Any:

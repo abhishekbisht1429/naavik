@@ -63,8 +63,20 @@ def test_filters(tmp_path):
     assert ids(listing.select(views, since=timedelta(days=1), now=NOW)) == ["vit-a", "ssl-c"]
     assert ids(listing.select(views, name="vit", now=NOW)) == ["vit-a", "vit-b"]
     assert ids(listing.select(views, limit=1, now=NOW)) == ["vit-a"]
-    views[0].now, views[1].now = "running: 1 running", "finished: 2 done"
+    views[0].rows = [Row("g/e/000", "", "running", "job 9_0", True)]
+    views[1].rows = [Row("g/e/000", "", "done", "")]
     assert ids(listing.select(views, active=True, now=NOW)) == ["vit-a"]
+
+
+def test_active_is_decided_by_the_jobs_still_queued_not_by_the_summary_wording(tmp_path):
+    write_receipts(tmp_path, receipt("live", 1, status="needs reconciliation"),
+                   receipt("gone", 2, status="needs reconciliation"), receipt("done", 3))
+    views = {view.batch_id: view for view in listing.load_receipts(str(tmp_path))}
+    views["live"].rows = [Row("g/e/000", "", "running", "job 9_0", True)]
+    views["gone"].rows = [Row("g/e/000", "", "failed (exit 1)", "")]
+    views["done"].rows = [Row("g/e/000", "", "completed", "job 8_0", True)]
+    chosen = listing.select(list(views.values()), active=True, now=NOW)
+    assert [view.batch_id for view in chosen] == ["live"]
 
 
 # Summaries ------------------------------------------------------------------------

@@ -275,17 +275,14 @@ def test_the_config_key_drops_a_component_that_is_not_marked(tmp_path):
     assert keep == {"ddp", "rz_model", "rz_train"}
 
 
-def test_the_config_key_warns_when_it_excludes_a_component_using_ddp(tmp_path):
-    """The escape hatch can recreate the hang the opt-in list invited."""
+def test_the_config_key_refuses_to_exclude_a_component_using_ddp(tmp_path):
+    """Excluding a participant in the collectives would hang the other ranks."""
     make_resource("rz_model")
     make_hook("rz_report", requires="ddp")
     active = {"ddp", "rz_model", "rz_report"}
 
-    with pytest.warns(RuntimeWarning, match="rz_report"):
-        keep = session_for(tmp_path, active).rank_parallel_names(rank_zero_components=["rz_report"],
-        )
-
-    assert keep == {"ddp", "rz_model"}
+    with pytest.raises(ValueError, match=r"excludes components that require the DDP resource: \['rz_report'\]"):
+        session_for(tmp_path, active).rank_parallel_names(rank_zero_components=["rz_report"])
 
 
 def test_a_class_marked_component_using_ddp_is_not_questioned(tmp_path):

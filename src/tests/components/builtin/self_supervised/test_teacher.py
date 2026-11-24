@@ -88,6 +88,8 @@ def test_teacher_buffers_are_its_own_and_not_averaged(tmp_path):
 def test_the_teacher_is_updated_only_when_the_optimizer_steps(tmp_path):
     config = dino_config(tmp_path, max_iterations=4, ema_update=CONSTANT_HALF)
     config["optimizer"]["accumulate_steps"] = 2
+    # A freeze cutoff must end an accumulation group.
+    config["freeze_gradients"]["rules"][0]["until_iteration"] = 2
     session = quiet_session(config)
     model = _model(session)
     update = component_named(session, "ema_update")
@@ -311,6 +313,8 @@ def test_a_state_saved_before_the_count_existed_restores_the_steps_taken(
 ):
     config = dino_config(tmp_path, max_iterations=max_iterations)
     config["optimizer"]["accumulate_steps"] = accumulate
+    # A freeze cutoff must end an accumulation group.
+    config["freeze_gradients"]["rules"][0]["until_iteration"] = accumulate
     if optimizer is not None:
         config["optimizer"]["optimizer"] = optimizer
 

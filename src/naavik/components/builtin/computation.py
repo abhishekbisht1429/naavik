@@ -420,7 +420,8 @@ class Forward(_CallStep):
     """Call a model on keys of the iteration context.
 
     The model is the `model` resource, or another one for this instance
-    through its bindings (`forward#teacher: {model: teacher}`). The model DDP
+    through its bindings
+    (`forward#teacher: {dependency_bindings: {model: teacher}}`). The model DDP
     wraps is always called through the wrapper, so gradients are
     synchronised; `method` calls one of its methods directly instead, which
     bypasses DDP and suits paths without gradients.

@@ -23,6 +23,14 @@ def _positive_int(value, name: str) -> int:
     return value
 
 
+def _boolean(value, name: str) -> bool:
+    """`value` itself when it is `true`/`false`: YAML text such as `"false"`
+    would be truthy, so anything else is refused, not coerced."""
+    if not isinstance(value, bool):
+        raise ValueError(f"{name} must be true or false; got {value!r}")
+    return value
+
+
 def _non_negative_float(value, name: str) -> float:
     if (
             isinstance(value, bool)

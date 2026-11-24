@@ -286,3 +286,31 @@ def test_ctrl_c_cancels_the_running_task_and_waits_for_it(tmp_path, here, capsys
     final = captured.out.rstrip().splitlines()[-1]
     assert final.startswith("run/base/000: ") and not final.endswith(": done"), final
     assert status != 0
+
+
+def test_following_reads_the_lines_written_after_the_record_until_the_job_ends():
+    # The wrapper writes the task's record, then its last log lines, then
+    # exits: a record alone must not end the follow.
+    log = bytearray()
+    polls = []
+
+    def rows():
+        polls.append(1)
+        n = len(polls)
+        if n == 1:
+            log.extend(b"training\n")
+            return [Row("run/x/000", "", "running", "job 1_0", True, in_queue=True)]
+        if n == 2:      # the record exists; the wrapper is still writing
+            return [Row("run/x/000", "", "done", "", in_queue=True)]
+        if n == 3:
+            log.extend(b"finished: exit 0 (ok)\n")
+            return [Row("run/x/000", "", "done", "", in_queue=True)]
+        return [Row("run/x/000", "", "done", "")]
+
+    out = bytearray()
+    outcome = Follower(task="run/x/000", rows=rows, log=lambda: "log",
+                       read=lambda path, offset: bytes(log[offset:]), cancel=lambda: None,
+                       write=out.extend, say=lambda _: None, interval=0,
+                       sleep=lambda _: None).run()
+    assert outcome.status == 0
+    assert out.decode().endswith("finished: exit 0 (ok)\n")

@@ -225,8 +225,8 @@ training seeds:
 
 | group | source optimizer:optimizer.kwargs.lr | sessions | seeds | test/acc best |
 |---|---|---|---|---|
-| G1 | 0.001 | 2 | session_config.rng_seed=0, source session_config.rng_seed=41, ... | 0.912 ± 0.004 (n=2) |
-| G2 | 0.01  | 2 | session_config.rng_seed=0, source session_config.rng_seed=41, ... | 0.874 ± 0.010 (n=2) |
+| G1 | 0.001 | 2 | 41, 42 | 0.912 ± 0.004 (n=2) |
+| G2 | 0.01  | 2 | 41, 42 | 0.874 ± 0.010 (n=2) |
 
 ## Sessions
 
@@ -237,7 +237,10 @@ training seeds:
 ```
 
 Each session's seeds are its own (`session_config.rng_seed` of the analysis
-session, the same in every session here) and its source's. `source
+session) and its source's. The `seeds` cell leaves out a seed equal in every
+session of the group (here the analysis session's own), since it tells them
+apart no more than the group does; a repeated seed is still found on all of
+them (see [Problems](#problems-and---strict)). `source
 iteration` equal in every session is listed under the shared settings. The
 sessions table has a `source experiment` column (and `source` in JSON),
 shown, not compared. `--ignore-key "source iteration"` (or any `source ...`

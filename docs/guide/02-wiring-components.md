@@ -492,6 +492,23 @@ shows such a read as `reads: total_loss (as loss)`.
   edges join the ones from `@requires_*` and `@wraps`; a contradiction is a
   cycle, reported with its chain and the reason for each link, e.g.
   `Step.a -> Step.b (reads 'z') -> Step.a (reads 'y')`.
+- **Every step has a place.** When steps are linked, a step linked to none of
+  them -- it reads no key another step writes, writes none another step
+  reads, and requires no step and is required by none -- is refused when the
+  session is built, naming it: the sort would run it first, before `backward`
+  and the optimizer, whatever its place in the configuration. A step that
+  edits weights or gradients without reading the context is the usual case;
+  place it with the step it follows, as the built-in `ema_update` does:
+
+  ```python
+  @requires_step("optimizer_step")
+  @step("my_weight_average")
+  class MyWeightAverage(Step):
+      ...
+  ```
+
+  A session whose steps are not linked at all (a single step, or independent
+  ones) is not affected.
 - **One writer per key.** Two components writing one key are rejected, naming
   both: their order would be a guess.
 - **No update in place.** A step that reads and writes the same key is

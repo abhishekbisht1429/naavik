@@ -183,8 +183,9 @@ class _Reader:
 
 # Profile ------------------------------------------------------------------
 
-#: `env.existing: current`: the environment of the interpreter running the
-#: command (e.g. an IDE's project interpreter), for a target on this machine.
+#: `python_environment.use_existing: current`: the environment of the
+#: interpreter running the command (e.g. an IDE's project interpreter), for a
+#: host on this machine.
 CURRENT_ENVIRONMENT = "current"
 
 
@@ -260,7 +261,7 @@ class Profile:
     def slurm(self):
         """Compatibility alias for the Slurm settings of a Slurm profile."""
         if self.scheduler != "slurm":
-            raise AttributeError("this profile does not use Slurm")
+            raise AttributeError("this host does not use Slurm")
         return self.scheduler_settings
 
 

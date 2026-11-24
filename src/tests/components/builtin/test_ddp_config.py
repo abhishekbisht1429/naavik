@@ -10,6 +10,7 @@ import importlib
 import sys
 
 import pytest
+import torch
 
 from tests.hpc.test_end_to_end import session
 from naavik.components.builtin.distributed import DDPResource
@@ -85,3 +86,21 @@ def test_a_checkpoint_with_a_key_ddp_ignored_still_restores(tmp_path):
     with pytest.warns(UserWarning, match="ddp: the checkpoint's config has timeout, which ddp never read"):
         restored = TrainingSession.from_state(state)
     assert restored._components.get_resource("ddp").world_size == 1
+
+
+def test_setting_up_several_ranks_without_a_rank_says_how_to_get_one():
+    with pytest.raises(ValueError, match="the ddp resource has no rank: the engine gives"):
+        DDPResource({"world_size": 2, "master_port": 29500}).setup(None)
+
+
+def test_a_session_built_by_hand_with_one_process_runs_as_rank_zero(tmp_path, monkeypatch):
+    from tests.test_utils import stub_process_group
+
+    stub_process_group(monkeypatch)
+    joined = {}
+    monkeypatch.setattr(torch.distributed, "init_process_group",
+                        lambda **options: joined.update(options))
+    session = TrainingSession(config_with(tmp_path, world_size=1, backend="gloo",
+                                          master_addr="127.0.0.1", master_port="29998"))
+    with session:
+        assert joined["rank"] == 0 and joined["world_size"] == 1

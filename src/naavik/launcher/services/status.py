@@ -9,6 +9,7 @@ receipt, the plan tables and records on the cluster, and the live queue.
 from __future__ import annotations
 
 import json
+from datetime import datetime
 import re
 from collections import Counter
 import dataclasses
@@ -30,6 +31,10 @@ class Row:
     config_file: str | None = None
     #: Why a queued job or element has not started, when its scheduler says.
     waiting: str | None = None
+    #: The experiment's job element is still in the scheduler's queue. True
+    #: with every live row, and also after its record is written while its
+    #: wrapper is still running (and still writing its log).
+    in_queue: bool = False
 
 
 #: Slurm job states after which a job holds nothing and will not run again.
@@ -144,7 +149,7 @@ def _live_row(name: str, values: str, live: dict, key: str, suffix: str = "") ->
     details = getattr(live, "details", None) or {}
     reason = details.get(key) or details.get(f"{key}_0")
     detail = f"job {key}: {reason}" if reason else f"job {key}"
-    return Row(name, values, live[key], detail + suffix, True, waiting=reason)
+    return Row(name, values, live[key], detail + suffix, True, waiting=reason, in_queue=True)
 
 
 def _is_group(node_id: str, node: dict) -> bool:
@@ -185,7 +190,8 @@ def _attempt_row(task, values, group, index, attempt, node, record, live,
     element = f"{node.get('job_ref')}_{index}"
     if record and record.get("attempt", 1) >= attempt:
         state, detail = _record_state(record)
-        return Row(task, values, state, detail + suffix if detail else suffix.strip(" ()"))
+        return Row(task, values, state, detail + suffix if detail else suffix.strip(" ()"),
+                   in_queue=element in live and live[element] not in TERMINAL_STATES)
     if element in live:
         return _live_row(task, values, live, element, suffix)
     if cancelled:      # its element left the queue; the job may run on for others
@@ -272,6 +278,26 @@ def _task_row(line, group, files, receipt, attempts, live, node, rows) -> None:
     rows.append(Row(task, values, state, detail))
 
 
+#: Fields a listing shows, with the types they must have when present (None
+#: allowed): a receipt with any other is unreadable, so it cannot break the
+#: listing of the others.
+_OPTIONAL_FIELDS = (
+    ("sha", str), ("profile", str), ("scheduler", str), ("target", (str, dict)),
+    ("ssh_host", str), ("submitted_from", str), ("description", str),
+    ("manifest", str), ("error", str), ("finished", str), ("staged", bool),
+    ("task_count", int), ("group_count", int),
+)
+
+
+def _aware_time(value) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        return datetime.fromisoformat(value).tzinfo is not None
+    except ValueError:
+        return False
+
+
 def receipt_problem(receipt) -> str | None:
     """What makes `receipt` unusable, or None."""
     if not isinstance(receipt, dict):
@@ -293,6 +319,13 @@ def receipt_problem(receipt) -> str | None:
                 and isinstance(node.get("group"), str)
                 and isinstance(node.get("tasks"), list) and all(_int(i) for i in node["tasks"])):
             return "malformed: attempt nodes"
+    for key, kinds in _OPTIONAL_FIELDS:
+        if key in receipt and receipt[key] is not None and not isinstance(receipt[key], kinds):
+            return f"malformed: {key}"
+    if "created" in receipt and not _aware_time(receipt["created"]):
+        return "malformed: created (not an ISO time with its time zone)"
+    if not isinstance(receipt.get("cancelled_tasks", {}), dict):
+        return "malformed: cancelled_tasks"
     attempts = receipt.get("attempts", [])
     if not isinstance(attempts, list) or not all(
             isinstance(entry, dict) and _int(entry.get("attempt"))
@@ -300,6 +333,20 @@ def receipt_problem(receipt) -> str | None:
             for entry in attempts):
         return "malformed: attempts"
     return None
+
+
+def reconciliation_lines(receipt: dict) -> list[str]:
+    """What to check before launching or resuming again, for the launch and
+    every attempt whose submission had an uncertain outcome: the receipt's
+    stored instruction (the scheduler query that finds the job)."""
+    lines = []
+    if receipt.get("status") == "needs reconciliation":
+        lines.append(f"needs reconciliation: {receipt.get('error') or 'no instruction recorded'}")
+    for attempt in receipt.get("attempts", []):
+        if attempt.get("status") == "needs reconciliation":
+            lines.append(f"attempt {attempt['attempt']} needs reconciliation: "
+                         f"{attempt.get('error') or 'no instruction recorded'}")
+    return lines
 
 
 def missing_files(receipt: dict, files: BatchFiles | None) -> str | None:
@@ -337,6 +384,16 @@ def is_task(row: Row, receipt: dict) -> bool:
     return row.name not in receipt["nodes"] or row.name.startswith("group-")
 
 
+def _active_states(rows: list[Row]) -> list[str]:
+    return [row.state for row in rows if row.live and row.state not in TERMINAL_STATES]
+
+
+def has_active_jobs(rows: list[Row]) -> bool:
+    """Whether some row is a job or element still in the scheduler's queue
+    (any state that is not final): what `missions --active` lists."""
+    return bool(_active_states(rows))
+
+
 def summarize(receipt: dict, rows: list[Row]) -> str:
     """One phrase for a batch: what its tasks are doing now."""
     status = receipt.get("status")
@@ -350,7 +407,7 @@ def summarize(receipt: dict, rows: list[Row]) -> str:
     counts = Counter(_short(row.state) for row in tasks)
     steps_failed = [row.name for row in rows
                     if not is_task(row, receipt) and _short(row.state) == "failed"]
-    active = [row.state for row in rows if row.live and row.state not in TERMINAL_STATES]
+    active = _active_states(rows)
     if status == "needs reconciliation":
         # A submission had an uncertain outcome: never call this batch finished.
         phase = "needs reconciliation"

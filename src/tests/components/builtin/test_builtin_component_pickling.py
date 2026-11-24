@@ -145,6 +145,9 @@ def test_pickled_tensorboard_can_start_and_release_runtime_handles(
         def terminate(self):
             self.terminated = True
 
+        def wait(self, timeout=None):
+            return 0
+
     class FakeSummaryWriter:
         def __init__(self, log_dir):
             self.log_dir = log_dir
@@ -202,6 +205,9 @@ def test_tensorboard_rolls_back_process_when_writer_creation_fails(
 
         def terminate(self):
             self.terminated = True
+
+        def wait(self, timeout=None):
+            return 0
 
     def fail_writer_creation(*args, **kwargs):
         raise RuntimeError("writer creation failed")

@@ -65,6 +65,13 @@ def is_checkpoint_directory(path) -> bool:
 def write_checkpoint(state: Mapping[str, Any], path) -> str:
     """Write a session's state as a checkpoint directory at `path`."""
     final = os.fspath(path)
+    if final.rstrip(os.sep).endswith(_TEMPORARY_SUFFIX):
+        # Such a directory is what an interrupted save leaves, so it would be
+        # written and then refused by every reader.
+        raise CheckpointFormatError(
+            f"a checkpoint path must not end in {_TEMPORARY_SUFFIX!r} (the "
+            f"suffix of an unfinished save): {final}"
+        )
     if os.path.exists(final):
         raise FileExistsError(f"Checkpoint already exists: {final}")
     temporary = final + _TEMPORARY_SUFFIX

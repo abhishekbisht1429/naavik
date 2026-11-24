@@ -99,7 +99,11 @@ Two splits of one dataset are two instances, e.g. `cifar10#train` and
 files in sorted order, so a sample index names the same image on every rank
 and machine. Construction lists only the class folders; the images are
 listed when the dataset is first read, once per rank, so the launching
-process never walks the whole tree. `inaturalist` reads `root/<split>` and labels by species.
+process never walks the whole tree. That listing is one uninterrupted call:
+on a large tree (the 1.28M training images, or a slow network filesystem) it
+can outlast the engine's 30 s heartbeat deadline and be reported as a hung
+worker. Raise `--heartbeat-timeout` above the time one listing takes (in a
+mission, `base.engine_options`); see [Limitations](../concepts/limitations.md#progress-is-detected-between-framework-stages). `inaturalist` reads `root/<split>` and labels by species.
 
 Each dataset exposes `labels` (class names, indexed by label),
 `num_classes`, `split`, `image_size`, `mean`, `std`, `image_dtype` (`None`

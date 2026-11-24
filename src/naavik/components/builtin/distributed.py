@@ -252,6 +252,16 @@ class DDPResource(Resource):
                 "ddp.master_port is not set: a launch by the engine (or naavik) "
                 "chooses one; a session set up by hand must give ddp.master_port"
             )
+        if self._rank < 0:
+            if self._world_size != 1:
+                raise ValueError(
+                    "the ddp resource has no rank: the engine gives each worker "
+                    "its rank, so run the session with `naavik run` (or the "
+                    "engine); a session set up by hand must add "
+                    "DDPResource(config, rank=...) itself, one per process"
+                )
+            # One process: rank 0 is the only rank there is.
+            self._rank, self._local_rank = 0, 0
         if self._joins_hosted_store:
             self._store = torch.distributed.TCPStore(
                 self._master_addr,

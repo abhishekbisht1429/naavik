@@ -58,7 +58,7 @@ def test_owned_directives_and_foreign_schedulers_are_refused():
 
 def test_missing_partitions_are_reported():
     dialect = SlurmDialect(SlurmSettings({}, {}, 10))
-    assert any("no slurm.partitions.gpu" in p for p in dialect.check_resources(resources(), "g"))
+    assert any("no scheduler.partitions.gpu_jobs" in p for p in dialect.check_resources(resources(), "g"))
 
 
 def test_owned_directives_are_refused_in_profile_defaults():

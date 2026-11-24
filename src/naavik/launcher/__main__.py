@@ -17,6 +17,7 @@ from pathlib import Path
 
 import yaml
 
+from naavik.cli.arguments import count
 from naavik.launcher.compile.content import HashCache, content_summary, default_cache_path
 from naavik.launcher.config.schema import parse_profiles
 from naavik.launcher.errors import HpcError
@@ -270,7 +271,7 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                          help="only missions with queued or running experiments (implies --live)")
     listing.add_argument("--since", metavar="AGE", help="only missions launched within AGE: 30m, 12h, 7d, 2w")
     listing.add_argument("--name", help="only missions whose id contains NAME")
-    listing.add_argument("--limit", type=int, help="only the newest LIMIT missions")
+    listing.add_argument("--limit", type=count(1), help="only the newest LIMIT missions (at least 1)")
     listing.add_argument("--json", action="store_true", help="print JSON instead of a table")
     receipts(listing)
     host_options(listing)
@@ -684,6 +685,7 @@ def _status(args) -> int:
         fetch_batches,
         format_rows,
         missing_files,
+        reconciliation_lines,
         task_rows,
     )
 
@@ -699,6 +701,8 @@ def _status(args) -> int:
     print(f"mission {receipt['batch_id']}: {receipt['status']} | {host}:{receipt['batch_dir']}")
     if receipt.get("description"):
         print(f"note: {receipt['description']}")
+    for line in reconciliation_lines(receipt):
+        print(line)
     if problem := missing_files(receipt, files):
         raise HpcError(f"{problem} on {host}")
     print(format_rows(task_rows(receipt, files, live)))

@@ -26,6 +26,7 @@ from naavik.launcher.services.status import (
     missing_files,
     receipt_problem,
     format_rows,
+    has_active_jobs,
     is_task,
     summarize,
     task_rows,
@@ -121,7 +122,7 @@ def select(views: list[BatchView], *, since: timedelta | None = None, name: str 
             continue
         if name and name not in view.batch_id:
             continue
-        if active and not (view.now or "").startswith(("running", "queued")):
+        if active and not has_active_jobs(view.rows or []):
             continue
         chosen.append(view)
     return chosen[:limit] if limit else chosen

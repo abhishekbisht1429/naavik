@@ -276,6 +276,7 @@ def topological_sort_components(
                 iteration_cadence(component)
             elif isinstance(component, Step):
                 _reject_step_cadence(component)
+        _reject_unplaced_steps(selected_components, prerequisites_graph)
 
     dependents_graph: dict[str, list[str]] = {
         component_id: [] for component_id in prerequisites_graph
@@ -334,6 +335,31 @@ def _reject_step_cadence(step: Step) -> None:
         "(it returns its writes from pre_iteration_callback and takes its "
         "reads in post_iteration_callback); readers of its keys are then "
         "checked against that cadence."
+    )
+
+
+def _reject_unplaced_steps(components, prerequisites_graph) -> None:
+    """Refuse a step with no ordering edge to any other step when others have
+    one: the sort would run it first -- before `backward` and the optimizer,
+    whatever its place in the configuration -- with nothing saying so."""
+    steps = {component.id: component for component in components
+             if isinstance(component, Step)}
+    placed = set()
+    for dependent, prerequisites in prerequisites_graph.items():
+        for prerequisite in prerequisites:
+            if dependent in steps and prerequisite in steps:
+                placed.update((dependent, prerequisite))
+    unplaced = [steps[step_id].name for step_id in steps if step_id not in placed]
+    if not placed or not unplaced:
+        return
+    raise RuntimeError(
+        f"Steps with no place in the iteration: {', '.join(map(repr, unplaced))}. "
+        "Steps are ordered only by what they declare, and these neither read a "
+        "key another step writes, write one another step reads, nor require or "
+        "are required by another step, so they would run first. Place each: "
+        "declare the keys it reads (@reads) or the step it runs after "
+        '(@requires_step("optimizer_step"), say). See "Ordering by dataflow" '
+        "in docs/guide/02-wiring-components.md."
     )
 
 

@@ -77,9 +77,11 @@ class Follower:
         if row.waiting and row.waiting != self.waiting:
             self.say(f"{self.task}: {row.waiting}")
         self.waiting = row.waiting
-        # Read after the row: once the task has ended, this has its last line.
+        # Read after the row: once the task has left the queue, this has its
+        # last line. A record alone is not the end: the wrapper writes the
+        # record, then its last log lines, then exits.
         self._drain()
-        if row.live:
+        if row.live or row.in_queue:
             return None
         return Outcome(_exit_status(row.state), row.state, self.cancelled)
 

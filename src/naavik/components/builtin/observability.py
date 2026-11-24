@@ -278,7 +278,23 @@ class Tensorboard(Resource):
             process = self._tb_process
             self._tb_process = None
             if process is not None and process.poll() is None:
-                process.terminate()
+                _stop_process(process)
+
+
+#: How long a TensorBoard server is given to exit after SIGTERM before it is
+#: killed.
+TENSORBOARD_STOP_TIMEOUT = 5.0
+
+
+def _stop_process(process) -> None:
+    """Terminate `process` and reap it (no zombie is left), killing it if it
+    does not exit within `TENSORBOARD_STOP_TIMEOUT`."""
+    process.terminate()
+    try:
+        process.wait(timeout=TENSORBOARD_STOP_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
 
 
 # -- tensorboard_summaries ------------------------------------------------------

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import yaml
 
+from naavik.cli.arguments import count
 from naavik.runs import views
 from naavik.runs.registry import find_run, list_runs, registry_dir
 
@@ -41,7 +42,7 @@ def _parser(prog: str) -> argparse.ArgumentParser:
     listing.add_argument("--where", action="append", default=[], metavar="KEY=VALUE",
                          help="only runs whose (first session's) config has KEY equal to VALUE "
                               "(dotted path; VALUE read as YAML; repeatable)")
-    listing.add_argument("--limit", type=int, default=50, help="at most LIMIT runs (default 50; 0: all)")
+    listing.add_argument("--limit", type=count(0), default=50, help="at most LIMIT runs (default 50; 0: all)")
     listing.add_argument("--json", action="store_true", help="print JSON instead of a table")
     registry_option(listing)
 

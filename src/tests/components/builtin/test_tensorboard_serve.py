@@ -96,6 +96,9 @@ def test_explicit_serve_true_behaves_like_the_default(tmp_path, monkeypatch):
         def terminate(self):
             pass
 
+        def wait(self, timeout=None):
+            return 0
+
     monkeypatch.setattr(observability.subprocess, "Popen", FakeProcess)
     monkeypatch.setattr(observability.time, "sleep", lambda seconds: None)
     server = {"host": "127.0.0.1", "port": 6006}
@@ -114,3 +117,34 @@ def test_explicit_serve_true_behaves_like_the_default(tmp_path, monkeypatch):
     without_logdir = [args[:2] + args[3:] for args in launches]
     assert without_logdir[0] == without_logdir[1]
     assert writer_dirs[0] == writer_dirs[1]
+
+
+@pytest.mark.parametrize("ignores_sigterm", [False, True])
+def test_the_server_process_is_reaped_at_teardown(tmp_path, monkeypatch, ignores_sigterm):
+    import subprocess
+    import sys
+
+    code = ("import signal, time\n"
+            + ("signal.signal(signal.SIGTERM, signal.SIG_IGN)\n" if ignores_sigterm else "")
+            + "print('ready', flush=True)\ntime.sleep(60)\n")
+    started = []
+    real_popen = subprocess.Popen
+
+    def start(args):
+        process = real_popen([sys.executable, "-c", code], stdout=subprocess.PIPE)
+        process.stdout.readline()          # its signal handling is in place
+        started.append(process)
+        return process
+
+    monkeypatch.setattr(observability.subprocess, "Popen", start)
+    monkeypatch.setattr(observability.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(observability, "TENSORBOARD_STOP_TIMEOUT", 0.5)
+    session, _ = _session(tmp_path)
+    component = Tensorboard({"host": "127.0.0.1", "port": 6006})
+    component.setup(session)
+    component.teardown(session)
+    (process,) = started
+    assert process.returncode is not None      # reaped: no zombie is left
+    if ignores_sigterm:
+        assert process.returncode == -9        # killed after the timeout
+    process.stdout.close()

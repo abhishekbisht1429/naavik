@@ -12,7 +12,7 @@ from tensorboard.backend.event_processing.event_accumulator import EventAccumula
 
 from tests.integration.integration_ssl_components import dino_config
 from tests.test_utils import component_named
-from naavik.components import Step, reads, step, writes
+from naavik.components import Step, reads, requires_step, step, writes
 from naavik.components.builtin import Checkpointer
 
 from .helpers import quiet_session, run
@@ -104,6 +104,7 @@ def test_invalid_summaries_configuration_is_reported(tmp_path, summaries, messag
         quiet_session(config)
 
 
+@requires_step("optimizer_step")
 @writes("views_mean")
 class ViewsMean(Step):
     def run(self, session):

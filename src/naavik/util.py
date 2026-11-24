@@ -14,14 +14,11 @@ def _is_serializable(self, obj):
         return False
 
 def timestamp_str():
-    ns_str = str(time.time_ns())
-
-    # Convert the first part to time using float seconds
-    base_time = time.strftime("%Y%m%d_%H%M%S", time.localtime(time.time()))
-    # Grab the final 9 digits of the nanosecond string sequence
-    fractional_ns = ns_str[-9:]
-
-    return f"{base_time}_{fractional_ns}"
+    """Local time as `YYYYmmdd_HHMMSS_<nanoseconds>`, from one clock read (two
+    reads could straddle a second and give a time that never was)."""
+    now = time.time_ns()
+    seconds, nanoseconds = divmod(now, 1_000_000_000)
+    return f"{time.strftime('%Y%m%d_%H%M%S', time.localtime(seconds))}_{nanoseconds:09d}"
 
 def context_entry(func):
     if getattr(func, "_context_entry_wrapper", None) is func:
