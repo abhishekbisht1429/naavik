@@ -65,20 +65,6 @@ def test_a_cursor_round_trips_and_refuses_garbage():
         events.Cursor.from_json({"identity": "x"})
 
 
-def test_a_reference_round_trips_and_refuses_what_it_cannot_be():
-    ref = events.EventLogRef("session", "tee", host="cluster", mission="sweep-1",
-                             experiment="probes/frozen/000", attempt=1)
-    assert events.EventLogRef.from_json(json.loads(json.dumps(ref.as_json()))) == ref
-    assert "operation" not in ref.as_json()
-
-    for raw in ({"kind": "job", "store": "file"}, {"kind": "session", "store": "db"},
-                {"kind": "session", "store": "file", "path": "/x"},
-                {"kind": "session", "store": "file", "attempt": -1},
-                {"kind": "session", "store": "file", "host": ""}):
-        with pytest.raises(ValueError):
-            events.EventLogRef.from_json(raw)
-
-
 def test_event_type_names_and_classes_are_checked():
     with pytest.raises(ValueError):
         events.event_type("NoNamespace")

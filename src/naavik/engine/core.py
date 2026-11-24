@@ -14,6 +14,7 @@ from naavik.components.config import (
     with_component_entry,
 )
 from naavik.engine.config import Configurator
+from naavik.engine.session_log import SessionLogs, mission_attempt
 from naavik.engine.supervision import (
     join_or_terminate,
     monitor_processes,
@@ -61,6 +62,10 @@ class TrainingEngine:
         # and the sessions it records: (session, config sources).
         self._recorder = RunRecorder()
         self._recorded_sessions: list[tuple] = []
+        # Each session's event log (naavik.events), and the sessions it
+        # covers: (session, its rank wrappers).
+        self._session_logs = SessionLogs()
+        self._logged_sessions: list[tuple] = []
 
     @property
     def session_dirs(self) -> list[str]:
@@ -149,6 +154,7 @@ class TrainingEngine:
             self._rendezvous.append(hosted)
         self._session_process_wrappers = wrappers
         self._recorded_sessions.append((session, None))
+        self._logged_sessions.append((session, wrappers))
 
     @staticmethod
     def _check_rank_component_plan(session, world_size: int) -> None:
@@ -269,6 +275,7 @@ class TrainingEngine:
             self._rendezvous.append(hosted)
         self._session_process_wrappers.extend(wrappers)
         self._recorded_sessions.append((sessions[0], config_sources))
+        self._logged_sessions.append((sessions[0], wrappers))
         if config_sources:
             write_config_sources(sessions[0].session_config.session_dir, config_sources)
 
@@ -312,6 +319,7 @@ class TrainingEngine:
             raise
 
     def request_stop_all(self) -> None:
+        self._session_logs.stopping("requested")
         for wrapper in self._session_process_wrappers:
             if wrapper.started:
                 wrapper.request_stop()
@@ -384,6 +392,8 @@ class TrainingEngine:
             self._recorder.finished(_run_status(error), _describe(error))
             raise
         self._recorder.sessions(self._recorded_sessions)
+        self._session_logs.open(self._logged_sessions, run_id=self._recorder.run_id,
+                                attempt=mission_attempt())
         return self
 
     def _register_configured_sessions(self) -> None:
@@ -451,6 +461,8 @@ class TrainingEngine:
             process_timeout_on_join=(
                 self._configurator.process_timeout_on_join
             ),
+            on_progress=self._session_logs.progress,
+            on_stopping=self._session_logs.stopping,
         )
 
     def _join_started_processes(self) -> None:
@@ -483,9 +495,11 @@ class TrainingEngine:
             raise
         finally:
             self._close_resources()
-            self._recorder.finished(
-                "interrupted" if interrupted and error is None else _run_status(error),
-                _describe(error), workers=self._session_process_wrappers)
+            status = "interrupted" if interrupted and error is None else _run_status(error)
+            self._recorder.finished(status, _describe(error),
+                                    workers=self._session_process_wrappers)
+            self._session_logs.finished(status, _describe(error),
+                                        workers=self._session_process_wrappers)
         return False
 
 

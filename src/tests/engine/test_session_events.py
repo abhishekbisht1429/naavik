@@ -1,0 +1,91 @@
+"""The engine writes each session's event log (`naavik.events`): the run
+starting, its progress, why it stopped, how it finished. Launched for real,
+in this process."""
+
+from __future__ import annotations
+
+import importlib
+import sys
+
+import pytest
+import torch
+
+from naavik import events
+from naavik.engine import TrainingEngine, WorkerFailedError
+from naavik.engine.session_log import SESSION_EVENTS_FILE, session_event_store
+from tests.engine.test_worker_failures import _EngineConfig, run_failing
+from tests.runs.test_engine_records import COMPONENTS, session
+
+pytestmark = pytest.mark.skipif(
+    not torch.distributed.is_available() or not torch.distributed.is_gloo_available(),
+    reason="the runs use gloo DDP",
+)
+
+
+@pytest.fixture(autouse=True)
+def components():
+    for name in (COMPONENTS, "tests.engine.worker_failure_components"):
+        module = sys.modules.get(name)
+        importlib.reload(module) if module is not None else importlib.import_module(name)
+
+
+def _log_of(session_dir) -> list[events.Event]:
+    reader = events.EventReader(session_event_store(session_dir))
+    collected, cursor = [], None
+    while True:
+        result = reader.read(cursor)
+        collected.extend(result.events)
+        cursor = result.cursor
+        if not result.events:
+            return collected
+
+
+def _run(tmp_path, monkeypatch, **changes) -> TrainingEngine:
+    config = _EngineConfig(mode="new", session_configs=(session(tmp_path, **changes),))
+    with TrainingEngine(config) as engine:
+        engine.start_session()
+    return engine
+
+
+def test_a_finished_run_is_in_its_sessions_event_log(tmp_path, monkeypatch):
+    engine = _run(tmp_path, monkeypatch, max_iterations=3)
+    [session_dir] = engine.session_dirs
+    logged = _log_of(session_dir)
+    types = [event.type for event in logged]
+
+    assert types[:2] == ["log.opened", "run.started"]
+    assert types[-2:] == ["run.finished", "log.closed"]
+    assert logged[1].data == {"run_id": engine.run_id, "attempt": None}
+    assert logged[-2].data == {"status": "ok", "error": None}
+    assert logged[-1].data == {"outcome": "ok"}
+    progress = [events.decode(event) for event in logged if event.type == "session.progress"]
+    assert progress and progress[-1].iteration == 3
+
+
+def test_the_snapshot_says_how_the_session_ended(tmp_path, monkeypatch):
+    engine = _run(tmp_path, monkeypatch, max_iterations=2)
+    [session_dir] = engine.session_dirs
+    snapshot = events.EventReader(session_event_store(session_dir)).snapshot()
+
+    assert snapshot.closed == "ok"
+    assert events.decode(snapshot.get("session.progress")).iteration == 2
+
+
+def test_a_failed_worker_is_recorded_with_why_the_run_stopped(tmp_path):
+    error = run_failing(tmp_path, wf_raise={"message": "boom in a step"})
+    assert isinstance(error, WorkerFailedError)
+    [session_dir] = [path.parent for path in tmp_path.rglob(SESSION_EVENTS_FILE)]
+    logged = _log_of(session_dir)
+    by_type = {event.type: event for event in logged}
+
+    assert by_type["run.stopping"].data == {"reason": "worker_failed"}
+    assert by_type["run.finished"].data["status"] == "failed"
+    assert "boom in a step" in by_type["run.finished"].data["error"]
+    assert by_type["log.closed"].data == {"outcome": "failed"}
+
+
+def test_a_session_log_that_cannot_be_written_never_fails_the_run(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(events.FileStore, "resume_point",
+                        lambda self: (_ for _ in ()).throw(OSError("read-only filesystem")))
+    _run(tmp_path, monkeypatch, max_iterations=1)
+    assert "warning: session events:" in capsys.readouterr().err

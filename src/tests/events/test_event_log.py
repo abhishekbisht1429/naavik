@@ -127,9 +127,12 @@ def test_flush_makes_emitted_events_readable_by_another_reader(tmp_path):
     log.close()
 
 
-def test_a_log_reachable_by_its_reference_in_this_process():
-    ref = events.EventLogRef("operation", "memory", operation="op-1")
-    with events.EventLog(events.MemoryStore(), ref=ref) as log:
-        log.emit(Step(3))
-    reader = events.open(ref, via=events.InProcess())
-    assert events.decode(reader.snapshot().get("test.step")).index == 3
+def test_a_waiting_latest_value_is_written_before_the_next_lifecycle_event():
+    store = events.MemoryStore()
+    with events.EventLog(store, clock=_Clock()) as log:
+        log.emit(Progress(1))
+        log.emit(Progress(2))               # waits out its interval
+        log.emit(Step(9))                   # every-time: progress 2 goes first
+    types = [(event.type, event.data) for event in read_all(store)][1:-1]
+    assert types == [("test.progress", {"iteration": 1}), ("test.progress", {"iteration": 2}),
+                     ("test.step", {"index": 9})]

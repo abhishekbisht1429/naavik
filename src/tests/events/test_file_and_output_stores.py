@@ -153,5 +153,7 @@ def test_text_output_is_read_only_and_never_closes(tmp_path):
     path.write_text("x")
     store = events.TextOutputStore(path)
     with pytest.raises(events.ReadOnlyStore):
+        store.resume_point()
+    with pytest.raises(RuntimeError, match="before resume_point"):
         store.append([])
     assert store.closed() is None

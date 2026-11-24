@@ -2,7 +2,8 @@
 
 Delivery is at-least-once below (a replaced store is re-read by seq) and
 exactly-once to a listener (deduplicated by (epoch, seq)). Each
-subscription has its own thread and pulls at its own pace from its cursor,
+subscription has its own thread and dequeues at its own pace from its
+cursor (`EventStore.read` waits for new events),
 so a slow listener delays only itself, and one that raises is unsubscribed
 with the error reported. A subscription ends on `log.closed`, or when the
 log has been quiet past a limit AND the state says the producer is gone
@@ -13,13 +14,12 @@ from __future__ import annotations
 
 import collections
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable, Iterable
 
 from naavik.events.event import DERIVED, Cursor, Event, ReadResult, utc_now
 from naavik.events.event_types import type_info
-from naavik.events.refs import EventLogRef, Transport
-from naavik.events.stores import EventStore, FileStore
+from naavik.events.stores import EventStore
 
 #: How long a subscription waits for new events before looking again.
 WAIT_INTERVAL = 0.5
@@ -128,7 +128,8 @@ class Subscription:
         quiet = 0.0
         reason = "cancelled"
         while not self._stop.is_set():
-            result: ReadResult = self._store.read(self.cursor, self._batch)
+            result: ReadResult = self._store.read(self.cursor, self._batch,
+                                                  timeout=self._wait_interval)
             if result.reset:
                 self.resets += 1
             handled = None          # the last event fully handled in this batch
@@ -153,9 +154,7 @@ class Subscription:
                 if result.events:
                     quiet = 0.0
                     continue
-                if self._store.wait(self.cursor, self._wait_interval):
-                    continue
-                quiet += self._wait_interval
+                quiet += self._wait_interval          # read waited that long for nothing
                 if (self._quiet_limit is not None and quiet >= self._quiet_limit
                         and self._producer_gone is not None and self._producer_gone()):
                     reason = "abandoned"
@@ -187,20 +186,19 @@ class Subscription:
 class EventReader:
     """Everything a reader sees of one log."""
 
-    def __init__(self, store: EventStore, ref: EventLogRef | None = None):
+    def __init__(self, store: EventStore):
         self.store = store
-        self.ref = ref
 
     def read(self, since: Cursor | None = None, limit: int = 1000) -> ReadResult:
         return self.store.read(since, limit)
 
     def snapshot(self, *, producer_gone: Callable[[], bool] | None = None) -> Snapshot:
-        """The last event of each type, read from the file's summary when it
-        has one, plus what was written since. `producer_gone` (state) marks
+        """The last event of each type, from the store's summary when it
+        keeps one, plus what was written since. `producer_gone` (state) marks
         an unclosed log as abandoned."""
         latest: dict[str, Event] = {}
         cursor, reset, closed = None, False, None
-        summary = self.store.summary() if isinstance(self.store, FileStore) else None
+        summary = self.store.summary()
         if summary is not None:
             latest = {name: Event.from_json(raw) for name, raw in summary["latest"].items()}
             epoch, seq = summary["last"]
@@ -240,10 +238,4 @@ class EventReader:
                             wait_interval=wait_interval)
 
 
-def open(ref: EventLogRef, *, via: Transport) -> EventReader:   # noqa: A001 (events.open)
-    """A reader of the log `ref` names, reached through `via`. Raises
-    `LogNotStarted`, `LogMissing` or `LogUnavailable`."""
-    return EventReader(via.open_store(ref), ref)
-
-
-__all__ = ["EventReader", "Snapshot", "Subscription", "WAIT_INTERVAL", "derived", "open"]
+__all__ = ["EventReader", "Snapshot", "Subscription", "WAIT_INTERVAL", "derived"]

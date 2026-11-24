@@ -1,11 +1,10 @@
 """Readers: snapshots, subscriptions and how they end, listener isolation,
-two writers, and opening a log by its reference."""
+two writers."""
 
 from __future__ import annotations
 
 import threading
 
-import pytest
 
 from naavik import events
 from tests.events.helpers import Step, wait_until
@@ -151,33 +150,8 @@ def test_resuming_continues_the_epoch_and_seq_for_a_reader(tmp_path):
     assert later[0].seq == cursor.seq + 1
 
 
-def test_opening_a_reference_says_whether_the_log_exists_or_started(tmp_path):
-    session = events.EventLogRef("session", "file", mission="m", experiment="e/000")
-    unknown = events.EventLogRef("session", "file", mission="m", experiment="nope")
-    files = events.LocalFiles(lambda ref: tmp_path / "events.jsonl"
-                              if ref.experiment == "e/000" else None)
-
-    with pytest.raises(events.LogNotStarted):
-        events.open(session, via=files)
-    with pytest.raises(events.LogMissing):
-        events.open(unknown, via=files)
-
-    with events.EventLog(events.FileStore(tmp_path / "events.jsonl")) as log:
-        log.emit(Step(1))
-    assert events.open(session, via=files).snapshot().closed == "succeeded"
-
-
-def test_a_log_of_another_process_is_not_reachable_in_process():
-    ref = events.EventLogRef("operation", "memory", operation="elsewhere")
-    with pytest.raises(events.LogUnavailable, match="this process"):
-        events.open(ref, via=events.InProcess())
-    with pytest.raises(events.LogUnavailable, match="memory only"):
-        events.open(ref, via=events.LocalFiles(lambda ref: None))
-
-
-def test_text_output_opens_as_a_text_store(tmp_path):
+def test_text_output_is_read_like_any_store(tmp_path):
     (tmp_path / "job.out").write_text("hello\n")
-    ref = events.EventLogRef("session", "text", mission="m", experiment="e", attempt=0)
-    reader = events.open(ref, via=events.LocalFiles(lambda ref: tmp_path / "job.out"))
+    reader = events.EventReader(events.TextOutputStore(tmp_path / "job.out"))
     [chunk] = reader.read().events
     assert events.decode(chunk).text == "hello\n"

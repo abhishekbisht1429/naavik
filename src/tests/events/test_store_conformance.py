@@ -4,6 +4,7 @@ that fails it is unusable."""
 from __future__ import annotations
 
 import threading
+import time
 
 import pytest
 
@@ -100,17 +101,73 @@ def test_a_new_writer_takes_the_next_epoch_and_continues_seq(make_store):
     assert collected[4].type == "log.opened" and collected[4].data["epoch"] == 2
 
 
-def test_waiting_returns_when_events_arrive_and_times_out_otherwise(make_store):
+def test_a_reader_waits_for_events_and_times_out_without_them(make_store):
     store = make_store()
     log = events.EventLog(store, flush_interval=0.05)
     log.flush()
     reader = make_store()
     cursor = read_cursor_at_end(reader)
-    assert reader.wait(cursor, timeout=0.2) is False
+    started = time.monotonic()
+    assert reader.read(cursor, timeout=0.2).events == []
+    assert time.monotonic() - started >= 0.2
 
     threading.Timer(0.1, lambda: (log.emit(Step(1)), log.flush())).start()
-    assert reader.wait(cursor, timeout=5.0) is True
+    arrived = reader.read(cursor, timeout=5.0).events
+    assert [event.type for event in arrived] == ["test.step"]
     log.close()
+
+
+@pytest.mark.parametrize("kind", ["memory", "tee"])
+def test_an_in_process_store_wakes_a_waiting_reader_when_appended(kind, tmp_path):
+    store = (events.MemoryStore() if kind == "memory" else
+             events.TeeStore(events.MemoryStore(), events.FileStore(tmp_path / "events.jsonl")))
+    log = events.EventLog(store, flush_interval=3600)
+    log.flush()
+    cursor = read_cursor_at_end(store)
+    threading.Timer(0.05, lambda: log.emit(Step(1))).start()
+    started = time.monotonic()
+    arrived = store.read(cursor, timeout=5.0).events
+    assert [event.type for event in arrived] == ["test.step"]
+    assert time.monotonic() - started < 1.0          # woken, not timed out
+    log.close()
+
+
+def test_one_writer_per_store(make_store):
+    store = make_store()
+    log = events.EventLog(store)
+    with pytest.raises(RuntimeError, match="one writer"):
+        store.resume_point()
+    log.close()
+    events.EventLog(store).close()          # free again once the writer closed
+
+
+def test_concurrent_writing_and_reading_lose_and_repeat_nothing(make_store):
+    store = make_store()
+    log = events.EventLog(store, flush_interval=0.01)
+    received: list[int] = []
+    done = threading.Event()
+
+    def dequeue():
+        cursor = None
+        while True:
+            result = store.read(cursor, limit=7, timeout=0.05)
+            received.extend(event.seq for event in result.events)
+            cursor = result.cursor
+            if any(event.type == "log.closed" for event in result.events):
+                done.set()
+                return
+
+    readers = [threading.Thread(target=dequeue) for _ in range(3)]
+    for thread in readers:
+        thread.start()
+    for index in range(300):
+        log.emit(Step(index))
+    log.close()
+    for thread in readers:
+        thread.join(10)
+
+    assert done.is_set()
+    assert sorted(received) == sorted(list(range(1, 303)) * 3)
 
 
 def read_cursor_at_end(store):

@@ -2,6 +2,8 @@
 
 Emitting never blocks and never fails the producer: `emit` queues the
 event and returns; a writer thread appends batches and flushes on a timer.
+A `latest` value waiting out its interval is written before the next `all`
+event, so the log keeps the order things happened in.
 A failed write is reported once and counted, and the producer goes on.
 """
 
@@ -19,7 +21,6 @@ from naavik.events.event import RECORDED, Event, utc_now
 from naavik.events.event_types import (
     Delivery, EventTypeInfo, LogClosed, LogOpened, LogRepaired, type_info,
 )
-from naavik.events.refs import EventLogRef, register_in_process
 from naavik.events.stores import EventStore
 
 
@@ -33,12 +34,10 @@ class EventLog:
     written event was cut). `close` (or leaving a `with` block) writes the
     pending latest values and `log.closed{outcome}`."""
 
-    def __init__(self, store: EventStore, *, ref: EventLogRef | None = None,
-                 writer_id: str | None = None, flush_interval: float = 2.0,
+    def __init__(self, store: EventStore, *, writer_id: str | None = None, flush_interval: float = 2.0,
                  max_pending: int = 100_000, on_error: Callable[[str], None] | None = None,
                  clock: Callable[[], float] = time.monotonic):
         self.store = store
-        self.ref = ref
         self.writer_id = writer_id or uuid.uuid4().hex
         self._flush_interval = flush_interval
         self._max_pending = max_pending
@@ -61,8 +60,6 @@ class EventLog:
         point = store.resume_point()
         self.epoch = point.epoch + 1
         self._seq = point.seq
-        if ref is not None:
-            register_in_process(ref, store)
         self._thread = threading.Thread(target=self._write_loop, name="naavik-events-writer",
                                         daemon=True)
         self._thread.start()
@@ -86,6 +83,10 @@ class EventLog:
                     return
                 self._last_written[info.name] = self._clock()
                 self._pending_latest.pop(info.name, None)
+            elif info.delivery is Delivery.ALL:
+                # The latest values so far come first, so the log keeps the
+                # order things happened in (progress, then the checkpoint).
+                self._promote_latest(force=True)
             self._enqueue(info, data)
 
     def _enqueue(self, info: EventTypeInfo, data: Any) -> None:

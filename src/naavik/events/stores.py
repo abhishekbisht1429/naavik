@@ -1,9 +1,22 @@
-"""Where a log's events live: the `EventStore` contract and its backends.
+"""Where a log's events live: the `EventStore` abstraction and its backends.
+
+An `EventStore` is a queue with one writer and any number of readers: the
+writer enqueues (`append`), and each reader dequeues from its own cursor
+(`read`, waiting for events when asked). Reading never removes an event, so
+every reader sees all of them and can start again from any cursor.
+
+Concurrency lives in the abstraction: every public method is safe to call
+from any thread; `append` and `read` are atomic with respect to each other
+in this process; `append` wakes the readers waiting in `read`; a store
+object has at most one writer at a time. A backend implements only the
+primitives (`_read`, `_append`, ...), which are always called under the
+store's lock, so it never deals with threads. Events another process
+appends (a file written elsewhere) are found by polling: a backend that can
+have them says so (`_external_writes`).
 
 The contract assumes no encoding and no event size: JSON lines and "small
 events" are properties of the file backend only, so later backends (a
-metrics store with its own format) fit the same contract. Readers may gain
-methods additively; existing calls never change.
+metrics store with its own format) fit the same contract.
 
 Backends here:
 - `MemoryStore`: a ring buffer in this process; gone with it.
@@ -30,12 +43,13 @@ from naavik.events.event import (
     Cursor, Durability, Event, Guarantees, RECORDED, ReadResult,
 )
 
-#: How often a store without notifications looks for new events (seconds).
+#: How often a reader waiting in `read` looks for events another process
+#: appended (seconds).
 POLL_INTERVAL = 0.05
 
 
 class ReadOnlyStore(TypeError):
-    """Appending to a store nobody in this process writes."""
+    """Writing to a store nobody in this process writes."""
 
 
 @dataclass(frozen=True)
@@ -50,49 +64,131 @@ class ResumePoint:
 
 
 class EventStore(ABC):
-    """One log's events. Only its one writer appends; anyone reads."""
+    """One log's events: a queue with one writer and many readers.
+
+    The public methods are final: they hold the store's lock and call the
+    primitives a backend implements."""
+
+    def __init__(self):
+        self._lock = threading.Condition(threading.Lock())
+        self._writing = False
+
+    # The writer's side (enqueue).
+
+    def resume_point(self) -> ResumePoint:
+        """Open the store for its one writer: where it continues."""
+        with self._lock:
+            if self._writing:
+                raise RuntimeError(f"{type(self).__name__} already has a writer in this "
+                                   "process; a log has one writer")
+            point = self._resume_point()
+            self._writing = True
+            return point
+
+    def append(self, events: Iterable[Event]) -> None:
+        """Enqueue `events` (the writer only); wakes every waiting reader."""
+        with self._lock:
+            if not self._writing:
+                raise RuntimeError("append before resume_point: the writer opens the store first")
+            try:
+                self._append(list(events))
+            finally:
+                self._lock.notify_all()
+
+    def flush(self) -> None:
+        """Make what was appended durable, as far as the store can."""
+        with self._lock:
+            if self._writing:
+                self._flush()
+
+    def close(self) -> None:
+        """The writer is done with the store."""
+        with self._lock:
+            if self._writing:
+                try:
+                    self._close()
+                finally:
+                    self._writing = False
+                    self._lock.notify_all()
+
+    # The readers' side (dequeue, each from its own cursor).
+
+    def read(self, since: Cursor | None = None, limit: int = 1000,
+             timeout: float = 0.0) -> ReadResult:
+        """Up to `limit` events after `since` (from the earliest kept when
+        None); never a partly written one. With `timeout`, waits up to that
+        many seconds for events when there are none yet."""
+        deadline = time.monotonic() + timeout
+        with self._lock:
+            while True:
+                result = self._read(since, limit)
+                remaining = deadline - time.monotonic()
+                if result.events or result.reset or remaining <= 0:
+                    return result
+                self._lock.wait(min(remaining, POLL_INTERVAL) if self._external_writes()
+                                else remaining)
+
+    def identity(self) -> str:
+        """Changes when the store is replaced (a cursor from before then
+        finds its place again by seq)."""
+        with self._lock:
+            return self._identity()
+
+    def earliest(self) -> int:
+        """The seq of the earliest event kept (retention); last seq + 1 when
+        there is none."""
+        with self._lock:
+            return self._earliest()
+
+    def closed(self) -> str | None:
+        """The outcome when the last event closed the log, else None."""
+        with self._lock:
+            return self._closed()
+
+    def summary(self) -> dict | None:
+        """What a writer last summarised, so a new reader need not replay
+        the whole log: `position`, `identity`, `last` [epoch, seq], `latest`
+        (the last event of each type, as JSON), `closed`, `newest_epoch`,
+        `conflicting_writers`. None for a store that keeps no summary."""
+        with self._lock:
+            return self._summary()
 
     @property
     @abstractmethod
     def guarantees(self) -> Guarantees: ...
 
-    @abstractmethod
-    def identity(self) -> str:
-        """Changes when the store is replaced (a cursor from before then
-        finds its place again by seq)."""
+    # The primitives a backend implements (called under the lock).
 
     @abstractmethod
-    def read(self, since: Cursor | None = None, limit: int = 1000) -> ReadResult:
-        """Up to `limit` events after `since` (from the earliest kept when
-        None). Never returns a partly written event."""
+    def _read(self, since: Cursor | None, limit: int) -> ReadResult: ...
 
     @abstractmethod
-    def earliest(self) -> int:
-        """The seq of the earliest event kept (retention); last seq + 1 when
-        there is none."""
+    def _identity(self) -> str: ...
 
     @abstractmethod
-    def wait(self, cursor: Cursor | None, timeout: float) -> bool:
-        """Block until there may be events after `cursor`, or `timeout`
-        passes; True when there may be."""
+    def _earliest(self) -> int: ...
 
     @abstractmethod
-    def closed(self) -> str | None:
-        """The outcome when the last event closed the log, else None."""
+    def _closed(self) -> str | None: ...
 
-    # The writer's side.
+    def _summary(self) -> dict | None:
+        return None
 
-    def resume_point(self) -> ResumePoint:
+    def _external_writes(self) -> bool:
+        """Whether another process may append (readers then poll)."""
+        return False
+
+    def _resume_point(self) -> ResumePoint:
         raise ReadOnlyStore(f"{type(self).__name__} is read-only")
 
-    def append(self, events: list[Event]) -> None:
+    def _append(self, events: list[Event]) -> None:
         raise ReadOnlyStore(f"{type(self).__name__} is read-only")
 
-    def flush(self) -> None:
-        """Make what was appended durable, as far as the store can."""
+    def _flush(self) -> None:
+        pass
 
-    def close(self) -> None:
-        """The writer is done with the store."""
+    def _close(self) -> None:
+        pass
 
 
 def _after(events: Iterable[Event], since: Cursor | None) -> list[Event]:
@@ -104,59 +200,51 @@ class MemoryStore(EventStore):
     """The latest `capacity` events, in this process."""
 
     def __init__(self, capacity: int = 10_000):
+        super().__init__()
         if capacity < 1:
             raise ValueError("capacity must be at least 1")
         self._events: collections.deque[Event] = collections.deque(maxlen=capacity)
         self._capacity = capacity
-        self._identity = f"memory:{uuid.uuid4().hex}"
-        self._changed = threading.Condition()
+        self._id = f"memory:{uuid.uuid4().hex}"
         self._last = (0, 0)
 
     @property
     def guarantees(self) -> Guarantees:
         return Guarantees(Durability.PROCESS, self._capacity)
 
-    def identity(self) -> str:
-        return self._identity
+    def _continue_after(self, epoch: int, seq: int) -> None:
+        """Start the sequence after (epoch, seq): a tee's memory, whose file
+        already has events."""
+        with self._lock:
+            self._last = (epoch, seq)
 
-    def resume_point(self) -> ResumePoint:
+    def _identity(self) -> str:
+        return self._id
+
+    def _resume_point(self) -> ResumePoint:
         return ResumePoint(*self._last)
 
-    def append(self, events: list[Event]) -> None:
-        with self._changed:
-            self._events.extend(events)
-            if events:
-                self._last = events[-1].key
-            self._changed.notify_all()
+    def _append(self, events: list[Event]) -> None:
+        self._events.extend(events)
+        if events:
+            self._last = events[-1].key
 
-    def earliest(self) -> int:
-        with self._changed:
-            return self._events[0].seq if self._events else self._last[1] + 1
+    def _earliest(self) -> int:
+        return self._events[0].seq if self._events else self._last[1] + 1
 
-    def read(self, since: Cursor | None = None, limit: int = 1000) -> ReadResult:
-        with self._changed:
-            kept = list(self._events)
-            earliest = kept[0].seq if kept else self._last[1] + 1
-        events = _after(kept, since)[:limit]
+    def _read(self, since: Cursor | None, limit: int) -> ReadResult:
+        earliest = self._earliest()
+        events = _after(self._events, since)[:limit]
         reset = since is not None and since.seq + 1 < earliest
-        return ReadResult(events, self._cursor_after(events, since), reset)
-
-    def _cursor_after(self, events: list[Event], since: Cursor | None) -> Cursor:
         if events:
             last = events[-1]
-            return Cursor(self._identity, last.epoch, last.seq, last.seq)
-        if since is None:
-            return Cursor(self._identity)
-        return replace(since, identity=self._identity)
+            cursor = Cursor(self._id, last.epoch, last.seq, last.seq)
+        else:
+            cursor = Cursor(self._id) if since is None else replace(since, identity=self._id)
+        return ReadResult(events, cursor, reset)
 
-    def wait(self, cursor: Cursor | None, timeout: float) -> bool:
-        floor = cursor.seq if cursor is not None else 0
-        with self._changed:
-            return self._changed.wait_for(lambda: self._last[1] > floor, timeout)
-
-    def closed(self) -> str | None:
-        with self._changed:
-            last = self._events[-1] if self._events else None
+    def _closed(self) -> str | None:
+        last = self._events[-1] if self._events else None
         return last.data.get("outcome") if last is not None and last.type == "log.closed" else None
 
 
@@ -168,24 +256,6 @@ def _file_identity(path: Path) -> str | None:
     return f"file:{status.st_dev}:{status.st_ino}"
 
 
-def _wait_for_growth(path: Path, cursor: Cursor | None, timeout: float) -> bool:
-    """Poll until `path` exists past `cursor` (or was replaced)."""
-    deadline = time.monotonic() + timeout
-    while True:
-        identity = _file_identity(path)
-        if identity is not None:
-            if cursor is None or identity != cursor.identity:
-                return True
-            try:
-                if path.stat().st_size > cursor.position:
-                    return True
-            except FileNotFoundError:
-                pass
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(POLL_INTERVAL)
-
-
 def summary_path(path: Path) -> Path:
     """Where `FileStore(path)` keeps its summary (`events.jsonl` ->
     `events.summary.json`)."""
@@ -194,26 +264,31 @@ def summary_path(path: Path) -> Path:
 
 class FileStore(EventStore):
     """JSON lines in one file; a summary beside it, so a new reader need not
-    replay months of events (`summary()`)."""
+    replay months of events (`summary()`). Other processes may read it (and,
+    by mistake, write it: two writers are detected by epoch)."""
 
     #: How much of the end of the file `closed()` looks at.
     _TAIL = 64 * 1024
 
     def __init__(self, path: str | os.PathLike, *, durability: Durability = Durability.DISK,
                  on_warning: Callable[[str], None] | None = None):
+        super().__init__()
         self.path = Path(path)
         self._durability = Durability(durability)
         self._warn = on_warning or (lambda message: None)
         self._warned: set[int] = set()
         self._handle = None
-        self._summary: dict | None = None
+        self._kept_summary: dict | None = None
         self._position = 0
 
     @property
     def guarantees(self) -> Guarantees:
         return Guarantees(self._durability)
 
-    def identity(self) -> str:
+    def _external_writes(self) -> bool:
+        return True
+
+    def _identity(self) -> str:
         return _file_identity(self.path) or f"missing:{self.path}"
 
     # Reading.
@@ -239,13 +314,16 @@ class FileStore(EventStore):
                 self._warn(f"{self.path}: skipping the corrupt event at byte {offset} ({error})")
             return None
 
-    def read(self, since: Cursor | None = None, limit: int = 1000) -> ReadResult:
+    def _read(self, since: Cursor | None, limit: int) -> ReadResult:
         identity = _file_identity(self.path)
         if identity is None:
-            return ReadResult([], since or Cursor(self.identity()))
+            return ReadResult([], since or Cursor(self._identity()))
         start, floor = 0, (since.seq if since is not None else 0)
-        if since is not None and since.identity == identity and 0 < since.position \
-                <= self.path.stat().st_size:
+        try:
+            size = self.path.stat().st_size
+        except FileNotFoundError:
+            return ReadResult([], since or Cursor(self._identity()))
+        if since is not None and since.identity == identity and 0 < since.position <= size:
             start, floor = since.position, None       # the hint is exact
         events: list[Event] = []
         position = start
@@ -271,7 +349,7 @@ class FileStore(EventStore):
             cursor = Cursor(identity, 0, 0, position)
         return ReadResult(events, cursor, reset)
 
-    def earliest(self) -> int:
+    def _earliest(self) -> int:
         if _file_identity(self.path) is None:
             return 1
         for offset, _, line in self._lines(0):
@@ -279,9 +357,6 @@ class FileStore(EventStore):
             if event is not None:
                 return event.seq
         return self._last_key()[1] + 1
-
-    def wait(self, cursor: Cursor | None, timeout: float) -> bool:
-        return _wait_for_growth(self.path, cursor, timeout)
 
     def _tail_events(self) -> list[Event]:
         try:
@@ -307,16 +382,12 @@ class FileStore(EventStore):
         events = self._tail_events()
         return events[-1].key if events else (0, 0)
 
-    def closed(self) -> str | None:
+    def _closed(self) -> str | None:
         events = self._tail_events()
         last = events[-1] if events else None
         return last.data.get("outcome") if last is not None and last.type == "log.closed" else None
 
-    def summary(self) -> dict | None:
-        """What a writer last summarised: `position` (bytes covered), `last`
-        [epoch, seq], `latest` (the last event of each type), `closed` (the
-        outcome, or None), `newest_epoch` and `conflicting_writers`; None
-        when there is none, or it belongs to a replaced file."""
+    def _summary(self) -> dict | None:
         try:
             raw = json.loads(summary_path(self.path).read_text())
         except (FileNotFoundError, ValueError):
@@ -327,7 +398,7 @@ class FileStore(EventStore):
 
     # Writing.
 
-    def resume_point(self) -> ResumePoint:
+    def _resume_point(self) -> ResumePoint:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._handle = open(self.path, "ab")
         size = self.path.stat().st_size
@@ -338,8 +409,8 @@ class FileStore(EventStore):
         if dropped:
             self._handle.truncate(complete)
         self._position = complete
-        self._summary = self._rebuilt_summary()
-        last = self._summary["last"]
+        self._kept_summary = self._rebuilt_summary()
+        last = self._kept_summary["last"]
         return ResumePoint(last[0], last[1], dropped)
 
     @staticmethod
@@ -348,7 +419,7 @@ class FileStore(EventStore):
                 "closed": None, "newest_epoch": 0, "conflicting_writers": []}
 
     def _rebuilt_summary(self) -> dict:
-        summary = self.summary()
+        summary = self._summary()
         if summary is None or summary["position"] > self._position or "newest_epoch" not in summary:
             summary = self._empty_summary(_file_identity(self.path))
         self._catch_up(summary)
@@ -373,28 +444,25 @@ class FileStore(EventStore):
                 set(summary["conflicting_writers"]) | {event.epoch, summary["newest_epoch"]})
         summary["newest_epoch"] = max(summary["newest_epoch"], event.epoch)
 
-    def append(self, events: list[Event]) -> None:
-        if self._handle is None:
-            raise RuntimeError("FileStore.append before resume_point: a writer opens the store first")
+    def _append(self, events: list[Event]) -> None:
         data = b"".join(json.dumps(event.as_json(), separators=(",", ":")).encode() + b"\n"
                         for event in events)
         self._handle.write(data)
 
-    def flush(self) -> None:
-        if self._handle is None:
-            return
+    def _flush(self) -> None:
         self._handle.flush()
         os.fsync(self._handle.fileno())
-        self._summary["identity"] = _file_identity(self.path)
-        self._catch_up(self._summary)
+        self._kept_summary["identity"] = _file_identity(self.path)
+        self._catch_up(self._kept_summary)
         target = summary_path(self.path)
         temporary = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        temporary.write_text(json.dumps(self._summary, separators=(",", ":")))
+        temporary.write_text(json.dumps(self._kept_summary, separators=(",", ":")))
         os.replace(temporary, target)
 
-    def close(self) -> None:
-        if self._handle is not None:
-            self.flush()
+    def _close(self) -> None:
+        try:
+            self._flush()
+        finally:
             self._handle.close()
             self._handle = None
 
@@ -406,23 +474,26 @@ class TeeStore(EventStore):
     `durable=False`, and the failure is raised to the writer."""
 
     def __init__(self, memory: MemoryStore, file: FileStore):
+        super().__init__()
         self.memory, self.file = memory, file
-        self._writing = False       # only the writer's own tee has its events in memory
 
     @property
     def guarantees(self) -> Guarantees:
         return self.file.guarantees
 
-    def identity(self) -> str:
+    def _external_writes(self) -> bool:
+        return not self._writing            # only the writer's tee has every event in memory
+
+    def _identity(self) -> str:
         return self.file.identity()
 
-    def resume_point(self) -> ResumePoint:
+    def _resume_point(self) -> ResumePoint:
         point = self.file.resume_point()
-        self.memory._last = (point.epoch, point.seq)
-        self._writing = True
+        self.memory.resume_point()
+        self.memory._continue_after(point.epoch, point.seq)
         return point
 
-    def append(self, events: list[Event]) -> None:
+    def _append(self, events: list[Event]) -> None:
         try:
             self.file.append(events)
         except Exception:
@@ -430,30 +501,31 @@ class TeeStore(EventStore):
             raise
         self.memory.append(events)
 
-    def flush(self) -> None:
+    def _flush(self) -> None:
         self.file.flush()
 
-    def close(self) -> None:
-        self.file.close()
+    def _close(self) -> None:
+        try:
+            self.file.close()
+        finally:
+            self.memory.close()
 
-    def earliest(self) -> int:
+    def _earliest(self) -> int:
         return self.file.earliest()
 
-    def read(self, since: Cursor | None = None, limit: int = 1000) -> ReadResult:
+    def _read(self, since: Cursor | None, limit: int) -> ReadResult:
         floor = since.seq if since is not None else 0
         if self.memory.read(None, 1).events and floor + 1 >= self.memory.earliest():
             result = self.memory.read(since, limit)
-            identity = self.identity()
-            return replace(result, cursor=replace(result.cursor, identity=identity, position=0))
+            return replace(result, cursor=replace(result.cursor, identity=self._identity(),
+                                                  position=0))
         return self.file.read(since, limit)
 
-    def wait(self, cursor: Cursor | None, timeout: float) -> bool:
-        if self._writing:
-            return self.memory.wait(cursor, timeout)
-        return self.file.wait(cursor, timeout)
-
-    def closed(self) -> str | None:
+    def _closed(self) -> str | None:
         return self.memory.closed() or self.file.closed()
+
+    def _summary(self) -> dict | None:
+        return self.file.summary()
 
 
 def _complete_utf8(data: bytes) -> int:
@@ -475,6 +547,7 @@ class TextOutputStore(EventStore):
     so the store is read-only."""
 
     def __init__(self, path: str | os.PathLike, *, chunk_bytes: int = 64 * 1024):
+        super().__init__()
         self.path = Path(path)
         self.chunk_bytes = chunk_bytes
 
@@ -482,13 +555,16 @@ class TextOutputStore(EventStore):
     def guarantees(self) -> Guarantees:
         return Guarantees(Durability.DISK)
 
-    def identity(self) -> str:
+    def _external_writes(self) -> bool:
+        return True
+
+    def _identity(self) -> str:
         return _file_identity(self.path) or f"missing:{self.path}"
 
-    def read(self, since: Cursor | None = None, limit: int = 1000) -> ReadResult:
+    def _read(self, since: Cursor | None, limit: int) -> ReadResult:
         identity = _file_identity(self.path)
         if identity is None:
-            return ReadResult([], since or Cursor(self.identity()))
+            return ReadResult([], since or Cursor(self._identity()))
         size = self.path.stat().st_size
         start, reset = 0, False
         if since is not None:
@@ -514,13 +590,10 @@ class TextOutputStore(EventStore):
                 handle.seek(position)
         return ReadResult(events, Cursor(identity, 0, position, position), reset)
 
-    def earliest(self) -> int:
+    def _earliest(self) -> int:
         return 0
 
-    def wait(self, cursor: Cursor | None, timeout: float) -> bool:
-        return _wait_for_growth(self.path, cursor, timeout)
-
-    def closed(self) -> str | None:
+    def _closed(self) -> str | None:
         return None                     # only the state knows when output ends
 
 

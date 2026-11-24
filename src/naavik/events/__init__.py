@@ -1,9 +1,11 @@
 """`naavik.events`: one subsystem through which everything long-running is
 observed (operations, missions, sessions, their output).
 
-A producer owns a log (`EventLog`) over a store (`EventStore`); anyone else
-holds a reference (`EventLogRef`) and opens a reader through a transport
-(`events.open(ref, via=...)`). Events notify; they never decide state.
+A producer owns a log (`EventLog`) over a store (`EventStore`, the one
+abstraction for writing and reading); anyone else reads that store
+(`EventReader`). The module that owns a kind of log says where its store is,
+once, for its writer and readers alike. Events notify; they never decide
+state.
 
 Standalone: this package imports no other naavik module (a test enforces
 it); the modules that use it hold the glue.
@@ -17,20 +19,16 @@ from naavik.events.event_types import (
     LogRecord, LogRepaired, OutputText, decode, event_type, event_types, type_info,
 )
 from naavik.events.log import EventLog
-from naavik.events.reader import EventReader, Snapshot, Subscription, open
-from naavik.events.refs import (
-    EventLogRef, InProcess, LocalFiles, LogMissing, LogNotStarted, LogUnavailable, Transport,
-)
+from naavik.events.reader import EventReader, Snapshot, Subscription
 from naavik.events.stores import (
     EventStore, FileStore, MemoryStore, ReadOnlyStore, ResumePoint, TeeStore, TextOutputStore,
 )
 
 __all__ = [
-    "Cursor", "DERIVED", "Delivery", "Durability", "Event", "EventLog", "EventLogRef",
-    "EventReader", "EventStore", "EventTypeInfo", "FileStore", "Guarantees", "InProcess",
-    "LocalFiles", "LogAbandoned", "LogClosed", "LogConflictingWriters", "LogMissing",
-    "LogNotStarted", "LogOpened", "LogRecord", "LogRepaired", "LogUnavailable", "MemoryStore",
+    "Cursor", "DERIVED", "Delivery", "Durability", "Event", "EventLog", "EventReader",
+    "EventStore", "EventTypeInfo", "FileStore", "Guarantees", "LogAbandoned", "LogClosed",
+    "LogConflictingWriters", "LogOpened", "LogRecord", "LogRepaired", "MemoryStore",
     "OutputText", "RECORDED", "ReadOnlyStore", "ReadResult", "ResumePoint", "Snapshot",
-    "Subscription", "TeeStore", "TextOutputStore", "Transport", "decode", "event_type",
-    "event_types", "open", "type_info",
+    "Subscription", "TeeStore", "TextOutputStore", "decode", "event_type", "event_types",
+    "type_info",
 ]

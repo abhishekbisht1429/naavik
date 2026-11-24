@@ -203,10 +203,14 @@ def monitor_processes(
         request_stop_all: Callable[[], None],
         shutdown: Callable[..., None],
         process_timeout_on_join: float,
+        on_progress: Callable[[Any], None] | None = None,
+        on_stopping: Callable[[str], None] | None = None,
 ) -> bool:
     """Watch the workers until they end. Returns True when an interrupt
     (Ctrl-C, or the scheduler's stop turned into one) stopped them early;
-    raises a worker's failure."""
+    raises a worker's failure. `on_progress(wrapper)` hears every change of
+    a worker's progress; `on_stopping(reason)` why the workers are stopped
+    (interrupted, worker_failed, no_progress)."""
     waitables = {}
     for wrapper in wrappers:
         waitables[wrapper.error_conn] = ("connection", wrapper)
@@ -249,6 +253,8 @@ def monitor_processes(
             for wrapper in active:
                 if wrapper.check_progress(now):
                     _report_progress(wrapper, now, last_status_times)
+                    if on_progress is not None:
+                        on_progress(wrapper)
             timed_out_wrappers = [
                 wrapper
                 for wrapper in active
@@ -271,6 +277,9 @@ def monitor_processes(
         interrupted = True
 
     if interrupted or failure:
+        if on_stopping is not None:
+            on_stopping("interrupted" if interrupted else
+                        "no_progress" if isinstance(failure, TimeoutError) else "worker_failed")
         request_stop_all()
         active = [
             wrapper
