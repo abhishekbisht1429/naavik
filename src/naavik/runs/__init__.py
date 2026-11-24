@@ -1,8 +1,10 @@
 """The run registry: one record of every engine launch on this machine.
 
     $NAAVIK_RUNS (default $XDG_DATA_HOME/naavik/runs)/
-      <run-id>/run.json        written once, when the run starts
-      <run-id>/events.jsonl    appended by the launching process only
+      <run-id>/events.jsonl    the launch log (`naavik.events`), written by the
+                               launching process only: launch.started{record},
+                               launch.session, launch.finished{status}
+      <run-id>/run.json        a run recorded before the launch log (read only)
       <run-id>/rank-<r>.json   written once by each worker: its device
       configs/<sha256>.yaml    resolved session configs, stored once
 

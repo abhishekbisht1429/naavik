@@ -1,6 +1,8 @@
 """Writing and reading run records (see the package docstring for the
-layout). The launching process writes `run.json` and `events.jsonl`; each
-worker writes its own `rank-<r>.json`; the CLI only reads."""
+layout). The launching process writes the run's launch log (`events.jsonl`,
+an ordinary `naavik.events` log); each worker writes its own
+`rank-<r>.json`; the CLI only reads. A run recorded before the launch log
+(it has a `run.json`) is still read."""
 
 from __future__ import annotations
 
@@ -11,10 +13,11 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, Mapping
+from typing import Any, Callable, Mapping
 
 import yaml
 
+from naavik import events
 from naavik.runs.ids import is_run_id
 
 #: The variable naming the registry (`naavik.paths.env`: `NAAVIK_RUNS`,
@@ -22,8 +25,10 @@ from naavik.runs.ids import is_run_id
 ENV_NAME = "RUNS"
 ENV_DIRECTORY = "NAAVIK_RUNS"
 OFF = "off"
-RUN_FILE = "run.json"
+#: A run's launch log, in its run directory.
 EVENTS_FILE = "events.jsonl"
+#: The record of a run from before the launch log (read only).
+RUN_FILE = "run.json"
 CONFIGS = "configs"
 
 #: Run states, derived (never stored): from the `finished` event, else from
@@ -75,11 +80,57 @@ def config_sha256(config: Mapping) -> str:
                                      default=str).encode()).hexdigest()
 
 
+# The launch log --------------------------------------------------------------------
+
+
+@events.event_type("launch.started")
+@dataclass(frozen=True)
+class LaunchStarted:
+    """The launch's record: what was run, where, on which code and
+    environment (written before anything is built)."""
+    record: dict
+
+
+@events.event_type("launch.session")
+@dataclass(frozen=True)
+class LaunchSession:
+    """One session the launch built."""
+    index: int
+    type: str | None = None
+    session_dir: str | None = None
+    config_sha256: str | None = None
+    config_sources: tuple = ()
+
+
+@events.event_type("launch.finished")
+@dataclass(frozen=True)
+class LaunchFinished:
+    """How the launching process ended (ok, failed, interrupted); the log
+    closes with the same status."""
+    status: str
+    error: str | None = None
+    #: Each worker's last iteration.
+    last_iteration: tuple = ()
+
+
+#: `RunWriter.event` names and `Run.events` names of the launch log's types.
+_EVENT_TYPES = {"session": LaunchSession, "finished": LaunchFinished}
+_EVENT_NAMES = {"launch.session": "session", "launch.finished": "finished"}
+
+
+def launch_event_store(run_directory, on_warning: Callable[[str], None] | None = None
+                       ) -> events.EventStore:
+    """Where a run's launch log lives: the one place that says so, for the
+    launching process and every reader."""
+    return events.FileStore(Path(run_directory) / EVENTS_FILE, on_warning=on_warning)
+
+
 # Writing --------------------------------------------------------------------------
 
 
 class RunWriter:
-    """The launching process's handle on its run's record."""
+    """The launching process's handle on its run's record: the one writer of
+    its launch log."""
 
     def __init__(self, root: Path, run_id: str):
         if not is_run_id(run_id):
@@ -87,14 +138,25 @@ class RunWriter:
         self.root = Path(root)
         self.run_id = run_id
         self.directory = self.root / run_id
+        self._log: events.EventLog | None = None
 
     @classmethod
-    def create(cls, root: Path, record: Mapping) -> "RunWriter":
-        """Start a run's record: `record` becomes its `run.json`."""
+    def create(cls, root: Path, record: Mapping,
+               on_error: Callable[[str], None] | None = None) -> "RunWriter":
+        """Start a run's record: its launch log, opened with `record`
+        (`launch.started`). An existing run id is refused (FileExistsError).
+        `on_error` hears a later write failure (the log reports it once)."""
         writer = cls(root, record["run_id"])
         writer.directory.mkdir(parents=True, exist_ok=False)
-        _write_once(writer.directory / RUN_FILE, (_json(dict(record)) + "\n").encode())
+        writer._log = events.EventLog(launch_event_store(writer.directory), on_error=on_error)
+        writer._emit(LaunchStarted(json.loads(_json(dict(record)))))
         return writer
+
+    def _emit(self, data) -> None:
+        if self._log is None or self._log.closed:
+            raise RuntimeError(f"run {self.run_id}'s launch log is not open")
+        self._log.emit(data)
+        self._log.flush()           # lifecycle facts: readers see each at once
 
     def store_config(self, config: Mapping) -> str:
         """Store a resolved config once (by content); returns its sha256."""
@@ -108,12 +170,15 @@ class RunWriter:
         return sha
 
     def event(self, event: str, **fields) -> None:
-        """Append one event (only the launching process writes events)."""
-        line = _json({"event": event, "at": now(), **fields}) + "\n"
-        with open(self.directory / EVENTS_FILE, "a") as handle:
-            handle.write(line)
-            handle.flush()
-            os.fsync(handle.fileno())
+        """Append one event: `session` or `finished` (only the launching
+        process writes events). `finished` closes the launch log with its
+        status."""
+        if event not in _EVENT_TYPES:
+            raise ValueError(f"{event!r} is not a launch event (one of {sorted(_EVENT_TYPES)})")
+        data = _EVENT_TYPES[event](**json.loads(_json(fields)))
+        self._emit(data)
+        if event == "finished":
+            self._log.close(outcome=data.status)
 
 
 def write_rank(run_directory: Path, rank: int, facts: Mapping) -> None:
@@ -172,7 +237,11 @@ class Run:
 
 
 def read_run(directory: Path) -> Run:
+    """A run's record, from its launch log (or, for a run recorded before
+    the launch log, its `run.json`)."""
     directory = Path(directory)
+    if not (directory / RUN_FILE).exists():
+        return _read_launch_log(directory)
     record = json.loads((directory / RUN_FILE).read_text())
     run = Run(record["run_id"], directory, record)
     events = directory / EVENTS_FILE
@@ -184,13 +253,40 @@ def read_run(directory: Path) -> Run:
                 run.events.append(json.loads(line))
             except ValueError:
                 run.problems.append(f"{EVENTS_FILE} line {number} is damaged")
-    for path in sorted(directory.glob("rank-*.json")):
+    _read_ranks(run)
+    return run
+
+
+def _read_launch_log(directory: Path) -> Run:
+    if not (directory / EVENTS_FILE).exists():
+        raise FileNotFoundError(f"{directory} has neither a launch log nor a {RUN_FILE}")
+    problems: list[str] = []
+    store = launch_event_store(directory, on_warning=problems.append)
+    record, recorded, cursor = None, [], None
+    while True:
+        result = store.read(cursor)
+        for event in result.events:
+            if event.type == "launch.started":
+                record = event.data.get("record")
+            elif event.type in _EVENT_NAMES:
+                recorded.append({"event": _EVENT_NAMES[event.type], "at": event.time, **event.data})
+        cursor = result.cursor
+        if not result.events:
+            break
+    if not isinstance(record, dict) or "run_id" not in record:
+        raise ValueError(f"{directory / EVENTS_FILE} has no launch.started record")
+    run = Run(record["run_id"], directory, record, recorded, problems=problems)
+    _read_ranks(run)
+    return run
+
+
+def _read_ranks(run: Run) -> None:
+    for path in sorted(run.directory.glob("rank-*.json")):
         try:
             data = json.loads(path.read_text())
             run.ranks[int(data["rank"])] = data
         except (ValueError, KeyError, TypeError):
             run.problems.append(f"{path.name} is damaged")
-    return run
 
 
 def list_runs(root: Path) -> tuple[list[Run], list[str]]:

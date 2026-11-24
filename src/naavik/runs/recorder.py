@@ -73,7 +73,7 @@ class RunRecorder:
             return cls()
         try:
             record = cls._record(configurator, argv)
-            writer = RunWriter.create(root, record)
+            writer = RunWriter.create(root, record, on_error=_warn)
         except Exception as error:
             _warn(f"cannot start a record in {root} ({type(error).__name__}: {error}); "
                   "the run goes on unrecorded")
