@@ -138,7 +138,7 @@ def _config(tmp_path, *, max_iterations=3, optimizer=None, loss=None, **extra):
 def _session(tmp_path, records=None, **config):
     _register_components({} if records is None else records)
     session = TrainingSession(_config(tmp_path, **config))
-    session.unregister_hook("logger")
+    session.unregister_hook("metrics_recorder")
     session.unregister_hook("checkpointer")
     return session
 
@@ -741,7 +741,7 @@ def _gradient_session(tmp_path, gradients, **config):
     del full["chain_loss"]
     full["chain_set_gradient"] = {}
     session = TrainingSession(full)
-    session.unregister_hook("logger")
+    session.unregister_hook("metrics_recorder")
     session.unregister_hook("checkpointer")
     return session
 

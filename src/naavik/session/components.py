@@ -56,10 +56,12 @@ from naavik.components.registry import (
     _component_type,
     component_registry,
     declared_roles,
+    registration_deprecation,
     topological_sort_of_components,
 )
 from naavik.session.checkpoint_format import IMPORTED_INTO_NAMESPACE_KEY
 from naavik.session.config import TRAINING_SESSION_TYPE, normalize_session_type
+from naavik.util import ConfigDeprecationWarning
 
 
 _GROUP_KINDS = {"resources": Resource, "hooks": Hook, "steps": Step}
@@ -527,6 +529,10 @@ class SessionComponents:
         missing a prerequisite -- is always an error; a saved state this
         version cannot take is one unless `on_mismatch` lets that component
         start fresh. All problems are reported together.
+
+        A prerequisite declared after the checkpoint was written is not in
+        it; it is built fresh when that is exactly what the checkpoint would
+        have held (`_plan_fresh_requirement`), and is an error otherwise.
         """
         reinit_all = on_mismatch == "reinit"
         if isinstance(on_mismatch, str):
@@ -546,6 +552,7 @@ class SessionComponents:
                 )
 
         plans: dict[str, _RestorePlan] = {}
+        fresh: dict[str, _RestorePlan] = {}
         problems: list[str] = []
         active = set(component_states) | set(wired_to or ())
         for name, component_info in component_states.items():
@@ -568,10 +575,8 @@ class SessionComponents:
                 )
                 for asked, target in dependencies.items():
                     if target not in active:
-                        raise ValueError(
-                            f"Checkpoint component '{name}' requires "
-                            f"'{asked}', which resolves to '{target}', but the "
-                            "checkpoint does not contain it"
+                        self._plan_fresh_requirement(
+                            name, asked, target, active, fresh,
                         )
             except (ValueError, ComponentDependencyError) as error:
                 problems.append(str(error))
@@ -643,6 +648,7 @@ class SessionComponents:
                 reinitialized=reinitialized,
             )
 
+        plans.update(fresh)
         if len(problems) == 1:
             raise ValueError(problems[0])
         if problems:
@@ -651,6 +657,52 @@ class SessionComponents:
                 + "\n".join(f"  - {problem}" for problem in problems)
             )
         return plans
+
+    def _plan_fresh_requirement(
+            self,
+            consumer: str,
+            asked: str,
+            target: str,
+            active: set[str],
+            fresh: dict[str, "_RestorePlan"],
+    ) -> None:
+        """Plan `target`, a prerequisite of `consumer` that the checkpoint
+        does not hold (declared since it was written), as a fresh component,
+        or say why it cannot be.
+
+        Built fresh only when that is exactly what the checkpoint would have
+        held: the session builds it without a decision (the rule of
+        `_constructor_args`, as when a session is built: no configuration
+        needed) and it holds no state (not `Stateful`). Its own missing
+        prerequisites follow the same rule. `active` and `fresh` grow with it.
+        """
+        def refused(reason: str) -> ValueError:
+            return ValueError(
+                f"Checkpoint component '{consumer}' requires '{asked}', which "
+                f"resolves to '{target}', but the checkpoint does not contain "
+                f"it, and it cannot be built fresh: {reason}"
+            )
+
+        component_class = self.registry.get(implementation_of(target))
+        if component_class is None:
+            raise refused("it is not registered")
+        if issubclass(component_class, Stateful):
+            raise refused("it holds state, which the checkpoint does not have")
+        try:
+            args = self._constructor_args(target, component_class, {})
+        except (RuntimeError, ComponentDependencyError) as error:
+            raise refused(str(error)) from error
+        active.add(target)
+        dependencies = self._resource_dependencies(component_class, target, active=active)
+        fresh[target] = _RestorePlan(
+            component_class=component_class,
+            dependencies=dependencies,
+            init_args={"args": list(args), "kwargs": {}},
+            state=None,
+        )
+        for own_asked, own_target in dependencies.items():
+            if own_target not in active:
+                self._plan_fresh_requirement(target, own_asked, own_target, active, fresh)
 
     def _check_imported_wiring(
             self,
@@ -795,6 +847,9 @@ class SessionComponents:
         and a prerequisite module is not registered as a submodule of its
         consumer.
         """
+        message = registration_deprecation(component_class, implementation_of(instance_name))
+        if message:
+            warnings.warn(message, FutureWarning, stacklevel=2)
         component = component_class(
             *args,
             **{
@@ -1202,7 +1257,7 @@ class SessionComponents:
                 explain_scope_finding(
                     finding, origin, from_import=instance is not None,
                 ),
-                DeprecationWarning,
+                ConfigDeprecationWarning,
                 stacklevel=4,
             )
 

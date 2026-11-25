@@ -123,6 +123,6 @@ def test_configurator_create_sessions_attaches_expected_components(tmp_path, mon
 
     hook_names = {component.name for component in sessions[0].get_all_hooks()}
 
-    assert {"logger", "checkpointer"} <= hook_names
+    assert {"metrics_recorder", "checkpointer"} <= hook_names
     assert has_resource_named(sessions[0], "tensorboard")
     assert resource_named(sessions[0], "tensorboard").name == "tensorboard"

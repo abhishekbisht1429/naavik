@@ -1,3 +1,4 @@
+import enum
 import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
@@ -502,10 +503,38 @@ class Stateful(ABC):
         self.set_state(state)
 
 
+class HookTier(enum.IntEnum):
+    """Where a hook runs around the steps. Tiers wrap one another, outermost
+    first: an outer tier's `pre_session` and `pre_iteration_callback` run
+    before an inner tier's, and its `post_iteration_callback` and
+    `post_session` after. Inside a tier, hooks keep their dependency order.
+
+    A hook is in `DEFAULT` unless its registration says otherwise
+    (`@hook(name, tier=...)`).
+    """
+
+    #: The framework's own hooks that must see everything the others did:
+    #: the checkpointer saves only once every other hook is done with the
+    #: iteration. Reserved for hooks of the `naavik` package.
+    OUTERMOST = 0
+    #: Every other hook.
+    DEFAULT = 1
+
+
+#: Where a hook class keeps the tier it was registered with (its own: a
+#: subclass registered elsewhere is in `DEFAULT` unless it says otherwise).
+_HOOK_TIER = "_registered_hook_tier"
+
+
 class Hook(Component, ABC):
     """Base category for session and iteration hooks."""
 
     _context_managed_lifecycle = True
+
+    @classmethod
+    def hook_tier(cls) -> HookTier:
+        """The tier this hook runs in (see `HookTier`)."""
+        return cls.__dict__.get(_HOOK_TIER, HookTier.DEFAULT)
 
     @classmethod
     def _component_category_name(cls) -> str:

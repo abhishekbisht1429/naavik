@@ -118,11 +118,22 @@ def resume_experiments(plan: ResumePlan, *, report: Reporter) -> dict:
     from naavik.launcher.services import resume as resuming
     from naavik.launcher.services.receipt import Receipt
 
+    from naavik.launcher.services.mission_events import MissionAttemptStarted
+    from naavik.launcher.services.mission_lock import MissionLock
+
     receipt = Receipt(str(plan.receipt_path), plan.receipt)
     receipt.mirror_to(plan.ports.filesystem, f"{plan.batch_dir}/receipt.json")
-    return resuming.submit_attempt(receipt, plan.attempt, plan.ports.filesystem,
-                                   plan.scheduler.submitter(plan.ports.executor),
-                                   submitted_from=socket.gethostname(), progress=report.progress)
+    with MissionLock(plan.receipt_path, operation="resume") as lock:
+        entry = resuming.submit_attempt(receipt, plan.attempt, plan.ports.filesystem,
+                                        plan.scheduler.submitter(plan.ports.executor),
+                                        submitted_from=socket.gethostname(),
+                                        progress=report.progress)
+        nodes = receipt.data["nodes"]
+        lock.emit(MissionAttemptStarted(
+            entry["attempt"], tuple(sorted(entry["tasks"])),
+            {node_id: nodes[node_id]["job_ref"] for node_id in entry["nodes"]
+             if nodes.get(node_id, {}).get("job_ref")}))
+    return entry
 
 
 # -- cancel ----------------------------------------------------------------------------
@@ -166,14 +177,20 @@ def cancel_jobs(plan: CancelPlan) -> list[Cancelled]:
     from naavik.launcher.services import control
     from naavik.launcher.services.receipt import Receipt
 
+    from naavik.launcher.services.mission_events import MissionCancelRequested
+    from naavik.launcher.services.mission_lock import MissionLock
+
     receipt = Receipt(str(plan.receipt_path), plan.receipt)
     receipt.mirror_to(plan.ports.filesystem, f"{plan.receipt['batch_dir']}/receipt.json")
     submitter = plan.scheduler.submitter(plan.ports.executor)
     outcomes = []
-    for item in plan.chosen:
-        result = submitter.cancel(item.job_ref)
-        control.record_cancel(receipt, item, result.ok, result.detail)
-        outcomes.append(Cancelled(item, result.ok, result.detail))
+    with MissionLock(plan.receipt_path, operation="cancel") as lock:
+        lock.emit(MissionCancelRequested(tuple(item.label for item in plan.chosen),
+                                         tuple(item.job_ref for item in plan.chosen)))
+        for item in plan.chosen:
+            result = submitter.cancel(item.job_ref)
+            control.record_cancel(receipt, item, result.ok, result.detail)
+            outcomes.append(Cancelled(item, result.ok, result.detail))
     return outcomes
 
 
@@ -331,16 +348,57 @@ class ExperimentLog:
     host: Any
     executor: Any
     path: str
+    #: The log's text, read where it is (`naavik.events.TextOutputStore`):
+    #: `output.text` events a reader can follow like a session's events.
+    output: Any
 
 
 def experiment_log(mission: str, experiment: str, *, receipts_dir: Path | None,
                    selection: HostSelection, report: Reporter,
                    attempt: int | None = None) -> ExperimentLog:
     """Where an experiment's log is on its host (the latest attempt's, or
-    `attempt`'s), and the executor that reads it."""
+    `attempt`'s), the executor that reads it, and its text as a store."""
+    from naavik import events
     from naavik.launcher.services import control
 
     _, data = load_receipt(mission, receipts_dir)
     found = mission_on_host(data, selection, report)
     relative = control.log_path(data, found.files.tables, experiment, attempt)
-    return ExperimentLog(found.target, found.ports.executor, f"{data['batch_dir']}/{relative}")
+    path = f"{data['batch_dir']}/{relative}"
+    return ExperimentLog(found.target, found.ports.executor, path,
+                         events.TextOutputStore(found.ports.filesystem.byte_source(path)))
+
+
+@dataclass(frozen=True)
+class ExperimentEvents:
+    host: Any
+    #: The experiment's session directory on its host.
+    session_dir: str
+    #: The session's events, read where they are (`naavik.events.FileStore`).
+    store: Any
+
+
+def experiment_events(mission: str, experiment: str, *, receipts_dir: Path | None,
+                      selection: HostSelection, report: Reporter) -> ExperimentEvents:
+    """The events of an experiment's session on its host, read there: its
+    latest session (a resumed attempt continues the same one)."""
+    from naavik import events
+    from naavik.launcher.services import control
+    from naavik.session.session_events import SESSION_EVENTS_FILE
+
+    _, data = load_receipt(mission, receipts_dir)
+    found = mission_on_host(data, selection, report)
+    jobs = control.task_jobs(data, found.files.tables)
+    if experiment not in jobs:
+        raise HpcError(f"'{experiment}' is not an experiment of this mission "
+                       f"(have: {', '.join(sorted(jobs))})")
+    sessions = f"{data['batch_dir']}/tasks/{experiment}/sessions"
+    listing = found.ports.executor.run(["ls", "-1", "--", sessions])
+    started = sorted(name for name in listing.stdout.split()
+                     if name.startswith("session_")) if listing.status == 0 else []
+    if not started:
+        raise HpcError(f"{experiment} has not started a session on {found.target} yet "
+                       f"({sessions})")
+    session_dir = f"{sessions}/{started[-1]}"
+    source = found.ports.filesystem.byte_source(f"{session_dir}/{SESSION_EVENTS_FILE}")
+    return ExperimentEvents(found.target, session_dir, events.FileStore(source))

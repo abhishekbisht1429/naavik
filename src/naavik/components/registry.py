@@ -3,7 +3,7 @@ from collections import ChainMap
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from naavik.components.base import Component, Hook, Resource, Step
+from naavik.components.base import _HOOK_TIER, Component, Hook, HookTier, Resource, Step
 from naavik.components.config import reserved_config_names
 from naavik.components.dependencies import (
     dependency_decorator,
@@ -18,6 +18,7 @@ from naavik.components.naming import (
     parse_instance_name,
     validate_component_name,
 )
+from naavik.util import ConfigDeprecationWarning
 
 
 _COMPONENT_TYPES = (Resource, Hook, Step)
@@ -114,7 +115,7 @@ class RoleRegistry(Mapping):
     def __getitem__(self, name: str) -> RoleDeclaration:
         declaration = self._roles[name]
         if declaration.deprecated:
-            warnings.warn(declaration.deprecated, DeprecationWarning, stacklevel=2)
+            warnings.warn(declaration.deprecated, ConfigDeprecationWarning, stacklevel=2)
         return declaration
 
     def get(self, name, default=None):
@@ -122,7 +123,7 @@ class RoleRegistry(Mapping):
             return default
         declaration = self._roles[name]
         if declaration.deprecated:
-            warnings.warn(declaration.deprecated, DeprecationWarning, stacklevel=2)
+            warnings.warn(declaration.deprecated, ConfigDeprecationWarning, stacklevel=2)
         return declaration
 
     def __contains__(self, name) -> bool:
@@ -163,14 +164,35 @@ def _component_type(component: Component | type[Component]) -> type[Component]:
     return matching_types[0]
 
 
+#: Where a class keeps the deprecations of the names it is registered under
+#: (its own: a subclass registered elsewhere is not deprecated with it).
+_DEPRECATED_NAMES = "_deprecated_registered_names"
+
+
+def registration_deprecation(component_class: type, name: str) -> str | None:
+    """What replaces `name`, when `component_class` is registered under it
+    as deprecated (`@hook(name, deprecated=...)`); None otherwise."""
+    return component_class.__dict__.get(_DEPRECATED_NAMES, {}).get(name)
+
+
+def _check_deprecated(deprecated) -> None:
+    if deprecated is not None and (not isinstance(deprecated, str) or not deprecated.strip()):
+        raise TypeError(
+            "deprecated must be a non-empty string saying what replaces the "
+            f"component, or None; got {deprecated!r}"
+        )
+
+
 def _component(
         name: str,
         *,
         expected_type=None,
         overwrite=False,
         session_type: str | None = None,
+        deprecated: str | None = None,
 ):
     validate_component_name(name)
+    _check_deprecated(deprecated)
     # Refused where it is declared: configured, a reserved name would be read
     # as a framework entry, far from the component it was meant to be.
     reserved = reserved_config_names(session_type)
@@ -220,6 +242,12 @@ def _component(
         registry[name] = cls
         cls.name = name
         cls.id = f"{registered_type.__name__}.{name}"
+        names = dict(cls.__dict__.get(_DEPRECATED_NAMES, {}))
+        if deprecated:
+            names[name] = deprecated
+        else:
+            names.pop(name, None)          # registered again, not deprecated
+        setattr(cls, _DEPRECATED_NAMES, names)
         return cls
 
     return wrapper
@@ -230,13 +258,48 @@ def hook(
         overwrite=False,
         *,
         session_type: str | None = None,
+        deprecated: str | None = None,
+        tier: HookTier = HookTier.DEFAULT,
 ):
-    return _component(
+    """Register a Hook under `name`. `deprecated` says what replaces it:
+    a session building it then warns with that text (a FutureWarning, which
+    Python shows: configs are written by users). `tier` is where it runs
+    around the steps (`HookTier`; `OUTERMOST` is the framework's own)."""
+    if not isinstance(tier, HookTier):
+        raise TypeError(f"tier must be a HookTier; got {tier!r}")
+    register = _component(
         name,
         expected_type=Hook,
         overwrite=overwrite,
         session_type=session_type,
+        deprecated=deprecated,
     )
+
+    def wrapper(cls):
+        if tier is HookTier.OUTERMOST and not _is_framework_class(cls):
+            raise ValueError(
+                f"Hook '{name}' ({cls.__module__}.{cls.__qualname__}) cannot "
+                "be registered in HookTier.OUTERMOST: that tier is the "
+                "framework's own, so that what it holds (the checkpointer) "
+                "runs after every other hook. Leave tier at its default."
+            )
+        registered = cls.__dict__.get(_HOOK_TIER)
+        if registered is not None and registered is not tier:
+            raise ValueError(
+                f"Hook '{name}' ({cls.__qualname__}) is already registered in "
+                f"HookTier.{registered.name}; a class runs in one tier, so it "
+                f"cannot also be registered in HookTier.{tier.name}"
+            )
+        cls = register(cls)
+        setattr(cls, _HOOK_TIER, tier)
+        return cls
+
+    return wrapper
+
+
+def _is_framework_class(cls: type) -> bool:
+    module = cls.__module__
+    return module == "naavik" or module.startswith("naavik.")
 
 
 def resource(
@@ -244,12 +307,17 @@ def resource(
         overwrite=False,
         *,
         session_type: str | None = None,
+        deprecated: str | None = None,
 ):
+    """Register a Resource under `name`. `deprecated` says what replaces it:
+    a session building it then warns with that text (a FutureWarning, which
+    Python shows: configs are written by users)."""
     return _component(
         name,
         expected_type=Resource,
         overwrite=overwrite,
         session_type=session_type,
+        deprecated=deprecated,
     )
 
 
@@ -258,12 +326,17 @@ def step(
         overwrite=False,
         *,
         session_type: str | None = None,
+        deprecated: str | None = None,
 ):
+    """Register a Step under `name`. `deprecated` says what replaces it:
+    a session building it then warns with that text (a FutureWarning, which
+    Python shows: configs are written by users)."""
     return _component(
         name,
         expected_type=Step,
         overwrite=overwrite,
         session_type=session_type,
+        deprecated=deprecated,
     )
 
 

@@ -1,5 +1,5 @@
-import os
 import signal
+import sys
 import time
 from collections.abc import Mapping
 
@@ -14,8 +14,10 @@ from naavik.engine.topology import (
     LaunchTopology,
     pin_process_device,
 )
+from naavik import events
+from naavik.engine.session_events import WorkerPipeStore
 from naavik.session import Session, TrainingSession
-from naavik.runs.recorder import ENV_RUN_DIRECTORY, record_worker_device
+from naavik.runs.recorder import record_worker_device
 from naavik.components.config import (
     component_entry,
     find_component_entry,
@@ -278,6 +280,15 @@ def session_process_worker(
 ) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     session = None
+    # The worker's events go to the engine over its pipe; every send on the
+    # pipe (the failure report too) goes through the store.
+    pipe = WorkerPipeStore(error_conn, rank)
+    event_writer = events.EventWriter(pipe, on_error=lambda message: print(
+        f"warning: rank {rank} events: {message}", file=sys.stderr, flush=True))
+    pipe.before_send = event_writer.flush
+    # Its warnings and `logging` records go into the session's events too
+    # (stderr is unchanged); the handler is uninstalled before the writer closes.
+    log_messages = events.LogMessageHandler(event_writer, rank=rank).install()
     try:
         session = load_session_for_worker(
             session_state,
@@ -285,8 +296,9 @@ def session_process_worker(
             session_update_params=kwargs.get("session_update_params"),
             launch_topology=kwargs.get("launch_topology"),
         )
-        session.set_dist_manager_err_conn(error_conn)
+        session.set_dist_manager_err_conn(pipe)
         session.set_progress_beacon(progress_beacon)
+        session.set_event_writer(event_writer)
         stop_sync_grace_period = kwargs.get(
             "stop_sync_grace_period",
             _STOP_SYNC_GRACE_PERIOD,
@@ -301,7 +313,7 @@ def session_process_worker(
         }
         with session:
             # Its device as this worker uses it, into the launch's run record.
-            record_worker_device(os.environ.get(ENV_RUN_DIRECTORY), rank, session)
+            record_worker_device(event_writer, rank, session)
             group = _stop_vote_group(session)
             # A stop requested before the first iteration runs none.
             if not _stop_requested(
@@ -326,14 +338,18 @@ def session_process_worker(
             # Session.__exit__ already reports failures raised while the
             # session was active; only report the rest (e.g. load or setup).
             if session is None or not session.worker_exception_reported:
-                error_conn.send(worker_failure_report(rank, error))
+                pipe.send(worker_failure_report(rank, error))
         except OSError:
             # The parent already closed the pipe; re-raise the real error.
             pass
         finally:
+            log_messages.uninstall()
+            event_writer.close("failed")
             error_conn.close()
         raise
     else:
+        log_messages.uninstall()
+        event_writer.close()
         error_conn.close()
     print(f"Session rank[{rank}] exiting.", flush=True)
 

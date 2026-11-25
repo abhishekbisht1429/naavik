@@ -10,7 +10,6 @@ entry point sets; the engine then does not inspect the (staged) code itself.
 
 from __future__ import annotations
 
-import contextlib
 import getpass
 import json
 import os
@@ -23,9 +22,6 @@ from naavik.runs.registry import RunWriter, now, registry_dir
 
 #: Set by the remote task entry point for a batch task (JSON object).
 ENV_CONTEXT = "NAAVIK_RUN_CONTEXT"
-#: A worker's run directory, in its environment from the moment it is spawned.
-#: (A hand-off from a launch to its own workers, so it has no earlier name.)
-ENV_RUN_DIRECTORY = "NAAVIK_RUN_DIRECTORY"
 _OPERATIONS = {"new": "config", "resume": "resume", "extend": "extend"}
 
 
@@ -51,7 +47,7 @@ class RunRecorder:
 
     @property
     def directory(self) -> str | None:
-        """Where workers write their rank files (None: not recording)."""
+        """The run's directory (None: not recording)."""
         return str(self.writer.directory) if self.writer else None
 
     def _fenced(self, what: str, action) -> None:
@@ -73,7 +69,7 @@ class RunRecorder:
             return cls()
         try:
             record = cls._record(configurator, argv)
-            writer = RunWriter.create(root, record)
+            writer = RunWriter.create(root, record, on_error=_warn)
         except Exception as error:
             _warn(f"cannot start a record in {root} ({type(error).__name__}: {error}); "
                   "the run goes on unrecorded")
@@ -126,6 +122,11 @@ class RunRecorder:
                 )
         self._fenced("recording the sessions", write)
 
+    def worker(self, data) -> None:
+        """A worker's `launch.worker` event, into the launch's events."""
+        self._fenced("recording a worker", lambda: self.writer.event(
+            "worker", rank=data.rank, facts=data.facts))
+
     def finished(self, status: str, error: str | None = None, workers=()) -> None:
         """The launch's end: its outcome and each worker's last iteration
         (read from its progress once more: the last poll may predate it)."""
@@ -137,38 +138,21 @@ class RunRecorder:
         self._fenced("recording the end", write)
 
 
-@contextlib.contextmanager
-def worker_run_directory(directory: str | None):
-    """`ENV_RUN_DIRECTORY` set (or, when not recording, removed) for the
-    duration of a worker's spawn, then put back as it was."""
-    saved = os.environ.get(ENV_RUN_DIRECTORY)
-    if directory:
-        os.environ[ENV_RUN_DIRECTORY] = directory
-    else:
-        os.environ.pop(ENV_RUN_DIRECTORY, None)
-    try:
-        yield
-    finally:
-        if saved is None:
-            os.environ.pop(ENV_RUN_DIRECTORY, None)
-        else:
-            os.environ[ENV_RUN_DIRECTORY] = saved
-
-
-def record_worker_device(directory: str | None, rank: int, session) -> None:
-    """In a worker, once its session is set up: its device (fenced)."""
-    if not directory:
+def record_worker_device(writer, rank: int, session) -> None:
+    """In a worker, once its session is set up: its device, as an event on
+    the worker's writer (the launching process records it; fenced)."""
+    if writer is None:
         return
     try:
         import torch.distributed as dist
 
         from naavik.runs.facts import device_facts
-        from naavik.runs.registry import write_rank
+        from naavik.runs.registry import LaunchWorker
 
         initialized = dist.is_available() and dist.is_initialized()
-        write_rank(Path(directory), rank, device_facts(
+        writer.emit(LaunchWorker(rank, device_facts(
             session.device, rank,
             world_size=dist.get_world_size() if initialized else 1,
-            backend=dist.get_backend() if initialized else None))
+            backend=dist.get_backend() if initialized else None)))
     except Exception as error:
         _warn(f"rank {rank} could not record its device ({type(error).__name__}: {error})")

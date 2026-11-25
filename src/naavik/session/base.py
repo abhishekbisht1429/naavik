@@ -2,7 +2,7 @@ import os
 import random
 import warnings
 from abc import abstractmethod
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import asdict
 from datetime import datetime
@@ -30,6 +30,8 @@ from naavik.session.config import (
     normalize_session_type,
     resolve_device,
 )
+from naavik.components.naming import implementation_of
+from naavik.session.session_events import SessionEvents, session_event_store
 from naavik.session.io import write_session_config
 from naavik.session.registry import session_class_for_type
 from naavik.session.run_length import resolve_session_config
@@ -114,7 +116,7 @@ class Session(Stateful, metaclass=CaptureInitMeta):
         self._phase = SessionPhase.NEW
         self._components.register_from_config(
             self._config,
-            default_configs=self._default_component_configs(),
+            default_configs=self.default_component_configs_for(config_view.components),
             view=config_view,
         )
         # Resolved once the components exist: a length given in epochs is
@@ -129,6 +131,23 @@ class Session(Stateful, metaclass=CaptureInitMeta):
     @abstractmethod
     def _default_component_configs(cls) -> Mapping[str, Mapping]:
         raise NotImplementedError
+
+    @classmethod
+    def _replaced_defaults(cls) -> Mapping[str, str]:
+        """Defaults that replace a deprecated component: the default's name
+        -> the deprecated one's. A config still naming the deprecated
+        component keeps it and does not get the replacement too."""
+        return {}
+
+    @classmethod
+    def default_component_configs_for(cls, configured: Iterable[str]) -> dict[str, Mapping]:
+        """The default components a config listing the components
+        `configured` gets (in any layout: `SessionConfigView.components`);
+        see `_replaced_defaults`."""
+        listed = {implementation_of(name) for name in configured}
+        replaced = cls._replaced_defaults()
+        return {name: default for name, default in cls._default_component_configs().items()
+                if name not in replaced or replaced[name] not in listed}
 
     def _get_session_type_state(self) -> dict[str, Any]:
         return {}
@@ -171,6 +190,11 @@ class Session(Stateful, metaclass=CaptureInitMeta):
         self._dist_manager_err_conn = None
         self._worker_exception_reported = False
         self._progress_beacon = None
+        # The rank's writer under the engine (its worker's, sent to the engine);
+        # None when the session runs without the engine. Read by the
+        # `event_emitter` resource only: emitting is declared through it.
+        self._event_writer = None
+        self._session_events = None        # `events`, opened when first used
 
         # A CUDA stream this process could not apply because it pinned no
         # device. The parent is such a process: it holds the stream so the
@@ -604,6 +628,21 @@ class Session(Stateful, metaclass=CaptureInitMeta):
 
     def set_progress_beacon(self, beacon):
         self._progress_beacon = beacon
+
+    @property
+    def events(self) -> SessionEvents:
+        """Listening to this session's events (snapshot, read, subscribe):
+        every rank's and the engine's. Emitting goes through the `events`
+        resource, declared by the component that emits."""
+        if self._session_events is None:
+            self._session_events = SessionEvents(
+                session_event_store(self._session_config.session_dir))
+        return self._session_events
+
+    def set_event_writer(self, writer):
+        """The engine's writer for this rank (the `event_emitter` resource emits
+        through it)."""
+        self._event_writer = writer
 
     def send_heartbeat(self, stage):
         send_worker_heartbeat(self, stage)

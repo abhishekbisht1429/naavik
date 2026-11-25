@@ -92,7 +92,7 @@ def test_each_instance_keeps_its_own_state(tmp_path):
     state = session.get_state()
     restored = TrainingSession.from_state(state)
 
-    assert sorted(state["components_state"])[:2] == ["checkpointer", "logger"]
+    assert {"checkpointer", "metrics_recorder"} <= set(state["components_state"])
     assert component_named(restored, "multi_dep#a").tag == "a"
     assert component_named(restored, "multi_dep#b").tag == "b"
 

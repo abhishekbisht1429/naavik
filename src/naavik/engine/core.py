@@ -14,6 +14,7 @@ from naavik.components.config import (
     with_component_entry,
 )
 from naavik.engine.config import Configurator
+from naavik.engine.session_events import SessionEventWriters, mission_attempt, worker_event_data
 from naavik.engine.supervision import (
     join_or_terminate,
     monitor_processes,
@@ -36,7 +37,8 @@ from naavik.session import (
     normalize_session_type,
     session_class_for_type,
 )
-from naavik.runs.recorder import RunRecorder, worker_run_directory
+from naavik.runs.recorder import RunRecorder
+from naavik.runs.registry import LaunchWorker
 from naavik.util import context_entry, context_exit, requires_context
 
 
@@ -61,6 +63,10 @@ class TrainingEngine:
         # and the sessions it records: (session, config sources).
         self._recorder = RunRecorder()
         self._recorded_sessions: list[tuple] = []
+        # Each session's event writer (naavik.events), and the sessions it
+        # covers: (session, its rank wrappers).
+        self._session_event_writers = SessionEventWriters()
+        self._logged_sessions: list[tuple] = []
 
     @property
     def session_dirs(self) -> list[str]:
@@ -149,6 +155,7 @@ class TrainingEngine:
             self._rendezvous.append(hosted)
         self._session_process_wrappers = wrappers
         self._recorded_sessions.append((session, None))
+        self._logged_sessions.append((session, wrappers))
 
     @staticmethod
     def _check_rank_component_plan(session, world_size: int) -> None:
@@ -269,6 +276,7 @@ class TrainingEngine:
             self._rendezvous.append(hosted)
         self._session_process_wrappers.extend(wrappers)
         self._recorded_sessions.append((sessions[0], config_sources))
+        self._logged_sessions.append((sessions[0], wrappers))
         if config_sources:
             write_config_sources(sessions[0].session_config.session_dir, config_sources)
 
@@ -299,11 +307,7 @@ class TrainingEngine:
 
         try:
             for wrapper in self._session_process_wrappers:
-                # The worker records its device in this launch's run record;
-                # it learns where from its environment, set only while it is
-                # spawned (a spawned process copies the environment then).
-                with worker_run_directory(self._recorder.directory):
-                    wrapper.start()
+                wrapper.start()
                 started.append(wrapper)
         except BaseException:
             for wrapper in started:
@@ -312,6 +316,7 @@ class TrainingEngine:
             raise
 
     def request_stop_all(self) -> None:
+        self._session_event_writers.stopping("requested")
         for wrapper in self._session_process_wrappers:
             if wrapper.started:
                 wrapper.request_stop()
@@ -330,7 +335,7 @@ class TrainingEngine:
             )
             if wrapper.started
         ]
-        join_or_terminate(selected, timeout)
+        join_or_terminate(selected, timeout, on_worker_events=self._worker_events)
 
     def _stop_survivors(self, grace: float = 2.0) -> None:
         """Terminate every started worker still alive, then kill what is left
@@ -384,6 +389,8 @@ class TrainingEngine:
             self._recorder.finished(_run_status(error), _describe(error))
             raise
         self._recorder.sessions(self._recorded_sessions)
+        self._session_event_writers.open(self._logged_sessions, run_id=self._recorder.run_id,
+                                attempt=mission_attempt())
         return self
 
     def _register_configured_sessions(self) -> None:
@@ -440,7 +447,17 @@ class TrainingEngine:
             return None
 
     def _process_ready_waitables(self, waitables, ready_waitables):
-        return process_ready_waitables(waitables, ready_waitables)
+        return process_ready_waitables(waitables, ready_waitables,
+                                       on_worker_events=self._worker_events)
+
+    def _worker_events(self, wrapper, message) -> None:
+        """A worker's events: its device into the launch's events, the rest into
+        its session's events (the engine writes both)."""
+        for data in worker_event_data(message):
+            if isinstance(data, LaunchWorker):
+                self._recorder.worker(data)
+            else:
+                self._session_event_writers.forward(wrapper, data)
 
     def _monitor_processes(self) -> bool:
         return monitor_processes(
@@ -451,6 +468,9 @@ class TrainingEngine:
             process_timeout_on_join=(
                 self._configurator.process_timeout_on_join
             ),
+            on_progress=self._session_event_writers.progress,
+            on_stopping=self._session_event_writers.stopping,
+            on_worker_events=self._worker_events,
         )
 
     def _join_started_processes(self) -> None:
@@ -483,9 +503,11 @@ class TrainingEngine:
             raise
         finally:
             self._close_resources()
-            self._recorder.finished(
-                "interrupted" if interrupted and error is None else _run_status(error),
-                _describe(error), workers=self._session_process_wrappers)
+            status = "interrupted" if interrupted and error is None else _run_status(error)
+            self._recorder.finished(status, _describe(error),
+                                    workers=self._session_process_wrappers)
+            self._session_event_writers.finished(status, _describe(error),
+                                        workers=self._session_process_wrappers)
         return False
 
 

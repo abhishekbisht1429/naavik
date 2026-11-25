@@ -692,7 +692,7 @@ def test_each_imported_component_records_its_import(tmp_path):
     components = Checkpointer.read_manifest(saved)["components"]
     assert components["imp_composite"]["imported_by"] == "import_components.pretrained"
     assert components["imp_block"]["imported_by"] == "import_components.pretrained"
-    assert "imported_by" not in components["logger"]
+    assert "imported_by" not in components["metrics_recorder"]
 
     # Imported again, it is this import's: the source's record is replaced.
     again = importing(tmp_path / "again", {"again": {

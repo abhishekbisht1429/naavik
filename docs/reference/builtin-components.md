@@ -15,8 +15,10 @@ which registers all built-ins. Their classes are also importable from
 
 | Name | Kind | Purpose and dependencies |
 |---|---|---|
-| `logger` | Lifecycle hook | Prints `Iteration <current>/<maximum>`, followed by ` \| lr: <lr>` (one value per param group) when `optimizer` is active, ` \| grad_norm: <norm>` once one has been measured, and ` \| loss: <loss>` once `backward` has run; enabled by default. Printed before each iteration, so the gradient norm and loss are the previous iteration's |
-| `checkpointer` | Lifecycle hook | Saves complete session checkpoints; enabled by default |
+| `metrics_recorder` | Lifecycle hook | Every `call_every` iterations, after the iteration's steps: records the iteration's values as a `session.metrics` event (through `event_emitter`) and prints `Iteration <current>/<maximum>`, followed by ` \| lr: <lr>` (one value per param group), ` \| grad_norm: <norm>` and ` \| loss: <loss>` when the optimizer reports them (`optimizer: true`, the default), and ` \| <name>: <value>` for each iteration_context key `values` names (`values: {accuracy: accuracy}`); to stdout or `log_file`. A key no step writes is refused when the session is built. Extending a run may change `call_every`. Enabled by default; rank 0 only |
+| `event_emitter` | Resource | How a component emits the session's events (`@requires_resource("event_emitter")`, `emit(event)`); on every rank; activated for any component requiring it, with no config entry. Under the engine the engine writes the events into `{session_dir}/events.jsonl`; a session run without the engine writes that file itself. Listening needs no declaration: `session.events` |
+| `logger` | Lifecycle hook | Deprecated: use `metrics_recorder` (`call_every` instead of `log_every`, the same `log_file`). A config still naming `logger` keeps it, with a warning, and gets no `metrics_recorder` |
+| `checkpointer` | Lifecycle hook | Saves complete session checkpoints and records each as a `checkpoint.saved{path, iteration}` event (through `event_emitter`); enabled by default |
 | `ddp` | Resource | Initializes distributed execution and wraps the required `model` resource |
 | `data_manager` | Stateful resource | Creates a resumable distributed `DataLoader`; requires `dataset` and `ddp` (analysis sessions use a [separate implementation](#analysis-data_manager)) |
 | `optimizer` | Stateful resource | Owns the PyTorch optimizer, its learning-rate schedule and the fp16 gradient scaler; requires `ddp` and activates the rest of the [optimization chain](optimization.md) |
@@ -54,8 +56,10 @@ also available as resources. The optional [image datasets and
 The training defaults are equivalent to:
 
 ```yaml
-logger:
-  log_every: 10
+metrics_recorder:
+  call_every: 10
+  # optimizer: true             # the optimizer's lr, grad_norm and loss
+  # values: {}                  # name -> iteration_context key, recorded too
   # log_file: ./logs/train.log  # optional; stdout when omitted. Its directory
   #   is created; a resumed or extended run appends to it.
 
@@ -64,8 +68,8 @@ checkpointer:
 ```
 
 An explicit component mapping replaces its default mapping, so retain required
-fields such as `log_every` and `checkpoint_every` when overriding defaults.
-The analysis logger likewise defaults to `log_every: 10`.
+fields such as `checkpoint_every` when overriding defaults.
+The analysis `metrics_recorder` likewise defaults to `call_every: 10`.
 
 **Most built-ins check their config.** `forward_context` and `optimizer_step`
 currently have no schema and silently ignore supplied keys. For built-ins with
@@ -379,7 +383,8 @@ seen.
 | Name | Kind | Purpose |
 |---|---|---|
 | `trained_model` | Resource | Loads the `model` role from the source training checkpoint; enabled by default |
-| `logger` | Lifecycle hook | Prints `Analysis iteration <current>/<maximum>`; enabled by default |
+| `metrics_recorder` | Lifecycle hook | As in training; its line reads `Analysis iteration <current>/<maximum>`; enabled by default |
+| `logger` | Lifecycle hook | Deprecated: use `metrics_recorder` |
 | `layer_inspector` | Resource | Captures forward-pass input/output of selected `trained_model` layers via forward hooks; requires `trained_model`; not enabled by default |
 | `data_manager` | Resource | Iterates the `dataset` role once, in order, with a plain `DataLoader`; requires `dataset` (no `ddp`); not enabled by default |
 | `load_batch` | Step | Takes the next batch from the analysis `data_manager` and names its parts; [generic step](generic-steps.md#load_batch) |
@@ -394,8 +399,8 @@ To use `model_diagram` in analysis, bind its `model` dependency to a suitable
 `nn.Module` resource using `dependency_bindings`; the training `model` role
 does not provide an analysis default.
 
-The analysis logger lives in the analysis registry and accepts `log_every`
-and optional `log_file`, like the training logger. `trained_model` is shared
+The analysis `metrics_recorder` lives in the analysis registry and accepts
+the same config as the training one. `trained_model` is shared
 and can be activated by any session type. Analysis sessions activate it by
 default, so an unbound analysis session must provide:
 

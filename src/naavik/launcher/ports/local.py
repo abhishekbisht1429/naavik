@@ -9,6 +9,7 @@ import tarfile
 from io import BytesIO
 from pathlib import Path
 
+from naavik import events
 from naavik.launcher.errors import HpcError
 from naavik.launcher.compile.plan import ExecutionContext
 from naavik.launcher.ports import ExecResult, FetchSummary, Owner, Stat
@@ -41,7 +42,7 @@ class LocalExecutor:
 
 class LocalFilesystem(StdlibFilesystem):
     """`RemoteFilesystem` on this machine (the stdlib implementation the
-    bootstrap also uses), plus `stat`."""
+    bootstrap also uses), plus `stat` and `byte_source`."""
 
     def stat(self, path: str) -> Stat | None:
         try:
@@ -49,6 +50,9 @@ class LocalFilesystem(StdlibFilesystem):
         except FileNotFoundError:
             return None
         return Stat(info.st_size, os.path.isdir(path))
+
+    def byte_source(self, path: str) -> events.LocalByteSource:
+        return events.LocalByteSource(path)
 
 
 class LocalFileTransfer:

@@ -56,6 +56,10 @@ class RemoteFilesystem(Protocol):
 
     def stat(self, path: str) -> Stat | None: ...
 
+    def byte_source(self, path: str):
+        """`path`'s bytes as a `naavik.events.ByteSource`, so the event and
+        output stores read it where it is."""
+
 
 @dataclass(frozen=True)
 class FetchSummary:

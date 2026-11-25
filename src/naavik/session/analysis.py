@@ -10,10 +10,14 @@ class AnalysisSession(Session):
     """Analysis workflow driven by a trained-model session checkpoint."""
 
     @classmethod
+    def _replaced_defaults(cls) -> Mapping[str, str]:
+        return {"metrics_recorder": "logger"}         # logger is deprecated
+
+    @classmethod
     def _default_component_configs(cls) -> Mapping[str, Mapping]:
         return {
             "trained_model": {},
-            "logger": {"log_every": 10},
+            "metrics_recorder": {"call_every": 10},
         }
 
     def __init__(self, config: dict):

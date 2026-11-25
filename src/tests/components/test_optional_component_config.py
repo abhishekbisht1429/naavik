@@ -169,6 +169,7 @@ def test_dependencies_and_wrapped_hooks_are_activated_recursively(tmp_path):
     assert {resource.name for resource in session.get_all_resources()} == {
         "closure_leaf",
         "closure_parent",
+        "event_emitter",            # the default metrics_recorder's
     }
     assert {"closure_inner", "closure_outer"} <= {
         component.name for component in session.get_all_hooks()
@@ -232,19 +233,19 @@ def test_alias_can_be_activated_only_through_a_dependency(tmp_path):
 
 
 def test_aliased_default_is_activated_with_empty_config(tmp_path):
-    @hook("empty_config_logger")
-    class EmptyConfigLogger(Hook):
+    @hook("empty_config_recorder")
+    class EmptyConfigRecorder(Hook):
         def __init__(self, config):
             self.config = dict(config)
 
     session = TrainingSession({
         "session_config": _session_config(tmp_path),
-        "component_bindings": {"logger": "empty_config_logger"},
+        "component_bindings": {"metrics_recorder": "empty_config_recorder"},
     })
 
     hooks = {component.name: component for component in session.get_all_hooks()}
-    assert "logger" not in hooks
-    assert hooks["empty_config_logger"].config == {}
+    assert "metrics_recorder" not in hooks
+    assert hooks["empty_config_recorder"].config == {}
     assert "checkpointer" in hooks
 
 

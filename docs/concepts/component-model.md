@@ -17,10 +17,10 @@ lets a session hold more than one instance of it:
 
 | | |
 |---|---|
-| `component.implementation_name` | the name the **class** was registered under, with `@resource("logger")`. Every instance of it shares this. |
-| `component.name` | the name of this **instance** within the session — `logger`, or `logger#validation`. The session sets it when it constructs the component. |
+| `component.implementation_name` | the name the **class** was registered under, with `@resource("data_manager")`. Every instance of it shares this. |
+| `component.name` | the name of this **instance** within the session — `data_manager`, or `data_manager#validation`. The session sets it when it constructs the component. |
 
-`component.id` is the instance name with its category, `Hook.logger#validation`,
+`component.id` is the instance name with its category, `Resource.data_manager#validation`,
 and is what the execution graph prints and what the dependency graph uses as a
 node key. `component.instance_suffix` is the part after the `#`, or `None` for
 a component that is the only instance of itself.
@@ -264,7 +264,7 @@ configuration. The framework updates the component's captured constructor
 configuration after the method succeeds so later checkpoints reconstruct it
 with the effective values.
 
-The built-in logger and checkpointer use the contract for safe cadence changes,
+The built-in `metrics_recorder` and checkpointer use the contract for safe cadence changes,
 and the `profiler` for its schedule keys (see the
 [profiler reference](../reference/profiler.md#resuming-and-extending)). The built-in `optimizer`
 resource uses it to retain optimizer tensors and step counters while changing

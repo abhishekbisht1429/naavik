@@ -41,6 +41,7 @@ from naavik.components.builtin.freezing import (
     keep_frozen_in_eval,
 )
 from naavik.components.dependencies import local_role_deprecation
+from naavik.util import ConfigDeprecationWarning
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -423,7 +424,7 @@ class FineTunedModel(BackboneWithHead):
         warnings.warn(
             "fine_tuned_model is deprecated; use backbone_with_head, which "
             "takes the same configuration (and adds pool)",
-            DeprecationWarning,
+            ConfigDeprecationWarning,
             stacklevel=2,
         )
         super().__init__(config)

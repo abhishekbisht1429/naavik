@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from naavik.components.base import (
     Component,
     Hook,
+    HookTier,
     IterationHook,
     Resource,
     SessionHook,
@@ -285,22 +286,26 @@ def topological_sort_components(
         for prerequisite in prerequisites:
             dependents_graph[prerequisite].append(component_id)
 
-    queue = deque()
+    # One queue per hook tier, the outermost drained first; with one tier
+    # this is a plain first-in-first-out topological sort.
+    tiers = _sort_tiers(selected_components, prerequisites_graph)
+    queues: dict[int, deque] = {tier: deque() for tier in sorted(set(tiers.values()))}
     prerequisite_count = {}
     for component_id, prerequisites in prerequisites_graph.items():
         prerequisite_count[component_id] = len(prerequisites)
         if prerequisite_count[component_id] == 0:
-            queue.append(component_id)
+            queues[tiers[component_id]].append(component_id)
 
     sorted_components = []
-    while queue:
+    while any(queues.values()):
+        queue = next(queue for queue in queues.values() if queue)
         front_node = queue.popleft()
         sorted_components.append(front_node)
 
         for dependent_id in dependents_graph[front_node]:
             prerequisite_count[dependent_id] -= 1
             if prerequisite_count[dependent_id] == 0:
-                queue.append(dependent_id)
+                queues[tiers[dependent_id]].append(dependent_id)
 
     if len(sorted_components) != len(prerequisites_graph):
         remaining = {
@@ -316,6 +321,46 @@ def topological_sort_components(
         component_id: index
         for index, component_id in enumerate(sorted_components)
     }
+
+
+def _hook_tier_of(component) -> HookTier | None:
+    """A hook's tier (for a class or an instance); None for anything else."""
+    cls = component if isinstance(component, type) else type(component)
+    return cls.hook_tier() if issubclass(cls, Hook) else None
+
+
+def _sort_tiers(components, prerequisites_graph) -> dict[str, int]:
+    """The tier each component is sorted in: a hook's own, or the outermost
+    of the hooks that need it (a prerequisite of an outer hook comes with
+    it, so nothing of an inner tier is sorted in between).
+
+    A hook of an inner tier among an outer hook's prerequisites is refused:
+    the outer hook would then not run outside it."""
+    by_id = {component.id: component for component in components}
+    tiers = {component_id: HookTier.DEFAULT for component_id in by_id}
+    by_tier = sorted(
+        (tier, component_id) for component_id, component in by_id.items()
+        if (tier := _hook_tier_of(component)) is not None
+    )
+    for tier, component_id in by_tier:
+        seen, pending = set(), [component_id]
+        while pending:
+            current = pending.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            own = _hook_tier_of(by_id[current])
+            if own is not None and own > tier:
+                raise RuntimeError(
+                    f"Hook '{by_id[component_id].name}' is in HookTier.{tier.name}, so "
+                    "it runs outside every hook of an inner tier, but it is ordered "
+                    f"after Hook '{by_id[current].name}' (HookTier.{own.name}), which "
+                    "a declaration puts first (e.g. that hook wraps it): a hook "
+                    "cannot be ordered after a hook of an inner tier."
+                )
+            tiers[current] = min(tiers[current], tier)
+            pending.extend(prerequisites_graph[current])
+    return tiers
 
 
 def _reject_step_cadence(step: Step) -> None:

@@ -22,6 +22,7 @@ from naavik.components import (
     requires_resource,
     resource,
 )
+from naavik import events
 from naavik.util import format_execution_time
 from naavik.components.config_schema import (
     drop_unread_keys,
@@ -50,6 +51,18 @@ def reported(session: Session, attribute: str) -> Any:
             if value is not None:
                 return value
     return None
+
+
+def open_log_file(path: str, session: Session, owner: str):
+    """`path` opened for a hook's printed lines: appended to when the session resumes
+    a checkpoint (it continues the run it came from), started clean when
+    fresh; its directory is created."""
+    mode = "a" if session.iteration > 0 else "w"
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        return open(path, mode)
+    except OSError as error:
+        raise OSError(f"{owner} cannot open log_file {path!r} for writing: {error}") from error
 
 
 @dataclass(frozen=True)
@@ -126,9 +139,18 @@ class TensorboardConfig:
             raise ValueError(f"tensorboard.logdir must be a directory path; got {self.logdir!r}")
 
 
+#: What `logger` (training and analysis) says when a session builds it.
+LOGGER_DEPRECATION = (
+    "logger is deprecated; use metrics_recorder (call_every instead of "
+    "log_every, the same log_file): it prints the same line after each "
+    "recorded iteration and records the values as session.metrics events"
+)
+
+
 @rank_zero_only
-@hook("logger")
+@hook("logger", deprecated=LOGGER_DEPRECATION)
 class Logger(LifecycleHook, ExtendableComponent):
+    """Deprecated: `metrics_recorder` replaces it (`LOGGER_DEPRECATION`)."""
 
     config_schema = LoggerConfig
 
@@ -144,17 +166,7 @@ class Logger(LifecycleHook, ExtendableComponent):
     def pre_session(self, session: Session) -> Any:
         if self._log_path is None:
             return
-        # A session resumed from a checkpoint continues the log of the run
-        # it came from; a fresh one starts it clean.
-        mode = "a" if session.iteration > 0 else "w"
-        try:
-            os.makedirs(os.path.dirname(self._log_path) or ".", exist_ok=True)
-            self._log_file = open(self._log_path, mode)
-        except OSError as error:
-            raise OSError(
-                f"Logger cannot open log_file {self._log_path!r} for "
-                f"writing: {error}"
-            ) from error
+        self._log_file = open_log_file(self._log_path, session, "Logger")
 
     def post_session(self, session) -> None:
         log_file, self._log_file = self._log_file, sys.stdout
@@ -346,25 +358,27 @@ class TensorboardSummariesConfig:
             )
 
 
-def _scalars(tag: str, value: Any) -> list[tuple[str, float]]:
+def _scalars(tag: str, value: Any, what: str = "tensorboard_summaries scalar"
+             ) -> list[tuple[str, float]]:
     """`value` as (tag, number) pairs: a number or one-element tensor under
-    `tag`, a mapping as one tag per entry (`tag/name`)."""
+    `tag`, a mapping as one tag per entry (`tag/name`). `what` names the
+    value in errors."""
     if isinstance(value, Mapping):
         pairs = []
         for name, item in value.items():
-            pairs.extend(_scalars(f"{tag}/{name}", item))
+            pairs.extend(_scalars(f"{tag}/{name}", item, what))
         return pairs
     if isinstance(value, torch.Tensor):
         if value.numel() != 1:
             raise TypeError(
-                f"tensorboard_summaries scalar {tag!r} is a tensor of shape "
+                f"{what} {tag!r} is a tensor of shape "
                 f"{tuple(value.shape)}; a scalar needs one element"
             )
         return [(tag, float(value.detach()))]
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return [(tag, float(value))]
     raise TypeError(
-        f"tensorboard_summaries scalar {tag!r} is a {type(value).__name__}, "
+        f"{what} {tag!r} is a {type(value).__name__}, "
         "not a number, a one-element tensor or a mapping of them"
     )
 
@@ -431,6 +445,146 @@ class TensorboardSummaries(LifecycleHook):
             if value is not None:
                 values.append((f"optimizer/{attribute}", float(value)))
         return values
+
+
+@events.event_type("session.metrics")
+@dataclass(frozen=True)
+class SessionMetrics:
+    """A recorded iteration's values (`metrics_recorder`): the optimizer's
+    (None: no optimizer reports one) and the configured `values`."""
+    iteration: int
+    max_iterations: int | None = None
+    lrs: tuple | None = None
+    grad_norm: float | None = None
+    loss: float | None = None
+    #: Each configured value (mappings flattened to `name/key`).
+    values: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class MetricsRecorderConfig:
+    """The `metrics_recorder` config.
+
+    `values` maps a name to the iteration_context key whose value is
+    recorded under it (a number, a one-element tensor, or a mapping of
+    them). `optimizer` records the optimizer's learning rates, gradient
+    norm and loss when one reports them.
+    """
+
+    call_every: int = 10
+    values: Any = field(default_factory=dict)
+    optimizer: bool = True
+    log_file: Any = None
+
+    def __post_init__(self) -> None:
+        positive_every(self.call_every, "metrics_recorder.call_every")
+        if not isinstance(self.values, Mapping):
+            raise ValueError("metrics_recorder.values must be a mapping of name to "
+                             f"iteration_context key; got {self.values!r}")
+        for name, key in self.values.items():
+            for kind, text in (("name", name), ("key", key)):
+                if not isinstance(text, str) or not text:
+                    raise ValueError("metrics_recorder.values maps non-empty names to "
+                                     f"non-empty keys; got {kind} {text!r}")
+        object.__setattr__(self, "values", dict(self.values))
+        if not isinstance(self.optimizer, bool):
+            raise ValueError(f"metrics_recorder.optimizer must be true or false; "
+                             f"got {self.optimizer!r}")
+        if self.log_file is not None and (not isinstance(self.log_file, str) or not self.log_file):
+            raise ValueError(f"metrics_recorder.log_file must be a file path; got {self.log_file!r}")
+
+
+def metrics_line(prefix: str, metrics: SessionMetrics) -> str:
+    """`prefix i/max | lr: ... | grad_norm: ... | loss: ... | name: value`,
+    leaving out what was not recorded (the Logger's line, plus `values`)."""
+    line = f"{prefix} {metrics.iteration}/{metrics.max_iterations}"
+    if metrics.lrs is not None:
+        line += " | lr: " + ", ".join(f"{lr:.3e}" for lr in metrics.lrs)
+    if metrics.grad_norm is not None:
+        line += f" | grad_norm: {metrics.grad_norm:.3e}"
+    if metrics.loss is not None:
+        line += f" | loss: {metrics.loss:.4e}"
+    for name, value in metrics.values.items():
+        line += f" | {name}: {value:.4e}"
+    return line
+
+
+def _number(value: Any) -> float | None:
+    return None if value is None else float(value)
+
+
+@rank_zero_only
+@requires_resource("event_emitter")
+@hook("metrics_recorder")
+class MetricsRecorder(LifecycleHook, ExtendableComponent):
+    """Records the training's values every `call_every` iterations, after
+    the iteration's steps: as a `session.metrics` event (through the
+    `event_emitter`), and as a printed line to stdout or `log_file`.
+
+    The values are the optimizer's (with `optimizer: true`, the default)
+    and the iteration_context keys `values` names, read like any step's
+    inputs, so a key no step writes is an error when the session is built.
+    Rank 0 only. Extending a run may change `call_every`.
+    """
+
+    config_schema = MetricsRecorderConfig
+    #: How the printed line starts.
+    line_prefix = "Iteration"
+
+    def __init__(self, config: Mapping | None = None) -> None:
+        super().__init__(config)
+        self.call_every = self._cfg.call_every
+        self._log_file = sys.stdout
+
+    @override
+    def context_reads(self) -> dict[str, str]:
+        # Keys need not be identifiers, so values arrive by key.
+        return {key: key for key in dict.fromkeys(self._cfg.values.values())}
+
+    def pre_session(self, session: Session) -> None:
+        if self._cfg.log_file is not None:
+            self._log_file = open_log_file(self._cfg.log_file, session, "metrics_recorder")
+
+    def post_session(self, session: Session) -> None:
+        log_file, self._log_file = self._log_file, sys.stdout
+        if log_file is not sys.stdout:
+            log_file.close()
+
+    def pre_iteration_callback(self, session: Session) -> None:
+        return None
+
+    def post_iteration_callback(self, session: Session, /, *args: Any, **reads: Any) -> None:
+        metrics = self.metrics(session, reads)
+        print(metrics_line(self.line_prefix, metrics), file=self._log_file, flush=True)
+        self.get_dependency("event_emitter").emit(metrics)
+
+    def apply_extension_config(
+            self,
+            config: Mapping,
+            changed_paths: frozenset[tuple[str, ...]],
+    ) -> None:
+        unsupported = changed_paths - {("call_every",)}
+        if unsupported:
+            names = ", ".join(".".join(path) for path in sorted(unsupported))
+            raise ValueError("metrics_recorder session extension does not allow changes to: "
+                             + names)
+        self._parse_config_schema(config)
+        self.call_every = self._cfg.call_every
+
+    def metrics(self, session: Session, reads: Mapping[str, Any]) -> SessionMetrics:
+        """This iteration's values, as recorded."""
+        values: dict[str, float] = {}
+        for name, key in self._cfg.values.items():
+            values.update(_scalars(name, reads[key], "metrics_recorder value"))
+        lrs = grad_norm = loss = None
+        if self._cfg.optimizer:
+            reported_lrs = reported(session, "current_lrs")
+            lrs = None if reported_lrs is None else tuple(float(lr) for lr in reported_lrs)
+            grad_norm = _number(reported(session, "grad_norm"))
+            loss = _number(reported(session, "last_loss"))
+        return SessionMetrics(iteration=session.iteration,
+                              max_iterations=session.session_config.max_iterations,
+                              lrs=lrs, grad_norm=grad_norm, loss=loss, values=values)
 
 
 @rank_zero_only

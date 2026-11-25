@@ -129,11 +129,12 @@ def test_damaged_lines_and_files_are_reported_not_hidden(tmp_path):
     writer = RunWriter.create(tmp_path, record())
     writer.event("session", index=0, session_dir="/s")
     with open(writer.directory / "events.jsonl", "a") as handle:
-        handle.write('{"event": "fini')                      # cut off mid-write
+        handle.write("not json\n")                           # a corrupt event
     (writer.directory / "rank-1.json").write_text("{")
     run = read_run(writer.directory)
     assert run.session_dirs == ["/s"]
-    assert run.problems == ["events.jsonl line 2 is damaged", "rank-1.json is damaged"]
+    assert len(run.problems) == 2 and "corrupt" in run.problems[0]
+    assert run.problems[1] == "rank-1.json is damaged"
 
 
 # Listing and merging -------------------------------------------------------------------------

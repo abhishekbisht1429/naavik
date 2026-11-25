@@ -23,6 +23,7 @@ naavik status   <mission-id>  # one mission, experiment by experiment
 naavik resume   <mission-id>  # continue unfinished experiments from their checkpoints
 naavik fetch    <mission-id>  # download results, logs, latest checkpoints
 naavik logs     <mission-id> <experiment> --follow   # an experiment's log
+naavik events   <mission-id> <experiment> --follow   # its session's events
 naavik cancel   <mission-id> [--experiment <name>]   # stop jobs, or some experiments
 ```
 
@@ -830,6 +831,29 @@ naavik logs <mission-id> setup --follow                # a step; Ctrl-C stops fo
 An experiment's log is `<mission-dir>/logs/<job>/<job id>_<index>.out` on
 the host (a step's `<mission-dir>/logs/<step>/<job id>.out`); `logs` finds
 it from the receipt and reads it where the mission ran.
+
+### Events
+
+```bash
+naavik events <mission-id> probes/frozen/001                         # its session's events
+naavik events <mission-id> probes/frozen/001 --type 'checkpoint.*'   # only checkpoints
+naavik events <mission-id> probes/frozen/001 --follow                # to the session's end
+naavik events <session-dir>                                          # a session on this machine
+```
+
+`events` prints the experiment's latest session's events (a resumed attempt
+continues the same session) as one JSON line each, exactly as recorded, read
+where the mission ran: pipe them into `jq` or a script. `--type` takes shell
+patterns and may be repeated. `--follow` keeps printing until the session's
+writer closes; Ctrl-C stops following, not the session.
+
+A mission also has events of its own: `mission.submitted` (launch),
+`mission.attempt_started` (resume) and `mission.cancel_requested` (cancel),
+kept on this machine in `missions/<mission-id>/events.jsonl` beside the
+receipts directory. Launch, resume and cancel change a mission one at a
+time: while one runs, another is refused with who is running it (`mission
+... is being changed by resume (cli, pid ...)`); try again once it has
+finished.
 
 Every log line written by naavik on the host starts with `[hpc ...]` (`[hpc
 setup ...]`, `[hpc prepare ...]`) and a UTC time. An experiment's log opens

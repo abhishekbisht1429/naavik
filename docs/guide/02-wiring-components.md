@@ -39,9 +39,9 @@ contain it receive a migration error.
 `session.activate_component(name, config)` does the same thing programmatically
 for a component added after the session was built.
 
-`TrainingSession` activates `logger` and `checkpointer` by default.
+`TrainingSession` activates `metrics_recorder` and `checkpointer` by default.
 `AnalysisSession` instead activates `trained_model` and its analysis-specific
-`logger`. Both special entries and component dependencies support role
+`metrics_recorder`. Both special entries and component dependencies support role
 bindings.
 
 ## Role bindings
@@ -73,7 +73,7 @@ target may name a particular *instance* of a component (see
 a role name may not, because a role is what a component class declares and a
 class cannot know which instance it will be handed. Binding chains, cycles,
 unknown or ambiguous targets, category changes, and top-level role
-configuration are rejected. Built-in defaults such as `logger` and `checkpointer` can be replaced
+configuration are rejected. Built-in defaults such as `metrics_recorder` and `checkpointer` can be replaced
 through the same mechanism. `ddp.rank_zero_components` may contain either role
 or implementation names; a bound DDP resource must support the same `config`
 and `rank` construction interface as the built-in resource.
@@ -389,6 +389,17 @@ relationships without a shared lifecycle phase; cadence mismatches; and cycles.
 
 The resulting order controls resource setup, hook callbacks, and step execution.
 Teardown and post-iteration hook callbacks use reverse order.
+
+**Hook tiers.** Hooks run around the steps tier by tier (`HookTier`), the
+outermost first: an outer tier's `pre_session` and `pre_iteration_callback`
+run before an inner tier's, and its `post_iteration_callback` and
+`post_session` after. Inside a tier, hooks keep the dependency order above.
+Every hook is in `HookTier.DEFAULT` unless registered otherwise
+(`@hook(name, tier=...)`). `HookTier.OUTERMOST` is the framework's own and
+holds the `checkpointer`, so a checkpoint is saved only once every other hook
+is done with the iteration; registering another hook there is refused. A hook
+ordered after a hook of an inner tier (for example, an inner hook that wraps
+an outer one) is refused when the session is built.
 
 Activating a component automatically activates its recursive dependency and
 wrapping-target closure when each omitted dependency can be built without

@@ -58,7 +58,8 @@ configuration):
 
 - infrastructure and observability: `DDPResource` (`ddp`), `DataManager` /
   `AnalysisDataManager` (`data_manager`), `TrainedModel` (`trained_model`),
-  `Checkpointer`, `Logger` / `AnalysisLogger` (`logger`), `Timer`,
+  `Checkpointer`, `MetricsRecorder` / `AnalysisMetricsRecorder`
+  (`metrics_recorder`), `Logger` / `AnalysisLogger` (`logger`, deprecated), `Timer`,
   `Tensorboard`, `TensorboardSummaries`, `Profiler`, `ModelDiagram`,
   `LayerInspector` (and `LayerCapture`, what it captures);
 - the [generic steps](generic-steps.md): `LoadBatch`, `Forward`,
@@ -156,8 +157,8 @@ The engine monitors workers while leaving the context.
 | Member | Purpose |
 |---|---|
 | `Session` | Abstract base implementing the shared component and iteration lifecycle |
-| `TrainingSession(config)` | Concrete training session with logger/checkpointer defaults and extension support |
-| `AnalysisSession(config)` | Concrete analysis session with trained-model/logger defaults; configure the checkpoint under `trained_model.model_checkpoint_path` |
+| `TrainingSession(config)` | Concrete training session with metrics_recorder/checkpointer defaults and extension support |
+| `AnalysisSession(config)` | Concrete analysis session with trained-model/metrics_recorder defaults; configure the checkpoint under `trained_model.model_checkpoint_path` |
 | `session_type` | Registered string identifying the concrete session workflow |
 | `session_config` | Frozen `SessionConfig` containing seed, directory, and max iterations |
 | `iteration` | Current completed/in-progress iteration counter |
@@ -188,7 +189,7 @@ The engine monitors workers while leaving the context.
 | `Component.get_dependency(name)` | Return a declared dependency, resolved for this component's own wiring and recorded; valid at any point in the component's life |
 | `Component.has_dependency(name)` | Whether `name` is a declared dependency of this component |
 | `Component.linked_components` | The asked name -> instance name map of dependencies handed to this component |
-| `Component.name` / `Component.id` | This instance's name (`logger#validation`) and its category-qualified id (`Hook.logger#validation`) |
+| `Component.name` / `Component.id` | This instance's name (`data_manager#validation`) and its category-qualified id (`Resource.data_manager#validation`) |
 | `Component.implementation_name` | The name this component's class was registered under, shared by every instance of it |
 | `Component.instance_suffix` | The part after `#`, or `None` for the only instance of a component; use it to keep two instances' output apart |
 | `Component.context_reads()` / `context_writes()` | Mapping of name -> `iteration_context` key this instance reads / writes; the name is the callback parameter (or output) the key is passed as (or returned under). Defaults to the `@reads` / `@writes` declarations with name = key; overridden when keys come from configuration |

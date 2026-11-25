@@ -115,7 +115,7 @@ def _in_process(config) -> TrainingSession:
     """A session run in this process: DDP is the recording stand-in, and
     `ddp` gets rank 0, which the engine would assign."""
     session = TrainingSession(config)
-    session.unregister_hook("logger")
+    session.unregister_hook("metrics_recorder")
     session.unregister_hook("checkpointer")
     placeholder = resource_named(session, "ddp")
     session.unregister_resource("ddp")

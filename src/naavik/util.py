@@ -1,9 +1,38 @@
 import importlib
 import pickle
 import pkgutil
+import sys
 import time
+import warnings
 from functools import wraps
 from abc import ABCMeta
+
+try:
+    # `@deprecated("what replaces it")` on a function, method, property
+    # getter or class: calling or instantiating it warns (DeprecationWarning
+    # unless `category=` says otherwise), and editors and type checkers
+    # mark its uses. The standard one (PEP 702), not a copy of it.
+    from warnings import deprecated                     # Python 3.13+
+except ImportError:                                     # Python 3.12
+    from typing_extensions import deprecated
+
+
+class ConfigDeprecationWarning(DeprecationWarning):
+    """Something a configuration uses (a session or mission file, an
+    `--override`, a command-line argument) is deprecated.
+
+    Python hides DeprecationWarning outside `__main__`, so a deprecated key
+    in a config file would never be shown to someone running `naavik`; this
+    subclass is shown by default (`show_config_deprecations`). Deprecations
+    of the Python API stay plain DeprecationWarning."""
+
+
+def show_config_deprecations() -> None:
+    """Show each ConfigDeprecationWarning once per location, unless the
+    warning filters were set on the command line (`-W`, `PYTHONWARNINGS`):
+    then those decide, so `-W error` or `-W ignore` still win."""
+    if not sys.warnoptions:
+        warnings.filterwarnings("default", category=ConfigDeprecationWarning)
 
 
 def _is_serializable(self, obj):

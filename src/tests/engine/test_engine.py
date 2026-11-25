@@ -207,6 +207,9 @@ def _run_single_rank_ddp_worker(
         def set_progress_beacon(self, beacon):
             pass
 
+        def set_event_writer(self, log):
+            pass
+
         def send_heartbeat(self, stage):
             pass
 

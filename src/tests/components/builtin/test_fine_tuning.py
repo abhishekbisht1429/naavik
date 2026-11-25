@@ -328,7 +328,7 @@ def without_import(config):
 
 
 def quiet(session):
-    session.unregister_hook("logger")
+    session.unregister_hook("metrics_recorder")
     session.unregister_hook("checkpointer")
     return session
 

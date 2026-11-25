@@ -220,13 +220,13 @@ def test_sync_copies_a_targets_runs_and_their_later_events(two_machines, capsys)
     remote, local, targets = two_machines
     writer = _remote_run(remote, finished=False)
     assert naavik_cli(["runs", "sync", "--targets", str(targets), "--registry", str(local)]) == 0
-    # run.json and its config (no events yet: the run has not reached any).
-    assert "gpubox: 2 file(s) copied from gpubox:" in capsys.readouterr().out
+    # the launch log, its summary and its config.
+    assert "gpubox: 3 file(s) copied from gpubox:" in capsys.readouterr().out
     (run,) = list_runs(local)[0]
     assert run.run_id == writer.run_id and run.state == "unknown"     # another machine's, unfinished
     writer.event("finished", status="ok")                             # it ends over there
     assert naavik_cli(["runs", "sync", "--targets", str(targets), "--registry", str(local)]) == 0
-    assert "gpubox: 1 file(s) copied" in capsys.readouterr().out
+    assert "gpubox: 2 file(s) copied" in capsys.readouterr().out
     assert list_runs(local)[0][0].state == "done"
 
 

@@ -298,13 +298,13 @@ python -m my_project.train \
   --override \
   session_config.max_iterations=5000 \
   optimizer.optimizer.kwargs.lr=0.0001 \
-  logger.log_every=25
+  metrics_recorder.call_every=25
 ```
 
 The built-in mutable settings are the run length (`session_config.max_iterations`
 or `session_config.epochs`), optimizer
 constructor values under `optimizer.optimizer.kwargs`, `optimizer.lr_scheduler`,
-the `clip_gradients` and `freeze_gradients` settings, `logger.log_every`,
+the `clip_gradients` and `freeze_gradients` settings, `metrics_recorder.call_every`,
 `checkpointer.checkpoint_every` / `checkpoint_first`, and the `profiler`
 schedule keys listed in
 [the profiler reference](../reference/profiler.md#resuming-and-extending).

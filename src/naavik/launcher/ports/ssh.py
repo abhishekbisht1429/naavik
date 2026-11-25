@@ -1,5 +1,6 @@
-"""Cluster adapters over the user's OpenSSH: executor, filesystem, and
-rsync transfer (Slurm-specific adapters live in `naavik.hpc`).
+"""Cluster adapters over the user's OpenSSH: executor, filesystem, a file's
+bytes for `naavik.events` stores, and rsync transfer (Slurm-specific
+adapters live in `naavik.hpc`).
 
 SSH uses the user's own configuration, agent, host keys, and control
 connections; nothing is stored and MFA is never automated (`BatchMode=yes`
@@ -17,6 +18,7 @@ import subprocess
 import time
 import uuid
 
+from naavik import events
 from naavik.launcher.errors import HpcError
 from naavik.launcher.names import check_command_argument
 from naavik.launcher.compile.plan import ExecutionContext
@@ -148,6 +150,62 @@ class SshFilesystem:
             return None
         size, kind = stdout.decode().strip().split(" ", 1)
         return Stat(int(size), kind == "directory")
+
+    def byte_source(self, path: str) -> "SshByteSource":
+        return SshByteSource(self, path)
+
+
+class SshByteSource(events.ByteSource):
+    """A file on the host `filesystem` reaches, read over SSH, so a
+    `FileStore` or `TextOutputStore` reads events or output written there.
+    Each method is one SSH command; a missing file is told apart by the
+    command itself (`_MISSING`), not by the status of a pipeline."""
+
+    #: The exit status the commands give when the file does not exist.
+    _MISSING = 3
+    #: One SSH command per poll: once a second, not twenty times.
+    poll_interval = 1.0
+
+    def __init__(self, filesystem: SshFilesystem, path: str):
+        self.filesystem = filesystem
+        self.path = path
+
+    @property
+    def name(self) -> str:
+        return posixpath.basename(self.path)
+
+    def stat(self) -> tuple[str, int] | None:
+        status, stdout, stderr = self.filesystem.executor.run_bytes(
+            ["sh", "-c", f'test -e "$1" || exit {self._MISSING}; exec stat -c "%d:%i %s" -- "$1"',
+             "sh", self.path])
+        if status == self._MISSING:
+            return None
+        if status != 0:
+            raise HpcError(f"stat {self} failed: {stderr.strip()}")
+        identity, size = stdout.decode().split()
+        # The file's own identity, as its writer there records it in the
+        # summary (`LocalByteSource`'s format): where it is read from is not
+        # part of it.
+        return f"file:{identity}", int(size)
+
+    def read(self, start: int, length: int | None = None) -> bytes:
+        script = (f'test -e "$2" || exit {self._MISSING}; tail -c +"$1" -- "$2"'
+                  + ('' if length is None else ' | head -c "$3"'))
+        argv = ["sh", "-c", script, "sh", str(start + 1), self.path]
+        if length is not None:
+            argv.append(str(length))
+        status, stdout, stderr = self.filesystem.executor.run_bytes(argv)
+        if status == self._MISSING:
+            raise FileNotFoundError(str(self))
+        if status != 0:
+            raise HpcError(f"reading {self} failed: {stderr.strip()}")
+        return stdout
+
+    def sibling(self, name: str) -> "SshByteSource":
+        return SshByteSource(self.filesystem, posixpath.join(posixpath.dirname(self.path), name))
+
+    def __str__(self) -> str:
+        return f"{self.filesystem.executor.host}:{self.path}"
 
 
 _TRANSFERRED = re.compile(r"Total transferred file size: ([\d,]+) bytes")
