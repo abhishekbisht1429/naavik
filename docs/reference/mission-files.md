@@ -237,6 +237,17 @@ session config.
 - `path` is a dotted string (`optimizer.kwargs.lr`) or a list of keys
   (`["optimizer", "kwargs", "lr"]`); use the list form when a key contains a
   dot.
+- An item of a list is picked by its key: `param_groups[match=backbone.*].kwargs.lr`,
+  or in the list form `[param_groups, {match: backbone.*}, kwargs, lr]` (the
+  list form also takes a value that is not a string, such as
+  `{match: [head.*, "*.bias"]}`). It picks the one item whose key has that
+  value, so it still finds it when the session file reorders the list; none
+  or several is an error. A position also works (`param_groups.0.kwargs.lr`)
+  but follows the order. A list's key, where it has one, is in its schema
+  (`naavik components schema optimizer`: `x-naavik-item-key`).
+- A path is followed through the session as it is: a key not there yet, or
+  a `null`, is filled in; a position past a list's end, or a key under a
+  plain value (`optimizer.name.module`), is an error naming the path.
 - `session_config.sessions_dir` is owned by naavik (each experiment gets its
   own, `<mission dir>/tasks/<experiment>/sessions`) and cannot be addressed;
   the session file's value is not used, and `launch` says so in a note.

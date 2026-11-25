@@ -340,3 +340,12 @@ def test_a_union_with_an_untyped_option_is_untyped():
         value: Any | int = 0
 
     assert json_schema(Partly)["properties"]["value"] == {"x-naavik-untyped": True, "default": 0}
+
+
+def test_an_item_key_names_the_items_of_a_list():
+    from naavik.components.json_schema import ItemKey
+
+    param_groups = component_entry("optimizer").config_schema["properties"]["param_groups"]
+    assert param_groups["anyOf"][0]["x-naavik-item-key"] == "match"
+    with pytest.raises(TypeError, match="ItemKey takes a key name"):
+        ItemKey("")

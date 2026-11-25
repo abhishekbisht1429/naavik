@@ -24,10 +24,20 @@ GROUP = "run"
 def parse_override(text: str) -> dict:
     """`PATH=VALUE` (a path in the session) or `component:PATH=VALUE`
     (inside that component's entry wherever it is listed); VALUE is YAML."""
-    key, separator, value = text.partition("=")
+    # The first `=` outside `[...]`: a list item is picked as `[key=value]`.
+    depth, split = 0, None
+    for index, character in enumerate(text):
+        depth += {"[": 1, "]": -1}.get(character, 0)
+        if character == "=" and depth == 0:
+            split = index
+            break
+    key, separator, value = (text[:split], "=", text[split + 1:]) if split is not None else (text, "", "")
     if not separator or not key.strip():
         raise HpcError(f"--override {text!r} must be PATH=VALUE or component:PATH=VALUE")
-    component, colon, path = key.strip().partition(":")
+    # `component:` comes before the path's first `.` or `[`.
+    key = key.strip()
+    head = min([index for index in (key.find("."), key.find("[")) if index != -1] or [len(key)])
+    component, colon, path = key.partition(":") if ":" in key[:head] else (key, "", "")
     item = {"path": path, "component": component} if colon else {"path": component}
     if not item["path"] or (colon and not component):
         raise HpcError(f"--override {text!r} must be PATH=VALUE or component:PATH=VALUE")

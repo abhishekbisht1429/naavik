@@ -89,7 +89,9 @@ schema](../concepts/component-model.md#declaring-a-configuration-schema)).
 A field whose annotation leaves the value open (`Any`) is marked
 `"x-naavik-untyped": true`; a string naming code the framework imports
 (`compute.function`, a dataset's dotted `transform`,
-`layer_inspector.module_types`) is marked `"x-naavik-code": true`. Exit
+`layer_inspector.module_types`) is marked `"x-naavik-code": true`. A list
+whose items are named by a key says which: `"x-naavik-item-key": "match"` on
+`optimizer.param_groups` ([picking an item](mission-files.md#addresses)). Exit
 status `2` with the reason on standard error for an unknown component or a
 package that cannot be imported.
 

@@ -228,6 +228,7 @@ disagree. What can be checked:
 | `os.PathLike` | a path or its text |
 | `Annotated[int, Minimum(1)]` | the value, within the bound (`Minimum`, `ExclusiveMinimum`, `Maximum` from `naavik.components.json_schema`) |
 | `Any`, `dict[str, Any]` | anything there: exported as untyped |
+| `Annotated[str, ChoosesCode()]`, `Annotated[list[Spec], ItemKey("name")]` | as without the marker; the schema says the string names code (`x-naavik-code`), or which key names each item (`x-naavik-item-key`, for [picking an item](../reference/mission-files.md#addresses)) |
 
 Rules that depend on more than one key stay in `__post_init__`. The
 built-ins are refused (`ValueError`) on a value their annotation does not

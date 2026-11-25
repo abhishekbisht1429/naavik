@@ -115,6 +115,32 @@ class ChoosesCode(SchemaMarker):
         return "ChoosesCode()"
 
 
+#: The key that names each item of a list of mappings.
+ITEM_KEY_KEYWORD = "x-naavik-item-key"
+
+
+class ItemKey(SchemaMarker):
+    """`Annotated[list[Spec], ItemKey("match")]`: each item is named by its
+    `match`, so an override picks it as `param_groups[match=head.*]` and
+    still finds it when the list is reordered. Exported as
+    `x-naavik-item-key`; a selector that picks no item or several is
+    refused where it is applied, naming the address."""
+
+    def __init__(self, key: str) -> None:
+        if not isinstance(key, str) or not key:
+            raise TypeError(f"ItemKey takes a key name; got {key!r}")
+        self.key = key
+
+    def keywords(self) -> dict[str, Any]:
+        return {ITEM_KEY_KEYWORD: self.key}
+
+    def problem(self, value: Any) -> str | None:
+        return None
+
+    def __repr__(self) -> str:
+        return f"ItemKey({self.key!r})"
+
+
 class SchemaExportError(TypeError):
     """An annotation the exporter cannot describe; names the field."""
 

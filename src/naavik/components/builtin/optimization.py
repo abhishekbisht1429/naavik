@@ -48,7 +48,7 @@ from naavik.components.builtin.parameter_patterns import (
     matches_any,
     parameter_patterns,
 )
-from naavik.components.json_schema import Minimum
+from naavik.components.json_schema import ItemKey, Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -296,7 +296,7 @@ class OptimizerConfig:
 
     optimizer: ClassSpec
     lr_scheduler: SchedulerSpec | None = None
-    param_groups: list[ParamGroupSpec] | None = None
+    param_groups: Annotated[list[ParamGroupSpec], ItemKey("match")] | None = None
     precision: Precision = "fp32"
     accumulate_steps: Annotated[int, Minimum(1)] = 1
 

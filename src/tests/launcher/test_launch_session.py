@@ -314,3 +314,13 @@ def test_following_reads_the_lines_written_after_the_record_until_the_job_ends()
                        sleep=lambda _: None).run()
     assert outcome.status == 0
     assert out.decode().endswith("finished: exit 0 (ok)\n")
+
+
+@pytest.mark.parametrize("text, item", [
+    ("optimizer:param_groups[match=backbone.*].kwargs.lr=0.1",
+     {"component": "optimizer", "path": "param_groups[match=backbone.*].kwargs.lr", "value": 0.1}),
+    ("schedules[name=a:b].value=1", {"path": "schedules[name=a:b].value", "value": 1}),
+    ("note=a:b=c", {"path": "note", "value": "a:b=c"}),
+])
+def test_an_override_may_pick_a_list_item_by_its_key(text, item):
+    assert parse_override(text) == item

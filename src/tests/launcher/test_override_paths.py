@@ -68,3 +68,173 @@ def test_a_null_setting_takes_a_mapping(tmp_path):
                     {"component": "optimizer", "path": "lr_scheduler.metric_key", "value": "loss"})
     assert optimizer_of(plan.plan.tasks[0])["lr_scheduler"] == {"metric_key": "loss"}
 
+
+# Picking a list item by its key ---------------------------------------------------------------
+
+TWO_GROUPS = copy.deepcopy(TRAINING_CONFIG)
+TWO_GROUPS["sessions"][0]["resources"]["optimizer"]["param_groups"] = [
+    {"match": "backbone.*", "kwargs": {"lr": 0.0001}},
+    {"match": ["head.*", "*.bias"], "kwargs": {"lr": 0.01}},
+]
+
+
+def compiled_with(tmp_path, config, *overrides, vary=()):
+    manifest = copy.deepcopy(MANIFEST)
+    experiment = manifest["groups"]["probes"]["experiments"][0]
+    experiment["overrides"] = list(overrides)
+    experiment["matrix"] = list(vary)
+    return compile_repo(make_repo(tmp_path, manifest=manifest, config=config))
+
+
+@pytest.mark.parametrize("path", [
+    "param_groups[match=backbone.*].kwargs.lr",
+    ["param_groups", {"match": "backbone.*"}, "kwargs", "lr"],
+])
+def test_an_item_is_picked_by_its_key_in_either_form(tmp_path, path):
+    plan = compiled_with(tmp_path, TWO_GROUPS,
+                         {"component": "optimizer", "path": path, "value": 0.5}).plan
+    groups = optimizer_of(plan.tasks[0])["param_groups"]
+    assert [group["kwargs"]["lr"] for group in groups] == [0.5, 0.01]
+
+
+def test_a_key_with_a_list_value_is_picked_in_the_list_form(tmp_path):
+    path = ["param_groups", {"match": ["head.*", "*.bias"]}, "kwargs", "weight_decay"]
+    plan = compiled_with(tmp_path, TWO_GROUPS, {"component": "optimizer", "path": path, "value": 0.0}).plan
+    assert optimizer_of(plan.tasks[0])["param_groups"][1]["kwargs"] == {"lr": 0.01, "weight_decay": 0.0}
+
+
+def test_a_picked_item_is_found_wherever_the_base_moves_it(tmp_path):
+    reordered = copy.deepcopy(TWO_GROUPS)
+    groups = reordered["sessions"][0]["resources"]["optimizer"]["param_groups"]
+    groups.reverse()
+    plan = compiled_with(tmp_path, reordered, {"component": "optimizer",
+                                               "path": "param_groups[match=backbone.*].kwargs.lr",
+                                               "value": 0.5}).plan
+    moved = optimizer_of(plan.tasks[0])["param_groups"]
+    assert moved[1] == {"match": "backbone.*", "kwargs": {"lr": 0.5}}
+
+
+def test_a_varied_item_records_its_key_in_the_variant(tmp_path):
+    plan = compiled_with(tmp_path, TWO_GROUPS, vary=[{
+        "component": "optimizer", "path": "param_groups[match=backbone.*].kwargs.lr",
+        "values": [0.1, 0.2]}]).plan
+    assert [optimizer_of(task)["param_groups"][0]["kwargs"]["lr"] for task in plan.tasks] == [0.1, 0.2]
+    assert plan.tasks[0].variant[0]["address"] == {
+        "component": "optimizer", "path": ["param_groups", {"match": "backbone.*"}, "kwargs", "lr"]}
+
+
+@pytest.mark.parametrize(("config", "path", "message"), [
+    (TWO_GROUPS, "param_groups[match=decoder.*].kwargs.lr",
+     r"optimizer.param_groups has no item with match = 'decoder.\*'; a selector picks exactly one"),
+    (TWO_GROUPS, "optimizer[name=AdamW].kwargs",
+     r"optimizer.optimizer is a mapping, not a list, so it has no item \[name=AdamW\]"),
+])
+def test_a_selector_that_picks_no_item_is_a_located_problem(tmp_path, config, path, message):
+    with pytest.raises(PlanError, match=rf"recipes\[frozen\]: optimizer: .*{message}"):
+        compiled_with(tmp_path, config, {"component": "optimizer", "path": path, "value": 1})
+
+
+def test_a_selector_that_picks_several_items_is_refused(tmp_path):
+    twice = copy.deepcopy(TWO_GROUPS)
+    twice["sessions"][0]["resources"]["optimizer"]["param_groups"][1]["match"] = "backbone.*"
+    with pytest.raises(PlanError, match=r"has 2 items \(positions \[0, 1\]\) with match = 'backbone.\*'"):
+        compiled_with(tmp_path, twice, {"component": "optimizer",
+                                        "path": "param_groups[match=backbone.*].kwargs.lr", "value": 1})
+
+
+@pytest.mark.parametrize(("path", "message"), [
+    ("[match=a].lr", r"a '\[' must follow a key"),
+    ("param_groups[match].lr", r"an item is picked as \[key=value\]"),
+    ("param_groups[match=a", r"has a '\[' with no '\]'"),
+    ("param_groups[match=a]lr", r"a '\]' is followed by '.' or '\['"),
+    (["param_groups", {"match": "a", "name": "b"}], "picked by one key and its value"),
+    (["param_groups", {"match": {"a": 1}}], "picked by a plain value or a list of them"),
+    ([{"match": "a"}, "lr"], "cannot start with an item of a list"),
+])
+def test_a_malformed_selector_is_refused_with_the_forms(tmp_path, path, message):
+    with pytest.raises(PlanError, match=rf"{message}.*; a path is a dotted string"):
+        compiled_with(tmp_path, TWO_GROUPS, {"component": "optimizer", "path": path, "value": 1})
+
+
+def test_a_selector_last_replaces_the_whole_item(tmp_path):
+    new_group = {"match": "backbone.*", "kwargs": {"lr": 0.5, "eps": 1e-8}}
+    plan = compiled_with(tmp_path, TWO_GROUPS, {"component": "optimizer",
+                                                "path": "param_groups[match=backbone.*]",
+                                                "value": new_group}).plan
+    assert optimizer_of(plan.tasks[0])["param_groups"][0] == new_group
+
+
+@pytest.mark.parametrize(("path", "message"), [
+    ("param_groups[match=a][name=b]", r"a '\[' must follow a key"),
+    (["param_groups", {"": "a"}], "an item's key must be a non-empty string"),
+])
+def test_more_malformed_selectors(tmp_path, path, message):
+    with pytest.raises(PlanError, match=message):
+        compiled_with(tmp_path, TWO_GROUPS, {"component": "optimizer", "path": path, "value": 1})
+
+
+# The address functions themselves --------------------------------------------------------------
+
+from naavik.launcher.config.address import (  # noqa: E402
+    Address,
+    ItemSelector,
+    is_missing,
+    parse_address,
+    read,
+    write,
+)
+
+SESSION = {
+    "session_config": {"rng_seed": 0},
+    "optimizer": {"param_groups": [{"match": "a", "kwargs": {"lr": 1}}, None], "steps": []},
+    "plain": 3,
+    "dotted": {"a.b": {"c": 1}},
+}
+
+
+def address(path, component="optimizer"):
+    raw = {"path": path} if component is None else {"component": component, "path": path}
+    parsed, problems = parse_address(raw, "here")
+    assert not problems, problems
+    return parsed
+
+
+@pytest.mark.parametrize(("path", "expected"), [
+    ("param_groups[match=a].kwargs.lr", 1),
+    ("param_groups.0.match", "a"),
+    ("param_groups.5", None),
+    ("param_groups[match=z]", None),
+    ("param_groups.x", None),
+    ("steps.0", None),
+    ("param_groups.0.kwargs.lr.deeper", None),
+])
+def test_read_follows_the_path_or_says_it_is_missing(path, expected):
+    value = read(SESSION, address(path))
+    assert (None if is_missing(value) else value) == expected
+
+
+def test_read_of_a_component_without_keys_is_missing():
+    assert is_missing(read(SESSION, address("x", component="plain")))
+
+
+def test_write_fills_a_null_item_and_leaves_the_session_alone():
+    updated = write(SESSION, address("param_groups.1.match"), "b")
+    assert updated["optimizer"]["param_groups"][1] == {"match": "b"}
+    assert SESSION["optimizer"]["param_groups"][1] is None
+
+
+def test_write_names_what_it_cannot_take():
+    with pytest.raises(ValueError, match=r"optimizer.steps is an empty list; it has no '0'"):
+        write(SESSION, address("steps.0.name"), 1)
+    with pytest.raises(ValueError, match=r"session_config.rng_seed is 0, not a mapping"):
+        write(SESSION, address("session_config.rng_seed.x", component=None), 1)
+    # (a parsed path never starts with a selector; an address built in code can)
+    with pytest.raises(ValueError, match=r"the session is a mapping, not a list"):
+        write(SESSION, Address(None, (ItemSelector("k", "v"),)), 1)
+
+
+def test_a_key_with_a_dot_is_named_in_brackets():
+    target = address(["dotted", "a.b", "c", "d"], component=None)
+    assert target.describe() == "dotted[a.b].c.d"
+    with pytest.raises(ValueError, match=r"dotted\[a.b\].c is 1, not a mapping"):
+        write(SESSION, target, 2)
