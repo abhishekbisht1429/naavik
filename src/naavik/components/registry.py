@@ -163,14 +163,35 @@ def _component_type(component: Component | type[Component]) -> type[Component]:
     return matching_types[0]
 
 
+#: Where a class keeps the deprecations of the names it is registered under
+#: (its own: a subclass registered elsewhere is not deprecated with it).
+_DEPRECATED_NAMES = "_deprecated_registered_names"
+
+
+def registration_deprecation(component_class: type, name: str) -> str | None:
+    """What replaces `name`, when `component_class` is registered under it
+    as deprecated (`@hook(name, deprecated=...)`); None otherwise."""
+    return component_class.__dict__.get(_DEPRECATED_NAMES, {}).get(name)
+
+
+def _check_deprecated(deprecated) -> None:
+    if deprecated is not None and (not isinstance(deprecated, str) or not deprecated.strip()):
+        raise TypeError(
+            "deprecated must be a non-empty string saying what replaces the "
+            f"component, or None; got {deprecated!r}"
+        )
+
+
 def _component(
         name: str,
         *,
         expected_type=None,
         overwrite=False,
         session_type: str | None = None,
+        deprecated: str | None = None,
 ):
     validate_component_name(name)
+    _check_deprecated(deprecated)
     # Refused where it is declared: configured, a reserved name would be read
     # as a framework entry, far from the component it was meant to be.
     reserved = reserved_config_names(session_type)
@@ -220,6 +241,12 @@ def _component(
         registry[name] = cls
         cls.name = name
         cls.id = f"{registered_type.__name__}.{name}"
+        names = dict(cls.__dict__.get(_DEPRECATED_NAMES, {}))
+        if deprecated:
+            names[name] = deprecated
+        else:
+            names.pop(name, None)          # registered again, not deprecated
+        setattr(cls, _DEPRECATED_NAMES, names)
         return cls
 
     return wrapper
@@ -230,12 +257,17 @@ def hook(
         overwrite=False,
         *,
         session_type: str | None = None,
+        deprecated: str | None = None,
 ):
+    """Register a Hook under `name`. `deprecated` says what replaces it:
+    a session building it then warns with that text (a FutureWarning, which
+    Python shows: configs are written by users)."""
     return _component(
         name,
         expected_type=Hook,
         overwrite=overwrite,
         session_type=session_type,
+        deprecated=deprecated,
     )
 
 
@@ -244,12 +276,17 @@ def resource(
         overwrite=False,
         *,
         session_type: str | None = None,
+        deprecated: str | None = None,
 ):
+    """Register a Resource under `name`. `deprecated` says what replaces it:
+    a session building it then warns with that text (a FutureWarning, which
+    Python shows: configs are written by users)."""
     return _component(
         name,
         expected_type=Resource,
         overwrite=overwrite,
         session_type=session_type,
+        deprecated=deprecated,
     )
 
 
@@ -258,12 +295,17 @@ def step(
         overwrite=False,
         *,
         session_type: str | None = None,
+        deprecated: str | None = None,
 ):
+    """Register a Step under `name`. `deprecated` says what replaces it:
+    a session building it then warns with that text (a FutureWarning, which
+    Python shows: configs are written by users)."""
     return _component(
         name,
         expected_type=Step,
         overwrite=overwrite,
         session_type=session_type,
+        deprecated=deprecated,
     )
 
 

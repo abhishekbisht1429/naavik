@@ -37,13 +37,13 @@ def _warn(message: str) -> None:
 
 @resource("events")
 class Events(Resource):
-    """Emits the session's events (see the module docstring)."""
+    """Emits the session's events (see the module docstring). It takes no
+    config and has no constructor of its own, so a component requiring it
+    gets it without a config entry."""
 
-    def __init__(self, config=None):
-        super().__init__(config)
-        self._log: events.EventLog | None = None
-        self._owned = False
-        self._set_up = False
+    _log: events.EventLog | None = None
+    _owned = False
+    _set_up = False
 
     def setup(self, session: "Session") -> None:
         self._set_up = True

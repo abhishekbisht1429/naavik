@@ -56,6 +56,7 @@ from naavik.components.registry import (
     _component_type,
     component_registry,
     declared_roles,
+    registration_deprecation,
     topological_sort_of_components,
 )
 from naavik.session.checkpoint_format import IMPORTED_INTO_NAMESPACE_KEY
@@ -795,6 +796,9 @@ class SessionComponents:
         and a prerequisite module is not registered as a submodule of its
         consumer.
         """
+        message = registration_deprecation(component_class, implementation_of(instance_name))
+        if message:
+            warnings.warn(message, FutureWarning, stacklevel=2)
         component = component_class(
             *args,
             **{

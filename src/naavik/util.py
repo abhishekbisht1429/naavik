@@ -5,6 +5,15 @@ import time
 from functools import wraps
 from abc import ABCMeta
 
+try:
+    # `@deprecated("what replaces it")` on a function, method, property
+    # getter or class: calling or instantiating it warns (DeprecationWarning
+    # unless `category=` says otherwise), and editors and type checkers
+    # mark its uses. The standard one (PEP 702), not a copy of it.
+    from warnings import deprecated                     # Python 3.13+
+except ImportError:                                     # Python 3.12
+    from typing_extensions import deprecated
+
 
 def _is_serializable(self, obj):
     try:
