@@ -246,3 +246,71 @@ def test_the_cli_refuses_an_unknown_component_or_package(capsys):
     assert "no component 'no_such_component'" in capsys.readouterr().err
     assert components_cli(["list", "--components-package", "no_such_package_here"]) == 2
     assert "cannot import --components-package" in capsys.readouterr().err
+
+
+# The built-ins' schemas are honest ----------------------------------------------------------
+
+import re
+
+import jsonschema
+import yaml
+
+from naavik.components.config import parse_session_config
+from naavik.components.naming import implementation_of
+
+_REPOSITORY = Path(naavik.__file__).resolve().parents[2]
+_YAML_BLOCK = re.compile(r"```yaml\n(?P<body>.*?)```", re.S)
+
+
+def _builtin_entries():
+    for session_type in SESSION_TYPES:
+        for entry in component_catalog(session_type):
+            if entry.implementation.startswith("naavik."):
+                yield session_type, entry
+
+
+def test_no_builtin_config_key_is_left_untyped():
+    untyped = sorted(
+        f"{entry.name}.{key}"
+        for _, entry in _builtin_entries()
+        for key, schema in entry.config_schema.get("properties", {}).items()
+        if UNTYPED_KEYWORD in schema
+    )
+    assert untyped == []
+
+
+def test_every_builtin_default_is_valid_by_its_own_schema():
+    for _, entry in _builtin_entries():
+        for key, schema in entry.config_schema.get("properties", {}).items():
+            if "default" in schema:
+                rule = {k: v for k, v in schema.items() if k != "default"}
+                jsonschema.validate(schema["default"], rule,
+                                    cls=jsonschema.Draft202012Validator)
+
+
+def _documented_sessions():
+    pages = [_REPOSITORY / "README.md", *sorted((_REPOSITORY / "docs").rglob("*.md"))]
+    for page in pages:
+        for match in _YAML_BLOCK.finditer(page.read_text(encoding="utf-8")):
+            try:
+                config = yaml.safe_load(match["body"])
+            except yaml.YAMLError:
+                continue                 # a fragment, not a file
+            # A session file; one with `includes` is only whole once loaded.
+            if isinstance(config, dict) and "session_config" in config and "includes" not in config:
+                yield page.relative_to(_REPOSITORY), config
+
+
+def test_every_documented_component_entry_is_valid_by_the_catalog():
+    checked = 0
+    for page, config in _documented_sessions():
+        session_type = (config.get("session_config") or {}).get("session_type", "training")
+        view = parse_session_config(config, session_type=session_type)
+        for name, entry in view.components.items():
+            try:
+                schema = component_entry(implementation_of(name), session_type).config_schema
+            except KeyError:
+                continue                 # the reader's own component in the example
+            jsonschema.validate(entry.config, schema, cls=jsonschema.Draft202012Validator)
+            checked += 1
+    assert checked > 20                  # the examples were found and read

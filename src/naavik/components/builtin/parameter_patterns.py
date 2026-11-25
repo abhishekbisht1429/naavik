@@ -10,6 +10,9 @@ from collections.abc import Mapping, Sequence
 from fnmatch import fnmatchcase
 from typing import Any
 
+#: One parameter-name glob pattern, or several (`parameter_patterns`).
+ParameterPatterns = str | list[str]
+
 
 def parameter_patterns(value: Any, path: str) -> list[str]:
     """Return a list of parameter-name glob patterns, one string or several."""

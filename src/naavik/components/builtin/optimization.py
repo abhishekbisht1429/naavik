@@ -22,7 +22,7 @@ from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NotRequired, TypedDict, override
 
 import torch
 from torch import empty, nn, optim
@@ -43,10 +43,12 @@ from naavik.components import (
 from naavik.components.config import DEPENDENCY_BINDINGS_KEY
 from naavik.components.config_schema import NoOptions
 from naavik.components.builtin.parameter_patterns import (
+    ParameterPatterns,
     check_patterns_match,
     matches_any,
     parameter_patterns,
 )
+from naavik.components.json_schema import Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -69,6 +71,35 @@ _PRECISIONS: dict[str, torch.dtype | None] = {
     "bf16": torch.bfloat16,
     "fp16": torch.float16,
 }
+#: `optimizer.precision`: the names `_PRECISIONS` knows.
+Precision = Literal[tuple(_PRECISIONS)]
+
+
+class ClassSpec(TypedDict):
+    """A torch class by its name in `torch.optim` (or
+    `torch.optim.lr_scheduler`), and the keyword arguments it is built with."""
+
+    name: str
+    kwargs: NotRequired[dict[str, Any]]
+
+
+class SchedulerSpec(TypedDict):
+    """`optimizer.lr_scheduler`: one schedule per stage, the stages switching
+    at `milestones` (one between each pair); `metric_key` names the
+    iteration_context value a metric-driven schedule (`ReduceLROnPlateau`)
+    steps on. Kwargs may use `$max_iterations` and `$stage_iterations`."""
+
+    stages: list[ClassSpec]
+    milestones: NotRequired[list[int]]
+    metric_key: NotRequired[str | None]
+
+
+class ParamGroupSpec(TypedDict):
+    """One parameter group: the parameters whose names `match` (glob
+    patterns), with the optimizer options `kwargs` sets for them."""
+
+    match: ParameterPatterns
+    kwargs: NotRequired[dict[str, Any]]
 
 def _unknown_keys(config: Mapping, allowed: frozenset[str]) -> list[str]:
     return sorted(str(key) for key in set(config) - allowed)
@@ -263,11 +294,11 @@ class OptimizerConfig:
     (nested specs stay hand-parsed); their kwargs are checked against the
     torch class each one builds."""
 
-    optimizer: Any
-    lr_scheduler: Any = None
-    param_groups: Any = None
-    precision: Any = "fp32"
-    accumulate_steps: Any = 1
+    optimizer: ClassSpec
+    lr_scheduler: SchedulerSpec | None = None
+    param_groups: list[ParamGroupSpec] | None = None
+    precision: Precision = "fp32"
+    accumulate_steps: Annotated[int, Minimum(1)] = 1
 
     @staticmethod
     def check_keys(values: Mapping) -> None:

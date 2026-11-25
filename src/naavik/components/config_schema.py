@@ -5,13 +5,25 @@ A component sets ``config_schema`` to a dataclass; its fields validate the
 and what they are coerced to -- while ``__post_init__`` validates *meaning*,
 such as a head count dividing an embedding width.
 
-Deliberately small. Nested specs whose entries are arbitrary user-supplied
-values stay hand-parsed by the component that understands them.
+Each given value is checked against its field's annotation before
+``__post_init__`` runs (`annotation_problem`), by the same rules the
+exported JSON Schema states (`naavik.components.json_schema`): the
+annotation is the one declaration of a key's type. The built-ins are held to
+it; a component of a project whose value does not match its own annotation
+is warned about (FutureWarning), not refused, since those annotations were
+never checked before.
 """
 
-from collections.abc import Mapping, Sequence
+import enum
+import os
+import types
+import typing
+import warnings
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import MISSING, dataclass, fields, is_dataclass
-from typing import Any, ClassVar, get_origin
+from typing import Any, ClassVar, Literal, Union, get_args, get_origin
+
+from naavik.components.json_schema import SchemaMarker
 
 
 @dataclass(frozen=True)
@@ -138,13 +150,184 @@ def parse_component_config(
         key: _coerce(value, annotations[key])
         for key, value in values.items()
     }
-
     try:
-        return schema(**arguments)
+        parsed = schema(**arguments)
     except (TypeError, ValueError) as error:
         raise type(error)(
             f"Invalid {_name(component_class)} config: {error}"
         ) from error
+    # After `__post_init__`, so a value both refuse keeps its own message;
+    # one only the annotation refuses is refused here.
+    _check_types(component_class, schema, arguments)
+    return parsed
+
+
+def _enforces_types(component_class: type) -> bool:
+    """The framework's own components are refused on a value their
+    annotation does not admit; a project's are warned about."""
+    return component_class.__module__.split(".", 1)[0] in ("naavik", "training_framework")
+
+
+def _check_types(component_class: type, schema: type, arguments: Mapping) -> None:
+    enforced = _enforces_types(component_class)
+    try:
+        hints = typing.get_type_hints(schema, include_extras=True)
+    except Exception as error:     # an annotation that cannot be resolved
+        if enforced:
+            raise TypeError(f"{_name(component_class)} config_schema annotations cannot be "
+                            f"resolved: {error}") from error
+        return                     # a project's: never checked before, not now
+    for key, value in arguments.items():
+        problem = annotation_problem(value, hints[key], key)
+        if problem is None:
+            continue
+        message = f"Invalid {_name(component_class)} config: {problem}"
+        if enforced:
+            # ValueError, as the components' own config checks raise for a
+            # value of the wrong kind (`positive_every`, `_key`, `_pair`).
+            raise ValueError(message)
+        warnings.warn(f"{message}. This will be refused in a future release: correct "
+                      "the value, or the annotation in the component's config_schema",
+                      FutureWarning, stacklevel=4)
+
+
+def annotation_problem(value: Any, annotation: Any, path: str) -> str | None:
+    """Why `value` is not what `annotation` admits (naming `path`), or None.
+    The same rules `json_schema` exports: `int` excludes `bool`, `float`
+    takes an `int`, a sequence is a list or tuple, a mapping's keys are
+    strings, a TypedDict has its required keys and no others."""
+    if annotation is Any:
+        return None
+    origin, arguments = get_origin(annotation), get_args(annotation)
+    if origin is typing.Annotated:
+        problem = annotation_problem(value, arguments[0], path)
+        if problem is not None:
+            return problem
+        for marker in arguments[1:]:
+            if isinstance(marker, SchemaMarker):
+                broken = marker.problem(value)
+                if broken is not None:
+                    return f"{path} {broken}; got {value!r}"
+        return None
+    if origin in (Union, types.UnionType):
+        problems = [annotation_problem(value, option, path) for option in arguments]
+        if all(problem is not None for problem in problems):
+            return f"{path} must be {_phrase(annotation)}; got {value!r}"
+        return None
+    if origin is Literal:
+        if any(type(value) is type(option) and value == option for option in arguments):
+            return None
+        return f"{path} must be one of {list(arguments)}; got {value!r}"
+    if isinstance(annotation, type) and issubclass(annotation, enum.Enum):
+        if isinstance(value, annotation) or value in {member.value for member in annotation}:
+            return None
+        return f"{path} must be one of {[member.value for member in annotation]}; got {value!r}"
+    if annotation is os.PathLike:
+        if isinstance(value, (str, os.PathLike)):
+            return None
+        return f"{path} must be a path; got {value!r}"
+    scalar = _SCALAR_CHECKS.get(annotation)
+    if scalar is not None:
+        return None if scalar(value) else f"{path} must be {_phrase(annotation)}; got {value!r}"
+    if _is_typed_dict(annotation):
+        return _typed_dict_problem(value, annotation, path)
+    if isinstance(annotation, type) and is_dataclass(annotation):
+        # An object the Python API passes ready-made (a `Schedule`).
+        if isinstance(value, annotation):
+            return None
+        return f"{path} must be a {annotation.__name__}; got {value!r}"
+    container = origin if origin is not None else annotation
+    if isinstance(container, type) and issubclass(container, Mapping):
+        if not isinstance(value, Mapping):
+            return f"{path} must be a mapping; got {value!r}"
+        if len(arguments) == 2:
+            for key, item in value.items():
+                if arguments[0] is str and not isinstance(key, str):
+                    return f"{path} keys must be strings; got {key!r}"
+                problem = annotation_problem(item, arguments[1], f"{path}.{key}")
+                if problem is not None:
+                    return problem
+        return None
+    if isinstance(container, type) and issubclass(container, (Sequence, Set)) and not issubclass(
+            container, (str, bytes)):
+        if not isinstance(value, (list, tuple, set, frozenset)):
+            return f"{path} must be a list; got {value!r}"
+        if container is tuple and arguments and arguments[-1] is not Ellipsis:
+            if len(value) != len(arguments):
+                return f"{path} must have {len(arguments)} items; got {value!r}"
+            items = list(zip(value, arguments))
+        else:
+            items = [(item, arguments[0]) for item in value] if arguments else []
+            # (a set from the Python API: still an array in JSON)
+        for index, (item, item_annotation) in enumerate(items):
+            problem = annotation_problem(item, item_annotation, f"{path}[{index}]")
+            if problem is not None:
+                return problem
+        return None
+    raise TypeError(f"{path}: cannot check a value against the annotation {annotation!r}")
+
+
+_SCALAR_CHECKS = {
+    bool: lambda value: isinstance(value, bool),
+    int: lambda value: isinstance(value, int) and not isinstance(value, bool),
+    float: lambda value: isinstance(value, (int, float)) and not isinstance(value, bool),
+    str: lambda value: isinstance(value, str),
+    type(None): lambda value: value is None,
+    None: lambda value: value is None,
+}
+
+
+def _phrase(annotation: Any) -> str:
+    """How an error names what `annotation` admits."""
+    names = {bool: "true or false", int: "an integer", float: "a number", str: "a string",
+             type(None): "null", None: "null"}
+    if annotation in names:
+        return names[annotation]
+    origin, arguments = get_origin(annotation), get_args(annotation)
+    if origin in (Union, types.UnionType):
+        return " or ".join(_phrase(option) for option in arguments)
+    if origin is typing.Annotated:
+        return _phrase(arguments[0])
+    if origin is Literal:
+        return " or ".join(repr(option) for option in arguments)
+    container = origin if origin is not None else annotation
+    if isinstance(container, type) and issubclass(container, Mapping):
+        return "a mapping"
+    if isinstance(container, type) and issubclass(container, (Sequence, Set)):
+        return "a list"
+    return getattr(annotation, "__name__", repr(annotation))
+
+
+def _is_typed_dict(annotation: Any) -> bool:
+    return isinstance(annotation, type) and issubclass(annotation, dict) and hasattr(
+        annotation, "__required_keys__")
+
+
+def _typed_dict_problem(value: Any, annotation: type, path: str) -> str | None:
+    if not isinstance(value, Mapping):
+        return f"{path} must be a mapping; got {value!r}"
+    hints = typing.get_type_hints(annotation, include_extras=True)
+    total = getattr(annotation, "__total__", True)
+    required = set()
+    for key, hint in hints.items():
+        origin = get_origin(hint)
+        if origin in (typing.Required, typing.NotRequired):
+            hints[key] = get_args(hint)[0]
+            if origin is typing.Required:
+                required.add(key)
+        elif total:
+            required.add(key)
+    unknown = sorted(str(key) for key in set(value) - set(hints))
+    if unknown:
+        return f"{path} has unknown keys {unknown}; accepted keys: {sorted(hints)}"
+    absent = sorted(required - set(value))
+    if absent:
+        return f"{path} is missing the keys {absent}"
+    for key, item in value.items():
+        problem = annotation_problem(item, hints[key], f"{path}.{key}")
+        if problem is not None:
+            return problem
+    return None
 
 
 def _name(component_class: type) -> str:

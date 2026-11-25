@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, override
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, override
 
 import torch
 from torch.utils.data import DataLoader, default_collate
@@ -18,6 +18,7 @@ from naavik.dataloader import (
     finite_batches,
 )
 from naavik.components import requires_resource, resource, role
+from naavik.components.json_schema import Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -87,9 +88,9 @@ def world_size_problem(batch_size: int, world_size: int) -> str | None:
 class DataManagerConfig:
     """The training `data_manager` config: `batch_size` is the global batch."""
 
-    batch_size: Any
-    num_workers: Any = 0
-    pin_memory: Any = False
+    batch_size: Annotated[int, Minimum(1)]
+    num_workers: Annotated[int, Minimum(0)] = 0
+    pin_memory: bool = False
     #: Restoring a checkpoint from before this schema: keys the data manager
     #: never read are dropped with a warning, so the checkpoint still resumes.
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
@@ -102,10 +103,10 @@ class DataManagerConfig:
 class AnalysisDataManagerConfig:
     """The analysis `data_manager` config."""
 
-    batch_size: Any
-    num_workers: Any = 0
-    pin_memory: Any = False
-    drop_last: Any = False
+    batch_size: Annotated[int, Minimum(1)]
+    num_workers: Annotated[int, Minimum(0)] = 0
+    pin_memory: bool = False
+    drop_last: bool = False
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
 
     def __post_init__(self) -> None:

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
 import torch
 from torch import nn
@@ -31,6 +31,7 @@ from naavik.components.dependencies import local_role_deprecation
 from naavik.components.builtin.transformer.modules import (
     _positive_int,
 )
+from naavik.components.json_schema import Minimum
 
 _NETWORK = "an nn.Module resource that multi_view runs every view through"
 # Deprecated: `network` is now a local dependency of `multi_view`. Kept, for
@@ -48,7 +49,7 @@ class MultiViewConfig:
     """`views` (default: all) is how many leading views to use; a teacher
     that sees only the global crops sets it to their count."""
 
-    views: Any = None
+    views: Annotated[int, Minimum(1)] | None = None
 
     def __post_init__(self):
         if self.views is not None:

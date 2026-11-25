@@ -27,6 +27,7 @@ from naavik.components.builtin.self_supervised.losses import (
 )
 from naavik.components.builtin.self_supervised.schedules import (
     Schedule,
+    ScheduleValue,
     check_range,
     parse_schedule,
 )
@@ -68,12 +69,12 @@ class DINOLossConfig:
     num_student_views: int
     num_teacher_views: int = 2
     student_temp: float = 0.1
-    teacher_temp: Any = 0.04
+    teacher_temp: ScheduleValue = 0.04
     center_momentum: float = 0.9
     student_key: str = "student"
     teacher_key: str = "teacher"
     loss_key: str = "loss"
-    metrics_key: Any = None
+    metrics_key: str | None = None
 
     def __post_init__(self):
         self.out_dim = _positive_int(self.out_dim, "out_dim")

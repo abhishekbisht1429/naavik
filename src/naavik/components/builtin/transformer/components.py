@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Protocol, TypedDict
 
 import torch
 from torch import nn
@@ -32,6 +32,7 @@ from naavik.components.importing import import_module_class
 from naavik.components.dependencies import local_role_deprecation
 from naavik.components.builtin.transformer.modules import (
     _ACTIVATIONS,
+    IntPair,
     _MODULE_DICT_ATTRIBUTES,
     _boolean,
     _check_token_shape,
@@ -44,6 +45,7 @@ from naavik.components.builtin.transformer.modules import (
     ClassToken,
     TokenReduction,
 )
+from naavik.components.json_schema import Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -174,7 +176,7 @@ def _block(name: str):
 @dataclass
 class ConvPatchEmbeddingConfig:
     in_channels: int
-    patch_size: Any
+    patch_size: IntPair
     embed_dim: int
     bias: bool = True
 
@@ -245,11 +247,19 @@ class ConvPatchEmbedding(ModuleResource):
 
 
 _INTERPOLATION_MODES = ("nearest", "bilinear", "bicubic")
+#: `conditioned_pooling_query.activation`: an activation's name, or none.
+Activation = Literal[(*_ACTIVATIONS, "none")]
+
+
+class ClassTokenOptions(TypedDict, total=False):
+    """`class_token` options (`true` takes the defaults)."""
+
+    init_std: Annotated[float, Minimum(0)]
 
 
 @dataclass
 class LearnedPositionalEmbedding2DConfig:
-    grid_size: Any
+    grid_size: IntPair
     embed_dim: int
     init: str = "zeros"
     init_std: float = 0.02
@@ -587,9 +597,9 @@ class LearnedPoolingQuery(ModuleResource):
 @dataclass
 class ConditionedPoolingQueryConfig:
     embed_dim: int
-    inputs: Any
+    inputs: dict[str, dict[str, Any]]
     hidden_dims: tuple = ()
-    activation: Any = "gelu"
+    activation: Activation | None = "gelu"
 
     def __post_init__(self):
         self.embed_dim = _positive_int(self.embed_dim, "embed_dim")
@@ -845,7 +855,7 @@ class _BlockComposite(ModuleResource):
 
 @dataclass
 class PatchTransformerConfig:
-    class_token: Any = False
+    class_token: bool | ClassTokenOptions | None = False
 
     def __post_init__(self):
         value = self.class_token

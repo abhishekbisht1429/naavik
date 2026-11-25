@@ -40,6 +40,7 @@ from naavik.components import (
 from naavik.components.dependencies import local_role_deprecation
 from naavik.components.builtin.self_supervised.schedules import (
     Schedule,
+    ScheduleValue,
     check_range,
     parse_schedule,
 )
@@ -86,8 +87,8 @@ class EMATeacherConfig:
     wrapped in `multi_view`, `student_part: network.backbone` and
     `teacher_part: network`."""
 
-    student_part: Any = ""
-    teacher_part: Any = ""
+    student_part: str = ""
+    teacher_part: str = ""
 
     def __post_init__(self):
         self.student_part = _attribute_path(self.student_part, "student_part")
@@ -230,8 +231,8 @@ class EMAUpdateConfig:
     first update (inside the first accumulation group, or while fp16 skips
     the first steps), the one the first update will use."""
 
-    momentum: Any = field(default_factory=_default_momentum)
-    momentum_key: Any = None
+    momentum: ScheduleValue = field(default_factory=_default_momentum)
+    momentum_key: str | None = None
 
     def __post_init__(self):
         self.momentum = check_range(

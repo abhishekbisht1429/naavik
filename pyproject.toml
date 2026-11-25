@@ -46,6 +46,11 @@ vision = [
     "torchvision==0.28.0",
     "scipy",
 ]
+# The test suite's own needs: jsonschema validates the component catalog's
+# exported schemas against the built-ins' defaults and documented examples.
+test = [
+    "jsonschema>=4.18",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -6,7 +6,7 @@ from collections.abc import Collection, Iterable, Mapping
 from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, override
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, override
 
 import torch
 from torch import nn
@@ -46,6 +46,7 @@ from naavik.session.state import (
     rng_restore_suppressed,
 )
 from naavik.util import import_all_modules, timestamp_str
+from naavik.components.json_schema import Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -56,9 +57,9 @@ class CheckpointerConfig:
     """The `checkpointer` config (`checkpoint_every` comes from the training
     session's defaults when the entry leaves it out)."""
 
-    checkpoint_every: Any
-    checkpoints_dir: Any = None
-    checkpoint_first: Any = False
+    checkpoint_every: Annotated[int, Minimum(1)]
+    checkpoints_dir: str | None = None
+    checkpoint_first: bool = False
     #: Restoring a checkpoint from before this schema: keys the checkpointer
     #: never read are dropped with a warning, so the checkpoint still resumes.
     unknown_keys_dropped_on_restore: ClassVar[bool] = True

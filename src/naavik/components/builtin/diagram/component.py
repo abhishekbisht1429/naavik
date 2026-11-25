@@ -6,7 +6,7 @@ import os
 import warnings
 import weakref
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from torch import nn
 
@@ -34,12 +34,16 @@ from naavik.components.builtin.diagram.wiring import (
     build_wiring_graph,
     component_module_paths,
 )
+from naavik.components.json_schema import Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session
 
 FORMATS = ("png", "svg", "pdf")
 SCOPES = ("model", "session", "both")
+#: `model_diagram.formats` and `model_diagram.scope`: the names above.
+Format = Literal[FORMATS]
+Scope = Literal[SCOPES]
 
 
 def _flag(value: Any, name: str) -> bool:
@@ -56,15 +60,15 @@ def _positive_int(value: Any, name: str) -> int:
 
 @dataclass
 class ModelDiagramConfig:
-    depth: Any = 2
-    show_shape_ops: Any = False
-    collapse_repeats: Any = True
-    component_wiring: Any = True
-    scope: Any = "both"
-    formats: Any = ("png", "svg")
-    dpi: Any = 150
-    file: Any = "model_diagram"
-    graphviz_dot: Any = None
+    depth: Annotated[int, Minimum(1)] = 2
+    show_shape_ops: bool = False
+    collapse_repeats: bool = True
+    component_wiring: bool = True
+    scope: Scope = "both"
+    formats: list[Format] = ("png", "svg")
+    dpi: Annotated[int, Minimum(1)] = 150
+    file: str = "model_diagram"
+    graphviz_dot: str | None = None
 
     def __post_init__(self):
         self.depth = _positive_int(self.depth, "depth")

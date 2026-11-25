@@ -204,15 +204,36 @@ class TextEncoder(ModuleResource):
 
 Fields validate the *shape* of the configuration -- which keys are required,
 which are accepted, and what they are coerced to -- and `__post_init__`
-validates *meaning*. Unknown and missing keys are reported with the component
+validates *meaning* (see the annotations below). Unknown and missing keys are reported with the component
 name and the keys it accepts, OmegaConf containers are normalised, and a field
 annotated as a `tuple` accepts a YAML list. Every failure is raised as
 `Invalid <component> config: ...`.
 
 `self._config` remains the raw mapping, because that is what a checkpoint
-replays to rebuild the component; `self._cfg` is a derived view. Nested specs
-whose entries are arbitrary user-supplied values stay hand-parsed by the
-component that understands them.
+replays to rebuild the component; `self._cfg` is a derived view.
+
+The annotations are the one declaration of each key's type: the parser
+checks every given value against them once `__post_init__` has accepted it,
+and the [component catalog](../reference/cli.md#naavik-components) exports
+the same annotations as the config's JSON Schema, so the two never
+disagree. What can be checked:
+
+| Annotation | Accepts |
+|---|---|
+| `bool`, `int`, `float`, `str`, `None` | that value (`int` is not `bool`; `float` also takes an `int`) |
+| `X \| Y`, `Literal["a", "b"]`, an `Enum` | one of them |
+| `list[X]`, `tuple[X, ...]`, `tuple[X, Y]` | a list (or tuple) of them |
+| `dict[str, X]` | a mapping with string keys |
+| a `TypedDict` | a mapping of its keys (`NotRequired` ones optional), no others |
+| `os.PathLike` | a path or its text |
+| `Annotated[int, Minimum(1)]` | the value, within the bound (`Minimum`, `ExclusiveMinimum`, `Maximum` from `naavik.components.json_schema`) |
+| `Any`, `dict[str, Any]` | anything there: exported as untyped |
+
+Rules that depend on more than one key stay in `__post_init__`. The
+built-ins are refused (`ValueError`) on a value their annotation does not
+admit. A project's component whose value does not match its own annotation
+still builds, with a `FutureWarning` (it will be refused in a future
+release); an annotation the checker cannot read is not checked.
 
 ## Missing-dependency errors
 

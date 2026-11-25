@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
+from typing import Annotated
 
 import torch
 from torch import nn
 from torch.nn import functional
+
+from naavik.components.json_schema import Minimum
 
 
 def _positive_int(value, name: str) -> int:
@@ -64,6 +67,11 @@ def _probability(value, name: str) -> float:
     ):
         raise ValueError(f"{name} must be a number between 0 and 1; got {value!r}")
     return float(value)
+
+
+#: A positive integer, and one for both sides or a pair (`_pair`).
+PositiveInt = Annotated[int, Minimum(1)]
+IntPair = PositiveInt | tuple[PositiveInt, PositiveInt]
 
 
 def _pair(value, name: str) -> tuple[int, int]:

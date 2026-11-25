@@ -21,7 +21,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import torch
 from torch import Tensor, nn
@@ -40,6 +40,7 @@ from naavik.components.builtin.freezing import (
     freeze_options,
     keep_frozen_in_eval,
 )
+from naavik.components.builtin.parameter_patterns import ParameterPatterns
 from naavik.components.dependencies import local_role_deprecation
 from naavik.util import ConfigDeprecationWarning
 
@@ -85,10 +86,10 @@ def _non_empty_string(value: Any, name: str) -> str:
 
 @dataclass
 class ModulePartConfig:
-    submodule: Any = ""
-    method: Any = "forward"
-    frozen: Any = ()
-    frozen_eval: Any = None
+    submodule: str = ""
+    method: str = "forward"
+    frozen: ParameterPatterns = ()
+    frozen_eval: bool | None = None
 
     def __post_init__(self):
         if not isinstance(self.submodule, str):
@@ -194,9 +195,9 @@ class ModulePart(ModuleResource):
 
 @dataclass
 class FineTunedModelConfig:
-    frozen: Any = ()
-    frozen_eval: Any = None
-    backbone_output: Any = None
+    frozen: ParameterPatterns = ()
+    frozen_eval: bool | None = None
+    backbone_output: int | str | None = None
 
     def __post_init__(self):
         self.frozen, self.frozen_eval = freeze_options(self.frozen, self.frozen_eval)
@@ -214,11 +215,12 @@ class FineTunedModelConfig:
 
 #: How `backbone_with_head` reduces `(B, N, D)` backbone tokens to `(B, D)`.
 POOLING_MODES = ("cls", "mean")
+PoolingMode = Literal[POOLING_MODES]
 
 
 @dataclass
 class BackboneWithHeadConfig(FineTunedModelConfig):
-    pool: Any = None
+    pool: PoolingMode | None = None
 
     def __post_init__(self):
         super().__post_init__()

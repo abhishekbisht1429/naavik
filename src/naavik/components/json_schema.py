@@ -8,7 +8,7 @@ docstring. Nothing is stored: the schema is built from the class each time.
 Annotations understood: `bool`, `int`, `float`, `str`, `None`, `Any`,
 `X | Y` / `Optional`, `Literal[...]`, an `Enum`, `list` / `Sequence` /
 `tuple` / `set` (`tuple[X, ...]` or fixed `tuple[X, Y]`), `dict` /
-`Mapping`, a `TypedDict`, a nested dataclass, and `Annotated[T, ...]`
+`Mapping`, `os.PathLike` (a string), a `TypedDict`, a nested dataclass, and `Annotated[T, ...]`
 (its `SchemaMarker` metadata adds keywords; other metadata is ignored).
 A bare `Any` is exported as an untyped value (`x-naavik-untyped`). Any
 other annotation is refused with the field it is on: never guessed.
@@ -20,6 +20,7 @@ import dataclasses
 import enum
 import inspect
 import json
+import os
 import types
 import typing
 from collections.abc import Mapping, Sequence, Set
@@ -32,10 +33,65 @@ UNTYPED_KEYWORD = "x-naavik-untyped"
 
 
 class SchemaMarker:
-    """`Annotated[T, marker]` metadata that adds keywords to `T`'s schema."""
+    """`Annotated[T, marker]` metadata: keywords it adds to `T`'s schema, and
+    the same rule checked when a config is parsed, so what a schema says and
+    what the parser accepts are one declaration."""
 
     def keywords(self) -> dict[str, Any]:
         raise NotImplementedError
+
+    def problem(self, value: Any) -> str | None:
+        """Why `value` breaks the rule (after its type was checked), or None."""
+        raise NotImplementedError
+
+
+class _Bound(SchemaMarker):
+    keyword = ""
+    phrase = ""
+
+    def __init__(self, bound: float) -> None:
+        if isinstance(bound, bool) or not isinstance(bound, (int, float)):
+            raise TypeError(f"{type(self).__name__} takes a number; got {bound!r}")
+        self.bound = bound
+
+    def keywords(self) -> dict[str, Any]:
+        return {self.keyword: self.bound}
+
+    def problem(self, value: Any) -> str | None:
+        return None if self._holds(value) else f"must be {self.phrase} {self.bound}"
+
+    def _holds(self, value) -> bool:
+        raise NotImplementedError
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self.bound!r})"
+
+
+class Minimum(_Bound):
+    """`Annotated[int, Minimum(1)]`: at least the bound."""
+
+    keyword, phrase = "minimum", "at least"
+
+    def _holds(self, value) -> bool:
+        return value >= self.bound
+
+
+class ExclusiveMinimum(_Bound):
+    """`Annotated[float, ExclusiveMinimum(0)]`: more than the bound."""
+
+    keyword, phrase = "exclusiveMinimum", "more than"
+
+    def _holds(self, value) -> bool:
+        return value > self.bound
+
+
+class Maximum(_Bound):
+    """`Annotated[float, Maximum(1)]`: at most the bound."""
+
+    keyword, phrase = "maximum", "at most"
+
+    def _holds(self, value) -> bool:
+        return value <= self.bound
 
 
 class SchemaExportError(TypeError):
@@ -126,6 +182,8 @@ def _annotation_schema(annotation: Any, *, path: str) -> dict[str, Any]:
         return {UNTYPED_KEYWORD: True}
     if annotation in _SCALARS:
         return {"type": _SCALARS[annotation]}
+    if annotation is os.PathLike:
+        return {"type": "string"}          # a path, written in a config as text
     if annotation is None:
         return {"type": "null"}
     origin = get_origin(annotation)
@@ -155,6 +213,9 @@ def _annotation_schema(annotation: Any, *, path: str) -> dict[str, Any]:
     if isinstance(container, type) and issubclass(container, Mapping):
         exported: dict[str, Any] = {"type": "object"}
         if len(arguments) == 2:
+            if arguments[0] not in (str, Any):
+                raise SchemaExportError(f"{path}: a mapping's keys must be str to be JSON "
+                                        f"object keys; got {arguments[0]!r}")
             values = _annotation_schema(arguments[1], path=f"{path}[*]")
             exported["additionalProperties"] = values
         return exported

@@ -5,7 +5,7 @@ from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, ClassVar, override
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, override
 
 import torch
 from torch.nn.parallel import DistributedDataParallel as DDP
@@ -18,6 +18,7 @@ from naavik.components import (
     singleton,
 )
 from naavik.util import requires_context
+from naavik.components.json_schema import Minimum
 
 #: How long a worker waits to reach the launcher's rendezvous store.
 RENDEZVOUS_TIMEOUT = timedelta(minutes=5)
@@ -79,6 +80,8 @@ def _component_name_list(config: Mapping, key: str) -> list[str] | None:
 #: The process-group backends torch knows.
 BACKENDS = ("gloo", "nccl", "mpi", "ucc")
 DEFAULT_MASTER_ADDR = "127.0.0.1"
+#: `ddp.backend`: the names `BACKENDS` lists.
+Backend = Literal[BACKENDS]
 
 
 @dataclass(frozen=True)
@@ -88,12 +91,12 @@ class DDPConfig:
     (an absent port is bound by the launch), so they are optional here,
     as `backend` is (default gloo)."""
 
-    world_size: Any
-    backend: Any = "gloo"
-    master_addr: Any = DEFAULT_MASTER_ADDR
-    master_port: Any = None
-    parallel_components: Any = None
-    rank_zero_components: Any = None
+    world_size: Annotated[int, Minimum(1)]
+    backend: Backend = "gloo"
+    master_addr: str = DEFAULT_MASTER_ADDR
+    master_port: int | str | None = None
+    parallel_components: list[str] | None = None
+    rank_zero_components: list[str] | None = None
     #: Restoring a checkpoint from before this schema: keys ddp never read
     #: are dropped with a warning, so the checkpoint still resumes.
     unknown_keys_dropped_on_restore: ClassVar[bool] = True

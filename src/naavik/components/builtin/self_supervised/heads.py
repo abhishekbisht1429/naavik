@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any, NotRequired, TypedDict
 
 import torch
 from torch import nn
@@ -31,11 +31,20 @@ from naavik.components.builtin.transformer.modules import (
     _non_negative_float,
     _positive_int,
 )
+from naavik.components.json_schema import Minimum
 
 #: What may sit between the hidden layers, before the activation.
 HEAD_NORMS = ("none", "batch", "layer")
 
 _PROTOTYPE_KEYS = ("num", "norm_last_layer")
+
+
+class PrototypesSpec(TypedDict):
+    """DINO's last layer: `num` outputs; `norm_last_layer` (default true)
+    fixes its weight-norm gain at 1."""
+
+    num: Annotated[int, Minimum(1)]
+    norm_last_layer: NotRequired[bool]
 
 
 @dataclass
@@ -59,8 +68,8 @@ class ProjectionHeadConfig:
     num_layers: int = 3
     activation: str = "gelu"
     norm: str = "none"
-    prototypes: Any = None
-    init_std: Any = 0.02
+    prototypes: PrototypesSpec | None = None
+    init_std: Annotated[float, Minimum(0)] | None = 0.02
 
     def __post_init__(self):
         self.in_dim = _positive_int(self.in_dim, "in_dim")

@@ -57,9 +57,9 @@ class LayerInspectorConfig:
     """The `layer_inspector` config: layers chosen by name (regular
     expressions) and/or module type (dotted class paths, imported here)."""
 
-    name_patterns: Any = None
-    module_types: Any = None
-    always_call: Any = False
+    name_patterns: list[str] | None = None
+    module_types: list[str] | None = None
+    always_call: bool = False
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
