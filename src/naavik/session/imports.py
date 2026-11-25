@@ -43,6 +43,7 @@ from naavik.session.checkpoint_format import (
     read_manifest,
 )
 from naavik.session.components import ComponentNotFoundError
+from naavik.util import ConfigDeprecationWarning
 
 IMPORT_COMPONENTS_KEY = "import_components"
 IMPORTS_STATE_KEY = "imports"
@@ -169,7 +170,7 @@ def parse_imports(value: Any) -> list[ComponentImport]:
             "form (an import label with `resource`, `role` or `suffix`). Key "
             "each import by the source's instance name, rename with "
             "`instance_name`, and bind roles with `role_bindings`",
-            DeprecationWarning,
+            ConfigDeprecationWarning,
             stacklevel=2,
         )
     return imports

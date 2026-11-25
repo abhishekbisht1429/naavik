@@ -3,6 +3,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from naavik.util import ConfigDeprecationWarning
+
 
 ROLE_BINDINGS_KEY = "role_bindings"
 """Session-wide bindings, at the top level of a session."""
@@ -217,7 +219,7 @@ def parse_session_config(
             f"{', '.join(legacy_keyed)}: '{LEGACY_DEPENDENCY_BINDINGS_KEY}' is "
             f"deprecated; rename it to '{DEPENDENCY_BINDINGS_KEY}', which "
             "takes the same wiring",
-            DeprecationWarning,
+            ConfigDeprecationWarning,
             stacklevel=3,
         )
 
@@ -254,7 +256,7 @@ def _top_level_bindings(
         warnings.warn(
             "The top-level 'aliases' entry is deprecated (as is "
             "'component_bindings'); use 'role_bindings' instead",
-            DeprecationWarning,
+            ConfigDeprecationWarning,
             stacklevel=3,
         )
     elif key == LEGACY_BINDINGS_KEY and warn_legacy:
@@ -262,7 +264,7 @@ def _top_level_bindings(
             "The top-level 'component_bindings' entry is deprecated; use "
             "'role_bindings' for session-wide bindings and a component's own "
             f"'{DEPENDENCY_BINDINGS_KEY}' entry for its wiring",
-            DeprecationWarning,
+            ConfigDeprecationWarning,
             stacklevel=3,
         )
     if bindings is None:

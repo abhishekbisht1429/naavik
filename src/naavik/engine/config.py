@@ -24,6 +24,7 @@ from naavik.session.checkpoint_format import (
     is_checkpoint,
     latest_checkpoint,
 )
+from naavik.util import ConfigDeprecationWarning
 
 
 #: Overrides that describe the launch rather than the session, and so may be
@@ -230,7 +231,7 @@ class Configurator:
                 warnings.warn(
                     "The positional NEW_MAX_ITERATIONS argument is deprecated; "
                     "use --override session_config.max_iterations=VALUE",
-                    DeprecationWarning,
+                    ConfigDeprecationWarning,
                     stacklevel=2,
                 )
                 try:

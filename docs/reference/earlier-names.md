@@ -7,6 +7,15 @@ listing what to rename. Rename them by hand; an earlier name beside its
 current one is an error. The current keys are described in [the hosts
 file](hosts-file.md) and [mission files](mission-files.md).
 
+A deprecated name that a session file, an `--override` or a command-line
+argument uses warns with `naavik.util.ConfigDeprecationWarning`, a
+`DeprecationWarning` that is shown by default, once per place (Python
+hides a plain `DeprecationWarning` outside `__main__`). Warning options
+given to Python decide instead: `-W error::DeprecationWarning` makes it an
+error and `PYTHONWARNINGS=ignore` hides it. Filters set before `naavik` is
+first imported do not apply to it; set them afterwards. Deprecations of the
+Python API stay plain `DeprecationWarning`s.
+
 ## Files and commands
 
 | Earlier | Current |

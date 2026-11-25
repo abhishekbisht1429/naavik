@@ -61,6 +61,7 @@ from naavik.components.registry import (
 )
 from naavik.session.checkpoint_format import IMPORTED_INTO_NAMESPACE_KEY
 from naavik.session.config import TRAINING_SESSION_TYPE, normalize_session_type
+from naavik.util import ConfigDeprecationWarning
 
 
 _GROUP_KINDS = {"resources": Resource, "hooks": Hook, "steps": Step}
@@ -1256,7 +1257,7 @@ class SessionComponents:
                 explain_scope_finding(
                     finding, origin, from_import=instance is not None,
                 ),
-                DeprecationWarning,
+                ConfigDeprecationWarning,
                 stacklevel=4,
             )
 

@@ -18,6 +18,7 @@ from naavik.components.naming import (
     parse_instance_name,
     validate_component_name,
 )
+from naavik.util import ConfigDeprecationWarning
 
 
 _COMPONENT_TYPES = (Resource, Hook, Step)
@@ -114,7 +115,7 @@ class RoleRegistry(Mapping):
     def __getitem__(self, name: str) -> RoleDeclaration:
         declaration = self._roles[name]
         if declaration.deprecated:
-            warnings.warn(declaration.deprecated, DeprecationWarning, stacklevel=2)
+            warnings.warn(declaration.deprecated, ConfigDeprecationWarning, stacklevel=2)
         return declaration
 
     def get(self, name, default=None):
@@ -122,7 +123,7 @@ class RoleRegistry(Mapping):
             return default
         declaration = self._roles[name]
         if declaration.deprecated:
-            warnings.warn(declaration.deprecated, DeprecationWarning, stacklevel=2)
+            warnings.warn(declaration.deprecated, ConfigDeprecationWarning, stacklevel=2)
         return declaration
 
     def __contains__(self, name) -> bool:
