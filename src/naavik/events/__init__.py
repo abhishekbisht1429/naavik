@@ -18,6 +18,7 @@ from naavik.events.event_types import (
     Delivery, EventTypeInfo, WriterAbandoned, WriterClosed, WriterConflicting, WriterOpened,
     LogMessage, StoreRepaired, OutputText, decode, event_type, event_types, type_info,
 )
+from naavik.events.byte_sources import ByteSource, LocalByteSource
 from naavik.events.writer import EventWriter
 from naavik.events.log_messages import LOG_MESSAGE_ORIGINS, LogMessageHandler
 from naavik.events.reader import EventReader, Snapshot, Subscription
@@ -26,8 +27,8 @@ from naavik.events.stores import (
 )
 
 __all__ = [
-    "Cursor", "DERIVED", "Delivery", "Durability", "Event", "EventWriter", "EventReader",
-    "EventStore", "EventTypeInfo", "FileStore", "LOG_MESSAGE_ORIGINS", "LogMessageHandler", "Guarantees", "WriterAbandoned", "WriterClosed",
+    "ByteSource", "Cursor", "DERIVED", "Delivery", "Durability", "Event", "EventWriter", "EventReader",
+    "EventStore", "EventTypeInfo", "FileStore", "LOG_MESSAGE_ORIGINS", "LocalByteSource", "LogMessageHandler", "Guarantees", "WriterAbandoned", "WriterClosed",
     "WriterConflicting", "WriterOpened", "LogMessage", "StoreRepaired", "MemoryStore",
     "OutputText", "RECORDED", "ReadOnlyStore", "ReadResult", "ResumePoint", "Snapshot",
     "Subscription", "TeeStore", "TextOutputStore", "decode", "event_type", "event_types",

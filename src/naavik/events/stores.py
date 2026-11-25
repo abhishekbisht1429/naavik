@@ -39,6 +39,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Iterable
 
+from naavik.events.byte_sources import ByteSource, LocalByteSource
 from naavik.events.event import (
     Cursor, Durability, Event, Guarantees, RECORDED, ReadResult,
 )
@@ -248,32 +249,50 @@ class MemoryStore(EventStore):
         return last.data.get("outcome") if last is not None and last.type == "writer.closed" else None
 
 
-def _file_identity(path: Path) -> str | None:
-    try:
-        status = path.stat()
-    except FileNotFoundError:
-        return None
-    return f"file:{status.st_dev}:{status.st_ino}"
+def _byte_source(source: str | os.PathLike | ByteSource) -> ByteSource:
+    return source if isinstance(source, ByteSource) else LocalByteSource(source)
+
+
+def _identity_or_none(source: ByteSource) -> str | None:
+    stat = source.stat()
+    return None if stat is None else stat[0]
+
+
+def _identity_of(source: ByteSource) -> str:
+    return _identity_or_none(source) or f"missing:{source}"
+
+
+def summary_name(name: str) -> str:
+    """The name of the summary `FileStore` keeps beside the file `name`
+    (`events.jsonl` -> `events.summary.json`)."""
+    return f"{Path(name).stem}.summary.json"
 
 
 def summary_path(path: Path) -> Path:
-    """Where `FileStore(path)` keeps its summary (`events.jsonl` ->
-    `events.summary.json`)."""
-    return path.with_name(f"{path.stem}.summary.json")
+    """Where `FileStore(path)` keeps its summary."""
+    return path.with_name(summary_name(path.name))
 
 
 class FileStore(EventStore):
     """JSON lines in one file; a summary beside it, so a new reader need not
     replay months of events (`summary()`). Other processes may read it (and,
-    by mistake, write it: two writers are detected by epoch)."""
+    by mistake, write it: two writers are detected by epoch).
+
+    `source` is the file: a path here, or a `ByteSource` (e.g. a file on
+    another machine, which is then read-only)."""
 
     #: How much of the end of the file `closed()` looks at.
     _TAIL = 64 * 1024
+    #: How much one read asks the source for.
+    _CHUNK = 1024 * 1024
 
-    def __init__(self, path: str | os.PathLike, *, durability: Durability = Durability.DISK,
+    def __init__(self, source: str | os.PathLike | ByteSource, *,
+                 durability: Durability = Durability.DISK,
                  on_warning: Callable[[str], None] | None = None):
         super().__init__()
-        self.path = Path(path)
+        self.source = _byte_source(source)
+        #: The file, when it is on this machine (only then can it be written).
+        self.path = self.source.local_path
         self._durability = Durability(durability)
         self._warn = on_warning or (lambda message: None)
         self._warned: set[int] = set()
@@ -289,20 +308,25 @@ class FileStore(EventStore):
         return True
 
     def _identity(self) -> str:
-        return _file_identity(self.path) or f"missing:{self.path}"
+        return _identity_of(self.source)
 
     # Reading.
 
     def _lines(self, start: int):
-        """(offset, end, line) for every complete line from `start`."""
-        with open(self.path, "rb") as handle:
-            handle.seek(start)
-            offset = start
-            for line in handle:
-                if not line.endswith(b"\n"):
-                    return          # written partly: it waits for the rest
-                end = offset + len(line)
-                yield offset, end, line
+        """(offset, end, line) for every complete line from `start`; a
+        line written partly waits for the rest."""
+        offset, pending = start, b""
+        while True:
+            try:
+                data = self.source.read(offset + len(pending), self._CHUNK)
+            except FileNotFoundError:
+                return
+            if not data:
+                return
+            *complete, pending = (pending + data).split(b"\n")
+            for line in complete:
+                end = offset + len(line) + 1
+                yield offset, end, line + b"\n"
                 offset = end
 
     def _parse(self, offset: int, line: bytes) -> Event | None:
@@ -311,33 +335,27 @@ class FileStore(EventStore):
         except (ValueError, UnicodeDecodeError) as error:
             if offset not in self._warned:
                 self._warned.add(offset)
-                self._warn(f"{self.path}: skipping the corrupt event at byte {offset} ({error})")
+                self._warn(f"{self.source}: skipping the corrupt event at byte {offset} ({error})")
             return None
 
     def _read(self, since: Cursor | None, limit: int) -> ReadResult:
-        identity = _file_identity(self.path)
-        if identity is None:
+        stat = self.source.stat()
+        if stat is None:
             return ReadResult([], since or Cursor(self._identity()))
+        identity, size = stat
         start, floor = 0, (since.seq if since is not None else 0)
-        try:
-            size = self.path.stat().st_size
-        except FileNotFoundError:
-            return ReadResult([], since or Cursor(self._identity()))
         if since is not None and since.identity == identity and 0 < since.position <= size:
             start, floor = since.position, None       # the hint is exact
         events: list[Event] = []
         position = start
-        try:
-            for offset, end, line in self._lines(start):
-                position = end
-                event = self._parse(offset, line)
-                if event is None or (floor is not None and event.seq <= floor):
-                    continue
-                events.append(event)
-                if len(events) >= limit:
-                    break
-        except FileNotFoundError:
-            pass
+        for offset, end, line in self._lines(start):
+            position = end
+            event = self._parse(offset, line)
+            if event is None or (floor is not None and event.seq <= floor):
+                continue
+            events.append(event)
+            if len(events) >= limit:
+                break
         reset = bool(since is not None and floor is not None and events
                      and events[0].seq > since.seq + 1)
         if events:
@@ -350,7 +368,7 @@ class FileStore(EventStore):
         return ReadResult(events, cursor, reset)
 
     def _earliest(self) -> int:
-        if _file_identity(self.path) is None:
+        if self.source.stat() is None:
             return 1
         for offset, _, line in self._lines(0):
             event = self._parse(offset, line)
@@ -359,12 +377,12 @@ class FileStore(EventStore):
         return self._last_key()[1] + 1
 
     def _tail_events(self) -> list[Event]:
+        stat = self.source.stat()
+        if stat is None:
+            return []
+        start = max(0, stat[1] - self._TAIL)
         try:
-            size = self.path.stat().st_size
-            with open(self.path, "rb") as handle:
-                start = max(0, size - self._TAIL)
-                handle.seek(start)
-                data = handle.read()
+            data = self.source.read(start)
         except FileNotFoundError:
             return []
         lines = data.split(b"\n")[:-1]           # the last piece is partial or empty
@@ -389,16 +407,19 @@ class FileStore(EventStore):
 
     def _summary(self) -> dict | None:
         try:
-            raw = json.loads(summary_path(self.path).read_text())
+            raw = json.loads(self.source.sibling(summary_name(self.source.name)).read(0))
         except (FileNotFoundError, ValueError):
             return None
-        if not isinstance(raw, dict) or raw.get("identity") != _file_identity(self.path):
+        stat = self.source.stat()
+        if not isinstance(raw, dict) or stat is None or raw.get("identity") != stat[0]:
             return None
         return raw
 
     # Writing.
 
     def _resume_point(self) -> ResumePoint:
+        if self.path is None:
+            raise ReadOnlyStore(f"{self.source} is on another machine: read-only here")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._handle = open(self.path, "ab")
         size = self.path.stat().st_size
@@ -421,7 +442,7 @@ class FileStore(EventStore):
     def _rebuilt_summary(self) -> dict:
         summary = self._summary()
         if summary is None or summary["position"] > self._position or "newest_epoch" not in summary:
-            summary = self._empty_summary(_file_identity(self.path))
+            summary = self._empty_summary(_identity_or_none(self.source))
         self._catch_up(summary)
         return summary
 
@@ -452,7 +473,7 @@ class FileStore(EventStore):
     def _flush(self) -> None:
         self._handle.flush()
         os.fsync(self._handle.fileno())
-        self._kept_summary["identity"] = _file_identity(self.path)
+        self._kept_summary["identity"] = _identity_or_none(self.source)
         self._catch_up(self._kept_summary)
         target = summary_path(self.path)
         temporary = target.with_name(f".{target.name}.{os.getpid()}.tmp")
@@ -546,9 +567,10 @@ class TextOutputStore(EventStore):
     The program keeps writing the file (it must outlive any process here),
     so the store is read-only."""
 
-    def __init__(self, path: str | os.PathLike, *, chunk_bytes: int = 64 * 1024):
+    def __init__(self, source: str | os.PathLike | ByteSource, *, chunk_bytes: int = 64 * 1024):
         super().__init__()
-        self.path = Path(path)
+        self.source = _byte_source(source)
+        self.path = self.source.local_path
         self.chunk_bytes = chunk_bytes
 
     @property
@@ -559,13 +581,13 @@ class TextOutputStore(EventStore):
         return True
 
     def _identity(self) -> str:
-        return _file_identity(self.path) or f"missing:{self.path}"
+        return _identity_of(self.source)
 
     def _read(self, since: Cursor | None, limit: int) -> ReadResult:
-        identity = _file_identity(self.path)
-        if identity is None:
+        stat = self.source.stat()
+        if stat is None:
             return ReadResult([], since or Cursor(self._identity()))
-        size = self.path.stat().st_size
+        identity, size = stat
         start, reset = 0, False
         if since is not None:
             if since.identity == identity and since.position <= size:
@@ -573,21 +595,21 @@ class TextOutputStore(EventStore):
             else:
                 reset = since.position > 0          # replaced or truncated: from the start
         events, position = [], start
-        with open(self.path, "rb") as handle:
-            handle.seek(start)
-            while len(events) < limit:
-                data = handle.read(self.chunk_bytes)
-                if not data:
-                    break
-                usable = _complete_utf8(data)
-                if usable == 0:
-                    break                              # waits for the rest of a character
-                position += usable
-                events.append(Event("output.text", 1, 0, position, "", RECORDED,
-                                    {"text": data[:usable].decode("utf-8", errors="replace")}))
-                if usable < len(data):
-                    break
-                handle.seek(position)
+        while len(events) < limit:
+            try:
+                data = self.source.read(position, self.chunk_bytes)
+            except FileNotFoundError:
+                break
+            if not data:
+                break
+            usable = _complete_utf8(data)
+            if usable == 0:
+                break                                  # waits for the rest of a character
+            position += usable
+            events.append(Event("output.text", 1, 0, position, "", RECORDED,
+                                {"text": data[:usable].decode("utf-8", errors="replace")}))
+            if usable < len(data):
+                break
         return ReadResult(events, Cursor(identity, 0, position, position), reset)
 
     def _earliest(self) -> int:
