@@ -118,11 +118,22 @@ def resume_experiments(plan: ResumePlan, *, report: Reporter) -> dict:
     from naavik.launcher.services import resume as resuming
     from naavik.launcher.services.receipt import Receipt
 
+    from naavik.launcher.services.mission_events import MissionAttemptStarted
+    from naavik.launcher.services.mission_lock import MissionLock
+
     receipt = Receipt(str(plan.receipt_path), plan.receipt)
     receipt.mirror_to(plan.ports.filesystem, f"{plan.batch_dir}/receipt.json")
-    return resuming.submit_attempt(receipt, plan.attempt, plan.ports.filesystem,
-                                   plan.scheduler.submitter(plan.ports.executor),
-                                   submitted_from=socket.gethostname(), progress=report.progress)
+    with MissionLock(plan.receipt_path, operation="resume") as lock:
+        entry = resuming.submit_attempt(receipt, plan.attempt, plan.ports.filesystem,
+                                        plan.scheduler.submitter(plan.ports.executor),
+                                        submitted_from=socket.gethostname(),
+                                        progress=report.progress)
+        nodes = receipt.data["nodes"]
+        lock.emit(MissionAttemptStarted(
+            entry["attempt"], tuple(sorted(entry["tasks"])),
+            {node_id: nodes[node_id]["job_ref"] for node_id in entry["nodes"]
+             if nodes.get(node_id, {}).get("job_ref")}))
+    return entry
 
 
 # -- cancel ----------------------------------------------------------------------------
@@ -166,14 +177,20 @@ def cancel_jobs(plan: CancelPlan) -> list[Cancelled]:
     from naavik.launcher.services import control
     from naavik.launcher.services.receipt import Receipt
 
+    from naavik.launcher.services.mission_events import MissionCancelRequested
+    from naavik.launcher.services.mission_lock import MissionLock
+
     receipt = Receipt(str(plan.receipt_path), plan.receipt)
     receipt.mirror_to(plan.ports.filesystem, f"{plan.receipt['batch_dir']}/receipt.json")
     submitter = plan.scheduler.submitter(plan.ports.executor)
     outcomes = []
-    for item in plan.chosen:
-        result = submitter.cancel(item.job_ref)
-        control.record_cancel(receipt, item, result.ok, result.detail)
-        outcomes.append(Cancelled(item, result.ok, result.detail))
+    with MissionLock(plan.receipt_path, operation="cancel") as lock:
+        lock.emit(MissionCancelRequested(tuple(item.label for item in plan.chosen),
+                                         tuple(item.job_ref for item in plan.chosen)))
+        for item in plan.chosen:
+            result = submitter.cancel(item.job_ref)
+            control.record_cancel(receipt, item, result.ok, result.detail)
+            outcomes.append(Cancelled(item, result.ok, result.detail))
     return outcomes
 
 

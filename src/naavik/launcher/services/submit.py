@@ -20,6 +20,8 @@ from naavik.launcher import task_module
 from naavik.launcher.compile.plan import ExecutionPlan
 from naavik.launcher.compile.render import plan_files
 from naavik.launcher.errors import HpcError
+from naavik.launcher.services.mission_events import MissionSubmitted
+from naavik.launcher.services.mission_lock import MissionLock
 from naavik.launcher.ports import (
     RemoteExecutor,
     RemoteFilesystem,
@@ -128,9 +130,16 @@ def submit(
     uploader = DataUploader(plan, filesystem, transfer, probe, owner or {})
     receipt = Receipt.create(receipts_dir or receipts.default_receipts_dir(), plan, receipt_info)
     try:
-        return _submit(plan, manifest_raw, receipt, environment, preparer, uploader,
-                       stager, filesystem, executor, submitter, transfer, probe,
-                       upload_limit, confirm, review, progress)
+        with MissionLock(receipt.path, operation="launch") as lock:
+            _submit(plan, manifest_raw, receipt, environment, preparer, uploader,
+                    stager, filesystem, executor, submitter, transfer, probe,
+                    upload_limit, confirm, review, progress)
+            if receipt.status == receipts.SUBMITTED:
+                lock.emit(MissionSubmitted(
+                    tuple(task.name for task in plan.tasks),
+                    {node_id: node["job_ref"] for node_id, node in receipt.data["nodes"].items()
+                     if node.get("job_ref")}))
+        return receipt
     except HpcError as error:
         error.receipt = receipt   # so callers can say where the receipt is
         raise

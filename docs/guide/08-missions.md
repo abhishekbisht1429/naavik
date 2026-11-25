@@ -847,6 +847,14 @@ where the mission ran: pipe them into `jq` or a script. `--type` takes shell
 patterns and may be repeated. `--follow` keeps printing until the session's
 writer closes; Ctrl-C stops following, not the session.
 
+A mission also has events of its own: `mission.submitted` (launch),
+`mission.attempt_started` (resume) and `mission.cancel_requested` (cancel),
+kept on this machine in `missions/<mission-id>/events.jsonl` beside the
+receipts directory. Launch, resume and cancel change a mission one at a
+time: while one runs, another is refused with who is running it (`mission
+... is being changed by resume (cli, pid ...)`); try again once it has
+finished.
+
 Every log line written by naavik on the host starts with `[hpc ...]` (`[hpc
 setup ...]`, `[hpc prepare ...]`) and a UTC time. An experiment's log opens
 with its name, varied values, commit, host, and GPUs, and closes with
