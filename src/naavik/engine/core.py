@@ -14,7 +14,7 @@ from naavik.components.config import (
     with_component_entry,
 )
 from naavik.engine.config import Configurator
-from naavik.engine.session_log import SessionLogs, mission_attempt
+from naavik.engine.session_log import SessionLogs, mission_attempt, worker_event_data
 from naavik.engine.supervision import (
     join_or_terminate,
     monitor_processes,
@@ -37,7 +37,8 @@ from naavik.session import (
     normalize_session_type,
     session_class_for_type,
 )
-from naavik.runs.recorder import RunRecorder, worker_run_directory
+from naavik.runs.recorder import RunRecorder
+from naavik.runs.registry import LaunchWorker
 from naavik.util import context_entry, context_exit, requires_context
 
 
@@ -306,11 +307,7 @@ class TrainingEngine:
 
         try:
             for wrapper in self._session_process_wrappers:
-                # The worker records its device in this launch's run record;
-                # it learns where from its environment, set only while it is
-                # spawned (a spawned process copies the environment then).
-                with worker_run_directory(self._recorder.directory):
-                    wrapper.start()
+                wrapper.start()
                 started.append(wrapper)
         except BaseException:
             for wrapper in started:
@@ -450,7 +447,17 @@ class TrainingEngine:
             return None
 
     def _process_ready_waitables(self, waitables, ready_waitables):
-        return process_ready_waitables(waitables, ready_waitables)
+        return process_ready_waitables(waitables, ready_waitables,
+                                       on_worker_events=self._worker_events)
+
+    def _worker_events(self, wrapper, message) -> None:
+        """A worker's events: its device into the launch log, the rest into
+        its session's log (the engine writes both)."""
+        for data in worker_event_data(message):
+            if isinstance(data, LaunchWorker):
+                self._recorder.worker(data)
+            else:
+                self._session_logs.forward(wrapper, data)
 
     def _monitor_processes(self) -> bool:
         return monitor_processes(
@@ -463,6 +470,7 @@ class TrainingEngine:
             ),
             on_progress=self._session_logs.progress,
             on_stopping=self._session_logs.stopping,
+            on_worker_events=self._worker_events,
         )
 
     def _join_started_processes(self) -> None:

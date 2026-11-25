@@ -113,8 +113,17 @@ class LaunchFinished:
     last_iteration: tuple = ()
 
 
+@events.event_type("launch.worker")
+@dataclass(frozen=True)
+class LaunchWorker:
+    """A worker's device, as it uses it (sent by the worker, written by the
+    launching process); read back as `Run.ranks`."""
+    rank: int
+    facts: dict
+
+
 #: `RunWriter.event` names and `Run.events` names of the launch log's types.
-_EVENT_TYPES = {"session": LaunchSession, "finished": LaunchFinished}
+_EVENT_TYPES = {"session": LaunchSession, "worker": LaunchWorker, "finished": LaunchFinished}
 _EVENT_NAMES = {"launch.session": "session", "launch.finished": "finished"}
 
 
@@ -170,8 +179,8 @@ class RunWriter:
         return sha
 
     def event(self, event: str, **fields) -> None:
-        """Append one event: `session` or `finished` (only the launching
-        process writes events). `finished` closes the launch log with its
+        """Append one event: `session`, `worker` or `finished` (only the
+        launching process writes events). `finished` closes the launch log with its
         status."""
         if event not in _EVENT_TYPES:
             raise ValueError(f"{event!r} is not a launch event (one of {sorted(_EVENT_TYPES)})")
@@ -262,12 +271,17 @@ def _read_launch_log(directory: Path) -> Run:
         raise FileNotFoundError(f"{directory} has neither a launch log nor a {RUN_FILE}")
     problems: list[str] = []
     store = launch_event_store(directory, on_warning=problems.append)
-    record, recorded, cursor = None, [], None
+    record, recorded, ranks, cursor = None, [], {}, None
     while True:
         result = store.read(cursor)
         for event in result.events:
             if event.type == "launch.started":
                 record = event.data.get("record")
+            elif event.type == "launch.worker":
+                worker = event.data
+                if isinstance(worker.get("rank"), int):
+                    ranks.setdefault(worker["rank"], {"rank": worker["rank"], "at": event.time,
+                                                      **(worker.get("facts") or {})})
             elif event.type in _EVENT_NAMES:
                 recorded.append({"event": _EVENT_NAMES[event.type], "at": event.time, **event.data})
         cursor = result.cursor
@@ -276,7 +290,9 @@ def _read_launch_log(directory: Path) -> Run:
     if not isinstance(record, dict) or "run_id" not in record:
         raise ValueError(f"{directory / EVENTS_FILE} has no launch.started record")
     run = Run(record["run_id"], directory, record, recorded, problems=problems)
-    _read_ranks(run)
+    _read_ranks(run)                # rank files: a run recorded before launch.worker
+    for rank, facts in ranks.items():
+        run.ranks.setdefault(rank, facts)
     return run
 
 

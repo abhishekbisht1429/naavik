@@ -3,9 +3,11 @@
     $NAAVIK_RUNS (default $XDG_DATA_HOME/naavik/runs)/
       <run-id>/events.jsonl    the launch log (`naavik.events`), written by the
                                launching process only: launch.started{record},
-                               launch.session, launch.finished{status}
+                               launch.session, launch.worker{rank, facts},
+                               launch.finished{status}
       <run-id>/run.json        a run recorded before the launch log (read only)
-      <run-id>/rank-<r>.json   written once by each worker: its device
+      <run-id>/rank-<r>.json   a worker's device, in runs recorded before
+                               launch.worker (read only)
       configs/<sha256>.yaml    resolved session configs, stored once
 
 Every file has one writer, records are never rewritten, and run ids are

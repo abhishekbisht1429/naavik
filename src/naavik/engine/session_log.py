@@ -6,6 +6,10 @@ beacon, coalesced), why it is stopping, and how it finished. These events
 never depend on a component, so setup failures are recorded too. A log that
 cannot be written is one warning, and the run goes on (telemetry never
 harms its producer).
+
+A worker's own events reach the engine over its pipe (`WorkerPipeStore`,
+under the worker's `EventLog`), and the engine appends them, so it stays
+the one writer of the session's log (and of the launch log).
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Callable
 
 from naavik import events
 
@@ -68,6 +73,97 @@ def _warn(message: str) -> None:
     print(f"warning: session events: {message}", file=sys.stderr, flush=True)
 
 
+# A worker's events, over its pipe --------------------------------------------------
+
+#: The `type` of a worker's pipe message that carries its events (the other
+#: message is its failure report, `naavik.session.failure_report`).
+WORKER_EVENTS_TYPE = "events"
+#: The events of a worker's own log: about its pipe, not the session.
+_WORKER_LOG_TYPES = frozenset({"log.opened", "log.closed", "log.repaired", "log.abandoned",
+                               "log.conflicting_writers"})
+
+
+class WorkerPipeStore(events.EventStore):
+    """A worker's events, sent to the engine over the worker's pipe. It
+    keeps nothing, so it has nothing to read: readers read the session's
+    log, which the engine writes.
+
+    The pipe is shared with the worker's failure report, and a pipe is not
+    safe to send on from two threads: every message takes the store's lock
+    (`send`). Before another message, the events emitted so far are sent
+    (`before_send`, the log's flush), so the engine reads them in order."""
+
+    def __init__(self, connection, rank: int):
+        super().__init__()
+        self._connection = connection
+        self.rank = rank
+        #: Called before `send` (the worker sets its log's flush).
+        self.before_send: Callable[[], None] | None = None
+
+    def send(self, message) -> None:
+        """Send a message that is not events (the failure report)."""
+        if self.before_send is not None:
+            try:
+                self.before_send()
+            except Exception:
+                pass                    # the report matters more than the events
+        with self._lock:
+            self._connection.send(message)
+
+    @property
+    def guarantees(self) -> events.Guarantees:
+        return events.Guarantees(events.Durability.PROCESS, 0)
+
+    def _identity(self) -> str:
+        return f"pipe:rank-{self.rank}"
+
+    def _read(self, since, limit):
+        return events.ReadResult([], since or events.Cursor(self._identity()))
+
+    def _earliest(self) -> int:
+        return 1
+
+    def _closed(self) -> str | None:
+        return None
+
+    def _resume_point(self) -> events.ResumePoint:
+        return events.ResumePoint(0, 0)
+
+    def _append(self, batch) -> None:
+        self._connection.send({"type": WORKER_EVENTS_TYPE, "rank": self.rank,
+                               "events": [event.as_json() for event in batch]})
+
+
+def is_worker_events(message) -> bool:
+    return isinstance(message, dict) and message.get("type") == WORKER_EVENTS_TYPE
+
+
+_unknown_types: set[str] = set()
+
+
+def worker_event_data(message) -> list[Any]:
+    """The events of a worker's message as their types' data, leaving out
+    its log's own; a type the engine does not know is one warning."""
+    found = []
+    for raw in message.get("events") or ():
+        try:
+            event = events.Event.from_json(raw)
+        except (ValueError, TypeError) as error:
+            _warn(f"rank {message.get('rank')} sent an event that is not one ({error})")
+            continue
+        if event.type in _WORKER_LOG_TYPES:
+            continue
+        data = events.decode(event)
+        if data is None:
+            if event.type not in _unknown_types:
+                _unknown_types.add(event.type)
+                _warn(f"rank {message.get('rank')} sent {event.type!r}, a type the engine "
+                      "does not know; not recorded")
+            continue
+        found.append(data)
+    return found
+
+
 def mission_attempt() -> int | None:
     """The attempt a mission task is (from the run context its entry point
     sets); None outside a mission."""
@@ -104,6 +200,8 @@ class SessionLogs:
         self._logs: list[events.EventLog] = []
         #: rank 0's wrapper -> (its session's log, its rate).
         self._by_wrapper: dict[int, tuple[events.EventLog, _Rate]] = {}
+        #: every wrapper -> its session's log.
+        self._log_of: dict[int, events.EventLog] = {}
         self._stopping = False
 
     def _fenced(self, what: str, action) -> None:
@@ -126,6 +224,8 @@ class SessionLogs:
             self._logs.append(log)
             if wrappers:              # built in rank order: the first is rank 0
                 self._by_wrapper[id(wrappers[0])] = (log, _Rate())
+            for wrapper in wrappers:
+                self._log_of[id(wrapper)] = log
             self._fenced("recording the start", lambda: log.emit(
                 RunStarted(run_id=run_id, attempt=attempt)))
 
@@ -141,6 +241,12 @@ class SessionLogs:
             log.emit(SessionProgress(iteration=wrapper.last_iteration,
                                      per_second=rate.per_second, stage=wrapper.last_stage))
         self._fenced("recording progress", record)
+
+    def forward(self, wrapper, data) -> None:
+        """An event a worker emitted, into its session's log."""
+        log = self._log_of.get(id(wrapper))
+        if log is not None:
+            self._fenced("recording a worker's event", lambda: log.emit(data))
 
     def stopping(self, reason: str) -> None:
         """Why the sessions are being stopped (the first reason only)."""
@@ -161,7 +267,9 @@ class SessionLogs:
             self._fenced("closing the log", lambda log=log: log.close(status))
         self._logs = []
         self._by_wrapper = {}
+        self._log_of = {}
 
 
-__all__ = ["RunFinished", "RunStarted", "RunStopping", "SESSION_EVENTS_FILE",
-           "SessionLogs", "SessionProgress", "mission_attempt", "session_event_store"]
+__all__ = ["RunFinished", "RunStarted", "RunStopping", "SESSION_EVENTS_FILE", "SessionLogs",
+           "SessionProgress", "WORKER_EVENTS_TYPE", "WorkerPipeStore", "is_worker_events",
+           "mission_attempt", "session_event_store", "worker_event_data"]

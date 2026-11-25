@@ -16,7 +16,6 @@ import torch
 import yaml
 
 from naavik.engine import Configurator, TrainingEngine
-from naavik.runs.recorder import ENV_RUN_DIRECTORY
 from naavik.runs.registry import list_runs, parent_of, read_run
 
 pytestmark = pytest.mark.skipif(
@@ -131,13 +130,6 @@ def test_a_launch_that_fails_while_building_is_recorded_as_failed(tmp_path, regi
     run = only_run(registry)
     assert run.sessions == [] and run.state == "failed"
     assert "no_such_component" in run.finished["error"]
-
-
-def test_the_run_directory_reaches_workers_only_while_they_are_spawned(tmp_path, registry,
-                                                                    monkeypatch):
-    monkeypatch.delenv(ENV_RUN_DIRECTORY, raising=False)
-    launch_config(tmp_path, monkeypatch, session(tmp_path))
-    assert ENV_RUN_DIRECTORY not in os.environ
 
 
 # Resume and extend ---------------------------------------------------------------------------

@@ -7,6 +7,7 @@ from naavik.engine.failures import (
     failure_from_report,
     failure_without_report,
 )
+from naavik.engine.session_log import is_worker_events
 from naavik.session.failure_report import FAILURE_REPORT_TYPE
 
 
@@ -97,12 +98,32 @@ def join_or_terminate(wrappers: list, timeout: float) -> None:
     print("Worker shutdown sequence finished.", flush=True)
 
 
-def process_ready_waitables(waitables, ready_waitables):
+def _drain(wrapper, on_worker_events) -> Mapping | None:
+    """Read what is left on a worker's connection: its last events go to
+    `on_worker_events`; returns its failure report, if one is there."""
+    report = None
+    while not wrapper.error_conn.closed and wrapper.error_conn.poll():
+        try:
+            message = wrapper.error_conn.recv()
+        except EOFError:
+            break
+        if is_worker_events(message):
+            if on_worker_events is not None:
+                on_worker_events(wrapper, message)
+        elif report is None and _is_failure_report(message):
+            report = message
+    return report
+
+
+def process_ready_waitables(waitables, ready_waitables, on_worker_events=None):
     """Read what is ready; return the first worker failure, or None.
 
     A worker reports a failure on its error connection before it exits;
     one that exits with a non-zero code and no report (killed, or exited
     without raising) is a failure too. Only the first failure is kept.
+    A worker's events (sent on the same connection) go to
+    `on_worker_events(wrapper, message)`, the last of them read once the
+    worker has exited.
     """
     failure = None
     ready_waitables.sort(key=lambda key: waitables[key][0] == "sentinel")
@@ -125,6 +146,9 @@ def process_ready_waitables(waitables, ready_waitables):
                         pid=wrapper.process.pid,
                         rank=wrapper.rank,
                     )
+                elif is_worker_events(message):
+                    if on_worker_events is not None:
+                        on_worker_events(wrapper, message)
                 else:
                     print(f"Unknown message type received! {message}")
             except EOFError:
@@ -134,19 +158,9 @@ def process_ready_waitables(waitables, ready_waitables):
             waitables.pop(ready_waitable, None)
             wrapper.process.join()
             exitcode = wrapper.process.exitcode
+            report = _drain(wrapper, on_worker_events)
 
             if exitcode != 0:
-                report = None
-                while (
-                        not wrapper.error_conn.closed
-                        and wrapper.error_conn.poll()
-                ):
-                    try:
-                        message = wrapper.error_conn.recv()
-                    except EOFError:
-                        break
-                    if report is None and _is_failure_report(message):
-                        report = message
                 failure = failure or (
                     failure_from_report(
                         report,
@@ -205,12 +219,14 @@ def monitor_processes(
         process_timeout_on_join: float,
         on_progress: Callable[[Any], None] | None = None,
         on_stopping: Callable[[str], None] | None = None,
+        on_worker_events: Callable[[Any, Mapping], None] | None = None,
 ) -> bool:
     """Watch the workers until they end. Returns True when an interrupt
     (Ctrl-C, or the scheduler's stop turned into one) stopped them early;
     raises a worker's failure. `on_progress(wrapper)` hears every change of
     a worker's progress; `on_stopping(reason)` why the workers are stopped
-    (interrupted, worker_failed, no_progress)."""
+    (interrupted, worker_failed, no_progress); `on_worker_events` the last
+    events of the workers stopped (`process_ready` passes on the rest)."""
     waitables = {}
     for wrapper in wrappers:
         waitables[wrapper.error_conn] = ("connection", wrapper)
@@ -287,6 +303,10 @@ def monitor_processes(
             if waitable_type == "sentinel"
         ]
         shutdown(active, timeout=process_timeout_on_join)
+        if on_worker_events is not None:
+            for waitable_type, wrapper in list(waitables.values()):
+                if waitable_type == "connection":
+                    _drain(wrapper, on_worker_events)
 
     if failure:
         raise failure
