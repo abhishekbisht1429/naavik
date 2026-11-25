@@ -23,7 +23,7 @@ def record(**changes):
     return data
 
 
-def test_a_run_is_an_event_log_that_closes_with_the_launch_status(tmp_path):
+def test_a_runs_events_close_with_the_launch_status(tmp_path):
     writer = RunWriter.create(tmp_path, record(note="x"))
     writer.event("session", index=0, type="training", session_dir="/s", config_sha256="abc")
     writer.event("finished", status="failed", error="boom", last_iteration=[4])

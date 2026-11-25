@@ -101,7 +101,7 @@ def decode(event) -> Any | None:
 
 
 # The writer's and the store's own events: written by every `EventWriter`, or derived by a view
-# (`source: state`).
+# (`source: derived`).
 
 @event_type("writer.opened")
 @dataclass(frozen=True)
@@ -140,12 +140,33 @@ class WriterConflicting:
     epochs: tuple[int, ...] = ()
 
 
+#: Where a `log.message` came from: Python's `logging` or `warnings`.
+LOG_MESSAGE_ORIGINS = ("logging", "warnings")
+
+
 @event_type("log.message")
 @dataclass(frozen=True)
 class LogMessage:
+    """One message from Python's `logging` or `warnings` (see
+    `LogMessageHandler`)."""
+
+    #: "logging" or "warnings" (`LOG_MESSAGE_ORIGINS`).
+    origin: str
+    #: The rank that produced it; None outside a launched run.
+    rank: int | None
+    #: The `logging` level name ("WARNING", "ERROR", ...); "WARNING" for a warning.
     level: str
-    source: str
+    #: The logger's name, or the warning's category ("DeprecationWarning").
+    name: str
     message: str
+    #: Where it was logged or warned.
+    filename: str
+    lineno: int
+
+    def __post_init__(self) -> None:
+        if self.origin not in LOG_MESSAGE_ORIGINS:
+            raise ValueError(f"a log message's origin is one of {LOG_MESSAGE_ORIGINS}; "
+                             f"got {self.origin!r}")
 
 
 @event_type("output.text")
@@ -156,6 +177,6 @@ class OutputText:
     text: str
 
 
-__all__ = ["Delivery", "EventTypeInfo", "WriterAbandoned", "WriterClosed", "WriterConflicting",
+__all__ = ["Delivery", "EventTypeInfo", "LOG_MESSAGE_ORIGINS", "WriterAbandoned", "WriterClosed", "WriterConflicting",
            "WriterOpened", "LogMessage", "StoreRepaired", "OutputText", "decode", "event_type",
            "event_types", "type_info"]

@@ -87,7 +87,7 @@ EMITTING = "tests.engine.emitting_components"
 
 @pytest.mark.skipif(not torch.distributed.is_available() or not torch.distributed.is_gloo_available(),
                     reason="the run uses gloo DDP")
-def test_under_the_engine_a_ranks_events_reach_the_session_log_the_engine_writes(
+def test_under_the_engine_a_ranks_events_reach_the_sessions_events_the_engine_writes(
         tmp_path, monkeypatch):
     from tests.runs import test_engine_records as records
 

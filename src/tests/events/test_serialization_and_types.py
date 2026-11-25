@@ -20,7 +20,8 @@ BUILTIN_EXAMPLES = [
     events.WriterClosed(outcome="failed"),
     events.WriterAbandoned(),
     events.WriterConflicting(epochs=(1, 2)),
-    events.LogMessage(level="warning", source="naavik.engine", message="slow data loader"),
+    events.LogMessage(origin="logging", rank=1, level="WARNING", name="naavik.engine",
+                      message="slow data loader", filename="loader.py", lineno=12),
     events.OutputText(text="epoch 1\n"),
 ]
 

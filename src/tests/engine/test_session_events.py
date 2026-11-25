@@ -16,6 +16,9 @@ from naavik.engine.session_events import SESSION_EVENTS_FILE, session_event_stor
 from tests.engine.test_worker_failures import _EngineConfig, run_failing
 from tests.runs.test_engine_records import COMPONENTS, session
 
+#: Test components a launched worker imports (it is spawned).
+EMITTING = "tests.engine.emitting_components"
+
 pytestmark = pytest.mark.skipif(
     not torch.distributed.is_available() or not torch.distributed.is_gloo_available(),
     reason="the runs use gloo DDP",
@@ -29,7 +32,7 @@ def components():
         importlib.reload(module) if module is not None else importlib.import_module(name)
 
 
-def _writer_of(session_dir) -> list[events.Event]:
+def _events_of(session_dir) -> list[events.Event]:
     reader = events.EventReader(session_event_store(session_dir))
     collected, cursor = [], None
     while True:
@@ -47,10 +50,10 @@ def _run(tmp_path, monkeypatch, **changes) -> TrainingEngine:
     return engine
 
 
-def test_a_finished_run_is_in_its_sessions_event_log(tmp_path, monkeypatch):
+def test_a_finished_run_is_in_its_sessions_events(tmp_path, monkeypatch):
     engine = _run(tmp_path, monkeypatch, max_iterations=3)
     [session_dir] = engine.session_dirs
-    logged = _writer_of(session_dir)
+    logged = _events_of(session_dir)
     types = [event.type for event in logged]
 
     assert types[:2] == ["writer.opened", "run.started"]
@@ -75,7 +78,7 @@ def test_a_failed_worker_is_recorded_with_why_the_run_stopped(tmp_path):
     error = run_failing(tmp_path, wf_raise={"message": "boom in a step"})
     assert isinstance(error, WorkerFailedError)
     [session_dir] = [path.parent for path in tmp_path.rglob(SESSION_EVENTS_FILE)]
-    logged = _writer_of(session_dir)
+    logged = _events_of(session_dir)
     by_type = {event.type: event for event in logged}
 
     assert by_type["run.stopping"].data == {"reason": "worker_failed"}
@@ -89,3 +92,26 @@ def test_a_session_log_that_cannot_be_written_never_fails_the_run(tmp_path, monk
                         lambda self: (_ for _ in ()).throw(OSError("read-only filesystem")))
     _run(tmp_path, monkeypatch, max_iterations=1)
     assert "warning: session events:" in capsys.readouterr().err
+
+
+def test_a_ranks_warnings_and_logging_records_reach_its_sessions_events(tmp_path, monkeypatch):
+    from tests.runs import test_engine_records as records
+
+    module = sys.modules.get(EMITTING)                  # registered again (the suite resets)
+    importlib.reload(module) if module is not None else importlib.import_module(EMITTING)
+    monkeypatch.setenv("TRAINING_FRAMEWORK_RUNS", str(tmp_path / "registry"))
+    config = records.session(tmp_path, warning_step={})
+    config["session_config"]["components_package"] = EMITTING
+    records.launch_config(tmp_path, monkeypatch, config)
+
+    (run,) = records.list_runs(tmp_path / "registry")[0]
+    (session_dir,) = run.session_dirs
+    found = [events.decode(e) for e in _events_of(session_dir) if e.type == "log.message"]
+    from_the_step = [(m.origin, m.rank, m.name, m.message) for m in found
+                     if m.message.startswith("a step ")]
+    assert sorted(from_the_step) == [                       # once each, though every iteration repeats them
+        ("logging", 0, "tests.engine.emitting_components", "a step logged"),
+        ("warnings", 0, "UserWarning", "a step warned"),
+    ]
+    (summary,) = [m for m in found if m.name == events.log_messages.SUMMARY_LOGGER]
+    assert "2 repeated" in summary.message                  # 3 iterations: the log line twice more

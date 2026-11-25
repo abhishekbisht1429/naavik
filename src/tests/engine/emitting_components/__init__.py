@@ -1,5 +1,9 @@
-"""The integration components plus a step that emits through the `events`
-resource: a package the engine's workers import (they are spawned)."""
+"""The integration components plus steps that emit through the
+`event_emitter` resource, or warn and log: a package the engine's workers
+import (they are spawned)."""
+
+import logging
+import warnings
 
 from naavik.components import Step, requires_resource, requires_step, step
 from tests.events.helpers import Step as StepEvent
@@ -12,3 +16,13 @@ from tests.integration import integration_training_components  # noqa: F401 (reg
 class EmittingStep(Step):
     def run(self, session):
         self.get_dependency("event_emitter").emit(StepEvent(session.iteration))
+
+
+@requires_step("integration_loss")
+@step("warning_step")
+class WarningStep(Step):
+    """Warns and logs the same thing every iteration."""
+
+    def run(self, session):
+        warnings.warn("a step warned", UserWarning)
+        logging.getLogger(__name__).warning("a step logged")

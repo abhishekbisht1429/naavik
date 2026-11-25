@@ -286,6 +286,9 @@ def session_process_worker(
     event_writer = events.EventWriter(pipe, on_error=lambda message: print(
         f"warning: rank {rank} events: {message}", file=sys.stderr, flush=True))
     pipe.before_send = event_writer.flush
+    # Its warnings and `logging` records go into the session's events too
+    # (stderr is unchanged); the handler is uninstalled before the writer closes.
+    log_messages = events.LogMessageHandler(event_writer, rank=rank).install()
     try:
         session = load_session_for_worker(
             session_state,
@@ -340,10 +343,12 @@ def session_process_worker(
             # The parent already closed the pipe; re-raise the real error.
             pass
         finally:
+            log_messages.uninstall()
             event_writer.close("failed")
             error_conn.close()
         raise
     else:
+        log_messages.uninstall()
         event_writer.close()
         error_conn.close()
     print(f"Session rank[{rank}] exiting.", flush=True)
