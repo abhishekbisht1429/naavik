@@ -3,6 +3,7 @@
 import (they are spawned)."""
 
 import logging
+import time
 import warnings
 
 from naavik.components import Step, requires_resource, requires_step, step
@@ -26,3 +27,20 @@ class WarningStep(Step):
     def run(self, session):
         warnings.warn("a step warned", UserWarning)
         logging.getLogger(__name__).warning("a step logged")
+
+
+@requires_resource("event_emitter")
+@requires_step("integration_loss")
+@step("stall_then_emit_step")
+class StallThenEmitStep(Step):
+    """Stalls (`seconds`) long enough for the engine to stop the run, then
+    emits `count` events: more than a pipe holds unread."""
+
+    def __init__(self, config: dict):
+        self.config = dict(config)
+
+    def run(self, session):
+        time.sleep(self.config["seconds"])
+        emitter = self.get_dependency("event_emitter")
+        for index in range(self.config["count"]):
+            emitter.emit(StepEvent(index))

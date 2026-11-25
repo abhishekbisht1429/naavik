@@ -15,7 +15,15 @@ _MAX_PROGRESS_POLL_INTERVAL = 1.0
 _MAX_STATUS_INTERVAL = 10.0
 
 
-def join_or_terminate(wrappers: list, timeout: float) -> None:
+def join_or_terminate(
+        wrappers: list,
+        timeout: float,
+        on_worker_events: Callable[[Any, Mapping], None] | None = None,
+) -> None:
+    """Give the workers `timeout` seconds to exit, then terminate and kill
+    what is left. While waiting, each worker's connection is read, its
+    events going to `on_worker_events`: a worker blocked sending them (a
+    full pipe) can then finish and exit within the grace period."""
     print(
         f"Waiting up to {timeout:.1f}s for "
         f"{len(wrappers)} worker process(es) to exit gracefully.",
@@ -23,17 +31,14 @@ def join_or_terminate(wrappers: list, timeout: float) -> None:
     )
 
     deadline = time.monotonic() + timeout
-
     for wrapper in wrappers:
-        process = wrapper.process
-        remaining = max(0.0, deadline - time.monotonic())
-
         print(
-            f"Joining rank={wrapper.rank}, pid={process.pid}, "
-            f"remaining_timeout={remaining:.2f}s.",
+            f"Joining rank={wrapper.rank}, pid={wrapper.process.pid}.",
             flush=True,
         )
-        process.join(timeout=remaining)
+    _wait_for_exit(wrappers, deadline, on_worker_events)
+    for wrapper in wrappers:
+        process = wrapper.process
         print(
             f"Join completed for rank={wrapper.rank}, pid={process.pid}, "
             f"alive={process.is_alive()}, exitcode={process.exitcode}.",
@@ -98,21 +103,54 @@ def join_or_terminate(wrappers: list, timeout: float) -> None:
     print("Worker shutdown sequence finished.", flush=True)
 
 
+def _wait_for_exit(wrappers: list, deadline: float, on_worker_events) -> None:
+    """Wait until every worker has exited or `deadline` passes, reading
+    each live worker's connection as messages arrive (`_read_waiting`)."""
+    running = {wrapper.process.sentinel: wrapper for wrapper in wrappers}
+    ended = set()                         # connections at their end
+    while running:
+        running = {
+            sentinel: wrapper for sentinel, wrapper in running.items()
+            if wrapper.process.is_alive()
+        }
+        remaining = deadline - time.monotonic()
+        if not running or remaining <= 0:
+            break
+        connections = {
+            wrapper.error_conn: wrapper for wrapper in running.values()
+            if not wrapper.error_conn.closed and wrapper.error_conn not in ended
+        }
+        for ready in wait([*running, *connections], timeout=remaining):
+            wrapper = connections.get(ready) or running[ready]
+            _, at_end = _read_waiting(wrapper, on_worker_events)
+            if at_end:
+                ended.add(wrapper.error_conn)
+
+
 def _drain(wrapper, on_worker_events) -> Mapping | None:
     """Read what is left on a worker's connection: its last events go to
     `on_worker_events`; returns its failure report, if one is there."""
+    report, _ = _read_waiting(wrapper, on_worker_events)
+    return report
+
+
+def _read_waiting(wrapper, on_worker_events) -> tuple[Mapping | None, bool]:
+    """Read every message waiting on a worker's connection, its events going
+    to `on_worker_events`. Returns its failure report (if one was read) and
+    whether the connection has ended (closed, or the worker's end closed)."""
     report = None
-    while not wrapper.error_conn.closed and wrapper.error_conn.poll():
+    connection = wrapper.error_conn
+    while not connection.closed and connection.poll():
         try:
-            message = wrapper.error_conn.recv()
+            message = connection.recv()
         except EOFError:
-            break
+            return report, True
         if is_worker_events(message):
             if on_worker_events is not None:
                 on_worker_events(wrapper, message)
         elif report is None and _is_failure_report(message):
             report = message
-    return report
+    return report, connection.closed
 
 
 def process_ready_waitables(waitables, ready_waitables, on_worker_events=None):

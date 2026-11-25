@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib
 import sys
+import time
 
 import pytest
 import torch
@@ -115,3 +116,28 @@ def test_a_ranks_warnings_and_logging_records_reach_its_sessions_events(tmp_path
     ]
     (summary,) = [m for m in found if m.name == events.log_messages.SUMMARY_LOGGER]
     assert "2 repeated" in summary.message                  # 3 iterations: the log line twice more
+
+
+def test_a_stopped_worker_with_more_unsent_events_than_a_pipe_holds_exits_and_sends_them_all(tmp_path):
+    # The engine stops the run for lack of progress while the step stalls;
+    # the step then emits far more than a pipe's ~64 KB while the engine
+    # waits for the worker to exit.
+    module = sys.modules.get(EMITTING)
+    importlib.reload(module) if module is not None else importlib.import_module(EMITTING)
+    count = 20_000
+    config = session(tmp_path, max_iterations=1,
+                     stall_then_emit_step={"seconds": 4.0, "count": count})
+    config["session_config"]["components_package"] = EMITTING
+    engine_config = _EngineConfig(mode="new", session_configs=(config,),
+                                  heartbeat_timeout=2.0, process_timeout_on_join=60.0)
+
+    started = time.monotonic()
+    with pytest.raises(TimeoutError):
+        with TrainingEngine(engine_config) as engine:
+            engine.start_session()
+    assert time.monotonic() - started < 50.0         # exited, not terminated at the grace period's end
+
+    [session_dir] = [path.parent for path in tmp_path.rglob(SESSION_EVENTS_FILE)]
+    emitted = [events.decode(event).index for event in _events_of(session_dir)
+               if event.type == "test.step"]
+    assert emitted == list(range(count))

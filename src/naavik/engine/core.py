@@ -335,7 +335,7 @@ class TrainingEngine:
             )
             if wrapper.started
         ]
-        join_or_terminate(selected, timeout)
+        join_or_terminate(selected, timeout, on_worker_events=self._worker_events)
 
     def _stop_survivors(self, grace: float = 2.0) -> None:
         """Terminate every started worker still alive, then kill what is left
