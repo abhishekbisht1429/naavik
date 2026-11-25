@@ -32,7 +32,7 @@ def make_store(request, tmp_path):
 
 
 def _write(store, count, outcome="succeeded"):
-    with events.EventLog(store) as log:
+    with events.EventWriter(store) as log:
         for index in range(count):
             log.emit(Step(index))
     return log
@@ -43,7 +43,7 @@ def test_events_read_back_in_order_without_gaps(make_store):
     _write(store, 5)
 
     collected = read_all(make_store())
-    assert types_of(collected) == ["log.opened"] + ["test.step"] * 5 + ["log.closed"]
+    assert types_of(collected) == ["writer.opened"] + ["test.step"] * 5 + ["writer.closed"]
     assert [event.seq for event in collected] == list(range(1, 8))
     assert [events.decode(event).index for event in collected[1:-1]] == list(range(5))
     assert all(event.source == events.RECORDED for event in collected)
@@ -52,7 +52,7 @@ def test_events_read_back_in_order_without_gaps(make_store):
 def test_the_store_knows_the_log_closed_and_how(make_store):
     store = make_store()
     with pytest.raises(KeyError):
-        with events.EventLog(store) as log:
+        with events.EventWriter(store) as log:
             log.emit(Step(0))
             raise KeyError("boom")
     assert make_store().closed() == "failed"
@@ -98,12 +98,12 @@ def test_a_new_writer_takes_the_next_epoch_and_continues_seq(make_store):
     collected = read_all(make_store())
     assert [event.seq for event in collected] == list(range(1, len(collected) + 1))
     assert [event.epoch for event in collected] == [1] * 4 + [2] * 3
-    assert collected[4].type == "log.opened" and collected[4].data["epoch"] == 2
+    assert collected[4].type == "writer.opened" and collected[4].data["epoch"] == 2
 
 
 def test_a_reader_waits_for_events_and_times_out_without_them(make_store):
     store = make_store()
-    log = events.EventLog(store, flush_interval=0.05)
+    log = events.EventWriter(store, flush_interval=0.05)
     log.flush()
     reader = make_store()
     cursor = read_cursor_at_end(reader)
@@ -121,7 +121,7 @@ def test_a_reader_waits_for_events_and_times_out_without_them(make_store):
 def test_an_in_process_store_wakes_a_waiting_reader_when_appended(kind, tmp_path):
     store = (events.MemoryStore() if kind == "memory" else
              events.TeeStore(events.MemoryStore(), events.FileStore(tmp_path / "events.jsonl")))
-    log = events.EventLog(store, flush_interval=3600)
+    log = events.EventWriter(store, flush_interval=3600)
     log.flush()
     cursor = read_cursor_at_end(store)
     threading.Timer(0.05, lambda: log.emit(Step(1))).start()
@@ -134,16 +134,16 @@ def test_an_in_process_store_wakes_a_waiting_reader_when_appended(kind, tmp_path
 
 def test_one_writer_per_store(make_store):
     store = make_store()
-    log = events.EventLog(store)
+    log = events.EventWriter(store)
     with pytest.raises(RuntimeError, match="one writer"):
         store.resume_point()
     log.close()
-    events.EventLog(store).close()          # free again once the writer closed
+    events.EventWriter(store).close()          # free again once the writer closed
 
 
 def test_concurrent_writing_and_reading_lose_and_repeat_nothing(make_store):
     store = make_store()
-    log = events.EventLog(store, flush_interval=0.01)
+    log = events.EventWriter(store, flush_interval=0.01)
     received: list[int] = []
     done = threading.Event()
 
@@ -153,7 +153,7 @@ def test_concurrent_writing_and_reading_lose_and_repeat_nothing(make_store):
             result = store.read(cursor, limit=7, timeout=0.05)
             received.extend(event.seq for event in result.events)
             cursor = result.cursor
-            if any(event.type == "log.closed" for event in result.events):
+            if any(event.type == "writer.closed" for event in result.events):
                 done.set()
                 return
 

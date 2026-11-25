@@ -1,4 +1,4 @@
-"""The engine writes each session's event log (`naavik.events`): the run
+"""The engine writes each session's events (`naavik.events`): the run
 starting, its progress, why it stopped, how it finished. Launched for real,
 in this process."""
 
@@ -12,7 +12,7 @@ import torch
 
 from naavik import events
 from naavik.engine import TrainingEngine, WorkerFailedError
-from naavik.engine.session_log import SESSION_EVENTS_FILE, session_event_store
+from naavik.engine.session_events import SESSION_EVENTS_FILE, session_event_store
 from tests.engine.test_worker_failures import _EngineConfig, run_failing
 from tests.runs.test_engine_records import COMPONENTS, session
 
@@ -29,7 +29,7 @@ def components():
         importlib.reload(module) if module is not None else importlib.import_module(name)
 
 
-def _log_of(session_dir) -> list[events.Event]:
+def _writer_of(session_dir) -> list[events.Event]:
     reader = events.EventReader(session_event_store(session_dir))
     collected, cursor = [], None
     while True:
@@ -50,11 +50,11 @@ def _run(tmp_path, monkeypatch, **changes) -> TrainingEngine:
 def test_a_finished_run_is_in_its_sessions_event_log(tmp_path, monkeypatch):
     engine = _run(tmp_path, monkeypatch, max_iterations=3)
     [session_dir] = engine.session_dirs
-    logged = _log_of(session_dir)
+    logged = _writer_of(session_dir)
     types = [event.type for event in logged]
 
-    assert types[:2] == ["log.opened", "run.started"]
-    assert types[-2:] == ["run.finished", "log.closed"]
+    assert types[:2] == ["writer.opened", "run.started"]
+    assert types[-2:] == ["run.finished", "writer.closed"]
     assert logged[1].data == {"run_id": engine.run_id, "attempt": None}
     assert logged[-2].data == {"status": "ok", "error": None}
     assert logged[-1].data == {"outcome": "ok"}
@@ -75,13 +75,13 @@ def test_a_failed_worker_is_recorded_with_why_the_run_stopped(tmp_path):
     error = run_failing(tmp_path, wf_raise={"message": "boom in a step"})
     assert isinstance(error, WorkerFailedError)
     [session_dir] = [path.parent for path in tmp_path.rglob(SESSION_EVENTS_FILE)]
-    logged = _log_of(session_dir)
+    logged = _writer_of(session_dir)
     by_type = {event.type: event for event in logged}
 
     assert by_type["run.stopping"].data == {"reason": "worker_failed"}
     assert by_type["run.finished"].data["status"] == "failed"
     assert "boom in a step" in by_type["run.finished"].data["error"]
-    assert by_type["log.closed"].data == {"outcome": "failed"}
+    assert by_type["writer.closed"].data == {"outcome": "failed"}
 
 
 def test_a_session_log_that_cannot_be_written_never_fails_the_run(tmp_path, monkeypatch, capsys):

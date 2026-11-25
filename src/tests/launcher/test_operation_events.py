@@ -48,7 +48,7 @@ def _report_all(reporter):
 
 def test_reports_go_to_the_operation_log_in_order():
     store = events.MemoryStore()
-    with events.EventLog(store) as log:
+    with events.EventWriter(store) as log:
         _report_all(OperationReporter(log))
     assert _reports(store) == EXAMPLES
 
@@ -57,7 +57,7 @@ def test_a_launch_reports_into_its_operation_log(host, tmp_path):
     mission_file, selection, _, _ = host
     path = tmp_path / "operation.jsonl"
     recorded = RecordingReporter()
-    with events.EventLog(events.FileStore(path)) as log:
+    with events.EventWriter(events.FileStore(path)) as log:
         report = OperationReporter(log, listeners=[recorded._keep])
         profile = load_host(selection, report)
         mission = compile_mission(mission_file, profile, facts_for=_Facts, report=report)
@@ -79,7 +79,7 @@ def test_the_console_prints_events_read_back_from_a_log_as_it_prints_live(capsys
     live = capsys.readouterr()
 
     store = events.MemoryStore()
-    with events.EventLog(store) as log:
+    with events.EventWriter(store) as log:
         _report_all(OperationReporter(log))
     for data in _reports(store):
         print_operation_event(data)
@@ -91,7 +91,7 @@ def test_the_console_prints_events_read_back_from_a_log_as_it_prints_live(capsys
 
 def test_a_console_reporter_with_a_log_prints_and_records(capsys):
     store = events.MemoryStore()
-    with events.EventLog(store) as log:
+    with events.EventWriter(store) as log:
         ConsoleReporter(log).warning("careful")
     assert capsys.readouterr().err == "warning: careful\n"
     assert _reports(store) == [OperationWarning("careful")]
@@ -99,7 +99,7 @@ def test_a_console_reporter_with_a_log_prints_and_records(capsys):
 
 def test_a_recording_reporter_with_a_log_keeps_and_records():
     store = events.MemoryStore()
-    with events.EventLog(store) as log:
+    with events.EventWriter(store) as log:
         report = RecordingReporter(log=log)
         report.note("c", diagnostic=True)
     assert [(e.kind, e.text, e.diagnostic) for e in report.events] == [("note", "c", True)]
@@ -117,4 +117,4 @@ def test_every_operation_event_round_trips_through_json(data):
 
 def test_the_console_refuses_what_is_not_an_operation_event():
     with pytest.raises(TypeError):
-        print_operation_event(events.LogClosed("succeeded"))
+        print_operation_event(events.WriterClosed("succeeded"))

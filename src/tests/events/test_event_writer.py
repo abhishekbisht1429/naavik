@@ -1,5 +1,5 @@
 """The writer's rules: emitting never blocks or fails the producer; progress
-is coalesced; the log always ends with its last values and `log.closed`."""
+is coalesced; the log always ends with its last values and `writer.closed`."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ class _Clock:
 
 def test_latest_events_are_coalesced_and_the_last_value_always_written():
     store = events.MemoryStore()
-    with events.EventLog(store, clock=_Clock()) as log:
+    with events.EventWriter(store, clock=_Clock()) as log:
         for iteration in range(100):
             log.emit(Progress(iteration))
 
@@ -33,7 +33,7 @@ def test_latest_events_are_coalesced_and_the_last_value_always_written():
 
 def test_a_latest_event_is_written_again_once_its_interval_passed():
     store, clock = events.MemoryStore(), _Clock()
-    log = events.EventLog(store, clock=clock, flush_interval=0.05)
+    log = events.EventWriter(store, clock=clock, flush_interval=0.05)
     log.emit(Progress(1))
     log.emit(Progress(2))
     clock.now += 61
@@ -43,7 +43,7 @@ def test_a_latest_event_is_written_again_once_its_interval_passed():
 
 
 def test_emitting_an_unknown_type_or_after_closing_is_refused():
-    log = events.EventLog(events.MemoryStore())
+    log = events.EventWriter(events.MemoryStore())
 
     @__import__("dataclasses").dataclass(frozen=True)
     class NotRegistered:
@@ -71,8 +71,8 @@ class _BlockingStore(events.MemoryStore):
 
 def test_a_full_queue_drops_and_counts_instead_of_blocking():
     store = _BlockingStore()
-    log = events.EventLog(store, max_pending=2, on_error=lambda message: None)
-    assert store.entered.wait(5)            # the writer is busy with log.opened
+    log = events.EventWriter(store, max_pending=2, on_error=lambda message: None)
+    assert store.entered.wait(5)            # the writer is busy with writer.opened
 
     started = time.monotonic()
     for index in range(5):
@@ -92,7 +92,7 @@ class _FailingStore(events.MemoryStore):
 
 def test_a_failing_store_is_reported_once_and_the_producer_goes_on():
     reports = []
-    log = events.EventLog(_FailingStore(), on_error=reports.append, flush_interval=0.01)
+    log = events.EventWriter(_FailingStore(), on_error=reports.append, flush_interval=0.01)
     for index in range(10):
         log.emit(Step(index))
         log.flush()
@@ -110,17 +110,17 @@ class _FailingFile(events.FileStore):
 def test_when_the_file_fails_in_process_readers_still_get_the_events(tmp_path):
     memory = events.MemoryStore()
     tee = events.TeeStore(memory, _FailingFile(tmp_path / "events.jsonl"))
-    with events.EventLog(tee, on_error=lambda message: None) as log:
+    with events.EventWriter(tee, on_error=lambda message: None) as log:
         log.emit(Step(7))
 
     collected = read_all(memory)
-    assert types_of(collected) == ["log.opened", "test.step", "log.closed"]
+    assert types_of(collected) == ["writer.opened", "test.step", "writer.closed"]
     assert all(event.durable is False for event in collected)
 
 
 def test_flush_makes_emitted_events_readable_by_another_reader(tmp_path):
     path = tmp_path / "events.jsonl"
-    log = events.EventLog(events.FileStore(path), flush_interval=3600)
+    log = events.EventWriter(events.FileStore(path), flush_interval=3600)
     log.emit(Step(1))
     log.flush()
     assert "test.step" in types_of(read_all(events.FileStore(path)))
@@ -129,7 +129,7 @@ def test_flush_makes_emitted_events_readable_by_another_reader(tmp_path):
 
 def test_a_waiting_latest_value_is_written_before_the_next_lifecycle_event():
     store = events.MemoryStore()
-    with events.EventLog(store, clock=_Clock()) as log:
+    with events.EventWriter(store, clock=_Clock()) as log:
         log.emit(Progress(1))
         log.emit(Progress(2))               # waits out its interval
         log.emit(Step(9))                   # every-time: progress 2 goes first

@@ -17,7 +17,7 @@ def _collector():
 
 def test_a_subscription_gets_every_event_and_ends_when_the_log_closes():
     store = events.MemoryStore()
-    log = events.EventLog(store)
+    log = events.EventWriter(store)
     received, listener = _collector()
     ended = []
     subscription = events.EventReader(store).subscribe(listener, on_end=ended.append,
@@ -28,13 +28,13 @@ def test_a_subscription_gets_every_event_and_ends_when_the_log_closes():
 
     assert subscription.join(5)
     assert [event.type for event in received] == \
-        ["log.opened"] + ["test.step"] * 3 + ["log.closed"]
+        ["writer.opened"] + ["test.step"] * 3 + ["writer.closed"]
     assert ended == ["closed"] and subscription.ended == "closed"
 
 
 def test_a_subscription_from_a_snapshot_gets_only_what_follows(tmp_path):
     path = tmp_path / "events.jsonl"
-    log = events.EventLog(events.FileStore(path), flush_interval=0.02)
+    log = events.EventWriter(events.FileStore(path), flush_interval=0.02)
     log.emit(Step(1))
     log.flush()
     snapshot = events.EventReader(events.FileStore(path)).snapshot()
@@ -50,7 +50,7 @@ def test_a_subscription_from_a_snapshot_gets_only_what_follows(tmp_path):
 
 def test_a_raising_listener_is_unsubscribed_and_others_go_on():
     store = events.MemoryStore()
-    log = events.EventLog(store)
+    log = events.EventWriter(store)
     errors = []
 
     def broken(event):
@@ -65,12 +65,12 @@ def test_a_raising_listener_is_unsubscribed_and_others_go_on():
 
     assert failing.join(5) and healthy.join(5)
     assert failing.ended == "listener_failed" and isinstance(errors[0], ValueError)
-    assert [event.type for event in received][-1] == "log.closed"
+    assert [event.type for event in received][-1] == "writer.closed"
 
 
 def test_a_slow_listener_delays_neither_the_producer_nor_other_listeners():
     store = events.MemoryStore()
-    log = events.EventLog(store)
+    log = events.EventWriter(store)
     gate = threading.Event()
     received, listener = _collector()
     reader = events.EventReader(store)
@@ -89,7 +89,7 @@ def test_a_slow_listener_delays_neither_the_producer_nor_other_listeners():
 def test_an_unclosed_log_ends_only_when_the_state_says_its_producer_is_gone(tmp_path):
     path = tmp_path / "events.jsonl"
     store = events.FileStore(path)
-    log = events.EventLog(store)                 # its writer is "killed": never closed
+    log = events.EventWriter(store)                 # its writer is "killed": never closed
     log.emit(Step(1))
     log.flush()
 
@@ -101,16 +101,16 @@ def test_an_unclosed_log_ends_only_when_the_state_says_its_producer_is_gone(tmp_
 
     gone.set()
     assert subscription.join(5) and subscription.ended == "abandoned"
-    assert received[-1].type == "log.abandoned" and received[-1].source == events.DERIVED
+    assert received[-1].type == "writer.abandoned" and received[-1].source == events.DERIVED
     snapshot = events.EventReader(events.FileStore(path)).snapshot(producer_gone=gone.is_set)
     assert snapshot.abandoned and snapshot.closed is None
 
 
 def test_two_writers_at_once_are_detected(tmp_path):
     path = tmp_path / "events.jsonl"
-    old = events.EventLog(events.FileStore(path))
+    old = events.EventWriter(events.FileStore(path))
     old.flush()
-    new = events.EventLog(events.FileStore(path))   # e.g. a requeue while the old one lives
+    new = events.EventWriter(events.FileStore(path))   # e.g. a requeue while the old one lives
     new.flush()
     old.emit(Step(1))
     old.flush()
@@ -120,7 +120,7 @@ def test_two_writers_at_once_are_detected(tmp_path):
     received, listener = _collector()
     subscription = events.EventReader(events.FileStore(path)).subscribe(
         listener, wait_interval=0.02)
-    assert wait_until(lambda: any(e.type == "log.conflicting_writers" for e in received))
+    assert wait_until(lambda: any(e.type == "writer.conflicting" for e in received))
     subscription.close()
     old.close()
     new.close()
@@ -128,25 +128,25 @@ def test_two_writers_at_once_are_detected(tmp_path):
 
 def test_one_writer_shows_no_conflict(tmp_path):
     path = tmp_path / "events.jsonl"
-    with events.EventLog(events.FileStore(path)) as log:
+    with events.EventWriter(events.FileStore(path)) as log:
         log.emit(Step(1))
-    with events.EventLog(events.FileStore(path)) as log:
+    with events.EventWriter(events.FileStore(path)) as log:
         log.emit(Step(2))
     assert events.EventReader(events.FileStore(path)).snapshot().conflicting_writers == ()
 
 
 def test_resuming_continues_the_epoch_and_seq_for_a_reader(tmp_path):
     path = tmp_path / "events.jsonl"
-    with events.EventLog(events.FileStore(path)) as log:
+    with events.EventWriter(events.FileStore(path)) as log:
         log.emit(Step(1))
     reader = events.EventReader(events.FileStore(path))
     cursor = reader.snapshot().cursor
-    with events.EventLog(events.FileStore(path)) as log:
+    with events.EventWriter(events.FileStore(path)) as log:
         log.emit(Step(2))
 
     later = reader.read(cursor).events
     assert [(event.epoch, event.type) for event in later] == \
-        [(2, "log.opened"), (2, "test.step"), (2, "log.closed")]
+        [(2, "writer.opened"), (2, "test.step"), (2, "writer.closed")]
     assert later[0].seq == cursor.seq + 1
 
 

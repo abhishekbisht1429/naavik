@@ -1,7 +1,7 @@
 """Writing and reading run records (see the package docstring for the
-layout). The launching process writes the run's launch log (`events.jsonl`,
-an ordinary `naavik.events` log); each worker writes its own
-`rank-<r>.json`; the CLI only reads. A run recorded before the launch log
+layout). The launching process writes the run's launch events (`events.jsonl`,
+an ordinary `naavik.events` store); each worker writes its own
+`rank-<r>.json`; the CLI only reads. A run recorded before launch events
 (it has a `run.json`) is still read."""
 
 from __future__ import annotations
@@ -25,9 +25,9 @@ from naavik.runs.ids import is_run_id
 ENV_NAME = "RUNS"
 ENV_DIRECTORY = "NAAVIK_RUNS"
 OFF = "off"
-#: A run's launch log, in its run directory.
+#: A run's launch events, in its run directory.
 EVENTS_FILE = "events.jsonl"
-#: The record of a run from before the launch log (read only).
+#: The record of a run from before launch events (read only).
 RUN_FILE = "run.json"
 CONFIGS = "configs"
 
@@ -80,7 +80,7 @@ def config_sha256(config: Mapping) -> str:
                                      default=str).encode()).hexdigest()
 
 
-# The launch log --------------------------------------------------------------------
+# The launch's events --------------------------------------------------------------------
 
 
 @events.event_type("launch.started")
@@ -105,7 +105,7 @@ class LaunchSession:
 @events.event_type("launch.finished")
 @dataclass(frozen=True)
 class LaunchFinished:
-    """How the launching process ended (ok, failed, interrupted); the log
+    """How the launching process ended (ok, failed, interrupted); the writer
     closes with the same status."""
     status: str
     error: str | None = None
@@ -122,14 +122,14 @@ class LaunchWorker:
     facts: dict
 
 
-#: `RunWriter.event` names and `Run.events` names of the launch log's types.
+#: `RunWriter.event` names and `Run.events` names of the launch's event types.
 _EVENT_TYPES = {"session": LaunchSession, "worker": LaunchWorker, "finished": LaunchFinished}
 _EVENT_NAMES = {"launch.session": "session", "launch.finished": "finished"}
 
 
 def launch_event_store(run_directory, on_warning: Callable[[str], None] | None = None
                        ) -> events.EventStore:
-    """Where a run's launch log lives: the one place that says so, for the
+    """Where a run's launch events live: the one place that says so, for the
     launching process and every reader."""
     return events.FileStore(Path(run_directory) / EVENTS_FILE, on_warning=on_warning)
 
@@ -139,7 +139,7 @@ def launch_event_store(run_directory, on_warning: Callable[[str], None] | None =
 
 class RunWriter:
     """The launching process's handle on its run's record: the one writer of
-    its launch log."""
+    its launch events."""
 
     def __init__(self, root: Path, run_id: str):
         if not is_run_id(run_id):
@@ -147,25 +147,25 @@ class RunWriter:
         self.root = Path(root)
         self.run_id = run_id
         self.directory = self.root / run_id
-        self._log: events.EventLog | None = None
+        self._writer: events.EventWriter | None = None
 
     @classmethod
     def create(cls, root: Path, record: Mapping,
                on_error: Callable[[str], None] | None = None) -> "RunWriter":
-        """Start a run's record: its launch log, opened with `record`
+        """Start a run's record: its launch events, opened with `record`
         (`launch.started`). An existing run id is refused (FileExistsError).
-        `on_error` hears a later write failure (the log reports it once)."""
+        `on_error` hears a later write failure (the writer reports it once)."""
         writer = cls(root, record["run_id"])
         writer.directory.mkdir(parents=True, exist_ok=False)
-        writer._log = events.EventLog(launch_event_store(writer.directory), on_error=on_error)
+        writer._writer = events.EventWriter(launch_event_store(writer.directory), on_error=on_error)
         writer._emit(LaunchStarted(json.loads(_json(dict(record)))))
         return writer
 
     def _emit(self, data) -> None:
-        if self._log is None or self._log.closed:
-            raise RuntimeError(f"run {self.run_id}'s launch log is not open")
-        self._log.emit(data)
-        self._log.flush()           # lifecycle facts: readers see each at once
+        if self._writer is None or self._writer.closed:
+            raise RuntimeError(f"run {self.run_id}'s launch events writer is not open")
+        self._writer.emit(data)
+        self._writer.flush()           # lifecycle facts: readers see each at once
 
     def store_config(self, config: Mapping) -> str:
         """Store a resolved config once (by content); returns its sha256."""
@@ -180,14 +180,14 @@ class RunWriter:
 
     def event(self, event: str, **fields) -> None:
         """Append one event: `session`, `worker` or `finished` (only the
-        launching process writes events). `finished` closes the launch log with its
+        launching process writes events). `finished` closes the launch events writer with its
         status."""
         if event not in _EVENT_TYPES:
             raise ValueError(f"{event!r} is not a launch event (one of {sorted(_EVENT_TYPES)})")
         data = _EVENT_TYPES[event](**json.loads(_json(fields)))
         self._emit(data)
         if event == "finished":
-            self._log.close(outcome=data.status)
+            self._writer.close(outcome=data.status)
 
 
 def write_rank(run_directory: Path, rank: int, facts: Mapping) -> None:
@@ -246,8 +246,8 @@ class Run:
 
 
 def read_run(directory: Path) -> Run:
-    """A run's record, from its launch log (or, for a run recorded before
-    the launch log, its `run.json`)."""
+    """A run's record, from its launch events (or, for a run recorded before
+    launch events, its `run.json`)."""
     directory = Path(directory)
     if not (directory / RUN_FILE).exists():
         return _read_launch_log(directory)
@@ -268,7 +268,7 @@ def read_run(directory: Path) -> Run:
 
 def _read_launch_log(directory: Path) -> Run:
     if not (directory / EVENTS_FILE).exists():
-        raise FileNotFoundError(f"{directory} has neither a launch log nor a {RUN_FILE}")
+        raise FileNotFoundError(f"{directory} has neither launch events nor a {RUN_FILE}")
     problems: list[str] = []
     store = launch_event_store(directory, on_warning=problems.append)
     record, recorded, ranks, cursor = None, [], {}, None

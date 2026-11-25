@@ -1,13 +1,13 @@
-"""Reading a log: snapshots and subscriptions.
+"""Reading a store's events: snapshots and subscriptions.
 
 Delivery is at-least-once below (a replaced store is re-read by seq) and
 exactly-once to a listener (deduplicated by (epoch, seq)). Each
 subscription has its own thread and dequeues at its own pace from its
 cursor (`EventStore.read` waits for new events),
 so a slow listener delays only itself, and one that raises is unsubscribed
-with the error reported. A subscription ends on `log.closed`, or when the
-log has been quiet past a limit AND the state says the producer is gone
-(then a derived `log.abandoned`); the end of the file alone never ends it.
+with the error reported. A subscription ends on `writer.closed`, or when the
+store has been quiet past a limit AND the state says the producer is gone
+(then a derived `writer.abandoned`); the end of the file alone never ends it.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ class Snapshot:
     latest: dict[str, Event]
     #: Where a subscription continues after this snapshot.
     cursor: Cursor
-    #: The outcome when the log is closed, else None.
+    #: The outcome the writer closed the events with, else None.
     closed: str | None
     #: The writer is gone without closing (state says so); derived.
     abandoned: bool = False
@@ -70,7 +70,7 @@ class Snapshot:
 
 
 class Subscription:
-    """A listener following a log on its own thread."""
+    """A listener following a store's events on its own thread."""
 
     def __init__(self, store: EventStore, listener: Callable[[Event], None], *,
                  since: Cursor | None, types: Iterable[str] | None,
@@ -138,7 +138,7 @@ class Subscription:
                     handled = event
                     continue
                 if self._writers.see(event) and not self._deliver(derived(
-                        "log.conflicting_writers", result.cursor,
+                        "writer.conflicting", result.cursor,
                         epochs=tuple(sorted(self._writers.conflicting)))):
                     reason = "listener_failed"
                     break
@@ -146,7 +146,7 @@ class Subscription:
                     reason = "listener_failed"
                     break
                 handled = event
-                if event.type == "log.closed":
+                if event.type == "writer.closed":
                     reason = "closed"
                     break
             else:
@@ -158,7 +158,7 @@ class Subscription:
                 if (self._quiet_limit is not None and quiet >= self._quiet_limit
                         and self._producer_gone is not None and self._producer_gone()):
                     reason = "abandoned"
-                    self._deliver(derived("log.abandoned", self.cursor))
+                    self._deliver(derived("writer.abandoned", self.cursor))
                     break
                 continue
             if handled is not None:      # position 0: found again by seq
@@ -184,7 +184,7 @@ class Subscription:
 
 
 class EventReader:
-    """Everything a reader sees of one log."""
+    """Everything a reader sees of one store's events."""
 
     def __init__(self, store: EventStore):
         self.store = store
@@ -195,7 +195,7 @@ class EventReader:
     def snapshot(self, *, producer_gone: Callable[[], bool] | None = None) -> Snapshot:
         """The last event of each type, from the store's summary when it
         keeps one, plus what was written since. `producer_gone` (state) marks
-        an unclosed log as abandoned."""
+        events whose writer never closed as abandoned."""
         latest: dict[str, Event] = {}
         cursor, reset, closed = None, False, None
         summary = self.store.summary()
@@ -214,7 +214,7 @@ class EventReader:
             for event in result.events:
                 writers.see(event)
                 latest[event.type] = event
-                closed = event.data.get("outcome") if event.type == "log.closed" else None
+                closed = event.data.get("outcome") if event.type == "writer.closed" else None
             cursor = result.cursor
             if not result.events:
                 break

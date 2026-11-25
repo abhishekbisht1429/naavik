@@ -1,7 +1,7 @@
 """Event types: the registry of what may be emitted.
 
 An event type is a frozen dataclass registered with `@event_type`. Its name
-is namespaced (`session.progress`) and is a permanent contract: logs are
+is namespaced (`session.progress`) and is a permanent contract: stores are
 read for months, so a type never changes meaning, and its fields are only
 ever added, with defaults (raising `version`). Readers ignore unknown types
 and unknown fields.
@@ -19,12 +19,12 @@ _NAME = re.compile(r"\A[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+\Z")
 
 
 class Delivery(str, Enum):
-    """How a type's events reach the log."""
+    """How a type's events reach the store."""
 
     #: Every event is written (checkpoints, warnings, errors, lifecycle).
     ALL = "all"
     #: Coalesced at the writer: at most one per `min_interval`, and the
-    #: last value always written before the log closes (progress).
+    #: last value always written before the writer closes (progress).
     LATEST = "latest"
 
 
@@ -100,49 +100,49 @@ def decode(event) -> Any | None:
     return info.cls(**{key: value for key, value in event.data.items() if key in known})
 
 
-# The log's own events: written by every `EventLog`, or derived by a view
+# The writer's and the store's own events: written by every `EventWriter`, or derived by a view
 # (`source: state`).
 
-@event_type("log.opened")
+@event_type("writer.opened")
 @dataclass(frozen=True)
-class LogOpened:
+class WriterOpened:
     writer_id: str
     epoch: int
 
 
-@event_type("log.repaired")
+@event_type("store.repaired")
 @dataclass(frozen=True)
-class LogRepaired:
-    #: Bytes after the last complete event, cut when the log was reopened.
+class StoreRepaired:
+    #: Bytes after the last complete event, cut when the store was reopened.
     bytes_dropped: int
 
 
-@event_type("log.closed")
+@event_type("writer.closed")
 @dataclass(frozen=True)
-class LogClosed:
+class WriterClosed:
     #: How the producer ended (e.g. succeeded, failed, cancelled).
     outcome: str
 
 
-@event_type("log.abandoned")
+@event_type("writer.abandoned")
 @dataclass(frozen=True)
-class LogAbandoned:
-    """Derived: the writer is gone without closing the log."""
+class WriterAbandoned:
+    """Derived: the writer is gone without closing."""
 
-    reason: str = "the producer is gone and the log was never closed"
+    reason: str = "the producer is gone and its writer never closed"
 
 
-@event_type("log.conflicting_writers")
+@event_type("writer.conflicting")
 @dataclass(frozen=True)
-class LogConflictingWriters:
+class WriterConflicting:
     """Derived: an older writer still appended after a newer one opened."""
 
     epochs: tuple[int, ...] = ()
 
 
-@event_type("log.record")
+@event_type("log.message")
 @dataclass(frozen=True)
-class LogRecord:
+class LogMessage:
     level: str
     source: str
     message: str
@@ -156,6 +156,6 @@ class OutputText:
     text: str
 
 
-__all__ = ["Delivery", "EventTypeInfo", "LogAbandoned", "LogClosed", "LogConflictingWriters",
-           "LogOpened", "LogRecord", "LogRepaired", "OutputText", "decode", "event_type",
+__all__ = ["Delivery", "EventTypeInfo", "WriterAbandoned", "WriterClosed", "WriterConflicting",
+           "WriterOpened", "LogMessage", "StoreRepaired", "OutputText", "decode", "event_type",
            "event_types", "type_info"]

@@ -9,9 +9,9 @@ from enum import Enum
 from typing import Any
 
 #: `source` of an event a writer appended.
-RECORDED = "log"
+RECORDED = "recorded"
 #: `source` of an event a view derived from state (never presented as recorded).
-DERIVED = "state"
+DERIVED = "derived"
 #: The sources an event may have.
 SOURCES = (RECORDED, DERIVED)
 
@@ -20,9 +20,9 @@ SOURCES = (RECORDED, DERIVED)
 class Event:
     type: str
     version: int
-    #: Which writer: each `EventLog` opening the log takes the next epoch.
+    #: Which writer: each `EventWriter` opening the store takes the next epoch.
     epoch: int
-    #: 1, 2, ... in the log, without gaps (across epochs too).
+    #: 1, 2, ... in the store, without gaps (across epochs too).
     seq: int
     #: UTC, for display only (the clocks of different nodes differ).
     time: str
@@ -38,7 +38,7 @@ class Event:
 
     @property
     def key(self) -> tuple[int, int]:
-        """What identifies the event in its log: (epoch, seq)."""
+        """What identifies the event in its store: (epoch, seq)."""
         return self.epoch, self.seq
 
     def as_json(self) -> dict[str, Any]:
@@ -62,7 +62,7 @@ def utc_now() -> str:
 
 @dataclass(frozen=True)
 class Cursor:
-    """A reader's place in a log: just after event (epoch, seq) of the store
+    """A reader's place in a store's events: just after event (epoch, seq) of the store
     with `identity`. `position` is the store's own hint (a byte offset) for
     finding that place quickly; a store replaced since (another identity)
     finds it again by seq."""

@@ -7,7 +7,7 @@ from naavik.engine.failures import (
     failure_from_report,
     failure_without_report,
 )
-from naavik.engine.session_log import is_worker_events
+from naavik.engine.session_events import is_worker_events
 from naavik.session.failure_report import FAILURE_REPORT_TYPE
 
 

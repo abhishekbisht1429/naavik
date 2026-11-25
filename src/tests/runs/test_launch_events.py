@@ -1,4 +1,4 @@
-"""A run's record is its launch log: an ordinary event log any reader of
+"""A run's record is its launch events: an ordinary event store any reader of
 `naavik.events` reads; runs recorded before it are still read."""
 
 from __future__ import annotations

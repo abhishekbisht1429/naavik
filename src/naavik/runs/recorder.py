@@ -123,7 +123,7 @@ class RunRecorder:
         self._fenced("recording the sessions", write)
 
     def worker(self, data) -> None:
-        """A worker's `launch.worker` event, into the launch log."""
+        """A worker's `launch.worker` event, into the launch's events."""
         self._fenced("recording a worker", lambda: self.writer.event(
             "worker", rank=data.rank, facts=data.facts))
 
@@ -138,10 +138,10 @@ class RunRecorder:
         self._fenced("recording the end", write)
 
 
-def record_worker_device(log, rank: int, session) -> None:
+def record_worker_device(writer, rank: int, session) -> None:
     """In a worker, once its session is set up: its device, as an event on
-    the worker's log (the launching process records it; fenced)."""
-    if log is None:
+    the worker's writer (the launching process records it; fenced)."""
+    if writer is None:
         return
     try:
         import torch.distributed as dist
@@ -150,7 +150,7 @@ def record_worker_device(log, rank: int, session) -> None:
         from naavik.runs.registry import LaunchWorker
 
         initialized = dist.is_available() and dist.is_initialized()
-        log.emit(LaunchWorker(rank, device_facts(
+        writer.emit(LaunchWorker(rank, device_facts(
             session.device, rank,
             world_size=dist.get_world_size() if initialized else 1,
             backend=dist.get_backend() if initialized else None)))

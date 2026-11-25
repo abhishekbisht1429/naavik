@@ -1,4 +1,4 @@
-"""Where a session's event log lives: the one place that says so, for its
+"""Where a session's events live: the one place that says so, for its
 writer (the engine, or the `event_emitter` resource of a session run without it)
 and for every reader; and `session.events`, listening to it."""
 
@@ -9,7 +9,7 @@ from typing import Callable
 
 from naavik import events
 
-#: A session's event log, in its session directory.
+#: A session's events, in its session directory.
 SESSION_EVENTS_FILE = "events.jsonl"
 
 
@@ -20,8 +20,8 @@ def session_event_store(session_dir, on_warning: Callable[[str], None] | None = 
 
 
 class SessionEvents(events.EventReader):
-    """`session.events`: listening to the session's log, from anywhere that
-    has the session. It reads the log itself, so it sees every rank's events
+    """`session.events`: listening to the session's events, from anywhere that
+    has the session. It reads the session's store itself, so it sees every rank's events
     and the engine's; written by another process (the engine), they arrive
     about one flush interval late.
 

@@ -15,12 +15,12 @@ from naavik import events
 
 #: One example of every built-in event type.
 BUILTIN_EXAMPLES = [
-    events.LogOpened(writer_id="w", epoch=2),
-    events.LogRepaired(bytes_dropped=17),
-    events.LogClosed(outcome="failed"),
-    events.LogAbandoned(),
-    events.LogConflictingWriters(epochs=(1, 2)),
-    events.LogRecord(level="warning", source="naavik.engine", message="slow data loader"),
+    events.WriterOpened(writer_id="w", epoch=2),
+    events.StoreRepaired(bytes_dropped=17),
+    events.WriterClosed(outcome="failed"),
+    events.WriterAbandoned(),
+    events.WriterConflicting(epochs=(1, 2)),
+    events.LogMessage(level="warning", source="naavik.engine", message="slow data loader"),
     events.OutputText(text="epoch 1\n"),
 ]
 
@@ -45,17 +45,17 @@ def test_a_builtin_event_round_trips_through_json(data):
 
 def test_a_reader_ignores_unknown_types_and_fields():
     unknown = events.Event("future.thing", 1, 1, 1, "t", events.RECORDED, {"x": 1})
-    newer = events.Event("log.closed", 2, 1, 2, "t", events.RECORDED,
+    newer = events.Event("writer.closed", 2, 1, 2, "t", events.RECORDED,
                          {"outcome": "succeeded", "added_later": True})
     assert events.decode(unknown) is None
-    assert events.decode(newer) == events.LogClosed(outcome="succeeded")
+    assert events.decode(newer) == events.WriterClosed(outcome="succeeded")
 
 
 def test_an_event_is_refused_when_it_is_not_one():
     with pytest.raises(ValueError):
-        events.Event.from_json({"type": "log.closed"})
+        events.Event.from_json({"type": "writer.closed"})
     with pytest.raises(ValueError):
-        events.Event("log.closed", 1, 1, 1, "t", "guessed", {})
+        events.Event("writer.closed", 1, 1, 1, "t", "guessed", {})
 
 
 def test_a_cursor_round_trips_and_refuses_garbage():
@@ -78,7 +78,7 @@ def test_event_type_names_and_classes_are_checked():
             x: int
 
     with pytest.raises(ValueError, match="already registered"):
-        @events.event_type("log.closed")
+        @events.event_type("writer.closed")
         @dataclasses.dataclass(frozen=True)
         class Impostor:
             outcome: str

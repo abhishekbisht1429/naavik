@@ -1,4 +1,4 @@
-"""Where a log's events live: the `EventStore` abstraction and its backends.
+"""Where events live: the `EventStore` abstraction and its backends.
 
 An `EventStore` is a queue with one writer and any number of readers: the
 writer enqueues (`append`), and each reader dequeues from its own cursor
@@ -64,7 +64,7 @@ class ResumePoint:
 
 
 class EventStore(ABC):
-    """One log's events: a queue with one writer and many readers.
+    """One stream of events: a queue with one writer and many readers.
 
     The public methods are final: they hold the store's lock and call the
     primitives a backend implements."""
@@ -80,7 +80,7 @@ class EventStore(ABC):
         with self._lock:
             if self._writing:
                 raise RuntimeError(f"{type(self).__name__} already has a writer in this "
-                                   "process; a log has one writer")
+                                   "process; a store has one writer")
             point = self._resume_point()
             self._writing = True
             return point
@@ -141,13 +141,13 @@ class EventStore(ABC):
             return self._earliest()
 
     def closed(self) -> str | None:
-        """The outcome when the last event closed the log, else None."""
+        """The outcome when the last event closed the writer, else None."""
         with self._lock:
             return self._closed()
 
     def summary(self) -> dict | None:
         """What a writer last summarised, so a new reader need not replay
-        the whole log: `position`, `identity`, `last` [epoch, seq], `latest`
+        the whole store: `position`, `identity`, `last` [epoch, seq], `latest`
         (the last event of each type, as JSON), `closed`, `newest_epoch`,
         `conflicting_writers`. None for a store that keeps no summary."""
         with self._lock:
@@ -245,7 +245,7 @@ class MemoryStore(EventStore):
 
     def _closed(self) -> str | None:
         last = self._events[-1] if self._events else None
-        return last.data.get("outcome") if last is not None and last.type == "log.closed" else None
+        return last.data.get("outcome") if last is not None and last.type == "writer.closed" else None
 
 
 def _file_identity(path: Path) -> str | None:
@@ -385,7 +385,7 @@ class FileStore(EventStore):
     def _closed(self) -> str | None:
         events = self._tail_events()
         last = events[-1] if events else None
-        return last.data.get("outcome") if last is not None and last.type == "log.closed" else None
+        return last.data.get("outcome") if last is not None and last.type == "writer.closed" else None
 
     def _summary(self) -> dict | None:
         try:
@@ -438,7 +438,7 @@ class FileStore(EventStore):
     def _summarise(summary: dict, event: Event) -> None:
         summary["last"] = list(event.key)
         summary["latest"][event.type] = event.as_json()
-        summary["closed"] = event.data.get("outcome") if event.type == "log.closed" else None
+        summary["closed"] = event.data.get("outcome") if event.type == "writer.closed" else None
         if event.epoch < summary["newest_epoch"]:
             summary["conflicting_writers"] = sorted(
                 set(summary["conflicting_writers"]) | {event.epoch, summary["newest_epoch"]})

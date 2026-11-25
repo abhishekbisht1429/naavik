@@ -15,7 +15,7 @@ from tests.events.helpers import Step, read_all, types_of
 
 
 def _write(store, count):
-    with events.EventLog(store) as log:
+    with events.EventWriter(store) as log:
         for index in range(count):
             log.emit(Step(index))
 
@@ -24,7 +24,7 @@ def test_a_partly_written_event_is_not_read_until_complete(tmp_path):
     path = tmp_path / "events.jsonl"
     _write(events.FileStore(path), 1)
     complete = len(read_all(events.FileStore(path)))
-    line = json.dumps(events.Event("test.step", 1, 1, 99, "t", "log", {"index": 9}).as_json())
+    line = json.dumps(events.Event("test.step", 1, 1, 99, "t", events.RECORDED, {"index": 9}).as_json())
     with open(path, "a") as handle:
         handle.write(line[:10])
 
@@ -42,7 +42,7 @@ def test_reopening_cuts_a_partial_event_and_says_so(tmp_path):
     _write(events.FileStore(path), 0)
 
     collected = read_all(events.FileStore(path))
-    repaired = [event for event in collected if event.type == "log.repaired"]
+    repaired = [event for event in collected if event.type == "store.repaired"]
     assert [event.data["bytes_dropped"] for event in repaired] == [len(b'{"type": "test.st')]
     assert [event.seq for event in collected] == list(range(1, len(collected) + 1))
 

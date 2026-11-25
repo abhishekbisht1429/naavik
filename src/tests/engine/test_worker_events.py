@@ -12,7 +12,7 @@ import torch
 
 from naavik import events
 from naavik.engine import supervision
-from naavik.engine.session_log import WorkerPipeStore, is_worker_events, worker_event_data
+from naavik.engine.session_events import WorkerPipeStore, is_worker_events, worker_event_data
 from naavik.runs.registry import EVENTS_FILE, launch_event_store
 from tests.events.helpers import Step
 from tests.runs.test_engine_records import (  # noqa: F401 (fixtures)
@@ -51,7 +51,7 @@ def test_a_workers_events_arrive_before_its_failure_report():
     receiving, sending = _pipe()
     receiver = _Receiver(receiving)
     pipe = WorkerPipeStore(sending, rank=1)
-    log = events.EventLog(pipe)
+    log = events.EventWriter(pipe)
     pipe.before_send = log.flush
     log.emit(Step(1))
     log.emit(Step(2))
@@ -70,7 +70,7 @@ def test_concurrent_sends_on_the_pipe_never_interleave():
     receiving, sending = _pipe()
     receiver = _Receiver(receiving)
     pipe = WorkerPipeStore(sending, rank=0)
-    log = events.EventLog(pipe)
+    log = events.EventWriter(pipe)
     reports = threading.Thread(target=lambda: [pipe.send({"type": "error", "message": "x" * 5000})
                                                for _ in range(20)])
     reports.start()
@@ -116,7 +116,7 @@ class _Wrapper:
 
 def test_the_supervisor_forwards_events_and_reads_the_last_once_the_worker_exits():
     receiving, sending = _pipe()
-    log = events.EventLog(WorkerPipeStore(sending, rank=0))
+    log = events.EventWriter(WorkerPipeStore(sending, rank=0))
     for index in range(3):
         log.emit(Step(index))
         log.flush()                                 # three messages on the pipe

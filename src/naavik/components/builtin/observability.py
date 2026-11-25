@@ -54,7 +54,7 @@ def reported(session: Session, attribute: str) -> Any:
 
 
 def open_log_file(path: str, session: Session, owner: str):
-    """`path` opened for a log's lines: appended to when the session resumes
+    """`path` opened for a hook's printed lines: appended to when the session resumes
     a checkpoint (it continues the run it came from), started clean when
     fresh; its directory is created."""
     mode = "a" if session.iteration > 0 else "w"

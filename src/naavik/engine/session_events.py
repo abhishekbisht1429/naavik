@@ -1,15 +1,15 @@
-"""Each session's event log, owned by the engine (the launching process).
+"""Each session's events, written by the engine (the launching process).
 
 The engine writes `{session_dir}/events.jsonl` (`naavik.events`) for every
 session it runs: the run starting, the session's progress (from rank 0's
 beacon, coalesced), why it is stopping, and how it finished. These events
-never depend on a component, so setup failures are recorded too. A log that
+never depend on a component, so setup failures are recorded too. A writer that
 cannot be written is one warning, and the run goes on (telemetry never
 harms its producer).
 
 A worker's own events reach the engine over its pipe (`WorkerPipeStore`,
-under the worker's `EventLog`), and the engine appends them, so it stays
-the one writer of the session's log (and of the launch log).
+under the worker's `EventWriter`), and the engine appends them, so it stays
+the one writer of the session's events (and of the launch's events).
 """
 
 from __future__ import annotations
@@ -22,14 +22,14 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from naavik import events
-from naavik.session import event_log as _session_event_log
-from naavik.session.event_log import SESSION_EVENTS_FILE
+from naavik.session import session_events as _session_events
+from naavik.session.session_events import SESSION_EVENTS_FILE
 
 
 def session_event_store(session_dir) -> events.EventStore:
-    """Where a session's events live (`naavik.session.event_log`), with the
+    """Where a session's events live (`naavik.session.session_events`), with the
     engine's warnings."""
-    return _session_event_log.session_event_store(session_dir, on_warning=_warn)
+    return _session_events.session_event_store(session_dir, on_warning=_warn)
 #: How long the iterations-per-second rate is measured over (seconds).
 _RATE_WINDOW = 5.0
 
@@ -76,28 +76,28 @@ def _warn(message: str) -> None:
 #: The `type` of a worker's pipe message that carries its events (the other
 #: message is its failure report, `naavik.session.failure_report`).
 WORKER_EVENTS_TYPE = "events"
-#: The events of a worker's own log: about its pipe, not the session, so
-#: never sent (its `log.closed` would also follow the failure report, after
+#: The worker writer's own events: about its pipe, not the session, so
+#: never sent (its `writer.closed` would also follow the failure report, after
 #: which the engine has closed the pipe).
-_WORKER_LOG_TYPES = frozenset({"log.opened", "log.closed", "log.repaired", "log.abandoned",
-                               "log.conflicting_writers"})
+_WORKER_WRITER_TYPES = frozenset({"writer.opened", "writer.closed", "store.repaired",
+                                  "writer.abandoned", "writer.conflicting"})
 
 
 class WorkerPipeStore(events.EventStore):
     """A worker's events, sent to the engine over the worker's pipe. It
     keeps nothing, so it has nothing to read: readers read the session's
-    log, which the engine writes.
+    store, which the engine writes.
 
     The pipe is shared with the worker's failure report, and a pipe is not
     safe to send on from two threads: every message takes the store's lock
     (`send`). Before another message, the events emitted so far are sent
-    (`before_send`, the log's flush), so the engine reads them in order."""
+    (`before_send`, the writer's flush), so the engine reads them in order."""
 
     def __init__(self, connection, rank: int):
         super().__init__()
         self._connection = connection
         self.rank = rank
-        #: Called before `send` (the worker sets its log's flush).
+        #: Called before `send` (the worker sets its writer's flush).
         self.before_send: Callable[[], None] | None = None
 
     def send(self, message) -> None:
@@ -130,7 +130,7 @@ class WorkerPipeStore(events.EventStore):
         return events.ResumePoint(0, 0)
 
     def _append(self, batch) -> None:
-        sent = [event.as_json() for event in batch if event.type not in _WORKER_LOG_TYPES]
+        sent = [event.as_json() for event in batch if event.type not in _WORKER_WRITER_TYPES]
         if sent:
             self._connection.send({"type": WORKER_EVENTS_TYPE, "rank": self.rank,
                                    "events": sent})
@@ -193,15 +193,15 @@ class _Rate:
             self._since = (iteration, now)
 
 
-class SessionLogs:
-    """The engine's logs of the sessions it runs, one per session."""
+class SessionEventWriters:
+    """The engine's writers of the sessions' events, one per session."""
 
     def __init__(self):
-        self._logs: list[events.EventLog] = []
-        #: rank 0's wrapper -> (its session's log, its rate).
-        self._by_wrapper: dict[int, tuple[events.EventLog, _Rate]] = {}
-        #: every wrapper -> its session's log.
-        self._log_of: dict[int, events.EventLog] = {}
+        self._writers: list[events.EventWriter] = []
+        #: rank 0's wrapper -> (its session's writer, its rate).
+        self._by_wrapper: dict[int, tuple[events.EventWriter, _Rate]] = {}
+        #: every wrapper -> its session's writer.
+        self._writer_of: dict[int, events.EventWriter] = {}
         self._stopping = False
 
     def _fenced(self, what: str, action) -> None:
@@ -212,21 +212,21 @@ class SessionLogs:
 
     def open(self, sessions: list[tuple], *, run_id: str | None,
              attempt: int | None) -> None:
-        """Open the log of each (session, its wrappers) and record the start."""
+        """Open the writer of each (session, its wrappers) and record the start."""
         for session, wrappers in sessions:
             try:
                 store = session_event_store(session.session_config.session_dir)
-                log = events.EventLog(store, on_error=_warn)
+                writer = events.EventWriter(store, on_error=_warn)
             except Exception as error:
-                _warn(f"cannot open a session's event log ({type(error).__name__}: {error}); "
+                _warn(f"cannot open a session's events ({type(error).__name__}: {error}); "
                       "its events are not recorded")
                 continue
-            self._logs.append(log)
+            self._writers.append(writer)
             if wrappers:              # built in rank order: the first is rank 0
-                self._by_wrapper[id(wrappers[0])] = (log, _Rate())
+                self._by_wrapper[id(wrappers[0])] = (writer, _Rate())
             for wrapper in wrappers:
-                self._log_of[id(wrapper)] = log
-            self._fenced("recording the start", lambda: log.emit(
+                self._writer_of[id(wrapper)] = writer
+            self._fenced("recording the start", lambda: writer.emit(
                 RunStarted(run_id=run_id, attempt=attempt)))
 
     def progress(self, wrapper) -> None:
@@ -234,42 +234,42 @@ class SessionLogs:
         entry = self._by_wrapper.get(id(wrapper))
         if entry is None:
             return
-        log, rate = entry
+        writer, rate = entry
 
         def record():
             rate.update(wrapper.last_iteration, time.monotonic())
-            log.emit(SessionProgress(iteration=wrapper.last_iteration,
+            writer.emit(SessionProgress(iteration=wrapper.last_iteration,
                                      per_second=rate.per_second, stage=wrapper.last_stage))
         self._fenced("recording progress", record)
 
     def forward(self, wrapper, data) -> None:
-        """An event a worker emitted, into its session's log."""
-        log = self._log_of.get(id(wrapper))
-        if log is not None:
-            self._fenced("recording a worker's event", lambda: log.emit(data))
+        """An event a worker emitted, into its session's events."""
+        writer = self._writer_of.get(id(wrapper))
+        if writer is not None:
+            self._fenced("recording a worker's event", lambda: writer.emit(data))
 
     def stopping(self, reason: str) -> None:
         """Why the sessions are being stopped (the first reason only)."""
         if self._stopping:
             return
         self._stopping = True
-        for log in self._logs:
-            self._fenced("recording the stop", lambda log=log: log.emit(RunStopping(reason)))
+        for writer in self._writers:
+            self._fenced("recording the stop", lambda writer=writer: writer.emit(RunStopping(reason)))
 
     def finished(self, status: str, error: str | None = None, workers=()) -> None:
-        """Record the end and close every log with `status` as its outcome."""
+        """Record the end and close every writer with `status` as its outcome."""
         for wrapper in workers:
             if id(wrapper) in self._by_wrapper:
                 self.progress(wrapper)            # the last iteration reached
-        for log in self._logs:
-            self._fenced("recording the end", lambda log=log: log.emit(
+        for writer in self._writers:
+            self._fenced("recording the end", lambda writer=writer: writer.emit(
                 RunFinished(status=status, error=error)))
-            self._fenced("closing the log", lambda log=log: log.close(status))
-        self._logs = []
+            self._fenced("closing the writer", lambda writer=writer: writer.close(status))
+        self._writers = []
         self._by_wrapper = {}
-        self._log_of = {}
+        self._writer_of = {}
 
 
-__all__ = ["RunFinished", "RunStarted", "RunStopping", "SESSION_EVENTS_FILE", "SessionLogs",
+__all__ = ["RunFinished", "RunStarted", "RunStopping", "SESSION_EVENTS_FILE", "SessionEventWriters",
            "SessionProgress", "WORKER_EVENTS_TYPE", "WorkerPipeStore", "is_worker_events",
            "mission_attempt", "session_event_store", "worker_event_data"]

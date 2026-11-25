@@ -15,7 +15,7 @@ from naavik.engine.topology import (
     pin_process_device,
 )
 from naavik import events
-from naavik.engine.session_log import WorkerPipeStore
+from naavik.engine.session_events import WorkerPipeStore
 from naavik.session import Session, TrainingSession
 from naavik.runs.recorder import record_worker_device
 from naavik.components.config import (
@@ -283,9 +283,9 @@ def session_process_worker(
     # The worker's events go to the engine over its pipe; every send on the
     # pipe (the failure report too) goes through the store.
     pipe = WorkerPipeStore(error_conn, rank)
-    event_log = events.EventLog(pipe, on_error=lambda message: print(
+    event_writer = events.EventWriter(pipe, on_error=lambda message: print(
         f"warning: rank {rank} events: {message}", file=sys.stderr, flush=True))
-    pipe.before_send = event_log.flush
+    pipe.before_send = event_writer.flush
     try:
         session = load_session_for_worker(
             session_state,
@@ -295,7 +295,7 @@ def session_process_worker(
         )
         session.set_dist_manager_err_conn(pipe)
         session.set_progress_beacon(progress_beacon)
-        session.set_event_log(event_log)
+        session.set_event_writer(event_writer)
         stop_sync_grace_period = kwargs.get(
             "stop_sync_grace_period",
             _STOP_SYNC_GRACE_PERIOD,
@@ -310,7 +310,7 @@ def session_process_worker(
         }
         with session:
             # Its device as this worker uses it, into the launch's run record.
-            record_worker_device(event_log, rank, session)
+            record_worker_device(event_writer, rank, session)
             group = _stop_vote_group(session)
             # A stop requested before the first iteration runs none.
             if not _stop_requested(
@@ -340,11 +340,11 @@ def session_process_worker(
             # The parent already closed the pipe; re-raise the real error.
             pass
         finally:
-            event_log.close("failed")
+            event_writer.close("failed")
             error_conn.close()
         raise
     else:
-        event_log.close()
+        event_writer.close()
         error_conn.close()
     print(f"Session rank[{rank}] exiting.", flush=True)
 

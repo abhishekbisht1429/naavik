@@ -4,7 +4,7 @@ An action never prints: it tells its `Reporter`. Each report is an
 operation event (`operation.progress`, `.info`, `.note`, `.warning`;
 `naavik.events`). An `OperationReporter` delivers it, in order and in the
 action's own thread, to its listeners, and appends it to an operation's
-`EventLog` when given one (the bridge follows that log). The command line's
+`EventWriter` when given one (the bridge follows that log). The command line's
 `ConsoleReporter` is an `OperationReporter` whose listener prints each event
 as it comes (`print_operation_event`), in the order it always did;
 `RecordingReporter` keeps them.
@@ -82,7 +82,7 @@ class OperationReporter:
     listener (called with the event's data, in this thread, in order), then
     to `log` when given."""
 
-    def __init__(self, log: events.EventLog | None = None, *,
+    def __init__(self, log: events.EventWriter | None = None, *,
                  listeners: Sequence[Callable[[OperationReport], None]] = (),
                  live_terminal: bool = False):
         self.log = log
@@ -128,7 +128,7 @@ class ConsoleReporter(OperationReporter):
     """The command line's reporter: each event printed as it comes (and
     appended to `log` too, when given)."""
 
-    def __init__(self, log: events.EventLog | None = None):
+    def __init__(self, log: events.EventWriter | None = None):
         super().__init__(log, listeners=[print_operation_event], live_terminal=True)
 
 
@@ -151,7 +151,7 @@ class RecordingReporter(OperationReporter):
 
     events: list[Event] = field(default_factory=list)
     live_terminal: bool = False
-    log: events.EventLog | None = None
+    log: events.EventWriter | None = None
 
     def __post_init__(self):
         OperationReporter.__init__(self, self.log, listeners=[self._keep],

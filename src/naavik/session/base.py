@@ -31,7 +31,7 @@ from naavik.session.config import (
     resolve_device,
 )
 from naavik.components.naming import implementation_of
-from naavik.session.event_log import SessionEvents, session_event_store
+from naavik.session.session_events import SessionEvents, session_event_store
 from naavik.session.io import write_session_config
 from naavik.session.registry import session_class_for_type
 from naavik.session.run_length import resolve_session_config
@@ -190,10 +190,10 @@ class Session(Stateful, metaclass=CaptureInitMeta):
         self._dist_manager_err_conn = None
         self._worker_exception_reported = False
         self._progress_beacon = None
-        # The rank's log under the engine (its worker's, sent to the engine);
+        # The rank's writer under the engine (its worker's, sent to the engine);
         # None when the session runs without the engine. Read by the
         # `event_emitter` resource only: emitting is declared through it.
-        self._event_log = None
+        self._event_writer = None
         self._session_events = None        # `events`, opened when first used
 
         # A CUDA stream this process could not apply because it pinned no
@@ -639,10 +639,10 @@ class Session(Stateful, metaclass=CaptureInitMeta):
                 session_event_store(self._session_config.session_dir))
         return self._session_events
 
-    def set_event_log(self, log):
-        """The engine's log for this rank (the `event_emitter` resource emits
+    def set_event_writer(self, writer):
+        """The engine's writer for this rank (the `event_emitter` resource emits
         through it)."""
-        self._event_log = log
+        self._event_writer = writer
 
     def send_heartbeat(self, stage):
         send_worker_heartbeat(self, stage)

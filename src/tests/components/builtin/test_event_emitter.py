@@ -14,7 +14,7 @@ from naavik import events
 from naavik.components import Step, requires_resource, step
 from naavik.components.builtin.event_emitter import ENDED
 from naavik.session import TrainingSession
-from naavik.session.event_log import session_event_store
+from naavik.session.session_events import session_event_store
 from tests.events.helpers import Step as StepEvent
 from tests.test_utils import build_session, resource_named
 
@@ -47,7 +47,7 @@ def test_a_session_run_without_the_engine_writes_its_own_log(tmp_path):
 
     found = [entry for entry in _types_and_indexes(session) if entry[0] != "session.metrics"]
     assert found == [                                   # the default recorder's left out
-        ("log.opened", 1, None), ("test.step", 1, 1), ("test.step", 1, 2), ("log.closed", 1, None)]
+        ("writer.opened", 1, None), ("test.step", 1, 1), ("test.step", 1, 2), ("writer.closed", 1, None)]
     reader = events.EventReader(session_event_store(session.session_config.session_dir))
     assert reader.snapshot().closed == ENDED            # teardown claims no outcome
 
@@ -113,4 +113,4 @@ def test_under_the_engine_a_ranks_events_reach_the_session_log_the_engine_writes
             break
     assert [e.data["index"] for e in found if e.type == "test.step"] == [1, 2, 3]
     assert {e.epoch for e in found} == {1}               # one writer: the engine
-    assert found[-1].type == "log.closed" and found[-1].data["outcome"] == "ok"
+    assert found[-1].type == "writer.closed" and found[-1].data["outcome"] == "ok"

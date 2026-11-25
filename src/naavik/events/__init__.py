@@ -1,9 +1,9 @@
 """`naavik.events`: one subsystem through which everything long-running is
 observed (operations, missions, sessions, their output).
 
-A producer owns a log (`EventLog`) over a store (`EventStore`, the one
+A producer owns a writer (`EventWriter`) over a store (`EventStore`, the one
 abstraction for writing and reading); anyone else reads that store
-(`EventReader`). The module that owns a kind of log says where its store is,
+(`EventReader`). The module that owns a kind of events says where their store is,
 once, for its writer and readers alike. Events notify; they never decide
 state.
 
@@ -15,19 +15,19 @@ from naavik.events.event import (
     DERIVED, RECORDED, Cursor, Durability, Event, Guarantees, ReadResult,
 )
 from naavik.events.event_types import (
-    Delivery, EventTypeInfo, LogAbandoned, LogClosed, LogConflictingWriters, LogOpened,
-    LogRecord, LogRepaired, OutputText, decode, event_type, event_types, type_info,
+    Delivery, EventTypeInfo, WriterAbandoned, WriterClosed, WriterConflicting, WriterOpened,
+    LogMessage, StoreRepaired, OutputText, decode, event_type, event_types, type_info,
 )
-from naavik.events.log import EventLog
+from naavik.events.writer import EventWriter
 from naavik.events.reader import EventReader, Snapshot, Subscription
 from naavik.events.stores import (
     EventStore, FileStore, MemoryStore, ReadOnlyStore, ResumePoint, TeeStore, TextOutputStore,
 )
 
 __all__ = [
-    "Cursor", "DERIVED", "Delivery", "Durability", "Event", "EventLog", "EventReader",
-    "EventStore", "EventTypeInfo", "FileStore", "Guarantees", "LogAbandoned", "LogClosed",
-    "LogConflictingWriters", "LogOpened", "LogRecord", "LogRepaired", "MemoryStore",
+    "Cursor", "DERIVED", "Delivery", "Durability", "Event", "EventWriter", "EventReader",
+    "EventStore", "EventTypeInfo", "FileStore", "Guarantees", "WriterAbandoned", "WriterClosed",
+    "WriterConflicting", "WriterOpened", "LogMessage", "StoreRepaired", "MemoryStore",
     "OutputText", "RECORDED", "ReadOnlyStore", "ReadResult", "ResumePoint", "Snapshot",
     "Subscription", "TeeStore", "TextOutputStore", "decode", "event_type", "event_types",
     "type_info",
