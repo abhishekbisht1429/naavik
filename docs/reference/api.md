@@ -195,6 +195,8 @@ The engine monitors workers while leaving the context.
 | `Component.context_reads()` / `context_writes()` | Mapping of name -> `iteration_context` key this instance reads / writes; the name is the callback parameter (or output) the key is passed as (or returned under). Defaults to the `@reads` / `@writes` declarations with name = key; overridden when keys come from configuration |
 | `Component.config_schema` | Optional dataclass; the configuration mapping is parsed into `self._cfg` |
 | `parse_component_config(cls, config)` | Parse a mapping against a `config_schema` directly |
+| `naavik.components.catalog.component_catalog(session_type)` / `component_entry(name, session_type)` / `event_catalog()` | The [component catalog](cli.md#naavik-components): registered components and event types with their JSON Schemas, read from the code on each call |
+| `naavik.components.json_schema.Minimum` / `ExclusiveMinimum` / `Maximum` / `ChoosesCode` | `Annotated` markers for a `config_schema` field: a bound the parser enforces and the schema states, or a string naming code (`x-naavik-code`) |
 | `ExtendableComponent.apply_extension_config(config, changed_paths)` | Opt into configuration changes during `--extend-session` |
 | `Stateful.get_state()` / `set_state(state)` | Capture and restore a component's own state |
 | `GradientProcessor.process(session, named_parameters)` | Base class (`naavik.components.builtin`) for a step that edits gradients between `backward` and `optimizer_step`; see [custom gradient stages](optimization.md#custom-gradient-stages) |

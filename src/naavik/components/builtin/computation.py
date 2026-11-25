@@ -14,7 +14,7 @@ import contextlib
 import copy
 from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Annotated, Any, override
 
 import torch
 from torch import nn
@@ -28,6 +28,7 @@ from naavik.components import (
     step,
 )
 from naavik.components.importing import import_object
+from naavik.components.json_schema import ChoosesCode
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -562,7 +563,7 @@ def _resolve_function(name: Any, init: Mapping[str, Any]):
 
 @dataclass(kw_only=True)
 class ComputeConfig(CallConfig):
-    function: str
+    function: Annotated[str, ChoosesCode()]
     init: dict[str, Any] | None = None
     """Constructor arguments; present (even `{}`) means "construct once"."""
     training: bool | None = None

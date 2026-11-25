@@ -269,7 +269,7 @@ def _builtin_entries():
                 yield session_type, entry
 
 
-def test_no_builtin_config_key_is_left_untyped():
+def test_no_builtin_config_key_is_left_untyped(image_datasets):
     untyped = sorted(
         f"{entry.name}.{key}"
         for _, entry in _builtin_entries()
@@ -279,7 +279,7 @@ def test_no_builtin_config_key_is_left_untyped():
     assert untyped == []
 
 
-def test_every_builtin_default_is_valid_by_its_own_schema():
+def test_every_builtin_default_is_valid_by_its_own_schema(image_datasets):
     for _, entry in _builtin_entries():
         for key, schema in entry.config_schema.get("properties", {}).items():
             if "default" in schema:
@@ -314,3 +314,7 @@ def test_every_documented_component_entry_is_valid_by_the_catalog():
             jsonschema.validate(entry.config, schema, cls=jsonschema.Draft202012Validator)
             checked += 1
     assert checked > 20                  # the examples were found and read
+
+
+def test_every_builtin_says_what_it_does(image_datasets):
+    assert sorted({entry.name for _, entry in _builtin_entries() if not entry.summary}) == []

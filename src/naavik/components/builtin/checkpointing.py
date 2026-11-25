@@ -90,6 +90,8 @@ class CheckpointSaved:
 @requires_resource("event_emitter")
 @hook("checkpointer", tier=HookTier.OUTERMOST)    # saves after every other hook
 class Checkpointer(LifecycleHook, Stateful, ExtendableComponent):
+    """Saves complete session checkpoints every `checkpoint_every`
+    iterations and records each as a `checkpoint.saved` event."""
 
     config_schema = CheckpointerConfig
 

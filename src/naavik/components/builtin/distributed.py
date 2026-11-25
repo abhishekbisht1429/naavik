@@ -123,6 +123,8 @@ class DDPConfig:
 @requires_resource("model")
 @resource("ddp", session_type="training")
 class DDPResource(Resource):
+    """Initializes distributed execution and wraps the `model` resource
+    for data-parallel training."""
 
     config_schema = DDPConfig
 

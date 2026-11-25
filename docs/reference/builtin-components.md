@@ -71,9 +71,9 @@ An explicit component mapping replaces its default mapping, so retain required
 fields such as `checkpoint_every` when overriding defaults.
 The analysis `metrics_recorder` likewise defaults to `call_every: 10`.
 
-**Most built-ins check their config.** `forward_context` and `optimizer_step`
-currently have no schema and silently ignore supplied keys. For built-ins with
-a `config_schema`, a
+**Every built-in checks its config** but `event_emitter`, which is
+activated without a config entry. A built-in with no options
+(`forward_context`, `optimizer_step`) refuses any key. A
 session check (`naavik validate`) finds a mistake without building
 anything, with the message building would give: an unknown key is refused
 (it is never silently ignored), a required one named when missing, and

@@ -94,6 +94,27 @@ class Maximum(_Bound):
         return value <= self.bound
 
 
+#: Says a string names code the framework imports (a dotted path, or a
+#: name it looks up): an editor offers code completion rather than free text.
+CODE_KEYWORD = "x-naavik-code"
+
+
+class ChoosesCode(SchemaMarker):
+    """`Annotated[str, ChoosesCode()]`: the string names code to import
+    (`compute.function`, a dataset's `transform`). Exported as
+    `x-naavik-code: true`; whether the code exists is checked where it is
+    imported, which names the key."""
+
+    def keywords(self) -> dict[str, Any]:
+        return {CODE_KEYWORD: True}
+
+    def problem(self, value: Any) -> str | None:
+        return None
+
+    def __repr__(self) -> str:
+        return "ChoosesCode()"
+
+
 class SchemaExportError(TypeError):
     """An annotation the exporter cannot describe; names the field."""
 

@@ -22,7 +22,7 @@ import math
 from abc import abstractmethod
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, NotRequired, TypedDict
 
 import torch
 from torch.utils.data import Dataset
@@ -30,6 +30,7 @@ from torchvision.transforms import v2
 
 from naavik.components import Resource
 from naavik.components.importing import import_object
+from naavik.components.json_schema import ChoosesCode, Maximum, Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -95,6 +96,38 @@ DEFAULT_STD = (0.5, 0.5, 0.5)
 #: device -- a quarter of the bytes through shared memory and the copy.
 IMAGE_DTYPES = ("float32", "uint8")
 
+#: The config's types, read from the tables above.
+BuiltTransform = Literal[_BUILT_TRANSFORMS]
+StatisticsName = Literal[tuple(NAMED_STATISTICS)]
+ImageDtype = Literal[IMAGE_DTYPES]
+ChannelValues = tuple[float, float, float]
+Fraction = Annotated[float, Minimum(0), Maximum(1)]
+PositiveCount = Annotated[int, Minimum(1)]
+
+
+class ColorJitterSpec(TypedDict, total=False):
+    """A view group's colour jitter, applied with probability `p`."""
+
+    p: Fraction
+    brightness: Fraction
+    contrast: Fraction
+    saturation: Fraction
+    hue: Annotated[float, Minimum(0), Maximum(0.5)]
+
+
+class ViewGroupSpec(TypedDict):
+    """`count` views of `size` pixels, each a crop covering `scale` of the
+    image, augmented as the probabilities say."""
+
+    size: PositiveCount
+    scale: tuple[Fraction, Fraction]
+    count: NotRequired[PositiveCount]
+    flip_p: NotRequired[Fraction]
+    color_jitter: NotRequired[ColorJitterSpec | None]
+    grayscale_p: NotRequired[Fraction]
+    blur_p: NotRequired[Fraction]
+    solarize_p: NotRequired[Fraction]
+
 
 @dataclass
 class TorchvisionDatasetConfig:
@@ -125,13 +158,13 @@ class TorchvisionDatasetConfig:
 
     root: str
     split: str
-    transform: str
+    transform: BuiltTransform | Annotated[str, ChoosesCode()]
     download: bool = False
-    image_size: int | None = None
-    mean: Any = None
-    std: Any = None
-    image_dtype: str | None = None
-    views: Any = None
+    image_size: PositiveCount | None = None
+    mean: ChannelValues | StatisticsName | None = None
+    std: ChannelValues | StatisticsName | None = None
+    image_dtype: ImageDtype | None = None
+    views: list[ViewGroupSpec] | None = None
 
     #: The splits the dataset accepts; each dataset's config sets its own.
     SPLITS: ClassVar[tuple[str, ...]] = ()

@@ -24,6 +24,7 @@ You can also use `navik` or `python -m naavik.cli`:
 | `naavik validate / render / launch MISSION_FILE --job J --recipe J/R` | only part of a mission file | [Running missions](../guide/08-missions.md#5-checking-a-mission-validate-and-render) |
 | `naavik missions / status / logs / cancel / resume / fetch` | follow, stop, continue, and collect missions | [Running missions](../guide/08-missions.md#7-keeping-track-of-your-missions) |
 | `naavik missions --all-hosts` | the missions on every host | [Every host at once](../guide/08-missions.md#every-host-at-once---all-hosts) |
+| `naavik events MISSION EXPERIMENT` / `SESSION_DIR [--type PATTERN] [--follow]` | a session's events, one JSON line each, read on its host or here | [Events](../guide/08-missions.md#events) |
 | `naavik show-site-interpreter` | print a site interpreter's identity | [Running missions](../guide/08-missions.md#1-the-hosts-file-your-machines-on-your-machine) |
 | `naavik summarize ROOT... [--runs RUN] [--mission MISSION]` | compare sessions | [Comparing sessions](../guide/12-comparing-sessions.md) |
 | `naavik runs list / show / diff / sync` | every recorded run | [Every run is recorded](../guide/13-run-registry.md) |
@@ -82,10 +83,21 @@ naavik.components`.
 | `naavik components schema NAME [--session-type T] [--components-package PKG]` | one component's entry as JSON: kind, class, session types, dependencies, context keys read and written, `singleton` / `rank_zero_only`, deprecation, and the JSON Schema (2020-12) of its configuration |
 
 `--components-package PKG` imports that package first, as a session naming
-it does. In a schema, a field whose annotation leaves the value open
-(`Any`) is marked `"x-naavik-untyped": true`. Exit status `2` with the
-reason on standard error for an unknown component or a package that cannot
-be imported.
+it does. A schema is read from the `config_schema` annotations, the same
+ones the parser checks values against ([declaring a configuration
+schema](../concepts/component-model.md#declaring-a-configuration-schema)).
+A field whose annotation leaves the value open (`Any`) is marked
+`"x-naavik-untyped": true`; a string naming code the framework imports
+(`compute.function`, a dataset's dotted `transform`,
+`layer_inspector.module_types`) is marked `"x-naavik-code": true`. Exit
+status `2` with the reason on standard error for an unknown component or a
+package that cannot be imported.
+
+The same catalog from Python, in `naavik.components.catalog`:
+`component_catalog(session_type)` (every entry), `component_entry(name,
+session_type)` (one, `KeyError` if unregistered), `role_catalog(session_type)`
+(the declared roles) and `event_catalog()` (every event type: name, version,
+delivery, and the JSON Schema of its data).
 
 ## Session summaries
 

@@ -125,6 +125,7 @@ def _parsed(component_class, config):
 @requires_resource("dataset")
 @resource("data_manager", session_type="training")
 class DataManager(StatefulResource, EpochSource):
+    """A resumable distributed `DataLoader` over the `dataset` role."""
 
     config_schema = DataManagerConfig
 

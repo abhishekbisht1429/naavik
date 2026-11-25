@@ -178,7 +178,12 @@ def _check_types(component_class: type, schema: type, arguments: Mapping) -> Non
                             f"resolved: {error}") from error
         return                     # a project's: never checked before, not now
     for key, value in arguments.items():
-        problem = annotation_problem(value, hints[key], key)
+        try:
+            problem = annotation_problem(value, hints[key], key)
+        except TypeError:
+            if enforced:
+                raise          # a built-in's annotation the checker must read
+            continue           # a project's (`Callable`, its own class): never checked
         if problem is None:
             continue
         message = f"Invalid {_name(component_class)} config: {problem}"
@@ -211,9 +216,15 @@ def annotation_problem(value: Any, annotation: Any, path: str) -> str | None:
         return None
     if origin in (Union, types.UnionType):
         problems = [annotation_problem(value, option, path) for option in arguments]
-        if all(problem is not None for problem in problems):
-            return f"{path} must be {_phrase(annotation)}; got {value!r}"
-        return None
+        if any(problem is None for problem in problems):
+            return None
+        # The one option of the value's kind says why it fails (`spec has
+        # unknown keys`, `views must be at least 1`), not "must be X or null".
+        near = [problem for option, problem in zip(arguments, problems)
+                if _of_kind(value, option)]
+        if len(near) == 1:
+            return near[0]
+        return f"{path} must be {_phrase(annotation)}; got {value!r}"
     if origin is Literal:
         if any(type(value) is type(option) and value == option for option in arguments):
             return None
@@ -265,6 +276,32 @@ def annotation_problem(value: Any, annotation: Any, path: str) -> str | None:
                 return problem
         return None
     raise TypeError(f"{path}: cannot check a value against the annotation {annotation!r}")
+
+
+def _of_kind(value: Any, annotation: Any) -> bool:
+    """Whether `value` is the kind of value `annotation` describes (a
+    mapping, a list, a number...), whatever is inside it or its bounds."""
+    origin, arguments = get_origin(annotation), get_args(annotation)
+    if origin is typing.Annotated:
+        return _of_kind(value, arguments[0])
+    if origin in (Union, types.UnionType):
+        return any(_of_kind(value, option) for option in arguments)
+    if annotation is Any or origin is Literal or (
+            isinstance(annotation, type) and issubclass(annotation, enum.Enum)):
+        return False        # a choice: right or wrong, nothing nearer to say
+    scalar = _SCALAR_CHECKS.get(annotation)
+    if scalar is not None:
+        return scalar(value)
+    if annotation is os.PathLike:
+        return isinstance(value, (str, os.PathLike))
+    if isinstance(annotation, type) and is_dataclass(annotation):
+        return isinstance(value, annotation)
+    container = origin if origin is not None else annotation
+    if _is_typed_dict(annotation) or (isinstance(container, type) and issubclass(container, Mapping)):
+        return isinstance(value, Mapping)
+    if isinstance(container, type) and issubclass(container, (Sequence, Set)):
+        return isinstance(value, (list, tuple, set, frozenset))
+    return False
 
 
 _SCALAR_CHECKS = {

@@ -227,6 +227,8 @@ class Logger(LifecycleHook, ExtendableComponent):
 @rank_zero_only
 @resource("tensorboard")
 class Tensorboard(Resource):
+    """Exposes a TensorBoard `SummaryWriter`; starts a TensorBoard server
+    unless `serve: false`."""
 
     config_schema = TensorboardConfig
 
@@ -591,6 +593,8 @@ class MetricsRecorder(LifecycleHook, ExtendableComponent):
 @rank_zero_only
 @hook("timer", session_type="training")
 class Timer(LifecycleHook):
+    """Reports iteration and elapsed durations every `call_every`
+    iterations."""
 
     config_schema = TimerConfig
 
