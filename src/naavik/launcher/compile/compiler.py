@@ -794,22 +794,9 @@ def _with_sessions_dir(session: dict, path: str) -> dict:
 
 
 def _parse_entries(entries, field, where, base, problems):
-    parsed = []
-    seen = set()
-    for index, entry in enumerate(entries):
-        target, target_problems = addresses.parse_address(entry, f"{where}[{index}]")
-        for problem in target_problems:
-            problems.add(problem)
-        if target is None:
-            continue
-        if problem := addresses.check_target(target, base):
-            problems.add(f"{where}[{index}]: {problem}")
-            continue
-        if target in seen:
-            problems.add(f"{where}[{index}]: {target.describe()} is addressed twice")
-            continue
-        seen.add(target)
-        parsed.append((target, entry[field]))
+    parsed, found = addresses.parse_entries(entries, field, where, base)
+    for problem in found:
+        problems.add(problem)
     return parsed
 
 
@@ -930,7 +917,7 @@ def _expand(manifest, session_of, dialect, problems, chosen=None, files_of=None)
                 session = base_session
                 for target, value in overrides:
                     try:
-                        session = addresses.write(session, target, value)
+                        session = addresses.apply(session, target, value)
                     except ValueError as error:
                         found.add(f"{e_where}: {error}")
                 into = None

@@ -189,7 +189,7 @@ them; a mission file that leaves them out runs on builtin hosts only.
 | `name` | yes | Unique within the job; experiments are `<job>/<name>/000`, `001`, ... |
 | `config_file` | no | Its own session config (a repository path; default `base.config_file`), for a change of structure. Its overrides and `vary` are checked against it. When any recipe sets it, every experiment records its file (`config_file`), compared as `config` by `summarize`. Not with `config_files`. |
 | `config_files` | no | Two or more session configs, distinct: one more axis, each file with every `vary` combination. Every override and `vary` address is checked against each file (a problem ends with `(in <file>)`). Each experiment records its own file, and `status` shows it (`config=<file>`). Not with `config_file`. |
-| `overrides` | no | List of `{component?, path, value}`: values set for every experiment of the recipe. |
+| `overrides` | no | List of `{component?, path, value}`: values set for every experiment of the recipe. `{component?, path, remove: true}` removes the key (or a list item) instead, and `{component, remove: true}` the component's whole entry; removing what is not there is an error. `vary` cannot remove. |
 | `vary` | no | List of `{component?, path, values}`: one experiment per combination of the values; the last entry varies fastest. Without it the recipe is one experiment. |
 | `from_mission` | no | Take the recipe's experiments from another mission's checkpoints: one experiment per chosen checkpoint (below). Its session must be an analysis session. |
 

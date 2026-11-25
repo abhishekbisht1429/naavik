@@ -238,3 +238,36 @@ def test_a_key_with_a_dot_is_named_in_brackets():
     assert target.describe() == "dotted[a.b].c.d"
     with pytest.raises(ValueError, match=r"dotted\[a.b\].c is 1, not a mapping"):
         write(SESSION, target, 2)
+
+
+# Removing with an override ---------------------------------------------------------------------
+
+
+def test_an_override_removes_a_key_an_item_or_a_whole_component(tmp_path):
+    plan = compiled_with(tmp_path, TWO_GROUPS,
+                         {"component": "optimizer", "path": "param_groups[match=backbone.*]",
+                          "remove": True},
+                         {"path": "session_config.rng_seed", "remove": True},
+                         {"component": "flowers102", "remove": True}).plan
+    session = plan.tasks[0].config["sessions"][0]
+    assert [group["match"] for group in session["resources"]["optimizer"]["param_groups"]] == [
+        ["head.*", "*.bias"]]
+    assert "rng_seed" not in session["session_config"] and "flowers102" not in session
+
+
+@pytest.mark.parametrize(("entry", "message"), [
+    ({"path": "session_config.not_there", "remove": True}, "has no 'not_there' to remove"),
+    ({"path": "session_config.rng_seed", "remove": False}, r"remove must be true"),
+    ({"path": "session_config.rng_seed", "remove": True, "value": 1}, "give value or remove: true, not both"),
+    ({"remove": True}, "remove needs a path, or a component"),
+    ({"component": "not_listed", "remove": True}, "is not listed"),
+])
+def test_a_removal_that_cannot_apply_is_refused(tmp_path, entry, message):
+    with pytest.raises(PlanError, match=message):
+        compiled_with(tmp_path, TWO_GROUPS, entry)
+
+
+def test_vary_cannot_remove(tmp_path):
+    with pytest.raises(PlanError, match=r"unknown field\(s\) remove"):
+        compiled_with(tmp_path, TWO_GROUPS, vary=[{"path": "session_config.rng_seed", "remove": True,
+                                                   "values": [1, 2]}])

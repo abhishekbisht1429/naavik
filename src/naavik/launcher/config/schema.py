@@ -935,14 +935,25 @@ def _parse_experiment(raw, where, problems) -> Experiment | None:
             if not isinstance(item, Mapping):
                 problems.add(f"{where}.{key}[{index}] must be a mapping")
                 continue
-            unknown = set(item) - {"component", "path", field_name}
+            # An override sets a value or, with `remove: true`, removes the key
+            # (with only `component`, its whole entry).
+            fields = {"component", "path", field_name} | ({"remove"} if key == "overrides" else set())
+            unknown = set(item) - fields
             if unknown:
                 problems.add(
                     f"{where}.{key}[{index}]: unknown field(s) "
-                    f"{', '.join(sorted(unknown))} (allowed: component, "
-                    f"path, {field_name})"
+                    f"{', '.join(sorted(unknown))} (allowed: {', '.join(sorted(fields))})"
                 )
-            if field_name not in item:
+            if key == "overrides" and "remove" in item:
+                if item["remove"] is not True:
+                    problems.add(f"{where}.{key}[{index}].remove must be true; leave it out "
+                                 "to set a value")
+                elif field_name in item:
+                    problems.add(f"{where}.{key}[{index}]: give value or remove: true, not both")
+                elif "path" not in item and "component" not in item:
+                    problems.add(f"{where}.{key}[{index}]: remove needs a path, or a component "
+                                 "to remove its whole entry")
+            elif field_name not in item:
                 problems.add(f"{where}.{key}[{index}].{field_name} is required")
             elif field_name == "values" and (
                     not isinstance(item["values"], list) or not item["values"]

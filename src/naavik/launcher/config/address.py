@@ -62,7 +62,7 @@ class Address:
         path = _key(self.path)
         if self.component is None:
             return path
-        return f"{self.component}: {path}"
+        return f"{self.component}: {path}" if path else f"the {self.component} entry"
 
     def as_json(self) -> dict:
         data: dict[str, Any] = {"path": [
@@ -335,3 +335,120 @@ def _frozen(value: Any) -> Any:
 
 def _thawed(value: Any) -> Any:
     return [_thawed(item) for item in value] if isinstance(value, tuple) else value
+
+
+class _Remove:
+    """What an override that removes its key holds instead of a value."""
+
+    def __repr__(self) -> str:
+        return "REMOVE"
+
+
+#: The value of an override written `remove: true`.
+REMOVE = _Remove()
+
+
+def parse_entries(entries, field: str, where: str, base: Mapping) -> tuple[list[tuple[Address, Any]], list[str]]:
+    """Recipe entries (`overrides`, `vary`) as (address, its `field`), each
+    checked against `base`; an override with `remove: true` holds REMOVE.
+    Returns the parsed entries and the problems."""
+    parsed, problems = [], []
+    seen = set()
+    for index, entry in enumerate(entries):
+        here = f"{where}[{index}]"
+        removes = isinstance(entry, Mapping) and entry.get("remove") is True
+        if removes and "path" not in entry and isinstance(entry.get("component"), str) and entry["component"]:
+            target, target_problems = Address(entry["component"], ()), []      # the whole entry
+        else:
+            target, target_problems = parse_address(entry, here)
+        problems.extend(target_problems)
+        if target is None:
+            continue
+        if problem := check_target(target, base):
+            problems.append(f"{here}: {problem}")
+            continue
+        if target in seen:
+            problems.append(f"{here}: {target.describe()} is addressed twice")
+            continue
+        seen.add(target)
+        parsed.append((target, REMOVE if removes else entry[field]))
+    return parsed, problems
+
+
+def apply(session: Mapping, address: Address, value: Any) -> dict:
+    """`write`, or `remove` when `value` is REMOVE."""
+    return remove(session, address) if value is REMOVE else write(session, address, value)
+
+
+def remove(session: Mapping, address: Address) -> dict:
+    """A copy of `session` without the value at `address` (a key, a list
+    item, or with no path the component's whole entry). ValueError, naming
+    the address, when there is nothing there to remove."""
+    if address.component is not None and not address.path:
+        return framework.without_entry(session, address.component)
+    if address.component is None:
+        return _without_value(session, address)
+    entry = framework.component_entry_of(session, address.component)
+    if not isinstance(entry, Mapping):
+        raise ValueError(f"{address.describe()}: the {address.component} entry has no keys to remove")
+    return framework.with_entry(session, address.component, _without_value(entry, address))
+
+
+def _without_value(base: Mapping, address: Address) -> dict:
+    updated = copy.deepcopy(dict(base))
+    container: Any = updated
+    for depth, segment in enumerate(address.path):
+        last = depth == len(address.path) - 1
+        if isinstance(container, dict) and isinstance(segment, str):
+            if segment not in container:
+                raise ValueError(f"{address.describe()}: {_where(address, depth)} has no "
+                                 f"'{segment}' to remove")
+            if last:
+                del container[segment]
+                break
+            container = container[segment]
+        elif isinstance(container, list):
+            position = _list_position(segment, container, address, depth)
+            if last:
+                del container[position]
+                break
+            container = container[position]
+        else:
+            raise ValueError(f"{address.describe()}: {_where(address, depth)} is {container!r}; "
+                             f"it has no '{_key((segment,))}' to remove")
+    return updated
+
+
+def concrete_path(session: Mapping, address: Address) -> tuple[str | int, ...] | None:
+    """Where `address` is in `session`: keys and list positions from the
+    session's top (a grouped component's entry under its group), or None
+    when part of it is not there."""
+    prefix: tuple = ()
+    base: Any = session
+    if address.component is not None:
+        found = framework.find_entry_path(session, address.component)
+        if found is None:
+            return None
+        prefix = found
+        base = framework.component_entry_of(session, address.component)
+    path: list = list(prefix)
+    value = base
+    for depth, segment in enumerate(address.path):
+        if value is None or value is _MISSING:
+            # Keys the address would add (no list to pick an item from).
+            rest = address.path[depth:]
+            if any(not isinstance(item, str) for item in rest):
+                return None
+            return (*path, *rest)
+        if isinstance(value, Mapping) and isinstance(segment, str):
+            path.append(segment)
+            value = value[segment] if segment in value else _MISSING
+        elif isinstance(value, list):
+            found_at = _positions(segment, value)
+            if len(found_at) != 1:
+                return None
+            path.append(found_at[0])
+            value = value[found_at[0]]
+        else:
+            return None
+    return tuple(path)
