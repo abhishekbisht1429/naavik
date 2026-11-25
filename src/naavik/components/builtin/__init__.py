@@ -1,7 +1,7 @@
 """Built-in component implementations registered by the component package."""
 
 from naavik.components.builtin.checkpointing import Checkpointer
-from naavik.components.builtin.analysis import AnalysisLogger
+from naavik.components.builtin.analysis import AnalysisLogger, AnalysisMetricsRecorder
 from naavik.components.builtin.computation import (
     AnalysisForward,
     Compute,
@@ -13,7 +13,7 @@ from naavik.components.builtin.data import (
     DataManager,
 )
 from naavik.components.builtin.diagram import ModelDiagram
-from naavik.components.builtin.events import Events
+from naavik.components.builtin.event_emitter import EventEmitter
 from naavik.components.builtin.distributed import DDPResource
 from naavik.components.builtin.fine_tuning import (
     BackboneWithHead,
@@ -27,6 +27,7 @@ from naavik.components.builtin.layer_inspection import (
 from naavik.components.builtin.model import TrainedModel
 from naavik.components.builtin.observability import (
     Logger,
+    MetricsRecorder,
     Tensorboard,
     TensorboardSummaries,
     Timer,
@@ -58,6 +59,7 @@ __all__ = [
     "AnalysisDataManager",
     "AnalysisForward",
     "AnalysisLogger",
+    "AnalysisMetricsRecorder",
     "AttentionPooledEncoder",
     "BackboneWithHead",
     "Backward",
@@ -69,7 +71,7 @@ __all__ = [
     "DINOLoss",
     "EMATeacher",
     "EMAUpdate",
-    "Events",
+    "EventEmitter",
     "FineTunedModel",
     "Forward",
     "ForwardContext",
@@ -79,6 +81,7 @@ __all__ = [
     "LayerInspector",
     "LoadBatch",
     "Logger",
+    "MetricsRecorder",
     "ModelDiagram",
     "ModulePart",
     "MultiView",

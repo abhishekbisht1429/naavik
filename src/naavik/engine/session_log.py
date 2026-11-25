@@ -76,7 +76,9 @@ def _warn(message: str) -> None:
 #: The `type` of a worker's pipe message that carries its events (the other
 #: message is its failure report, `naavik.session.failure_report`).
 WORKER_EVENTS_TYPE = "events"
-#: The events of a worker's own log: about its pipe, not the session.
+#: The events of a worker's own log: about its pipe, not the session, so
+#: never sent (its `log.closed` would also follow the failure report, after
+#: which the engine has closed the pipe).
 _WORKER_LOG_TYPES = frozenset({"log.opened", "log.closed", "log.repaired", "log.abandoned",
                                "log.conflicting_writers"})
 
@@ -128,8 +130,10 @@ class WorkerPipeStore(events.EventStore):
         return events.ResumePoint(0, 0)
 
     def _append(self, batch) -> None:
-        self._connection.send({"type": WORKER_EVENTS_TYPE, "rank": self.rank,
-                               "events": [event.as_json() for event in batch]})
+        sent = [event.as_json() for event in batch if event.type not in _WORKER_LOG_TYPES]
+        if sent:
+            self._connection.send({"type": WORKER_EVENTS_TYPE, "rank": self.rank,
+                                   "events": sent})
 
 
 def is_worker_events(message) -> bool:
@@ -140,16 +144,14 @@ _unknown_types: set[str] = set()
 
 
 def worker_event_data(message) -> list[Any]:
-    """The events of a worker's message as their types' data, leaving out
-    its log's own; a type the engine does not know is one warning."""
+    """The events of a worker's message as their types' data; a type the
+    engine does not know is one warning."""
     found = []
     for raw in message.get("events") or ():
         try:
             event = events.Event.from_json(raw)
         except (ValueError, TypeError) as error:
             _warn(f"rank {message.get('rank')} sent an event that is not one ({error})")
-            continue
-        if event.type in _WORKER_LOG_TYPES:
             continue
         data = events.decode(event)
         if data is None:

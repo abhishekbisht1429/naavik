@@ -2,7 +2,7 @@ import os
 import random
 import warnings
 from abc import abstractmethod
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import asdict
 from datetime import datetime
@@ -30,6 +30,7 @@ from naavik.session.config import (
     normalize_session_type,
     resolve_device,
 )
+from naavik.components.naming import implementation_of
 from naavik.session.event_log import SessionEvents, session_event_store
 from naavik.session.io import write_session_config
 from naavik.session.registry import session_class_for_type
@@ -115,7 +116,7 @@ class Session(Stateful, metaclass=CaptureInitMeta):
         self._phase = SessionPhase.NEW
         self._components.register_from_config(
             self._config,
-            default_configs=self._default_component_configs(),
+            default_configs=self.default_component_configs_for(config_view.components),
             view=config_view,
         )
         # Resolved once the components exist: a length given in epochs is
@@ -130,6 +131,23 @@ class Session(Stateful, metaclass=CaptureInitMeta):
     @abstractmethod
     def _default_component_configs(cls) -> Mapping[str, Mapping]:
         raise NotImplementedError
+
+    @classmethod
+    def _replaced_defaults(cls) -> Mapping[str, str]:
+        """Defaults that replace a deprecated component: the default's name
+        -> the deprecated one's. A config still naming the deprecated
+        component keeps it and does not get the replacement too."""
+        return {}
+
+    @classmethod
+    def default_component_configs_for(cls, configured: Iterable[str]) -> dict[str, Mapping]:
+        """The default components a config listing the components
+        `configured` gets (in any layout: `SessionConfigView.components`);
+        see `_replaced_defaults`."""
+        listed = {implementation_of(name) for name in configured}
+        replaced = cls._replaced_defaults()
+        return {name: default for name, default in cls._default_component_configs().items()
+                if name not in replaced or replaced[name] not in listed}
 
     def _get_session_type_state(self) -> dict[str, Any]:
         return {}
@@ -174,7 +192,7 @@ class Session(Stateful, metaclass=CaptureInitMeta):
         self._progress_beacon = None
         # The rank's log under the engine (its worker's, sent to the engine);
         # None when the session runs without the engine. Read by the
-        # `events` resource only: emitting is declared through it.
+        # `event_emitter` resource only: emitting is declared through it.
         self._event_log = None
         self._session_events = None        # `events`, opened when first used
 
@@ -622,7 +640,7 @@ class Session(Stateful, metaclass=CaptureInitMeta):
         return self._session_events
 
     def set_event_log(self, log):
-        """The engine's log for this rank (the `events` resource emits
+        """The engine's log for this rank (the `event_emitter` resource emits
         through it)."""
         self._event_log = log
 

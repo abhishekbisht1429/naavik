@@ -1,7 +1,7 @@
-"""The `events` resource: how a component emits the session's events.
+"""The `event_emitter` resource: how a component emits the session's events.
 
 Emitting is a contract, so a component that emits declares it
-(`@requires_resource("events")`) and calls `emit` with an instance of a
+(`@requires_resource("event_emitter")`) and calls `emit` with an instance of a
 registered event type (`naavik.events.event_type`); listening needs no
 declaration. The resource is on every rank.
 
@@ -35,8 +35,8 @@ def _warn(message: str) -> None:
     print(f"warning: session events: {message}", file=sys.stderr, flush=True)
 
 
-@resource("events")
-class Events(Resource):
+@resource("event_emitter")
+class EventEmitter(Resource):
     """Emits the session's events (see the module docstring). It takes no
     config and has no constructor of its own, so a component requiring it
     gets it without a config entry."""
@@ -65,7 +65,7 @@ class Events(Resource):
         """Record `data`, an instance of a registered event type (never
         blocks; a type that is not registered is refused)."""
         if not self._set_up:
-            raise RuntimeError("the events resource emits between its setup and teardown")
+            raise RuntimeError("the event_emitter resource emits between its setup and teardown")
         events.type_info(data)               # LookupError: not an event type
         if self._log is not None:
             self._log.emit(data)
@@ -83,4 +83,4 @@ class Events(Resource):
             log.close(ENDED)
 
 
-__all__ = ["ENDED", "Events"]
+__all__ = ["ENDED", "EventEmitter"]

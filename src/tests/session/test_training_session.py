@@ -90,7 +90,7 @@ def test_default_components_are_available_through_public_api(tmp_path):
     hook_names = {
         component.name for component in session.get_all_hooks()
     }
-    assert {"logger", "checkpointer"} <= hook_names
+    assert {"metrics_recorder", "checkpointer"} <= hook_names
     assert not has_resource_named(session, "tensorboard")
 
 

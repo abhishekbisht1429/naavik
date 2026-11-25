@@ -95,7 +95,7 @@ def test_extension_updates_effective_config_and_writes_config_history(tmp_path):
 
     session.apply_extension_overrides((
         "session_config.max_iterations=5",
-        "logger.log_every=2",
+        "metrics_recorder.call_every=2",
         "checkpointer.checkpoint_every=4",
         "checkpointer.checkpoint_first=true",
     ))
@@ -103,7 +103,7 @@ def test_extension_updates_effective_config_and_writes_config_history(tmp_path):
 
     assert restored.session_config.max_iterations == 5
     assert restored.full_config["session_config"]["max_iterations"] == 5
-    assert restored.full_config["logger"]["log_every"] == 2
+    assert restored.full_config["metrics_recorder"]["call_every"] == 2
     assert restored.full_config["checkpointer"] == {
         "checkpoint_every": 4,
         "checkpoint_first": True,

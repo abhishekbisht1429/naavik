@@ -313,7 +313,7 @@ def test_the_session_wiring_holds_every_component_by_kind(tmp_path):
     # This session has no steps, and an empty kind gets no box.
     assert {"Resources", "Hooks"} <= set(diagram.clusters)
     assert "Steps" not in diagram.clusters
-    for name in ("pooled_patch_transformer", "attention_pooling", "logger",
+    for name in ("pooled_patch_transformer", "attention_pooling", "metrics_recorder",
                  "checkpointer", "model_diagram"):
         assert diagram.named(name)
     # A requirement is labelled with the role when the instance differs.

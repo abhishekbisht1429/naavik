@@ -6,9 +6,9 @@ from tests.events.helpers import Step as StepEvent
 from tests.integration import integration_training_components  # noqa: F401 (registers)
 
 
-@requires_resource("events")
+@requires_resource("event_emitter")
 @requires_step("integration_loss")
 @step("emitting_step")
 class EmittingStep(Step):
     def run(self, session):
-        self.get_dependency("events").emit(StepEvent(session.iteration))
+        self.get_dependency("event_emitter").emit(StepEvent(session.iteration))

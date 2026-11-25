@@ -1,5 +1,5 @@
 """Where a session's event log lives: the one place that says so, for its
-writer (the engine, or the `events` resource of a session run without it)
+writer (the engine, or the `event_emitter` resource of a session run without it)
 and for every reader; and `session.events`, listening to it."""
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ class SessionEvents(events.EventReader):
 
     def emit(self, data) -> None:
         raise TypeError("session.events only listens: a component that emits declares "
-                        "@requires_resource(\"events\") and emits through that resource")
+                        "@requires_resource(\"event_emitter\") and emits through that resource")
 
 
 __all__ = ["SESSION_EVENTS_FILE", "SessionEvents", "session_event_store"]

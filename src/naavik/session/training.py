@@ -26,9 +26,13 @@ class TrainingSession(Session):
     """Training workflow with training-specific defaults and extension support."""
 
     @classmethod
+    def _replaced_defaults(cls) -> Mapping[str, str]:
+        return {"metrics_recorder": "logger"}         # logger is deprecated
+
+    @classmethod
     def _default_component_configs(cls) -> Mapping[str, Mapping]:
         return {
-            "logger": {"log_every": 10},
+            "metrics_recorder": {"call_every": 10},
             "checkpointer": {"checkpoint_every": 100},
         }
 

@@ -272,14 +272,14 @@ def test_an_override_inside_a_group_extends_the_component(tmp_path):
 
 
 def test_an_override_inside_a_group_reaches_an_unlisted_component(tmp_path):
-    """`logger` is active by default; the override lists it where it says."""
+    """`metrics_recorder` is active by default; the override lists it where it says."""
     declare_components()
     session = TrainingSession(_config(tmp_path, {"gc_dep": {}}))
 
-    session.apply_extension_overrides(("hooks.logger.log_every=4",))
+    session.apply_extension_overrides(("hooks.metrics_recorder.call_every=4",))
 
-    assert session.full_config["hooks"]["logger"]["log_every"] == 4
-    assert "logger" not in session.full_config
+    assert session.full_config["hooks"]["metrics_recorder"]["call_every"] == 4
+    assert "metrics_recorder" not in session.full_config
 
 
 @pytest.mark.parametrize(
@@ -319,11 +319,11 @@ def test_an_override_that_lists_a_component_under_the_wrong_group_is_refused(tmp
     declare_components()
     session = TrainingSession(_config(tmp_path, {"gc_dep": {}}))
 
-    with pytest.raises(ValueError, match=rf"'logger' is listed under '{group}', but it is a Hook, not a .*List it under 'hooks'"):
-        session.apply_extension_overrides((f"{group}.logger.log_every=4",))
+    with pytest.raises(ValueError, match=rf"'metrics_recorder' is listed under '{group}', but it is a Hook, not a .*List it under 'hooks'"):
+        session.apply_extension_overrides((f"{group}.metrics_recorder.call_every=4",))
     # Nothing was stored: the right group still works.
-    session.apply_extension_overrides(("hooks.logger.log_every=4",))
-    assert session.full_config["hooks"]["logger"]["log_every"] == 4
+    session.apply_extension_overrides(("hooks.metrics_recorder.call_every=4",))
+    assert session.full_config["hooks"]["metrics_recorder"]["call_every"] == 4
 
 
 @pytest.mark.parametrize(("group", "name"), [

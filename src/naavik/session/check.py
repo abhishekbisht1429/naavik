@@ -79,7 +79,8 @@ def check_session_config(config: Mapping, session_type: str | None = None) -> Co
                                        dependency_bindings=view.dependency_bindings,
                                        session_type=kind)
         plan = components.plan_from_config(
-            body, default_configs=session_class._default_component_configs(), view=view)
+            body, default_configs=session_class.default_component_configs_for(view.components),
+            view=view)
     except ImportsNotPlanned as reason:
         result.notes.append(f"not checked: {reason}")
         return result

@@ -425,7 +425,7 @@ def test_a_training_session_loads_labelled_image_batches(tmp_path, monkeypatch):
         "dataset_recorder": {},
     })
     session = TrainingSession(config)
-    session.unregister_hook("logger")
+    session.unregister_hook("metrics_recorder")
     session.unregister_hook("checkpointer")
     placeholder = resource_named(session, "ddp")
     session.unregister_resource("ddp")
@@ -839,7 +839,7 @@ def test_a_training_session_normalizes_uint8_batches_after_loading_them(
         "uint8_recorder": {},
     })
     session = TrainingSession(config)
-    session.unregister_hook("logger")
+    session.unregister_hook("metrics_recorder")
     session.unregister_hook("checkpointer")
     placeholder = resource_named(session, "ddp")
     session.unregister_resource("ddp")
