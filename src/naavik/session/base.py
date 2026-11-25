@@ -30,6 +30,7 @@ from naavik.session.config import (
     normalize_session_type,
     resolve_device,
 )
+from naavik.session.event_log import SessionEvents, session_event_store
 from naavik.session.io import write_session_config
 from naavik.session.registry import session_class_for_type
 from naavik.session.run_length import resolve_session_config
@@ -175,6 +176,7 @@ class Session(Stateful, metaclass=CaptureInitMeta):
         # None when the session runs without the engine. Read by the
         # `events` resource only: emitting is declared through it.
         self._event_log = None
+        self._session_events = None        # `events`, opened when first used
 
         # A CUDA stream this process could not apply because it pinned no
         # device. The parent is such a process: it holds the stream so the
@@ -608,6 +610,16 @@ class Session(Stateful, metaclass=CaptureInitMeta):
 
     def set_progress_beacon(self, beacon):
         self._progress_beacon = beacon
+
+    @property
+    def events(self) -> SessionEvents:
+        """Listening to this session's events (snapshot, read, subscribe):
+        every rank's and the engine's. Emitting goes through the `events`
+        resource, declared by the component that emits."""
+        if self._session_events is None:
+            self._session_events = SessionEvents(
+                session_event_store(self._session_config.session_dir))
+        return self._session_events
 
     def set_event_log(self, log):
         """The engine's log for this rank (the `events` resource emits

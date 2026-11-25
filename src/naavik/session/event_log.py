@@ -1,6 +1,6 @@
 """Where a session's event log lives: the one place that says so, for its
 writer (the engine, or the `events` resource of a session run without it)
-and for every reader."""
+and for every reader; and `session.events`, listening to it."""
 
 from __future__ import annotations
 
@@ -19,4 +19,18 @@ def session_event_store(session_dir, on_warning: Callable[[str], None] | None = 
     return events.FileStore(Path(session_dir) / SESSION_EVENTS_FILE, on_warning=on_warning)
 
 
-__all__ = ["SESSION_EVENTS_FILE", "session_event_store"]
+class SessionEvents(events.EventReader):
+    """`session.events`: listening to the session's log, from anywhere that
+    has the session. It reads the log itself, so it sees every rank's events
+    and the engine's; written by another process (the engine), they arrive
+    about one flush interval late.
+
+    Listening needs no declaration; emitting does, so `emit` here refuses
+    and says how."""
+
+    def emit(self, data) -> None:
+        raise TypeError("session.events only listens: a component that emits declares "
+                        "@requires_resource(\"events\") and emits through that resource")
+
+
+__all__ = ["SESSION_EVENTS_FILE", "SessionEvents", "session_event_store"]
