@@ -19,19 +19,17 @@ import os
 import sys
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Callable
 
 from naavik import events
-
-#: A session's event log, in its session directory.
-SESSION_EVENTS_FILE = "events.jsonl"
+from naavik.session import event_log as _session_event_log
+from naavik.session.event_log import SESSION_EVENTS_FILE
 
 
 def session_event_store(session_dir) -> events.EventStore:
-    """Where a session's events live: the one place that says so, for the
-    engine that writes them and for every reader."""
-    return events.FileStore(Path(session_dir) / SESSION_EVENTS_FILE, on_warning=_warn)
+    """Where a session's events live (`naavik.session.event_log`), with the
+    engine's warnings."""
+    return _session_event_log.session_event_store(session_dir, on_warning=_warn)
 #: How long the iterations-per-second rate is measured over (seconds).
 _RATE_WINDOW = 5.0
 

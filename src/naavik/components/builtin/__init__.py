@@ -13,6 +13,7 @@ from naavik.components.builtin.data import (
     DataManager,
 )
 from naavik.components.builtin.diagram import ModelDiagram
+from naavik.components.builtin.events import Events
 from naavik.components.builtin.distributed import DDPResource
 from naavik.components.builtin.fine_tuning import (
     BackboneWithHead,
@@ -68,6 +69,7 @@ __all__ = [
     "DINOLoss",
     "EMATeacher",
     "EMAUpdate",
+    "Events",
     "FineTunedModel",
     "Forward",
     "ForwardContext",

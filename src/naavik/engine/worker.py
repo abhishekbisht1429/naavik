@@ -295,6 +295,7 @@ def session_process_worker(
         )
         session.set_dist_manager_err_conn(pipe)
         session.set_progress_beacon(progress_beacon)
+        session.set_event_log(event_log)
         stop_sync_grace_period = kwargs.get(
             "stop_sync_grace_period",
             _STOP_SYNC_GRACE_PERIOD,

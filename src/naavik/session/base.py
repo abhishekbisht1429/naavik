@@ -171,6 +171,10 @@ class Session(Stateful, metaclass=CaptureInitMeta):
         self._dist_manager_err_conn = None
         self._worker_exception_reported = False
         self._progress_beacon = None
+        # The rank's log under the engine (its worker's, sent to the engine);
+        # None when the session runs without the engine. Read by the
+        # `events` resource only: emitting is declared through it.
+        self._event_log = None
 
         # A CUDA stream this process could not apply because it pinned no
         # device. The parent is such a process: it holds the stream so the
@@ -604,6 +608,11 @@ class Session(Stateful, metaclass=CaptureInitMeta):
 
     def set_progress_beacon(self, beacon):
         self._progress_beacon = beacon
+
+    def set_event_log(self, log):
+        """The engine's log for this rank (the `events` resource emits
+        through it)."""
+        self._event_log = log
 
     def send_heartbeat(self, stage):
         send_worker_heartbeat(self, stage)
