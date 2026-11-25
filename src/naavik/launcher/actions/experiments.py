@@ -331,19 +331,25 @@ class ExperimentLog:
     host: Any
     executor: Any
     path: str
+    #: The log's text, read where it is (`naavik.events.TextOutputStore`):
+    #: `output.text` events a reader can follow like a session's events.
+    output: Any
 
 
 def experiment_log(mission: str, experiment: str, *, receipts_dir: Path | None,
                    selection: HostSelection, report: Reporter,
                    attempt: int | None = None) -> ExperimentLog:
     """Where an experiment's log is on its host (the latest attempt's, or
-    `attempt`'s), and the executor that reads it."""
+    `attempt`'s), the executor that reads it, and its text as a store."""
+    from naavik import events
     from naavik.launcher.services import control
 
     _, data = load_receipt(mission, receipts_dir)
     found = mission_on_host(data, selection, report)
     relative = control.log_path(data, found.files.tables, experiment, attempt)
-    return ExperimentLog(found.target, found.ports.executor, f"{data['batch_dir']}/{relative}")
+    path = f"{data['batch_dir']}/{relative}"
+    return ExperimentLog(found.target, found.ports.executor, path,
+                         events.TextOutputStore(found.ports.filesystem.byte_source(path)))
 
 
 @dataclass(frozen=True)
