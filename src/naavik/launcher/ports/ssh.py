@@ -151,6 +151,9 @@ class SshFilesystem:
         size, kind = stdout.decode().strip().split(" ", 1)
         return Stat(int(size), kind == "directory")
 
+    def byte_source(self, path: str) -> "SshByteSource":
+        return SshByteSource(self, path)
+
 
 class SshByteSource(events.ByteSource):
     """A file on the host `filesystem` reaches, read over SSH, so a
@@ -160,6 +163,8 @@ class SshByteSource(events.ByteSource):
 
     #: The exit status the commands give when the file does not exist.
     _MISSING = 3
+    #: One SSH command per poll: once a second, not twenty times.
+    poll_interval = 1.0
 
     def __init__(self, filesystem: SshFilesystem, path: str):
         self.filesystem = filesystem

@@ -5,6 +5,7 @@ also `python -m naavik.hpc <command>` and
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import shutil
@@ -18,6 +19,7 @@ import yaml
 from naavik.cli.arguments import count
 from naavik.launcher.actions.experiments import (
     cancel_jobs,
+    experiment_events,
     experiment_log,
     fetch_sessions,
     follow_experiment,
@@ -355,6 +357,24 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                            "experiment)")
     receipts(logs)
     host_options(logs)
+    events_parser = add(
+        "events", help="print (or follow) the events of a session",
+        description="Print the events of an experiment's session (MISSION EXPERIMENT), read "
+                    "on its host, or of a session on this machine (SESSION_DIR): one JSON "
+                    "line per event, as recorded.")
+    events_parser.add_argument("target", metavar="MISSION|SESSION_DIR",
+                               help="a mission id or the path to its receipt; or a session "
+                                    "directory on this machine")
+    events_parser.add_argument("task", metavar="EXPERIMENT", nargs="?",
+                               help="the experiment (with MISSION)")
+    events_parser.add_argument("--type", dest="types", action="append", metavar="PATTERN",
+                               help="only events whose type matches (shell pattern, e.g. "
+                                    "'checkpoint.*'; repeatable)")
+    events_parser.add_argument("--follow", "-f", action="store_true",
+                               help="keep printing what is appended, until the session's writer "
+                                    "closes (Ctrl-C stops following, not the session)")
+    receipts(events_parser)
+    host_options(events_parser)
     probe = add("show-site-interpreter",
                 help="print the site interpreter's identity on the host, for "
                      "python_environment.site_interpreter")
@@ -826,6 +846,39 @@ def _logs(args) -> int:
     return 0
 
 
+def _events(args) -> int:
+    from naavik import events
+    from naavik.session.session_events import session_event_store
+
+    if args.task is None:
+        if not Path(args.target).is_dir():
+            raise HpcError(f"{args.target} is not a session directory; to read an "
+                           f"experiment's events give MISSION EXPERIMENT")
+        store = session_event_store(Path(args.target))
+    else:
+        store = experiment_events(args.target, args.task, receipts_dir=args.receipts,
+                                  selection=_selection(args), report=_REPORT).store
+    def show(event) -> None:
+        if not args.types or any(fnmatch.fnmatchcase(event.type, type_) for type_ in args.types):
+            print(json.dumps(event.as_json(), separators=(",", ":")), flush=True)
+
+    reader = events.EventReader(store)
+    if not args.follow:
+        cursor = None
+        while (result := reader.read(cursor)).events:
+            for event in result.events:
+                show(event)
+            cursor = result.cursor
+        return 0
+    following = reader.subscribe(show)         # to the session's end (writer.closed)
+    try:
+        while not following.join(0.5):
+            pass
+    except KeyboardInterrupt:
+        following.close()                      # stops following; the session goes on
+    return 0
+
+
 def _fetch(args) -> int:
     from naavik.launcher.services import fetch as fetching
 
@@ -907,6 +960,8 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
             return _cancel(args)
         if args.command == "logs":
             return _logs(args)
+        if args.command == "events":
+            return _events(args)
         if args.command == "run":
             return _run(args)
         if args.command == "launch" and args.session is not None:

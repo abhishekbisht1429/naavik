@@ -18,6 +18,10 @@ class ByteSource(ABC):
     """A file's bytes, read by offset. Each method is one round trip to
     wherever the file is, so a store asks for what it needs at once."""
 
+    #: How often a reader waiting for more polls the file (seconds): a
+    #: round trip to another machine costs more than a local `stat`.
+    poll_interval: float = 0.05
+
     @property
     @abstractmethod
     def name(self) -> str:

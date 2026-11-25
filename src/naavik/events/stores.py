@@ -126,7 +126,7 @@ class EventStore(ABC):
                 remaining = deadline - time.monotonic()
                 if result.events or result.reset or remaining <= 0:
                     return result
-                self._lock.wait(min(remaining, POLL_INTERVAL) if self._external_writes()
+                self._lock.wait(min(remaining, self._poll_interval()) if self._external_writes()
                                 else remaining)
 
     def identity(self) -> str:
@@ -178,6 +178,10 @@ class EventStore(ABC):
     def _external_writes(self) -> bool:
         """Whether another process may append (readers then poll)."""
         return False
+
+    def _poll_interval(self) -> float:
+        """How often a waiting reader polls, when `_external_writes`."""
+        return POLL_INTERVAL
 
     def _resume_point(self) -> ResumePoint:
         raise ReadOnlyStore(f"{type(self).__name__} is read-only")
@@ -306,6 +310,9 @@ class FileStore(EventStore):
 
     def _external_writes(self) -> bool:
         return True
+
+    def _poll_interval(self) -> float:
+        return self.source.poll_interval
 
     def _identity(self) -> str:
         return _identity_of(self.source)
@@ -579,6 +586,9 @@ class TextOutputStore(EventStore):
 
     def _external_writes(self) -> bool:
         return True
+
+    def _poll_interval(self) -> float:
+        return self.source.poll_interval
 
     def _identity(self) -> str:
         return _identity_of(self.source)

@@ -344,3 +344,38 @@ def experiment_log(mission: str, experiment: str, *, receipts_dir: Path | None,
     found = mission_on_host(data, selection, report)
     relative = control.log_path(data, found.files.tables, experiment, attempt)
     return ExperimentLog(found.target, found.ports.executor, f"{data['batch_dir']}/{relative}")
+
+
+@dataclass(frozen=True)
+class ExperimentEvents:
+    host: Any
+    #: The experiment's session directory on its host.
+    session_dir: str
+    #: The session's events, read where they are (`naavik.events.FileStore`).
+    store: Any
+
+
+def experiment_events(mission: str, experiment: str, *, receipts_dir: Path | None,
+                      selection: HostSelection, report: Reporter) -> ExperimentEvents:
+    """The events of an experiment's session on its host, read there: its
+    latest session (a resumed attempt continues the same one)."""
+    from naavik import events
+    from naavik.launcher.services import control
+    from naavik.session.session_events import SESSION_EVENTS_FILE
+
+    _, data = load_receipt(mission, receipts_dir)
+    found = mission_on_host(data, selection, report)
+    jobs = control.task_jobs(data, found.files.tables)
+    if experiment not in jobs:
+        raise HpcError(f"'{experiment}' is not an experiment of this mission "
+                       f"(have: {', '.join(sorted(jobs))})")
+    sessions = f"{data['batch_dir']}/tasks/{experiment}/sessions"
+    listing = found.ports.executor.run(["ls", "-1", "--", sessions])
+    started = sorted(name for name in listing.stdout.split()
+                     if name.startswith("session_")) if listing.status == 0 else []
+    if not started:
+        raise HpcError(f"{experiment} has not started a session on {found.target} yet "
+                       f"({sessions})")
+    session_dir = f"{sessions}/{started[-1]}"
+    source = found.ports.filesystem.byte_source(f"{session_dir}/{SESSION_EVENTS_FILE}")
+    return ExperimentEvents(found.target, session_dir, events.FileStore(source))
