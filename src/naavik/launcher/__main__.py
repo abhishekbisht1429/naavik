@@ -767,7 +767,10 @@ def _run(args) -> int:
                        addresses.check_target(address, session, owned=()))
             if problem:
                 raise HpcError(f"--override {text!r}: {problem}")
-            session = addresses.write(session, address, item["value"])
+            try:
+                session = addresses.write(session, address, item["value"])
+            except ValueError as error:
+                raise HpcError(f"--override {text!r}: {error}") from None
         try:
             check_no_interpolation(session, f"{path} with --override")
         except ConfigFileError as error:

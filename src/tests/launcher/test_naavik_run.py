@@ -131,3 +131,11 @@ def test_a_checkpoint_given_to_resume_session_points_to_the_checkpoint_flag(proj
 def test_wrong_arguments_say_what_to_do(project, args, message):
     result = naavik_run(project, *args)
     assert result.returncode == 2 and message in result.stderr
+
+
+def test_an_override_path_the_session_cannot_take_is_refused_with_its_reason(project):
+    result = naavik_run(project, "my_project/config.yaml",
+                        "--override", "optimizer:optimizer.name.module=x")
+    assert result.returncode == 2, result.stderr[-2000:]
+    assert "Traceback" not in result.stderr
+    assert "optimizer.optimizer.name is" in result.stderr and "so it has no 'module'" in result.stderr

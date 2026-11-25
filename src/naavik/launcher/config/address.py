@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -130,14 +131,15 @@ def read(session: Mapping, address: Address) -> Any:
     )
     if not isinstance(base, Mapping):
         return _MISSING
-    value = OmegaConf.select(
-        OmegaConf.create(dict(base)), _key(address.path), default=_MISSING,
-    )
-    if value is _MISSING:
-        return _MISSING
-    if OmegaConf.is_config(value):
-        return OmegaConf.to_container(value)
-    return value
+    value: Any = base
+    for segment in address.path:
+        if isinstance(value, Mapping) and segment in value:
+            value = value[segment]
+        elif isinstance(value, list) and _index(segment, value) is not None:
+            value = value[_index(segment, value)]
+        else:
+            return _MISSING
+    return copy.deepcopy(value)
 
 
 def is_missing(value: Any) -> bool:
@@ -148,6 +150,7 @@ def write(session: Mapping, address: Address, value: Any) -> dict:
     """A copy of `session` with `value` at `address` (missing keys are
     created; the value replaces what was there)."""
     if address.component is None:
+        _check_path(session, address)
         updated = OmegaConf.create(dict(session))
         OmegaConf.update(updated, _key(address.path), value, merge=False)
         return OmegaConf.to_container(updated)
@@ -157,8 +160,61 @@ def write(session: Mapping, address: Address, value: Any) -> dict:
             f"component '{address.component}' is configured with a "
             f"non-mapping value ({entry!r}); it has no keys to address"
         )
+    _check_path(entry, address)
     updated_entry = OmegaConf.create(dict(entry))
     OmegaConf.update(updated_entry, _key(address.path), value, merge=False)
     return framework.with_entry(
         session, address.component, OmegaConf.to_container(updated_entry),
     )
+
+
+def _index(segment: str, items: list) -> int | None:
+    """`segment` as a position in `items`, or None if it is not one."""
+    if not segment.isdigit():
+        return None
+    position = int(segment)
+    return position if position < len(items) else None
+
+
+def _check_path(base: Mapping, address: Address) -> None:
+    """Refuse a write that `OmegaConf.update` would get wrong: a position
+    past a list's end, a name on a list, or a key under a value that is not
+    a mapping (it would be replaced by one). A missing key, or `null`, is
+    filled in: that is how an override adds a setting."""
+    value: Any = base
+    for depth, segment in enumerate(address.path[:-1]):
+        if isinstance(value, Mapping):
+            if segment not in value:
+                return
+            value = value[segment]
+        elif isinstance(value, list):
+            value = value[_list_position(segment, value, address, depth)]
+        if value is None:
+            return
+        if not isinstance(value, (Mapping, list)):
+            raise ValueError(
+                f"{address.describe()}: {_where(address, depth + 1)} is {value!r}, not "
+                f"a mapping or a list, so it has no '{address.path[depth + 1]}'"
+            )
+    if isinstance(value, list):
+        _list_position(address.path[-1], value, address, len(address.path) - 1)
+
+
+def _list_position(segment: str, items: list, address: Address, depth: int) -> int:
+    position = _index(segment, items)
+    if position is None:
+        within = _where(address, depth)
+        raise ValueError(
+            f"{address.describe()}: {within} is a list of {len(items)} item(s); "
+            f"'{segment}' is not one of its positions (0-{len(items) - 1})" if items else
+            f"{address.describe()}: {within} is an empty list; it has no '{segment}'"
+        )
+    return position
+
+
+def _where(address: Address, depth: int) -> str:
+    """The first `depth` segments of `address`, as a reader names them."""
+    path = _key(address.path[:depth])
+    if address.component is None:
+        return path or "the session"
+    return f"{address.component}.{path}" if path else f"the {address.component} entry"
