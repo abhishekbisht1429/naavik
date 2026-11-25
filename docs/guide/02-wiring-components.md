@@ -390,6 +390,17 @@ relationships without a shared lifecycle phase; cadence mismatches; and cycles.
 The resulting order controls resource setup, hook callbacks, and step execution.
 Teardown and post-iteration hook callbacks use reverse order.
 
+**Hook tiers.** Hooks run around the steps tier by tier (`HookTier`), the
+outermost first: an outer tier's `pre_session` and `pre_iteration_callback`
+run before an inner tier's, and its `post_iteration_callback` and
+`post_session` after. Inside a tier, hooks keep the dependency order above.
+Every hook is in `HookTier.DEFAULT` unless registered otherwise
+(`@hook(name, tier=...)`). `HookTier.OUTERMOST` is the framework's own and
+holds the `checkpointer`, so a checkpoint is saved only once every other hook
+is done with the iteration; registering another hook there is refused. A hook
+ordered after a hook of an inner tier (for example, an inner hook that wraps
+an outer one) is refused when the session is built.
+
 Activating a component automatically activates its recursive dependency and
 wrapping-target closure when each omitted dependency can be built without
 configuration (see [Selecting components](#selecting-components)). Activation

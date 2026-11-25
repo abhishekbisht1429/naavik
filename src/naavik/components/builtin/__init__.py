@@ -1,6 +1,6 @@
 """Built-in component implementations registered by the component package."""
 
-from naavik.components.builtin.checkpointing import Checkpointer
+from naavik.components.builtin.checkpointing import CheckpointSaved, Checkpointer
 from naavik.components.builtin.analysis import AnalysisLogger, AnalysisMetricsRecorder
 from naavik.components.builtin.computation import (
     AnalysisForward,
@@ -63,6 +63,7 @@ __all__ = [
     "AttentionPooledEncoder",
     "BackboneWithHead",
     "Backward",
+    "CheckpointSaved",
     "Checkpointer",
     "ClipGradients",
     "Compute",

@@ -3,7 +3,7 @@ from collections import ChainMap
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from naavik.components.base import Component, Hook, Resource, Step
+from naavik.components.base import _HOOK_TIER, Component, Hook, HookTier, Resource, Step
 from naavik.components.config import reserved_config_names
 from naavik.components.dependencies import (
     dependency_decorator,
@@ -258,17 +258,47 @@ def hook(
         *,
         session_type: str | None = None,
         deprecated: str | None = None,
+        tier: HookTier = HookTier.DEFAULT,
 ):
     """Register a Hook under `name`. `deprecated` says what replaces it:
     a session building it then warns with that text (a FutureWarning, which
-    Python shows: configs are written by users)."""
-    return _component(
+    Python shows: configs are written by users). `tier` is where it runs
+    around the steps (`HookTier`; `OUTERMOST` is the framework's own)."""
+    if not isinstance(tier, HookTier):
+        raise TypeError(f"tier must be a HookTier; got {tier!r}")
+    register = _component(
         name,
         expected_type=Hook,
         overwrite=overwrite,
         session_type=session_type,
         deprecated=deprecated,
     )
+
+    def wrapper(cls):
+        if tier is HookTier.OUTERMOST and not _is_framework_class(cls):
+            raise ValueError(
+                f"Hook '{name}' ({cls.__module__}.{cls.__qualname__}) cannot "
+                "be registered in HookTier.OUTERMOST: that tier is the "
+                "framework's own, so that what it holds (the checkpointer) "
+                "runs after every other hook. Leave tier at its default."
+            )
+        registered = cls.__dict__.get(_HOOK_TIER)
+        if registered is not None and registered is not tier:
+            raise ValueError(
+                f"Hook '{name}' ({cls.__qualname__}) is already registered in "
+                f"HookTier.{registered.name}; a class runs in one tier, so it "
+                f"cannot also be registered in HookTier.{tier.name}"
+            )
+        cls = register(cls)
+        setattr(cls, _HOOK_TIER, tier)
+        return cls
+
+    return wrapper
+
+
+def _is_framework_class(cls: type) -> bool:
+    module = cls.__module__
+    return module == "naavik" or module.startswith("naavik.")
 
 
 def resource(

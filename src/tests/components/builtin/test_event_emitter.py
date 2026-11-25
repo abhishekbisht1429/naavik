@@ -45,8 +45,9 @@ def test_a_session_run_without_the_engine_writes_its_own_log(tmp_path):
         next(session)
         next(session)
 
-    found = [entry for entry in _types_and_indexes(session) if entry[0] != "session.metrics"]
-    assert found == [                                   # the default recorder's left out
+    found = [entry for entry in _types_and_indexes(session)    # the defaults' own left out
+             if entry[0] == "test.step" or entry[0].startswith("writer.")]
+    assert found == [
         ("writer.opened", 1, None), ("test.step", 1, 1), ("test.step", 1, 2), ("writer.closed", 1, None)]
     reader = events.EventReader(session_event_store(session.session_config.session_dir))
     assert reader.snapshot().closed == ENDED            # teardown claims no outcome

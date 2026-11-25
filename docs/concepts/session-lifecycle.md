@@ -27,6 +27,8 @@ Each iteration
     +-- selected IterationHook.pre_iteration_callback()
     +-- Step.run() in dependency order
     +-- selected IterationHook.post_iteration_callback() in reverse order
+    |   (hooks run tier by tier, the outermost around the rest: the
+    |   checkpointer, in HookTier.OUTERMOST, saves last)
     +-- clear iteration_context
     |
 Exit session

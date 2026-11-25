@@ -13,10 +13,12 @@ from torch import nn
 
 from naavik.components import (
     ExtendableComponent,
+    HookTier,
     LifecycleHook,
     Stateful,
 )
-from naavik.components import hook, rank_zero_only
+from naavik import events
+from naavik.components import hook, rank_zero_only, requires_resource
 from naavik.components.base import ComponentDependencyError
 from naavik.components.config_schema import (
     parse_component_config,
@@ -72,8 +74,20 @@ class CheckpointerConfig:
                             f"got {self.checkpoint_first!r}")
 
 
+@events.event_type("checkpoint.saved")
+@dataclass(frozen=True)
+class CheckpointSaved:
+    """The `checkpointer` saved the session (`Checkpointer.load_checkpoint(path)`
+    reads it back)."""
+
+    path: str
+    #: The session's iteration when it was saved.
+    iteration: int
+
+
 @rank_zero_only
-@hook("checkpointer")
+@requires_resource("event_emitter")
+@hook("checkpointer", tier=HookTier.OUTERMOST)    # saves after every other hook
 class Checkpointer(LifecycleHook, Stateful, ExtendableComponent):
 
     config_schema = CheckpointerConfig
@@ -119,10 +133,16 @@ class Checkpointer(LifecycleHook, Stateful, ExtendableComponent):
             return
 
         print("Creating checkpoint...")
-        self.save_checkpoint(
+        path = self.save_checkpoint(
             session,
             os.path.join(self._checkpoints_dir, timestamp_str()),
         )
+        # In a session the emitter is always there (it is required); a
+        # checkpointer built directly or unpickled on its own has no session,
+        # so no session's events to record into, and saves all the same.
+        if self.has_dependency("event_emitter"):
+            self.get_dependency("event_emitter").emit(
+                CheckpointSaved(os.fspath(path), session.iteration))
 
     @override
     def get_state(self) -> Any:

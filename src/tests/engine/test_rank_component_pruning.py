@@ -78,6 +78,7 @@ def test_a_secondary_rank_drops_only_the_rank_zero_only_components(tmp_path):
         "it_3d45_model",
         "it_3d45_train",
         "it_3d45_rank0_hook",
+        "event_emitter",            # the checkpointer's; on every rank
     }
 
 
@@ -92,6 +93,7 @@ def test_rank_zero_keeps_every_configured_component(tmp_path):
         "it_3d45_rank0_hook",
         "logger",
         "checkpointer",
+        "event_emitter",
     }
 
 
@@ -105,6 +107,7 @@ def test_the_config_key_keeps_a_component_off_a_secondary_rank(tmp_path):
         "ddp",
         "it_3d45_model",
         "it_3d45_train",
+        "event_emitter",
     }
 
 
