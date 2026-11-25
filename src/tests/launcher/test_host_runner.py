@@ -374,3 +374,18 @@ def test_the_remote_process_probe_checks_owners_on_their_host():
     assert probe.is_alive(Owner(host=me.host, pid=me.pid, start_time="0")) is False
     assert probe.is_alive(Owner(host="elsewhere", pid=me.pid, start_time=me.start_time)) is None
     assert probe.is_alive(Owner(job_ref="h1.1")) is None
+
+
+def test_a_job_whose_runner_is_starting_is_pending_until_its_runner_is_gone(host):
+    # Between the runner's spawn (submit returned its ref) and the runner
+    # writing its job file, the job is starting, not ended.
+    import subprocess
+
+    starting = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        ref = "h%d.%s" % (starting.pid, host_runner.process_start_time(starting.pid))
+        assert job_states(LocalExecutor())([ref]) == {ref: "pending"}
+    finally:
+        starting.kill()
+        starting.wait()
+    assert job_states(LocalExecutor())([ref]) == {}

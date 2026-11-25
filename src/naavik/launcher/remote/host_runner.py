@@ -535,6 +535,12 @@ def live_states(refs=None):
             continue
     wanted = None if refs is None else set(refs)
     states = {}
+    # A runner just started writes its job file only once it has started up;
+    # until then a job asked for by ref whose runner is alive is starting,
+    # not gone (one that died before writing it stays absent).
+    for ref in sorted((wanted or set()) - set(found)):
+        if ref_alive(ref):
+            states[ref] = PENDING
     for ref in sorted(found):
         if wanted is not None and ref not in wanted:
             continue
