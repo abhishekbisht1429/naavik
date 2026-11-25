@@ -223,8 +223,8 @@ steps:
 hooks:
   progress:
     call_every: 1
-  logger:
-    log_every: 1
+  metrics_recorder:
+    call_every: 1
   checkpointer:
     checkpoint_every: 5
 ```

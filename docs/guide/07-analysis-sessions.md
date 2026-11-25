@@ -50,7 +50,7 @@ instead, declare `@reads("logits")` and accept `logits` in its `run` method.
 ## Configuring the source checkpoint
 
 An analysis configuration is a session file like a training one. The shared
-`trained_model` resource and analysis logger are default roots. Because the
+`trained_model` resource and the analysis `metrics_recorder` are default roots. Because the
 trained-model resource has no default checkpoint, configure its checkpoint
 path in the component mapping:
 

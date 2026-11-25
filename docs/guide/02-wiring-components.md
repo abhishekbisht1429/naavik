@@ -39,9 +39,9 @@ contain it receive a migration error.
 `session.activate_component(name, config)` does the same thing programmatically
 for a component added after the session was built.
 
-`TrainingSession` activates `logger` and `checkpointer` by default.
+`TrainingSession` activates `metrics_recorder` and `checkpointer` by default.
 `AnalysisSession` instead activates `trained_model` and its analysis-specific
-`logger`. Both special entries and component dependencies support role
+`metrics_recorder`. Both special entries and component dependencies support role
 bindings.
 
 ## Role bindings
@@ -73,7 +73,7 @@ target may name a particular *instance* of a component (see
 a role name may not, because a role is what a component class declares and a
 class cannot know which instance it will be handed. Binding chains, cycles,
 unknown or ambiguous targets, category changes, and top-level role
-configuration are rejected. Built-in defaults such as `logger` and `checkpointer` can be replaced
+configuration are rejected. Built-in defaults such as `metrics_recorder` and `checkpointer` can be replaced
 through the same mechanism. `ddp.rank_zero_components` may contain either role
 or implementation names; a bound DDP resource must support the same `config`
 and `rank` construction interface as the built-in resource.
