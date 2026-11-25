@@ -1,0 +1,248 @@
+"""The component catalog (`naavik.components.catalog`) and the JSON Schema
+exporter (`naavik.components.json_schema`): what components are and
+accept, read from the code at the moment it is asked."""
+
+from __future__ import annotations
+
+import ast
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
+
+import pytest
+
+import naavik
+from naavik.components import LifecycleHook, Step, hook, reads, requires_resource, step, writes
+from naavik.components.catalog import (
+    EVENT_TYPE_MODULES,
+    SESSION_TYPES,
+    component_catalog,
+    component_entry,
+    event_catalog,
+    role_catalog,
+)
+from naavik.components.json_schema import (
+    UNTYPED_KEYWORD,
+    SchemaExportError,
+    SchemaMarker,
+    json_schema,
+)
+from naavik.components.__main__ import main as components_cli
+from naavik.cli import main as naavik_cli
+
+
+# The exporter -----------------------------------------------------------------------------
+
+
+class Minimum(SchemaMarker):
+    def __init__(self, value):
+        self.value = value
+
+    def keywords(self):
+        return {"minimum": self.value}
+
+
+class Spec(TypedDict):
+    """A nested spec."""
+
+    name: str
+    kwargs: NotRequired[dict[str, Any]]
+
+
+@dataclass
+class Inner:
+    depth: int = 1
+
+
+@dataclass
+class Example:
+    """An example config.
+
+    With a second paragraph."""
+
+    every: Annotated[int, Minimum(1)]
+    rate: float = 0.5
+    label: str | None = None
+    mode: Literal["fast", "slow"] = "fast"
+    names: list[str] = field(default_factory=list)
+    pair: tuple[int, str] = (1, "a")
+    sizes: tuple[int, ...] = ()
+    options: dict[str, float] = field(default_factory=dict)
+    spec: Spec | None = None
+    inner: Inner = field(default_factory=Inner)
+    anything: Any = None
+    flag: bool = False
+
+
+def test_a_dataclass_exports_each_field_with_its_type_and_default():
+    schema = json_schema(Example, title="example")
+    properties = schema["properties"]
+
+    assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+    assert schema["title"] == "example"
+    assert schema["description"].startswith("An example config.")
+    assert schema["type"] == "object" and schema["additionalProperties"] is False
+    assert schema["required"] == ["every"]
+    assert properties["every"] == {"type": "integer", "minimum": 1}
+    assert properties["rate"] == {"type": "number", "default": 0.5}
+    assert properties["label"] == {"type": ["string", "null"], "default": None}
+    assert properties["mode"] == {"enum": ["fast", "slow"], "default": "fast"}
+    assert properties["names"] == {"type": "array", "items": {"type": "string"}, "default": []}
+    assert properties["pair"]["prefixItems"] == [{"type": "integer"}, {"type": "string"}]
+    assert properties["pair"]["default"] == [1, "a"]
+    assert properties["sizes"] == {"type": "array", "items": {"type": "integer"}, "default": []}
+    assert properties["options"] == {"type": "object", "additionalProperties": {"type": "number"},
+                                     "default": {}}
+    assert properties["inner"]["properties"] == {"depth": {"type": "integer", "default": 1}}
+    assert properties["anything"] == {UNTYPED_KEYWORD: True, "default": None}
+    assert properties["flag"] == {"type": "boolean", "default": False}
+
+
+def test_a_typed_dict_exports_its_keys_and_which_are_required():
+    [spec, null] = json_schema(Example)["properties"]["spec"]["anyOf"]
+
+    assert null == {"type": "null"}
+    assert spec["description"] == "A nested spec."
+    assert spec["required"] == ["name"]
+    assert spec["additionalProperties"] is False
+    assert spec["properties"] == {
+        "name": {"type": "string"},
+        "kwargs": {"type": "object", "additionalProperties": {UNTYPED_KEYWORD: True}},
+    }
+
+
+def test_an_annotation_it_cannot_describe_is_refused_with_the_field_named():
+    @dataclass
+    class Odd:
+        handler: object = None
+
+    with pytest.raises(SchemaExportError, match=r"Odd\.handler"):
+        json_schema(Odd)
+
+
+# The catalog ------------------------------------------------------------------------------
+
+
+def test_every_registered_component_of_each_session_type_has_a_json_entry():
+    for session_type in SESSION_TYPES:
+        entries = component_catalog(session_type)
+        assert entries and [entry.name for entry in entries] == sorted(entry.name for entry in entries)
+        for entry in entries:
+            exported = json.loads(json.dumps(entry.as_json()))
+            assert exported["name"] == entry.name
+            assert session_type in exported["session_types"]
+            assert exported["config_schema"]["type"] == "object"
+
+
+def test_a_component_is_described_from_its_registration_as_it_is_now():
+    @requires_resource("event_emitter")
+    @reads("logits")
+    @writes("loss")
+    @step("catalog_probe")
+    class Probe(Step):
+        """Compute a loss.
+
+        More detail."""
+
+        @dataclass
+        class Config:
+            scale: float = 1.0
+
+        config_schema = Config
+
+        def run(self, session, logits):
+            return {"loss": logits}
+
+    entry = component_entry("catalog_probe")
+    assert (entry.kind, entry.summary, entry.reads, entry.writes) == (
+        "step", "Compute a loss.", ("logits",), ("loss",))
+    assert [(d.name, d.kind) for d in entry.dependencies] == [("event_emitter", "resource")]
+    assert entry.config_schema["properties"] == {"scale": {"type": "number", "default": 1.0}}
+    assert entry.implementation.endswith("Probe")
+
+    @step("catalog_probe", overwrite=True)
+    class Replaced(Step):
+        """Replaced."""
+
+        def run(self, session):
+            return {}
+
+    assert component_entry("catalog_probe").summary == "Replaced."      # never a stored copy
+
+
+def test_a_component_without_a_config_schema_is_exported_as_untyped():
+    @hook("catalog_untyped_probe")
+    class Untyped(LifecycleHook):
+        call_every = 1
+
+    schema = component_entry("catalog_untyped_probe").config_schema
+    assert schema["type"] == "object" and schema[UNTYPED_KEYWORD] is True
+
+
+def test_an_unknown_component_or_session_type_is_refused_by_name():
+    with pytest.raises(KeyError, match="no component 'no_such_component'"):
+        component_entry("no_such_component")
+    with pytest.raises(ValueError, match="unknown session type 'neither'"):
+        component_catalog("neither")
+
+
+def test_each_declared_role_is_listed_with_its_kind():
+    for session_type in SESSION_TYPES:
+        roles = role_catalog(session_type)
+        assert roles
+        assert all(role.kind in {"resource", "stateful_resource", "hook", "step"} for role in roles)
+
+
+# Event types ------------------------------------------------------------------------------
+
+
+def test_every_framework_event_type_is_in_the_event_catalog():
+    names = {entry.name for entry in event_catalog()}
+
+    assert {"writer.opened", "session.metrics", "checkpoint.saved", "mission.submitted",
+            "launch.started", "operation.progress", "output.text"} <= names
+    for entry in event_catalog():
+        json.dumps(entry.as_json())
+        assert entry.data_schema["title"] == entry.name
+
+
+def test_every_module_defining_event_types_is_imported_by_the_event_catalog():
+    root = Path(naavik.__file__).parent
+    defining = set()
+    for path in root.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.ClassDef) and any(_is_event_type(d) for d in node.decorator_list):
+                defining.add(".".join(path.relative_to(root.parent).with_suffix("").parts))
+    assert defining == set(EVENT_TYPE_MODULES)
+
+
+def _is_event_type(decorator) -> bool:
+    """`@event_type(...)` or `@events.event_type(...)`."""
+    function = decorator.func if isinstance(decorator, ast.Call) else decorator
+    return getattr(function, "attr", getattr(function, "id", None)) == "event_type"
+
+
+# CLI --------------------------------------------------------------------------------------
+
+
+def test_the_cli_lists_components_and_prints_one_entry_as_json(capsys):
+    assert naavik_cli(["components", "list"]) == 0
+    listed = capsys.readouterr().out
+    assert "metrics_recorder" in listed and "checkpointer" in listed
+
+    assert components_cli(["schema", "metrics_recorder"]) == 0
+    entry = json.loads(capsys.readouterr().out)
+    assert entry["name"] == "metrics_recorder"
+    assert "call_every" in entry["config_schema"]["properties"]
+
+    assert components_cli(["list", "--session-type", "analysis", "--json"]) == 0
+    assert {"trained_model", "metrics_recorder"} <= {e["name"] for e in json.loads(
+        capsys.readouterr().out)}
+
+
+def test_the_cli_refuses_an_unknown_component_or_package(capsys):
+    assert components_cli(["schema", "no_such_component"]) == 2
+    assert "no component 'no_such_component'" in capsys.readouterr().err
+    assert components_cli(["list", "--components-package", "no_such_package_here"]) == 2
+    assert "cannot import --components-package" in capsys.readouterr().err

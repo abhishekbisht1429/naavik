@@ -27,6 +27,7 @@ You can also use `navik` or `python -m naavik.cli`:
 | `naavik show-site-interpreter` | print a site interpreter's identity | [Running missions](../guide/08-missions.md#1-the-hosts-file-your-machines-on-your-machine) |
 | `naavik summarize ROOT... [--runs RUN] [--mission MISSION]` | compare sessions | [Comparing sessions](../guide/12-comparing-sessions.md) |
 | `naavik runs list / show / diff / sync` | every recorded run | [Every run is recorded](../guide/13-run-registry.md) |
+| `naavik components list / schema NAME` | the registered components and the configuration each accepts | [`naavik components`](#naavik-components) |
 
 `naavik <command> --help` lists every option. The earlier entry points run
 the same code: `python -m naavik.hpc <command>` and
@@ -67,6 +68,24 @@ record. Also `python -m naavik.runs`.
 on standard error when a run is not found, is ambiguous, or the registry is
 turned off. Environment variables: `NAAVIK_RUNS=PATH|off`,
 `NAAVIK_RUNS_SNAPSHOT=0`.
+
+## `naavik components`
+
+The component catalog: every component registered for a session type (the
+built-ins and those of a `components_package`), read from the code each
+time it is asked, so it never falls behind it. Also `python -m
+naavik.components`.
+
+| Command | Does |
+|---|---|
+| `naavik components list [--session-type training\|analysis] [--components-package PKG] [--json]` | each registered name, its kind (`resource`, `stateful_resource`, `hook`, `step`) and summary; `--json`: every entry |
+| `naavik components schema NAME [--session-type T] [--components-package PKG]` | one component's entry as JSON: kind, class, session types, dependencies, context keys read and written, `singleton` / `rank_zero_only`, deprecation, and the JSON Schema (2020-12) of its configuration |
+
+`--components-package PKG` imports that package first, as a session naming
+it does. In a schema, a field whose annotation leaves the value open
+(`Any`) is marked `"x-naavik-untyped": true`. Exit status `2` with the
+reason on standard error for an unknown component or a package that cannot
+be imported.
 
 ## Session summaries
 
