@@ -8,6 +8,17 @@ class HpcError(Exception):
     """An HPC batch operation could not proceed."""
 
 
+class NotFound(HpcError, LookupError):
+    """What was asked for does not exist: no mission (receipt), run, or
+    experiment by that name. A client tells it from other failures by its
+    type, never by its message."""
+
+
+class Ambiguous(HpcError, LookupError):
+    """What was asked for names more than one thing (a run id's prefix
+    shared by several runs); a longer name picks one."""
+
+
 class ProblemKind(str, Enum):
     """What kind of problem, for a client to act on (offer the nearest key,
     add a missing one, mark a value). Clients branch on the kind, never on

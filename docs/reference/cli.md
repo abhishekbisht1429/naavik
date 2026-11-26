@@ -28,7 +28,7 @@ You can also use `navik` or `python -m naavik.cli`:
 | `naavik show-site-interpreter` | print a site interpreter's identity | [Running missions](../guide/08-missions.md#1-the-hosts-file-your-machines-on-your-machine) |
 | `naavik summarize ROOT... [--runs RUN] [--mission MISSION]` | compare sessions | [Comparing sessions](../guide/12-comparing-sessions.md) |
 | `naavik runs list / show / diff / sync` | every recorded run | [Every run is recorded](../guide/13-run-registry.md) |
-| `naavik components list / schema NAME` | the registered components and the configuration each accepts | [`naavik components`](#naavik-components) |
+| `naavik components list / schema NAME / roles / events` | the registered components and the configuration each accepts, the declared roles, the event types | [`naavik components`](#naavik-components) |
 | `naavik bridge [--port PORT] [--no-browser]` | the control room's local server for this repository (in progress: its API so far) | [`naavik bridge`](#naavik-bridge) |
 
 `naavik <command> --help` lists every option. The earlier entry points run
@@ -82,6 +82,8 @@ naavik.components`.
 |---|---|
 | `naavik components list [--session-type training\|analysis] [--components-package PKG] [--json]` | each registered name, its kind (`resource`, `stateful_resource`, `hook`, `step`) and summary; `--json`: every entry |
 | `naavik components schema NAME [--session-type T] [--components-package PKG]` | one component's entry as JSON: kind, class, session types, dependencies, context keys read and written, `singleton` / `rank_zero_only`, deprecation, and the JSON Schema (2020-12) of its configuration |
+| `naavik components roles [--session-type T] [--components-package PKG] [--json]` | the roles declared for a session type, with their kind and description |
+| `naavik components events [--components-package PKG] [--json]` | every event type: name, version, delivery, summary; `--json` adds the JSON Schema of its data |
 
 `--components-package PKG` imports that package first, as a session naming
 it does. A schema is read from the `config_schema` annotations, the same
@@ -107,8 +109,22 @@ delivery, and the JSON Schema of its data).
 The control room's server, for the repository it is started in. It needs
 `pip install 'naavik[bridge]'` (FastAPI and uvicorn); without them it exits
 with status `2` naming the extra. Also `python -m naavik.bridge`. It is
-being built: so far it serves `GET /api/v1/meta` and the API's OpenAPI
-description, `/api/v1/openapi.json`.
+being built: so far it reads (`GET`, under `/api/v1`; the OpenAPI
+description is `/api/v1/openapi.json`):
+
+| Route | Gives |
+|---|---|
+| `/meta` | the naavik and API versions, the repository |
+| `/missions?since&name&live&active&all_hosts&cursor&limit` | the missions, newest first, a page at a time, as `naavik missions` lists them |
+| `/missions/MISSION` | its experiments and setup steps, read on its host and queue |
+| `/missions/MISSION/experiments/NAME` | one experiment: state, record, session config, attempts, checkpoints |
+| `/runs?cursor&limit`, `/runs/RUN`, `/runs/A/diff/B?all_keys` | the run registry, as `naavik runs list / show / diff` (a run by the start of its id) |
+| `/catalog/components[/NAME]`, `/catalog/roles`, `/catalog/events` (`?session_type&components_package`) | the repository's component catalog, read in a separate process, so the project's code never runs in the bridge |
+
+A listing's `next_cursor` asks for its next page (none on the last); a
+cursor that names nothing is refused (`invalid_cursor`). Something that
+does not exist is `404` `not_found`; a run id's start shared by several runs
+`409` `ambiguous`; a host out of reach `502` `host_unreachable`.
 
 | Option | Does |
 |---|---|

@@ -9,7 +9,7 @@ from typing import Any
 
 from naavik.launcher.actions.hosts import HostSelection, load_host, require_tools, target_ports
 from naavik.launcher.actions.reporting import Reporter
-from naavik.launcher.errors import HpcError
+from naavik.launcher.errors import HpcError, NotFound
 
 
 def load_receipt(mission: str, receipts_dir: Path | None = None) -> tuple[Path, dict]:
@@ -22,7 +22,7 @@ def load_receipt(mission: str, receipts_dir: Path | None = None) -> tuple[Path, 
     if not path.is_file():
         path = Path(receipts_dir or default_receipts_dir()) / f"{mission}.json"
     if not path.is_file():
-        raise HpcError(f"no receipt for {mission} (looked at {path})")
+        raise NotFound(f"no receipt for {mission} (looked at {path})")
     try:
         receipt = json.loads(path.read_text())
     except ValueError as error:

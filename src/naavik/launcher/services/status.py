@@ -35,6 +35,14 @@ class Row:
     #: with every live row, and also after its record is written while its
     #: wrapper is still running (and still writing its log).
     in_queue: bool = False
+    #: An experiment's overrides as its table records them (each
+    #: `{"address": ..., "value": ...}`; `values` is their text). None for a step.
+    variant: list | None = None
+    #: The attempt the state is about: 1, or the latest `resume` that
+    #: reached the scheduler. None for a step.
+    attempt: int | None = None
+    #: The record the state was read from, when there is one.
+    record: dict | None = None
 
 
 #: Slurm job states after which a job holds nothing and will not run again.
@@ -224,7 +232,7 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
             state, detail = _record_state(record)
         else:
             state, detail = node["status"], ""
-        rows.append(Row(node_id, "", state, detail))
+        rows.append(Row(node_id, "", state, detail, record=record))
     for node_id, node in nodes.items():
         if not _is_group(node_id, node):
             continue
@@ -248,10 +256,18 @@ def _task_row(line, group, files, receipt, attempts, live, node, rows) -> None:
     experiment's config file, shown first in its values)."""
     fields = line.split("\t")
     index, task, variant, config, _hash = fields[:5]
-    values = _variant_text(json.loads(variant))
+    overrides = json.loads(variant)
+    values = _variant_text(overrides)
     if len(fields) > 5 and fields[5]:
         values = " ".join(item for item in (f"config={fields[5]}", values) if item)
     record = files.records.get(f"{config.rsplit('/', 1)[0]}/record.json")
+    attempt = attempts.get((group, int(index)), (1, None))[0]
+    start = len(rows)
+    _task_state_row(task, values, index, group, record, receipt, attempts, live, node, rows)
+    rows[start] = dataclasses.replace(rows[start], variant=overrides, attempt=attempt, record=record)
+
+
+def _task_state_row(task, values, index, group, record, receipt, attempts, live, node, rows) -> None:
     if (group, int(index)) in attempts:
         attempt, attempt_node = attempts[(group, int(index))]
         rows.append(_attempt_row(task, values, group, index, attempt, attempt_node,

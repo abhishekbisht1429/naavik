@@ -4,11 +4,14 @@
 a session type (the built-ins and whatever a `components_package`
 registered): its kind, dependencies, context keys, decorations and the
 JSON Schema of its configuration. `role_catalog` describes the declared
-roles, `event_catalog` the event types.
+roles, `event_catalog` the event types. Each entry is written as JSON by
+`as_json` and read back by `from_json`.
 
 Nothing is stored. Each call reads every fact from the place that defines
 it -- the registries, the decorators' class attributes, the class and its
-`config_schema` -- so the catalog cannot fall behind the code.
+`config_schema` -- so the catalog cannot fall behind the code. To read it
+without importing a project's code into this process, see
+`naavik.components.isolated_catalog`.
 """
 
 from __future__ import annotations
@@ -93,6 +96,14 @@ class ComponentEntry:
             "config_schema": self.config_schema,
         }
 
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "ComponentEntry":
+        """The entry `as_json` wrote."""
+        return cls(**{**data, "session_types": tuple(data["session_types"]),
+                      "dependencies": tuple(Dependency(**item) for item in data["dependencies"]),
+                      "reads": tuple(data["reads"]), "writes": tuple(data["writes"]),
+                      "activates": tuple(data["activates"])})
+
 
 @dataclass(frozen=True)
 class RoleEntry:
@@ -106,6 +117,10 @@ class RoleEntry:
 
     def as_json(self) -> dict[str, Any]:
         return dict(vars(self))
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "RoleEntry":
+        return cls(**data)
 
 
 @dataclass(frozen=True)
@@ -121,6 +136,10 @@ class EventTypeEntry:
 
     def as_json(self) -> dict[str, Any]:
         return dict(vars(self))
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "EventTypeEntry":
+        return cls(**data)
 
 
 def component_catalog(session_type: str = TRAINING_SESSION_TYPE) -> list[ComponentEntry]:

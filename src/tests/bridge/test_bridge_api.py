@@ -14,7 +14,17 @@ from naavik.bridge.api import BridgeSettings, create_app  # noqa: E402
 from naavik.bridge.api.auth import API_PREFIX, SECURITY_HEADERS, new_token  # noqa: E402
 from naavik.bridge.api.errors import ApiError  # noqa: E402
 from naavik.bridge.api.paths import confined  # noqa: E402
-from naavik.launcher.errors import Location, Problem, ProblemKind  # noqa: E402
+from naavik.components.isolated_catalog import CatalogError, CatalogTimeout  # noqa: E402
+from naavik.launcher.errors import (  # noqa: E402
+    Ambiguous,
+    HpcError,
+    Location,
+    NotFound,
+    PlanError,
+    Problem,
+    ProblemKind,
+)
+from naavik.launcher.ports.ssh import TransportError  # noqa: E402
 
 PORT = 8790
 BASE = f"http://127.0.0.1:{PORT}"
@@ -124,9 +134,101 @@ def test_errors_take_the_one_shape(app, client, token):
         "code": "not_found", "message": "Not Found", "problems": []}
 
 
+def test_a_crash_is_answered_in_the_one_shape_with_the_headers(app, token, caplog):
+    @app.get("/api/v1/probe-crash")
+    def crashing() -> None:
+        raise ValueError("probe broke")
+
+    client = TestClient(app, base_url=BASE, raise_server_exceptions=False)
+    response = client.get("/api/v1/probe-crash", headers=authorized(token))
+    assert response.status_code == 500 and response.json() == {
+        "code": "internal_error", "message": "the bridge failed: ValueError: probe broke",
+        "problems": []}
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "probe broke" in caplog.text and "Traceback" in caplog.text
+
+
+def test_a_crash_after_the_response_started_is_not_hidden(app, token):
+    from fastapi.responses import StreamingResponse
+
+    @app.get("/api/v1/probe-stream")
+    def streaming() -> StreamingResponse:
+        def chunks():
+            yield b"first"
+            raise ValueError("mid-stream")
+
+        return StreamingResponse(chunks())
+
+    with pytest.raises(ValueError, match="mid-stream"):
+        TestClient(app, base_url=BASE).get("/api/v1/probe-stream", headers=authorized(token))
+
+
 def test_starting_and_stopping_the_app_passes_the_guard(app, token):
     with TestClient(app, base_url=BASE) as client:
         assert client.get("/api/v1/meta", headers=authorized(token)).status_code == 200
+
+
+@pytest.mark.parametrize("error, status, code", [
+    (NotFound("no such thing"), 404, "not_found"),
+    (Ambiguous("2 runs"), 409, "ambiguous"),
+    (TransportError("cluster", "connection refused"), 502, "host_unreachable"),
+    (PlanError(["a.yaml: bad"]), 422, "invalid"),
+    (HpcError("it failed"), 400, "failed"),
+    (CatalogTimeout("took over 60 s"), 504, "catalog_timeout"),
+    (CatalogError("cannot import"), 422, "catalog_failed"),
+])
+def test_a_domain_error_is_answered_by_its_type(app, client, token, error, status, code):
+    @app.get("/api/v1/probe-domain-error")
+    def failing() -> None:
+        raise error
+
+    response = client.get("/api/v1/probe-domain-error", headers=authorized(token))
+    assert response.status_code == status and response.json()["code"] == code
+    assert response.json()["problems"][0]["message"] == str(error)
+
+
+def test_a_domain_route_serves_its_result_as_its_model_with_its_warnings(app, client, token):
+    from dataclasses import dataclass
+
+    from fastapi import APIRouter, Depends
+
+    from naavik.bridge.api.v1.routing import Page, Reading, Reported, domain_route
+
+    @dataclass
+    class Thing:
+        name: str
+        size: int
+
+        @property
+        def doubled(self) -> int:
+            return 2 * self.size
+
+    class ThingModel(Reported):
+        name: str
+        doubled: int
+
+    class Things(Page[ThingModel], Reported):
+        pass
+
+    router = APIRouter()
+
+    @domain_route(router, "/api/v1/probe-thing", ThingModel)
+    def thing(reading: Reading = Depends()):
+        reading.arguments["report"].warning("the probe warns")
+        reading.arguments["report"].info("and informs")
+        return Thing("a", 3)
+
+    @domain_route(router, "/api/v1/probe-things", Things)
+    def things():
+        return {"items": [Thing("a", 1), Thing("b", 2)], "next_cursor": None}
+
+    app.include_router(router)
+    assert client.get("/api/v1/probe-thing", headers=authorized(token)).json() == {
+        "name": "a", "doubled": 6, "warnings": ["the probe warns"]}
+    assert client.get("/api/v1/probe-things", headers=authorized(token)).json() == {
+        "items": [{"name": "a", "doubled": 2, "warnings": []},
+                  {"name": "b", "doubled": 4, "warnings": []}],
+        "next_cursor": None, "warnings": []}
 
 
 def test_the_app_never_runs_without_a_token(tmp_path):

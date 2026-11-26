@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from naavik.launcher.errors import HpcError
+from naavik.launcher.errors import HpcError, NotFound
 from naavik.launcher.services.resume import task_index
 from naavik.launcher.services.status import expand_ranges
 
@@ -73,7 +73,7 @@ def log_path(receipt: dict, tables: dict[str, str], name: str, attempt: int | No
     jobs = task_jobs(receipt, tables)
     if name not in jobs:
         known = sorted(jobs) + sorted(steps)
-        raise HpcError(f"'{name}' is not an experiment or step of this mission (have: {', '.join(known)})")
+        raise NotFound(f"'{name}' is not an experiment or step of this mission (have: {', '.join(known)})")
     if not jobs[name]:
         raise HpcError(f"{name} never reached the scheduler; it has no log")
     if attempt is None:

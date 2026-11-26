@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from naavik.launcher.errors import HpcError
-from naavik.launcher.ports.targets import target_of_receipt
+from naavik.launcher.ports.targets import Target, target_of_receipt
 from naavik.launcher.scheduler import LEGACY_SCHEDULER
 from naavik.launcher.services.status import (
     Row,
@@ -55,6 +55,47 @@ class BatchView:
             return datetime.fromisoformat(self.receipt["created"])
         except (KeyError, TypeError, ValueError):
             return None
+
+    # What a receipt records, typed (`status.receipt_problem` checked it).
+
+    @property
+    def host(self) -> Target | None:
+        """Where it went; None when the receipt does not record it (written
+        before receipts did) or records it incompletely, so one such receipt
+        never breaks a listing of the others."""
+        try:
+            return target_of_receipt(self.receipt)
+        except HpcError:
+            return None
+
+    @property
+    def batch_dir(self) -> str | None:
+        return self.receipt.get("batch_dir")
+
+    @property
+    def description(self) -> str | None:
+        return self.receipt.get("description") or None
+
+    @property
+    def experiment_count(self) -> int | None:
+        return self.receipt.get("task_count")
+
+    @property
+    def status(self) -> str:
+        return self.receipt.get("status", "?")
+
+    @property
+    def error(self) -> str | None:
+        return self.receipt.get("error")
+
+    @property
+    def submitted_from(self) -> str | None:
+        return self.receipt.get("submitted_from")
+
+    @property
+    def attempts(self) -> list[dict]:
+        """Every `resume` of it: attempt, status, and its experiments."""
+        return self.receipt.get("attempts") or []
 
 
 def parse_age(text: str) -> timedelta:
@@ -277,6 +318,10 @@ def format_views(views: list[BatchView], *, live: bool, tasks: bool, origins: bo
     return "\n".join(line.rstrip() for line in lines).rstrip()
 
 
+#: Row fields left out of `naavik missions --json`, which keeps its text form.
+_STRUCTURED_ROW_FIELDS = frozenset({"variant", "attempt", "record"})
+
+
 def as_json(views: list[BatchView], *, tasks: bool) -> list[dict]:
     output = []
     for view in views:
@@ -300,8 +345,10 @@ def as_json(views: list[BatchView], *, tasks: bool) -> list[dict]:
         }
         if tasks:
             # `config_file` only for experiments that have one.
+            # The structured fields (`variant`, `attempt`, `record`) are the API's.
             entry["tasks"] = [{key: value for key, value in row.__dict__.items()
-                               if key != "config_file" or value is not None}
+                               if (key != "config_file" or value is not None)
+                               and key not in _STRUCTURED_ROW_FIELDS}
                               for row in view.rows or []]
         output.append(entry)
     return output

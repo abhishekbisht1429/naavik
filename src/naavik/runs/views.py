@@ -11,6 +11,7 @@ from typing import Any
 
 import yaml
 
+from naavik.runs.compare import flatten, run_differences
 from naavik.runs.ids import run_id_time
 from naavik.runs.registry import Run, parent_of
 
@@ -72,17 +73,8 @@ def as_json(run: Run) -> dict:
 
 
 def checkpoints(run: Run) -> list[tuple[str, Any]]:
-    """(path, iteration) of every complete checkpoint under the run's
-    session directories (derived, not recorded)."""
-    found = []
-    for directory in run.session_dirs:
-        for manifest in sorted(Path(directory).rglob("manifest.json")):
-            try:
-                iteration = json.loads(manifest.read_text()).get("iteration")
-            except (OSError, ValueError):
-                iteration = "?"
-            found.append((str(manifest.parent), iteration))
-    return found
+    """`Run.checkpoints`, kept for callers of this name."""
+    return run.checkpoints()
 
 
 def detail(run: Run, runs: list[Run], root: Path) -> str:
@@ -135,8 +127,9 @@ def detail(run: Run, runs: list[Run], root: Path) -> str:
         for source in session.get("config_sources") or []:
             path = source.get("path") if isinstance(source, dict) else source
             lines.append(f"           from {path}")
-    for path, iteration in checkpoints(run):
-        lines.append(f"checkpoint iteration {iteration}: {path}")
+    for found in run.checkpoints():
+        iteration = "?" if found.iteration is None else found.iteration
+        lines.append(f"checkpoint iteration {iteration}: {found.path}")
     finished = run.finished
     if finished:
         lines.append(f"finished {finished.get('at')} | {finished.get('status')} | last iteration "
@@ -151,15 +144,6 @@ def detail(run: Run, runs: list[Run], root: Path) -> str:
 # Two runs ------------------------------------------------------------------------------
 
 
-def flatten(value: Any, prefix: str = "") -> dict[str, Any]:
-    if isinstance(value, dict):
-        flat = {}
-        for key, item in value.items():
-            flat.update(flatten(item, f"{prefix}.{key}" if prefix else str(key)))
-        return flat or {prefix: {}}
-    return {prefix: value}
-
-
 def config_value(run: Run, root: Path, key: str) -> Any:
     """`key` (dotted) of the run's first session config; KeyError if absent."""
     flat = flatten(run.config(root) or {})
@@ -168,43 +152,30 @@ def config_value(run: Run, root: Path, key: str) -> Any:
     return flat[key]
 
 
-def _ignored(key: str, ignored) -> bool:
-    return any(key == item or key.startswith(f"{item}.") for item in ignored)
-
-
 def difference(a: Run, b: Run, root: Path, ignored=()) -> str:
-    """What differs, leaving out config keys in `ignored` (a key and
-    everything under it): those that differ between runs by construction."""
+    """`run_differences` as the text `naavik runs diff` prints."""
     def text(value):
         return yaml.safe_dump(value, default_flow_style=True).strip() if isinstance(value, (dict, list)) \
             else json.dumps(value) if not isinstance(value, str) else value
 
+    found = run_differences(a, b, root, ignored)
     lines = [f"        {a.run_id} | {b.run_id}"]
-    code_a, code_b = a.record.get("code") or {}, b.record.get("code") or {}
-    if code_a.get("sha") != code_b.get("sha"):
+    if found.code:
+        code_a, code_b = found.code
         lines.append(f"code    {code_text(code_a)} | {code_text(code_b)}")
         if code_a.get("sha") and code_b.get("sha"):
             lines.append(f"        git diff {code_a['sha'][:12]} {code_b['sha'][:12]}")
-    config_a, config_b = flatten(a.config(root) or {}), flatten(b.config(root) or {})
-    skipped = set()
-    for key in sorted(set(config_a) | set(config_b)):
-        left, right = config_a.get(key, "(absent)"), config_b.get(key, "(absent)")
-        if left != right and _ignored(key, ignored):
-            skipped.add(key)
-        elif left != right:
-            lines.append(f"config  {key}: {text(left)} | {text(right)}")
-    env_a, env_b = a.record.get("environment") or {}, b.record.get("environment") or {}
-    for key in sorted(set(env_a) | set(env_b)):
-        if env_a.get(key) != env_b.get(key):
-            lines.append(f"env     {key}: {env_a.get(key)} | {env_b.get(key)}")
-    for rank in sorted(set(a.ranks) | set(b.ranks)):
-        left = (a.ranks.get(rank) or {}).get("name") or (a.ranks.get(rank) or {}).get("device")
-        right = (b.ranks.get(rank) or {}).get("name") or (b.ranks.get(rank) or {}).get("device")
-        if left != right:
-            lines.append(f"rank {rank}  {left} | {right}")
-    if len(lines) == 1:
+    for change in found.config:
+        left = text(change.left) if change.in_left else "(absent)"
+        right = text(change.right) if change.in_right else "(absent)"
+        lines.append(f"config  {change.key}: {left} | {right}")
+    for change in found.environment:
+        lines.append(f"env     {change.key}: {change.left} | {change.right}")
+    for change in found.ranks:
+        lines.append(f"rank {change.key}  {change.left} | {change.right}")
+    if not found.any:
         lines.append("no differences in code, config, environment, or devices")
-    if skipped:
-        lines.append(f"(not compared, they differ by construction: {', '.join(sorted(skipped))}; "
+    if found.not_compared:
+        lines.append(f"(not compared, they differ by construction: {', '.join(found.not_compared)}; "
                      "--all-keys compares them)")
     return "\n".join(lines)

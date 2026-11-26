@@ -1,0 +1,143 @@
+"""Missions and their experiments, read-only (`naavik missions`, `naavik
+status`): `launcher.actions.listing` and `launcher.actions.experiments`."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import Field
+
+from naavik.bridge.api.paging import page
+from naavik.bridge.api.v1.routing import FromDomain, Page, Reading, Reported, domain_route
+
+router = APIRouter(tags=["missions"])
+
+
+class Host(FromDomain):
+    """A machine missions run on (`launcher.ports.targets.Target`)."""
+
+    #: "ssh" or "local".
+    transport: str
+    name: str = Field(validation_alias="host")
+
+
+class Mission(FromDomain):
+    """A launched mission (`services.batches.BatchView`)."""
+
+    mission: str = Field(validation_alias="batch_id")
+    created: datetime | None
+    #: Where it went; None for a receipt from before receipts recorded it.
+    host: Host | None
+    batch_dir: str | None
+    description: str | None
+    experiment_count: int | None
+    status: str
+    error: str | None
+    #: "local" (a receipt here) or "cluster" (found only on its host).
+    origin: str
+    submitted_from: str | None
+    #: What it is doing now (a live listing), or why that is unknown.
+    now: str | None
+    problem: str | None
+    #: Every `resume` of it: attempt, status, and its experiments.
+    attempts: list[dict[str, Any]]
+
+
+class UnreachableHost(FromDomain):
+    name: str
+    reason: str
+
+
+class MissionList(Page[Mission], Reported):
+    #: Hosts of the hosts file that could not be listed (`all_hosts`).
+    unreachable_hosts: list[UnreachableHost]
+
+
+class ExperimentState(FromDomain):
+    """How one experiment, or setup step, stands (`services.status.Row`)."""
+
+    name: str
+    #: Its overrides as text, and as its table records them (`{address,
+    #: value}` each; None for a step).
+    values: str
+    variant: list[dict[str, Any]] | None
+    state: str
+    detail: str
+    #: The attempt the state is about (None for a step).
+    attempt: int | None
+    #: The state is the scheduler's (the job is in its queue).
+    live: bool
+    in_queue: bool
+    waiting: str | None
+    config_file: str | None
+
+
+class MissionStatus(Reported):
+    mission: Mission
+    host: Host
+    #: Why its experiments could not be read (then both lists are empty).
+    problem: str | None
+    experiments: list[ExperimentState]
+    steps: list[ExperimentState]
+
+
+class Attempt(FromDomain):
+    """One job that ran an experiment (`services.control.TaskJob`)."""
+
+    attempt: int
+    #: The scheduler's reference of the job.
+    job_ref: str
+    #: Its log, relative to the mission's directory.
+    log: str
+
+
+class ExperimentCheckpoint(FromDomain):
+    """A complete checkpoint on the host (`services.checkpoints.FoundCheckpoint`)."""
+
+    path: str
+    iteration: int | None
+    total_iterations: int | None
+
+
+class ExperimentDetail(Reported):
+    host: Host
+    experiment: ExperimentState = Field(validation_alias="row")
+    #: The record its state was read from, when there is one.
+    record: dict[str, Any] | None
+    #: The session config it ran; None when its host does not have it.
+    config: dict[str, Any] | None
+    attempts: list[Attempt]
+    checkpoints: list[ExperimentCheckpoint]
+
+
+@domain_route(router, "/missions", MissionList)
+def list_missions(since: str | None = None, name: str | None = None, live: bool = False,
+                  active: bool = False, all_hosts: bool = False, cursor: str | None = None,
+                  limit: int = Query(50), reading: Reading = Depends()):
+    """Every mission launched from here, newest first (`all_hosts`: and
+    those found on every host); `live` adds what each is doing now."""
+    from naavik.launcher.actions.listing import list_missions as listed
+
+    found = listed(**reading.arguments, since=since, name=name, live=live, active=active,
+                   all_hosts=all_hosts)
+    items, next_cursor = page(found.views, lambda view: view.batch_id, cursor=cursor, limit=limit)
+    return {"items": items, "next_cursor": next_cursor,
+            "unreachable_hosts": found.unreachable_hosts}
+
+
+@domain_route(router, "/missions/{mission}", MissionStatus)
+def mission_status(mission: str, reading: Reading = Depends()):
+    """A mission's experiments and setup steps, read on its host and queue."""
+    from naavik.launcher.actions.listing import mission_status as status
+
+    return status(mission, **reading.arguments)
+
+
+@domain_route(router, "/missions/{mission}/experiments/{experiment:path}", ExperimentDetail)
+def experiment_detail(mission: str, experiment: str, reading: Reading = Depends()):
+    """One experiment: its state, record, config, attempts and checkpoints."""
+    from naavik.launcher.actions.experiments import experiment_detail as detail
+
+    return detail(mission, experiment, **reading.arguments)

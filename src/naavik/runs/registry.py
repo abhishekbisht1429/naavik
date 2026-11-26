@@ -13,12 +13,12 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, NamedTuple
 
 import yaml
 
 from naavik import events
-from naavik.runs.ids import is_run_id
+from naavik.runs.ids import is_run_id, run_id_time
 
 #: The variable naming the registry (`naavik.paths.env`: `NAAVIK_RUNS`,
 #: or its earlier name `TRAINING_FRAMEWORK_RUNS`); `off` turns it off.
@@ -199,6 +199,14 @@ def write_rank(run_directory: Path, rank: int, facts: Mapping) -> None:
 # Reading --------------------------------------------------------------------------
 
 
+class RunCheckpoint(NamedTuple):
+    """A complete checkpoint of a run: its directory, and the iteration its
+    manifest records (None when it records none or cannot be read)."""
+
+    path: str
+    iteration: int | None
+
+
 @dataclass
 class Run:
     run_id: str
@@ -235,6 +243,42 @@ class Run:
         if start is not None and start == self.record.get("process_start_time"):
             return RUNNING
         return ENDED_WITHOUT_RECORD
+
+    @property
+    def started(self) -> datetime:
+        """When it started, from its id."""
+        return run_id_time(self.run_id)
+
+    # What its record says, typed.
+
+    @property
+    def host(self) -> str | None:
+        """The machine it ran on."""
+        return self.record.get("host")
+
+    @property
+    def code(self) -> dict | None:
+        """The code it ran (`facts.code_identity`: sha, dirty, snapshot, ...)."""
+        return self.record.get("code")
+
+    @property
+    def launch(self) -> dict:
+        """How it was launched: operation, command, mission and experiment,
+        checkpoint, note."""
+        return self.record.get("launch") or {}
+
+    def checkpoints(self) -> list[RunCheckpoint]:
+        """Every complete checkpoint under its session directories (derived
+        from their manifests, not recorded)."""
+        found = []
+        for directory in self.session_dirs:
+            for manifest in sorted(Path(directory).rglob("manifest.json")):
+                try:
+                    iteration = json.loads(manifest.read_text()).get("iteration")
+                except (OSError, ValueError):
+                    iteration = None
+                found.append(RunCheckpoint(str(manifest.parent), iteration))
+        return found
 
     def config(self, root: Path, index: int = 0) -> dict | None:
         """Session `index`'s resolved config, from the registry `root`."""
@@ -326,9 +370,15 @@ def find_run(root: Path, prefix: str) -> Run:
     prefix = prefix.upper()
     matches = [path for path in Path(root).iterdir()
                if is_run_id(path.name) and path.name.startswith(prefix)] if Path(root).exists() else []
+    if not matches:
+        from naavik.launcher.errors import NotFound
+
+        raise NotFound(f"no run with an id starting with {prefix!r} in {root}")
     if len(matches) != 1:
-        found = "no run" if not matches else f"{len(matches)} runs ({', '.join(sorted(p.name for p in matches)[:5])})"
-        raise LookupError(f"{found} with an id starting with {prefix!r} in {root}")
+        from naavik.launcher.errors import Ambiguous
+
+        found = f"{len(matches)} runs ({', '.join(sorted(p.name for p in matches)[:5])})"
+        raise Ambiguous(f"{found} with an id starting with {prefix!r} in {root}")
     return read_run(matches[0])
 
 

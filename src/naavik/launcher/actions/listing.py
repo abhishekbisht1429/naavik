@@ -29,6 +29,27 @@ class MissionStatus:
     rows: list | None
     problem: str | None = None
 
+    @property
+    def mission(self):
+        """The mission as a listing shows it (`services.batches.BatchView`)."""
+        from naavik.launcher.services.batches import BatchView
+
+        return BatchView(self.receipt, "local")
+
+    @property
+    def experiments(self) -> list:
+        """Its experiments' rows (empty when its files could not be read)."""
+        from naavik.launcher.services.status import is_task
+
+        return [row for row in self.rows or [] if is_task(row, self.receipt)]
+
+    @property
+    def steps(self) -> list:
+        """Its setup steps' rows (setup, prepare)."""
+        from naavik.launcher.services.status import is_task
+
+        return [row for row in self.rows or [] if not is_task(row, self.receipt)]
+
 
 def mission_status(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
                    report: Reporter) -> MissionStatus:

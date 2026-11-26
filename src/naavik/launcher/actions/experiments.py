@@ -23,7 +23,7 @@ from naavik.launcher.actions.receipts import (
     receipt_host,
 )
 from naavik.launcher.actions.reporting import Reporter
-from naavik.launcher.errors import HpcError
+from naavik.launcher.errors import HpcError, NotFound
 
 
 # -- resume ----------------------------------------------------------------------------
@@ -390,7 +390,7 @@ def experiment_events(mission: str, experiment: str, *, receipts_dir: Path | Non
     found = mission_on_host(data, selection, report)
     jobs = control.task_jobs(data, found.files.tables)
     if experiment not in jobs:
-        raise HpcError(f"'{experiment}' is not an experiment of this mission "
+        raise NotFound(f"'{experiment}' is not an experiment of this mission "
                        f"(have: {', '.join(sorted(jobs))})")
     sessions = f"{data['batch_dir']}/tasks/{experiment}/sessions"
     listing = found.ports.executor.run(["ls", "-1", "--", sessions])
@@ -402,3 +402,49 @@ def experiment_events(mission: str, experiment: str, *, receipts_dir: Path | Non
     session_dir = f"{sessions}/{started[-1]}"
     source = found.ports.filesystem.byte_source(f"{session_dir}/{SESSION_EVENTS_FILE}")
     return ExperimentEvents(found.target, session_dir, events.FileStore(source))
+
+
+# -- one experiment ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ExperimentDetail:
+    """One experiment of a launched mission, as its host has it."""
+
+    host: Any
+    #: Its state (`services.status.Row`): values, overrides, attempt, record.
+    row: Any
+    #: The session config it ran (`tasks/<name>/config.yaml`); None when
+    #: the host does not have it.
+    config: dict | None
+    #: The jobs that ran it, first attempt to latest (`services.control.TaskJob`).
+    attempts: list
+    #: Its complete checkpoints (`services.checkpoints.FoundCheckpoint`).
+    checkpoints: list
+
+    @property
+    def record(self) -> dict | None:
+        """The record its state was read from, when there is one."""
+        return self.row.record
+
+
+def experiment_detail(mission: str, experiment: str, *, receipts_dir: Path | None,
+                      selection: HostSelection, report: Reporter) -> ExperimentDetail:
+    """An experiment's state, config, attempts and checkpoints, read on
+    its host (and its queue); `NotFound` when the mission has no such
+    experiment."""
+    from naavik.launcher.services import control
+    from naavik.launcher.services.checkpoints import find_checkpoints
+    from naavik.launcher.services.status import task_rows
+
+    _, data = load_receipt(mission, receipts_dir)
+    found = mission_on_host(data, selection, report)
+    jobs = control.task_jobs(data, found.files.tables)
+    if experiment not in jobs:
+        raise NotFound(f"'{experiment}' is not an experiment of this mission "
+                       f"(have: {', '.join(sorted(jobs))})")
+    live = queued_states(found.scheduler, found.ports.executor, data)
+    row = next(row for row in task_rows(data, found.files, live) if row.name == experiment)
+    checkpoints, configs = find_checkpoints(found.ports.executor, data["batch_dir"], [experiment])
+    return ExperimentDetail(found.target, row, configs.get(experiment), jobs[experiment],
+                            checkpoints[experiment])

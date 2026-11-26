@@ -7,7 +7,9 @@ One ASGI middleware in front of the whole app, streams included:
 - every `/api/` request needs `Authorization: Bearer <token>`, the token
   made when the bridge started, compared in constant time; nothing else
   carries it (no query string, no cookie);
-- every response gets the page-safety headers.
+- every response gets the page-safety headers; a crash before the
+  response started is answered in the one error shape (its traceback goes
+  to the log, never to the client).
 Plain ASGI rather than Starlette's BaseHTTPMiddleware, so a streamed
 response is never buffered.
 """
@@ -16,6 +18,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import logging
 import secrets
 
 #: Added to every response.
@@ -62,7 +65,22 @@ class Guard:
             status, code, text = refusal
             await _respond(send_with_headers, status, code, text)
             return
-        await self.app(scope, receive, send_with_headers)
+        started = False
+
+        async def send_tracked(message) -> None:
+            nonlocal started
+            started = started or message["type"] == "http.response.start"
+            await send_with_headers(message)
+
+        try:
+            await self.app(scope, receive, send_tracked)
+        except Exception as error:
+            logging.getLogger("naavik.bridge").exception("%s %s failed", scope.get("method"),
+                                                         scope["path"])
+            if started or scope["type"] != "http":
+                raise
+            await _respond(send_with_headers, 500, "internal_error",
+                           f"the bridge failed: {type(error).__name__}: {error}")
 
     def _refusal(self, scope, headers: dict) -> tuple[int, str, str] | None:
         if headers.get(b"host") not in self._hosts:

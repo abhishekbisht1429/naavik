@@ -195,7 +195,10 @@ The engine monitors workers while leaving the context.
 | `Component.context_reads()` / `context_writes()` | Mapping of name -> `iteration_context` key this instance reads / writes; the name is the callback parameter (or output) the key is passed as (or returned under). Defaults to the `@reads` / `@writes` declarations with name = key; overridden when keys come from configuration |
 | `Component.config_schema` | Optional dataclass; the configuration mapping is parsed into `self._cfg` |
 | `parse_component_config(cls, config)` | Parse a mapping against a `config_schema` directly |
-| `naavik.components.catalog.component_catalog(session_type)` / `component_entry(name, session_type)` / `event_catalog()` | The [component catalog](cli.md#naavik-components): registered components and event types with their JSON Schemas, read from the code on each call |
+| `naavik.components.catalog.component_catalog(session_type)` / `component_entry(name, session_type)` / `role_catalog(session_type)` / `event_catalog()` | The [component catalog](cli.md#naavik-components): registered components, roles and event types with their JSON Schemas, read from the code on each call; each entry's `as_json()` / `from_json()` |
+| `naavik.components.isolated_catalog.read_catalog(repository, session_type=, components_package=, timeout=60)` | The same catalog for a repository's code, read in a separate process so the project's code is never imported into yours: a `Catalog` (`components`, `roles`, `events`, `component(name)`), kept until the repository's code changes; `CatalogError` when it cannot be read, `CatalogTimeout` when it took too long |
+| `naavik.launcher.actions.experiments.experiment_detail(mission, experiment, ...)` | One experiment of a launched mission, read on its host: its state (`row`: values, overrides, attempt), `record`, session `config`, `attempts` and `checkpoints` |
+| `naavik.runs.compare.run_differences(a, b, root, ignored=())` | What differs between two recorded runs, as data: `code`, `config`, `environment` and `ranks` (each a `Change(key, left, right, in_left, in_right)`) and the keys `not_compared`; `naavik runs diff` prints it |
 | `naavik.launcher.config.edits`: `start_edit(base_file, overrides=)`, `resolve(edit)`, `overrides_between(base, edited, item_key=)`, `save_session_file(edit, target, expected_sha256=)`, `scalar_text` / `scalar_value` / `scalar_texts` | A session config edited as a base file plus a recipe's overrides: the session it makes, each value's origin (the file setting it, an override, or the framework), the base's scalars as written (text and tag), problems (`conflict` when a file the edit started from changed); the fewest overrides between two sessions ([addresses](mission-files.md#addresses)); and the edit written as a new session file with the base's comments, text and includes kept (refused, writing nothing, on a conflict, an existing file whose hash was not given, or a removal of what an include sets) |
 | `naavik.components.json_schema.Minimum` / `ExclusiveMinimum` / `Maximum` / `ChoosesCode` / `ItemKey` | `Annotated` markers for a `config_schema` field: a bound the parser enforces and the schema states, or a string naming code (`x-naavik-code`) |
 | `ExtendableComponent.apply_extension_config(config, changed_paths)` | Opt into configuration changes during `--extend-session` |
@@ -261,8 +264,13 @@ these APIs register and configure.
 ## Launcher errors
 
 ```python
-from naavik.launcher import HpcError, Item, Location, PlanError, Problem, ProblemKind
+from naavik.launcher import Ambiguous, HpcError, Item, Location, NotFound, PlanError, Problem, ProblemKind
 ```
+
+`NotFound` (an `HpcError` and a `LookupError`) says that what was asked for
+does not exist: no receipt for a mission, no such experiment, no run with
+that id. `Ambiguous` (the same) says a name matches more than one thing: a
+run id's start shared by several runs. Tell them apart by type, not by message.
 
 `PlanError` (an `HpcError`) is raised when a mission, project or hosts file
 cannot be compiled, with every problem found:

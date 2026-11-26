@@ -12,7 +12,17 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from naavik.launcher.errors import Item, Location, Problem, ProblemKind
+from naavik.components.isolated_catalog import CatalogError, CatalogTimeout
+from naavik.launcher.errors import (
+    Ambiguous,
+    HpcError,
+    Item,
+    Location,
+    NotFound,
+    PlanError,
+    Problem,
+    ProblemKind,
+)
 
 
 class ApiError(Exception):
@@ -51,6 +61,28 @@ def install(app: FastAPI) -> None:
             for item in error.errors()
         ]
         return error_response(422, "invalid_request", "the request is not valid", problems)
+
+    # A domain error by its type (the most specific handler is used),
+    # never by its message.
+    @app.exception_handler(HpcError)
+    async def _failed(request: Request, error: HpcError) -> JSONResponse:
+        from naavik.launcher.ports.ssh import TransportError
+
+        if isinstance(error, NotFound):
+            return error_response(404, "not_found", str(error), [Problem(str(error))])
+        if isinstance(error, Ambiguous):
+            return error_response(409, "ambiguous", str(error), [Problem(str(error))])
+        if isinstance(error, TransportError):
+            return error_response(502, "host_unreachable", str(error), [Problem(str(error))])
+        if isinstance(error, PlanError):
+            return error_response(422, "invalid", str(error), error.located)
+        return error_response(400, "failed", str(error), [Problem(str(error))])
+
+    @app.exception_handler(CatalogError)
+    async def _no_catalog(request: Request, error: CatalogError) -> JSONResponse:
+        if isinstance(error, CatalogTimeout):
+            return error_response(504, "catalog_timeout", str(error), [Problem(str(error))])
+        return error_response(422, "catalog_failed", str(error), [Problem(str(error))])
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, error: StarletteHTTPException) -> JSONResponse:

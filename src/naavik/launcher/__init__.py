@@ -7,7 +7,16 @@ in through `scheduler.SCHEDULERS` (Slurm lives in `naavik.hpc`).
 See `.context/plan-hpc-batch-training.md` for the protocol.
 """
 
-from naavik.launcher.errors import HpcError, Item, Location, PlanError, Problem, ProblemKind
+from naavik.launcher.errors import (
+    Ambiguous,
+    HpcError,
+    Item,
+    Location,
+    NotFound,
+    PlanError,
+    Problem,
+    ProblemKind,
+)
 
 EXECUTION_PROTOCOL_VERSION = 2
 """The contract between the workstation that compiles a plan and the remote
@@ -32,5 +41,6 @@ def task_module(protocol_version: int) -> str:
                        f"naavik does not know (it knows {sorted(TASK_MODULES)})") from None
 
 
-__all__ = ["DATA_MODULES", "EXECUTION_PROTOCOL_VERSION", "HpcError", "Item", "Location",
-           "PlanError", "Problem", "ProblemKind", "TASK_MODULES", "task_module"]
+__all__ = ["Ambiguous", "DATA_MODULES", "EXECUTION_PROTOCOL_VERSION", "HpcError", "Item",
+           "Location", "NotFound", "PlanError", "Problem", "ProblemKind", "TASK_MODULES",
+           "task_module"]
