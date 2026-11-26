@@ -341,3 +341,162 @@ def test_an_unchanged_null_entry_needs_no_override():
 def test_the_edit_model_speaks_json():
     assert ScalarText("3e-4", "float").as_json() == {"text": "3e-4", "tag": "float"}
     assert Origin("override", override=2).as_json() == {"kind": "override", "file": None, "override": 2}
+
+
+# save_session_file ---------------------------------------------------------------------------
+
+import hashlib  # noqa: E402
+
+from naavik.launcher.config.edits import save_session_file  # noqa: E402
+from naavik.launcher.errors import PlanError  # noqa: E402
+
+COMMENTED = """\
+# The probe's base session.
+includes: [model.yaml]
+session_config:
+  max_iterations: 10   # short
+  sessions_dir: ./runs
+optimizer:
+  optimizer: {name: AdamW, kwargs: {lr: 3e-4}}  # paper's value
+  param_groups:
+    - {match: backbone.*, kwargs: {lr: 1.0e-5}}
+hooks:
+  checkpointer: {checkpoint_every: 100}
+"""
+
+
+@pytest.fixture
+def commented(tmp_path):
+    (tmp_path / "model.yaml").write_text(MODEL + "layers: [1, 2, 3]\n")
+    (tmp_path / "base.yaml").write_text(COMMENTED)
+    return tmp_path / "base.yaml"
+
+
+def saved(base, target, *overrides, **options):
+    edit = start_edit(base, overrides=overrides)
+    source = save_session_file(edit, target, **options)
+    assert load_session(target).session == resolve(edit, owned=()).session
+    return source, target.read_text()
+
+
+def test_a_saved_file_keeps_the_bases_comments_and_text(commented, tmp_path):
+    source, text = saved(commented, tmp_path / "probe.yaml",
+                         {"path": "session_config.max_iterations", "value": 20})
+    assert "# The probe's base session." in text and "# paper's value" in text
+    assert "max_iterations: 20   # short" in text
+    assert "lr: 3e-4" in text and "lr: 1.0e-5" in text
+    assert source.sha256 == hashlib.sha256((tmp_path / "probe.yaml").read_bytes()).hexdigest()
+
+
+def test_a_grouped_components_change_stays_in_its_group(commented, tmp_path):
+    _, text = saved(commented, tmp_path / "probe.yaml",
+                    {"component": "checkpointer", "path": "checkpoint_every", "value": 5})
+    assert yaml.safe_load(text)["hooks"]["checkpointer"] == {"checkpoint_every": 5}
+    assert "checkpointer" not in yaml.safe_load(text)
+
+
+def test_a_change_to_an_included_value_overlays_it_and_leaves_the_include(commented, tmp_path):
+    model = (tmp_path / "model.yaml").read_text()
+    _, text = saved(commented, tmp_path / "probe.yaml",
+                    {"component": "model", "path": "depth", "value": 6},
+                    {"path": "layers", "value": [4, 5]})
+    written = yaml.safe_load(text)
+    assert written["model"] == {"depth": 6} and written["layers"] == [4, 5]
+    assert (tmp_path / "model.yaml").read_text() == model
+
+
+def test_a_keyed_item_and_a_new_component_are_written(commented, tmp_path):
+    _, text = saved(commented, tmp_path / "probe.yaml",
+                    {"component": "optimizer", "path": "param_groups[match=backbone.*].kwargs.lr",
+                     "value": 0.5},
+                    {"path": "timer", "value": {"call_every": 10}},
+                    {"path": "session_config.max_iterations", "remove": True})
+    written = yaml.safe_load(text)
+    assert written["optimizer"]["param_groups"] == [{"match": "backbone.*", "kwargs": {"lr": 0.5}}]
+    assert written["timer"] == {"call_every": 10} and "max_iterations" not in written["session_config"]
+
+
+def test_removing_what_an_include_sets_is_refused_and_nothing_is_written(commented, tmp_path):
+    target = tmp_path / "probe.yaml"
+    with pytest.raises(PlanError, match=r"model.depth is set by an included file"):
+        save_session_file(start_edit(commented, overrides=[
+            {"component": "model", "path": "depth", "remove": True}]), target)
+    assert not target.exists()
+
+
+def test_the_includes_point_at_the_same_files_from_another_folder(commented, tmp_path):
+    (tmp_path / "probes").mkdir()
+    _, text = saved(commented, tmp_path / "probes" / "probe.yaml")
+    assert yaml.safe_load(text)["includes"] == ["../model.yaml"]
+
+
+def test_an_existing_file_is_replaced_only_as_it_was_read(commented, tmp_path):
+    target = tmp_path / "probe.yaml"
+    target.write_text("session_config: {}\n")
+    edit = start_edit(commented)
+    with pytest.raises(PlanError, match="already exists; saving never overwrites"):
+        save_session_file(edit, target)
+    with pytest.raises(PlanError, match="has changed since it was read") as caught:
+        save_session_file(edit, target, expected_sha256="0" * 64)
+    assert caught.value.located[0].kind is ProblemKind.CONFLICT
+    current = hashlib.sha256(target.read_bytes()).hexdigest()
+    save_session_file(edit, target, expected_sha256=current)
+    assert load_session(target).session == load_session(commented).session
+    with pytest.raises(PlanError, match="no longer exists"):
+        save_session_file(edit, tmp_path / "gone.yaml", expected_sha256=current)
+
+
+def test_an_edit_that_does_not_apply_or_whose_base_changed_is_not_saved(commented, tmp_path):
+    with pytest.raises(PlanError, match="not a mapping"):
+        save_session_file(start_edit(commented, overrides=[
+            {"path": "session_config.max_iterations.x", "value": 1}]), tmp_path / "a.yaml")
+    edit = start_edit(commented)
+    commented.write_text(COMMENTED.replace("max_iterations: 10", "max_iterations: 11"))
+    with pytest.raises(PlanError, match="since the edit started"):
+        save_session_file(edit, tmp_path / "b.yaml")
+    assert not (tmp_path / "a.yaml").exists() and not (tmp_path / "b.yaml").exists()
+
+
+@pytest.mark.parametrize("value", ["yes", "1e3", "", " padded ", "null", "3e-4", "a: b"])
+def test_a_string_is_written_so_it_reads_back_as_that_string(commented, tmp_path, value):
+    _, text = saved(commented, tmp_path / "probe.yaml", {"path": "session_config.note", "value": value})
+    assert load_session(tmp_path / "probe.yaml").session["session_config"]["note"] == value
+
+
+def test_a_base_in_the_earlier_form_is_saved_in_the_current_one(tmp_path):
+    (tmp_path / "base.yaml").write_text("sessions:\n  # the one session\n  - session_config: {max_iterations: 3}\n")
+    _, text = saved(tmp_path / "base.yaml", tmp_path / "probe.yaml",
+                    {"path": "session_config.max_iterations", "value": 4})
+    assert yaml.safe_load(text) == {"session_config": {"max_iterations": 4}}
+
+
+def test_an_empty_base_saves_its_overrides(tmp_path):
+    (tmp_path / "base.yaml").write_text("")
+    _, text = saved(tmp_path / "base.yaml", tmp_path / "probe.yaml",
+                    {"path": "session_config", "value": {"max_iterations": 2}})
+    assert yaml.safe_load(text) == {"session_config": {"max_iterations": 2}}
+
+
+def test_a_saved_file_drops_a_component_and_rewrites_a_grown_list(commented, tmp_path):
+    _, text = saved(commented, tmp_path / "probe.yaml",
+                    {"component": "checkpointer", "remove": True},
+                    {"component": "optimizer", "path": "param_groups",
+                     "value": [{"match": "backbone.*"}, {"match": "head.*"}]})
+    written = yaml.safe_load(text)
+    assert written["hooks"] == {} and len(written["optimizer"]["param_groups"]) == 2
+
+
+def test_a_string_that_is_not_yaml_is_written_quoted(commented, tmp_path):
+    saved(commented, tmp_path / "probe.yaml", {"path": "session_config.note", "value": "{unclosed"})
+    assert load_session(tmp_path / "probe.yaml").session["session_config"]["note"] == "{unclosed"
+
+
+def test_a_grouped_entry_turned_into_a_plain_value_round_trips(base):
+    session = load_session(base).session
+    edited = edited_by(session, lambda s: s["hooks"].update(checkpointer=None))
+    overrides = overrides_between(session, edited)
+    assert overrides == [{"component": "checkpointer", "remove": True},
+                         {"path": ["checkpointer"], "value": None}]
+    assert resolve(start_edit(base, overrides=overrides), owned=()).session == {
+        **{key: value for key, value in edited.items() if key != "hooks"}, "hooks": {},
+        "checkpointer": None}

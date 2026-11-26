@@ -348,10 +348,11 @@ class _Remove:
 REMOVE = _Remove()
 
 
-def parse_entries(entries, field: str, where: str, base: Mapping) -> tuple[list[tuple[Address, Any]], list[str]]:
+def parse_entries(entries, field: str, where: str, base: Mapping,
+                  owned=FRAMEWORK_OWNED) -> tuple[list[tuple[Address, Any]], list[str]]:
     """Recipe entries (`overrides`, `vary`) as (address, its `field`), each
-    checked against `base`; an override with `remove: true` holds REMOVE.
-    Returns the parsed entries and the problems."""
+    checked against `base` (`owned`: as `check_target`); an override with
+    `remove: true` holds REMOVE. Returns the parsed entries and the problems."""
     parsed, problems = [], []
     seen = set()
     for index, entry in enumerate(entries):
@@ -364,7 +365,7 @@ def parse_entries(entries, field: str, where: str, base: Mapping) -> tuple[list[
         problems.extend(target_problems)
         if target is None:
             continue
-        if problem := check_target(target, base):
+        if problem := check_target(target, base, owned):
             problems.append(f"{here}: {problem}")
             continue
         if target in seen:
