@@ -29,6 +29,7 @@ You can also use `navik` or `python -m naavik.cli`:
 | `naavik summarize ROOT... [--runs RUN] [--mission MISSION]` | compare sessions | [Comparing sessions](../guide/12-comparing-sessions.md) |
 | `naavik runs list / show / diff / sync` | every recorded run | [Every run is recorded](../guide/13-run-registry.md) |
 | `naavik components list / schema NAME` | the registered components and the configuration each accepts | [`naavik components`](#naavik-components) |
+| `naavik bridge [--port PORT] [--no-browser]` | the control room's local server for this repository (in progress: its API so far) | [`naavik bridge`](#naavik-bridge) |
 
 `naavik <command> --help` lists every option. The earlier entry points run
 the same code: `python -m naavik.hpc <command>` and
@@ -100,6 +101,38 @@ The same catalog from Python, in `naavik.components.catalog`:
 session_type)` (one, `KeyError` if unregistered), `role_catalog(session_type)`
 (the declared roles) and `event_catalog()` (every event type: name, version,
 delivery, and the JSON Schema of its data).
+
+## `naavik bridge`
+
+The control room's server, for the repository it is started in. It needs
+`pip install 'naavik[bridge]'` (FastAPI and uvicorn); without them it exits
+with status `2` naming the extra. Also `python -m naavik.bridge`. It is
+being built: so far it serves `GET /api/v1/meta` and the API's OpenAPI
+description, `/api/v1/openapi.json`.
+
+| Option | Does |
+|---|---|
+| `--port PORT` | the port (default `8790`; `0` picks a free one) |
+| `--no-browser` | print the address without opening a browser |
+
+- **Where it listens.** `127.0.0.1` only; there is no option for another
+  address. From another machine, tunnel the port:
+  `ssh -L 8790:127.0.0.1:8790 HOST`, then open the same address.
+- **The token.** Each start makes a new one. The address it prints and
+  opens carries it after `#token=`, a part the browser never sends to a
+  server. Every `/api/` request needs it as `Authorization: Bearer TOKEN`;
+  a query string or cookie is never read.
+- **Other pages.** A request whose `Host` is not `127.0.0.1:PORT` or
+  `localhost:PORT` is refused, and so is a change (`POST`, `PUT`, `PATCH`,
+  `DELETE`) whose `Origin` is not the bridge's own.
+- **One per user.** The running bridge holds
+  `$XDG_STATE_HOME/naavik/bridge/bridge.lock` (mode `0600`: its pid, port
+  and token). A second start prints the running one's address and exits
+  with status `1`; so does a port in use. Outside a Git repository it exits
+  with status `2`.
+
+Every error has one shape: `{"code", "message", "problems": [{"kind",
+"message", "location"}]}`; a client branches on `code`.
 
 ## Session summaries
 

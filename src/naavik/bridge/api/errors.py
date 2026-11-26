@@ -1,0 +1,58 @@
+"""The one error shape every API error has: `{code, message, problems}`
+(laid out like RFC 9457 problem details, `problems` its extension), each
+problem `{kind, message, location}` as `naavik.launcher.errors.Problem`
+writes it."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from naavik.launcher.errors import Item, Location, Problem, ProblemKind
+
+
+class ApiError(Exception):
+    """An error a route raises: HTTP `status`, a stable `code` (a client
+    branches on it, never on the message), and the problems behind it."""
+
+    def __init__(self, status: int, code: str, message: str, problems: Sequence[Problem] = ()) -> None:
+        super().__init__(message)
+        self.status, self.code, self.message, self.problems = status, code, message, tuple(problems)
+
+
+def error_body(code: str, message: str, problems: Sequence[Problem] = ()) -> dict:
+    return {"code": code, "message": message, "problems": [problem.as_json() for problem in problems]}
+
+
+def error_response(status: int, code: str, message: str, problems: Sequence[Problem] = ()) -> JSONResponse:
+    return JSONResponse(error_body(code, message, problems), status_code=status)
+
+
+#: HTTP statuses Starlette raises itself, by the code a client sees.
+_HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
+
+
+def install(app: FastAPI) -> None:
+    """Make every error the app returns take the one shape."""
+
+    @app.exception_handler(ApiError)
+    async def _api_error(request: Request, error: ApiError) -> JSONResponse:
+        return error_response(error.status, error.code, error.message, error.problems)
+
+    @app.exception_handler(RequestValidationError)
+    async def _invalid(request: Request, error: RequestValidationError) -> JSONResponse:
+        problems = [
+            Problem(item["msg"], ProblemKind.INVALID_VALUE, Location(path=tuple(
+                Item(part) if isinstance(part, int) else str(part) for part in item["loc"])))
+            for item in error.errors()
+        ]
+        return error_response(422, "invalid_request", "the request is not valid", problems)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http(request: Request, error: StarletteHTTPException) -> JSONResponse:
+        code = _HTTP_CODES.get(error.status_code, f"http_{error.status_code}")
+        return error_response(error.status_code, code, str(error.detail))
