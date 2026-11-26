@@ -54,9 +54,10 @@ def batch_dir_of(output: str) -> Path:
     ("session_config.max_iterations=5", {"path": "session_config.max_iterations", "value": 5}),
     ("optimizer:optimizer.kwargs.lr=3.0e-4",
      {"component": "optimizer", "path": "optimizer.kwargs.lr", "value": 3e-4}),
-    # Read as config files are (YAML 1.1): a float needs its dot.
+    # Read as session files are: `3e-4` is a float there too.
     ("optimizer:optimizer.kwargs.lr=3e-4",
-     {"component": "optimizer", "path": "optimizer.kwargs.lr", "value": "3e-4"}),
+     {"component": "optimizer", "path": "optimizer.kwargs.lr", "value": 3e-4}),
+    ("note='3e-4'", {"path": "note", "value": "3e-4"}),
     ("a.b=[1, 2]", {"path": "a.b", "value": [1, 2]}),
     ("a.b=", {"path": "a.b", "value": None}),
 ])

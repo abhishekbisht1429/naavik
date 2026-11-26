@@ -606,8 +606,8 @@ that too).
   `--override component:PATH=VALUE` a path inside that component's entry,
   wherever it is listed (the mission file's [addresses](#2-the-mission-file-committed));
   a list item by its key, `optimizer:param_groups[match=backbone.*].kwargs.lr=0.1`.
-  `VALUE` is YAML, read like a config file: `3e-4` is the *string*
-  `"3e-4"`, `3.0e-4` the number. Repeatable.
+  `VALUE` is YAML, read as a session file is: `3e-4` and `3.0e-4` are both
+  numbers (quote it for the string), as in the mission file. Repeatable.
 - `--note TEXT` is the mission's `note`: kept in the receipt and in the run
   record (`naavik runs show` prints it).
 

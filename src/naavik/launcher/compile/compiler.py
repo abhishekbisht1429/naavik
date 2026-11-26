@@ -25,6 +25,7 @@ from naavik.config_files import (
     RepositoryFiles,
     check_no_interpolation,
     load_session,
+    yaml_loader,
 )
 from naavik.launcher import EXECUTION_PROTOCOL_VERSION, task_module
 from naavik.launcher.config import address as addresses
@@ -196,8 +197,12 @@ CheckpointFactsPort = Callable[[str], SourceMission]
 CodeFactsPort = Callable[[str, MissionFile, bool, list[tuple[str, dict]]], CodeFacts]
 
 
-def _load_yaml(data: bytes, source: str, problems: Problems) -> Any:
+def _load_yaml(data: bytes, source: str, problems: Problems, *, as_session_file: bool = False) -> Any:
+    """`as_session_file`: read as session files are (`3e-4` is a float), for
+    the mission file, whose overrides hold session values."""
     try:
+        if as_session_file:
+            return yaml.load(data, Loader=yaml_loader())
         return yaml.safe_load(data)
     except yaml.YAMLError as error:
         problems.add(f"{source} is not valid YAML ({error})")
@@ -249,7 +254,7 @@ def compile_plan(
     if head_bytes is None:
         problems.add(f"{manifest_path} is not committed")
         problems.raise_if_any()
-    raw_manifest = _load_yaml(head_bytes, manifest_path, problems)
+    raw_manifest = _load_yaml(head_bytes, manifest_path, problems, as_session_file=True)
     problems.raise_if_any()
     # Earlier names become current ones first: the project file is named by
     # `project_file` (earlier: `project`).

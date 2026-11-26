@@ -270,8 +270,8 @@ naavik run my_project/config.yaml \
   ([addresses](../reference/mission-files.md#addresses)). Repeat the
   flag for more.
 - Overrides apply after the includes are merged.
-- `VALUE` is read as YAML, like a config file: `3.0e-4` is a number, `3e-4`
-  the string `"3e-4"`.
+- `VALUE` is read as YAML, as a session file is: `3e-4` and `3.0e-4` are
+  both numbers; quote it (`'3e-4'`) for the string.
 
 A mission file sets values the same way, with `overrides` and `vary` (see
 [mission files](../reference/mission-files.md#recipes)). Running the engine

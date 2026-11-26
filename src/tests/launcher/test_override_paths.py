@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 
 import pytest
+import yaml
 
 from tests.hpc.batch_repo import MANIFEST, TRAINING_CONFIG, compile_repo, make_repo
 from naavik.launcher.errors import PlanError
@@ -271,3 +272,20 @@ def test_vary_cannot_remove(tmp_path):
     with pytest.raises(PlanError, match=r"unknown field\(s\) remove"):
         compiled_with(tmp_path, TWO_GROUPS, vary=[{"path": "session_config.rng_seed", "remove": True,
                                                    "values": [1, 2]}])
+
+
+
+def test_a_recipe_value_is_read_as_a_session_file_reads_it(tmp_path):
+    manifest = copy.deepcopy(MANIFEST)
+    experiment = manifest["groups"]["probes"]["experiments"][0]
+    experiment["matrix"] = []
+    experiment["overrides"] = [
+        {"component": "optimizer", "path": "optimizer.kwargs.lr", "value": "LR"},
+        {"path": "session_config.note", "value": "NOTE"},
+    ]
+    # As a person writes it: `3e-4` unquoted is a number, quoted a string.
+    text = yaml.safe_dump(manifest).replace("value: LR", "value: 3e-4").replace("value: NOTE", "value: '3e-4'")
+    root = make_repo(tmp_path, config=TWO_GROUPS, extra_files={"batch.yaml": text})
+    session = compile_repo(root).plan.tasks[0].config["sessions"][0]
+    assert session["resources"]["optimizer"]["optimizer"]["kwargs"]["lr"] == pytest.approx(3e-4)
+    assert session["session_config"]["note"] == "3e-4"
