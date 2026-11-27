@@ -317,3 +317,69 @@ def save_config(save: SaveAs, request: Request) -> Any:
     edits.resolve(edit, reader=ConfinedFiles([root]), owned=())
     written = edits.save_session_file(edit, target, expected_sha256=save.expected_sha256)
     return Saved(path=_shown(written.path, root), sha256=written.sha256)
+
+
+# -- launching an edit -----------------------------------------------------------------------
+
+
+def checked_edit(edit: Edit, root: Path) -> edits.ConfigEdit:
+    """`edit` in the domain's terms, refused (PlanError, every problem: a
+    conflict when a file it started from changed) unless it applies as its
+    files are now, inside the repository."""
+    from naavik.launcher.errors import PlanError
+
+    domain = edit.domain(root)
+    resolved = edits.resolve(domain, reader=ConfinedFiles([root]))
+    if resolved.problems:
+        raise PlanError(list(resolved.problems))
+    return domain
+
+
+class LaunchRequest(BaseModel):
+    """Launch an edit as a mission of one experiment (`naavik launch
+    --session`): on `host` (None: the project's, else the default one)."""
+
+    edit: Edit
+    host: str | None = None
+    note: str | None = None
+    gpus: int | None = None
+    walltime: str | None = None
+    fresh_env: bool = False
+
+
+def prepare_launch(request: LaunchRequest, root: Path, report, *, fetch_here: bool):
+    """What launching `request` would do (`actions.missions.
+    prepare_session_launch`), compiled with every check."""
+    from naavik.launcher.__main__ import WorkstationFacts
+    from naavik.launcher.actions.hosts import HostSelection
+    from naavik.launcher.actions.missions import prepare_session_launch
+
+    edit = checked_edit(request.edit, root)
+    return prepare_session_launch(
+        Path(edit.base_file), HostSelection(host=request.host), facts_for=WorkstationFacts,
+        report=report, override_entries=edit.overrides, note=request.note, gpus=request.gpus,
+        walltime=request.walltime, fresh_env=request.fresh_env, fetch_here=fetch_here)
+
+
+class Checked(BaseModel):
+    """Whether an edit launches as it is (the compiler's every check, the
+    configs checked with the repository's code in their own process): its
+    problems, each where it is, or what launching it would do."""
+
+    problems: list[ErrorProblem]
+    would_do: list[str]
+
+
+@router.post("/configs/check", response_model=Checked)
+def check_edit(request: LaunchRequest, http: Request) -> Any:
+    """Check an edit as `launch` would, launching nothing (no data is
+    fetched)."""
+    from naavik.bridge.api.v1.routing import Reading
+    from naavik.launcher.errors import PlanError
+
+    root = _root(http)
+    try:
+        plan = prepare_launch(request, root, Reading().arguments["report"], fetch_here=False)
+    except PlanError as error:
+        return Checked(problems=_problems(error.located, root), would_do=[])
+    return Checked(problems=[], would_do=list(plan.would_do))

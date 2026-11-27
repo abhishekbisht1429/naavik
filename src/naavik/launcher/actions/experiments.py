@@ -21,6 +21,7 @@ from typing import Any
 
 from naavik.launcher.actions.cancellation import Cancellation, check
 from naavik.launcher.actions.hosts import HostSelection, require_tools, target_ports
+from naavik.launcher.actions.preparing import prepared_again
 from naavik.launcher.actions.receipts import (
     load_receipt,
     mission_on_host,
@@ -28,36 +29,11 @@ from naavik.launcher.actions.receipts import (
     receipt_host,
 )
 from naavik.launcher.actions.reporting import Reporter
-from naavik.launcher.errors import HpcError, NotFound, PlanChanged
-
-
-# -- preparing again -------------------------------------------------------------------
-
-
-def _progress_only(report: Reporter) -> Reporter:
-    """`report`, passed only progress: what preparing again finds was
-    reported when it was prepared first."""
-    from naavik.launcher.actions.reporting import OperationProgress, OperationReporter
-
-    def passed_on(data) -> None:
-        if isinstance(data, OperationProgress):
-            report.progress(data.text)
-
-    return OperationReporter(listeners=[passed_on], live_terminal=report.live_terminal)
+from naavik.launcher.errors import HpcError, NotFound
 
 
 def _prepared_again(plan, report: Reporter):
-    """`plan` as its prepare call makes it now; PlanChanged when it would
-    do something else than it did when it was prepared."""
-    fresh = plan.again(_progress_only(report))
-    if fresh.would_do != plan.would_do:
-        was, now = set(plan.would_do), set(fresh.would_do)
-        changes = [f"no longer: {item}" for item in plan.would_do if item not in now]
-        changes += [f"now also: {item}" for item in fresh.would_do if item not in was]
-        raise PlanChanged(f"{plan.receipt['batch_id']} changed since this was prepared ("
-                          + "; ".join(changes or ["in its order"]) + "); nothing was done; "
-                          "prepare it again to see what it would do now")
-    return fresh
+    return prepared_again(plan, report, subject=plan.receipt["batch_id"])
 
 
 # -- resume ----------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import socket
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -174,9 +174,13 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
                             facts_for: FactsFactory, report: Reporter,
                             overrides: Sequence[str] = (), note: str | None = None,
                             gpus: int | None = None, walltime: str | None = None,
-                            fresh_env: bool = False, cancellation: Cancellation | None = None):
+                            fresh_env: bool = False, cancellation: Cancellation | None = None,
+                            override_entries: Sequence[Mapping] = (), fetch_here: bool = True):
     """A session file as a mission of one experiment, built from its
-    repository's project file: (CompiledMission, host profile)."""
+    repository's project file: (CompiledMission, host profile).
+    `override_entries`: overrides as a recipe holds them, after
+    `overrides` (the command line's). `fetch_here`: data the host uploads
+    is fetched on this machine when it is missing (False: only checked)."""
     from naavik.launcher.compile.compiler import compile_plan
     from naavik.launcher.config.schema import PROJECT_FILE, parse_project
     from naavik.launcher.ports.targets import target_of_profile
@@ -204,16 +208,98 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     relative = config.relative_to(root).as_posix()
     manifest = quick_run.run_manifest(
         config=relative, project=PROJECT_FILE, run_defaults=project.run_defaults,
-        overrides=list(overrides), note=note, gpus=gpus, walltime=walltime)
+        overrides=list(overrides), note=note, gpus=gpus, walltime=walltime,
+        override_entries=list(override_entries))
     label = f"naavik launch --session {relative}"
     compiled = compile_plan(
         manifest_path=label, repository=repository, profile=profile,
         facts=facts_for(repository.root), clock=datetime.now(timezone.utc),
         fresh_env=fresh_env, manifest_data=quick_run.manifest_bytes(manifest),
-        code_facts=code_check(repository, profile, report, fetch_here=True,
+        code_facts=code_check(repository, profile, report, fetch_here=fetch_here,
                               cancellation=cancellation))
     _report_compiled(compiled, repository, report)
     return CompiledMission(compiled, repository, label), profile
+
+
+@dataclass
+class SessionLaunchPlan:
+    """A session file compiled as a mission of one experiment, to launch
+    (`prepare_session_launch`, then `launch_session`)."""
+
+    mission: CompiledMission
+    profile: Any
+    #: The prepare call that made this plan, made again (with a reporter).
+    again: Callable[[Reporter], "SessionLaunchPlan"] = field(kw_only=True, repr=False, compare=False)
+
+    @property
+    def would_do(self) -> tuple[str, ...]:
+        """What launching would do, as it is told: the code, the host, the
+        mission file, each experiment's config and each job's resources
+        (not what is made from the mission's id, which is made from the
+        time: its folder, and the sessions folder in each config)."""
+        plan = self.mission.plan
+        jobs = []
+        for node in plan.nodes:
+            resources = node.resources
+            shown = ("" if resources is None else
+                     f": {resources.gpus} GPU(s), {resources.cpus or '-'} CPU(s), "
+                     f"{resources.memory or '-'} memory, {resources.walltime or '-'} walltime")
+            jobs.append(f"job {node.id}{shown}")
+        return (f"code {plan.sha}", f"on {plan.profile}", f"mission file {plan.manifest_hash}",
+                *(f"{task.name} (config {_own_config_hash(task.config)})" for task in plan.tasks),
+                *jobs)
+
+
+def _own_config_hash(config: dict) -> str:
+    """An experiment config's hash without what the framework sets in it
+    for the mission (`address.FRAMEWORK_OWNED`: the sessions folder, in the
+    mission's folder)."""
+    import copy
+
+    from naavik.config_files import SESSIONS_KEY
+    from naavik.launcher.config.address import FRAMEWORK_OWNED
+    from naavik.launcher.names import hash_value
+
+    own = copy.deepcopy(config)
+    for session in own.get(SESSIONS_KEY, [own]):
+        for path in FRAMEWORK_OWNED:
+            parent = session
+            for key in path[:-1]:
+                parent = parent.get(key) if isinstance(parent, dict) else None
+            if isinstance(parent, dict):
+                parent.pop(path[-1], None)
+    return hash_value(own)
+
+
+def prepare_session_launch(session_file: Path, selection: HostSelection, *, facts_for: FactsFactory,
+                           report: Reporter, override_entries: Sequence[Mapping] = (),
+                           note: str | None = None, gpus: int | None = None,
+                           walltime: str | None = None, fresh_env: bool = False,
+                           fetch_here: bool = True) -> SessionLaunchPlan:
+    """What launching a session file (with `override_entries`, as a recipe
+    holds them) as a mission of one experiment would do: compiled with
+    every check, nothing staged (`compile_session_mission`)."""
+    def prepare(report: Reporter) -> SessionLaunchPlan:
+        mission, profile = compile_session_mission(
+            session_file, selection, facts_for=facts_for, report=report, note=note, gpus=gpus,
+            walltime=walltime, fresh_env=fresh_env, override_entries=override_entries,
+            fetch_here=fetch_here)
+        return SessionLaunchPlan(mission, profile, again=prepare)
+
+    return prepare(report)
+
+
+def launch_session(plan: SessionLaunchPlan, *, review, report: Reporter,
+                   cancellation: Cancellation | None = None) -> LaunchResult:
+    """Launch a prepared session: compiled again first (PlanChanged, nothing
+    staged, when it would now do something else: the code, a config, the
+    host changed), then `launch_mission`."""
+    from naavik.launcher.actions.preparing import prepared_again
+
+    check(cancellation, "compiling the mission again")
+    plan = prepared_again(plan, report, subject=plan.mission.label)
+    return launch_mission(plan.profile, plan.mission, review=review, report=report,
+                          cancellation=cancellation)
 
 
 def launch_mission(profile, mission: CompiledMission, *, review, report: Reporter,

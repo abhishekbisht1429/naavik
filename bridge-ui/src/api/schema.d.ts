@@ -397,6 +397,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/configs/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Edit
+         * @description Check an edit as `launch` would, launching nothing (no data is
+         *     fetched).
+         */
+        post: operations["check_edit_api_v1_configs_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/launch/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Launch
+         * @description What launching an edit as a mission of one experiment would do
+         *     (`naavik launch --session`), compiled with every check.
+         */
+        post: operations["prepare_launch_api_v1_operations_launch_prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/launch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Launch
+         * @description Run a prepared launch as an operation; follow it at `/operations/{operation}/events`.
+         */
+        post: operations["run_launch_api_v1_operations_launch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/resume/prepare": {
         parameters: {
             query?: never;
@@ -750,6 +812,18 @@ export interface components {
             in_right: boolean;
         };
         /**
+         * Checked
+         * @description Whether an edit launches as it is (the compiler's every check, the
+         *     configs checked with the repository's code in their own process): its
+         *     problems, each where it is, or what launching it would do.
+         */
+        Checked: {
+            /** Problems */
+            problems: components["schemas"]["ErrorProblem"][];
+            /** Would Do */
+            would_do: string[];
+        };
+        /**
          * Component
          * @description A registered component (`catalog.ComponentEntry`).
          */
@@ -1092,6 +1166,73 @@ export interface components {
             /** Task */
             task: string | null;
         };
+        /**
+         * LaunchDone
+         * @description What a launch did (`actions.missions.LaunchResult`): the mission,
+         *     whether its jobs were submitted, and why not.
+         */
+        LaunchDone: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "launch";
+            /** Mission */
+            mission: string;
+            /** Submitted */
+            submitted: boolean;
+            /** Status */
+            status: string;
+            /** Error */
+            error: string | null;
+            /** Notes */
+            notes: string[];
+        };
+        /**
+         * LaunchRequest
+         * @description Launch an edit as a mission of one experiment (`naavik launch
+         *     --session`): on `host` (None: the project's, else the default one).
+         */
+        LaunchRequest: {
+            edit: components["schemas"]["Edit"];
+            /** Host */
+            host?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Gpus */
+            gpus?: number | null;
+            /** Walltime */
+            walltime?: string | null;
+            /**
+             * Fresh Env
+             * @default false
+             */
+            fresh_env: boolean;
+        };
+        /**
+         * LaunchSummary
+         * @description What launching an edit would do (`actions.missions.SessionLaunchPlan`):
+         *     the session file, the host, the experiment, and every check's notes.
+         */
+        LaunchSummary: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "launch";
+            /** Mission */
+            mission?: null;
+            /** Session File */
+            session_file: string;
+            /** Host */
+            host: string;
+            /** Experiment */
+            experiment: string;
+            /** Would Do */
+            would_do: string[];
+            /** Notes */
+            notes: string[];
+        };
         /** ListNode */
         ListNode: {
             /**
@@ -1208,7 +1349,7 @@ export interface components {
             /** State */
             state: string;
             /** Summary */
-            summary: components["schemas"]["ResumeSummary"] | components["schemas"]["CancelSummary"] | components["schemas"]["FetchSummary"] | components["schemas"]["SyncSummary"];
+            summary: components["schemas"]["ResumeSummary"] | components["schemas"]["CancelSummary"] | components["schemas"]["FetchSummary"] | components["schemas"]["SyncSummary"] | components["schemas"]["LaunchSummary"];
             /**
              * Created
              * Format: date-time
@@ -1219,7 +1360,7 @@ export interface components {
             /** Cancel Requested */
             cancel_requested: boolean;
             /** Result */
-            result: (components["schemas"]["ResumeDone"] | components["schemas"]["CancelDone"] | components["schemas"]["FetchDone"] | components["schemas"]["SyncDone"]) | null;
+            result: (components["schemas"]["ResumeDone"] | components["schemas"]["CancelDone"] | components["schemas"]["FetchDone"] | components["schemas"]["SyncDone"] | components["schemas"]["LaunchDone"]) | null;
             error: components["schemas"]["ErrorBody"] | null;
         };
         /**
@@ -1288,6 +1429,26 @@ export interface components {
              */
             expires: string;
             summary: components["schemas"]["FetchSummary"];
+        };
+        /** Prepared[LaunchSummary] */
+        Prepared_LaunchSummary_: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Prepared */
+            prepared: string;
+            /** Kind */
+            kind: string;
+            /** Mission */
+            mission: string | null;
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            summary: components["schemas"]["LaunchSummary"];
         };
         /** Prepared[ResumeSummary] */
         Prepared_ResumeSummary_: {
@@ -2392,6 +2553,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResolvedView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    check_edit_api_v1_configs_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LaunchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Checked"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    prepare_launch_api_v1_operations_launch_prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LaunchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prepared_LaunchSummary_"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    run_launch_api_v1_operations_launch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationView"];
                 };
             };
             /** @description an error, in the one shape */

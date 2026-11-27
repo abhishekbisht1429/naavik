@@ -143,6 +143,7 @@ file of its working tree with `session_config` or `includes` at its top):
 | `/configs/PATH` | one: its text as written, its content's `sha256`, the files it is built from, and the session they make as a tree: mappings, lists, and scalars as written (`text` and `tag`, never a bare number: `3e-4` stays `3e-4`), each with its origin (the file setting it, an override, or the framework) |
 | `POST /configs/resolve` | an edit (`base_file`, the `sources` as read, `overrides`: each a `value` as `{text, tag}`, a `value_yaml` for a mapping or list, or `remove`) as the session it makes now; `conflict` when a file it started from changed since |
 | `POST /configs` | an edit saved as a session file (`target`), the base's comments and text kept (`201`) |
+| `POST /configs/check` | an edit checked as `naavik launch --session` would (`{edit, host, note, gpus, walltime, fresh_env}`; every compiler check, the configs checked with the repository's code in their own process; no data fetched): its problems, each where it is (a conflict among them), or what launching would do |
 
 Every path is the repository's: one leading out of it, through `..`, a
 link or an include, is refused (`403` `path_outside`; an include, `422`
@@ -152,8 +153,10 @@ never the project file, `.git/`, or a file that is not a session file (`403`
 as read (`409` `conflict` otherwise, or when it changed since).
 
 It also runs what `naavik resume`, `cancel`, `fetch` and `runs sync` do, as
-operations, in two steps: `POST /operations/KIND/prepare` (KIND: `resume`,
-`cancel`, `fetch`, `sync`; the body as the command's options) answers what
+operations, and launches an edit (`launch`, as `naavik launch --session`
+with the edit's overrides; the body as `/configs/check`'s), in two steps:
+`POST /operations/KIND/prepare` (KIND: `launch`, `resume`, `cancel`,
+`fetch`, `sync`; the body as the command's options) answers what
 it would do (`summary`) and a `prepared` id, kept 10 minutes in the bridge's
 memory; `POST /operations/KIND` with `{prepared}` runs it (`202`) and
 answers the operation. A fetch copies into the repository's `hpc-results/`.
@@ -165,8 +168,10 @@ answers the operation. A fetch copies into the repository's `hpc-results/`.
 | `POST /operations/OPERATION/cancel` | asks it to stop before its next step (`409` `operation_ended` once it has ended) |
 
 An operation does only what was shown: run, the action prepares itself
-again and, when the mission changed meanwhile, fails with `plan_changed`
-and does nothing; while another operation (or the CLI) changes the mission,
+again and, when the mission changed meanwhile (a launch: its code, a
+config, the host's settings), fails with `plan_changed` and does nothing;
+a launch is answered its uploads in its events, and is not submitted over
+the host's `confirm_uploads_over`; while another operation (or the CLI) changes the mission,
 it fails with `mission_locked`. A `prepared` id confirmed already, expired,
 or of another kind is `410` `prepared_gone`. Operations are kept in
 `$XDG_STATE_HOME/naavik/bridge/operations/` for 14 days; one running when

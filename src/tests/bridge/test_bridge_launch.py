@@ -1,0 +1,121 @@
+"""An edit checked and launched from the bridge, as `naavik launch
+--session` would: on a local host, in a project repository."""
+
+import json
+import shutil
+import subprocess
+import time
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from tests.bridge.conftest import PORT  # noqa: E402
+from tests.hpc.test_end_to_end import environment, session  # noqa: F401,E402 (fixture)
+from tests.launcher.test_host_end_to_end import here  # noqa: F401,E402 (fixture)
+from tests.launcher.test_launch_session import project  # noqa: E402
+from naavik.bridge.api import BridgeSettings, create_app  # noqa: E402
+from naavik.bridge.api.auth import new_token  # noqa: E402
+
+BASE = "configs/model/base.yaml"
+
+
+@pytest.fixture
+def bridge(tmp_path, here, monkeypatch):
+    """A bridge for a project repository whose default hosts file names a
+    local host (`cluster`): (its client, the repository)."""
+    monkeypatch.setenv("TRAINING_FRAMEWORK_CODE_CHECK", "1")
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    root = project(tmp_path)
+    token = new_token()
+    client = TestClient(create_app(BridgeSettings(repository=root), token=token, port=PORT),
+                        base_url=f"http://127.0.0.1:{PORT}")
+    client.headers.update({"Authorization": f"Bearer {token}", "Origin": f"http://127.0.0.1:{PORT}"})
+    return client, root
+
+
+def launch_request(api, *overrides, **options) -> dict:
+    read = api.get(f"/api/v1/configs/{BASE}").json()
+    edit = {"base_file": read["path"], "overrides": list(overrides),
+            "sources": [{"path": s["path"], "sha256": s["sha256"]} for s in read["sources"]]}
+    return {"edit": edit, "host": "cluster", **options}
+
+
+ITERATIONS = {"path": "session_config.max_iterations", "value": {"text": "2", "tag": "int"}}
+
+
+def ended(api, operation: str, timeout: float = 120.0) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        body = api.get(f"/api/v1/operations/{operation}").json()
+        if body["state"] != "running":
+            return body
+        time.sleep(0.1)
+    raise AssertionError(f"operation {operation} still running after {timeout} s")
+
+
+def test_an_edit_that_launches_says_what_launching_would_do(bridge, tmp_path):
+    api, _ = bridge
+    checked = api.post("/api/v1/configs/check", json=launch_request(api, ITERATIONS)).json()
+    assert checked["problems"] == []
+    assert "on cluster" in checked["would_do"] and any(
+        item.startswith("run/base/000 (config ") for item in checked["would_do"])
+    assert not (tmp_path / "here" / "batches").exists()
+
+
+def test_an_edit_the_code_check_refuses_says_where(bridge, tmp_path):
+    api, _ = bridge
+    wrong = {"path": "role_bindings.model", "value": {"text": "integration_ddp_modell", "tag": "str"}}
+    checked = api.post("/api/v1/configs/check", json=launch_request(api, wrong)).json()
+    assert checked["would_do"] == [] and checked["problems"]
+    assert any("run/base/000" in problem["message"] for problem in checked["problems"])
+
+
+def test_an_edit_whose_base_changed_since_it_was_read_is_a_conflict(bridge):
+    api, root = bridge
+    request = launch_request(api, ITERATIONS)
+    (root / BASE).write_text((root / BASE).read_text() + "# changed\n")
+    checked = api.post("/api/v1/configs/check", json=request).json()
+    assert [problem["kind"] for problem in checked["problems"]] == ["conflict"]
+    assert checked["problems"][0]["location"]["file"] == BASE
+    response = api.post("/api/v1/operations/launch/prepare", json=request)
+    assert (response.status_code, response.json()["code"]) == (409, "conflict")
+
+
+def test_an_edit_is_launched_as_an_operation_and_its_mission_runs(bridge, tmp_path):
+    api, _ = bridge
+    prepared = api.post("/api/v1/operations/launch/prepare",
+                        json=launch_request(api, ITERATIONS, note="from the bridge"))
+    assert prepared.status_code == 200, prepared.text
+    summary = prepared.json()["summary"]
+    assert summary["kind"] == "launch" and summary["host"] == "cluster"
+    assert summary["experiment"] == "run/base/000" and summary["mission"] is None
+    started = api.post("/api/v1/operations/launch", json={"prepared": prepared.json()["prepared"]})
+    done = ended(api, started.json()["operation"])
+    assert done["state"] == "succeeded", done["error"]
+    result = done["result"]
+    assert result["kind"] == "launch" and result["submitted"] and result["status"] == "submitted"
+    batch_dir = next((tmp_path / "here" / "batches").rglob(f"{result['mission']}"))
+    receipt = json.loads((batch_dir / "receipt.json").read_text())
+    assert receipt["description"] == "from the bridge"
+    config = (batch_dir / "tasks" / "run" / "base" / "000" / "config.yaml").read_text()
+    assert "max_iterations: 2" in config
+    events = api.get(f"/api/v1/operations/{done['operation']}/events", params={"follow": False}).text
+    assert "uploads: none" in events
+
+
+def test_a_launch_prepared_before_its_session_changed_launches_nothing(bridge, tmp_path):
+    api, root = bridge
+    prepared = api.post("/api/v1/operations/launch/prepare", json=launch_request(api, ITERATIONS)).json()
+    (root / BASE).write_text((root / BASE).read_text().replace("rng_seed: 17", "rng_seed: 18"))
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "seed"],
+                   cwd=root, check=True)
+    started = api.post("/api/v1/operations/launch", json={"prepared": prepared["prepared"]}).json()
+    done = ended(api, started["operation"])
+    assert done["state"] == "failed" and done["error"]["code"] == "plan_changed", done["error"]
+    assert "now also: run/base/000 (config " in done["error"]["message"]
+    assert not (tmp_path / "here" / "batches").exists()

@@ -7,6 +7,7 @@ it would do), confirmed (`POST /operations/{kind}`), followed
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -14,6 +15,8 @@ from pydantic import BaseModel, Field
 
 from naavik.bridge.api.errors import ErrorBody
 from naavik.bridge.api.paging import page
+from naavik.bridge.api.v1 import configs
+from naavik.bridge.api.v1.configs import LaunchRequest
 from naavik.launcher.actions import experiments
 from naavik.bridge.api.v1.routing import (
     FromDomain,
@@ -270,11 +273,55 @@ class SyncDone(BaseModel):
         return cls(hosts=[SyncedHost.model_validate(host, from_attributes=True) for host in synced])
 
 
+# -- launch ------------------------------------------------------------------------------
+
+
+class LaunchSummary(BaseModel):
+    """What launching an edit would do (`actions.missions.SessionLaunchPlan`):
+    the session file, the host, the experiment, and every check's notes."""
+
+    kind: Literal["launch"] = "launch"
+    #: None until it is launched: a mission's id is made when it is.
+    mission: None = None
+    session_file: str
+    host: str
+    experiment: str
+    would_do: list[str]
+    notes: list[str]
+
+    @classmethod
+    def of(cls, plan) -> "LaunchSummary":
+        compiled = plan.mission.plan
+        return cls(session_file=plan.mission.label, host=compiled.profile,
+                   experiment=compiled.tasks[0].name, would_do=plan.would_do,
+                   notes=list(compiled.notes))
+
+
+class LaunchDone(BaseModel):
+    """What a launch did (`actions.missions.LaunchResult`): the mission,
+    whether its jobs were submitted, and why not."""
+
+    kind: Literal["launch"] = "launch"
+    mission: str
+    submitted: bool
+    #: The receipt's status: "submitted", or "staged" when it was not.
+    status: str
+    error: str | None
+    notes: list[str]
+
+    @classmethod
+    def of(cls, result) -> "LaunchDone":
+        receipt = result.receipt.data
+        return cls(mission=receipt["batch_id"], submitted=result.submitted,
+                   status=receipt["status"], error=receipt.get("error"), notes=list(result.notes))
+
+
 # -- operations --------------------------------------------------------------------------
 
-Summary = Annotated[ResumeSummary | CancelSummary | FetchSummary | SyncSummary,
+Summary = Annotated[ResumeSummary | CancelSummary | FetchSummary | SyncSummary | LaunchSummary,
                     Field(discriminator="kind")]
-Result = Annotated[ResumeDone | CancelDone | FetchDone | SyncDone, Field(discriminator="kind")]
+Result = Annotated[ResumeDone | CancelDone | FetchDone | SyncDone | LaunchDone,
+                   Field(discriminator="kind")]
 
 
 class OperationView(FromDomain):
@@ -293,6 +340,27 @@ class OperationView(FromDomain):
     cancel_requested: bool
     result: Result | None
     error: ErrorBody | None
+
+
+def _launch(plan, report, cancellation):
+    from naavik.launcher.actions.missions import launch_session
+
+    def review(compiled, summary) -> bool:
+        uploads = ", ".join(f"{source} ({size if size is not None else '?'} bytes)"
+                            for source, _, size in summary.uploads) or "none"
+        report.info(f"uploads: {uploads}; {summary.upload_bytes} bytes in all")
+        return not summary.over_limit
+
+    return launch_session(plan, review=review, report=report, cancellation=cancellation)
+
+
+@domain_operation(router, "launch", summary=LaunchSummary, run=_launch, result=LaunchDone,
+                  started=OperationView)
+def prepare_launch(request: LaunchRequest, http: Request, reading: Reading = Depends()):
+    """What launching an edit as a mission of one experiment would do
+    (`naavik launch --session`), compiled with every check."""
+    return configs.prepare_launch(request, Path(http.app.state.settings.repository).resolve(),
+                                  reading.arguments["report"], fetch_here=True)
 
 
 def _resume(plan, report, cancellation):

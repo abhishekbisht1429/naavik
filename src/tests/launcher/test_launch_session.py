@@ -325,3 +325,13 @@ def test_following_reads_the_lines_written_after_the_record_until_the_job_ends()
 ])
 def test_an_override_may_pick_a_list_item_by_its_key(text, item):
     assert parse_override(text) == item
+
+
+def test_overrides_as_a_recipe_holds_them_come_after_the_command_lines():
+    defaults = RunDefaults({"gpus": 1}, None, None)
+    manifest = run_manifest(config="configs/a.yaml", project=PROJECT_FILE, run_defaults=defaults,
+                            overrides=["session_config.max_iterations=5"], note=None, gpus=None,
+                            walltime=None, override_entries=[{"path": "model", "remove": True}])
+    (recipe,) = manifest["jobs"]["run"]["recipes"]
+    assert recipe["overrides"] == [{"path": "session_config.max_iterations", "value": 5},
+                                   {"path": "model", "remove": True}]

@@ -1293,6 +1293,132 @@
         }
       }
     },
+    "/api/v1/configs/check": {
+      "post": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Check Edit",
+        "description": "Check an edit as `launch` would, launching nothing (no data is\nfetched).",
+        "operationId": "check_edit_api_v1_configs_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaunchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Checked"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/launch/prepare": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Prepare Launch",
+        "description": "What launching an edit as a mission of one experiment would do\n(`naavik launch --session`), compiled with every check.",
+        "operationId": "prepare_launch_api_v1_operations_launch_prepare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaunchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prepared_LaunchSummary_"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/launch": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Run Launch",
+        "description": "Run a prepared launch as an operation; follow it at `/operations/{operation}/events`.",
+        "operationId": "run_launch_api_v1_operations_launch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/operations/resume/prepare": {
       "post": {
         "tags": [
@@ -2108,6 +2234,31 @@
         ],
         "title": "Change",
         "description": "A key that differs between two runs (`compare.Change`)."
+      },
+      "Checked": {
+        "properties": {
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          },
+          "would_do": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Would Do"
+          }
+        },
+        "type": "object",
+        "required": [
+          "problems",
+          "would_do"
+        ],
+        "title": "Checked",
+        "description": "Whether an edit launches as it is (the compiler's every check, the\nconfigs checked with the repository's code in their own process): its\nproblems, each where it is, or what launching it would do."
       },
       "Component": {
         "properties": {
@@ -3004,6 +3155,168 @@
         "title": "JobToCancel",
         "description": "A job a cancel stops (`services.control.Cancel`)."
       },
+      "LaunchDone": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "launch",
+            "title": "Kind",
+            "default": "launch"
+          },
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "submitted": {
+            "type": "boolean",
+            "title": "Submitted"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission",
+          "submitted",
+          "status",
+          "error",
+          "notes"
+        ],
+        "title": "LaunchDone",
+        "description": "What a launch did (`actions.missions.LaunchResult`): the mission,\nwhether its jobs were submitted, and why not."
+      },
+      "LaunchRequest": {
+        "properties": {
+          "edit": {
+            "$ref": "#/components/schemas/Edit"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "gpus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpus"
+          },
+          "walltime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Walltime"
+          },
+          "fresh_env": {
+            "type": "boolean",
+            "title": "Fresh Env",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "edit"
+        ],
+        "title": "LaunchRequest",
+        "description": "Launch an edit as a mission of one experiment (`naavik launch\n--session`): on `host` (None: the project's, else the default one)."
+      },
+      "LaunchSummary": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "launch",
+            "title": "Kind",
+            "default": "launch"
+          },
+          "mission": {
+            "type": "null",
+            "title": "Mission"
+          },
+          "session_file": {
+            "type": "string",
+            "title": "Session File"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "experiment": {
+            "type": "string",
+            "title": "Experiment"
+          },
+          "would_do": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Would Do"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_file",
+          "host",
+          "experiment",
+          "would_do",
+          "notes"
+        ],
+        "title": "LaunchSummary",
+        "description": "What launching an edit would do (`actions.missions.SessionLaunchPlan`):\nthe session file, the host, the experiment, and every check's notes."
+      },
       "ListNode": {
         "properties": {
           "kind": {
@@ -3401,6 +3714,9 @@
               },
               {
                 "$ref": "#/components/schemas/SyncSummary"
+              },
+              {
+                "$ref": "#/components/schemas/LaunchSummary"
               }
             ],
             "title": "Summary",
@@ -3409,6 +3725,7 @@
               "mapping": {
                 "cancel": "#/components/schemas/CancelSummary",
                 "fetch": "#/components/schemas/FetchSummary",
+                "launch": "#/components/schemas/LaunchSummary",
                 "resume": "#/components/schemas/ResumeSummary",
                 "sync": "#/components/schemas/SyncSummary"
               }
@@ -3450,6 +3767,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/SyncDone"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LaunchDone"
                   }
                 ],
                 "discriminator": {
@@ -3457,6 +3777,7 @@
                   "mapping": {
                     "cancel": "#/components/schemas/CancelDone",
                     "fetch": "#/components/schemas/FetchDone",
+                    "launch": "#/components/schemas/LaunchDone",
                     "resume": "#/components/schemas/ResumeDone",
                     "sync": "#/components/schemas/SyncDone"
                   }
@@ -3669,6 +3990,54 @@
           "summary"
         ],
         "title": "Prepared[FetchSummary]"
+      },
+      "Prepared_LaunchSummary_": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "prepared": {
+            "type": "string",
+            "title": "Prepared"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission"
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/LaunchSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prepared",
+          "kind",
+          "mission",
+          "expires",
+          "summary"
+        ],
+        "title": "Prepared[LaunchSummary]"
       },
       "Prepared_ResumeSummary_": {
         "properties": {
