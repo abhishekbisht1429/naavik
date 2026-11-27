@@ -4,6 +4,7 @@
 
 import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router";
 
+import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
 import { ExperimentPage } from "../features/experiments/ExperimentPage";
 import { missionFilters } from "../features/missions/filters";
 import { MissionPage } from "../features/missions/MissionPage";
@@ -91,7 +92,33 @@ const operation = createRoute({
   },
 });
 
-export const routeTree = root.addChildren([home, missions, mission, experiment, runs, run, diff, operations, operation]);
+// A splat may be empty: the list is the index of /configs, so that
+// `/configs` is the list and not the editor of no file.
+const configs = createRoute({ getParentRoute: () => root, path: "/configs" });
+
+const configList = createRoute({ getParentRoute: () => configs, path: "/", component: ConfigsPage });
+
+const config = createRoute({
+  getParentRoute: () => configs,
+  path: "$",
+  component: function Config() {
+    const file = config.useParams()._splat ?? "";
+    return <EditorPage key={file} file={file} />;
+  },
+});
+
+export const routeTree = root.addChildren([
+  home,
+  missions,
+  mission,
+  experiment,
+  runs,
+  run,
+  diff,
+  operations,
+  operation,
+  configs.addChildren([configList, config]),
+]);
 
 export const router = createRouter({ routeTree });
 

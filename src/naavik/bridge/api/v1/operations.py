@@ -13,13 +13,11 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field
 
-from naavik.bridge.api.model import ApiModel
-
 from naavik.bridge.api.errors import ErrorBody
+from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.paging import page
 from naavik.bridge.api.v1 import configs
 from naavik.bridge.api.v1.configs import LaunchRequest
-from naavik.launcher.actions import experiments
 from naavik.bridge.api.v1.routing import (
     FromDomain,
     Page,
@@ -30,6 +28,7 @@ from naavik.bridge.api.v1.routing import (
     domain_stream,
     run_registry,
 )
+from naavik.launcher.actions import experiments
 
 router = APIRouter(tags=["operations"])
 

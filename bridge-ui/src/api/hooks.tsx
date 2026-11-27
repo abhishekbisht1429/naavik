@@ -4,11 +4,14 @@
  * - `useDomain`: one GET route's answer (TanStack Query: cache, refetching);
  * - `usePaged`: a paged listing (`next_cursor`), a page at a time;
  * - `useStream`: a stream's events, folded into what a screen shows;
+ * - `useDomainPost`: what a POST route computes from a body, read as a
+ *   GET route's answer is (resolve, check); `useDomainChange`: a POST
+ *   route that changes something (save);
  * - `useOperation`: an operation's two steps, prepare and run
  *   (`domain_operation`), and `useCancelOperation`.
  */
 
-import { useInfiniteQuery, useMutation, useQuery, type UseQueryOptions } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, type UseQueryOptions } from "@tanstack/react-query";
 import type { ClientPathsWithMethod, MaybeOptionalInit } from "openapi-fetch";
 import { createContext, type ReactNode, useContext, useEffect, useReducer, useState } from "react";
 
@@ -174,6 +177,26 @@ function post<P extends PostPath>(client: BridgeClient, path: P, init: object): 
   // One call site where the generic path meets openapi-fetch's overloads.
   const call = client.POST as (path: P, init: object) => Promise<{ data?: PostData<P>; response: Response }>;
   return answer(call(path, init));
+}
+
+/** What a POST route computes from `body` (null: nothing to ask yet),
+ * by the body; the last answer stays while the next is read. Asked again
+ * as a GET route's is (the window focused again): what it computes from
+ * may have changed (the repository's code, for a check). */
+export function useDomainPost<P extends PostPath>(path: P, body: PostBody<P> | null) {
+  const { client } = useBridge();
+  return useQuery<PostData<P>, ApiError>({
+    queryKey: [path, "post", body],
+    queryFn: () => post(client, path, { body }),
+    enabled: body !== null,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** A POST route that changes something. */
+export function useDomainChange<P extends PostPath>(path: P) {
+  const { client } = useBridge();
+  return useMutation<PostData<P>, ApiError, PostBody<P>>({ mutationFn: (body) => post(client, path, { body }) });
 }
 
 /** The kinds of operation the bridge prepares (`/operations/{kind}/prepare`). */

@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from naavik.components.naming import implementation_of
 from naavik.components.config import (
     COMPONENT_GROUPS,
     component_entry,
@@ -25,6 +26,7 @@ __all__ = [
     "component_entry_of",
     "component_names",
     "find_entry_path",
+    "registered_name_of",
     "device_spelling_problem",
     "is_listed_component",
     "reserved_names",
@@ -83,6 +85,13 @@ def without_entry(session: Mapping, name: str) -> dict:
         container = container[key]
     del container[path[-1]]
     return updated
+
+
+def registered_name_of(instance: str) -> str:
+    """The registered component an instance name stands for (`logger` for
+    `logger` and `logger#2`; a name it cannot explain, as given: the
+    catalog then has no such component)."""
+    return implementation_of(instance)
 
 
 def find_entry_path(session: Mapping, name: str) -> tuple[str, ...] | None:

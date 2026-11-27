@@ -215,3 +215,31 @@ def test_a_save_through_a_link_leading_out_of_the_repository_is_refused(reposito
                                                  "target": "configs/linked.yaml",
                                                  "expected_sha256": hashlib.sha256(MODEL.encode()).hexdigest()})
     assert response.json()["code"] == "path_outside" and outside.read_text() == MODEL
+
+
+def test_a_sessions_components_are_listed_with_what_implements_them(api, repository):
+    (repository / "configs" / "hooks.yaml").write_text(
+        "session_config: {max_iterations: 1}\noptimizer: {}\nhooks: {logger#2: {}}\n")
+    read = api.get("/api/v1/configs/configs/hooks.yaml").json()
+    assert read["components"] == [
+        {"instance": "optimizer", "component": "optimizer", "path": ["optimizer"]},
+        {"instance": "logger#2", "component": "logger", "path": ["hooks", "logger#2"]},
+    ]
+    edit = {"base_file": "configs/hooks.yaml",
+            "sources": [{"path": "configs/hooks.yaml", "sha256": read["sha256"]}],
+            "overrides": [{"path": "data_manager", "value_yaml": "{batch_size: 2}"}]}
+    resolved = api.post("/api/v1/configs/resolve", json=edit).json()
+    assert [item["instance"] for item in resolved["components"]] == \
+        ["optimizer", "data_manager", "logger#2"]
+
+
+def test_a_value_that_does_not_read_as_its_tag_is_refused_where_it_goes(api, repository):
+    read = api.get("/api/v1/configs/configs/base.yaml").json()
+    edit = {"base_file": "configs/base.yaml",
+            "sources": [{"path": s["path"], "sha256": s["sha256"]} for s in read["sources"]],
+            "overrides": [{"path": "optimizer.optimizer.kwargs.lr", "value": {"text": "fast", "tag": "float"}}]}
+    response = api.post("/api/v1/configs/resolve", json=edit)
+    assert (response.status_code, response.json()["code"]) == (422, "invalid_request")
+    (problem,) = response.json()["problems"]
+    assert problem["kind"] == "invalid_value" and "not float" in problem["message"]
+    assert problem["location"] == {"file": None, "path": ["optimizer", "optimizer", "kwargs", "lr"]}

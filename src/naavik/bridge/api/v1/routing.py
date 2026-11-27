@@ -31,10 +31,10 @@ from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BeforeValidator, ConfigDict, TypeAdapter
 
-from naavik.bridge.api.model import ApiModel
 from starlette.concurrency import run_in_threadpool
 
 from naavik.bridge.api.errors import ApiError
+from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.paging import opaque, revealed
 from naavik.components.catalog import SESSION_TYPES
 from naavik.session.config import TRAINING_SESSION_TYPE

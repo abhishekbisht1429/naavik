@@ -11,6 +11,7 @@ import { NavLinkLink } from "../ui/links";
 const PAGES = [
   { to: "/missions", label: "Missions" },
   { to: "/runs", label: "Runs" },
+  { to: "/configs", label: "Configs" },
   { to: "/operations", label: "Operations" },
 ] as const;
 
@@ -55,8 +56,8 @@ export function NotFound() {
     <Stack>
       <Title order={3}>No such page</Title>
       <Text size="sm">
-        The control room has <Link to="/missions">missions</Link>, <Link to="/runs">runs</Link> and{" "}
-        <Link to="/operations">operations</Link>.
+        The control room has <Link to="/missions">missions</Link>, <Link to="/runs">runs</Link>,{" "}
+        <Link to="/configs">session files</Link> and <Link to="/operations">operations</Link>.
       </Text>
     </Stack>
   );

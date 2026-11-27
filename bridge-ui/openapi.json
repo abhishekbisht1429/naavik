@@ -2452,6 +2452,13 @@
               }
             }
           },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/SessionComponentView"
+            },
+            "type": "array",
+            "title": "Components"
+          },
           "problems": {
             "items": {
               "$ref": "#/components/schemas/ErrorProblem"
@@ -2467,6 +2474,7 @@
           "text",
           "sources",
           "session",
+          "components",
           "problems"
         ],
         "title": "ConfigView",
@@ -4176,6 +4184,13 @@
               }
             }
           },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/SessionComponentView"
+            },
+            "type": "array",
+            "title": "Components"
+          },
           "problems": {
             "items": {
               "$ref": "#/components/schemas/ErrorProblem"
@@ -4191,6 +4206,7 @@
         "type": "object",
         "required": [
           "session",
+          "components",
           "problems",
           "conflict"
         ],
@@ -4836,6 +4852,33 @@
         ],
         "title": "ScalarValue",
         "description": "A scalar as text and YAML tag (`edits.ScalarText`)."
+      },
+      "SessionComponentView": {
+        "properties": {
+          "instance": {
+            "type": "string",
+            "title": "Instance"
+          },
+          "component": {
+            "type": "string",
+            "title": "Component"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instance",
+          "component",
+          "path"
+        ],
+        "title": "SessionComponentView",
+        "description": "A component the session lists: its instance name (its key), the\nregistered component that implements it (the catalog's `name`), and the\nkeys to its entry."
       },
       "SessionFileView": {
         "properties": {

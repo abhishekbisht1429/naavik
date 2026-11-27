@@ -19,13 +19,14 @@ import yaml
 from fastapi import APIRouter, Request
 from pydantic import Field, model_validator
 
-from naavik.bridge.api.model import ApiModel
-
 from naavik.bridge.api.errors import ApiError, ErrorProblem
+from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.paths import ConfinedFiles, confined
 from naavik.bridge.api.v1.routing import FromDomain, domain_route
 from naavik.config_files import yaml_loader
 from naavik.launcher.config import edits
+from naavik.launcher.config.address import parse_address
+from naavik.launcher.errors import Location, Problem, ProblemKind
 
 router = APIRouter(tags=["configs"])
 
@@ -155,6 +156,26 @@ class ConfigSourceView(ApiModel):
     included_by: str | None
 
 
+class SessionComponentView(ApiModel):
+    """A component the session lists: its instance name (its key), the
+    registered component that implements it (the catalog's `name`), and the
+    keys to its entry."""
+
+    instance: str
+    component: str
+    path: list[str]
+
+
+def _components(session: Any) -> list[SessionComponentView]:
+    from naavik.launcher import framework
+
+    if not isinstance(session, dict):
+        return []
+    return [SessionComponentView(instance=name, component=framework.registered_name_of(name),
+                                 path=list(framework.find_entry_path(session, name) or (name,)))
+            for name in framework.component_names(session)]
+
+
 class ConfigView(ApiModel):
     """A session file: its text as written, its content's hash (what a save
     over it expects), the files it is built from, and the session they make
@@ -165,6 +186,7 @@ class ConfigView(ApiModel):
     text: str
     sources: list[ConfigSourceView]
     session: ConfigNode
+    components: list[SessionComponentView]
     problems: list[ErrorProblem]
 
 
@@ -185,6 +207,7 @@ def config(path: str, request: Request):
     return ConfigView(path=_shown(str(file), root), sha256=edit.sources[0].sha256,
                       text=(reader.read(str(file)) or b"").decode("utf-8"),
                       sources=_sources(edit.sources, root), session=_tree(resolved, root),
+                      components=_components(resolved.session),
                       problems=_problems(resolved.problems, root))
 
 
@@ -228,8 +251,21 @@ class Override(ApiModel):
             else:
                 entry["value"] = yaml.load(self.value_yaml, Loader=yaml_loader())
         except (ValueError, yaml.YAMLError) as error:
-            raise ApiError(422, "invalid_request", f"overrides[{index}]: {error}") from None
+            message = f"overrides[{index}]: {error}"
+            raise ApiError(422, "invalid_request", message, [Problem(
+                message, ProblemKind.INVALID_VALUE, self._location())]) from None
         return entry
+
+    def _location(self) -> Location | None:
+        """Where in the session the value goes: the path it sets (None for a
+        component's, which is inside its entry, or a path not read)."""
+        if self.component is not None:
+            return None
+        address, problems = parse_address({"path": self.path}, "path")
+        if problems or address is None or not all(isinstance(segment, (str, int))
+                                                  for segment in address.path):
+            return None
+        return Location(None, tuple(address.path))
 
 
 class EditSource(ApiModel):
@@ -263,6 +299,7 @@ class ResolvedView(ApiModel):
     from changed since)."""
 
     session: ConfigNode
+    components: list[SessionComponentView]
     problems: list[ErrorProblem]
     conflict: bool
 
@@ -272,8 +309,8 @@ def resolve_edit(edit: Edit, request: Request) -> Any:
     """The session an edit makes, as its base is now."""
     root = _root(request)
     resolved = edits.resolve(edit.domain(root), reader=ConfinedFiles([root]), owned=())
-    return ResolvedView(session=_tree(resolved, root), problems=_problems(resolved.problems, root),
-                        conflict=resolved.conflict)
+    return ResolvedView(session=_tree(resolved, root), components=_components(resolved.session),
+                        problems=_problems(resolved.problems, root), conflict=resolved.conflict)
 
 
 class SaveAs(ApiModel):

@@ -11,9 +11,9 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from naavik.bridge.api.model import ApiModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from naavik.bridge.api.model import ApiModel
 from naavik.components.isolated_catalog import CatalogError, CatalogTimeout
 from naavik.launcher.errors import (
     Ambiguous,

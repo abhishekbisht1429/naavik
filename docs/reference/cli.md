@@ -140,8 +140,8 @@ file of its working tree with `session_config` or `includes` at its top):
 | Route | Gives |
 |---|---|
 | `/configs` | the session files, each with why it does not load (`problem`) |
-| `/configs/PATH` | one: its text as written, its content's `sha256`, the files it is built from, and the session they make as a tree: mappings, lists, and scalars as written (`text` and `tag`, never a bare number: `3e-4` stays `3e-4`), each with its origin (the file setting it, an override, or the framework) |
-| `POST /configs/resolve` | an edit (`base_file`, the `sources` as read, `overrides`: each a `value` as `{text, tag}`, a `value_yaml` for a mapping or list, or `remove`) as the session it makes now; `conflict` when a file it started from changed since |
+| `/configs/PATH` | one (and `POST /configs/resolve` too: `components`, each the session's component as its instance name, the registered component it is, and the keys to its entry): its text as written, its content's `sha256`, the files it is built from, and the session they make as a tree: mappings, lists, and scalars as written (`text` and `tag`, never a bare number: `3e-4` stays `3e-4`), each with its origin (the file setting it, an override, or the framework) |
+| `POST /configs/resolve` | an edit (`base_file`, the `sources` as read, `overrides`: each a `value` as `{text, tag}`, a `value_yaml` for a mapping or list, or `remove`) as the session it makes now; `conflict` when a file it started from changed since; a value that does not read as its tag is refused (`422 invalid_request`), its problem located at the path it sets |
 | `POST /configs` | an edit saved as a session file (`target`), the base's comments and text kept (`201`) |
 | `POST /configs/check` | an edit checked as `naavik launch --session` would (`{edit, host, note, gpus, walltime, fresh_env}`; every compiler check, the configs checked with the repository's code in their own process; no data fetched): its problems, each where it is (a conflict among them), or what launching would do |
 
@@ -209,7 +209,14 @@ mission (its experiments, steps, its own events, live, and its operations;
 Resume, Fetch and Cancel), an experiment (its live progress and metrics,
 raw output from its last 256 KiB, record, its config file as written on
 its host, attempts, checkpoints), the runs (Sync), a run, two runs
-compared, the operations, and an operation (what it was to do, its log as
+compared, the session files and the editor of one (`/configs/PATH`: an
+outline of the session, marking what the edit changed, values from an
+include and problems; a form of the selected part, each value typed from
+its component's schema with its base value, default and reset, a field
+the schema has and the session does not offered with its default; the
+changes: the overrides as recorded, problems, each opening its place,
+the check as `launch` would run it as typing settles, Launch, and Save as
+a session file), the operations, and an operation (what it was to do, its log as
 it runs, how it ended; Cancel while it runs). An action's button prepares
 it and shows what it would do; Confirm runs that, and only that (it is
 checked again as it starts), and a drawer follows it. A field the API

@@ -17,12 +17,15 @@ export function OperationAction<K extends OperationKind>({
   label,
   color,
   variant = "light",
+  disabled = false,
 }: {
   kind: K;
   request: OperationRequest<K>;
   label: string;
   color?: ButtonProps["color"];
   variant?: ButtonProps["variant"];
+  /** Not offered now (what it would act on has problems). */
+  disabled?: boolean;
 }) {
   const { prepare, run } = useOperation(kind);
   const [following, setFollowing] = useState<string | null>(null);
@@ -38,7 +41,7 @@ export function OperationAction<K extends OperationKind>({
   };
   return (
     <>
-      <Button color={color} variant={variant} onClick={ask} loading={prepare.isPending && !prepare.data}>
+      <Button color={color} variant={variant} onClick={ask} loading={prepare.isPending && !prepare.data} disabled={disabled}>
         {label}
       </Button>
       <Modal opened={prepare.isSuccess || prepare.isError} onClose={close} title={label} size="lg">

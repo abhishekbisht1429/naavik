@@ -889,6 +889,8 @@ export interface components {
             sources: components["schemas"]["ConfigSourceView"][];
             /** Session */
             session: components["schemas"]["ScalarNode"] | components["schemas"]["MappingNode"] | components["schemas"]["ListNode"];
+            /** Components */
+            components: components["schemas"]["SessionComponentView"][];
             /** Problems */
             problems: components["schemas"]["ErrorProblem"][];
         };
@@ -1499,6 +1501,8 @@ export interface components {
         ResolvedView: {
             /** Session */
             session: components["schemas"]["ScalarNode"] | components["schemas"]["MappingNode"] | components["schemas"]["ListNode"];
+            /** Components */
+            components: components["schemas"]["SessionComponentView"][];
             /** Problems */
             problems: components["schemas"]["ErrorProblem"][];
             /** Conflict */
@@ -1753,6 +1757,20 @@ export interface components {
              * @enum {string}
              */
             tag: "null" | "bool" | "int" | "float" | "str";
+        };
+        /**
+         * SessionComponentView
+         * @description A component the session lists: its instance name (its key), the
+         *     registered component that implements it (the catalog's `name`), and the
+         *     keys to its entry.
+         */
+        SessionComponentView: {
+            /** Instance */
+            instance: string;
+            /** Component */
+            component: string;
+            /** Path */
+            path: string[];
         };
         /**
          * SessionFileView

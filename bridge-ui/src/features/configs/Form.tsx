@@ -1,0 +1,373 @@
+/** The form of the selected part of the session: each value as a widget
+ * of its type (from its component's schema, else from how it is written),
+ * its base value and default, reset; nested mappings as sections; a list,
+ * or a value no widget fits, as YAML. */
+
+import {
+  ActionIcon,
+  Anchor,
+  Badge,
+  Breadcrumbs,
+  Button,
+  Collapse,
+  Group,
+  Paper,
+  Select,
+  Stack,
+  Switch,
+  Text,
+  Textarea,
+  TextInput,
+  Tooltip,
+} from "@mantine/core";
+import { useState } from "react";
+
+import {
+  addressable,
+  addressOf,
+  choicesOf,
+  type ConfigNode,
+  componentAt,
+  nodeAt,
+  type Override,
+  type Path,
+  type Problem,
+  type Scalar,
+  type Schema,
+  scalarOf,
+  schemaAt,
+  type SessionComponent,
+  startsWith,
+  type Tag,
+  TAGS,
+  tagOf,
+  yamlOf,
+} from "./session";
+
+export interface FormProps {
+  /** The session the edit makes, and the base it started from. */
+  session: ConfigNode;
+  base: ConfigNode;
+  /** The file the edit starts from (a value from another is an include's). */
+  baseFile: string;
+  components: SessionComponent[];
+  /** Each component's config schema, by its registered name. */
+  schemas: Map<string, Schema>;
+  problems: Problem[];
+  overrides: Override[];
+  selected: Path;
+  onSelect: (path: Path) => void;
+  onOverride: (override: Override) => void;
+  onReset: (address: string) => void;
+}
+
+function isComponentEntry(props: FormProps, path: Path): boolean {
+  return props.components.some((component) => component.path.join(".") === path.join("."));
+}
+
+function schemaFor(props: FormProps, path: Path): Schema | undefined {
+  const found = componentAt(props.components, path);
+  if (!found) return undefined;
+  const root = props.schemas.get(found.component.component);
+  return found.inside.length === 0 ? root : schemaAt(root, found.inside);
+}
+
+function problemsAt(problems: Problem[], path: Path): Problem[] {
+  return problems.filter((problem) => problem.location && problem.location.path.join(".") === path.join("."));
+}
+
+function Meta({ props, path, scalar, schema }: { props: FormProps; path: Path; scalar?: Scalar; schema?: Schema }) {
+  const base = nodeAt(props.base, path);
+  const overridden = props.overrides.find((item) => item.path === addressOf(path));
+  const from = scalar?.origin?.kind === "base" && scalar.origin.file !== props.baseFile ? scalar.origin.file : null;
+  const defaultText = schema && "default" in schema ? scalarOf(schema.default)?.text ?? JSON.stringify(schema.default) : null;
+  return (
+    <Group gap={6}>
+      {overridden && (
+        <Text size="xs" c="dimmed">
+          base: {base ? (base.kind === "scalar" ? base.text : yamlOf(base)) : "not set"}
+        </Text>
+      )}
+      {defaultText !== null && (
+        <Text size="xs" c="dimmed">
+          default: {defaultText}
+        </Text>
+      )}
+      {from && (
+        <Badge size="xs" color="grape" variant="light" tt="none">
+          from {from}
+        </Badge>
+      )}
+      {schema?.description && (
+        <Text size="xs" c="dimmed">
+          {schema.description}
+        </Text>
+      )}
+    </Group>
+  );
+}
+
+function Controls({ props, path }: { props: FormProps; path: Path }) {
+  const address = addressOf(path);
+  const overridden = props.overrides.some((item) => item.path === address);
+  return (
+    <Group gap={2} wrap="nowrap">
+      {overridden && (
+        <Tooltip label="reset to the base">
+          <ActionIcon variant="subtle" size="sm" aria-label={`reset ${address}`} onClick={() => props.onReset(address)}>
+            ↺
+          </ActionIcon>
+        </Tooltip>
+      )}
+      <Tooltip label="remove it">
+        <ActionIcon
+          variant="subtle"
+          size="sm"
+          color="red"
+          aria-label={`remove ${address}`}
+          onClick={() => props.onOverride({ path: address, remove: true })}
+        >
+          ×
+        </ActionIcon>
+      </Tooltip>
+    </Group>
+  );
+}
+
+function ScalarField({ props, path, scalar }: { props: FormProps; path: Path; scalar: Scalar }) {
+  const address = addressOf(path);
+  const schema = schemaFor(props, path);
+  const override = props.overrides.find((item) => item.path === address);
+  const text = override?.value?.text ?? scalar.text;
+  const schemaTag = tagOf(schema);
+  const tag: Tag = override?.value?.tag ?? (scalar.tag as Tag);
+  const set = (next: string, nextTag: Tag = tag) => props.onOverride({ path: address, value: { text: next, tag: nextTag } });
+  const errors = problemsAt(props.problems, path);
+  const error = errors.length ? errors.map((problem) => problem.message).join("; ") : undefined;
+  const choices = choicesOf(schema);
+  const name = String(path[path.length - 1]);
+  let widget;
+  if (choices) {
+    const options = choices.map((choice) => scalarOf(choice)).filter((option) => option !== null);
+    widget = (
+      <Select
+        size="xs"
+        aria-label={address}
+        data={options.map((option) => option.text)}
+        value={text}
+        error={error}
+        onChange={(value) => {
+          const chosen = options.find((option) => option.text === value);
+          if (chosen) set(chosen.text, chosen.tag);
+        }}
+      />
+    );
+  } else if (tag === "bool" && (schemaTag === "bool" || schemaTag === null)) {
+    widget = (
+      <Switch
+        aria-label={address}
+        checked={text.toLowerCase() === "true"}
+        error={error}
+        onChange={(event) => set(String(event.currentTarget.checked), "bool")}
+      />
+    );
+  } else {
+    widget = (
+      <Group gap={4} wrap="nowrap" align="flex-start">
+        <TextInput
+          size="xs"
+          ff="monospace"
+          aria-label={address}
+          value={text}
+          error={error}
+          style={{ flex: 1 }}
+          onChange={(event) => set(event.currentTarget.value)}
+        />
+        {schemaTag ? (
+          <Tooltip label="the schema's type: the value is read as it">
+            <Badge size="lg" variant="default" tt="none" radius="sm" aria-label={`${address} is read as ${schemaTag}`}>
+              {schemaTag}
+            </Badge>
+          </Tooltip>
+        ) : (
+          <Select
+            size="xs"
+            w={80}
+            aria-label={`${address} is read as`}
+            data={TAGS}
+            value={tag}
+            allowDeselect={false}
+            onChange={(value) => value && set(text, value as Tag)}
+          />
+        )}
+      </Group>
+    );
+  }
+  return (
+    <Stack gap={2}>
+      <Group justify="space-between" wrap="nowrap">
+        <Text size="sm" ff="monospace" fw={override ? 700 : 400}>
+          {name}
+        </Text>
+        <Controls props={props} path={path} />
+      </Group>
+      {schemaTag && schemaTag !== tag && !choices && (
+        <Text size="xs" c="yellow">
+          written as {tag}; the schema says {schemaTag}
+        </Text>
+      )}
+      {widget}
+      <Meta props={props} path={path} scalar={scalar} schema={schema} />
+    </Stack>
+  );
+}
+
+function YamlField({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode }) {
+  const address = addressOf(path);
+  const override = props.overrides.find((item) => item.path === address);
+  const errors = problemsAt(props.problems, path);
+  return (
+    <Stack gap={2}>
+      <Group justify="space-between" wrap="nowrap">
+        <Text size="sm" ff="monospace" fw={override ? 700 : 400}>
+          {String(path[path.length - 1])} <Text span size="xs" c="dimmed">(YAML)</Text>
+        </Text>
+        <Controls props={props} path={path} />
+      </Group>
+      <Textarea
+        size="xs"
+        ff="monospace"
+        autosize
+        minRows={1}
+        aria-label={address}
+        value={override?.value_yaml ?? yamlOf(node)}
+        error={errors.length ? errors.map((problem) => problem.message).join("; ") : undefined}
+        onChange={(event) => props.onOverride({ path: address, value_yaml: event.currentTarget.value })}
+      />
+      <Meta props={props} path={path} schema={schemaFor(props, path)} />
+    </Stack>
+  );
+}
+
+function Field({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode }) {
+  if (!addressable(path)) {
+    return (
+      <Text size="xs" c="dimmed">
+        {path.join(" › ")}: a key with a dot or bracket cannot be edited here (edit the file)
+      </Text>
+    );
+  }
+  if (node.kind === "scalar") return <ScalarField props={props} path={path} scalar={node} />;
+  if (node.kind === "list") return <YamlField props={props} path={path} node={node} />;
+  return <Section props={props} path={path} node={node} />;
+}
+
+/** The schema's fields not set in `node`: offered with their default. */
+function Unset({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode }) {
+  const schema = schemaFor(props, path);
+  const keys = node.kind === "mapping" ? new Set(node.entries.map((entry) => entry.key)) : new Set<string>();
+  const missing = Object.entries(schema?.properties ?? {}).filter(([key]) => !keys.has(key));
+  if (missing.length === 0) return null;
+  return (
+    <Stack gap={4}>
+      <Text size="xs" c="dimmed">
+        not set (each has its default):
+      </Text>
+      <Group gap={6}>
+        {missing.map(([key, field]) => {
+          const scalar = scalarOf(field.default ?? null);
+          const target = [...path, key];
+          return (
+            <Button
+              key={key}
+              size="compact-xs"
+              variant="default"
+              ff="monospace"
+              onClick={() =>
+                props.onOverride(
+                  scalar && tagOf(field) !== null && !("properties" in field)
+                    ? { path: addressOf(target), value: { text: scalar.text, tag: tagOf(field) ?? scalar.tag } }
+                    : { path: addressOf(target), value_yaml: field.default === undefined ? "{}" : JSON.stringify(field.default) },
+                )
+              }
+            >
+              + {key}
+            </Button>
+          );
+        })}
+      </Group>
+    </Stack>
+  );
+}
+
+function Section({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode & { kind: "mapping" } }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <Paper withBorder p="xs">
+      <Group justify="space-between" wrap="nowrap">
+        <Anchor component="button" size="sm" ff="monospace" onClick={() => setOpen(!open)} aria-expanded={open}>
+          {open ? "▾" : "▸"} {String(path[path.length - 1])}
+        </Anchor>
+        <Group gap={2} wrap="nowrap">
+          <Anchor component="button" size="xs" onClick={() => props.onSelect(path)}>
+            open
+          </Anchor>
+          <Controls props={props} path={path} />
+        </Group>
+      </Group>
+      <Collapse expanded={open}>
+        <Fields props={props} path={path} node={node} />
+      </Collapse>
+    </Paper>
+  );
+}
+
+function Fields({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode & { kind: "mapping" } }) {
+  return (
+    <Stack gap="sm" mt="xs">
+      {node.entries.map((entry) => (
+        <Field key={entry.key} props={props} path={[...path, entry.key]} node={entry.node} />
+      ))}
+      <Unset props={props} path={path} node={node} />
+    </Stack>
+  );
+}
+
+export function Form(props: FormProps) {
+  const path = props.selected;
+  const node = nodeAt(props.session, path);
+  const crumbs = [
+    <Anchor key="session" component="button" size="sm" onClick={() => props.onSelect([])}>
+      session
+    </Anchor>,
+    ...path.map((segment, index) => (
+      <Anchor key={index} component="button" size="sm" ff="monospace" onClick={() => props.onSelect(path.slice(0, index + 1))}>
+        {String(segment)}
+      </Anchor>
+    )),
+  ];
+  return (
+    <Stack aria-label="Form">
+      <Breadcrumbs separator="›">{crumbs}</Breadcrumbs>
+      {node === undefined ? (
+        <Text size="sm" c="dimmed">
+          {path.join(".")} is not in the session (removed by the edit?)
+        </Text>
+      ) : node.kind === "mapping" ? (
+        <Fields props={props} path={path} node={node} />
+      ) : node.kind === "scalar" && node.tag === "null" && isComponentEntry(props, path) ? (
+        // An entry written empty (`optimizer:`): its fields are set under it.
+        <Fields props={props} path={path} node={{ kind: "mapping", entries: [] }} />
+      ) : (
+        <Field props={props} path={path} node={node} />
+      )}
+      {props.problems
+        .filter((problem) => problem.location && startsWith(problem.location.path, path) && problem.location.path.length > path.length && !nodeAt(props.session, problem.location.path))
+        .map((problem, index) => (
+          <Text key={index} size="xs" c="red">
+            {problem.location?.path.join(".")}: {problem.message}
+          </Text>
+        ))}
+    </Stack>
+  );
+}
