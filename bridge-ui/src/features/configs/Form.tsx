@@ -22,6 +22,8 @@ import {
 } from "@mantine/core";
 import { useState } from "react";
 
+import type { Catalog } from "./catalog";
+
 import {
   addressable,
   addressOf,
@@ -43,6 +45,7 @@ import {
   tagOf,
   yamlOf,
 } from "./session";
+import { DependencyWiring, RoleWiring } from "./Wiring";
 
 export interface FormProps {
   /** The session the edit makes, and the base it started from. */
@@ -51,8 +54,8 @@ export interface FormProps {
   /** The file the edit starts from (a value from another is an include's). */
   baseFile: string;
   components: SessionComponent[];
-  /** Each component's config schema, by its registered name. */
-  schemas: Map<string, Schema>;
+  /** The repository's components (their schemas, dependencies) and roles. */
+  catalog: Catalog;
   problems: Problem[];
   overrides: Override[];
   selected: Path;
@@ -65,10 +68,10 @@ function isComponentEntry(props: FormProps, path: Path): boolean {
   return props.components.some((component) => component.path.join(".") === path.join("."));
 }
 
-function schemaFor(props: FormProps, path: Path): Schema | undefined {
+function schemaFor(props: FormProps, path: Path) {
   const found = componentAt(props.components, path);
   if (!found) return undefined;
-  const root = props.schemas.get(found.component.component);
+  const root = props.catalog.schemaOf(found.component.component);
   return found.inside.length === 0 ? root : schemaAt(root, found.inside);
 }
 
@@ -346,9 +349,12 @@ export function Form(props: FormProps) {
       </Anchor>
     )),
   ];
+  const entry = props.components.find((component) => component.path.join(".") === path.join("."));
   return (
     <Stack aria-label="Form">
       <Breadcrumbs separator="›">{crumbs}</Breadcrumbs>
+      {path.length === 0 && <RoleWiring props={props} />}
+      {entry && <DependencyWiring props={props} entry={entry} />}
       {node === undefined ? (
         <Text size="sm" c="dimmed">
           {path.join(".")} is not in the session (removed by the edit?)

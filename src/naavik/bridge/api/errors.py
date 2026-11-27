@@ -84,7 +84,11 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
     from naavik.launcher.services.mission_lock import MissionLocked
     from naavik.runs.__main__ import RunsError
 
+    from naavik.launcher.config.edits import UnreadableEdit
+
     message = str(error)
+    if isinstance(error, UnreadableEdit):
+        return 422, "invalid_request", message, error.problems or (Problem(message, ProblemKind.INVALID_VALUE),)
     if isinstance(error, PlanError):
         if any(problem.kind is ProblemKind.CONFLICT for problem in error.located):
             return 409, "conflict", message, tuple(error.located)
@@ -135,13 +139,14 @@ def install(app: FastAPI) -> None:
         return error_response(*domain_error(error))
 
     from naavik.config_files import ConfigFileError
+    from naavik.launcher.config.edits import UnreadableEdit
     from naavik.runs.__main__ import RunsError
 
     # Domain errors that are not HpcErrors, answered the same way.
     async def _domain_failed(request: Request, error: Exception) -> JSONResponse:
         return error_response(*domain_error(error))
 
-    for kind in (RunsError, ConfigFileError):
+    for kind in (RunsError, ConfigFileError, UnreadableEdit):
         app.add_exception_handler(kind, _domain_failed)
 
     @app.exception_handler(CatalogError)

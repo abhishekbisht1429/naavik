@@ -406,16 +406,9 @@ def _size(value) -> str:
 
 
 def _review(assume_yes: bool, only_over_limit: bool = False):
-    """Print the batch's summary; ask before submitting (`only_over_limit`:
+    """Ask before submitting, once the summary is reported (`only_over_limit`:
     only when the uploads exceed the profile's upload_limit)."""
     def review(plan, summary) -> bool:
-        print(f"mission {plan.batch_id}: {summary.tasks} experiment(s) in {summary.groups} job(s)")
-        print(f"environment: {'ready' if summary.environment_ready else 'will be built'}")
-        for source, local, size in summary.uploads:
-            print(f"upload {source}: {local} ({_size(size)})")
-        if summary.uploads:
-            limit = f" (limit {_size(summary.upload_limit)})" if summary.upload_limit else ""
-            print(f"total upload: {_size(summary.upload_bytes)}{limit}")
         if assume_yes or (only_over_limit and not summary.over_limit):
             return True
         if not sys.stdin.isatty():

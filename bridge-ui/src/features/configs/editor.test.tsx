@@ -243,3 +243,106 @@ test("a component written with an empty entry offers its schema's fields", async
   fireEvent.click(await within(form).findByRole("button", { name: "+ warmup" }));
   expect(await within(screen.getByLabelText("Changes")).findByText("optimizer.warmup = 100 (int)")).toBeTruthy();
 });
+
+const ROLES = [{ name: "data_manager", kind: "resource", description: null, deprecated: null }];
+const WIRED_CATALOG = [
+  { ...CATALOG[0], name: "evaluator", kind: "hook", group: "hooks", dependencies: [{ name: "data_manager", kind: "resource", local: false, description: null }], config_schema: { type: "object" } },
+  { ...CATALOG[0], name: "data_manager", group: "resources", config_schema: { type: "object" } },
+  { ...CATALOG[0], name: "fast_loader", group: "resources", summary: "loads fast", config_schema: { type: "object" } },
+  { ...CATALOG[0], group: "resources" },
+];
+const WIRED = {
+  ...VIEW,
+  session: {
+    kind: "mapping",
+    entries: [
+      { key: "data_manager#train", node: { kind: "mapping", entries: [] } },
+      { key: "data_manager#validation", node: { kind: "mapping", entries: [] } },
+      { key: "evaluator", node: { kind: "mapping", entries: [{ key: "every", node: scalar("100", "int") }] } },
+    ],
+  },
+  components: [
+    { instance: "data_manager#train", component: "data_manager", path: ["data_manager#train"] },
+    { instance: "data_manager#validation", component: "data_manager", path: ["data_manager#validation"] },
+    { instance: "evaluator", component: "evaluator", path: ["evaluator"] },
+  ],
+};
+
+function wired(more: Answer = () => undefined): Answer {
+  return (url, sent) => {
+    if (url.pathname === `/api/v1/configs/${FILE}`) return json(WIRED);
+    if (url.pathname === "/api/v1/catalog/components") return json(WIRED_CATALOG);
+    if (url.pathname === "/api/v1/catalog/roles") return json(ROLES);
+    if (url.pathname === "/api/v1/configs/resolve") return json({ session: WIRED.session, components: WIRED.components, problems: [], conflict: false });
+    if (url.pathname === "/api/v1/configs/check") return json({ problems: [], would_do: [] });
+    return more(url, sent);
+  };
+}
+
+async function pick(label: string, option: string) {
+  fireEvent.click(await screen.findByRole("combobox", { name: label }));
+  // The dropdown's options, while it opens (its transition: not visible yet).
+  fireEvent.click(await screen.findByRole("option", { name: option, hidden: true }));
+}
+
+test("a dependency is wired to an instance the session has of its component", async () => {
+  renderAt(`/configs/${FILE}`, wired());
+  const outline = await screen.findByLabelText("Outline");
+  fireEvent.click(await within(outline).findByText("evaluator"));
+  const select = await screen.findByRole("combobox", { name: "evaluator.dependency_bindings.data_manager" });
+  fireEvent.click(select);
+  const offered = document.getElementById(select.getAttribute("aria-controls") ?? "") as HTMLElement;
+  await waitFor(() => expect(within(offered).queryAllByRole("option", { hidden: true }).length).toBeGreaterThan(0));
+  // Only the session's instances of the component it names.
+  expect(within(offered).getAllByRole("option", { hidden: true }).map((option) => option.textContent)).toEqual([
+    "by the session's rules",
+    "data_manager#train",
+    "data_manager#validation",
+  ]);
+  fireEvent.click(within(offered).getByRole("option", { name: "data_manager#validation", hidden: true }));
+  expect(
+    await within(screen.getByLabelText("Changes")).findByText("evaluator.dependency_bindings.data_manager = data_manager#validation (str)"),
+  ).toBeTruthy();
+});
+
+test("a role is bound, for the session, to a component of its kind", async () => {
+  renderAt(`/configs/${FILE}`, wired());
+  await pick("role_bindings.data_manager", "fast_loader");
+  expect(await within(screen.getByLabelText("Changes")).findByText("role_bindings.data_manager = fast_loader (str)")).toBeTruthy();
+});
+
+test("a component is added from the catalog under a name the session does not have", async () => {
+  renderAt(`/configs/${FILE}`, wired());
+  const add = await screen.findByRole("button", { name: "Add component" });
+  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(add);
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Search the catalog"), { target: { value: "fast" } });
+  expect(within(dialog).queryByText("evaluator")).toBeNull();
+  fireEvent.click(within(dialog).getByText("fast_loader"));
+  fireEvent.change(within(dialog).getByLabelText("Instance name"), { target: { value: "evaluator" } });
+  expect(within(dialog).getByText("the session has a component by this name")).toBeTruthy();
+  fireEvent.change(within(dialog).getByLabelText("Instance name"), { target: { value: "fast_loader" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+  expect(await within(screen.getByLabelText("Changes")).findByText("fast_loader = {}")).toBeTruthy();
+});
+
+test("the session edited as YAML becomes the edit's overrides", async () => {
+  const { sent } = renderAt(`/configs/${FILE}`, (url, request) =>
+    url.pathname === "/api/v1/configs/overrides"
+      ? json({ overrides: [{ component: null, path: "optimizer.lr", value: { text: "1.0e-3", tag: "float" }, value_yaml: null, remove: false }] })
+      : resolving()(url, request),
+  );
+  fireEvent.click(await screen.findByRole("radio", { name: "YAML" }));
+  const editor = await screen.findByLabelText("The session as YAML");
+  expect(editor.textContent).toContain("lr: 3e-4");
+  const { EditorView } = await import("codemirror");
+  const view = EditorView.findFromDOM(editor)!;
+  const text = view.state.doc.toString();
+  view.dispatch({ changes: { from: 0, to: text.length, insert: text.replace("lr: 3e-4", "lr: 1.0e-3") }, userEvent: "input" });
+  fireEvent.click(await screen.findByRole("button", { name: "Apply" }));
+  expect(await within(screen.getByLabelText("Changes")).findByText("optimizer.lr = 1.0e-3 (float)")).toBeTruthy();
+  const asked = posted(sent, "/api/v1/configs/overrides")[0]?.body as { yaml: string; edit: { base_file: string } };
+  expect(asked.yaml).toContain("lr: 1.0e-3");
+  expect(asked.edit.base_file).toBe(FILE);
+});

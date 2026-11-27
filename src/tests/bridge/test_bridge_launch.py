@@ -105,7 +105,7 @@ def test_an_edit_is_launched_as_an_operation_and_its_mission_runs(bridge, tmp_pa
     config = (batch_dir / "tasks" / "run" / "base" / "000" / "config.yaml").read_text()
     assert "max_iterations: 2" in config
     events = api.get(f"/api/v1/operations/{done['operation']}/events", params={"follow": False}).text
-    assert "uploads: none" in events
+    assert "environment: " in events
 
 
 def test_a_launch_prepared_before_its_session_changed_launches_nothing(bridge, tmp_path):

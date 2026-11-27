@@ -81,7 +81,7 @@ naavik.components`.
 | Command | Does |
 |---|---|
 | `naavik components list [--session-type training\|analysis] [--components-package PKG] [--json]` | each registered name, its kind (`resource`, `stateful_resource`, `hook`, `step`) and summary; `--json`: every entry |
-| `naavik components schema NAME [--session-type T] [--components-package PKG]` | one component's entry as JSON: kind, class, session types, dependencies, context keys read and written, `singleton` / `rank_zero_only`, deprecation, and the JSON Schema (2020-12) of its configuration |
+| `naavik components schema NAME [--session-type T] [--components-package PKG]` | one component's entry as JSON: kind, the group a session may list it under besides the top level (`resources`, `hooks`, `steps`), class, session types, dependencies, context keys read and written, `singleton` / `rank_zero_only`, deprecation, and the JSON Schema (2020-12) of its configuration |
 | `naavik components roles [--session-type T] [--components-package PKG] [--json]` | the roles declared for a session type, with their kind and description |
 | `naavik components events [--components-package PKG] [--json]` | every event type: name, version, delivery, summary; `--json` adds the JSON Schema of its data |
 
@@ -141,7 +141,8 @@ file of its working tree with `session_config` or `includes` at its top):
 |---|---|
 | `/configs` | the session files, each with why it does not load (`problem`) |
 | `/configs/PATH` | one (and `POST /configs/resolve` too: `components`, each the session's component as its instance name, the registered component it is, and the keys to its entry): its text as written, its content's `sha256`, the files it is built from, and the session they make as a tree: mappings, lists, and scalars as written (`text` and `tag`, never a bare number: `3e-4` stays `3e-4`), each with its origin (the file setting it, an override, or the framework) |
-| `POST /configs/resolve` | an edit (`base_file`, the `sources` as read, `overrides`: each a `value` as `{text, tag}`, a `value_yaml` for a mapping or list, or `remove`) as the session it makes now; `conflict` when a file it started from changed since; a value that does not read as its tag is refused (`422 invalid_request`), its problem located at the path it sets |
+| `POST /configs/resolve` | an edit (`base_file`, the `sources` as read, `overrides`: each a `value` as `{text, tag}`, a `value_yaml` for a mapping or list, or `remove`; a `path` through a component group, `hooks.NAME.KEY`, is that component's, its entry set key by key) as the session it makes now; `conflict` when a file it started from changed since; a value that does not read as its tag is refused (`422 invalid_request`), its problem located at the path it sets |
+| `POST /configs/overrides` | a whole session as YAML text over an edit's base (`{edit, yaml}`; the edit's own overrides not used): the fewest overrides that make it, each at its path in the session, a scalar as written in the text (`1.0e-3` stays `1.0e-3`); text that is not YAML or not a mapping `422`, a base that changed `409 conflict` |
 | `POST /configs` | an edit saved as a session file (`target`), the base's comments and text kept (`201`) |
 | `POST /configs/check` | an edit checked as `naavik launch --session` would (`{edit, host, note, gpus, walltime, fresh_env}`; every compiler check, the configs checked with the repository's code in their own process; no data fetched): its problems, each where it is (a conflict among them), or what launching would do |
 
@@ -216,7 +217,12 @@ its component's schema with its base value, default and reset, a field
 the schema has and the session does not offered with its default; the
 changes: the overrides as recorded, problems, each opening its place,
 the check as `launch` would run it as typing settles, Launch, and Save as
-a session file), the operations, and an operation (what it was to do, its log as
+a session file; wiring as selects, a component's dependencies offering
+the session's instances of the component each names, the roles offering
+the components of their kind; Add component from the catalog, at the top
+level (an edit adds a component only there) under a name the session does not have; and a YAML view of the
+whole session, applied as the fewest overrides over the base), the
+operations, and an operation (what it was to do, its log as
 it runs, how it ended; Cancel while it runs). An action's button prepares
 it and shows what it would do; Confirm runs that, and only that (it is
 checked again as it starts), and a drawer follows it. A field the API

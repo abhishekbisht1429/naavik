@@ -13,6 +13,7 @@ import {
   type Schema,
   scalarOf,
   schemaAt,
+  sessionYaml,
   tagOf,
   withOverride,
   withoutOverride,
@@ -122,4 +123,28 @@ test("a path inside a component's entry is found as that component's", () => {
   expect(componentAt(components, ["hooks", "logger#2", "every"])).toEqual({ component: components[1], inside: ["every"] });
   expect(componentAt(components, ["optimizer"])?.inside).toEqual([]);
   expect(componentAt(components, ["session_config", "max_iterations"])).toBeNull();
+});
+
+test("a session is written as block YAML, each scalar as written and every string quoted", () => {
+  const session: ConfigNode = {
+    kind: "mapping",
+    entries: [
+      { key: "optimizer", node: { kind: "mapping", entries: [{ key: "lr", node: { kind: "scalar", text: "3e-4", tag: "float", origin: null } }, { key: "name", node: { kind: "scalar", text: "AdamW", tag: "str", origin: null } }] } },
+      { key: "groups", node: { kind: "list", items: [{ kind: "mapping", entries: [{ key: "match", node: { kind: "scalar", text: "head.*", tag: "str", origin: null } }] }] } },
+      { key: "logger#2", node: { kind: "mapping", entries: [] } },
+      { key: "on", node: { kind: "scalar", text: "", tag: "null", origin: null } },
+      { key: "a key", node: { kind: "list", items: [] } },
+    ],
+  };
+  expect(sessionYaml(session)).toBe(
+    'optimizer:\n  lr: 3e-4\n  name: "AdamW"\ngroups:\n  - {"match": "head.*"}\nlogger#2: {}\n"on": \n"a key": []\n',
+  );
+  expect(sessionYaml({ kind: "mapping", entries: [] })).toBe("{}\n");
+});
+
+test("an added component takes its own name, or the first free #N", async () => {
+  const { freeInstanceName } = await import("./AddComponent");
+  const listed = (...names: string[]) => names.map((instance) => ({ instance, component: "x", path: [instance] }));
+  expect(freeInstanceName("logger", listed("model"))).toBe("logger");
+  expect(freeInstanceName("logger", listed("logger", "logger#2"))).toBe("logger#3");
 });

@@ -1293,6 +1293,48 @@
         }
       }
     },
+    "/api/v1/configs/overrides": {
+      "post": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Overrides Of",
+        "description": "The overrides that make the session `body.yaml` from the edit's\nbase (as it is now; a conflict when a file it started from changed).",
+        "operationId": "overrides_of_api_v1_configs_overrides_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionText"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverridesView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/configs/check": {
       "post": {
         "tags": [
@@ -1593,7 +1635,7 @@
           "operations"
         ],
         "summary": "Prepare Fetch",
-        "description": "What fetching a mission's results into the repository's\n`hpc-results/` would copy (`naavik fetch`).",
+        "description": "What fetching a mission's results would copy, into where `naavik\nfetch` run in the repository puts them.",
         "operationId": "prepare_fetch_api_v1_operations_fetch_prepare_post",
         "requestBody": {
           "content": {
@@ -2272,6 +2314,10 @@
             "type": "string",
             "title": "Kind"
           },
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
           "implementation": {
             "type": "string",
             "title": "Implementation"
@@ -2362,6 +2408,7 @@
         "required": [
           "name",
           "kind",
+          "group",
           "implementation",
           "session_types",
           "summary",
@@ -2545,7 +2592,7 @@
           },
           "overrides": {
             "items": {
-              "$ref": "#/components/schemas/Override"
+              "$ref": "#/components/schemas/Override-Input"
             },
             "type": "array",
             "title": "Overrides",
@@ -3038,7 +3085,7 @@
           "mission"
         ],
         "title": "FetchRequest",
-        "description": "What of `mission` to fetch into the repository's `hpc-results/`."
+        "description": "What of `mission` to fetch, into where `naavik fetch` run in the\nrepository would put it."
       },
       "FetchSummary": {
         "properties": {
@@ -3836,7 +3883,7 @@
         "title": "OperationView",
         "description": "An operation (`naavik.bridge.operations.Operation`)."
       },
-      "Override": {
+      "Override-Input": {
         "properties": {
           "component": {
             "anyOf": [
@@ -3885,7 +3932,79 @@
           "path"
         ],
         "title": "Override",
-        "description": "One override of an edit (a recipe's `{component?, path, value}`):\na scalar as `value`, a mapping or list as YAML text (`value_yaml`), or\n`remove`; exactly one."
+        "description": "One override of an edit (`edits.OverrideText`): a scalar as `value`,\na mapping or list as YAML text (`value_yaml`), or `remove`; exactly one."
+      },
+      "Override-Output": {
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScalarValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value_yaml": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Yaml"
+          },
+          "remove": {
+            "type": "boolean",
+            "title": "Remove",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "component",
+          "path",
+          "value",
+          "value_yaml",
+          "remove"
+        ],
+        "title": "Override",
+        "description": "One override of an edit (`edits.OverrideText`): a scalar as `value`,\na mapping or list as YAML text (`value_yaml`), or `remove`; exactly one."
+      },
+      "OverridesView": {
+        "properties": {
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/Override-Output"
+            },
+            "type": "array",
+            "title": "Overrides"
+          }
+        },
+        "type": "object",
+        "required": [
+          "overrides"
+        ],
+        "title": "OverridesView",
+        "description": "The fewest overrides that make a session from its base."
       },
       "Page_OperationView_": {
         "properties": {
@@ -4878,7 +4997,7 @@
           "path"
         ],
         "title": "SessionComponentView",
-        "description": "A component the session lists: its instance name (its key), the\nregistered component that implements it (the catalog's `name`), and the\nkeys to its entry."
+        "description": "A component the session lists (`edits.SessionComponent`): its\ninstance name (its key), the registered component that implements it\n(the catalog's `name`), and the keys to its entry."
       },
       "SessionFileView": {
         "properties": {
@@ -4905,6 +5024,24 @@
         ],
         "title": "SessionFileView",
         "description": "A session file of the repository (`edits.SessionFile`)."
+      },
+      "SessionText": {
+        "properties": {
+          "edit": {
+            "$ref": "#/components/schemas/Edit"
+          },
+          "yaml": {
+            "type": "string",
+            "title": "Yaml"
+          }
+        },
+        "type": "object",
+        "required": [
+          "edit",
+          "yaml"
+        ],
+        "title": "SessionText",
+        "description": "A whole session as YAML text (as the editor's YAML view has it),\nedited over `edit`'s base: the overrides `edit` has are not used, the\ntext is the session."
       },
       "SkippedExperiment": {
         "properties": {

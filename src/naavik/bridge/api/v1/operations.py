@@ -166,7 +166,8 @@ class CancelDone(ApiModel):
 
 
 class FetchRequest(ApiModel):
-    """What of `mission` to fetch into the repository's `hpc-results/`."""
+    """What of `mission` to fetch, into where `naavik fetch` run in the
+    repository would put it."""
 
     mission: str
     #: None: those in `state`.
@@ -346,13 +347,7 @@ class OperationView(FromDomain):
 def _launch(plan, report, cancellation):
     from naavik.launcher.actions.missions import launch_session
 
-    def review(compiled, summary) -> bool:
-        uploads = ", ".join(f"{source} ({size if size is not None else '?'} bytes)"
-                            for source, _, size in summary.uploads) or "none"
-        report.info(f"uploads: {uploads}; {summary.upload_bytes} bytes in all")
-        return not summary.over_limit
-
-    return launch_session(plan, review=review, report=report, cancellation=cancellation)
+    return launch_session(plan, report=report, cancellation=cancellation)
 
 
 @domain_operation(router, "launch", summary=LaunchSummary, run=_launch, result=LaunchDone,
@@ -401,12 +396,13 @@ def _fetch(plan, report, cancellation):
 @domain_operation(router, "fetch", summary=FetchSummary, run=_fetch, result=FetchDone,
                   started=OperationView)
 def prepare_fetch(request: FetchRequest, http: Request, reading: Reading = Depends()):
-    """What fetching a mission's results into the repository's
-    `hpc-results/` would copy (`naavik fetch`)."""
+    """What fetching a mission's results would copy, into where `naavik
+    fetch` run in the repository puts them."""
     return experiments.prepare_fetch(
         request.mission, **reading.arguments, experiments=request.experiments,
         state=request.state, checkpoints=request.checkpoints, include=request.include,
-        logs=request.logs, destination=http.app.state.settings.repository / "hpc-results")
+        logs=request.logs,
+        destination=experiments.fetch_destination(http.app.state.settings.repository))
 
 
 def _sync(plan: HostsToSync, report, cancellation):

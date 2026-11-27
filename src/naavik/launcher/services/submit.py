@@ -58,6 +58,22 @@ class Summary:
     def over_limit(self) -> bool:
         return self.upload_limit is not None and self.upload_bytes > self.upload_limit
 
+    def lines(self, mission: str) -> list[str]:
+        """The summary as it is told before submitting."""
+        told = [f"mission {mission}: {self.tasks} experiment(s) in {self.groups} job(s)",
+                f"environment: {'ready' if self.environment_ready else 'will be built'}"]
+        told += [f"upload {source}: {local} ({_size(size or 0)})" for source, local, size in self.uploads]
+        if self.uploads:
+            limit = f" (limit {_size(self.upload_limit)})" if self.upload_limit else ""
+            told.append(f"total upload: {_size(self.upload_bytes)}{limit}")
+        return told
+
+
+def within_upload_limit(plan: ExecutionPlan, summary: Summary) -> bool:
+    """The review that asks no one: submit unless the uploads are over the
+    host's limit (`confirm_uploads_over`)."""
+    return not summary.over_limit
+
 
 def run_preflight(plan: ExecutionPlan, executor: RemoteExecutor) -> dict:
     """Facts from the environment, compared with the plan's expectations."""
@@ -120,7 +136,7 @@ def submit(
         upload_limit: int | None = None,
         receipts_dir: str | None = None,
         confirm: Callable[[ExecutionPlan], bool] = lambda plan: True,
-        review: Callable[[ExecutionPlan, Summary], bool] = lambda plan, summary: not summary.over_limit,
+        review: Callable[[ExecutionPlan, Summary], bool] = within_upload_limit,
         progress: Callable[[str], None] = lambda message: None,
         receipt_info: dict | None = None,
         cancellation: Cancellation | None = None,

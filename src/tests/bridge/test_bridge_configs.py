@@ -243,3 +243,86 @@ def test_a_value_that_does_not_read_as_its_tag_is_refused_where_it_goes(api, rep
     (problem,) = response.json()["problems"]
     assert problem["kind"] == "invalid_value" and "not float" in problem["message"]
     assert problem["location"] == {"file": None, "path": ["optimizer", "optimizer", "kwargs", "lr"]}
+
+
+def _edit_of(api, path="configs/base.yaml", overrides=()):
+    read = api.get(f"/api/v1/configs/{path}").json()
+    return {"base_file": path, "overrides": list(overrides),
+            "sources": [{"path": s["path"], "sha256": s["sha256"]} for s in read["sources"]]}
+
+
+def _session_yaml(api, edit):
+    import yaml as pyyaml
+
+    def value(node):
+        if node["kind"] == "mapping":
+            return {entry["key"]: value(entry["node"]) for entry in node["entries"]}
+        if node["kind"] == "list":
+            return [value(item) for item in node["items"]]
+        read = {"null": lambda text: None, "bool": lambda text: text == "true", "int": int,
+                "float": float, "str": str}
+        return read[node["tag"]](node["text"])
+
+    return value(api.post("/api/v1/configs/resolve", json=edit).json()["session"]), pyyaml
+
+
+def test_a_session_edited_as_yaml_is_the_fewest_overrides_its_numbers_as_typed(api, repository):
+    edit = _edit_of(api)
+    session, pyyaml = _session_yaml(api, edit)
+    assert api.post("/api/v1/configs/overrides",
+                    json={"edit": edit, "yaml": pyyaml.safe_dump(session)}).json() == {"overrides": []}
+    session["optimizer"]["optimizer"]["kwargs"]["lr"] = "LR"
+    session["model"].pop("width")
+    session["data_manager"] = {"batch_size": 4}
+    text = pyyaml.safe_dump(session).replace("lr: LR", "lr: 1.0e-3")
+    overrides = api.post("/api/v1/configs/overrides", json={"edit": edit, "yaml": text}).json()["overrides"]
+    assert {item["path"]: item for item in overrides} == {
+        "optimizer.optimizer.kwargs.lr": {"component": None, "path": "optimizer.optimizer.kwargs.lr",
+                                          "value": {"text": "1.0e-3", "tag": "float"},
+                                          "value_yaml": None, "remove": False},
+        "model.width": {"component": None, "path": "model.width", "value": None,
+                        "value_yaml": None, "remove": True},
+        "data_manager": {"component": None, "path": "data_manager", "value": None,
+                         "value_yaml": "{batch_size: 4}", "remove": False},
+    }
+    # The overrides make that session.
+    again, _ = _session_yaml(api, {**edit, "overrides": overrides})
+    assert again == pyyaml.safe_load(text)
+
+
+def test_a_component_removed_in_yaml_is_removed_where_it_is_listed(api, repository):
+    (repository / "configs" / "hooks.yaml").write_text(
+        "session_config: {max_iterations: 1}\nhooks: {logger#2: {every: 5}}\n")
+    edit = _edit_of(api, "configs/hooks.yaml")
+    response = api.post("/api/v1/configs/overrides",
+                        json={"edit": edit, "yaml": "session_config: {max_iterations: 1}\nhooks: {}\n"})
+    assert [(item["path"], item["remove"]) for item in response.json()["overrides"]] == \
+        [("hooks.logger#2", True)]
+
+
+@pytest.mark.parametrize("text, message", [
+    ("a: [unclosed", "not YAML"),
+    ("- a list", "a mapping"),
+])
+def test_yaml_that_is_no_session_is_refused(api, repository, text, message):
+    response = api.post("/api/v1/configs/overrides", json={"edit": _edit_of(api), "yaml": text})
+    assert response.status_code == 422 and message in response.json()["message"]
+
+
+def test_yaml_over_a_base_that_changed_is_a_conflict(api, repository):
+    edit = _edit_of(api)
+    (repository / "configs" / "base.yaml").write_text(BASE + "# changed\n")
+    response = api.post("/api/v1/configs/overrides", json={"edit": edit, "yaml": "a: 1\n"})
+    assert (response.status_code, response.json()["code"]) == (409, "conflict")
+
+
+def test_a_field_of_a_component_listed_in_a_group_is_edited_by_its_path(api, repository):
+    (repository / "configs" / "hooks.yaml").write_text(
+        "session_config: {max_iterations: 1}\nhooks: {logger#2: {every: 5}}\n")
+    edit = _edit_of(api, "configs/hooks.yaml",
+                    [{"path": "hooks.logger#2.every", "value": {"text": "9", "tag": "int"}}])
+    resolved = api.post("/api/v1/configs/resolve", json=edit).json()
+    assert resolved["problems"] == []
+    hooks = next(e["node"] for e in resolved["session"]["entries"] if e["key"] == "hooks")
+    logger = next(e["node"] for e in hooks["entries"] if e["key"] == "logger#2")
+    assert logger["entries"][0]["node"]["text"] == "9"

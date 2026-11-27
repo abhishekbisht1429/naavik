@@ -296,13 +296,22 @@ class FetchResult:
         return sum(1 for problems in self.verified.values() if problems)
 
 
+def fetch_destination(here: Path) -> Path:
+    """Where `naavik fetch` run in `here` puts the missions it fetches."""
+    from naavik.launcher.services.source_mission import FETCHED
+
+    return here / FETCHED
+
+
 def prepare_fetch(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
                   report: Reporter, experiments: Sequence[str] | None = None,
                   state: str = "done", checkpoints: str = "latest",
                   include: Sequence[str] = (), logs: bool = True,
                   destination: Path | None = None) -> FetchPlan:
     """What fetching a launched mission's results would copy here (into
-    `destination`/<mission>, by default ./hpc-results): `experiments` (None:
+    `destination`/<mission>, by default `fetch_destination(Path("."))`; a
+    mission that ran on this machine is copied only into a given
+    `destination`): `experiments` (None:
     those in `state`, done | finished | all), `checkpoints` latest | all |
     none, files matching `include`, and the logs. Copies nothing."""
     from naavik.launcher.scheduler import get_scheduler
@@ -342,7 +351,7 @@ def prepare_fetch(mission: str, *, receipts_dir: Path | None, selection: HostSel
     listing = fetching.plan_files(executor, batch_dir, tasks, checkpoints, include)
     if logs:
         fetching.add_logs(executor, batch_dir, receipt, tasks, listing)
-    local_root = (destination or Path("hpc-results")) / receipt["batch_id"]
+    local_root = (destination or fetch_destination(Path("."))) / receipt["batch_id"]
     present, present_bytes = fetching.already_here(listing, str(local_root))
     return FetchPlan(receipt, host, None, ports, tasks, listing, local_root, present, present_bytes,
                      again=again)

@@ -56,3 +56,10 @@ def test_a_projects_components_come_from_its_package(api, bridge_repository):
 def test_what_the_catalog_cannot_answer_is_said(api, path, params, status, code):
     response = api.get(path, params=params)
     assert response.status_code == status and response.json()["code"] == code
+
+
+def test_each_component_says_its_group(api):
+    entry = api.get("/api/v1/catalog/components/metrics_recorder").json()
+    assert entry["group"] == "hooks"
+    groups = {item["group"] for item in api.get("/api/v1/catalog/components").json()}
+    assert groups <= {"resources", "hooks", "steps"} and "resources" in groups

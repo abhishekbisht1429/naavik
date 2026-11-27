@@ -11,22 +11,17 @@ file or `.git/`, and an existing file only when it is a session file and
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-import yaml
 from fastapi import APIRouter, Request
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from naavik.bridge.api.errors import ApiError, ErrorProblem
 from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.paths import ConfinedFiles, confined
 from naavik.bridge.api.v1.routing import FromDomain, domain_route
-from naavik.config_files import yaml_loader
 from naavik.launcher.config import edits
-from naavik.launcher.config.address import parse_address
-from naavik.launcher.errors import Location, Problem, ProblemKind
 
 router = APIRouter(tags=["configs"])
 
@@ -156,24 +151,18 @@ class ConfigSourceView(ApiModel):
     included_by: str | None
 
 
-class SessionComponentView(ApiModel):
-    """A component the session lists: its instance name (its key), the
-    registered component that implements it (the catalog's `name`), and the
-    keys to its entry."""
+class SessionComponentView(FromDomain):
+    """A component the session lists (`edits.SessionComponent`): its
+    instance name (its key), the registered component that implements it
+    (the catalog's `name`), and the keys to its entry."""
 
     instance: str
     component: str
     path: list[str]
 
 
-def _components(session: Any) -> list[SessionComponentView]:
-    from naavik.launcher import framework
-
-    if not isinstance(session, dict):
-        return []
-    return [SessionComponentView(instance=name, component=framework.registered_name_of(name),
-                                 path=list(framework.find_entry_path(session, name) or (name,)))
-            for name in framework.component_names(session)]
+def _components(resolved: edits.ResolvedEdit) -> list[SessionComponentView]:
+    return [SessionComponentView.model_validate(component) for component in resolved.components]
 
 
 class ConfigView(ApiModel):
@@ -207,7 +196,7 @@ def config(path: str, request: Request):
     return ConfigView(path=_shown(str(file), root), sha256=edit.sources[0].sha256,
                       text=(reader.read(str(file)) or b"").decode("utf-8"),
                       sources=_sources(edit.sources, root), session=_tree(resolved, root),
-                      components=_components(resolved.session),
+                      components=_components(resolved),
                       problems=_problems(resolved.problems, root))
 
 
@@ -222,9 +211,8 @@ class ScalarValue(ApiModel):
 
 
 class Override(ApiModel):
-    """One override of an edit (a recipe's `{component?, path, value}`):
-    a scalar as `value`, a mapping or list as YAML text (`value_yaml`), or
-    `remove`; exactly one."""
+    """One override of an edit (`edits.OverrideText`): a scalar as `value`,
+    a mapping or list as YAML text (`value_yaml`), or `remove`; exactly one."""
 
     component: str | None = None
     path: str
@@ -232,40 +220,16 @@ class Override(ApiModel):
     value_yaml: str | None = None
     remove: bool = False
 
-    @model_validator(mode="after")
-    def _one_change(self) -> "Override":
-        given = (self.value is not None) + (self.value_yaml is not None) + self.remove
-        if given != 1:
-            raise ValueError("an override has exactly one of value, value_yaml, remove")
-        return self
+    def domain(self) -> edits.OverrideText:
+        scalar = None if self.value is None else edits.ScalarText(self.value.text, self.value.tag)
+        return edits.OverrideText(self.path, self.component, scalar, self.value_yaml, self.remove)
 
-    def domain(self, index: int) -> dict:
-        entry: dict = {"path": self.path}
-        if self.component is not None:
-            entry["component"] = self.component
-        if self.remove:
-            return {**entry, "remove": True}
-        try:
-            if self.value is not None:
-                entry["value"] = edits.scalar_value(edits.ScalarText(self.value.text, self.value.tag))
-            else:
-                entry["value"] = yaml.load(self.value_yaml, Loader=yaml_loader())
-        except (ValueError, yaml.YAMLError) as error:
-            message = f"overrides[{index}]: {error}"
-            raise ApiError(422, "invalid_request", message, [Problem(
-                message, ProblemKind.INVALID_VALUE, self._location())]) from None
-        return entry
-
-    def _location(self) -> Location | None:
-        """Where in the session the value goes: the path it sets (None for a
-        component's, which is inside its entry, or a path not read)."""
-        if self.component is not None:
-            return None
-        address, problems = parse_address({"path": self.path}, "path")
-        if problems or address is None or not all(isinstance(segment, (str, int))
-                                                  for segment in address.path):
-            return None
-        return Location(None, tuple(address.path))
+    @classmethod
+    def of(cls, override: edits.OverrideText) -> "Override":
+        value = (None if override.scalar is None
+                 else ScalarValue(text=override.scalar.text, tag=override.scalar.tag))
+        return cls(component=override.component, path=override.path, value=value,
+                   value_yaml=override.value_yaml, remove=override.remove)
 
 
 class EditSource(ApiModel):
@@ -290,7 +254,7 @@ class Edit(ApiModel):
         sources = tuple(ConfigSource(str(confined(source.path, [root], what="config")),
                                      source.sha256, None) for source in self.sources)
         return edits.ConfigEdit(str(base), sources,
-                                tuple(override.domain(index) for index, override in enumerate(self.overrides)))
+                                edits.override_entries(override.domain() for override in self.overrides))
 
 
 class ResolvedView(ApiModel):
@@ -309,8 +273,32 @@ def resolve_edit(edit: Edit, request: Request) -> Any:
     """The session an edit makes, as its base is now."""
     root = _root(request)
     resolved = edits.resolve(edit.domain(root), reader=ConfinedFiles([root]), owned=())
-    return ResolvedView(session=_tree(resolved, root), components=_components(resolved.session),
+    return ResolvedView(session=_tree(resolved, root), components=_components(resolved),
                         problems=_problems(resolved.problems, root), conflict=resolved.conflict)
+
+
+class SessionText(ApiModel):
+    """A whole session as YAML text (as the editor's YAML view has it),
+    edited over `edit`'s base: the overrides `edit` has are not used, the
+    text is the session."""
+
+    edit: Edit
+    yaml: str
+
+
+class OverridesView(ApiModel):
+    """The fewest overrides that make a session from its base."""
+
+    overrides: list[Override]
+
+
+@router.post("/configs/overrides", response_model=OverridesView)
+def overrides_of(body: SessionText, request: Request) -> Any:
+    """The overrides that make the session `body.yaml` from the edit's
+    base (as it is now; a conflict when a file it started from changed)."""
+    root = _root(request)
+    found = edits.overrides_from_text(body.edit.domain(root), body.yaml, reader=ConfinedFiles([root]))
+    return OverridesView(overrides=[Override.of(override) for override in found])
 
 
 class SaveAs(ApiModel):
@@ -362,15 +350,10 @@ def save_config(save: SaveAs, request: Request) -> Any:
 
 
 def checked_edit(edit: Edit, root: Path) -> edits.ConfigEdit:
-    """`edit` in the domain's terms, refused (PlanError, every problem: a
-    conflict when a file it started from changed) unless it applies as its
-    files are now, inside the repository."""
-    from naavik.launcher.errors import PlanError
-
+    """`edit` in the domain's terms, refused unless it applies as its files
+    are now, inside the repository (`edits.resolve_or_refuse`)."""
     domain = edit.domain(root)
-    resolved = edits.resolve(domain, reader=ConfinedFiles([root]))
-    if resolved.problems:
-        raise PlanError(list(resolved.problems))
+    edits.resolve_or_refuse(domain, reader=ConfinedFiles([root]))
     return domain
 
 

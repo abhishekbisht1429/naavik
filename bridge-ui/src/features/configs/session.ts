@@ -6,7 +6,9 @@ import type { Model } from "../../api/models";
 
 export type ConfigNode = Model<"ConfigView">["session"];
 export type Scalar = Model<"ScalarNode">;
-export type Override = Model<"Override">;
+/** An override as the edit sends it (the bridge's answers carry every
+ * field: `Override-Output`, which is one of these). */
+export type Override = Model<"Override-Input">;
 export type Problem = Model<"ErrorProblem">;
 export type SessionComponent = Model<"SessionComponentView">;
 export type Tag = Model<"ScalarValue">["tag"];
@@ -171,4 +173,34 @@ export function componentAt(components: SessionComponent[], path: Path): { compo
     .filter((component) => startsWith(path, component.path))
     .sort((a, b) => b.path.length - a.path.length)[0];
   return found ? { component: found, inside: path.slice(found.path.length) } : null;
+}
+
+// -- the session as YAML -----------------------------------------------------------------
+
+/** A key written plain: a name YAML reads as that string. */
+const PLAIN_KEY = /^[A-Za-z_][A-Za-z0-9_#-]*$/;
+/** Plain words YAML reads as other than a string (YAML 1.1's booleans and null). */
+const NOT_A_STRING = /^(true|false|yes|no|on|off|y|n|null)$/i;
+
+function keyYaml(key: string): string {
+  return PLAIN_KEY.test(key) && !NOT_A_STRING.test(key) ? key : JSON.stringify(key);
+}
+
+/** A whole session as block YAML: each scalar as written (`3e-4` stays
+ * `3e-4`), every string quoted (so none reads as another type), a list's
+ * items each in flow form. What the YAML view shows; the bridge reads it
+ * back into overrides. */
+export function sessionYaml(node: ConfigNode, indent = ""): string {
+  if (node.kind !== "mapping") return `${indent}${yamlOf(node)}\n`;
+  if (node.entries.length === 0) return `${indent}{}\n`;
+  return node.entries
+    .map(({ key, node: value }) => {
+      const head = `${indent}${keyYaml(key)}:`;
+      if (value.kind === "mapping" && value.entries.length > 0) return `${head}\n${sessionYaml(value, `${indent}  `)}`;
+      if (value.kind === "list" && value.items.length > 0) {
+        return `${head}\n${value.items.map((item) => `${indent}  - ${yamlOf(item)}\n`).join("")}`;
+      }
+      return `${head} ${yamlOf(value)}\n`;
+    })
+    .join("");
 }

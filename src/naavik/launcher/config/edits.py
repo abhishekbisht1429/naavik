@@ -237,6 +237,41 @@ class ResolvedEdit:
         """Whether a file the edit started from has changed."""
         return any(problem.kind is ProblemKind.CONFLICT for problem in self.problems)
 
+    @property
+    def components(self) -> list[SessionComponent]:
+        """The components the session lists (`session_components`)."""
+        return session_components(self.session)
+
+
+@dataclass(frozen=True)
+class SessionComponent:
+    """A component a session lists: its instance name (its key), the
+    registered component that implements it, and the keys to its entry."""
+
+    instance: str
+    component: str
+    path: tuple[str, ...]
+
+
+def session_components(session: Any) -> list[SessionComponent]:
+    """The components `session` lists, in the order it lists them."""
+    if not isinstance(session, Mapping):
+        return []
+    return [SessionComponent(name, framework.registered_name_of(name),
+                             tuple(framework.find_entry_path(session, name) or (name,)))
+            for name in framework.component_names(session)]
+
+
+def resolve_or_refuse(edit: ConfigEdit, *, reader: ConfigReader | None = None,
+                      owned=FRAMEWORK_OWNED) -> ResolvedEdit:
+    """What `edit` makes of its base (`resolve`), refused unless it applies:
+    PlanError with every problem (a conflict when a file it started from
+    changed)."""
+    resolved = resolve(edit, reader=reader, owned=owned)
+    if resolved.problems:
+        raise PlanError(list(resolved.problems))
+    return resolved
+
 
 def resolve(edit: ConfigEdit, *, reader: ConfigReader | None = None,
             owned=FRAMEWORK_OWNED) -> ResolvedEdit:
@@ -477,6 +512,142 @@ def _entry(component: str | None, path: tuple, value: Any = None, *, remove: boo
 
 
 # -- saving an edit as a new session file ------------------------------------------------------
+
+
+# -- an edit as an editor writes it ---------------------------------------------------------
+
+
+class UnreadableEdit(ValueError):
+    """What an editor gave that does not read as an edit: an override that
+    is not one value, or a session's text that is not a session. `problems`:
+    each, where it goes in the session when that is known."""
+
+    def __init__(self, message: str, problems: tuple[Problem, ...] = ()):
+        super().__init__(message)
+        self.problems = problems
+
+
+@dataclass(frozen=True)
+class OverrideText:
+    """One override as an editor writes it (a recipe's `{component?, path,
+    value}`): `path` dotted, in the session (through a component group too:
+    `hooks.checkpointer.checkpoint_every` is the checkpointer's) or in
+    `component`'s entry; the value a scalar as its text (`scalar`), a
+    mapping or list as YAML text (`value_yaml`), or `remove` -- exactly one
+    (UnreadableEdit otherwise)."""
+
+    path: str
+    component: str | None = None
+    scalar: ScalarText | None = None
+    value_yaml: str | None = None
+    remove: bool = False
+
+    def __post_init__(self) -> None:
+        if (self.scalar is not None) + (self.value_yaml is not None) + self.remove != 1:
+            raise UnreadableEdit("an override has exactly one of a scalar, YAML text, remove")
+
+    def entry(self, index: int) -> dict:
+        """The override as `ConfigEdit.overrides` holds it (the `index`th),
+        a path through a component group as that component's: UnreadableEdit,
+        located where it goes, when its value does not read or it sets a
+        grouped component's whole entry (overrides set it key by key)."""
+        entry = self._addressed(index)
+        if self.remove:
+            return {**entry, "remove": True}
+        if "component" in entry and "path" not in entry:
+            message = (f"overrides[{index}]: a component listed in a group is set key by key, "
+                       f"not as a whole ({self.path})")
+            raise UnreadableEdit(message, (Problem(message, ProblemKind.INVALID_VALUE,
+                                                   self._location()),))
+        try:
+            if self.scalar is not None:
+                entry["value"] = scalar_value(self.scalar)
+            else:
+                entry["value"] = yaml.load(self.value_yaml, Loader=yaml_loader())
+        except (ValueError, yaml.YAMLError) as error:
+            message = f"overrides[{index}]: {error}"
+            raise UnreadableEdit(message, (Problem(message, ProblemKind.INVALID_VALUE,
+                                                   self._location()),)) from None
+        return entry
+
+    def _addressed(self, index: int) -> dict:
+        """`{component?, path?}` as the edit addresses it: a path through a
+        component group (`hooks.<name>...`) as `{component: <name>, path:
+        the rest}` (no path: the whole entry)."""
+        if self.component is not None:
+            return {"component": self.component, "path": self.path}
+        segments = self._segments()
+        if (segments is not None and len(segments) >= 2
+                and segments[0] in framework.COMPONENT_GROUPS and isinstance(segments[1], str)):
+            rest = segments[2:]
+            return {"component": segments[1],
+                    **({"path": Address(None, rest).describe()} if rest else {})}
+        return {"path": self.path}
+
+    def _segments(self) -> tuple | None:
+        """The session path `path` names (None: not read, left to the edit
+        to refuse)."""
+        address, problems = addresses.parse_address({"path": self.path}, "path")
+        if problems or address is None:
+            return None
+        return tuple(address.path)
+
+    def _location(self) -> Location | None:
+        """Where in the session the value goes: the path it sets (None for a
+        component's, which is inside its entry, or a path not read)."""
+        if self.component is not None:
+            return None
+        segments = self._segments()
+        if segments is None or not all(isinstance(segment, (str, int)) for segment in segments):
+            return None
+        return Location(None, segments)
+
+
+def override_entries(overrides) -> tuple[dict, ...]:
+    """`overrides` (OverrideTexts) as `ConfigEdit.overrides` holds them."""
+    return tuple(override.entry(index) for index, override in enumerate(overrides))
+
+
+def overrides_from_text(edit: ConfigEdit, text: str, *,
+                        reader: ConfigReader | None = None) -> list[OverrideText]:
+    """The fewest overrides that make the session written as `text` from
+    `edit`'s base as it is now (`edit`'s own overrides are not used): each
+    at its path in the session (a component's entry where it is listed), a
+    scalar as `text` writes it. PlanError when the base does not resolve,
+    UnreadableEdit when `text` is no session."""
+    base = resolve_or_refuse(edit.with_overrides(()), reader=reader, owned=()).session
+    try:
+        edited = yaml.load(text, Loader=yaml_loader())
+        texts = scalar_texts(text.encode("utf-8"))
+    except yaml.YAMLError as error:
+        raise UnreadableEdit(f"the session is not YAML: {error}") from None
+    if not isinstance(edited, dict):
+        raise UnreadableEdit("the session is a mapping of keys to values")
+    try:
+        entries = overrides_between(base, edited)
+    except ValueError as error:
+        raise UnreadableEdit(str(error)) from None
+    return [_override_text(entry, base, edited, texts) for entry in entries]
+
+
+def _override_text(entry: dict, base: dict, edited: dict, texts: dict) -> OverrideText:
+    """One `overrides_between` entry at its path in the session, a scalar as
+    it is written in `texts`."""
+    segments: tuple = ()
+    if entry.get("path"):
+        address, _ = addresses.parse_address({"path": entry["path"]}, "path")
+        segments = address.path
+    if entry.get("component") is not None:
+        name = entry["component"]
+        segments = (*(framework.find_entry_path(edited, name) or framework.find_entry_path(base, name)),
+                    *segments)
+    path = Address(None, segments).describe()
+    if entry.get("remove"):
+        return OverrideText(path, remove=True)
+    value = entry["value"]
+    if isinstance(value, (dict, list)):
+        return OverrideText(path, value_yaml=yaml.safe_dump(value, default_flow_style=True).strip())
+    return OverrideText(path, scalar=texts.get(tuple(segments)) or scalar_text(value))
 
 
 def save_session_file(edit: ConfigEdit, target: str | os.PathLike, *,

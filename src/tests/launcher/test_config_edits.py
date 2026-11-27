@@ -528,3 +528,118 @@ def test_the_session_files_of_a_repository_are_those_with_a_session_at_their_top
     assert not is_session_file(tmp_path / "mission.yaml")
     assert not is_session_file(tmp_path / "not-yaml.yaml")
     assert not is_session_file(tmp_path / "does-not-exist.yaml")
+
+
+# -- an edit as an editor writes it ---------------------------------------------------------
+
+
+def test_an_override_as_written_reads_into_the_edits_entry(base):
+    from naavik.launcher.config.edits import OverrideText, override_entries
+
+    entries = override_entries([
+        OverrideText("session_config.max_iterations", scalar=ScalarText("5", "int")),
+        OverrideText("model", value_yaml="{depth: 2}"),
+        OverrideText("hooks.checkpointer", remove=True),
+        OverrideText("kwargs.lr", component="optimizer", scalar=ScalarText("0.1", "float")),
+    ])
+    session = resolve(start_edit(base, overrides=entries)).session
+    assert session["session_config"]["max_iterations"] == 5 and session["model"] == {"depth": 2}
+    assert "checkpointer" not in session["hooks"]
+    assert session["optimizer"]["kwargs"] == {"lr": 0.1}
+
+
+@pytest.mark.parametrize("override", [
+    {"path": "a"},
+    {"path": "a", "remove": True, "value_yaml": "1"},
+])
+def test_an_override_with_not_exactly_one_value_is_unreadable(override):
+    from naavik.launcher.config.edits import OverrideText, UnreadableEdit
+
+    with pytest.raises(UnreadableEdit, match="exactly one"):
+        OverrideText(**override)
+
+
+def test_a_value_that_does_not_read_is_refused_where_it_goes_in_the_session():
+    from naavik.launcher.config.edits import OverrideText, UnreadableEdit, override_entries
+
+    with pytest.raises(UnreadableEdit) as refused:
+        override_entries([OverrideText("a", value_yaml="1"),
+                          OverrideText("optimizer.lr", scalar=ScalarText("fast", "float"))])
+    (problem,) = refused.value.problems
+    assert str(refused.value).startswith("overrides[1]: ") and "not float" in problem.message
+    assert problem.kind is ProblemKind.INVALID_VALUE and problem.location.path == ("optimizer", "lr")
+    with pytest.raises(UnreadableEdit) as refused:
+        override_entries([OverrideText("lr", component="optimizer", value_yaml="[unclosed")])
+    assert refused.value.problems[0].location is None
+
+
+def test_a_session_written_as_text_is_the_overrides_from_its_base(base):
+    from naavik.launcher.config.edits import OverrideText, overrides_from_text
+
+    session = copy.deepcopy(resolved(base).session)
+    session["session_config"]["max_iterations"] = 20
+    session["hooks"]["checkpointer"]["checkpoint_every"] = 50
+    del session["model"]
+    text = yaml.safe_dump(session).replace("checkpoint_every: 50", "checkpoint_every: 0x32")
+    found = overrides_from_text(start_edit(base), text)
+    assert set(found) == {
+        OverrideText("session_config.max_iterations", scalar=ScalarText("20", "int")),
+        OverrideText("hooks.checkpointer.checkpoint_every", scalar=ScalarText("0x32", "int")),
+        OverrideText("model", remove=True),
+    }
+    again = resolve(start_edit(base, overrides=override_entries_of(found))).session
+    assert again == yaml.load(text, Loader=yaml.SafeLoader) | {"session_config": again["session_config"]}
+
+
+def override_entries_of(found):
+    from naavik.launcher.config.edits import override_entries
+
+    return override_entries(found)
+
+
+@pytest.mark.parametrize("text, message", [
+    ("a: [unclosed", "not YAML"),
+    ("- a list", "a mapping"),
+])
+def test_a_text_that_is_no_session_is_unreadable(base, text, message):
+    from naavik.launcher.config.edits import UnreadableEdit, overrides_from_text
+
+    with pytest.raises(UnreadableEdit, match=message):
+        overrides_from_text(start_edit(base), text)
+
+
+def test_an_edit_that_does_not_apply_is_refused_with_its_problems(base, tmp_path):
+    from naavik.launcher.config.edits import overrides_from_text, resolve_or_refuse
+    from naavik.launcher.errors import PlanError
+
+    edit = start_edit(base)
+    assert resolve_or_refuse(edit).session == resolve(edit).session
+    (tmp_path / "model.yaml").write_text(MODEL + "# changed\n")
+    for refused in (lambda: resolve_or_refuse(edit), lambda: overrides_from_text(edit, "a: 1\n")):
+        with pytest.raises(PlanError) as error:
+            refused()
+        assert any(problem.kind is ProblemKind.CONFLICT for problem in error.value.located)
+
+
+def test_a_session_lists_its_components_where_they_are(base):
+    from naavik.launcher.config.edits import SessionComponent, session_components
+
+    session = {**resolved(base).session, "logger#2": {}}
+    assert resolve(start_edit(base)).components == session_components(resolved(base).session)
+    listed = {component.instance: component for component in session_components(session)}
+    assert listed["checkpointer"] == SessionComponent("checkpointer", "checkpointer",
+                                                      ("hooks", "checkpointer"))
+    assert listed["logger#2"] == SessionComponent("logger#2", "logger", ("logger#2",))
+    assert session_components(["not", "a", "mapping"]) == []
+
+
+def test_a_grouped_components_entry_is_edited_key_by_key_through_its_group(base):
+    from naavik.launcher.config.edits import OverrideText, UnreadableEdit, override_entries
+
+    entries = override_entries([OverrideText("hooks.checkpointer.checkpoint_every",
+                                             scalar=ScalarText("7", "int"))])
+    assert resolve(start_edit(base, overrides=entries)).session["hooks"] == \
+        {"checkpointer": {"checkpoint_every": 7}}
+    with pytest.raises(UnreadableEdit, match="key by key") as refused:
+        override_entries([OverrideText("hooks.checkpointer", value_yaml="{checkpoint_every: 7}")])
+    assert refused.value.problems[0].location.path == ("hooks", "checkpointer")

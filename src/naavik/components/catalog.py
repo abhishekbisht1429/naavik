@@ -28,6 +28,7 @@ from naavik.components.registry import (
     declared_roles,
     registration_deprecation,
 )
+from naavik.session.components import component_group
 from naavik.session.config import ANALYSIS_SESSION_TYPE, TRAINING_SESSION_TYPE
 
 #: The framework's modules that register event types (at import). A test
@@ -71,6 +72,9 @@ class ComponentEntry:
     name: str
     kind: str
     """`resource`, `stateful_resource`, `hook` or `step`."""
+    group: str
+    """The group a session may list it under besides the top level
+    (`resources`, `hooks` or `steps`: `session.components.component_group`)."""
     implementation: str
     """The class, as `module.QualifiedName`."""
     session_types: tuple[str, ...]
@@ -87,7 +91,8 @@ class ComponentEntry:
 
     def as_json(self) -> dict[str, Any]:
         return {
-            "name": self.name, "kind": self.kind, "implementation": self.implementation,
+            "name": self.name, "kind": self.kind, "group": self.group,
+            "implementation": self.implementation,
             "session_types": list(self.session_types), "summary": self.summary,
             "description": self.description,
             "dependencies": [vars(dependency) for dependency in self.dependencies],
@@ -161,6 +166,7 @@ def component_entry(name: str, session_type: str = TRAINING_SESSION_TYPE) -> Com
     return ComponentEntry(
         name=name,
         kind=_kind(cls),
+        group=component_group(cls),
         implementation=f"{cls.__module__}.{cls.__qualname__}",
         session_types=tuple(other for other in SESSION_TYPES
                             if component_registry(other).get(name) is cls),

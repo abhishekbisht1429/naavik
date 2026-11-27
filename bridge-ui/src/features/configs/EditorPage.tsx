@@ -2,8 +2,8 @@
  * selected, and the changes, over the session the edit makes (asked of
  * the bridge as typing settles). The repository's session files list. */
 
-import { Alert, Badge, Button, Grid, Group, ScrollArea, Stack, Text, Title } from "@mantine/core";
-import { useMemo, useState } from "react";
+import { Alert, Badge, Button, Center, Grid, Group, Loader, ScrollArea, SegmentedControl, Stack, Text, Title } from "@mantine/core";
+import { lazy, Suspense, useMemo, useState } from "react";
 
 import { useDomain, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
@@ -11,42 +11,20 @@ import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
+import { AddComponent } from "./AddComponent";
+import { useCatalog } from "./catalog";
 import { Changes } from "./Changes";
 import { Form } from "./Form";
 import { Outline } from "./Outline";
-import { nodeAt, type Override, type Path, type Schema, withOverride, withoutOverride } from "./session";
+import { nodeAt, type Override, type Path, withOverride, withoutOverride } from "./session";
+
+// CodeMirror, only once the YAML view is opened.
+const YamlView = lazy(() => import("./YamlView"));
 
 /** How long typing settles before the session is resolved again. */
 export const RESOLVE_AFTER_MS = 250;
 
 type ConfigView = Model<"ConfigView">;
-
-function scalarText(view: ConfigView, path: Path): string | undefined {
-  const node = nodeAt(view.session, path);
-  return node?.kind === "scalar" && node.tag === "str" ? node.text : undefined;
-}
-
-/** The config schema of each component the repository's code registers. */
-function useSchemas(view: ConfigView) {
-  const sessionType = scalarText(view, ["session_type"]);
-  const components = useDomain(
-    "/api/v1/catalog/components",
-    {
-      params: {
-        query: {
-          components_package: scalarText(view, ["session_config", "components_package"]) ?? null,
-          ...(sessionType === "training" || sessionType === "analysis" ? { session_type: sessionType } : {}),
-        },
-      },
-    },
-    { staleTime: 60_000 },
-  );
-  const schemas = useMemo(
-    () => new Map((components.data ?? []).map((component) => [component.name, component.config_schema as Schema])),
-    [components.data],
-  );
-  return { schemas, error: components.error };
-}
 
 function Editor({
   view,
@@ -60,6 +38,7 @@ function Editor({
   onReload: () => void;
 }) {
   const [selected, setSelected] = useState<Path>([]);
+  const [shown, setShown] = useState<"form" | "yaml">("form");
   const edit = useMemo(
     () => ({ base_file: view.path, sources: view.sources.map(({ path, sha256 }) => ({ path, sha256 })), overrides }),
     [view, overrides],
@@ -72,7 +51,7 @@ function Editor({
   const refused = editing ? resolved.error : null;
   const problems = current.problems;
   const located = [...problems, ...(refused?.problems ?? [])];
-  const { schemas, error: catalogError } = useSchemas(view);
+  const { catalog, error: catalogError } = useCatalog(view.session);
   const select = (path: Path) => {
     // A problem's place may be a scalar: open the mapping that holds it.
     const node = nodeAt(current.session, path);
@@ -114,7 +93,18 @@ function Editor({
       )}
       <Grid gap="md">
         <Grid.Col span={{ base: 12, md: 3 }}>
-          <ScrollArea.Autosize mah="calc(100vh - 160px)">
+          <Group mb="xs">
+            <AddComponent
+              catalog={[...catalog.components.values()]}
+              components={current.components}
+              onAdd={(instance) => {
+                onOverride({ path: instance, value_yaml: "{}" });
+                setSelected([instance]);
+                setShown("form");
+              }}
+            />
+          </Group>
+          <ScrollArea.Autosize mah="calc(100vh - 200px)">
             <Outline
               session={current.session}
               base={view.path}
@@ -126,13 +116,35 @@ function Editor({
           </ScrollArea.Autosize>
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 5 }}>
-          <ScrollArea.Autosize mah="calc(100vh - 160px)">
+          <SegmentedControl
+            size="xs"
+            mb="xs"
+            aria-label="Edit as"
+            data={[
+              { value: "form", label: "Fields" },
+              { value: "yaml", label: "YAML" },
+            ]}
+            value={shown}
+            onChange={(value) => setShown(value as "form" | "yaml")}
+          />
+          {shown === "yaml" ? (
+            <Suspense
+              fallback={
+                <Center p="md">
+                  <Loader size="sm" />
+                </Center>
+              }
+            >
+              <YamlView session={current.session} edit={edit} onApply={(next) => setOverrides(() => next)} />
+            </Suspense>
+          ) : (
+          <ScrollArea.Autosize mah="calc(100vh - 200px)">
             <Form
               session={current.session}
               base={view.session}
               baseFile={view.path}
               components={current.components}
-              schemas={schemas}
+              catalog={catalog}
               problems={located}
               overrides={overrides}
               selected={selected}
@@ -141,6 +153,7 @@ function Editor({
               onReset={onReset}
             />
           </ScrollArea.Autosize>
+          )}
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 4 }}>
           <Changes

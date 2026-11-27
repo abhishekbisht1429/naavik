@@ -397,6 +397,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/configs/overrides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Overrides Of
+         * @description The overrides that make the session `body.yaml` from the edit's
+         *     base (as it is now; a conflict when a file it started from changed).
+         */
+        post: operations["overrides_of_api_v1_configs_overrides_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/configs/check": {
         parameters: {
             query?: never;
@@ -550,8 +571,8 @@ export interface paths {
         put?: never;
         /**
          * Prepare Fetch
-         * @description What fetching a mission's results into the repository's
-         *     `hpc-results/` would copy (`naavik fetch`).
+         * @description What fetching a mission's results would copy, into where `naavik
+         *     fetch` run in the repository puts them.
          */
         post: operations["prepare_fetch_api_v1_operations_fetch_prepare_post"];
         delete?: never;
@@ -832,6 +853,8 @@ export interface components {
             name: string;
             /** Kind */
             kind: string;
+            /** Group */
+            group: string;
             /** Implementation */
             implementation: string;
             /** Session Types */
@@ -930,7 +953,7 @@ export interface components {
              * Overrides
              * @default []
              */
-            overrides?: components["schemas"]["Override"][];
+            overrides?: components["schemas"]["Override-Input"][];
         };
         /**
          * EditSource
@@ -1087,7 +1110,8 @@ export interface components {
         };
         /**
          * FetchRequest
-         * @description What of `mission` to fetch into the repository's `hpc-results/`.
+         * @description What of `mission` to fetch, into where `naavik fetch` run in the
+         *     repository would put it.
          */
         FetchRequest: {
             /** Mission */
@@ -1367,11 +1391,10 @@ export interface components {
         };
         /**
          * Override
-         * @description One override of an edit (a recipe's `{component?, path, value}`):
-         *     a scalar as `value`, a mapping or list as YAML text (`value_yaml`), or
-         *     `remove`; exactly one.
+         * @description One override of an edit (`edits.OverrideText`): a scalar as `value`,
+         *     a mapping or list as YAML text (`value_yaml`), or `remove`; exactly one.
          */
-        Override: {
+        "Override-Input": {
             /** Component */
             component?: string | null;
             /** Path */
@@ -1384,6 +1407,33 @@ export interface components {
              * @default false
              */
             remove?: boolean;
+        };
+        /**
+         * Override
+         * @description One override of an edit (`edits.OverrideText`): a scalar as `value`,
+         *     a mapping or list as YAML text (`value_yaml`), or `remove`; exactly one.
+         */
+        "Override-Output": {
+            /** Component */
+            component: string | null;
+            /** Path */
+            path: string;
+            value: components["schemas"]["ScalarValue"] | null;
+            /** Value Yaml */
+            value_yaml: string | null;
+            /**
+             * Remove
+             * @default false
+             */
+            remove: boolean;
+        };
+        /**
+         * OverridesView
+         * @description The fewest overrides that make a session from its base.
+         */
+        OverridesView: {
+            /** Overrides */
+            overrides: components["schemas"]["Override-Output"][];
         };
         /** Page[OperationView] */
         Page_OperationView_: {
@@ -1760,9 +1810,9 @@ export interface components {
         };
         /**
          * SessionComponentView
-         * @description A component the session lists: its instance name (its key), the
-         *     registered component that implements it (the catalog's `name`), and the
-         *     keys to its entry.
+         * @description A component the session lists (`edits.SessionComponent`): its
+         *     instance name (its key), the registered component that implements it
+         *     (the catalog's `name`), and the keys to its entry.
          */
         SessionComponentView: {
             /** Instance */
@@ -1781,6 +1831,17 @@ export interface components {
             path: string;
             /** Problem */
             problem: string | null;
+        };
+        /**
+         * SessionText
+         * @description A whole session as YAML text (as the editor's YAML view has it),
+         *     edited over `edit`'s base: the overrides `edit` has are not used, the
+         *     text is the session.
+         */
+        SessionText: {
+            edit: components["schemas"]["Edit"];
+            /** Yaml */
+            yaml: string;
         };
         /** SkippedExperiment */
         SkippedExperiment: {
@@ -2571,6 +2632,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResolvedView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    overrides_of_api_v1_configs_overrides_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionText"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverridesView"];
                 };
             };
             /** @description an error, in the one shape */

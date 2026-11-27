@@ -166,3 +166,31 @@ def test_the_recording_reporter_keeps_events_in_order():
     assert [(event.kind, event.text, event.diagnostic) for event in report.events] == [
         ("progress", "a", False), ("warning", "b", False), ("note", "c", True)]
     assert report.live_terminal is False
+
+
+def test_a_launch_reports_its_summary_and_by_default_submits_within_the_upload_limit(host, capsys):
+    mission_file, selection, fake_cluster, _ = host
+    report = RecordingReporter()
+    profile = load_host(selection, report)
+    mission = compile_mission(mission_file, profile, facts_for=_Facts, report=report)
+    result = launch_mission(profile, mission, report=report)
+
+    assert result.submitted and len(submitted_jobs(fake_cluster)) == 1
+    batch_id = result.receipt.data["batch_id"]
+    assert f"mission {batch_id}: 4 experiment(s) in 1 job(s)" in report.texts("info")
+    assert any(text.startswith("environment: ") for text in report.texts("info"))
+    assert capsys.readouterr() == ("", "")
+
+
+def test_an_upload_over_the_limit_is_declined_by_the_default_review():
+    from naavik.launcher.services.submit import Summary, within_upload_limit
+
+    def summary(upload_bytes, limit):
+        return Summary(tasks=1, groups=1, uploads=[("data", "/d", upload_bytes)],
+                       upload_bytes=upload_bytes, upload_limit=limit, environment_ready=True)
+
+    assert within_upload_limit(None, summary(10, None)) and within_upload_limit(None, summary(10, 10))
+    assert not within_upload_limit(None, summary(11, 10))
+    assert summary(2048, 1024).lines("m") == [
+        "mission m: 1 experiment(s) in 1 job(s)", "environment: ready",
+        "upload data: /d (2.0 KiB)", "total upload: 2.0 KiB (limit 1.0 KiB)"]

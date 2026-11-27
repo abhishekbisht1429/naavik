@@ -28,6 +28,9 @@ class Component(FromDomain):
     name: str
     #: "resource", "stateful_resource", "hook" or "step".
     kind: str
+    #: The group a session may list it under besides the top level
+    #: ("resources", "hooks" or "steps").
+    group: str
     #: Its class, as `module.QualifiedName`.
     implementation: str
     session_types: list[str]

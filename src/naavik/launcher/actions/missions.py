@@ -289,7 +289,7 @@ def prepare_session_launch(session_file: Path, selection: HostSelection, *, fact
     return prepare(report)
 
 
-def launch_session(plan: SessionLaunchPlan, *, review, report: Reporter,
+def launch_session(plan: SessionLaunchPlan, *, review=None, report: Reporter,
                    cancellation: Cancellation | None = None) -> LaunchResult:
     """Launch a prepared session: compiled again first (PlanChanged, nothing
     staged, when it would now do something else: the code, a config, the
@@ -302,10 +302,27 @@ def launch_session(plan: SessionLaunchPlan, *, review, report: Reporter,
                           cancellation=cancellation)
 
 
-def launch_mission(profile, mission: CompiledMission, *, review, report: Reporter,
+def _told(review, report: Reporter):
+    """`review` (None: `submit.within_upload_limit`), after the summary is
+    reported."""
+    from naavik.launcher.services.submit import within_upload_limit
+
+    decide = review or within_upload_limit
+
+    def reviewed(plan, summary) -> bool:
+        for line in summary.lines(plan.batch_id):
+            report.info(line)
+        return decide(plan, summary)
+
+    return reviewed
+
+
+def launch_mission(profile, mission: CompiledMission, *, review=None, report: Reporter,
                    cancellation: Cancellation | None = None) -> LaunchResult:
-    """Stage and submit a compiled mission. `review(plan, summary) -> bool`
-    decides, once the uploads are known, whether to submit. An error (and an
+    """Stage and submit a compiled mission. The summary (experiments, jobs,
+    uploads) is reported once the uploads are known; then `review(plan,
+    summary) -> bool` decides whether to submit (None: unless the uploads
+    are over the host's limit, `submit.within_upload_limit`). An error (and an
     interrupt) raised once the receipt exists carries it as `.receipt`.
     Cancelled, it stops before staging, at the review, or before an upload
     (OperationCancelled, the receipt saying so); once a job is submitted it
@@ -342,7 +359,7 @@ def launch_mission(profile, mission: CompiledMission, *, review, report: Reporte
         plan, manifest.raw, stager=stager, filesystem=ports["filesystem"],
         executor=ports["executor"], submitter=ports["submitter"],
         transfer=ports["transfer"], probe=ports["probe"], owner=current_process_owner(),
-        upload_limit=profile.upload_limit, review=review, progress=report.progress,
+        upload_limit=profile.upload_limit, review=_told(review, report), progress=report.progress,
         cancellation=cancellation,
         receipt_info={
             **target_of_profile(profile).receipt_fields(),

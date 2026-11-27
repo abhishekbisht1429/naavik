@@ -318,3 +318,20 @@ def test_every_documented_component_entry_is_valid_by_the_catalog():
 
 def test_every_builtin_says_what_it_does(image_datasets):
     assert sorted({entry.name for _, entry in _builtin_entries() if not entry.summary}) == []
+
+
+def test_each_component_says_the_group_a_session_lists_it_under():
+    from naavik.components import Hook, Resource, StatefulResource
+    from naavik.session.components import component_group
+
+    class AResource(Resource): ...
+    class AStatefulResource(StatefulResource): ...
+    class AHook(Hook): ...
+    class AStep(Step): ...
+
+    assert [component_group(cls) for cls in (AResource, AStatefulResource, AHook, AStep)] == \
+        ["resources", "resources", "hooks", "steps"]
+    entries = {entry.kind: entry.group for entry in component_catalog()}
+    assert entries == {"resource": "resources", "stateful_resource": "resources",
+                       "hook": "hooks", "step": "steps"}
+    assert component_entry("metrics_recorder").as_json()["group"] == "hooks"
