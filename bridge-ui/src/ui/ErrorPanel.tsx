@@ -17,12 +17,14 @@ function where(problem: Problem): string {
 type Shown = Pick<ApiError, "message" | "problems">;
 
 export function ErrorPanel({ error, title = "The bridge refused this" }: { error: Shown; title?: string }) {
+  // A problem that only repeats the message, placed nowhere, says nothing more.
+  const problems = error.problems.filter((problem) => problem.location || problem.message !== error.message);
   return (
     <Alert color="red" title={title} role="alert">
       <Text size="sm">{error.message}</Text>
-      {error.problems.length > 0 && (
+      {problems.length > 0 && (
         <List size="sm" mt="xs">
-          {error.problems.map((problem, index) => (
+          {problems.map((problem, index) => (
             <List.Item key={index}>
               {where(problem) && (
                 <Text span ff="monospace" size="xs" mr="xs">

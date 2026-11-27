@@ -103,6 +103,8 @@ export function MissionPage({ mission }: { mission: string }) {
             </Title>
             <Group gap="xs">
               <OperationAction kind="resume" request={{ mission }} label="Resume" />
+              {/* Those without a checkpoint (one cancelled early) run again from their config. */}
+              <OperationAction kind="resume" request={{ mission, restart: true }} label="Resume or restart" />
               <OperationAction kind="fetch" request={{ mission }} label="Fetch" />
               <OperationAction kind="cancel" request={{ mission }} label="Cancel" color="red" />
               <StateBadge state={data.mission.status} />

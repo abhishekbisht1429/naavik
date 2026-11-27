@@ -1,7 +1,7 @@
-"""The control room end to end, in a browser: a mission launched on a local
-host, its experiment's session events and output written there, the real
-`naavik bridge` serving the built UI, and the Playwright flows of
-`bridge-ui/e2e/` against it.
+"""The control room end to end, in a browser: the real `naavik bridge`
+serving the built UI, and the Playwright flows of `bridge-ui/e2e/` against
+it -- a mission launched on a local host and followed to its experiment,
+and a session file edited, checked and launched there.
 
 Skipped when the UI is not built or Playwright is not installed
 (`cd bridge-ui && npm ci && npm run build && npx playwright install
@@ -9,6 +9,7 @@ chromium`)."""
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -26,8 +27,12 @@ from naavik.launcher.actions.experiments import experiment_detail  # noqa: E402
 from naavik.launcher.actions.hosts import HostSelection  # noqa: E402
 from naavik.launcher.actions.reporting import OperationReporter  # noqa: E402
 from naavik.session.session_events import SESSION_EVENTS_FILE  # noqa: E402
+from tests.bridge.test_bridge_launch import BASE  # noqa: E402
 from tests.bridge.test_bridge_missions import hosts  # noqa: F401,E402 (fixture)
 from tests.hpc.fake_cluster import fake_cluster  # noqa: F401,E402 (fixture)
+from tests.hpc.test_end_to_end import environment, session  # noqa: F401,E402 (fixture)
+from tests.launcher.test_host_end_to_end import here  # noqa: F401,E402 (fixture)
+from tests.launcher.test_launch_session import project  # noqa: E402
 from tests.launcher.test_local_target import launched  # noqa: F401,E402 (fixture)
 
 UI = Path(__file__).resolve().parents[3] / "bridge-ui"
@@ -56,13 +61,13 @@ def write_what_the_experiment_did(batch_dir: Path) -> None:
     config.write_text("# written by the end-to-end test\n" + config.read_text())
 
 
-def test_the_control_room_in_a_browser(hosts, bridge_repository):  # noqa: F811
-    batch_dir, *_ = hosts
-    write_what_the_experiment_did(batch_dir)
+def run_flows(repository: Path, spec: str, **variables: str) -> None:
+    """Start `naavik bridge` in `repository` and run the Playwright flows of
+    `bridge-ui/e2e/<spec>` against it, `variables` in their environment."""
     source = os.path.dirname(os.path.dirname(naavik.__file__))
     environment = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [source, os.environ.get("PYTHONPATH")]))}
     bridge = subprocess.Popen([sys.executable, "-m", "naavik.cli", "bridge", "--port", "0", "--no-browser"],
-                              cwd=bridge_repository, env=environment, stdout=subprocess.PIPE,
+                              cwd=repository, env=environment, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True)
     try:
         address = None
@@ -71,10 +76,24 @@ def test_the_control_room_in_a_browser(hosts, bridge_repository):  # noqa: F811
                 address = found.group(0)
                 break
         assert address, f"the bridge did not start: {bridge.stderr.read() if bridge.poll() is not None else ''}"
-        flows = subprocess.run(["npx", "playwright", "test"], cwd=UI, capture_output=True, text=True,
-                               timeout=600, env={**environment, "BRIDGE_URL": address,
-                                                  "MISSION": batch_dir.name, "EXPERIMENT": EXPERIMENT})
+        flows = subprocess.run(["npx", "playwright", "test", f"e2e/{spec}"], cwd=UI, capture_output=True,
+                               text=True, timeout=600,
+                               env={**environment, "BRIDGE_URL": address, **variables})
         assert flows.returncode == 0, flows.stdout[-6000:] + flows.stderr[-3000:]
     finally:
         bridge.terminate()
         bridge.communicate(timeout=30)
+
+
+def test_the_control_room_in_a_browser(hosts, bridge_repository):  # noqa: F811
+    batch_dir, *_ = hosts
+    write_what_the_experiment_did(batch_dir)
+    run_flows(bridge_repository, "control-room.spec.ts", MISSION=batch_dir.name, EXPERIMENT=EXPERIMENT)
+
+
+def test_a_session_file_is_edited_checked_and_launched_in_a_browser(tmp_path, here, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("TRAINING_FRAMEWORK_CODE_CHECK", "1")
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    run_flows(project(tmp_path), "editor.spec.ts", SESSION_FILE=BASE)

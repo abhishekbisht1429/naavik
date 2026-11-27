@@ -201,13 +201,16 @@ committed as `bridge-ui/openapi.json`; the UI's client is generated from it
 on the UI: `naavik bridge --no-browser`, then `cd bridge-ui && npm ci && npm
 run dev` and open the dev server's address with the bridge's `#token=...`
 (`NAAVIK_BRIDGE_PORT` when the bridge is not on 8790). The end-to-end
-flows (`bridge-ui/e2e/`, in a browser against a real bridge) run with the
+flows (`bridge-ui/e2e/`, in a browser against a real bridge: a mission followed to
+its experiment; a session file edited, checked and launched on a local host,
+then cancelled and run again) run with the
 bridge's tests once the UI is built and its browser installed (`cd
 bridge-ui && npx playwright install --with-deps chromium`;
 `src/tests/bridge/test_bridge_e2e.py` skips otherwise). The UI's pages:
 the missions (filters in the address: `/missions?active=1&since=7d`), a
 mission (its experiments, steps, its own events, live, and its operations;
-Resume, Fetch and Cancel), an experiment (its live progress and metrics,
+Resume, Resume or restart (those without a checkpoint run again from
+their config), Fetch and Cancel), an experiment (its live progress and metrics,
 raw output from its last 256 KiB, record, its config file as written on
 its host, attempts, checkpoints), the runs (Sync), a run, two runs
 compared, the session files and the editor of one (`/configs/PATH`: an
