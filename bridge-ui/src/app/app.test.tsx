@@ -151,6 +151,7 @@ const DETAIL = {
   experiment: experiment("probes/frozen/001", { state: "pending", in_queue: true }),
   record: null,
   config: { lr: 0.1 },
+  config_text: "# the learning rate\nlr: 0.1\n",
   attempts: [],
   checkpoints: [],
   warnings: [],
@@ -266,4 +267,22 @@ test("a bridge refusal shows its located problems", async () => {
 test("an address that is no page says what there is", async () => {
   renderAt("/nowhere", () => undefined);
   expect(await screen.findByText("No such page")).toBeTruthy();
+});
+
+test("an experiment's config is its file as written on its host", async () => {
+  renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) =>
+    url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001" ? json(DETAIL) : undefined,
+  );
+  fireEvent.click(await screen.findByRole("tab", { name: "Config" }));
+  const text = await screen.findByText((_, element) => element?.tagName === "PRE" && element.textContent === DETAIL.config_text);
+  expect(text).toBeTruthy();
+  expect(screen.getByText("tasks/probes/frozen/001/config.yaml")).toBeTruthy();
+});
+
+test("without the file's text, the config is shown as its parsed value", async () => {
+  renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) =>
+    url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001" ? json({ ...DETAIL, config_text: null }) : undefined,
+  );
+  fireEvent.click(await screen.findByRole("tab", { name: "Config" }));
+  expect(await screen.findByText((_, element) => element?.tagName === "PRE" && element.textContent === '{\n  "lr": 0.1\n}')).toBeTruthy();
 });

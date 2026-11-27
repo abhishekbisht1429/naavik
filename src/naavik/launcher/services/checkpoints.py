@@ -26,6 +26,16 @@ class FoundCheckpoint(NamedTuple):
     total_iterations: int | None = None
 
 
+class FoundConfigs(dict):
+    """Each task's session config (`tasks/<task>/config.yaml`), parsed, by
+    task; and `texts`: each one's text exactly as the file has it (comments,
+    and how each value is written, kept), for showing it as it is."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.texts: dict[str, str] = {}
+
+
 # For each task: every complete checkpoint directory (one with manifest.json;
 # directories still being written end in `.tmp`) with its iteration and the
 # run's total iterations, and the task's config. Lines:
@@ -50,9 +60,10 @@ true
 
 
 def find_checkpoints(executor, batch_dir: str, tasks: list[str]):
-    """{task: [FoundCheckpoint]} and {task: config}, in one command."""
+    """{task: [FoundCheckpoint]} and the tasks' configs (`FoundConfigs`:
+    parsed, and their texts), in one command."""
     checkpoints: dict[str, list[FoundCheckpoint]] = {task: [] for task in tasks}
-    configs: dict[str, dict] = {}
+    configs = FoundConfigs()
     if not tasks:
         return checkpoints, configs
     result = executor.run(["sh", "-c", _FIND, "sh", batch_dir, *tasks])
@@ -66,9 +77,11 @@ def find_checkpoints(executor, batch_dir: str, tasks: list[str]):
             ))
         elif parts[0] == "C" and len(parts) == 3:
             try:
-                configs[parts[1]] = yaml.safe_load(base64.b64decode(parts[2]))
-            except (ValueError, yaml.YAMLError):
+                text = base64.b64decode(parts[2]).decode("utf-8")
+                configs[parts[1]] = yaml.safe_load(text)
+            except (ValueError, yaml.YAMLError):   # UnicodeDecodeError is a ValueError
                 continue
+            configs.texts[parts[1]] = text
     return checkpoints, configs
 
 

@@ -116,6 +116,9 @@ class ExperimentDetail(Reported):
     record: dict[str, Any] | None
     #: The session config it ran; None when its host does not have it.
     config: dict[str, Any] | None
+    #: That config file's text, exactly as it is on its host (as the
+    #: launcher compiled it for this experiment).
+    config_text: str | None
     attempts: list[Attempt]
     checkpoints: list[ExperimentCheckpoint]
 

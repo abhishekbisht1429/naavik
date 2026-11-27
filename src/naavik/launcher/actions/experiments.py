@@ -414,9 +414,12 @@ class ExperimentDetail:
     host: Any
     #: Its state (`services.status.Row`): values, overrides, attempt, record.
     row: Any
-    #: The session config it ran (`tasks/<name>/config.yaml`); None when
-    #: the host does not have it.
+    #: The session config it ran (`tasks/<name>/config.yaml`), parsed; None
+    #: when the host does not have it.
     config: dict | None
+    #: That file's text, exactly as it is on the host (as the launcher
+    #: compiled it for this experiment); None when the host does not have it.
+    config_text: str | None
     #: The jobs that ran it, first attempt to latest (`services.control.TaskJob`).
     attempts: list
     #: Its complete checkpoints (`services.checkpoints.FoundCheckpoint`).
@@ -446,5 +449,6 @@ def experiment_detail(mission: str, experiment: str, *, receipts_dir: Path | Non
     live = queued_states(found.scheduler, found.ports.executor, data)
     row = next(row for row in task_rows(data, found.files, live) if row.name == experiment)
     checkpoints, configs = find_checkpoints(found.ports.executor, data["batch_dir"], [experiment])
-    return ExperimentDetail(found.target, row, configs.get(experiment), jobs[experiment],
+    return ExperimentDetail(found.target, row, configs.get(experiment),
+                            configs.texts.get(experiment), jobs[experiment],
                             checkpoints[experiment])

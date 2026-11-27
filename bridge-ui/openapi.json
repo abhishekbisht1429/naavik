@@ -1561,6 +1561,17 @@
             ],
             "title": "Config"
           },
+          "config_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Text"
+          },
           "attempts": {
             "items": {
               "$ref": "#/components/schemas/Attempt"
@@ -1582,6 +1593,7 @@
           "experiment",
           "record",
           "config",
+          "config_text",
           "attempts",
           "checkpoints"
         ],

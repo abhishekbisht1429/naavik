@@ -64,3 +64,29 @@ def test_the_missions_json_listing_keeps_its_text_form(launched):
     (entry,) = as_json([BatchView(status.receipt, "local", rows=status.rows)], tasks=True)
     assert entry["tasks"]
     assert not {"variant", "attempt", "record"} & set().union(*entry["tasks"])
+
+
+def test_an_experiments_config_text_is_its_file_on_the_host_as_written(launched):
+    batch_dir, *_ = launched
+    config = batch_dir / "tasks" / EXPERIMENT / "config.yaml"
+    written = config.read_text() + "# a note the parsed config drops\nextra_rate: 3e-4\n"
+    config.write_text(written)
+    found = read(batch_dir)
+    assert found.config_text == written
+    assert found.config["extra_rate"] == "3e-4"          # YAML 1.1 reads it as text
+    assert "3e-4" in found.config_text and "# a note" in found.config_text
+
+
+def test_an_experiment_without_a_config_on_its_host_has_no_config_text(launched):
+    batch_dir, *_ = launched
+    (batch_dir / "tasks" / EXPERIMENT / "config.yaml").unlink()
+    found = read(batch_dir)
+    assert found.config is None and found.config_text is None
+
+
+@pytest.mark.parametrize("content", [b"key: [unclosed\n", b"\xff\xfe not text\n"])
+def test_a_config_that_cannot_be_read_has_neither_value_nor_text(launched, content):
+    batch_dir, *_ = launched
+    (batch_dir / "tasks" / EXPERIMENT / "config.yaml").write_bytes(content)
+    found = read(batch_dir)
+    assert found.config is None and found.config_text is None

@@ -117,7 +117,7 @@ description is `/api/v1/openapi.json`):
 | `/meta` | the naavik and API versions, the repository |
 | `/missions?since&name&live&active&all_hosts&cursor&limit` | the missions, newest first, a page at a time, as `naavik missions` lists them |
 | `/missions/MISSION` | its experiments and setup steps, read on its host and queue |
-| `/missions/MISSION/experiments/NAME` | one experiment: state, record, session config, attempts, checkpoints |
+| `/missions/MISSION/experiments/NAME` | one experiment: state, record, session config (`config_text`: its file exactly as on the host; `config`: parsed), attempts, checkpoints |
 | `/missions/MISSION/events`, `/missions/MISSION/experiments/NAME/events` (and `.../snapshot`) | the mission's own events (launch, resume, cancel); an experiment's session events, read on its host (`404` until its session starts) |
 | `/missions/MISSION/experiments/NAME/output?attempt&tail` | an experiment's raw output as `output.text` events, terminal codes kept; with `tail=BYTES`, from a line's start in about its last `BYTES` |
 | `/runs?cursor&limit`, `/runs/RUN`, `/runs/A/diff/B?all_keys` | the run registry, as `naavik runs list / show / diff` (a run by the start of its id) |
@@ -149,7 +149,7 @@ run dev` and open the dev server's address with the bridge's `#token=...`
 the missions (filters in the address: `/missions?active=1&since=7d`), a
 mission (its experiments, steps and its own events, live), an experiment
 (its live progress and metrics, raw output from its last 256 KiB, record,
-config, attempts, checkpoints), the runs, a run, and two runs compared.
+its config file as written on its host, attempts, checkpoints), the runs, a run, and two runs compared.
 
 | Option | Does |
 |---|---|

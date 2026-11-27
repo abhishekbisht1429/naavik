@@ -495,6 +495,8 @@ export interface components {
             config: {
                 [key: string]: unknown;
             } | null;
+            /** Config Text */
+            config_text: string | null;
             /** Attempts */
             attempts: components["schemas"]["Attempt"][];
             /** Checkpoints */

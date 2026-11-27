@@ -109,3 +109,12 @@ def test_a_cursor_naming_no_mission_is_refused(hosts, api):
 
     response = api.get("/api/v1/missions", params={"cursor": opaque("no-such-mission")})
     assert response.status_code == 400 and response.json()["code"] == "invalid_cursor"
+
+
+def test_an_experiments_page_has_its_config_file_as_written(hosts, api):
+    batch_dir, *_ = hosts
+    config = batch_dir / "tasks" / EXPERIMENT / "config.yaml"
+    config.write_text(config.read_text() + "# kept as written\n")
+    body = api.get(f"/api/v1/missions/{batch_dir.name}/experiments/{EXPERIMENT}").json()
+    assert body["config_text"] == config.read_text()
+    assert isinstance(body["config"], dict)

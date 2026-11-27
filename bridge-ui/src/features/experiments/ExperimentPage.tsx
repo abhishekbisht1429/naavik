@@ -168,7 +168,15 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
               <TextBlock value={data.record} empty="no record yet: its run has not finished" />
             </Tabs.Panel>
             <Tabs.Panel value="config" pt="sm">
-              <TextBlock value={data.config} empty="its session config is not on its host yet" />
+              <Stack gap="xs">
+                <Text size="xs" c="dimmed">
+                  <Text span ff="monospace" inherit>
+                    tasks/{data.experiment.name}/config.yaml
+                  </Text>{" "}
+                  on {data.host.name}, as the launcher compiled it for this experiment
+                </Text>
+                <TextBlock value={data.config_text ?? data.config} empty="its session config is not on its host yet" />
+              </Stack>
             </Tabs.Panel>
             <Tabs.Panel value="attempts" pt="sm">
               <Stack>
