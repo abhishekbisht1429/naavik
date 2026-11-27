@@ -4,7 +4,7 @@ status`): `launcher.actions.listing` and `launcher.actions.experiments`."""
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import Field
@@ -16,6 +16,7 @@ from naavik.bridge.api.v1.routing import (
     Reading,
     Reported,
     domain_route,
+    StreamFrom,
     domain_stream,
 )
 
@@ -168,12 +169,15 @@ def experiment_events(mission: str, experiment: str, reading: Reading = Depends(
 
 @domain_stream(router, f"{EXPERIMENT}/output", snapshot=False)
 def experiment_output(mission: str, experiment: str, attempt: int | None = None,
+                      tail: Annotated[int | None, Query(ge=0)] = None,
                       reading: Reading = Depends()):
     """An experiment's raw output (its latest attempt's, or `attempt`'s) as
-    `output.text` events, its terminal codes and carriage returns kept."""
+    `output.text` events, its terminal codes and carriage returns kept;
+    with `tail`, from a line's start in about its last `tail` bytes."""
     from naavik.launcher.actions.experiments import experiment_log
 
-    return experiment_log(mission, experiment, attempt=attempt, **reading.arguments).output
+    output = experiment_log(mission, experiment, attempt=attempt, **reading.arguments).output
+    return StreamFrom(output, output.tail_cursor(tail) if tail is not None else None)
 
 
 @domain_route(router, EXPERIMENT, ExperimentDetail)

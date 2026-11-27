@@ -6,8 +6,9 @@ gave, registered with one of two templates:
 - `domain_route`: the result (an object, a list of them, or a mapping of
   them) served as the route's response model, which reads the domain
   objects by their attributes (`FromDomain`);
-- `domain_stream`: the result is an event store (`naavik.events`), served
-  as a stream of its events (SSE), and as a snapshot at `.../snapshot`.
+- `domain_stream`: the result is an event store (`naavik.events`), or a
+  `StreamFrom` (a store and where its stream starts), served as a stream
+  of its events (SSE), and as a snapshot at `.../snapshot`.
 Errors are domain exceptions, answered by `errors.install` by their type;
 a route catches nothing.
 """
@@ -19,7 +20,7 @@ import functools
 import inspect
 import json
 from collections.abc import Callable
-from typing import Annotated, Any, Generic, Literal, TypeVar
+from typing import Annotated, Any, Generic, Literal, NamedTuple, TypeVar
 
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
@@ -159,6 +160,19 @@ class StreamSnapshot(FromDomain):
     reset: bool
 
 
+class StreamFrom(NamedTuple):
+    """What a stream route may return instead of a bare store: the store,
+    and where a stream that brings no cursor of its own starts (a client
+    resuming after its `Last-Event-ID` continues from there instead)."""
+
+    store: Any
+    start: Any = None
+
+
+def _from(result) -> StreamFrom:
+    return result if isinstance(result, StreamFrom) else StreamFrom(result)
+
+
 class Following:
     """Where a stream starts and what it sends (a stream route's dependency):
     after `Last-Event-ID` (a reconnecting client's) or `cursor`, else from
@@ -190,14 +204,14 @@ def _message(kind: str, data: dict, cursor) -> bytes:
             f"data: {json.dumps(data, separators=(',', ':'))}\n\n").encode()
 
 
-async def _messages(request: Request, store, following: Following):
+async def _messages(request: Request, stream: StreamFrom, following: Following):
     """A store's events as server-sent events: each read is one `events`
     message (its events, and `reset` when the place asked for is beyond
     what the store keeps), so a client resuming from its `id` gets no
     event twice. A followed stream goes on until the client leaves: a
     `writer.closed` event is passed on, not an end (a resume or another
     operation writes on); not following, `end` once caught up."""
-    cursor = following.cursor
+    store, cursor = stream.store, following.cursor or stream.start
     while not await request.is_disconnected():
         result = await run_in_threadpool(store.read, cursor, STREAM_BATCH,
                                          STREAM_WAIT if following.follow else 0.0)
@@ -214,16 +228,18 @@ async def _messages(request: Request, store, following: Following):
 
 def domain_stream(router: APIRouter, path: str, *, snapshot: bool = True) -> Callable:
     """Register the decorated function, which returns an event store from a
-    domain function, as `GET path`: its events as server-sent events
+    domain function (or a `StreamFrom`), as `GET path`: its events as server-sent events
     (`Following` says from where and which); and, with `snapshot`, as `GET
     path/snapshot`: where they stand (`StreamSnapshot`)."""
 
     def register(function: Callable) -> Callable:
-        signature = inspect.signature(function)
+        # Annotations resolved where the route is written (a module with
+        # postponed annotations holds them as text).
+        signature = inspect.signature(function, eval_str=True)
 
         async def stream(*args, _request: Request, _following: Following, **kwargs):
-            store = await run_in_threadpool(function, *args, **kwargs)
-            return StreamingResponse(_messages(_request, store, _following),
+            stream = _from(await run_in_threadpool(function, *args, **kwargs))
+            return StreamingResponse(_messages(_request, stream, _following),
                                      media_type="text/event-stream")
 
         stream.__name__, stream.__doc__ = function.__name__, function.__doc__
@@ -238,7 +254,7 @@ def domain_stream(router: APIRouter, path: str, *, snapshot: bool = True) -> Cal
             def stand(*args, **kwargs):
                 from naavik.events import EventReader
 
-                return EventReader(function(*args, **kwargs)).snapshot()
+                return EventReader(_from(function(*args, **kwargs)).store).snapshot()
 
             stand.__name__ = f"{function.__name__}_snapshot"
             domain_route(router, f"{path}/snapshot", StreamSnapshot)(stand)

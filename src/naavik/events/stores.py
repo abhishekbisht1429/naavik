@@ -622,6 +622,32 @@ class TextOutputStore(EventStore):
                 break
         return ReadResult(events, Cursor(identity, 0, position, position), reset)
 
+    def tail_cursor(self, length: int) -> Cursor | None:
+        """A cursor from which a read gives about the last `length` bytes:
+        from just after the first newline in them (a line's start, so never
+        inside a character), or, without a newline there, from the first
+        character's start. None (read from the start) when the output is
+        no longer than `length`, or does not exist yet. One read of the
+        source: on a host, one round trip."""
+        if length < 0:
+            raise ValueError(f"a tail's length is 0 or more bytes; got {length}")
+        stat = self.source.stat()
+        if stat is None or stat[1] <= length:
+            return None
+        identity, size = stat
+        start = size - length
+        try:                                  # with the byte before: is `start` a line's?
+            data = self.source.read(start - 1, length + 1)
+        except FileNotFoundError:
+            return None
+        newline = data.find(b"\n")
+        if newline >= 0:
+            skip = newline
+        else:                                 # past continuation bytes (0b10xxxxxx)
+            skip = next((index for index, byte in enumerate(data[1:]) if byte >> 6 != 0b10),
+                        length)
+        return Cursor(identity, 0, start + skip, start + skip)
+
     def _earliest(self) -> int:
         return 0
 

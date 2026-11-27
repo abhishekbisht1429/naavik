@@ -119,7 +119,7 @@ description is `/api/v1/openapi.json`):
 | `/missions/MISSION` | its experiments and setup steps, read on its host and queue |
 | `/missions/MISSION/experiments/NAME` | one experiment: state, record, session config, attempts, checkpoints |
 | `/missions/MISSION/events`, `/missions/MISSION/experiments/NAME/events` (and `.../snapshot`) | the mission's own events (launch, resume, cancel); an experiment's session events, read on its host (`404` until its session starts) |
-| `/missions/MISSION/experiments/NAME/output?attempt` | an experiment's raw output as `output.text` events, terminal codes kept |
+| `/missions/MISSION/experiments/NAME/output?attempt&tail` | an experiment's raw output as `output.text` events, terminal codes kept; with `tail=BYTES`, from a line's start in about its last `BYTES` |
 | `/runs?cursor&limit`, `/runs/RUN`, `/runs/A/diff/B?all_keys` | the run registry, as `naavik runs list / show / diff` (a run by the start of its id) |
 | `/catalog/components[/NAME]`, `/catalog/roles`, `/catalog/events` (`?session_type&components_package`) | the repository's component catalog, read in a separate process, so the project's code never runs in the bridge |
 
@@ -138,6 +138,14 @@ an `end` message once caught up, otherwise the stream goes on until the
 client leaves. `.../snapshot` is where the events stand: the last event of
 each type, whether the writer closed them (and how), and the cursor to
 stream on from.
+
+Every error is in one shape, `{code, message, problems}` (`ErrorBody` in
+the contract). The contract is `python -m naavik.bridge.api openapi`,
+committed as `bridge-ui/openapi.json`; the UI's client is generated from it
+(`cd bridge-ui && npm run api`), and both are checked current in CI. To work
+on the UI: `naavik bridge --no-browser`, then `cd bridge-ui && npm ci && npm
+run dev` and open the dev server's address with the bridge's `#token=...`
+(`NAAVIK_BRIDGE_PORT` when the bridge is not on 8790).
 
 | Option | Does |
 |---|---|

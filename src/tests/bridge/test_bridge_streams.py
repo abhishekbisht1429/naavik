@@ -140,3 +140,23 @@ def test_a_cursor_the_bridge_did_not_give_is_refused(launched, api, cursor):
     batch_dir, *_ = launched
     response = api.get(f"/api/v1/missions/{batch_dir.name}/events", params={"cursor": cursor})
     assert response.status_code == 400 and response.json()["code"] == "invalid_cursor"
+
+
+def test_the_raw_output_can_start_near_its_end(launched, api):
+    batch_dir, *_ = launched
+    detail = api.get(f"/api/v1/missions/{batch_dir.name}/experiments/{EXPERIMENT}").json()
+    log = batch_dir / detail["attempts"][-1]["log"]
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_bytes(b"".join(b"line %d\n" % number for number in range(1000)))
+
+    def text(found):
+        return "".join(event["data"]["text"] for _, kind, data in found if kind == "events"
+                       for event in data["events"])
+
+    tail = read(api, experiment_path(batch_dir, "output"), tail=20)
+    assert text(tail) == "line 998\nline 999\n"
+    with log.open("ab") as handle:
+        handle.write(b"line 1000\n")
+    resumed = read(api, experiment_path(batch_dir, "output"), tail=20, cursor=tail[-1][0])
+    assert text(resumed) == "line 1000\n"
+    assert api.get(experiment_path(batch_dir, "output"), params={"tail": -1}).status_code == 422

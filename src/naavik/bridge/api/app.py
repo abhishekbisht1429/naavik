@@ -35,6 +35,6 @@ def create_app(settings: BridgeSettings, *, token: str, port: int) -> FastAPI:
     app.state.settings = settings
     errors.install(app)
     for router in (meta.router, missions.router, runs.router, catalog.router):
-        app.include_router(router, prefix=f"/api/v{API_VERSION}")
+        app.include_router(router, prefix=f"/api/v{API_VERSION}", responses=errors.ERROR_RESPONSES)
     app.add_middleware(Guard, token=token, port=port)
     return app

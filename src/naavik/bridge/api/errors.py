@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from naavik.components.isolated_catalog import CatalogError, CatalogTimeout
@@ -32,6 +33,34 @@ class ApiError(Exception):
     def __init__(self, status: int, code: str, message: str, problems: Sequence[Problem] = ()) -> None:
         super().__init__(message)
         self.status, self.code, self.message, self.problems = status, code, message, tuple(problems)
+
+
+class ErrorLocation(BaseModel):
+    """Where a problem is (`naavik.launcher.errors.Location`): a file, and
+    the path of keys and list indices in it."""
+
+    file: str | None
+    path: list[str | int]
+
+
+class ErrorProblem(BaseModel):
+    """One problem (`naavik.launcher.errors.Problem`)."""
+
+    message: str
+    kind: str
+    location: ErrorLocation | None
+
+
+class ErrorBody(BaseModel):
+    """Every error the API answers (`error_body`), as its contract says."""
+
+    code: str
+    message: str
+    problems: list[ErrorProblem]
+
+
+#: Every route's error response, in the contract.
+ERROR_RESPONSES = {"default": {"model": ErrorBody, "description": "an error, in the one shape"}}
 
 
 def error_body(code: str, message: str, problems: Sequence[Problem] = ()) -> dict:

@@ -1,0 +1,96 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { expect, test } from "vitest";
+
+import { bridgeClient } from "./client";
+import { BridgeProvider, useBridge, useDomain, usePaged, useStream } from "./hooks";
+import type { StreamBatch } from "./stream";
+import { type Answer, event, eventStream, json, message, scriptedFetch } from "./testing";
+
+function bridgeWith(answers: Answer[]) {
+  const { fetcher, asked } = scriptedFetch(answers);
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queries}>
+      <BridgeProvider bridge={{ client: bridgeClient("t", fetcher), token: "t", fetcher }}>{children}</BridgeProvider>
+    </QueryClientProvider>
+  );
+  return { wrapper, asked };
+}
+
+function run(id: string) {
+  return { run_id: id, started: "2026-11-27T00:00:00Z", host: null, state: "finished", code: null, launch: null };
+}
+
+test("useDomain gives a route's answer, or its error", async () => {
+  const { wrapper } = bridgeWith([
+    json({ naavik_version: "1", api_version: 1, repository: "/r" }),
+    json({ code: "not_found", message: "no run 7", problems: [] }, 404),
+  ]);
+  const meta = renderHook(() => useDomain("/api/v1/meta", {}), { wrapper });
+  await waitFor(() => expect(meta.result.current.data?.repository).toBe("/r"));
+  const missing = renderHook(() => useDomain("/api/v1/runs/{run}", { params: { path: { run: "7" } } }), { wrapper });
+  await waitFor(() => expect(missing.result.current.error?.code).toBe("not_found"));
+});
+
+test("usePaged asks for the next page by its cursor", async () => {
+  const { wrapper, asked } = bridgeWith([
+    json({ items: [run("a"), run("b")], next_cursor: "after-b", registry: "/runs", problems: [] }),
+    json({ items: [run("c")], next_cursor: null, registry: "/runs", problems: [] }),
+  ]);
+  const { result } = renderHook(() => usePaged("/api/v1/runs", { params: { query: { limit: 2 } } }), { wrapper });
+  await waitFor(() => expect(result.current.items.map((item) => item.run_id)).toEqual(["a", "b"]));
+  expect(result.current.hasNextPage).toBe(true);
+  await act(() => result.current.more());
+  await waitFor(() => expect(result.current.items.map((item) => item.run_id)).toEqual(["a", "b", "c"]));
+  expect(result.current.hasNextPage).toBe(false);
+  expect(new URL(asked[1]!.url).searchParams.get("cursor")).toBe("after-b");
+  expect(new URL(asked[1]!.url).searchParams.get("limit")).toBe("2");
+});
+
+const types = (state: string[], batch: StreamBatch) =>
+  batch.reset ? batch.events.map((item) => item.type) : [...state, ...batch.events.map((item) => item.type)];
+
+test("useStream folds a stream's events", async () => {
+  const { wrapper } = bridgeWith([
+    eventStream(
+      message("events", "c1", { events: [event("a", 1), event("b", 2)], reset: false }),
+      message("events", "c2", { events: [event("c", 3)], reset: false }),
+      message("end", "c2", {}),
+    ),
+  ]);
+  const { result } = renderHook(() => useStream("/s", types, [] as string[]), { wrapper });
+  await waitFor(() => expect(result.current.ended).toBe(true));
+  expect(result.current.state).toEqual(["a", "b", "c"]);
+  expect(result.current.error).toBeNull();
+});
+
+test("useStream asks again for what does not exist yet, and starts over for another stream", async () => {
+  const { wrapper, asked } = bridgeWith([
+    json({ code: "not_found", message: "not started yet", problems: [] }, 404),
+    eventStream(message("events", "c1", { events: [event("a", 1)], reset: false }), message("end", "c1", {})),
+    eventStream(message("events", "d1", { events: [event("z", 1)], reset: false }), message("end", "d1", {})),
+  ]);
+  const { result, rerender } = renderHook(({ url }) => useStream(url, types, [] as string[], 300), {
+    wrapper,
+    initialProps: { url: "/s" },
+  });
+  await waitFor(() => expect(result.current.error?.code).toBe("not_found"));
+  await waitFor(() => expect(result.current.state).toEqual(["a"]));
+  expect(result.current.error).toBeNull();
+  rerender({ url: "/other" });
+  await waitFor(() => expect(result.current.state).toEqual(["z"]));
+  expect(asked.map((request) => new URL(request.url, "http://x").pathname)).toEqual(["/s", "/s", "/other"]);
+});
+
+test("useStream without an address opens nothing", () => {
+  const { wrapper, asked } = bridgeWith([]);
+  const { result } = renderHook(() => useStream(null, types, ["kept"]), { wrapper });
+  expect(result.current.state).toEqual(["kept"]);
+  expect(asked).toHaveLength(0);
+});
+
+test("the hooks need the bridge's provider", () => {
+  expect(() => renderHook(() => useBridge())).toThrow(/BridgeProvider/);
+});
