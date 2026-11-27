@@ -396,8 +396,8 @@ def experiment_events(mission: str, experiment: str, *, receipts_dir: Path | Non
     listing = found.ports.executor.run(["ls", "-1", "--", sessions])
     started = sorted(name for name in listing.stdout.split()
                      if name.startswith("session_")) if listing.status == 0 else []
-    if not started:
-        raise HpcError(f"{experiment} has not started a session on {found.target} yet "
+    if not started:          # not yet: its job is still waiting
+        raise NotFound(f"{experiment} has not started a session on {found.target} yet "
                        f"({sessions})")
     session_dir = f"{sessions}/{started[-1]}"
     source = found.ports.filesystem.byte_source(f"{session_dir}/{SESSION_EVENTS_FILE}")

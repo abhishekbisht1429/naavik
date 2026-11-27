@@ -1,24 +1,33 @@
-"""How a route serves a domain function: the one template every read
-route uses, and what such routes share.
+"""How a route serves a domain function: the templates every route uses,
+and what such routes share.
 
 A route is a function that calls a domain function and returns what it
-gave (an object, a list of them, or a mapping of them), registered with
-`domain_route`. The template turns that result into the route's response
-model, which reads the domain objects by their attributes (`FromDomain`).
+gave, registered with one of two templates:
+- `domain_route`: the result (an object, a list of them, or a mapping of
+  them) served as the route's response model, which reads the domain
+  objects by their attributes (`FromDomain`);
+- `domain_stream`: the result is an event store (`naavik.events`), served
+  as a stream of its events (SSE), and as a snapshot at `.../snapshot`.
 Errors are domain exceptions, answered by `errors.install` by their type;
 a route catches nothing.
 """
 
 from __future__ import annotations
 
+import fnmatch
 import functools
+import inspect
+import json
 from collections.abc import Callable
-from typing import Any, Generic, Literal, TypeVar
+from typing import Annotated, Any, Generic, Literal, TypeVar
 
-from fastapi import APIRouter, Request
-from pydantic import BaseModel, ConfigDict, TypeAdapter
+from fastapi import APIRouter, Depends, Header, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, BeforeValidator, ConfigDict, TypeAdapter
+from starlette.concurrency import run_in_threadpool
 
 from naavik.bridge.api.errors import ApiError
+from naavik.bridge.api.paging import opaque, revealed
 from naavik.components.catalog import SESSION_TYPES
 from naavik.session.config import TRAINING_SESSION_TYPE
 
@@ -104,3 +113,142 @@ def repository_catalog(request: Request,
 
     return read_catalog(request.app.state.settings.repository, session_type=session_type,
                         components_package=components_package)
+
+
+# -- streams -------------------------------------------------------------------------------
+
+#: Events read at most at once, and the seconds a read waits for more
+#: (each empty wait sends a keep-alive comment).
+STREAM_BATCH = 500
+STREAM_WAIT = 5.0
+
+
+def _cursor_text(value):
+    """An `events.Cursor` as the opaque string a client holds."""
+    return opaque(value.as_json()) if hasattr(value, "as_json") else value
+
+
+#: A reader's place in a stream, as a client holds it.
+OpaqueCursor = Annotated[str, BeforeValidator(_cursor_text)]
+
+
+class StreamedEvent(FromDomain):
+    """One event of a stream (`naavik.events.Event`)."""
+
+    type: str
+    version: int
+    #: Which writer wrote it, and its place in the store: (epoch, seq).
+    epoch: int
+    seq: int
+    #: UTC, for display only.
+    time: str
+    source: str
+    data: dict[str, Any]
+
+
+class StreamSnapshot(FromDomain):
+    """Where a stream stands (`naavik.events.Snapshot`): the last event of
+    each type, whether its writer closed it (and how) or is gone, and the
+    cursor a stream continues from."""
+
+    latest: dict[str, StreamedEvent]
+    cursor: OpaqueCursor
+    closed: str | None
+    abandoned: bool
+    conflicting_writers: list[int]
+    reset: bool
+
+
+class Following:
+    """Where a stream starts and what it sends (a stream route's dependency):
+    after `Last-Event-ID` (a reconnecting client's) or `cursor`, else from
+    the start; only the events whose type matches one of `types`
+    (comma-separated patterns, as `naavik events --type`); and, unless
+    `follow` is false, on as events come rather than ending once caught up."""
+
+    def __init__(self, cursor: str | None = None, types: str | None = None, follow: bool = True,
+                 last_event_id: str | None = Header(None, alias="Last-Event-ID")) -> None:
+        from naavik.events import Cursor
+
+        given = last_event_id or cursor
+        try:
+            self.cursor = Cursor.from_json(revealed(given)) if given else None
+        except ValueError:
+            raise ApiError(400, "invalid_cursor", "the cursor is not one this bridge gave; "
+                           "start again without it") from None
+        self.types = [item.strip() for item in types.split(",") if item.strip()] if types else None
+        self.follow = follow
+
+    def keeps(self, event) -> bool:
+        return self.types is None or any(fnmatch.fnmatchcase(event.type, pattern)
+                                         for pattern in self.types)
+
+
+def _message(kind: str, data: dict, cursor) -> bytes:
+    """One server-sent event: its cursor (`id`), kind and JSON data."""
+    return (f"id: {_cursor_text(cursor)}\nevent: {kind}\n"
+            f"data: {json.dumps(data, separators=(',', ':'))}\n\n").encode()
+
+
+async def _messages(request: Request, store, following: Following):
+    """A store's events as server-sent events: each read is one `events`
+    message (its events, and `reset` when the place asked for is beyond
+    what the store keeps), so a client resuming from its `id` gets no
+    event twice. A followed stream goes on until the client leaves: a
+    `writer.closed` event is passed on, not an end (a resume or another
+    operation writes on); not following, `end` once caught up."""
+    cursor = following.cursor
+    while not await request.is_disconnected():
+        result = await run_in_threadpool(store.read, cursor, STREAM_BATCH,
+                                         STREAM_WAIT if following.follow else 0.0)
+        cursor = result.cursor
+        chosen = [event.as_json() for event in result.events if following.keeps(event)]
+        if chosen or result.reset:
+            yield _message("events", {"events": chosen, "reset": result.reset}, cursor)
+        elif not following.follow and not result.events:
+            yield _message("end", {}, cursor)
+            return
+        else:
+            yield b": waiting\n\n"
+
+
+def domain_stream(router: APIRouter, path: str, *, snapshot: bool = True) -> Callable:
+    """Register the decorated function, which returns an event store from a
+    domain function, as `GET path`: its events as server-sent events
+    (`Following` says from where and which); and, with `snapshot`, as `GET
+    path/snapshot`: where they stand (`StreamSnapshot`)."""
+
+    def register(function: Callable) -> Callable:
+        signature = inspect.signature(function)
+
+        async def stream(*args, _request: Request, _following: Following, **kwargs):
+            store = await run_in_threadpool(function, *args, **kwargs)
+            return StreamingResponse(_messages(_request, store, _following),
+                                     media_type="text/event-stream")
+
+        stream.__name__, stream.__doc__ = function.__name__, function.__doc__
+        stream.__signature__ = signature.replace(parameters=[
+            *signature.parameters.values(),
+            inspect.Parameter("_request", inspect.Parameter.KEYWORD_ONLY, annotation=Request),
+            inspect.Parameter("_following", inspect.Parameter.KEYWORD_ONLY,
+                              default=Depends(Following), annotation=Following)])
+        router.get(path, response_class=StreamingResponse, **_described(function))(stream)
+        if snapshot:
+            @functools.wraps(function)
+            def stand(*args, **kwargs):
+                from naavik.events import EventReader
+
+                return EventReader(function(*args, **kwargs)).snapshot()
+
+            stand.__name__ = f"{function.__name__}_snapshot"
+            domain_route(router, f"{path}/snapshot", StreamSnapshot)(stand)
+        return function
+
+    return register
+
+
+def _described(function: Callable) -> dict:
+    """OpenAPI's description of a stream route: text/event-stream."""
+    return {"responses": {200: {"content": {"text/event-stream": {}},
+                                "description": "server-sent events: `events` messages "
+                                "(`{events, reset}`); not following, `end` once caught up"}}}

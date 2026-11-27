@@ -102,3 +102,10 @@ def test_a_mission_whose_files_are_gone_says_so(hosts, api):
     shutil.rmtree(batch_dir / "groups")
     body = api.get(f"/api/v1/missions/{batch_dir.name}").json()
     assert body["problem"] and body["experiments"] == body["steps"] == []
+
+
+def test_a_cursor_naming_no_mission_is_refused(hosts, api):
+    from naavik.bridge.api.paging import opaque
+
+    response = api.get("/api/v1/missions", params={"cursor": opaque("no-such-mission")})
+    assert response.status_code == 400 and response.json()["code"] == "invalid_cursor"

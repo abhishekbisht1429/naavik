@@ -182,3 +182,13 @@ def _add_every_host(selection: HostSelection, views: list, report: Reporter) -> 
                 known.add(receipt["batch_id"])
                 views.append(listing.BatchView(receipt, "cluster"))
     return missing
+
+
+def mission_events(mission: str, *, receipts_dir: Path | None):
+    """The mission's own events (launch, resume, cancel), kept beside its
+    receipt here (`services.mission_lock.mission_event_store`); read them
+    with `naavik.events.EventReader`. `NotFound` without a receipt."""
+    from naavik.launcher.services.mission_lock import mission_event_store
+
+    path, _ = load_receipt(mission, receipts_dir)
+    return mission_event_store(path)

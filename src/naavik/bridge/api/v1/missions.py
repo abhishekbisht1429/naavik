@@ -10,7 +10,14 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import Field
 
 from naavik.bridge.api.paging import page
-from naavik.bridge.api.v1.routing import FromDomain, Page, Reading, Reported, domain_route
+from naavik.bridge.api.v1.routing import (
+    FromDomain,
+    Page,
+    Reading,
+    Reported,
+    domain_route,
+    domain_stream,
+)
 
 router = APIRouter(tags=["missions"])
 
@@ -135,7 +142,41 @@ def mission_status(mission: str, reading: Reading = Depends()):
     return status(mission, **reading.arguments)
 
 
-@domain_route(router, "/missions/{mission}/experiments/{experiment:path}", ExperimentDetail)
+#: An experiment's routes: `/missions/MISSION/experiments/JOB/RECIPE/NNN`.
+#: Its streams are registered before the experiment itself, so that
+#: `.../events` and `.../output` are never read as part of its name (an
+#: experiment's name ends with its number).
+EXPERIMENT = "/missions/{mission}/experiments/{experiment:path}"
+
+
+@domain_stream(router, "/missions/{mission}/events")
+def mission_events(mission: str):
+    """The mission's own events, as launch, resume and cancel write them."""
+    from naavik.launcher.actions.listing import mission_events as events
+
+    return events(mission, receipts_dir=None)
+
+
+@domain_stream(router, f"{EXPERIMENT}/events")
+def experiment_events(mission: str, experiment: str, reading: Reading = Depends()):
+    """The events of an experiment's session, read on its host; 404 until
+    its session has started."""
+    from naavik.launcher.actions.experiments import experiment_events as events
+
+    return events(mission, experiment, **reading.arguments).store
+
+
+@domain_stream(router, f"{EXPERIMENT}/output", snapshot=False)
+def experiment_output(mission: str, experiment: str, attempt: int | None = None,
+                      reading: Reading = Depends()):
+    """An experiment's raw output (its latest attempt's, or `attempt`'s) as
+    `output.text` events, its terminal codes and carriage returns kept."""
+    from naavik.launcher.actions.experiments import experiment_log
+
+    return experiment_log(mission, experiment, attempt=attempt, **reading.arguments).output
+
+
+@domain_route(router, EXPERIMENT, ExperimentDetail)
 def experiment_detail(mission: str, experiment: str, reading: Reading = Depends()):
     """One experiment: its state, record, config, attempts and checkpoints."""
     from naavik.launcher.actions.experiments import experiment_detail as detail

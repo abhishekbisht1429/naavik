@@ -118,6 +118,8 @@ description is `/api/v1/openapi.json`):
 | `/missions?since&name&live&active&all_hosts&cursor&limit` | the missions, newest first, a page at a time, as `naavik missions` lists them |
 | `/missions/MISSION` | its experiments and setup steps, read on its host and queue |
 | `/missions/MISSION/experiments/NAME` | one experiment: state, record, session config, attempts, checkpoints |
+| `/missions/MISSION/events`, `/missions/MISSION/experiments/NAME/events` (and `.../snapshot`) | the mission's own events (launch, resume, cancel); an experiment's session events, read on its host (`404` until its session starts) |
+| `/missions/MISSION/experiments/NAME/output?attempt` | an experiment's raw output as `output.text` events, terminal codes kept |
 | `/runs?cursor&limit`, `/runs/RUN`, `/runs/A/diff/B?all_keys` | the run registry, as `naavik runs list / show / diff` (a run by the start of its id) |
 | `/catalog/components[/NAME]`, `/catalog/roles`, `/catalog/events` (`?session_type&components_package`) | the repository's component catalog, read in a separate process, so the project's code never runs in the bridge |
 
@@ -125,6 +127,17 @@ A listing's `next_cursor` asks for its next page (none on the last); a
 cursor that names nothing is refused (`invalid_cursor`). Something that
 does not exist is `404` `not_found`; a run id's start shared by several runs
 `409` `ambiguous`; a host out of reach `502` `host_unreachable`.
+
+The `events` and `output` routes are server-sent events
+(`text/event-stream`): each message is `events` (`{events, reset}`; `reset`
+when the place asked for is beyond what is kept), its `id` a cursor. A
+client resumes after the last `id` it got with the `Last-Event-ID` header
+(or `?cursor=`) and gets no event twice. `?types=a,b` keeps the events of
+those types (patterns, as `naavik events --type`); `?follow=false` ends with
+an `end` message once caught up, otherwise the stream goes on until the
+client leaves. `.../snapshot` is where the events stand: the last event of
+each type, whether the writer closed them (and how), and the cursor to
+stream on from.
 
 | Option | Does |
 |---|---|
