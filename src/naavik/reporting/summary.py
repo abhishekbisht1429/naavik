@@ -659,6 +659,12 @@ def _stats(members, tag, name_field) -> Stats:
             missing += 1
         else:
             values.append(value)
+    return stats_of(values, missing)
+
+
+def stats_of(values: Sequence[float], missing: int = 0) -> Stats:
+    """`values` (of members; `missing`: members without one) as `Stats`:
+    non-finite values left out and counted."""
     finite = [value for value in values if math.isfinite(value)]
     return Stats(
         mean=statistics.fmean(finite) if finite else None,
