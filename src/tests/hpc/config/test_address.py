@@ -63,3 +63,27 @@ def test_bad_targets_are_refused(raw, message):
 def test_malformed_paths_are_refused(path):
     parsed, problems = address.parse_address({"path": path}, "where")
     assert parsed is None and problems
+
+
+def test_a_whole_entry_in_a_group_is_a_new_component_or_the_one_listed_there():
+    session = {"hooks": {"checkpointer": {"every": 1}}, "logger": {}}
+    assert address.check_target(parse({"path": "hooks.metrics#2"}), session) is None
+    assert address.check_target(parse({"path": "hooks.checkpointer"}), session) is None
+    for raw, message in [
+        ({"path": "resources.checkpointer"}, "listed under 'hooks'"),
+        ({"path": "hooks.logger"}, "listed at the top level"),
+        ({"path": "hooks.checkpointer.every"}, "component group"),
+        ({"path": "checkpointer.every"}, "listed under 'hooks'"),
+    ]:
+        problem = address.check_target(parse(raw), session)
+        assert problem is not None and message in problem, (raw, problem)
+
+
+def test_a_component_removed_whole_may_be_listed_again_by_the_same_overrides():
+    session = {"hooks": {"checkpointer": {"every": 1}}}
+    entries = [{"component": "checkpointer", "remove": True},
+               {"path": "checkpointer", "value": 3}]
+    parsed, problems = address.parse_entries(entries, "value", "overrides", session)
+    assert problems == [] and len(parsed) == 2
+    parsed, problems = address.parse_entries(entries[1:], "value", "overrides", session)
+    assert parsed == [] and "listed under 'hooks'" in problems[0]

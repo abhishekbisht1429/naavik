@@ -176,10 +176,14 @@ def _selector(raw: Mapping) -> tuple[ItemSelector | None, str | None]:
     return ItemSelector(key, _frozen(value)), None
 
 
-def check_target(address: Address, session: Mapping, owned=FRAMEWORK_OWNED) -> str | None:
+def check_target(address: Address, session: Mapping, owned=FRAMEWORK_OWNED,
+                 removed: frozenset[str] = frozenset()) -> str | None:
     """The problem with `address` as a target in `session`, or None.
     `owned`: paths the caller sets itself (a mission sets each
-    experiment's `sessions_dir`; a direct `naavik run` owns none)."""
+    experiment's `sessions_dir`; a direct `naavik run` owns none).
+    `removed`: components the same overrides remove whole, so one may be
+    listed again (`GROUP.NAME`, or `NAME` at the top level). A whole entry
+    in a group, `GROUP.NAME`, is a new component or one listed there."""
     groups = framework.COMPONENT_GROUPS
     if address.component is not None:
         if address.component in groups:
@@ -194,9 +198,28 @@ def check_target(address: Address, session: Mapping, owned=FRAMEWORK_OWNED) -> s
             )
         return None
     if address.path[0] in groups:
+        name = address.path[1] if len(address.path) == 2 else None
+        if isinstance(name, str):
+            listed = (framework.find_entry_path(session, name)
+                      if name not in removed and framework.is_listed_component(session, name)
+                      else None)
+            if listed is None or listed == tuple(address.path):
+                return None                 # a whole entry: a new component, or this one in place
+            where = f"under '{listed[0]}'" if len(listed) == 2 else "at the top level"
+            return (f"component '{name}' is listed {where}; "
+                    f"'{address.path[0]}.{name}' would list it a second time")
         return (
             f"'{address.path[0]}' is a component group; address a component "
-            "with 'component' instead of a path through the group"
+            "with 'component' instead of a path through the group (a new "
+            f"one is added as '{address.path[0]}.NAME')"
+        )
+    first = address.path[0]
+    listed = (framework.find_entry_path(session, first)
+              if isinstance(first, str) and first not in removed else None)
+    if listed is not None and len(listed) == 2:
+        return (
+            f"'{first}' is listed under '{listed[0]}'; address it with "
+            "'component', or this would list it a second time at the top level"
         )
     for path in owned:
         shorter = min(len(path), len(address.path))
@@ -355,6 +378,9 @@ def parse_entries(entries, field: str, where: str, base: Mapping,
     `remove: true` holds REMOVE. Returns the parsed entries and the problems."""
     parsed, problems = [], []
     seen = set()
+    removed = frozenset(entry["component"] for entry in entries
+                        if isinstance(entry, Mapping) and entry.get("remove") is True
+                        and "path" not in entry and isinstance(entry.get("component"), str))
     for index, entry in enumerate(entries):
         here = f"{where}[{index}]"
         removes = isinstance(entry, Mapping) and entry.get("remove") is True
@@ -365,7 +391,7 @@ def parse_entries(entries, field: str, where: str, base: Mapping,
         problems.extend(target_problems)
         if target is None:
             continue
-        if problem := check_target(target, base, owned):
+        if problem := check_target(target, base, owned, removed):
             problems.append(f"{here}: {problem}")
             continue
         if target in seen:

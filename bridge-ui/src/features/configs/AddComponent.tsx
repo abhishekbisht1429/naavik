@@ -1,12 +1,19 @@
-/** Add a component from the catalog: searched by name and summary, put at
- * the session's top level (an edit adds a component only there) under an
- * instance name that no component of the session has. */
+/** Add a component from the catalog: searched by name and summary, put
+ * under the group the catalog says lists it when the session has that
+ * group, else at the top level, under an instance name that no component
+ * of the session has. */
 
 import { Badge, Button, Group, Modal, ScrollArea, Stack, Text, TextInput, UnstyledButton } from "@mantine/core";
 import { useState } from "react";
 
 import type { CatalogComponent } from "./catalog";
-import type { SessionComponent } from "./session";
+import { type ConfigNode, nodeAt, type Path, type SessionComponent } from "./session";
+
+/** Where `instance` of `component` goes in `session`: in its group when the
+ * session lists that group (a mapping), else at the top level. */
+export function placeOf(component: CatalogComponent, instance: string, session: ConfigNode): Path {
+  return nodeAt(session, [component.group])?.kind === "mapping" ? [component.group, instance] : [instance];
+}
 
 /** The component's own name, or with the first free `#N` suffix. */
 export function freeInstanceName(component: string, components: SessionComponent[]): string {
@@ -20,11 +27,14 @@ export function freeInstanceName(component: string, components: SessionComponent
 export function AddComponent({
   catalog,
   components,
+  session,
   onAdd,
 }: {
   catalog: CatalogComponent[];
   components: SessionComponent[];
-  onAdd: (instance: string) => void;
+  session: ConfigNode;
+  /** Add an empty entry at `path`. */
+  onAdd: (path: Path) => void;
 }) {
   const [opened, setOpened] = useState(false);
   const [search, setSearch] = useState("");
@@ -88,6 +98,13 @@ export function AddComponent({
             </Stack>
           </ScrollArea.Autosize>
           {picked && (
+            <Text size="xs" c="dimmed">
+              {placeOf(picked, instance.trim() || picked.name, session).length > 1
+                ? `goes under ${picked.group}:, as the session lists its ${picked.group} there`
+                : `goes at the top level (the session has no ${picked.group}: group)`}
+            </Text>
+          )}
+          {picked && (
             <Group align="flex-end" wrap="nowrap">
               <TextInput
                 label="Instance name"
@@ -100,7 +117,7 @@ export function AddComponent({
               <Button
                 disabled={clash || !instance.trim()}
                 onClick={() => {
-                  onAdd(instance.trim());
+                  onAdd(placeOf(picked, instance.trim(), session));
                   close();
                 }}
               >

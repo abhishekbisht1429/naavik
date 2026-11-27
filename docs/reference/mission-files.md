@@ -233,7 +233,14 @@ session config.
 
 - With `component`, `path` is inside that component's entry, wherever it is
   listed (top level, or inside a `resources`, `hooks`, or `steps` group).
-- Without it, `path` starts at the session (`session_config.rng_seed`).
+- Without it, `path` starts at the session (`session_config.rng_seed`). A
+  path does not go into a `resources`, `hooks` or `steps` group, except to
+  a whole entry: `hooks.NAME` adds a component the session does not list
+  yet, in that group, or sets the whole entry of the one listed there.
+  A path that would list a component a second time (its name at the top
+  level, or under another group, while it is listed in one) is an error;
+  an override removing the component whole (`{component: NAME, remove:
+  true}`) lets the same overrides list it again.
 - `path` is a dotted string (`optimizer.kwargs.lr`) or a list of keys
   (`["optimizer", "kwargs", "lr"]`); use the list form when a key contains a
   dot.

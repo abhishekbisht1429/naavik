@@ -495,11 +495,8 @@ def test_a_grouped_entry_turned_into_a_plain_value_round_trips(base):
     session = load_session(base).session
     edited = edited_by(session, lambda s: s["hooks"].update(checkpointer=None))
     overrides = overrides_between(session, edited)
-    assert overrides == [{"component": "checkpointer", "remove": True},
-                         {"path": ["checkpointer"], "value": None}]
-    assert resolve(start_edit(base, overrides=overrides), owned=()).session == {
-        **{key: value for key, value in edited.items() if key != "hooks"}, "hooks": {},
-        "checkpointer": None}
+    assert overrides == [{"path": ["hooks", "checkpointer"], "value": None}]
+    assert resolve(start_edit(base, overrides=overrides), owned=()).session == edited
 
 
 # the session files of a repository -----------------------------------------------------------
@@ -633,13 +630,29 @@ def test_a_session_lists_its_components_where_they_are(base):
     assert session_components(["not", "a", "mapping"]) == []
 
 
-def test_a_grouped_components_entry_is_edited_key_by_key_through_its_group(base):
-    from naavik.launcher.config.edits import OverrideText, UnreadableEdit, override_entries
+def test_a_grouped_component_is_edited_added_and_removed_through_its_group(base):
+    from naavik.launcher.config.edits import OverrideText, override_entries
 
-    entries = override_entries([OverrideText("hooks.checkpointer.checkpoint_every",
-                                             scalar=ScalarText("7", "int"))])
-    assert resolve(start_edit(base, overrides=entries)).session["hooks"] == \
+    def edited(*overrides):
+        return resolve(start_edit(base, overrides=override_entries(overrides))).session["hooks"]
+
+    assert edited(OverrideText("hooks.checkpointer.checkpoint_every", scalar=ScalarText("7", "int"))) == \
         {"checkpointer": {"checkpoint_every": 7}}
-    with pytest.raises(UnreadableEdit, match="key by key") as refused:
-        override_entries([OverrideText("hooks.checkpointer", value_yaml="{checkpoint_every: 7}")])
-    assert refused.value.problems[0].location.path == ("hooks", "checkpointer")
+    assert edited(OverrideText("hooks.checkpointer", value_yaml="{checkpoint_every: 3}")) == \
+        {"checkpointer": {"checkpoint_every": 3}}
+    assert edited(OverrideText("hooks.metrics_recorder#2", value_yaml="{}")) == \
+        {"checkpointer": {"checkpoint_every": 100}, "metrics_recorder#2": {}}
+    assert edited(OverrideText("hooks.checkpointer", remove=True)) == {}
+
+
+def test_a_component_added_in_a_group_stays_there_through_text_and_save(base, tmp_path):
+    from naavik.launcher.config.edits import override_entries, overrides_from_text, save_session_file
+
+    session = copy.deepcopy(resolved(base).session)
+    session["hooks"]["metrics_recorder#2"] = {"call_every": 5}
+    found = overrides_from_text(start_edit(base), yaml.safe_dump(session))
+    assert [override.path for override in found] == ["hooks.metrics_recorder#2"]
+    edit = start_edit(base, overrides=override_entries(found))
+    assert resolve(edit).session == session
+    written = save_session_file(edit, tmp_path / "saved.yaml")
+    assert yaml.safe_load(open(written.path))["hooks"]["metrics_recorder#2"] == {"call_every": 5}

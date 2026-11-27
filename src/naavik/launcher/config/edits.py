@@ -407,8 +407,8 @@ ItemKeyOf = Callable[[str | None, tuple], str | None]
 def overrides_between(base: Mapping, edited: Mapping, *, item_key: ItemKeyOf | None = None) -> list[dict]:
     """The fewest overrides that make `edited` from `base`, in the recipe
     form, paths in the list form. A component's values are addressed through
-    the component; one only in `edited` is added at the top level, one only
-    in `base` removed whole. A keyed list (`item_key`) is edited item by
+    the component; one only in `edited` is added where `edited` lists it
+    (`[GROUP, NAME]` in a group), one only in `base` removed whole. A keyed list (`item_key`) is edited item by
     item while its items keep their order; any other list changed is
     replaced whole. ValueError for a key an address cannot name."""
     item_key = item_key or (lambda component, path: None)
@@ -420,17 +420,20 @@ def overrides_between(base: Mapping, edited: Mapping, *, item_key: ItemKeyOf | N
             found.append({"component": name, "remove": True})
     for name in edited_components:
         if name not in base_components:
-            found.append({"path": [name], "value": copy.deepcopy(_written_entry(edited, name))})
+            found.append({"path": list(framework.find_entry_path(edited, name)),
+                          "value": copy.deepcopy(_written_entry(edited, name))})
             continue
         before, after = _written_entry(base, name), _written_entry(edited, name)
         if not isinstance(before, Mapping) or not isinstance(after, Mapping):
             if before == after and type(before) is type(after):
                 continue
-            if framework.find_entry_path(base, name) == framework.find_entry_path(edited, name) == (name,):
-                found.append({"path": [name], "value": copy.deepcopy(after)})    # replaced in place
+            if framework.find_entry_path(base, name) == framework.find_entry_path(edited, name):
+                found.append({"path": list(framework.find_entry_path(edited, name)),
+                              "value": copy.deepcopy(after)})                    # replaced in place
             else:
                 found.append({"component": name, "remove": True})
-                found.append({"path": [name], "value": copy.deepcopy(after)})
+                found.append({"path": list(framework.find_entry_path(edited, name)),
+                              "value": copy.deepcopy(after)})
             continue
         _diff(before, after, (), name, item_key, found)
     skipped = {*base_components, *edited_components, *framework.COMPONENT_GROUPS}
@@ -547,18 +550,13 @@ class OverrideText:
             raise UnreadableEdit("an override has exactly one of a scalar, YAML text, remove")
 
     def entry(self, index: int) -> dict:
-        """The override as `ConfigEdit.overrides` holds it (the `index`th),
-        a path through a component group as that component's: UnreadableEdit,
-        located where it goes, when its value does not read or it sets a
-        grouped component's whole entry (overrides set it key by key)."""
-        entry = self._addressed(index)
+        """The override as `ConfigEdit.overrides` holds it (the `index`th):
+        a key of a component listed in a group (`GROUP.NAME.KEY`) as that
+        component's, its removal (`GROUP.NAME`) as its whole entry's;
+        UnreadableEdit, located where it goes, when its value does not read."""
+        entry = self._addressed()
         if self.remove:
             return {**entry, "remove": True}
-        if "component" in entry and "path" not in entry:
-            message = (f"overrides[{index}]: a component listed in a group is set key by key, "
-                       f"not as a whole ({self.path})")
-            raise UnreadableEdit(message, (Problem(message, ProblemKind.INVALID_VALUE,
-                                                   self._location()),))
         try:
             if self.scalar is not None:
                 entry["value"] = scalar_value(self.scalar)
@@ -570,18 +568,21 @@ class OverrideText:
                                                    self._location()),)) from None
         return entry
 
-    def _addressed(self, index: int) -> dict:
-        """`{component?, path?}` as the edit addresses it: a path through a
-        component group (`hooks.<name>...`) as `{component: <name>, path:
-        the rest}` (no path: the whole entry)."""
+    def _addressed(self) -> dict:
+        """`{component?, path?}` as the edit addresses it: a key through a
+        component group (`hooks.<name>.<key>...`) as `{component: <name>,
+        path: the rest}`; `hooks.<name>` removed as `{component: <name>}`
+        (its whole entry), set as itself (a component added in its group)."""
         if self.component is not None:
             return {"component": self.component, "path": self.path}
         segments = self._segments()
         if (segments is not None and len(segments) >= 2
                 and segments[0] in framework.COMPONENT_GROUPS and isinstance(segments[1], str)):
             rest = segments[2:]
-            return {"component": segments[1],
-                    **({"path": Address(None, rest).describe()} if rest else {})}
+            if rest:
+                return {"component": segments[1], "path": Address(None, rest).describe()}
+            if self.remove:
+                return {"component": segments[1]}
         return {"path": self.path}
 
     def _segments(self) -> tuple | None:

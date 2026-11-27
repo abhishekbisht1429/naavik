@@ -323,8 +323,23 @@ test("a component is added from the catalog under a name the session does not ha
   fireEvent.change(within(dialog).getByLabelText("Instance name"), { target: { value: "evaluator" } });
   expect(within(dialog).getByText("the session has a component by this name")).toBeTruthy();
   fireEvent.change(within(dialog).getByLabelText("Instance name"), { target: { value: "fast_loader" } });
+  expect(within(dialog).getByText("goes at the top level (the session has no resources: group)")).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
   expect(await within(screen.getByLabelText("Changes")).findByText("fast_loader = {}")).toBeTruthy();
+});
+
+test("a component is added under its group when the session lists that group", async () => {
+  const grouped = { ...WIRED, session: { kind: "mapping", entries: [...WIRED.session.entries, { key: "hooks", node: { kind: "mapping", entries: [] } }] } };
+  renderAt(`/configs/${FILE}`, (url, sent) => (url.pathname === `/api/v1/configs/${FILE}` ? json(grouped) : wired()(url, sent)));
+  const add = await screen.findByRole("button", { name: "Add component" });
+  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(add);
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByText("evaluator"));
+  expect(within(dialog).getByLabelText("Instance name")).toHaveProperty("value", "evaluator#2");
+  expect(within(dialog).getByText("goes under hooks:, as the session lists its hooks there")).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+  expect(await within(screen.getByLabelText("Changes")).findByText("hooks.evaluator#2 = {}")).toBeTruthy();
 });
 
 test("the session edited as YAML becomes the edit's overrides", async () => {

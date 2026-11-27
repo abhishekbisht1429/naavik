@@ -16,7 +16,7 @@ import { useCatalog } from "./catalog";
 import { Changes } from "./Changes";
 import { Form } from "./Form";
 import { Outline } from "./Outline";
-import { nodeAt, type Override, type Path, withOverride, withoutOverride } from "./session";
+import { addressOf, nodeAt, type Override, type Path, withOverride, withoutOverride } from "./session";
 
 // CodeMirror, only once the YAML view is opened.
 const YamlView = lazy(() => import("./YamlView"));
@@ -97,9 +97,10 @@ function Editor({
             <AddComponent
               catalog={[...catalog.components.values()]}
               components={current.components}
-              onAdd={(instance) => {
-                onOverride({ path: instance, value_yaml: "{}" });
-                setSelected([instance]);
+              session={current.session}
+              onAdd={(path) => {
+                onOverride({ path: addressOf(path), value_yaml: "{}" });
+                setSelected(path);
                 setShown("form");
               }}
             />
