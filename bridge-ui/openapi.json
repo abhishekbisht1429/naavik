@@ -1131,6 +1131,646 @@
           }
         }
       }
+    },
+    "/api/v1/operations/resume/prepare": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Prepare Resume",
+        "description": "What resuming experiments of a mission would do (`naavik resume`).",
+        "operationId": "prepare_resume_api_v1_operations_resume_prepare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prepared_ResumeSummary_"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/resume": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Run Resume",
+        "description": "Run a prepared resume as an operation; follow it at `/operations/{operation}/events`.",
+        "operationId": "run_resume_api_v1_operations_resume_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/cancel/prepare": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Prepare Cancel",
+        "description": "Which jobs of a mission cancelling would stop (`naavik cancel`).",
+        "operationId": "prepare_cancel_api_v1_operations_cancel_prepare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prepared_CancelSummary_"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/cancel": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Run Cancel",
+        "description": "Run a prepared cancel as an operation; follow it at `/operations/{operation}/events`.",
+        "operationId": "run_cancel_api_v1_operations_cancel_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/fetch/prepare": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Prepare Fetch",
+        "description": "What fetching a mission's results into the repository's\n`hpc-results/` would copy (`naavik fetch`).",
+        "operationId": "prepare_fetch_api_v1_operations_fetch_prepare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FetchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prepared_FetchSummary_"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/fetch": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Run Fetch",
+        "description": "Run a prepared fetch as an operation; follow it at `/operations/{operation}/events`.",
+        "operationId": "run_fetch_api_v1_operations_fetch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/sync/prepare": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Prepare Sync",
+        "description": "The hosts whose runs syncing would copy into this machine's\nregistry (`naavik runs sync`).",
+        "operationId": "prepare_sync_api_v1_operations_sync_prepare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prepared_SyncSummary_"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/sync": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Run Sync",
+        "description": "Run a prepared sync as an operation; follow it at `/operations/{operation}/events`.",
+        "operationId": "run_sync_api_v1_operations_sync_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Operations",
+        "description": "The operations kept, newest first (of `mission`, when given).",
+        "operationId": "operations_api_v1_operations_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mission"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_OperationView_"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/{operation}": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Operation",
+        "description": "An operation: where it stands, and how it ended.",
+        "operationId": "operation_api_v1_operations__operation__get",
+        "parameters": [
+          {
+            "name": "operation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Operation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/{operation}/events": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Operation Events",
+        "description": "What an operation reports as it runs (`operation.progress`, `.info`,\n`.note`, `.warning`), ended by `operation.finished`.",
+        "operationId": "operation_events_api_v1_operations__operation__events_get",
+        "parameters": [
+          {
+            "name": "operation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Operation"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Types"
+            }
+          },
+          {
+            "name": "follow",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Follow"
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "server-sent events: `events` messages (`{events, reset}`); not following, `end` once caught up",
+            "content": {
+              "text/event-stream": {}
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/{operation}/events/snapshot": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Operation Events Snapshot",
+        "description": "What an operation reports as it runs (`operation.progress`, `.info`,\n`.note`, `.warning`), ended by `operation.finished`.",
+        "operationId": "operation_events_snapshot_api_v1_operations__operation__events_snapshot_get",
+        "parameters": [
+          {
+            "name": "operation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Operation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamSnapshot"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/{operation}/cancel": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Cancel Operation",
+        "description": "Ask a running operation to stop at its next step.",
+        "operationId": "cancel_operation_api_v1_operations__operation__cancel_post",
+        "parameters": [
+          {
+            "name": "operation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Operation"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1158,6 +1798,123 @@
         ],
         "title": "Attempt",
         "description": "One job that ran an experiment (`services.control.TaskJob`)."
+      },
+      "CancelDone": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "cancel",
+            "title": "Kind",
+            "default": "cancel"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/CancelledJob"
+            },
+            "type": "array",
+            "title": "Jobs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "jobs"
+        ],
+        "title": "CancelDone",
+        "description": "What each job's cancel did."
+      },
+      "CancelRequest": {
+        "properties": {
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "experiments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experiments",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission"
+        ],
+        "title": "CancelRequest",
+        "description": "Cancel `mission`'s jobs: all, or those of `experiments`."
+      },
+      "CancelSummary": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "cancel",
+            "title": "Kind",
+            "default": "cancel"
+          },
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "would_do": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Would Do"
+          },
+          "chosen": {
+            "items": {
+              "$ref": "#/components/schemas/JobToCancel"
+            },
+            "type": "array",
+            "title": "Chosen"
+          },
+          "skipped": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skipped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission",
+          "would_do",
+          "chosen",
+          "skipped"
+        ],
+        "title": "CancelSummary",
+        "description": "What a cancel would do (`actions.experiments.CancelPlan`)."
+      },
+      "CancelledJob": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "job_ref": {
+            "type": "string",
+            "title": "Job Ref"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "job_ref",
+          "ok",
+          "detail"
+        ],
+        "title": "CancelledJob"
       },
       "Change": {
         "properties": {
@@ -1306,6 +2063,20 @@
         ],
         "title": "Component",
         "description": "A registered component (`catalog.ComponentEntry`)."
+      },
+      "Confirmation": {
+        "properties": {
+          "prepared": {
+            "type": "string",
+            "title": "Prepared"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prepared"
+        ],
+        "title": "Confirmation",
+        "description": "Run the prepared operation `prepared`."
       },
       "Dependency": {
         "properties": {
@@ -1690,6 +2461,195 @@
         "title": "ExperimentState",
         "description": "How one experiment, or setup step, stands (`services.status.Row`)."
       },
+      "FetchDone": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "fetch",
+            "title": "Kind",
+            "default": "fetch"
+          },
+          "files": {
+            "type": "integer",
+            "title": "Files"
+          },
+          "fetched": {
+            "type": "integer",
+            "title": "Fetched"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          },
+          "verified": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Verified"
+          },
+          "bad_checkpoints": {
+            "type": "integer",
+            "title": "Bad Checkpoints"
+          },
+          "index": {
+            "type": "string",
+            "title": "Index"
+          }
+        },
+        "type": "object",
+        "required": [
+          "files",
+          "fetched",
+          "bytes",
+          "verified",
+          "bad_checkpoints",
+          "index"
+        ],
+        "title": "FetchDone",
+        "description": "What a fetch copied (`actions.experiments.FetchResult`)."
+      },
+      "FetchRequest": {
+        "properties": {
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "experiments": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiments"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "done",
+              "finished",
+              "all"
+            ],
+            "title": "State",
+            "default": "done"
+          },
+          "checkpoints": {
+            "type": "string",
+            "enum": [
+              "latest",
+              "all",
+              "none"
+            ],
+            "title": "Checkpoints",
+            "default": "latest"
+          },
+          "include": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Include",
+            "default": []
+          },
+          "logs": {
+            "type": "boolean",
+            "title": "Logs",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission"
+        ],
+        "title": "FetchRequest",
+        "description": "What of `mission` to fetch into the repository's `hpc-results/`."
+      },
+      "FetchSummary": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "fetch",
+            "title": "Kind",
+            "default": "fetch"
+          },
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "would_do": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Would Do"
+          },
+          "results_here": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Results Here"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination"
+          },
+          "files": {
+            "type": "integer",
+            "title": "Files"
+          },
+          "total_bytes": {
+            "type": "integer",
+            "title": "Total Bytes"
+          },
+          "bytes_to_fetch": {
+            "type": "integer",
+            "title": "Bytes To Fetch"
+          },
+          "present": {
+            "type": "integer",
+            "title": "Present"
+          },
+          "present_bytes": {
+            "type": "integer",
+            "title": "Present Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission",
+          "would_do",
+          "results_here",
+          "destination",
+          "files",
+          "total_bytes",
+          "bytes_to_fetch",
+          "present",
+          "present_bytes"
+        ],
+        "title": "FetchSummary",
+        "description": "What a fetch would copy (`actions.experiments.FetchPlan`)."
+      },
       "Host": {
         "properties": {
           "transport": {
@@ -1708,6 +2668,37 @@
         ],
         "title": "Host",
         "description": "A machine missions run on (`launcher.ports.targets.Target`)."
+      },
+      "JobToCancel": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "job_ref": {
+            "type": "string",
+            "title": "Job Ref"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "job_ref",
+          "task"
+        ],
+        "title": "JobToCancel",
+        "description": "A job a cancel stops (`services.control.Cancel`)."
       },
       "Meta": {
         "properties": {
@@ -1969,6 +2960,580 @@
           "steps"
         ],
         "title": "MissionStatus"
+      },
+      "OperationView": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "title": "Operation"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ResumeSummary"
+              },
+              {
+                "$ref": "#/components/schemas/CancelSummary"
+              },
+              {
+                "$ref": "#/components/schemas/FetchSummary"
+              },
+              {
+                "$ref": "#/components/schemas/SyncSummary"
+              }
+            ],
+            "title": "Summary",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "cancel": "#/components/schemas/CancelSummary",
+                "fetch": "#/components/schemas/FetchSummary",
+                "resume": "#/components/schemas/ResumeSummary",
+                "sync": "#/components/schemas/SyncSummary"
+              }
+            }
+          },
+          "created": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created"
+          },
+          "finished": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished"
+          },
+          "cancel_requested": {
+            "type": "boolean",
+            "title": "Cancel Requested"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ResumeDone"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CancelDone"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FetchDone"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SyncDone"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind",
+                  "mapping": {
+                    "cancel": "#/components/schemas/CancelDone",
+                    "fetch": "#/components/schemas/FetchDone",
+                    "resume": "#/components/schemas/ResumeDone",
+                    "sync": "#/components/schemas/SyncDone"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "operation",
+          "kind",
+          "mission",
+          "state",
+          "summary",
+          "created",
+          "finished",
+          "cancel_requested",
+          "result",
+          "error"
+        ],
+        "title": "OperationView",
+        "description": "An operation (`naavik.bridge.operations.Operation`)."
+      },
+      "Page_OperationView_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OperationView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[OperationView]"
+      },
+      "Prepared_CancelSummary_": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "prepared": {
+            "type": "string",
+            "title": "Prepared"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission"
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/CancelSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prepared",
+          "kind",
+          "mission",
+          "expires",
+          "summary"
+        ],
+        "title": "Prepared[CancelSummary]"
+      },
+      "Prepared_FetchSummary_": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "prepared": {
+            "type": "string",
+            "title": "Prepared"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission"
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/FetchSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prepared",
+          "kind",
+          "mission",
+          "expires",
+          "summary"
+        ],
+        "title": "Prepared[FetchSummary]"
+      },
+      "Prepared_ResumeSummary_": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "prepared": {
+            "type": "string",
+            "title": "Prepared"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission"
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ResumeSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prepared",
+          "kind",
+          "mission",
+          "expires",
+          "summary"
+        ],
+        "title": "Prepared[ResumeSummary]"
+      },
+      "Prepared_SyncSummary_": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "prepared": {
+            "type": "string",
+            "title": "Prepared"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission"
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/SyncSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prepared",
+          "kind",
+          "mission",
+          "expires",
+          "summary"
+        ],
+        "title": "Prepared[SyncSummary]"
+      },
+      "ResumeDone": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "resume",
+            "title": "Kind",
+            "default": "resume"
+          },
+          "attempt": {
+            "type": "integer",
+            "title": "Attempt"
+          },
+          "experiments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experiments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "attempt",
+          "experiments"
+        ],
+        "title": "ResumeDone",
+        "description": "The attempt a resume submitted (its receipt entry)."
+      },
+      "ResumeRequest": {
+        "properties": {
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "experiments": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiments"
+          },
+          "include_failed": {
+            "type": "boolean",
+            "title": "Include Failed",
+            "default": false
+          },
+          "checkpoints": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Checkpoints",
+            "default": {}
+          },
+          "restart": {
+            "type": "boolean",
+            "title": "Restart",
+            "default": false
+          },
+          "walltime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Walltime"
+          },
+          "cpus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpus"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory"
+          },
+          "max_parallel": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Parallel"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission"
+        ],
+        "title": "ResumeRequest",
+        "description": "Which experiments of `mission` to resume, and how (`naavik resume`)."
+      },
+      "ResumeSummary": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "resume",
+            "title": "Kind",
+            "default": "resume"
+          },
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "attempt": {
+            "type": "integer",
+            "title": "Attempt"
+          },
+          "would_do": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Would Do"
+          },
+          "chosen": {
+            "items": {
+              "$ref": "#/components/schemas/ResumedExperiment"
+            },
+            "type": "array",
+            "title": "Chosen"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedExperiment"
+            },
+            "type": "array",
+            "title": "Skipped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission",
+          "attempt",
+          "would_do",
+          "chosen",
+          "skipped"
+        ],
+        "title": "ResumeSummary",
+        "description": "What a resume would do (`actions.experiments.ResumePlan`)."
+      },
+      "ResumedExperiment": {
+        "properties": {
+          "task": {
+            "type": "string",
+            "title": "Task"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint"
+          },
+          "iteration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iteration"
+          },
+          "max_iterations": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Iterations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task",
+          "state",
+          "checkpoint",
+          "iteration",
+          "max_iterations"
+        ],
+        "title": "ResumedExperiment",
+        "description": "An experiment a resume starts (`services.resume.Candidate`)."
       },
       "Role": {
         "properties": {
@@ -2276,6 +3841,36 @@
         "title": "RunSummary",
         "description": "A recorded run (`naavik.runs.registry.Run`)."
       },
+      "SkippedExperiment": {
+        "properties": {
+          "task": {
+            "type": "string",
+            "title": "Task"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task",
+          "state",
+          "reason"
+        ],
+        "title": "SkippedExperiment"
+      },
       "StreamSnapshot": {
         "properties": {
           "latest": {
@@ -2372,6 +3967,135 @@
         ],
         "title": "StreamedEvent",
         "description": "One event of a stream (`naavik.events.Event`)."
+      },
+      "SyncDone": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "sync",
+            "title": "Kind",
+            "default": "sync"
+          },
+          "hosts": {
+            "items": {
+              "$ref": "#/components/schemas/SyncedHost"
+            },
+            "type": "array",
+            "title": "Hosts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hosts"
+        ],
+        "title": "SyncDone"
+      },
+      "SyncRequest": {
+        "properties": {
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Hosts",
+            "default": []
+          },
+          "all_hosts": {
+            "type": "boolean",
+            "title": "All Hosts",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "SyncRequest",
+        "description": "Which hosts' runs to copy into this registry: `hosts`, every one\n(`all_hosts`), else the hosts file's default host."
+      },
+      "SyncSummary": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "sync",
+            "title": "Kind",
+            "default": "sync"
+          },
+          "mission": {
+            "type": "null",
+            "title": "Mission"
+          },
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Hosts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hosts"
+        ],
+        "title": "SyncSummary",
+        "description": "The hosts a sync would copy runs from."
+      },
+      "SyncedHost": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "outcome": {
+            "type": "string",
+            "title": "Outcome"
+          },
+          "copied": {
+            "type": "integer",
+            "title": "Copied"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "registry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "host",
+          "outcome",
+          "copied",
+          "target",
+          "registry",
+          "error"
+        ],
+        "title": "SyncedHost",
+        "description": "One host's sync (`runs.sync.HostSynced`)."
       },
       "UnreachableHost": {
         "properties": {

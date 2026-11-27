@@ -134,6 +134,27 @@ So far the API reads (`GET`; the OpenAPI description is
 | `/runs?cursor&limit`, `/runs/RUN`, `/runs/A/diff/B?all_keys` | the run registry, as `naavik runs list / show / diff` (a run by the start of its id) |
 | `/catalog/components[/NAME]`, `/catalog/roles`, `/catalog/events` (`?session_type&components_package`) | the repository's component catalog, read in a separate process, so the project's code never runs in the bridge |
 
+It also runs what `naavik resume`, `cancel`, `fetch` and `runs sync` do, as
+operations, in two steps: `POST /operations/KIND/prepare` (KIND: `resume`,
+`cancel`, `fetch`, `sync`; the body as the command's options) answers what
+it would do (`summary`) and a `prepared` id, kept 10 minutes in the bridge's
+memory; `POST /operations/KIND` with `{prepared}` runs it (`202`) and
+answers the operation. A fetch copies into the repository's `hpc-results/`.
+
+| Route | Gives |
+|---|---|
+| `/operations?mission&cursor&limit`, `/operations/OPERATION` | the operations, newest first: kind, mission, state (`running`, `succeeded`, `failed`, `cancelled`, `interrupted`), what it was confirmed as doing, its result or error |
+| `/operations/OPERATION/events` (and `.../snapshot`) | what it reports as it runs (`operation.progress`, `.info`, `.note`, `.warning`), ended by `operation.finished` (its state, result, error) |
+| `POST /operations/OPERATION/cancel` | asks it to stop before its next step (`409` `operation_ended` once it has ended) |
+
+An operation does only what was shown: run, the action prepares itself
+again and, when the mission changed meanwhile, fails with `plan_changed`
+and does nothing; while another operation (or the CLI) changes the mission,
+it fails with `mission_locked`. A `prepared` id confirmed already, expired,
+or of another kind is `410` `prepared_gone`. Operations are kept in
+`$XDG_STATE_HOME/naavik/bridge/operations/` for 14 days; one running when
+the bridge stopped is `interrupted` when it starts again.
+
 A listing's `next_cursor` asks for its next page (none on the last); a
 cursor that names nothing is refused (`invalid_cursor`). Something that
 does not exist is `404` `not_found`; a run id's start shared by several runs

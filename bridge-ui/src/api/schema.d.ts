@@ -330,6 +330,270 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/resume/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Resume
+         * @description What resuming experiments of a mission would do (`naavik resume`).
+         */
+        post: operations["prepare_resume_api_v1_operations_resume_prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Resume
+         * @description Run a prepared resume as an operation; follow it at `/operations/{operation}/events`.
+         */
+        post: operations["run_resume_api_v1_operations_resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/cancel/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Cancel
+         * @description Which jobs of a mission cancelling would stop (`naavik cancel`).
+         */
+        post: operations["prepare_cancel_api_v1_operations_cancel_prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Cancel
+         * @description Run a prepared cancel as an operation; follow it at `/operations/{operation}/events`.
+         */
+        post: operations["run_cancel_api_v1_operations_cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/fetch/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Fetch
+         * @description What fetching a mission's results into the repository's
+         *     `hpc-results/` would copy (`naavik fetch`).
+         */
+        post: operations["prepare_fetch_api_v1_operations_fetch_prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Fetch
+         * @description Run a prepared fetch as an operation; follow it at `/operations/{operation}/events`.
+         */
+        post: operations["run_fetch_api_v1_operations_fetch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/sync/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Sync
+         * @description The hosts whose runs syncing would copy into this machine's
+         *     registry (`naavik runs sync`).
+         */
+        post: operations["prepare_sync_api_v1_operations_sync_prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Sync
+         * @description Run a prepared sync as an operation; follow it at `/operations/{operation}/events`.
+         */
+        post: operations["run_sync_api_v1_operations_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Operations
+         * @description The operations kept, newest first (of `mission`, when given).
+         */
+        get: operations["operations_api_v1_operations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/{operation}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Operation
+         * @description An operation: where it stands, and how it ended.
+         */
+        get: operations["operation_api_v1_operations__operation__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/{operation}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Operation Events
+         * @description What an operation reports as it runs (`operation.progress`, `.info`,
+         *     `.note`, `.warning`), ended by `operation.finished`.
+         */
+        get: operations["operation_events_api_v1_operations__operation__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/{operation}/events/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Operation Events Snapshot
+         * @description What an operation reports as it runs (`operation.progress`, `.info`,
+         *     `.note`, `.warning`), ended by `operation.finished`.
+         */
+        get: operations["operation_events_snapshot_api_v1_operations__operation__events_snapshot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/{operation}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Operation
+         * @description Ask a running operation to stop at its next step.
+         */
+        post: operations["cancel_operation_api_v1_operations__operation__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -345,6 +609,62 @@ export interface components {
             job_ref: string;
             /** Log */
             log: string;
+        };
+        /**
+         * CancelDone
+         * @description What each job's cancel did.
+         */
+        CancelDone: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "cancel";
+            /** Jobs */
+            jobs: components["schemas"]["CancelledJob"][];
+        };
+        /**
+         * CancelRequest
+         * @description Cancel `mission`'s jobs: all, or those of `experiments`.
+         */
+        CancelRequest: {
+            /** Mission */
+            mission: string;
+            /**
+             * Experiments
+             * @default []
+             */
+            experiments: string[];
+        };
+        /**
+         * CancelSummary
+         * @description What a cancel would do (`actions.experiments.CancelPlan`).
+         */
+        CancelSummary: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "cancel";
+            /** Mission */
+            mission: string;
+            /** Would Do */
+            would_do: string[];
+            /** Chosen */
+            chosen: components["schemas"]["JobToCancel"][];
+            /** Skipped */
+            skipped: string[];
+        };
+        /** CancelledJob */
+        CancelledJob: {
+            /** Label */
+            label: string;
+            /** Job Ref */
+            job_ref: string;
+            /** Ok */
+            ok: boolean;
+            /** Detail */
+            detail: string;
         };
         /**
          * Change
@@ -397,6 +717,14 @@ export interface components {
             config_schema: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * Confirmation
+         * @description Run the prepared operation `prepared`.
+         */
+        Confirmation: {
+            /** Prepared */
+            prepared: string;
         };
         /**
          * Dependency
@@ -531,6 +859,92 @@ export interface components {
             config_file: string | null;
         };
         /**
+         * FetchDone
+         * @description What a fetch copied (`actions.experiments.FetchResult`).
+         */
+        FetchDone: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fetch";
+            /** Files */
+            files: number;
+            /** Fetched */
+            fetched: number;
+            /** Bytes */
+            bytes: number;
+            /** Verified */
+            verified: {
+                [key: string]: string[];
+            };
+            /** Bad Checkpoints */
+            bad_checkpoints: number;
+            /** Index */
+            index: string;
+        };
+        /**
+         * FetchRequest
+         * @description What of `mission` to fetch into the repository's `hpc-results/`.
+         */
+        FetchRequest: {
+            /** Mission */
+            mission: string;
+            /** Experiments */
+            experiments?: string[] | null;
+            /**
+             * State
+             * @default done
+             * @enum {string}
+             */
+            state: "done" | "finished" | "all";
+            /**
+             * Checkpoints
+             * @default latest
+             * @enum {string}
+             */
+            checkpoints: "latest" | "all" | "none";
+            /**
+             * Include
+             * @default []
+             */
+            include: string[];
+            /**
+             * Logs
+             * @default true
+             */
+            logs: boolean;
+        };
+        /**
+         * FetchSummary
+         * @description What a fetch would copy (`actions.experiments.FetchPlan`).
+         */
+        FetchSummary: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fetch";
+            /** Mission */
+            mission: string;
+            /** Would Do */
+            would_do: string[];
+            /** Results Here */
+            results_here: string | null;
+            /** Destination */
+            destination: string | null;
+            /** Files */
+            files: number;
+            /** Total Bytes */
+            total_bytes: number;
+            /** Bytes To Fetch */
+            bytes_to_fetch: number;
+            /** Present */
+            present: number;
+            /** Present Bytes */
+            present_bytes: number;
+        };
+        /**
          * Host
          * @description A machine missions run on (`launcher.ports.targets.Target`).
          */
@@ -539,6 +953,18 @@ export interface components {
             transport: string;
             /** Name */
             name: string;
+        };
+        /**
+         * JobToCancel
+         * @description A job a cancel stops (`services.control.Cancel`).
+         */
+        JobToCancel: {
+            /** Label */
+            label: string;
+            /** Job Ref */
+            job_ref: string;
+            /** Task */
+            task: string | null;
         };
         /**
          * Meta
@@ -614,6 +1040,208 @@ export interface components {
             experiments: components["schemas"]["ExperimentState"][];
             /** Steps */
             steps: components["schemas"]["ExperimentState"][];
+        };
+        /**
+         * OperationView
+         * @description An operation (`naavik.bridge.operations.Operation`).
+         */
+        OperationView: {
+            /** Operation */
+            operation: string;
+            /** Kind */
+            kind: string;
+            /** Mission */
+            mission: string | null;
+            /** State */
+            state: string;
+            /** Summary */
+            summary: components["schemas"]["ResumeSummary"] | components["schemas"]["CancelSummary"] | components["schemas"]["FetchSummary"] | components["schemas"]["SyncSummary"];
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /** Finished */
+            finished: string | null;
+            /** Cancel Requested */
+            cancel_requested: boolean;
+            /** Result */
+            result: (components["schemas"]["ResumeDone"] | components["schemas"]["CancelDone"] | components["schemas"]["FetchDone"] | components["schemas"]["SyncDone"]) | null;
+            error: components["schemas"]["ErrorBody"] | null;
+        };
+        /** Page[OperationView] */
+        Page_OperationView_: {
+            /** Items */
+            items: components["schemas"]["OperationView"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** Prepared[CancelSummary] */
+        Prepared_CancelSummary_: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Prepared */
+            prepared: string;
+            /** Kind */
+            kind: string;
+            /** Mission */
+            mission: string | null;
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            summary: components["schemas"]["CancelSummary"];
+        };
+        /** Prepared[FetchSummary] */
+        Prepared_FetchSummary_: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Prepared */
+            prepared: string;
+            /** Kind */
+            kind: string;
+            /** Mission */
+            mission: string | null;
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            summary: components["schemas"]["FetchSummary"];
+        };
+        /** Prepared[ResumeSummary] */
+        Prepared_ResumeSummary_: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Prepared */
+            prepared: string;
+            /** Kind */
+            kind: string;
+            /** Mission */
+            mission: string | null;
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            summary: components["schemas"]["ResumeSummary"];
+        };
+        /** Prepared[SyncSummary] */
+        Prepared_SyncSummary_: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Prepared */
+            prepared: string;
+            /** Kind */
+            kind: string;
+            /** Mission */
+            mission: string | null;
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            summary: components["schemas"]["SyncSummary"];
+        };
+        /**
+         * ResumeDone
+         * @description The attempt a resume submitted (its receipt entry).
+         */
+        ResumeDone: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "resume";
+            /** Attempt */
+            attempt: number;
+            /** Experiments */
+            experiments: string[];
+        };
+        /**
+         * ResumeRequest
+         * @description Which experiments of `mission` to resume, and how (`naavik resume`).
+         */
+        ResumeRequest: {
+            /** Mission */
+            mission: string;
+            /** Experiments */
+            experiments?: string[] | null;
+            /**
+             * Include Failed
+             * @default false
+             */
+            include_failed: boolean;
+            /**
+             * Checkpoints
+             * @default {}
+             */
+            checkpoints: {
+                [key: string]: string;
+            };
+            /**
+             * Restart
+             * @default false
+             */
+            restart: boolean;
+            /** Walltime */
+            walltime?: string | null;
+            /** Cpus */
+            cpus?: number | null;
+            /** Memory */
+            memory?: string | null;
+            /** Max Parallel */
+            max_parallel?: number | null;
+        };
+        /**
+         * ResumeSummary
+         * @description What a resume would do (`actions.experiments.ResumePlan`).
+         */
+        ResumeSummary: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "resume";
+            /** Mission */
+            mission: string;
+            /** Attempt */
+            attempt: number;
+            /** Would Do */
+            would_do: string[];
+            /** Chosen */
+            chosen: components["schemas"]["ResumedExperiment"][];
+            /** Skipped */
+            skipped: components["schemas"]["SkippedExperiment"][];
+        };
+        /**
+         * ResumedExperiment
+         * @description An experiment a resume starts (`services.resume.Candidate`).
+         */
+        ResumedExperiment: {
+            /** Task */
+            task: string;
+            /** State */
+            state: string;
+            /** Checkpoint */
+            checkpoint: string | null;
+            /** Iteration */
+            iteration: number | null;
+            /** Max Iterations */
+            max_iterations: number | null;
         };
         /**
          * Role
@@ -728,6 +1356,15 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** SkippedExperiment */
+        SkippedExperiment: {
+            /** Task */
+            task: string;
+            /** State */
+            state: string;
+            /** Reason */
+            reason: string | null;
+        };
         /**
          * StreamSnapshot
          * @description Where a stream stands (`naavik.events.Snapshot`): the last event of
@@ -771,6 +1408,66 @@ export interface components {
             data: {
                 [key: string]: unknown;
             };
+        };
+        /** SyncDone */
+        SyncDone: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "sync";
+            /** Hosts */
+            hosts: components["schemas"]["SyncedHost"][];
+        };
+        /**
+         * SyncRequest
+         * @description Which hosts' runs to copy into this registry: `hosts`, every one
+         *     (`all_hosts`), else the hosts file's default host.
+         */
+        SyncRequest: {
+            /**
+             * Hosts
+             * @default []
+             */
+            hosts: string[];
+            /**
+             * All Hosts
+             * @default false
+             */
+            all_hosts: boolean;
+        };
+        /**
+         * SyncSummary
+         * @description The hosts a sync would copy runs from.
+         */
+        SyncSummary: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "sync";
+            /** Mission */
+            mission?: null;
+            /** Hosts */
+            hosts: string[];
+        };
+        /**
+         * SyncedHost
+         * @description One host's sync (`runs.sync.HostSynced`).
+         */
+        SyncedHost: {
+            /** Host */
+            host: string;
+            /** Outcome */
+            outcome: string;
+            /** Copied */
+            copied: number;
+            /** Target */
+            target: string | null;
+            /** Registry */
+            registry: string | null;
+            /** Error */
+            error: string | null;
         };
         /** UnreachableHost */
         UnreachableHost: {
@@ -1309,6 +2006,433 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventType"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    prepare_resume_api_v1_operations_resume_prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResumeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prepared_ResumeSummary_"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    run_resume_api_v1_operations_resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    prepare_cancel_api_v1_operations_cancel_prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prepared_CancelSummary_"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    run_cancel_api_v1_operations_cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    prepare_fetch_api_v1_operations_fetch_prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FetchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prepared_FetchSummary_"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    run_fetch_api_v1_operations_fetch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    prepare_sync_api_v1_operations_sync_prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prepared_SyncSummary_"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    run_sync_api_v1_operations_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    operations_api_v1_operations_get: {
+        parameters: {
+            query?: {
+                mission?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_OperationView_"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    operation_api_v1_operations__operation__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    operation_events_api_v1_operations__operation__events_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                types?: string | null;
+                follow?: boolean;
+            };
+            header?: {
+                "Last-Event-ID"?: string | null;
+            };
+            path: {
+                operation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description server-sent events: `events` messages (`{events, reset}`); not following, `end` once caught up */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    operation_events_snapshot_api_v1_operations__operation__events_snapshot_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamSnapshot"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    cancel_operation_api_v1_operations__operation__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationView"];
                 };
             };
             /** @description an error, in the one shape */

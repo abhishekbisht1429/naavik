@@ -2,13 +2,16 @@
 and what such routes share.
 
 A route is a function that calls a domain function and returns what it
-gave, registered with one of two templates:
+gave, registered with one of three templates:
 - `domain_route`: the result (an object, a list of them, or a mapping of
   them) served as the route's response model, which reads the domain
   objects by their attributes (`FromDomain`);
 - `domain_stream`: the result is an event store (`naavik.events`), or a
   `StreamFrom` (a store and where its stream starts), served as a stream
-  of its events (SSE), and as a snapshot at `.../snapshot`.
+  of its events (SSE), and as a snapshot at `.../snapshot`;
+- `domain_operation`: the result is an action's prepared plan, served as
+  what it would do (its summary) and kept until a client confirms it,
+  which runs it as an operation (`naavik.bridge.operations`).
 Errors are domain exceptions, answered by `errors.install` by their type;
 a route catches nothing.
 """
@@ -19,6 +22,8 @@ import fnmatch
 import functools
 import inspect
 import json
+import threading
+from datetime import datetime
 from collections.abc import Callable
 from typing import Annotated, Any, Generic, Literal, NamedTuple, TypeVar
 
@@ -258,6 +263,94 @@ def domain_stream(router: APIRouter, path: str, *, snapshot: bool = True) -> Cal
 
             stand.__name__ = f"{function.__name__}_snapshot"
             domain_route(router, f"{path}/snapshot", StreamSnapshot)(stand)
+        return function
+
+    return register
+
+
+# -- operations ----------------------------------------------------------------------------
+
+
+def bridge_operations(request: Request):
+    """The bridge's operations (a route's dependency), kept in
+    `$XDG_STATE_HOME/naavik/bridge/operations/`: made when first used, so a
+    bridge that runs none touches nothing there."""
+    from naavik.bridge.operations import Operations
+    from naavik.paths import app_dir
+
+    state = request.app.state
+    with _operations_made:
+        if getattr(state, "operations", None) is None:
+            state.operations = Operations(app_dir("state") / "bridge" / "operations")
+    return state.operations
+
+
+_operations_made = threading.Lock()
+
+
+class Prepared(Reported, Generic[Item]):
+    """A prepared operation: what it would do (`summary`), waiting until
+    `expires` for its confirmation (`POST /operations/{kind}` with
+    `prepared`)."""
+
+    prepared: str
+    kind: str
+    mission: str | None
+    expires: datetime
+    summary: Item
+
+
+class Confirmation(BaseModel):
+    """Run the prepared operation `prepared`."""
+
+    prepared: str
+
+
+def domain_operation(router: APIRouter, kind: str, *, summary: Any, run: Callable[[Any, Any, Any], Any],
+                     result: Any, started: Any) -> Callable:
+    """Register the decorated function, which prepares an action (a domain
+    `prepare_*`) and returns its plan, as `POST /operations/{kind}/prepare`:
+    what the plan would do, `summary.of(plan)` (a model with `mission`),
+    kept with the plan until confirmed; and `POST /operations/{kind}`
+    (`Confirmation`) running it as an operation: `run(plan, report,
+    cancellation)`, its result kept as `result.of(...)`; answered with the
+    operation as it starts, as `started` (the operation's response model)."""
+    from naavik.bridge.api.errors import domain_error, error_body
+
+    def failure(error: BaseException) -> dict:
+        _, code, message, problems = domain_error(error)
+        return error_body(code, message, problems)
+
+    def register(function: Callable) -> Callable:
+        signature = inspect.signature(function, eval_str=True)
+
+        def prepare(*args, _operations, **kwargs):
+            plan = function(*args, **kwargs)
+            shown = summary.of(plan)
+            kept = _operations.prepare(
+                kind, mission=shown.mission, summary=shown.model_dump(mode="json"),
+                run=lambda report, cancellation: run(plan, report, cancellation),
+                outcome=lambda value: result.of(value).model_dump(mode="json"), failure=failure)
+            reading = next((value for value in kwargs.values() if isinstance(value, Reading)), None)
+            return Prepared[summary](prepared=kept.prepared, kind=kind, mission=kept.mission,
+                                     expires=kept.expires, summary=shown,
+                                     warnings=reading.warnings if reading else [])
+
+        prepare.__name__, prepare.__doc__ = f"prepare_{kind}", function.__doc__
+        prepare.__signature__ = signature.replace(parameters=[
+            *signature.parameters.values(),
+            inspect.Parameter("_operations", inspect.Parameter.KEYWORD_ONLY,
+                              default=Depends(bridge_operations))])
+        router.post(f"/operations/{kind}/prepare", response_model=Prepared[summary])(prepare)
+
+        def confirm(confirmation: Confirmation, operations=Depends(bridge_operations)):
+            return TypeAdapter(started).validate_python(
+                operations.start(confirmation.prepared, kind).as_json())
+
+        confirm.__name__ = f"run_{kind}"
+        confirm.__doc__ = (f"Run a prepared {kind} as an operation; follow it at "
+                           "`/operations/{operation}/events`.")
+        router.post(f"/operations/{kind}", response_model=started, status_code=202)(confirm)
         return function
 
     return register

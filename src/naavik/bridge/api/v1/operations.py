@@ -1,0 +1,389 @@
+"""Operations: an action prepared (`POST /operations/{kind}/prepare`, what
+it would do), confirmed (`POST /operations/{kind}`), followed
+(`/operations/{operation}/events`) and cancelled. The kinds:
+`launcher.actions.experiments` (resume, cancel, fetch) and `runs.sync`
+(sync). Each runs as `naavik.bridge.operations` keeps it."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, Field
+
+from naavik.bridge.api.errors import ErrorBody
+from naavik.bridge.api.paging import page
+from naavik.launcher.actions import experiments
+from naavik.bridge.api.v1.routing import (
+    FromDomain,
+    Page,
+    Reading,
+    bridge_operations,
+    domain_operation,
+    domain_route,
+    domain_stream,
+    run_registry,
+)
+
+router = APIRouter(tags=["operations"])
+
+
+def _mission(plan) -> str:
+    return plan.receipt["batch_id"]
+
+
+# -- resume ------------------------------------------------------------------------------
+
+
+class ResumeRequest(BaseModel):
+    """Which experiments of `mission` to resume, and how (`naavik resume`)."""
+
+    mission: str
+    #: None: every one that can.
+    experiments: list[str] | None = None
+    include_failed: bool = False
+    #: Experiment -> the checkpoint (a path on the host) it resumes from.
+    checkpoints: dict[str, str] = {}
+    #: Run those without a checkpoint again from their config.
+    restart: bool = False
+    walltime: str | None = None
+    cpus: int | None = None
+    memory: str | None = None
+    max_parallel: int | None = None
+
+
+class ResumedExperiment(FromDomain):
+    """An experiment a resume starts (`services.resume.Candidate`)."""
+
+    task: str
+    state: str
+    #: Its checkpoint on the host; None: from its config (restarted).
+    checkpoint: str | None
+    iteration: int | None
+    max_iterations: int | None
+
+
+class SkippedExperiment(FromDomain):
+    task: str
+    state: str
+    reason: str | None
+
+
+class ResumeSummary(FromDomain):
+    """What a resume would do (`actions.experiments.ResumePlan`)."""
+
+    kind: Literal["resume"] = "resume"
+    mission: str
+    attempt: int
+    would_do: list[str]
+    chosen: list[ResumedExperiment]
+    skipped: list[SkippedExperiment]
+
+    @classmethod
+    def of(cls, plan) -> "ResumeSummary":
+        from naavik.launcher.services.resume import RESTART
+
+        chosen = [ResumedExperiment(task=c.task, state=c.state,
+                                    checkpoint=None if c.checkpoint == RESTART else c.checkpoint,
+                                    iteration=c.iteration, max_iterations=c.max_iterations)
+                  for c in plan.chosen]
+        return cls(mission=_mission(plan), attempt=plan.attempt.attempt, would_do=plan.would_do,
+                   chosen=chosen, skipped=plan.skipped)
+
+
+class ResumeDone(BaseModel):
+    """The attempt a resume submitted (its receipt entry)."""
+
+    kind: Literal["resume"] = "resume"
+    attempt: int
+    experiments: list[str]
+
+    @classmethod
+    def of(cls, entry: dict) -> "ResumeDone":
+        return cls(attempt=entry["attempt"], experiments=sorted(entry["tasks"]))
+
+
+# -- cancel ------------------------------------------------------------------------------
+
+
+class CancelRequest(BaseModel):
+    """Cancel `mission`'s jobs: all, or those of `experiments`."""
+
+    mission: str
+    experiments: list[str] = []
+
+
+class JobToCancel(FromDomain):
+    """A job a cancel stops (`services.control.Cancel`)."""
+
+    label: str
+    job_ref: str
+    #: Set when only this experiment's part of its job is cancelled.
+    task: str | None
+
+
+class CancelSummary(FromDomain):
+    """What a cancel would do (`actions.experiments.CancelPlan`)."""
+
+    kind: Literal["cancel"] = "cancel"
+    mission: str
+    would_do: list[str]
+    chosen: list[JobToCancel]
+    #: Why each other named experiment is left alone.
+    skipped: list[str]
+
+    @classmethod
+    def of(cls, plan) -> "CancelSummary":
+        return cls(mission=_mission(plan), would_do=plan.would_do, chosen=plan.chosen,
+                   skipped=plan.skipped)
+
+
+class CancelledJob(BaseModel):
+    label: str
+    job_ref: str
+    ok: bool
+    detail: str
+
+
+class CancelDone(BaseModel):
+    """What each job's cancel did."""
+
+    kind: Literal["cancel"] = "cancel"
+    jobs: list[CancelledJob]
+
+    @classmethod
+    def of(cls, outcomes) -> "CancelDone":
+        return cls(jobs=[CancelledJob(label=o.item.label, job_ref=o.item.job_ref, ok=o.ok,
+                                      detail=o.detail) for o in outcomes])
+
+
+# -- fetch -------------------------------------------------------------------------------
+
+
+class FetchRequest(BaseModel):
+    """What of `mission` to fetch into the repository's `hpc-results/`."""
+
+    mission: str
+    #: None: those in `state`.
+    experiments: list[str] | None = None
+    state: Literal["done", "finished", "all"] = "done"
+    checkpoints: Literal["latest", "all", "none"] = "latest"
+    #: Patterns of other files to fetch.
+    include: list[str] = []
+    logs: bool = True
+
+
+class FetchSummary(FromDomain):
+    """What a fetch would copy (`actions.experiments.FetchPlan`)."""
+
+    kind: Literal["fetch"] = "fetch"
+    mission: str
+    would_do: list[str]
+    #: Set when the results are on this machine already: nothing to copy.
+    results_here: str | None
+    destination: str | None
+    files: int
+    total_bytes: int
+    bytes_to_fetch: int
+    #: Files (and their bytes) already there, from an earlier fetch.
+    present: int
+    present_bytes: int
+
+    @classmethod
+    def of(cls, plan) -> "FetchSummary":
+        return cls(mission=_mission(plan), would_do=plan.would_do, results_here=plan.results_here,
+                   destination=str(plan.local_root) if plan.local_root else None,
+                   files=len(plan.files), total_bytes=plan.total_bytes,
+                   bytes_to_fetch=plan.bytes_to_fetch, present=plan.present,
+                   present_bytes=plan.present_bytes)
+
+
+class FetchDone(BaseModel):
+    """What a fetch copied (`actions.experiments.FetchResult`)."""
+
+    kind: Literal["fetch"] = "fetch"
+    files: int
+    fetched: int
+    bytes: int
+    #: Checkpoint -> its problems ([]: it verified).
+    verified: dict[str, list[str]]
+    bad_checkpoints: int
+    #: The index of what was fetched.
+    index: str
+
+    @classmethod
+    def of(cls, result) -> "FetchDone":
+        return cls(files=result.summary.files, fetched=result.summary.fetched,
+                   bytes=result.summary.bytes, verified=result.verified,
+                   bad_checkpoints=result.bad_checkpoints, index=result.index)
+
+
+# -- sync --------------------------------------------------------------------------------
+
+
+class SyncRequest(BaseModel):
+    """Which hosts' runs to copy into this registry: `hosts`, every one
+    (`all_hosts`), else the hosts file's default host."""
+
+    hosts: list[str] = []
+    all_hosts: bool = False
+
+
+class HostsToSync:
+    """A prepared sync: the registry (`root`) and the hosts it copies from."""
+
+    def __init__(self, root, hosts: list[str]):
+        self.root, self.hosts = root, hosts
+
+
+class SyncSummary(BaseModel):
+    """The hosts a sync would copy runs from."""
+
+    kind: Literal["sync"] = "sync"
+    mission: None = None
+    hosts: list[str]
+
+    @classmethod
+    def of(cls, plan: HostsToSync) -> "SyncSummary":
+        return cls(hosts=plan.hosts)
+
+
+class SyncedHost(FromDomain):
+    """One host's sync (`runs.sync.HostSynced`)."""
+
+    host: str
+    #: "here", "none_yet", "copied" or "failed".
+    outcome: str
+    copied: int
+    target: str | None
+    registry: str | None
+    error: str | None
+
+
+class SyncDone(BaseModel):
+    kind: Literal["sync"] = "sync"
+    hosts: list[SyncedHost]
+
+    @classmethod
+    def of(cls, synced) -> "SyncDone":
+        return cls(hosts=[SyncedHost.model_validate(host, from_attributes=True) for host in synced])
+
+
+# -- operations --------------------------------------------------------------------------
+
+Summary = Annotated[ResumeSummary | CancelSummary | FetchSummary | SyncSummary,
+                    Field(discriminator="kind")]
+Result = Annotated[ResumeDone | CancelDone | FetchDone | SyncDone, Field(discriminator="kind")]
+
+
+class OperationView(FromDomain):
+    """An operation (`naavik.bridge.operations.Operation`)."""
+
+    operation: str
+    kind: str
+    mission: str | None
+    #: "running", "succeeded", "failed", "cancelled" or "interrupted".
+    state: str
+    #: What it was confirmed as doing.
+    summary: Summary
+    created: datetime
+    finished: datetime | None
+    #: Asked to stop at its next step.
+    cancel_requested: bool
+    result: Result | None
+    error: ErrorBody | None
+
+
+def _resume(plan, report, cancellation):
+    return experiments.resume_experiments(plan, report=report, cancellation=cancellation)
+
+
+@domain_operation(router, "resume", summary=ResumeSummary, run=_resume, result=ResumeDone,
+                  started=OperationView)
+def prepare_resume(request: ResumeRequest, reading: Reading = Depends()):
+    """What resuming experiments of a mission would do (`naavik resume`)."""
+    from naavik.launcher.services.resume import ResourceChanges
+
+    changes = ResourceChanges(walltime=request.walltime, cpus=request.cpus,
+                              memory=request.memory, max_parallel=request.max_parallel)
+    return experiments.prepare_resume(
+        request.mission, **reading.arguments, changes=changes, experiments=request.experiments,
+        include_failed=request.include_failed, restart=request.restart,
+        checkpoints=[f"{name}={path}" for name, path in request.checkpoints.items()])
+
+
+def _cancel(plan, report, cancellation):
+    return experiments.cancel_jobs(plan, report=report, cancellation=cancellation)
+
+
+@domain_operation(router, "cancel", summary=CancelSummary, run=_cancel, result=CancelDone,
+                  started=OperationView)
+def prepare_cancel(request: CancelRequest, reading: Reading = Depends()):
+    """Which jobs of a mission cancelling would stop (`naavik cancel`)."""
+    return experiments.prepare_cancel(request.mission, **reading.arguments,
+                                      experiments=request.experiments)
+
+
+def _fetch(plan, report, cancellation):
+    return experiments.fetch_sessions(plan, report=report, cancellation=cancellation)
+
+
+@domain_operation(router, "fetch", summary=FetchSummary, run=_fetch, result=FetchDone,
+                  started=OperationView)
+def prepare_fetch(request: FetchRequest, http: Request, reading: Reading = Depends()):
+    """What fetching a mission's results into the repository's
+    `hpc-results/` would copy (`naavik fetch`)."""
+    return experiments.prepare_fetch(
+        request.mission, **reading.arguments, experiments=request.experiments,
+        state=request.state, checkpoints=request.checkpoints, include=request.include,
+        logs=request.logs, destination=http.app.state.settings.repository / "hpc-results")
+
+
+def _sync(plan: HostsToSync, report, cancellation):
+    from naavik.runs.sync import sync_runs
+
+    return sync_runs(plan.root, hosts=plan.hosts, cancellation=cancellation)
+
+
+@domain_operation(router, "sync", summary=SyncSummary, run=_sync, result=SyncDone,
+                  started=OperationView)
+def prepare_sync(request: SyncRequest, root=Depends(run_registry)):
+    """The hosts whose runs syncing would copy into this machine's
+    registry (`naavik runs sync`)."""
+    from naavik.runs.sync import hosts_to_sync
+
+    _, hosts = hosts_to_sync(None, request.hosts, request.all_hosts)
+    return HostsToSync(root, hosts)
+
+
+# -- following them ----------------------------------------------------------------------
+
+
+@domain_route(router, "/operations", Page[OperationView])
+def operations(mission: str | None = None, cursor: str | None = None,
+               limit: Annotated[int, Query(ge=1, le=500)] = 50,
+               kept=Depends(bridge_operations)):
+    """The operations kept, newest first (of `mission`, when given)."""
+    items, next_cursor = page(kept.listing(mission=mission), lambda item: item.operation,
+                              cursor=cursor, limit=limit)
+    return {"items": items, "next_cursor": next_cursor}
+
+
+@domain_route(router, "/operations/{operation}", OperationView)
+def operation(operation: str, kept=Depends(bridge_operations)):
+    """An operation: where it stands, and how it ended."""
+    return kept.get(operation)
+
+
+@domain_stream(router, "/operations/{operation}/events")
+def operation_events(operation: str, kept=Depends(bridge_operations)):
+    """What an operation reports as it runs (`operation.progress`, `.info`,
+    `.note`, `.warning`), ended by `operation.finished`."""
+    return kept.events(operation)
+
+
+@router.post("/operations/{operation}/cancel", response_model=OperationView, status_code=202)
+def cancel_operation(operation: str, kept=Depends(bridge_operations)) -> Any:
+    """Ask a running operation to stop at its next step."""
+    return OperationView.model_validate(kept.cancel(operation).as_json())

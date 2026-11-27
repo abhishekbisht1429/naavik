@@ -20,6 +20,7 @@ from naavik.launcher.errors import (
     Item,
     Location,
     NotFound,
+    PlanChanged,
     PlanError,
     Problem,
     ProblemKind,
@@ -71,6 +72,40 @@ def error_response(status: int, code: str, message: str, problems: Sequence[Prob
     return JSONResponse(error_body(code, message, problems), status_code=status)
 
 
+def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ...]]:
+    """A domain error as the API answers it: (HTTP status, code, message,
+    problems), by its type (the most specific first), never by its message.
+    An operation's failure is recorded in the same shape."""
+    from naavik.bridge.operations import OperationEnded, PreparedGone
+    from naavik.launcher.actions.cancellation import OperationCancelled
+    from naavik.launcher.ports.ssh import TransportError
+    from naavik.launcher.services.mission_lock import MissionLocked
+
+    from naavik.runs.__main__ import RunsError
+
+    message = str(error)
+    if isinstance(error, PlanError):
+        return 422, "invalid", message, tuple(error.located)
+    by_type = [
+        (PreparedGone, 410, "prepared_gone"),
+        (NotFound, 404, "not_found"),
+        (Ambiguous, 409, "ambiguous"),
+        (PlanChanged, 409, "plan_changed"),
+        (MissionLocked, 409, "mission_locked"),
+        (OperationEnded, 409, "operation_ended"),
+        (OperationCancelled, 409, "cancelled"),
+        (TransportError, 502, "host_unreachable"),
+        (HpcError, 400, "failed"),
+        (RunsError, 400, "failed"),
+    ]
+    for kind, status, code in by_type:
+        if isinstance(error, kind):
+            return status, code, message, (Problem(message),)
+    # Not a domain error: a fault of the bridge, said as what it is.
+    message = f"{type(error).__name__}: {error}"
+    return 500, "internal", message, (Problem(message),)
+
+
 #: HTTP statuses Starlette raises itself, by the code a client sees.
 _HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
 
@@ -91,21 +126,15 @@ def install(app: FastAPI) -> None:
         ]
         return error_response(422, "invalid_request", "the request is not valid", problems)
 
-    # A domain error by its type (the most specific handler is used),
-    # never by its message.
     @app.exception_handler(HpcError)
     async def _failed(request: Request, error: HpcError) -> JSONResponse:
-        from naavik.launcher.ports.ssh import TransportError
+        return error_response(*domain_error(error))
 
-        if isinstance(error, NotFound):
-            return error_response(404, "not_found", str(error), [Problem(str(error))])
-        if isinstance(error, Ambiguous):
-            return error_response(409, "ambiguous", str(error), [Problem(str(error))])
-        if isinstance(error, TransportError):
-            return error_response(502, "host_unreachable", str(error), [Problem(str(error))])
-        if isinstance(error, PlanError):
-            return error_response(422, "invalid", str(error), error.located)
-        return error_response(400, "failed", str(error), [Problem(str(error))])
+    from naavik.runs.__main__ import RunsError
+
+    @app.exception_handler(RunsError)
+    async def _runs_failed(request: Request, error: RunsError) -> JSONResponse:
+        return error_response(*domain_error(error))
 
     @app.exception_handler(CatalogError)
     async def _no_catalog(request: Request, error: CatalogError) -> JSONResponse:

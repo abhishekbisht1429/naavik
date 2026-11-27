@@ -37,7 +37,8 @@ else:
 """
 
 
-def _host_names(hosts_file: Path | None, hosts: Sequence[str], all_hosts: bool) -> tuple[Path, list[str]]:
+def hosts_to_sync(hosts_file: Path | None, hosts: Sequence[str] = (),
+                  all_hosts: bool = False) -> tuple[Path, list[str]]:
     """The hosts file and the hosts to sync: every one (`all_hosts`), the
     named `hosts`, else `default_host`. A file in the earlier names
     (`targets` / `profiles`, `default`) is read as the current one, as
@@ -106,7 +107,7 @@ def sync_runs(root: Path, *, hosts_file: Path | None = None, hosts: Sequence[str
     from naavik.launcher.errors import HpcError
     from naavik.launcher.ports.targets import ports_for, target_of_profile
 
-    path, names = _host_names(hosts_file, hosts, all_hosts)
+    path, names = hosts_to_sync(hosts_file, hosts, all_hosts)
     raw = yaml.safe_load(path.read_text())
     synced = []
     for name in names:
