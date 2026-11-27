@@ -763,7 +763,7 @@ export interface components {
              * Experiments
              * @default []
              */
-            experiments: string[];
+            experiments?: string[];
         };
         /**
          * CancelSummary
@@ -928,7 +928,7 @@ export interface components {
              * Overrides
              * @default []
              */
-            overrides: components["schemas"]["Override"][];
+            overrides?: components["schemas"]["Override"][];
         };
         /**
          * EditSource
@@ -1097,23 +1097,23 @@ export interface components {
              * @default done
              * @enum {string}
              */
-            state: "done" | "finished" | "all";
+            state?: "done" | "finished" | "all";
             /**
              * Checkpoints
              * @default latest
              * @enum {string}
              */
-            checkpoints: "latest" | "all" | "none";
+            checkpoints?: "latest" | "all" | "none";
             /**
              * Include
              * @default []
              */
-            include: string[];
+            include?: string[];
             /**
              * Logs
              * @default true
              */
-            logs: boolean;
+            logs?: boolean;
         };
         /**
          * FetchSummary
@@ -1207,7 +1207,7 @@ export interface components {
              * Fresh Env
              * @default false
              */
-            fresh_env: boolean;
+            fresh_env?: boolean;
         };
         /**
          * LaunchSummary
@@ -1221,7 +1221,7 @@ export interface components {
              */
             kind: "launch";
             /** Mission */
-            mission?: null;
+            mission: null;
             /** Session File */
             session_file: string;
             /** Host */
@@ -1381,7 +1381,7 @@ export interface components {
              * Remove
              * @default false
              */
-            remove: boolean;
+            remove?: boolean;
         };
         /** Page[OperationView] */
         Page_OperationView_: {
@@ -1532,19 +1532,19 @@ export interface components {
              * Include Failed
              * @default false
              */
-            include_failed: boolean;
+            include_failed?: boolean;
             /**
              * Checkpoints
              * @default {}
              */
-            checkpoints: {
+            checkpoints?: {
                 [key: string]: string;
             };
             /**
              * Restart
              * @default false
              */
-            restart: boolean;
+            restart?: boolean;
             /** Walltime */
             walltime?: string | null;
             /** Cpus */
@@ -1837,12 +1837,12 @@ export interface components {
              * Hosts
              * @default []
              */
-            hosts: string[];
+            hosts?: string[];
             /**
              * All Hosts
              * @default false
              */
-            all_hosts: boolean;
+            all_hosts?: boolean;
         };
         /**
          * SyncSummary
@@ -1855,7 +1855,7 @@ export interface components {
              */
             kind: "sync";
             /** Mission */
-            mission?: null;
+            mission: null;
             /** Hosts */
             hosts: string[];
         };

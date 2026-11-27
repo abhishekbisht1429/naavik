@@ -10,6 +10,7 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago, at } from "../../ui/format";
 import { AnchorLink, ButtonLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
+import { OperationAction } from "../operations/OperationAction";
 
 type Run = Model<"RunSummary">;
 
@@ -64,6 +65,7 @@ export function RunsPage() {
       <Group justify="space-between">
         <Title order={3}>Runs</Title>
         <Group>
+          <OperationAction kind="sync" request={{}} label="Sync" />
           <Text size="sm" c="dimmed">
             {picked.length < 2 ? "pick two runs to compare them" : `${left} with ${right}`}
           </Text>

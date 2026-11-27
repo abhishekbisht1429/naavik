@@ -3,14 +3,17 @@
  * has one template per kind. Screens call these, never fetch.
  * - `useDomain`: one GET route's answer (TanStack Query: cache, refetching);
  * - `usePaged`: a paged listing (`next_cursor`), a page at a time;
- * - `useStream`: a stream's events, folded into what a screen shows.
+ * - `useStream`: a stream's events, folded into what a screen shows;
+ * - `useOperation`: an operation's two steps, prepare and run
+ *   (`domain_operation`), and `useCancelOperation`.
  */
 
-import { useInfiniteQuery, useQuery, type UseQueryOptions } from "@tanstack/react-query";
-import type { ClientPathsWithMethod, MaybeOptionalInit, MethodResponse } from "openapi-fetch";
+import { useInfiniteQuery, useMutation, useQuery, type UseQueryOptions } from "@tanstack/react-query";
+import type { ClientPathsWithMethod, MaybeOptionalInit } from "openapi-fetch";
 import { createContext, type ReactNode, useContext, useEffect, useReducer, useState } from "react";
 
 import { answer, type ApiError, type BridgeClient } from "./client";
+import type { Model } from "./models";
 import type { paths } from "./schema";
 import { openStream, type StreamBatch } from "./stream";
 
@@ -34,7 +37,21 @@ export function useBridge(): Bridge {
 
 type GetPath = ClientPathsWithMethod<BridgeClient, "get">;
 type GetInit<P extends GetPath> = MaybeOptionalInit<paths[P], "get">;
-type GetData<P extends GetPath> = MethodResponse<BridgeClient, "get", P>;
+// A route's success answer as the contract has it. (Not openapi-fetch's
+// `MethodResponse`: its `Readable` drops a property whose type is `null`,
+// as a summary's `mission: null`.)
+type Answer<P extends keyof paths, Method extends "get" | "post"> = paths[P] extends {
+  [M in Method]: { responses: infer Responses };
+}
+  ? {
+      [S in keyof Responses]: S extends 200 | 201 | 202
+        ? Responses[S] extends { content: { "application/json": infer Body } }
+          ? Body
+          : never
+        : never;
+    }[keyof Responses]
+  : never;
+type GetData<P extends GetPath> = Answer<P, "get">;
 
 function get<P extends GetPath>(client: BridgeClient, path: P, init: GetInit<P>): Promise<GetData<P>> {
   // One call site where the generic path meets openapi-fetch's overloads.
@@ -69,7 +86,7 @@ export function usePaged<P extends PagedPath>(path: P, init: GetInit<P>, options
     },
     ...options,
   });
-  const pages = query.data?.pages ?? [];
+  const pages: GetData<P>[] = query.data?.pages ?? [];
   const items = pages.flatMap((page) => (page as { items: unknown[] }).items) as GetData<P> extends {
     items: (infer Item)[];
   }
@@ -143,4 +160,62 @@ export function useStream<State>(
   }, [url, token, fetcher, asked, retryNotFoundMs]);
 
   return { state, error, dropped, ended };
+}
+
+// -- operations ------------------------------------------------------------------------
+
+type PostPath = ClientPathsWithMethod<BridgeClient, "post">;
+type PostBody<P extends PostPath> = paths[P] extends { post: { requestBody: { content: { "application/json": infer B } } } }
+  ? B
+  : undefined;
+type PostData<P extends PostPath> = Answer<P, "post">;
+
+function post<P extends PostPath>(client: BridgeClient, path: P, init: object): Promise<PostData<P>> {
+  // One call site where the generic path meets openapi-fetch's overloads.
+  const call = client.POST as (path: P, init: object) => Promise<{ data?: PostData<P>; response: Response }>;
+  return answer(call(path, init));
+}
+
+/** The kinds of operation the bridge prepares (`/operations/{kind}/prepare`). */
+export type OperationKind = {
+  [P in keyof paths]: P extends `/api/v1/operations/${infer Kind}/prepare` ? Kind : never;
+}[keyof paths];
+
+type PreparePath<K extends OperationKind> = `/api/v1/operations/${K}/prepare` & PostPath;
+type RunPath<K extends OperationKind> = `/api/v1/operations/${K}` & PostPath;
+
+/** What preparing `kind` takes. */
+export type OperationRequest<K extends OperationKind> = PostBody<PreparePath<K>>;
+
+/** What preparing any kind answers: its id, until when, warnings, and the
+ * summary of what it would do (one kind's, `summary.kind`). */
+export type Prepared = PostData<PreparePath<OperationKind>>;
+export type Operation = Model<"OperationView">;
+
+// Every kind's run answers the one record (`domain_operation`'s `started`):
+// checked here, so `useOperation` may say so.
+type RunAnswer = PostData<RunPath<OperationKind>>;
+const runAnswersTheRecord: [RunAnswer] extends [Operation] ? true : never = true;
+void runAnswersTheRecord;
+
+/** An operation's two steps: `prepare` (what it would do) and `run` (the
+ * prepared id: the operation, as it starts). */
+export function useOperation<K extends OperationKind>(kind: K) {
+  const { client } = useBridge();
+  const prepare = useMutation<Prepared, ApiError, OperationRequest<K>>({
+    mutationFn: (body) => post(client, `/api/v1/operations/${kind}/prepare` as PreparePath<OperationKind>, { body }),
+  });
+  const run = useMutation<Operation, ApiError, string>({
+    mutationFn: (prepared) => post(client, `/api/v1/operations/${kind}` as RunPath<OperationKind>, { body: { prepared } }),
+  });
+  return { prepare, run };
+}
+
+/** Ask a running operation to stop at its next step. */
+export function useCancelOperation() {
+  const { client } = useBridge();
+  return useMutation<Operation, ApiError, string>({
+    mutationFn: (operation) =>
+      post(client, "/api/v1/operations/{operation}/cancel", { params: { path: { operation } } }),
+  });
 }

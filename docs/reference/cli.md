@@ -205,9 +205,17 @@ bridge's tests once the UI is built and its browser installed (`cd
 bridge-ui && npx playwright install --with-deps chromium`;
 `src/tests/bridge/test_bridge_e2e.py` skips otherwise). The UI's pages:
 the missions (filters in the address: `/missions?active=1&since=7d`), a
-mission (its experiments, steps and its own events, live), an experiment
-(its live progress and metrics, raw output from its last 256 KiB, record,
-its config file as written on its host, attempts, checkpoints), the runs, a run, and two runs compared.
+mission (its experiments, steps, its own events, live, and its operations;
+Resume, Fetch and Cancel), an experiment (its live progress and metrics,
+raw output from its last 256 KiB, record, its config file as written on
+its host, attempts, checkpoints), the runs (Sync), a run, two runs
+compared, the operations, and an operation (what it was to do, its log as
+it runs, how it ended; Cancel while it runs). An action's button prepares
+it and shows what it would do; Confirm runs that, and only that (it is
+checked again as it starts), and a drawer follows it. A field the API
+always answers is required in the contract, and one with a default may be
+left out of a request (`ApiModel`; the client is generated with
+`--default-non-nullable false`).
 
 | Option | Does |
 |---|---|

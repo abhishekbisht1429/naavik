@@ -2104,6 +2104,7 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "jobs"
         ],
         "title": "CancelDone",
@@ -2167,6 +2168,7 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "mission",
           "would_do",
           "chosen",
@@ -2815,6 +2817,7 @@
         },
         "type": "object",
         "required": [
+          "warnings",
           "host",
           "experiment",
           "record",
@@ -2957,6 +2960,7 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "files",
           "fetched",
           "bytes",
@@ -3092,6 +3096,7 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "mission",
           "would_do",
           "results_here",
@@ -3196,6 +3201,7 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "mission",
           "submitted",
           "status",
@@ -3308,6 +3314,8 @@
         },
         "type": "object",
         "required": [
+          "kind",
+          "mission",
           "session_file",
           "host",
           "experiment",
@@ -3353,6 +3361,7 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "items"
         ],
         "title": "ListNode"
@@ -3411,6 +3420,7 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "entries"
         ],
         "title": "MappingNode"
@@ -3618,6 +3628,7 @@
         },
         "type": "object",
         "required": [
+          "warnings",
           "items",
           "next_cursor",
           "unreachable_hosts"
@@ -3668,6 +3679,7 @@
         },
         "type": "object",
         "required": [
+          "warnings",
           "mission",
           "host",
           "problem",
@@ -3935,6 +3947,7 @@
         },
         "type": "object",
         "required": [
+          "warnings",
           "prepared",
           "kind",
           "mission",
@@ -3983,6 +3996,7 @@
         },
         "type": "object",
         "required": [
+          "warnings",
           "prepared",
           "kind",
           "mission",
@@ -4031,6 +4045,7 @@
         },
         "type": "object",
         "required": [
+          "warnings",
           "prepared",
           "kind",
           "mission",
@@ -4079,6 +4094,7 @@
         },
         "type": "object",
         "required": [
+          "warnings",
           "prepared",
           "kind",
           "mission",
@@ -4127,6 +4143,7 @@
         },
         "type": "object",
         "required": [
+          "warnings",
           "prepared",
           "kind",
           "mission",
@@ -4202,6 +4219,7 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "attempt",
           "experiments"
         ],
@@ -4338,6 +4356,7 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "mission",
           "attempt",
           "would_do",
@@ -4784,6 +4803,7 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "text",
           "tag",
           "origin"
@@ -4988,6 +5008,7 @@
         },
         "type": "object",
         "required": [
+          "kind",
           "hosts"
         ],
         "title": "SyncDone"
@@ -5034,6 +5055,8 @@
         },
         "type": "object",
         "required": [
+          "kind",
+          "mission",
           "hosts"
         ],
         "title": "SyncSummary",

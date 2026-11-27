@@ -12,7 +12,11 @@ function where(problem: Problem): string {
   return `${location.file ?? ""}${path ? ` ${path.replace(/^\./, "")}` : ""}`;
 }
 
-export function ErrorPanel({ error, title = "The bridge refused this" }: { error: ApiError; title?: string }) {
+/** What the panel shows of an error: an `ApiError`, or an error the bridge
+ * recorded (an operation's: its body, with no response). */
+type Shown = Pick<ApiError, "message" | "problems">;
+
+export function ErrorPanel({ error, title = "The bridge refused this" }: { error: Shown; title?: string }) {
   return (
     <Alert color="red" title={title} role="alert">
       <Text size="sm">{error.message}</Text>

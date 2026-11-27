@@ -29,7 +29,9 @@ from typing import Annotated, Any, Generic, Literal, NamedTuple, TypeVar
 
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, BeforeValidator, ConfigDict, TypeAdapter
+from pydantic import BeforeValidator, ConfigDict, TypeAdapter
+
+from naavik.bridge.api.model import ApiModel
 from starlette.concurrency import run_in_threadpool
 
 from naavik.bridge.api.errors import ApiError
@@ -40,7 +42,7 @@ from naavik.session.config import TRAINING_SESSION_TYPE
 Item = TypeVar("Item")
 
 
-class FromDomain(BaseModel):
+class FromDomain(ApiModel):
     """A response model built from a domain object's attributes."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -300,7 +302,7 @@ class Prepared(Reported, Generic[Item]):
     summary: Item
 
 
-class Confirmation(BaseModel):
+class Confirmation(ApiModel):
     """Run the prepared operation `prepared`."""
 
     prepared: str

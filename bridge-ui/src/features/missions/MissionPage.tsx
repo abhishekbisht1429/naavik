@@ -11,6 +11,8 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago, at } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
+import { OperationAction } from "../operations/OperationAction";
+import { OperationsTable } from "../operations/OperationsPage";
 import { StateBadge } from "../../ui/StateBadge";
 import { REFRESH_MS } from "./MissionsPage";
 import { describe, foldTimeline, TIMELINE_TYPES } from "./timeline";
@@ -99,7 +101,12 @@ export function MissionPage({ mission }: { mission: string }) {
             <Title order={3} ff="monospace">
               {data.mission.mission}
             </Title>
-            <StateBadge state={data.mission.status} />
+            <Group gap="xs">
+              <OperationAction kind="resume" request={{ mission }} label="Resume" />
+              <OperationAction kind="fetch" request={{ mission }} label="Fetch" />
+              <OperationAction kind="cancel" request={{ mission }} label="Cancel" color="red" />
+              <StateBadge state={data.mission.status} />
+            </Group>
           </Group>
           <Text size="sm" c="dimmed">
             on <b>{data.host.name}</b> ({data.host.transport}) · launched {ago(data.mission.created)} ·{" "}
@@ -126,6 +133,8 @@ export function MissionPage({ mission }: { mission: string }) {
           )}
           <Title order={4}>Its events</Title>
           <MissionTimeline mission={mission} />
+          <Title order={4}>Its operations</Title>
+          <OperationsTable mission={mission} />
         </Stack>
       )}
     </Loading>

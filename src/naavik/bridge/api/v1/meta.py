@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel
+
+from naavik.bridge.api.model import ApiModel
 
 router = APIRouter(tags=["meta"])
 
 
-class Meta(BaseModel):
+class Meta(ApiModel):
     """The bridge a client talks to."""
 
     naavik_version: str

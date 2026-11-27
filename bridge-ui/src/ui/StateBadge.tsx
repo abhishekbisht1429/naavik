@@ -4,6 +4,7 @@ import { Badge } from "@mantine/core";
 
 const COLOURS: Record<string, string> = {
   completed: "green",
+  succeeded: "green",
   finished: "green",
   done: "green",
   running: "blue",

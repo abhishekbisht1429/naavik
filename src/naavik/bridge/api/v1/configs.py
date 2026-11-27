@@ -17,7 +17,9 @@ from typing import Annotated, Any, Literal
 
 import yaml
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, Field, model_validator
+from pydantic import Field, model_validator
+
+from naavik.bridge.api.model import ApiModel
 
 from naavik.bridge.api.errors import ApiError, ErrorProblem
 from naavik.bridge.api.paths import ConfinedFiles, confined
@@ -70,7 +72,7 @@ class ValueOrigin(FromDomain):
     override: int | None
 
 
-class ScalarNode(BaseModel):
+class ScalarNode(ApiModel):
     """A scalar as written (`text`) and what it reads as (`tag`: null,
     bool, int, float, str): never a bare number, so `3e-4` stays `3e-4`."""
 
@@ -80,17 +82,17 @@ class ScalarNode(BaseModel):
     origin: ValueOrigin | None
 
 
-class MappingEntry(BaseModel):
+class MappingEntry(ApiModel):
     key: str
     node: ConfigNode
 
 
-class MappingNode(BaseModel):
+class MappingNode(ApiModel):
     kind: Literal["mapping"] = "mapping"
     entries: list[MappingEntry]
 
 
-class ListNode(BaseModel):
+class ListNode(ApiModel):
     kind: Literal["list"] = "list"
     items: list[ConfigNode]
 
@@ -144,7 +146,7 @@ def configs(request: Request):
     return edits.session_files(root, reader=ConfinedFiles([root]))
 
 
-class ConfigSourceView(BaseModel):
+class ConfigSourceView(ApiModel):
     """A file a config is built from: its path, its content's hash, and the
     file that includes it (None: the file itself)."""
 
@@ -153,7 +155,7 @@ class ConfigSourceView(BaseModel):
     included_by: str | None
 
 
-class ConfigView(BaseModel):
+class ConfigView(ApiModel):
     """A session file: its text as written, its content's hash (what a save
     over it expects), the files it is built from, and the session they make
     as a tree."""
@@ -189,14 +191,14 @@ def config(path: str, request: Request):
 # -- edits -----------------------------------------------------------------------------------
 
 
-class ScalarValue(BaseModel):
+class ScalarValue(ApiModel):
     """A scalar as text and YAML tag (`edits.ScalarText`)."""
 
     text: str
     tag: Literal["null", "bool", "int", "float", "str"]
 
 
-class Override(BaseModel):
+class Override(ApiModel):
     """One override of an edit (a recipe's `{component?, path, value}`):
     a scalar as `value`, a mapping or list as YAML text (`value_yaml`), or
     `remove`; exactly one."""
@@ -230,14 +232,14 @@ class Override(BaseModel):
         return entry
 
 
-class EditSource(BaseModel):
+class EditSource(ApiModel):
     """A file the edit started from, as `GET /configs/{path}` gave it."""
 
     path: str
     sha256: str
 
 
-class Edit(BaseModel):
+class Edit(ApiModel):
     """A session file (`base_file`), the files it was built from when the
     edit started, and the overrides on top."""
 
@@ -255,7 +257,7 @@ class Edit(BaseModel):
                                 tuple(override.domain(index) for index, override in enumerate(self.overrides)))
 
 
-class ResolvedView(BaseModel):
+class ResolvedView(ApiModel):
     """What an edit makes of its base now: the session as a tree (each
     value's origin), and its problems (a conflict when a file it started
     from changed since)."""
@@ -274,7 +276,7 @@ def resolve_edit(edit: Edit, request: Request) -> Any:
                         conflict=resolved.conflict)
 
 
-class SaveAs(BaseModel):
+class SaveAs(ApiModel):
     """Write `edit` as the session file `target` (the repository's): a new
     file, or an existing session file whose content's hash is
     `expected_sha256` (as read)."""
@@ -284,7 +286,7 @@ class SaveAs(BaseModel):
     expected_sha256: str | None = None
 
 
-class Saved(BaseModel):
+class Saved(ApiModel):
     path: str
     sha256: str
 
@@ -335,7 +337,7 @@ def checked_edit(edit: Edit, root: Path) -> edits.ConfigEdit:
     return domain
 
 
-class LaunchRequest(BaseModel):
+class LaunchRequest(ApiModel):
     """Launch an edit as a mission of one experiment (`naavik launch
     --session`): on `host` (None: the project's, else the default one)."""
 
@@ -361,7 +363,7 @@ def prepare_launch(request: LaunchRequest, root: Path, report, *, fetch_here: bo
         walltime=request.walltime, fresh_env=request.fresh_env, fetch_here=fetch_here)
 
 
-class Checked(BaseModel):
+class Checked(ApiModel):
     """Whether an edit launches as it is (the compiler's every check, the
     configs checked with the repository's code in their own process): its
     problems, each where it is, or what launching it would do."""

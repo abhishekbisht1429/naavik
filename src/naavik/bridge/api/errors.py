@@ -10,7 +10,8 @@ from collections.abc import Sequence
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+
+from naavik.bridge.api.model import ApiModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from naavik.components.isolated_catalog import CatalogError, CatalogTimeout
@@ -36,7 +37,7 @@ class ApiError(Exception):
         self.status, self.code, self.message, self.problems = status, code, message, tuple(problems)
 
 
-class ErrorLocation(BaseModel):
+class ErrorLocation(ApiModel):
     """Where a problem is (`naavik.launcher.errors.Location`): a file, and
     the path of keys and list indices in it."""
 
@@ -44,7 +45,7 @@ class ErrorLocation(BaseModel):
     path: list[str | int]
 
 
-class ErrorProblem(BaseModel):
+class ErrorProblem(ApiModel):
     """One problem (`naavik.launcher.errors.Problem`)."""
 
     message: str
@@ -52,7 +53,7 @@ class ErrorProblem(BaseModel):
     location: ErrorLocation | None
 
 
-class ErrorBody(BaseModel):
+class ErrorBody(ApiModel):
     """Every error the API answers (`error_body`), as its contract says."""
 
     code: str

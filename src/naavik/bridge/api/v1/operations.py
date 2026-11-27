@@ -11,7 +11,9 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from naavik.bridge.api.model import ApiModel
 
 from naavik.bridge.api.errors import ErrorBody
 from naavik.bridge.api.paging import page
@@ -39,7 +41,7 @@ def _mission(plan) -> str:
 # -- resume ------------------------------------------------------------------------------
 
 
-class ResumeRequest(BaseModel):
+class ResumeRequest(ApiModel):
     """Which experiments of `mission` to resume, and how (`naavik resume`)."""
 
     mission: str
@@ -95,7 +97,7 @@ class ResumeSummary(FromDomain):
                    chosen=chosen, skipped=plan.skipped)
 
 
-class ResumeDone(BaseModel):
+class ResumeDone(ApiModel):
     """The attempt a resume submitted (its receipt entry)."""
 
     kind: Literal["resume"] = "resume"
@@ -110,7 +112,7 @@ class ResumeDone(BaseModel):
 # -- cancel ------------------------------------------------------------------------------
 
 
-class CancelRequest(BaseModel):
+class CancelRequest(ApiModel):
     """Cancel `mission`'s jobs: all, or those of `experiments`."""
 
     mission: str
@@ -142,14 +144,14 @@ class CancelSummary(FromDomain):
                    skipped=plan.skipped)
 
 
-class CancelledJob(BaseModel):
+class CancelledJob(ApiModel):
     label: str
     job_ref: str
     ok: bool
     detail: str
 
 
-class CancelDone(BaseModel):
+class CancelDone(ApiModel):
     """What each job's cancel did."""
 
     kind: Literal["cancel"] = "cancel"
@@ -164,7 +166,7 @@ class CancelDone(BaseModel):
 # -- fetch -------------------------------------------------------------------------------
 
 
-class FetchRequest(BaseModel):
+class FetchRequest(ApiModel):
     """What of `mission` to fetch into the repository's `hpc-results/`."""
 
     mission: str
@@ -202,7 +204,7 @@ class FetchSummary(FromDomain):
                    present_bytes=plan.present_bytes)
 
 
-class FetchDone(BaseModel):
+class FetchDone(ApiModel):
     """What a fetch copied (`actions.experiments.FetchResult`)."""
 
     kind: Literal["fetch"] = "fetch"
@@ -225,7 +227,7 @@ class FetchDone(BaseModel):
 # -- sync --------------------------------------------------------------------------------
 
 
-class SyncRequest(BaseModel):
+class SyncRequest(ApiModel):
     """Which hosts' runs to copy into this registry: `hosts`, every one
     (`all_hosts`), else the hosts file's default host."""
 
@@ -240,7 +242,7 @@ class HostsToSync:
         self.root, self.hosts = root, hosts
 
 
-class SyncSummary(BaseModel):
+class SyncSummary(ApiModel):
     """The hosts a sync would copy runs from."""
 
     kind: Literal["sync"] = "sync"
@@ -264,7 +266,7 @@ class SyncedHost(FromDomain):
     error: str | None
 
 
-class SyncDone(BaseModel):
+class SyncDone(ApiModel):
     kind: Literal["sync"] = "sync"
     hosts: list[SyncedHost]
 
@@ -276,7 +278,7 @@ class SyncDone(BaseModel):
 # -- launch ------------------------------------------------------------------------------
 
 
-class LaunchSummary(BaseModel):
+class LaunchSummary(ApiModel):
     """What launching an edit would do (`actions.missions.SessionLaunchPlan`):
     the session file, the host, the experiment, and every check's notes."""
 
@@ -297,7 +299,7 @@ class LaunchSummary(BaseModel):
                    notes=list(compiled.notes))
 
 
-class LaunchDone(BaseModel):
+class LaunchDone(ApiModel):
     """What a launch did (`actions.missions.LaunchResult`): the mission,
     whether its jobs were submitted, and why not."""
 

@@ -8,6 +8,7 @@ import { ExperimentPage } from "../features/experiments/ExperimentPage";
 import { missionFilters } from "../features/missions/filters";
 import { MissionPage } from "../features/missions/MissionPage";
 import { MissionsPage } from "../features/missions/MissionsPage";
+import { OperationPage, OperationsPage } from "../features/operations/OperationsPage";
 import { RunDiffPage } from "../features/runs/RunDiffPage";
 import { RunPage } from "../features/runs/RunPage";
 import { RunsPage } from "../features/runs/RunsPage";
@@ -79,7 +80,18 @@ const diff = createRoute({
   },
 });
 
-export const routeTree = root.addChildren([home, missions, mission, experiment, runs, run, diff]);
+const operations = createRoute({ getParentRoute: () => root, path: "/operations", component: OperationsPage });
+
+const operation = createRoute({
+  getParentRoute: () => root,
+  path: "/operations/$operation",
+  component: function Operation() {
+    const { operation: id } = operation.useParams();
+    return <OperationPage key={id} operation={id} />;
+  },
+});
+
+export const routeTree = root.addChildren([home, missions, mission, experiment, runs, run, diff, operations, operation]);
 
 export const router = createRouter({ routeTree });
 

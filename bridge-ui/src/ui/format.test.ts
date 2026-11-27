@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { ago, valueText } from "./format";
+import { ago, size, valueText } from "./format";
 
 test("a time reads relative to now", () => {
   const now = new Date("2026-11-27T12:00:00Z");
@@ -16,4 +16,12 @@ test("values read as one line", () => {
   expect(valueText("as is")).toBe("as is");
   expect(valueText({ a: [1] })).toBe('{"a":[1]}');
   expect(valueText(null)).toBe("");
+});
+
+test("a size is in the unit that reads best", () => {
+  expect(size(0)).toBe("0 B");
+  expect(size(1023)).toBe("1023 B");
+  expect(size(1536)).toBe("1.5 KiB");
+  expect(size(20 * 1024 * 1024)).toBe("20 MiB");
+  expect(size(5 * 1024 ** 5)).toBe("5120 TiB");
 });
