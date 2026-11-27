@@ -1,0 +1,44 @@
+import { expect, test } from "vitest";
+
+import { event } from "../../api/testing";
+import { foldLive, KEPT_METRICS, NOT_LIVE, valueNames } from "./live";
+
+const batch = (...events: ReturnType<typeof event>[]) => ({ events, reset: false });
+
+test("progress and metrics say where the session is", () => {
+  const live = foldLive(
+    NOT_LIVE,
+    batch(
+      event("session.metrics", 1, { iteration: 10, max_iterations: 100, loss: 0.5, grad_norm: 2, lrs: [0.001], values: { acc: 0.7 } }),
+      event("session.progress", 2, { iteration: 12, per_second: 3.5, stage: "training" }),
+      event("session.metrics", 3, { iteration: 20, loss: 0.4, values: { acc: 0.8, f1: 0.6 } }),
+      event("log.message", 4, { message: "ignored" }),
+    ),
+  );
+  expect(live.progress).toEqual({ iteration: 12, perSecond: 3.5, stage: "training" });
+  expect(live.maxIterations).toBe(100); // kept from the metrics that knew it
+  expect(live.metrics.map((row) => [row.iteration, row.loss, row.gradNorm, row.learningRates])).toEqual([
+    [10, 0.5, 2, [0.001]],
+    [20, 0.4, null, null],
+  ]);
+  expect(valueNames(live.metrics)).toEqual(["acc", "f1"]);
+});
+
+test("a run's ending is told, and a new attempt clears it", () => {
+  let live = foldLive(NOT_LIVE, batch(event("run.stopping", 1, { reason: "no_progress" })));
+  expect(live.stopping).toBe("no_progress");
+  live = foldLive(live, batch(event("run.finished", 2, { status: "failed", error: "boom" })));
+  expect([live.stopping, live.finished]).toEqual([null, { status: "failed", error: "boom" }]);
+  live = foldLive(live, batch(event("run.started", 3, { attempt: 2 })));
+  expect([live.stopping, live.finished]).toEqual([null, null]);
+});
+
+test("the metrics kept are the latest, and a reset starts over", () => {
+  const many = Array.from({ length: KEPT_METRICS + 3 }, (_, index) => event("session.metrics", index + 1, { iteration: index }));
+  const live = foldLive(NOT_LIVE, batch(...many));
+  expect(live.metrics).toHaveLength(KEPT_METRICS);
+  expect(live.metrics[0]?.iteration).toBe(3);
+  const reset = foldLive(live, { events: [event("session.progress", 1, { iteration: 1 })], reset: true });
+  expect(reset.metrics).toEqual([]);
+  expect(reset.progress?.iteration).toBe(1);
+});

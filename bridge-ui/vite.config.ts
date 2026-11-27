@@ -12,6 +12,6 @@ export default defineConfig(({ mode }) => {
     server: { proxy: { "/api": { target: `http://127.0.0.1:${port}`, changeOrigin: true } } },
     // Built into the package, where `naavik bridge` serves it from.
     build: { outDir: "../src/naavik/bridge/web/static", emptyOutDir: true },
-    test: { environment: "jsdom", include: ["src/**/*.test.{ts,tsx}"] },
+    test: { environment: "jsdom", include: ["src/**/*.test.{ts,tsx}"], setupFiles: ["src/test-setup.ts"] },
   };
 });

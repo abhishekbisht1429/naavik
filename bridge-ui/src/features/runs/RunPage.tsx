@@ -1,0 +1,86 @@
+/** One run of the registry: its summary, problems, record, ranks, config,
+ * checkpoints and events. */
+
+import { Alert, Group, Stack, Tabs, Text, Title } from "@mantine/core";
+
+import { useDomain } from "../../api/hooks";
+import type { Model } from "../../api/models";
+import { DataTable, columnsOf } from "../../ui/DataTable";
+import { at } from "../../ui/format";
+import { AnchorLink } from "../../ui/links";
+import { Loading } from "../../ui/Loading";
+import { StateBadge } from "../../ui/StateBadge";
+import { TextBlock } from "../../ui/TextBlock";
+
+const checkpointColumn = columnsOf<Model<"RunCheckpoint">>();
+const checkpointColumns = [
+  checkpointColumn.accessor("iteration", { header: "Iteration" }),
+  checkpointColumn.accessor("path", { header: "Path", enableSorting: false }),
+];
+
+export function RunPage({ run }: { run: string }) {
+  const detail = useDomain("/api/v1/runs/{run}", { params: { path: { run } } });
+  return (
+    <Loading query={detail}>
+      {(data) => (
+        <Stack>
+          <AnchorLink to="/runs" size="sm">
+            ← Runs
+          </AnchorLink>
+          <Group justify="space-between">
+            <Title order={3} ff="monospace">
+              {data.summary.run_id}
+            </Title>
+            <StateBadge state={data.summary.state} />
+          </Group>
+          <Text size="sm" c="dimmed">
+            started {at(data.summary.started)}
+            {data.summary.host && <> on {data.summary.host}</>}
+          </Text>
+          {data.problems.map((problem) => (
+            <Alert key={problem} color="yellow">
+              {problem}
+            </Alert>
+          ))}
+          <Tabs defaultValue="record" keepMounted={false}>
+            <Tabs.List>
+              <Tabs.Tab value="record">Record</Tabs.Tab>
+              <Tabs.Tab value="config">Config</Tabs.Tab>
+              <Tabs.Tab value="ranks">Ranks ({Object.keys(data.ranks).length})</Tabs.Tab>
+              <Tabs.Tab value="checkpoints">Checkpoints ({data.checkpoints.length})</Tabs.Tab>
+              <Tabs.Tab value="events">Events ({data.events.length})</Tabs.Tab>
+              <Tabs.Tab value="launch">Code and launch</Tabs.Tab>
+            </Tabs.List>
+            <Tabs.Panel value="record" pt="sm">
+              <TextBlock value={data.record} />
+            </Tabs.Panel>
+            <Tabs.Panel value="config" pt="sm">
+              <TextBlock value={data.config} empty="no config stored with this run" />
+            </Tabs.Panel>
+            <Tabs.Panel value="ranks" pt="sm">
+              <TextBlock value={data.ranks} />
+            </Tabs.Panel>
+            <Tabs.Panel value="checkpoints" pt="sm">
+              <DataTable
+                rows={data.checkpoints}
+                columns={checkpointColumns}
+                rowKey={(row) => row.path}
+                label="Checkpoints"
+                empty="no checkpoints"
+              />
+            </Tabs.Panel>
+            <Tabs.Panel value="events" pt="sm">
+              <TextBlock value={data.events} />
+            </Tabs.Panel>
+            <Tabs.Panel value="launch" pt="sm">
+              <Stack>
+                <TextBlock value={data.summary.code} empty="its code was not recorded" />
+                <TextBlock value={data.summary.launch} />
+              </Stack>
+            </Tabs.Panel>
+          </Tabs>
+        </Stack>
+      )}
+    </Loading>
+  );
+}

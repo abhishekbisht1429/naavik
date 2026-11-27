@@ -1,13 +1,87 @@
-/** The control room's pages, by address (each feature adds its routes). */
+/** The control room's pages, by address. A route reads its address
+ * (params, search) and hands it to its page, which knows nothing of the
+ * router beyond its links. */
 
-import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router";
 
-import { Overview, Shell } from "./Shell";
+import { ExperimentPage } from "../features/experiments/ExperimentPage";
+import { missionFilters } from "../features/missions/filters";
+import { MissionPage } from "../features/missions/MissionPage";
+import { MissionsPage } from "../features/missions/MissionsPage";
+import { RunDiffPage } from "../features/runs/RunDiffPage";
+import { RunPage } from "../features/runs/RunPage";
+import { RunsPage } from "../features/runs/RunsPage";
+import { NotFound, Shell } from "./Shell";
 
-const root = createRootRoute({ component: Shell });
-const overview = createRoute({ getParentRoute: () => root, path: "/", component: Overview });
+const root = createRootRoute({ component: Shell, notFoundComponent: NotFound });
 
-export const router = createRouter({ routeTree: root.addChildren([overview]) });
+const home = createRoute({
+  getParentRoute: () => root,
+  path: "/",
+  beforeLoad: () => {
+    throw redirect({ to: "/missions" });
+  },
+});
+
+const missions = createRoute({
+  getParentRoute: () => root,
+  path: "/missions",
+  validateSearch: missionFilters,
+  component: function Missions() {
+    const navigate = missions.useNavigate();
+    return <MissionsPage filters={missions.useSearch()} onFilters={(search) => navigate({ search })} />;
+  },
+});
+
+const mission = createRoute({
+  getParentRoute: () => root,
+  path: "/missions/$mission",
+  component: function Mission() {
+    return <MissionPage mission={mission.useParams().mission} />;
+  },
+});
+
+const experiment = createRoute({
+  getParentRoute: () => root,
+  path: "/missions/$mission/experiments/$",
+  component: function Experiment() {
+    const params = experiment.useParams();
+    return <ExperimentPage key={`${params.mission}/${params._splat}`} mission={params.mission} experiment={params._splat ?? ""} />;
+  },
+});
+
+const runs = createRoute({ getParentRoute: () => root, path: "/runs", component: RunsPage });
+
+const run = createRoute({
+  getParentRoute: () => root,
+  path: "/runs/$run",
+  component: function Run() {
+    return <RunPage run={run.useParams().run} />;
+  },
+});
+
+const diff = createRoute({
+  getParentRoute: () => root,
+  path: "/runs/$left/diff/$right",
+  validateSearch: (search: Record<string, unknown>): { all_keys?: true } =>
+    search.all_keys === true || search.all_keys === "1" || search.all_keys === "true" ? { all_keys: true } : {},
+  component: function Diff() {
+    const { left, right } = diff.useParams();
+    const navigate = diff.useNavigate();
+    return (
+      <RunDiffPage
+        left={left}
+        right={right}
+        allKeys={!!diff.useSearch().all_keys}
+        onAllKeys={(allKeys) => navigate({ search: allKeys ? { all_keys: true } : {} })}
+      />
+    );
+  },
+});
+
+export const routeTree = root.addChildren([home, missions, mission, experiment, runs, run, diff]);
+
+export const router = createRouter({ routeTree });
 
 declare module "@tanstack/react-router" {
   interface Register {

@@ -1,44 +1,61 @@
-/** The frame every page is in: the header (which bridge, which repository)
- * and the page itself. */
+/** The frame every page is in: the header (which repository, which naavik,
+ * the pages) and the page itself. */
 
-import { Alert, AppShell, Code, Group, Stack, Text, Title } from "@mantine/core";
-import { Outlet } from "@tanstack/react-router";
+import { AppShell, Group, Stack, Text, Title } from "@mantine/core";
+import { Link, Outlet } from "@tanstack/react-router";
 
 import { useDomain } from "../api/hooks";
+import { ErrorPanel } from "../ui/ErrorPanel";
+import { NavLinkLink } from "../ui/links";
+
+const PAGES = [
+  { to: "/missions", label: "Missions" },
+  { to: "/runs", label: "Runs" },
+] as const;
 
 export function Shell() {
-  const meta = useDomain("/api/v1/meta", {});
+  const meta = useDomain("/api/v1/meta", {}, { staleTime: Infinity });
   return (
     <AppShell header={{ height: 52 }} padding="md">
       <AppShell.Header>
-        <Group h="100%" px="md" justify="space-between">
-          <Title order={4}>naavik control room</Title>
+        <Group h="100%" px="md" justify="space-between" wrap="nowrap">
+          <Group gap="lg" wrap="nowrap">
+            <Title order={4}>naavik control room</Title>
+            <Group gap={4} wrap="nowrap">
+              {PAGES.map((page) => (
+                <NavLinkLink
+                  key={page.to}
+                  to={page.to}
+                  label={page.label}
+                  activeProps={{ "data-active": true }}
+                  w="auto"
+                  py={4}
+                  px="sm"
+                />
+              ))}
+            </Group>
+          </Group>
           {meta.data && (
-            <Text size="sm" c="dimmed">
+            <Text size="sm" c="dimmed" truncate>
               {meta.data.repository} · naavik {meta.data.naavik_version}
             </Text>
           )}
         </Group>
       </AppShell.Header>
       <AppShell.Main>
-        {meta.error ? (
-          <Alert color="red" title="The bridge refused this page">
-            {meta.error.message}
-          </Alert>
-        ) : (
-          <Outlet />
-        )}
+        {meta.error ? <ErrorPanel error={meta.error} title="The bridge cannot be read" /> : <Outlet />}
       </AppShell.Main>
     </AppShell>
   );
 }
 
-export function Overview() {
-  const meta = useDomain("/api/v1/meta", {});
+export function NotFound() {
   return (
     <Stack>
-      <Text>The control room's screens arrive with the next step.</Text>
-      {meta.data && <Code block>{JSON.stringify(meta.data, null, 2)}</Code>}
+      <Title order={3}>No such page</Title>
+      <Text size="sm">
+        The control room has <Link to="/missions">missions</Link> and <Link to="/runs">runs</Link>.
+      </Text>
     </Stack>
   );
 }

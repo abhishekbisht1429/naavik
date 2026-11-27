@@ -1,0 +1,29 @@
+/** A state (a mission's, an experiment's, a run's) as a coloured badge. */
+
+import { Badge } from "@mantine/core";
+
+const COLOURS: Record<string, string> = {
+  completed: "green",
+  finished: "green",
+  done: "green",
+  running: "blue",
+  pending: "yellow",
+  queued: "yellow",
+  submitted: "yellow",
+  staged: "yellow",
+  failed: "red",
+  timeout: "red",
+  out_of_memory: "red",
+  node_fail: "red",
+  preempted: "orange",
+  interrupted: "orange",
+  cancelled: "gray",
+};
+
+export function StateBadge({ state }: { state: string }) {
+  return (
+    <Badge color={COLOURS[state] ?? "gray"} variant="light" tt="none">
+      {state.replace(/_/g, " ")}
+    </Badge>
+  );
+}

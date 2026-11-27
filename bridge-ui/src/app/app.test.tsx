@@ -1,0 +1,269 @@
+/** The control room rendered at an address, against a fake bridge: what a
+ * user sees on each page. */
+
+import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
+
+import { bridgeClient } from "../api/client";
+import { BridgeProvider } from "../api/hooks";
+import type { Model } from "../api/models";
+import { event, eventStream, fakeBridge, json, message } from "../api/testing";
+import { routeTree } from "./router";
+
+afterEach(cleanup);
+
+const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
+
+function mission(id: string, overrides: Partial<Model<"Mission">> = {}): Model<"Mission"> {
+  return {
+    mission: id,
+    created: "2026-11-27T10:00:00Z",
+    host: { transport: "ssh", name: "cluster" },
+    batch_dir: `/scratch/${id}`,
+    description: "a sweep",
+    experiment_count: 2,
+    status: "running",
+    error: null,
+    origin: "local",
+    submitted_from: null,
+    now: null,
+    problem: null,
+    attempts: [],
+    ...overrides,
+  };
+}
+
+function experiment(name: string, overrides: Partial<Model<"ExperimentState">> = {}): Model<"ExperimentState"> {
+  return {
+    name,
+    values: "lr=0.1",
+    variant: null,
+    state: "running",
+    detail: "",
+    attempt: 1,
+    live: true,
+    in_queue: true,
+    waiting: null,
+    config_file: null,
+    ...overrides,
+  };
+}
+
+function renderAt(path: string, answer: (url: URL) => Response | undefined) {
+  const bridge = fakeBridge((url) => (url.pathname === "/api/v1/meta" ? json(META) : answer(url)));
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={queries}>
+        <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
+          <RouterProvider router={router} />
+        </BridgeProvider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  return { router, asked: bridge.asked };
+}
+
+test("the address / is the missions list, with what could not be read above it", async () => {
+  const { router } = renderAt("/", (url) =>
+    url.pathname === "/api/v1/missions"
+      ? json({
+          items: [mission("sweep-1"), mission("sweep-2", { status: "completed" })],
+          next_cursor: null,
+          warnings: ["one receipt is unreadable"],
+          unreachable_hosts: [{ name: "far", reason: "connection refused" }],
+        })
+      : undefined,
+  );
+  const table = await screen.findByRole("table", { name: "Missions" });
+  expect(within(table).getByRole("link", { name: "sweep-1" }).getAttribute("href")).toBe("/missions/sweep-1");
+  expect(within(table).getByText("completed")).toBeTruthy();
+  expect(screen.getByText("connection refused", { exact: false })).toBeTruthy();
+  expect(screen.getByText("one receipt is unreadable")).toBeTruthy();
+  expect(router.state.location.pathname).toBe("/missions");
+  expect(await screen.findByText("/work/repo · naavik 0.9")).toBeTruthy();
+});
+
+test("a filter goes into the address and the listing asks for it", async () => {
+  const { router, asked } = renderAt("/missions", (url) =>
+    url.pathname === "/api/v1/missions" ? json({ items: [], next_cursor: null, warnings: [], unreachable_hosts: [] }) : undefined,
+  );
+  fireEvent.click(await screen.findByLabelText("Only active"));
+  await waitFor(() => expect(router.state.location.search).toEqual({ active: true }));
+  await waitFor(() =>
+    expect(asked.some((url) => url.pathname === "/api/v1/missions" && url.searchParams.get("active") === "true")).toBe(true),
+  );
+  expect(await screen.findByText("no mission matches")).toBeTruthy();
+});
+
+test("a listing of more than a page asks for the next by its cursor", async () => {
+  renderAt("/missions", (url) => {
+    if (url.pathname !== "/api/v1/missions") return undefined;
+    return url.searchParams.get("cursor") === "next"
+      ? json({ items: [mission("sweep-3")], next_cursor: null, warnings: [], unreachable_hosts: [] })
+      : json({ items: [mission("sweep-1")], next_cursor: "next", warnings: [], unreachable_hosts: [] });
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "More" }));
+  expect(await screen.findByRole("link", { name: "sweep-3" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+});
+
+test("a mission shows its experiments, linked, and its own events", async () => {
+  renderAt("/missions/sweep-1", (url) => {
+    if (url.pathname === "/api/v1/missions/sweep-1") {
+      return json({
+        mission: mission("sweep-1", { attempts: [{}] as never }),
+        host: { transport: "ssh", name: "cluster" },
+        problem: null,
+        warnings: [],
+        experiments: [experiment("probes/frozen/001"), experiment("probes/frozen/002", { state: "failed", in_queue: false })],
+        steps: [experiment("setup/env", { state: "completed", in_queue: false })],
+      });
+    }
+    if (url.pathname === "/api/v1/missions/sweep-1/events") {
+      expect(url.searchParams.get("types")).toBe("mission.*");
+      return eventStream(
+        message("events", "c1", { events: [event("mission.submitted", 1, { experiments: ["a", "b"], jobs: { j: "7" } })], reset: false }),
+      );
+    }
+    return undefined;
+  });
+  const experiments = await screen.findByRole("table", { name: "Experiments" });
+  expect(within(experiments).getByRole("link", { name: "probes/frozen/001" }).getAttribute("href")).toBe(
+    "/missions/sweep-1/experiments/probes/frozen/001",
+  );
+  expect(within(screen.getByRole("table", { name: "Setup steps" })).getByText("setup/env")).toBeTruthy();
+  expect(await screen.findByText("Submitted 2 experiments as 1 job")).toBeTruthy();
+});
+
+test("a mission the bridge has no receipt for says so", async () => {
+  renderAt("/missions/nowhere", () => undefined);
+  const alert = await screen.findByRole("alert");
+  expect(within(alert).getByText("no /api/v1/missions/nowhere")).toBeTruthy();
+});
+
+const DETAIL = {
+  host: { transport: "ssh", name: "cluster" },
+  experiment: experiment("probes/frozen/001", { state: "pending", in_queue: true }),
+  record: null,
+  config: { lr: 0.1 },
+  attempts: [],
+  checkpoints: [],
+  warnings: [],
+};
+
+test("an experiment whose session has not started waits for it", async () => {
+  renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) =>
+    url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001"
+      ? json(DETAIL)
+      : url.pathname.endsWith("/events")
+        ? json({ code: "not_found", message: "probes/frozen/001 has not started a session on cluster yet", problems: [] }, 404)
+        : undefined,
+  );
+  expect(await screen.findByText("Waiting for its session to start")).toBeTruthy();
+  expect(screen.getByText(/has not started a session on cluster yet\. Asked again every 10 s\./)).toBeTruthy();
+  expect(screen.getByText("not submitted yet: no output")).toBeTruthy();
+});
+
+test("an experiment's session events show its progress, metrics and output", async () => {
+  const detail = {
+    ...DETAIL,
+    experiment: experiment("probes/frozen/001"),
+    attempts: [{ attempt: 1, job_ref: "77", log: "logs/1.out" }],
+    checkpoints: [{ path: "ckpt/10", iteration: 10, total_iterations: 100 }],
+  };
+  const { asked } = renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) => {
+    const base = "/api/v1/missions/sweep-1/experiments/probes/frozen/001";
+    if (url.pathname === base) return json(detail);
+    if (url.pathname === `${base}/events`) {
+      return eventStream(
+        message("events", "c1", {
+          events: [
+            event("session.metrics", 1, { iteration: 10, max_iterations: 100, loss: 0.25, values: { acc: 0.9 } }),
+            event("session.progress", 2, { iteration: 12, per_second: 4, stage: "training" }),
+          ],
+          reset: false,
+        }),
+      );
+    }
+    if (url.pathname === `${base}/output`) {
+      return eventStream(message("events", "o1", { events: [event("output.text", 5, { text: "step 1\\n" })], reset: false }));
+    }
+    return undefined;
+  });
+  expect(await screen.findByText("iteration 12 of 100")).toBeTruthy();
+  expect(screen.getByText("· training")).toBeTruthy();
+  expect(screen.getByText("0.25")).toBeTruthy();
+  expect(screen.getByRole("progressbar", { name: "progress" })).toBeTruthy();
+  await waitFor(() => expect(asked.some((url) => url.pathname.endsWith("/output"))).toBe(true));
+  const output = asked.find((url) => url.pathname.endsWith("/output"))!;
+  expect([output.searchParams.get("attempt"), output.searchParams.get("tail")]).toEqual(["1", String(256 * 1024)]);
+  expect(screen.getByTestId("terminal")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: /Metrics/ }));
+  const metrics = await screen.findByRole("table", { name: "Metrics" });
+  expect(within(metrics).getByText("acc")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: /Attempts and checkpoints/ }));
+  expect(within(await screen.findByRole("table", { name: "Checkpoints" })).getByText("ckpt/10")).toBeTruthy();
+});
+
+function run(id: string, state = "finished"): Model<"RunSummary"> {
+  return { run_id: id, started: "2026-11-27T09:00:00Z", host: "node-1", state, code: null, launch: {} };
+}
+
+test("two runs picked on the runs page are compared", async () => {
+  const { router } = renderAt("/runs", (url) => {
+    if (url.pathname === "/api/v1/runs") {
+      return json({ items: [run("r1"), run("r2"), run("r3", "failed")], next_cursor: null, registry: "/runs", problems: [] });
+    }
+    if (url.pathname === "/api/v1/runs/r2/diff/r3") {
+      return json({
+        left: "r2",
+        right: "r3",
+        code: null,
+        config: [{ key: "optimizer.lr", left: 0.1, right: null, in_left: true, in_right: false }],
+        environment: [],
+        ranks: [],
+        not_compared: ["seed"],
+      });
+    }
+    return undefined;
+  });
+  await screen.findByLabelText("compare r1");
+  const compare = screen.getByRole("link", { name: "Compare" });
+  for (const id of ["r1", "r2", "r3"]) fireEvent.click(screen.getByLabelText(`compare ${id}`));
+  await waitFor(() => expect(compare.getAttribute("href")).toBe("/runs/r2/diff/r3"));
+  fireEvent.click(compare);
+  const config = await screen.findByRole("table", { name: "Config" });
+  expect(within(config).getByText("(absent)")).toBeTruthy();
+  expect(screen.getByText("the same commit")).toBeTruthy();
+  expect(screen.getByText("not compared: seed")).toBeTruthy();
+  expect(router.state.location.pathname).toBe("/runs/r2/diff/r3");
+});
+
+test("a bridge refusal shows its located problems", async () => {
+  renderAt("/runs/r9", (url) =>
+    url.pathname === "/api/v1/runs/r9"
+      ? json(
+          {
+            code: "invalid",
+            message: "the run's record is not valid",
+            problems: [{ message: "not a number", kind: "invalid_value", location: { file: "record.json", path: ["metrics", 0] } }],
+          },
+          422,
+        )
+      : undefined,
+  );
+  const alert = await screen.findByRole("alert");
+  expect(within(alert).getByText("the run's record is not valid")).toBeTruthy();
+  expect(within(alert).getByText("record.json metrics[0]")).toBeTruthy();
+  expect(within(alert).getByText("not a number")).toBeTruthy();
+});
+
+test("an address that is no page says what there is", async () => {
+  renderAt("/nowhere", () => undefined);
+  expect(await screen.findByText("No such page")).toBeTruthy();
+});

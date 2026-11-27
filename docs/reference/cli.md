@@ -145,7 +145,11 @@ committed as `bridge-ui/openapi.json`; the UI's client is generated from it
 (`cd bridge-ui && npm run api`), and both are checked current in CI. To work
 on the UI: `naavik bridge --no-browser`, then `cd bridge-ui && npm ci && npm
 run dev` and open the dev server's address with the bridge's `#token=...`
-(`NAAVIK_BRIDGE_PORT` when the bridge is not on 8790).
+(`NAAVIK_BRIDGE_PORT` when the bridge is not on 8790). The UI's pages:
+the missions (filters in the address: `/missions?active=1&since=7d`), a
+mission (its experiments, steps and its own events, live), an experiment
+(its live progress and metrics, raw output from its last 256 KiB, record,
+config, attempts, checkpoints), the runs, a run, and two runs compared.
 
 | Option | Does |
 |---|---|

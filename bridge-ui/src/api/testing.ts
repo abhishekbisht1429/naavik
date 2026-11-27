@@ -48,3 +48,19 @@ export function message(kind: string, id: string, data: unknown): string {
 export function event(type: string, seq: number, data: Record<string, unknown> = {}) {
   return { type, version: 1, epoch: 1, seq, time: "2026-11-27T00:00:00Z", source: "recorded", data };
 }
+
+/** A fake bridge: each request is answered by `answer` from its address
+ * (several queries and streams run at once, in no fixed order); an
+ * address it has no answer for is a 404 in the bridge's shape. */
+export function fakeBridge(answer: (url: URL) => Response | undefined) {
+  const asked: URL[] = [];
+  const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const given = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
+    // The path as the bridge routes it: decoded (an experiment's `/` is sent as %2F).
+    const url = new URL(decodeURIComponent(given.pathname) + given.search, window.location.origin);
+    asked.push(url);
+    if (init?.signal?.aborted) throw new DOMException("aborted", "AbortError");
+    return answer(url) ?? json({ code: "not_found", message: `no ${url.pathname}`, problems: [] }, 404);
+  };
+  return { fetcher: fetcher as typeof fetch, asked };
+}

@@ -1,0 +1,116 @@
+/** Every mission, newest first: launched from here, or (`all hosts`) found
+ * on every host; refreshed every 10 s while the page is in view. */
+
+import { Alert, Button, Checkbox, Group, Select, Stack, Text, TextInput, Title, Tooltip } from "@mantine/core";
+import { useState } from "react";
+
+import { usePaged } from "../../api/hooks";
+import type { Model } from "../../api/models";
+import { DataTable, columnsOf } from "../../ui/DataTable";
+import { ErrorPanel } from "../../ui/ErrorPanel";
+import { ago, at } from "../../ui/format";
+import { AnchorLink } from "../../ui/links";
+import { StateBadge } from "../../ui/StateBadge";
+import { AGES, type MissionFilters } from "./filters";
+
+export const REFRESH_MS = 10_000;
+
+const column = columnsOf<Model<"Mission">>();
+const columns = [
+  column.accessor("mission", {
+    header: "Mission",
+    cell: (cell) => (
+      <AnchorLink to="/missions/$mission" params={{ mission: cell.getValue() }} ff="monospace" size="sm">
+        {cell.getValue()}
+      </AnchorLink>
+    ),
+  }),
+  column.accessor((mission) => mission.host?.name ?? "", { id: "host", header: "Host" }),
+  column.accessor("status", { header: "Status", cell: (cell) => <StateBadge state={cell.getValue()} /> }),
+  column.accessor("experiment_count", { header: "Experiments" }),
+  column.accessor("created", {
+    header: "Launched",
+    sortFn: "datetime",
+    cell: (cell) => (
+      <Tooltip label={at(cell.getValue())}>
+        <Text size="sm">{ago(cell.getValue())}</Text>
+      </Tooltip>
+    ),
+  }),
+  column.accessor((mission) => mission.problem ?? mission.error ?? mission.description ?? "", {
+    id: "about",
+    header: "About",
+    enableSorting: false,
+  }),
+];
+
+export function MissionsPage({ filters, onFilters }: { filters: MissionFilters; onFilters: (next: MissionFilters) => void }) {
+  const [name, setName] = useState(filters.name ?? "");
+  const missions = usePaged("/api/v1/missions", { params: { query: filters } }, { refetchInterval: REFRESH_MS });
+  const first = missions.pages[0];
+  const warnings = [...new Set(missions.pages.flatMap((page) => page.warnings))];
+  const toggle = (key: "live" | "active" | "all_hosts") => (checked: boolean) =>
+    onFilters({ ...filters, [key]: checked || undefined });
+
+  return (
+    <Stack>
+      <Title order={3}>Missions</Title>
+      <Group align="end">
+        <TextInput
+          label="Mission"
+          placeholder="part of its id"
+          value={name}
+          onChange={(event) => setName(event.currentTarget.value)}
+          onBlur={() => onFilters({ ...filters, name: name.trim() || undefined })}
+          onKeyDown={(event) => event.key === "Enter" && onFilters({ ...filters, name: name.trim() || undefined })}
+        />
+        <Select
+          label="Launched within"
+          placeholder="any time"
+          data={AGES}
+          clearable
+          value={filters.since ?? null}
+          onChange={(since) => onFilters({ ...filters, since: since ?? undefined })}
+          w={140}
+        />
+        <Checkbox label="Only active" checked={!!filters.active} onChange={(event) => toggle("active")(event.currentTarget.checked)} />
+        <Checkbox label="Ask the queues" checked={!!filters.live} onChange={(event) => toggle("live")(event.currentTarget.checked)} />
+        <Checkbox
+          label="Every host"
+          checked={!!filters.all_hosts}
+          onChange={(event) => toggle("all_hosts")(event.currentTarget.checked)}
+        />
+      </Group>
+      {first && first.unreachable_hosts.length > 0 && (
+        <Alert color="yellow" title="Some hosts could not be read">
+          {first.unreachable_hosts.map((host) => (
+            <Text key={host.name} size="sm">
+              <b>{host.name}</b>: {host.reason}
+            </Text>
+          ))}
+        </Alert>
+      )}
+      {warnings.map((warning) => (
+        <Alert key={warning} color="yellow">
+          {warning}
+        </Alert>
+      ))}
+      {missions.error ? (
+        <ErrorPanel error={missions.error} />
+      ) : (
+        <DataTable
+          rows={missions.items}
+          columns={columns}
+          rowKey={(mission) => mission.mission}
+          label="Missions"
+          empty={missions.isPending ? "reading the missions…" : "no mission matches"}
+        />
+      )}
+      {missions.hasNextPage && (
+        <Button variant="light" onClick={missions.more} loading={missions.isFetchingNextPage} w="fit-content">
+          More
+        </Button>
+      )}
+    </Stack>
+  );
+}

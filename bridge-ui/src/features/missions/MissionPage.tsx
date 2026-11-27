@@ -1,0 +1,133 @@
+/** One mission: where it went and how it stands, its experiments and setup
+ * steps (refreshed while any is queued or running), and its own events. */
+
+import { Alert, Group, Stack, Text, Timeline, Title, Tooltip } from "@mantine/core";
+
+import { useDomain, useStream } from "../../api/hooks";
+import type { Model } from "../../api/models";
+import { streamUrl } from "../../api/stream";
+import { DataTable, columnsOf } from "../../ui/DataTable";
+import { ErrorPanel } from "../../ui/ErrorPanel";
+import { ago, at } from "../../ui/format";
+import { AnchorLink } from "../../ui/links";
+import { Loading } from "../../ui/Loading";
+import { StateBadge } from "../../ui/StateBadge";
+import { REFRESH_MS } from "./MissionsPage";
+import { describe, foldTimeline, TIMELINE_TYPES } from "./timeline";
+
+type Experiment = Model<"ExperimentState">;
+
+const ACTIVE_STATES = new Set(["running", "pending", "queued", "submitted", "staged"]);
+
+/** Whether an experiment (or step) may still change: refresh while one may. */
+export function isActive(row: Experiment): boolean {
+  return row.in_queue || ACTIVE_STATES.has(row.state);
+}
+
+function experimentColumns(mission: string) {
+  const column = columnsOf<Experiment>();
+  return [
+    column.accessor("name", {
+      header: "Experiment",
+      cell: (cell) => (
+        <AnchorLink
+          to="/missions/$mission/experiments/$"
+          params={{ mission, _splat: cell.getValue() }}
+          ff="monospace"
+          size="sm"
+        >
+          {cell.getValue()}
+        </AnchorLink>
+      ),
+    }),
+    column.accessor("values", { header: "Values", enableSorting: false }),
+    column.accessor("state", { header: "State", cell: (cell) => <StateBadge state={cell.getValue()} /> }),
+    column.accessor("attempt", { header: "Attempt" }),
+    column.accessor((row) => row.waiting ?? row.detail, { id: "detail", header: "Detail", enableSorting: false }),
+  ];
+}
+
+const stepColumn = columnsOf<Experiment>();
+const stepColumns = [
+  stepColumn.accessor("name", { header: "Step" }),
+  stepColumn.accessor("state", { header: "State", cell: (cell) => <StateBadge state={cell.getValue()} /> }),
+  stepColumn.accessor((row) => row.waiting ?? row.detail, { id: "detail", header: "Detail", enableSorting: false }),
+];
+
+function MissionTimeline({ mission }: { mission: string }) {
+  const url = streamUrl("/api/v1/missions/{mission}/events", { path: { mission }, query: { types: TIMELINE_TYPES } });
+  const timeline = useStream(url, foldTimeline, []);
+  if (timeline.error) return <ErrorPanel error={timeline.error} title="Its events could not be read" />;
+  if (timeline.state.length === 0) {
+    return (
+      <Text size="sm" c="dimmed">
+        no events yet
+      </Text>
+    );
+  }
+  return (
+    <Timeline active={timeline.state.length} bulletSize={12} lineWidth={2}>
+      {timeline.state.map((event) => (
+        <Timeline.Item key={`${event.epoch}:${event.seq}`} title={describe(event)}>
+          <Tooltip label={at(event.time)}>
+            <Text size="xs" c="dimmed" w="fit-content">
+              {ago(event.time)}
+            </Text>
+          </Tooltip>
+        </Timeline.Item>
+      ))}
+    </Timeline>
+  );
+}
+
+export function MissionPage({ mission }: { mission: string }) {
+  const status = useDomain(
+    "/api/v1/missions/{mission}",
+    { params: { path: { mission } } },
+    {
+      refetchInterval: (query) => {
+        const data = query.state.data;
+        return data && [...data.experiments, ...data.steps].some(isActive) ? REFRESH_MS : false;
+      },
+    },
+  );
+  return (
+    <Loading query={status}>
+      {(data) => (
+        <Stack>
+          <Group justify="space-between">
+            <Title order={3} ff="monospace">
+              {data.mission.mission}
+            </Title>
+            <StateBadge state={data.mission.status} />
+          </Group>
+          <Text size="sm" c="dimmed">
+            on <b>{data.host.name}</b> ({data.host.transport}) · launched {ago(data.mission.created)} ·{" "}
+            {data.mission.attempts.length} attempt{data.mission.attempts.length === 1 ? "" : "s"}
+            {data.mission.description ? ` · ${data.mission.description}` : ""}
+          </Text>
+          {(data.problem ?? data.mission.error) && (
+            <Alert color="red" title="The mission says">
+              {data.problem ?? data.mission.error}
+            </Alert>
+          )}
+          {data.warnings.map((warning) => (
+            <Text key={warning} size="sm" c="yellow">
+              {warning}
+            </Text>
+          ))}
+          <Title order={4}>Experiments</Title>
+          <DataTable rows={data.experiments} columns={experimentColumns(mission)} rowKey={(row) => row.name} label="Experiments" />
+          {data.steps.length > 0 && (
+            <>
+              <Title order={4}>Setup steps</Title>
+              <DataTable rows={data.steps} columns={stepColumns} rowKey={(row) => row.name} label="Setup steps" />
+            </>
+          )}
+          <Title order={4}>Its events</Title>
+          <MissionTimeline mission={mission} />
+        </Stack>
+      )}
+    </Loading>
+  );
+}
