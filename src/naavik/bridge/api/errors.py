@@ -77,14 +77,16 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
     problems), by its type (the most specific first), never by its message.
     An operation's failure is recorded in the same shape."""
     from naavik.bridge.operations import OperationEnded, PreparedGone
+    from naavik.config_files import ConfigFileError
     from naavik.launcher.actions.cancellation import OperationCancelled
     from naavik.launcher.ports.ssh import TransportError
     from naavik.launcher.services.mission_lock import MissionLocked
-
     from naavik.runs.__main__ import RunsError
 
     message = str(error)
     if isinstance(error, PlanError):
+        if any(problem.kind is ProblemKind.CONFLICT for problem in error.located):
+            return 409, "conflict", message, tuple(error.located)
         return 422, "invalid", message, tuple(error.located)
     by_type = [
         (PreparedGone, 410, "prepared_gone"),
@@ -97,6 +99,7 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
         (TransportError, 502, "host_unreachable"),
         (HpcError, 400, "failed"),
         (RunsError, 400, "failed"),
+        (ConfigFileError, 422, "invalid_config"),
     ]
     for kind, status, code in by_type:
         if isinstance(error, kind):
@@ -130,11 +133,15 @@ def install(app: FastAPI) -> None:
     async def _failed(request: Request, error: HpcError) -> JSONResponse:
         return error_response(*domain_error(error))
 
+    from naavik.config_files import ConfigFileError
     from naavik.runs.__main__ import RunsError
 
-    @app.exception_handler(RunsError)
-    async def _runs_failed(request: Request, error: RunsError) -> JSONResponse:
+    # Domain errors that are not HpcErrors, answered the same way.
+    async def _domain_failed(request: Request, error: Exception) -> JSONResponse:
         return error_response(*domain_error(error))
+
+    for kind in (RunsError, ConfigFileError):
+        app.add_exception_handler(kind, _domain_failed)
 
     @app.exception_handler(CatalogError)
     async def _no_catalog(request: Request, error: CatalogError) -> JSONResponse:

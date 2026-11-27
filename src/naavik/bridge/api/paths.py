@@ -25,3 +25,31 @@ def confined(path: str | os.PathLike, roots: Iterable[Path], *, what: str = "pat
     raise ApiError(403, "path_outside", f"{what} {os.fspath(path)!r} is outside the folders the "
                    "bridge may use", [Problem(f"{resolved} is outside {', '.join(map(str, roots))}",
                                               ProblemKind.INVALID_VALUE, Location(file=os.fspath(path)))])
+
+
+class ConfinedFiles:
+    """A config reader (`config_files.ConfigReader`) of the files inside
+    `roots` only: a session file, or a file it includes, outside them is
+    not read (`ConfigFileError` naming it), so an include cannot make the
+    bridge read elsewhere."""
+
+    def __init__(self, roots: Iterable[Path]):
+        from naavik.config_files import LocalFiles
+
+        self._roots = [Path(root).resolve() for root in roots]
+        self._files = LocalFiles()
+
+    def inside(self, path: str | os.PathLike) -> bool:
+        resolved = Path(path).resolve()
+        return any(resolved == root or resolved.is_relative_to(root) for root in self._roots)
+
+    def read(self, path: str) -> bytes | None:
+        from naavik.config_files import ConfigFileError
+
+        if not self.inside(path):
+            raise ConfigFileError(f"{path} is outside the folders the bridge may read "
+                                  f"({', '.join(map(str, self._roots))})")
+        return self._files.read(path)
+
+    def resolve(self, path: str, relative_to: str | None) -> str:
+        return self._files.resolve(path, relative_to)

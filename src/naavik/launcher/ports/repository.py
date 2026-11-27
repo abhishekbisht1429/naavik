@@ -124,6 +124,14 @@ class GitRepository:
             raise HpcError(f"{what} failed: {result.stderr.decode().strip()}")
         return result.stdout.decode()
 
+    def working_files(self, *patterns: str) -> list[str]:
+        """The working tree's files matching `patterns` (git pathspecs, such
+        as `*.yaml`): tracked ones, and untracked ones `.gitignore` does not
+        exclude, relative to the root, sorted."""
+        listed = self._must(["ls-files", "--cached", "--others", "--exclude-standard", "-z",
+                             "--", *patterns], "git ls-files")
+        return sorted({name for name in listed.split("\0") if name and (self.root / name).is_file()})
+
     def snapshot(self, limit: int) -> Snapshot:
         """The working tree as a commit on HEAD: tracked changes and untracked
         files that `.gitignore` does not exclude. Made with a temporary index,

@@ -500,3 +500,31 @@ def test_a_grouped_entry_turned_into_a_plain_value_round_trips(base):
     assert resolve(start_edit(base, overrides=overrides), owned=()).session == {
         **{key: value for key, value in edited.items() if key != "hooks"}, "hooks": {},
         "checkpointer": None}
+
+
+# the session files of a repository -----------------------------------------------------------
+
+
+def test_the_session_files_of_a_repository_are_those_with_a_session_at_their_top(tmp_path):
+    import subprocess
+
+    from naavik.launcher.config.edits import is_session_file, session_files
+
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "model.yaml").write_text(MODEL)
+    (tmp_path / "base.yaml").write_text(BASE)
+    (tmp_path / "earlier.yml").write_text("sessions:\n  - session_config: {max_iterations: 1}\n")
+    (tmp_path / "missing.yaml").write_text("includes: [nowhere.yaml]\n")
+    (tmp_path / "mission.yaml").write_text("groups: {}\n")
+    (tmp_path / "not-yaml.yaml").write_text("key: [unclosed\n")
+    (tmp_path / "list.yaml").write_text("- 1\n")
+    (tmp_path / ".gitignore").write_text("ignored.yaml\n")
+    (tmp_path / "ignored.yaml").write_text(MODEL)
+
+    found = {item.path: item.problem for item in session_files(tmp_path)}
+    assert set(found) == {"model.yaml", "base.yaml", "earlier.yml", "missing.yaml"}
+    assert found["base.yaml"] is None and found["earlier.yml"] is None
+    assert "nowhere.yaml" in found["missing.yaml"]
+    assert not is_session_file(tmp_path / "mission.yaml")
+    assert not is_session_file(tmp_path / "not-yaml.yaml")
+    assert not is_session_file(tmp_path / "does-not-exist.yaml")

@@ -134,6 +134,23 @@ So far the API reads (`GET`; the OpenAPI description is
 | `/runs?cursor&limit`, `/runs/RUN`, `/runs/A/diff/B?all_keys` | the run registry, as `naavik runs list / show / diff` (a run by the start of its id) |
 | `/catalog/components[/NAME]`, `/catalog/roles`, `/catalog/events` (`?session_type&components_package`) | the repository's component catalog, read in a separate process, so the project's code never runs in the bridge |
 
+It reads and edits the repository's session files (every `.yaml` / `.yml`
+file of its working tree with `session_config` or `includes` at its top):
+
+| Route | Gives |
+|---|---|
+| `/configs` | the session files, each with why it does not load (`problem`) |
+| `/configs/PATH` | one: its text as written, its content's `sha256`, the files it is built from, and the session they make as a tree: mappings, lists, and scalars as written (`text` and `tag`, never a bare number: `3e-4` stays `3e-4`), each with its origin (the file setting it, an override, or the framework) |
+| `POST /configs/resolve` | an edit (`base_file`, the `sources` as read, `overrides`: each a `value` as `{text, tag}`, a `value_yaml` for a mapping or list, or `remove`) as the session it makes now; `conflict` when a file it started from changed since |
+| `POST /configs` | an edit saved as a session file (`target`), the base's comments and text kept (`201`) |
+
+Every path is the repository's: one leading out of it, through `..`, a
+link or an include, is refused (`403` `path_outside`; an include, `422`
+`invalid_config`). A save writes only a `.yaml` / `.yml` session file there:
+never the project file, `.git/`, or a file that is not a session file (`403`
+`not_writable`); over an existing one only with `expected_sha256`, its hash
+as read (`409` `conflict` otherwise, or when it changed since).
+
 It also runs what `naavik resume`, `cancel`, `fetch` and `runs sync` do, as
 operations, in two steps: `POST /operations/KIND/prepare` (KIND: `resume`,
 `cancel`, `fetch`, `sync`; the body as the command's options) answers what

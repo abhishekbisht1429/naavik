@@ -330,6 +330,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/configs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Configs
+         * @description The repository's session files: every `.yaml` / `.yml` file of its
+         *     working tree with a session at its top.
+         */
+        get: operations["configs_api_v1_configs_get"];
+        put?: never;
+        /**
+         * Save Config
+         * @description Save an edit as a session file of the repository, the base's
+         *     comments and text kept.
+         */
+        post: operations["save_config_api_v1_configs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/configs/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Config
+         * @description A session file of the repository, as written and as the session it
+         *     makes (its includes merged).
+         */
+        get: operations["config_api_v1_configs__path__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/configs/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Edit
+         * @description The session an edit makes, as its base is now.
+         */
+        post: operations["resolve_edit_api_v1_configs_resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/resume/prepare": {
         parameters: {
             query?: never;
@@ -719,6 +786,39 @@ export interface components {
             };
         };
         /**
+         * ConfigSourceView
+         * @description A file a config is built from: its path, its content's hash, and the
+         *     file that includes it (None: the file itself).
+         */
+        ConfigSourceView: {
+            /** Path */
+            path: string;
+            /** Sha256 */
+            sha256: string;
+            /** Included By */
+            included_by: string | null;
+        };
+        /**
+         * ConfigView
+         * @description A session file: its text as written, its content's hash (what a save
+         *     over it expects), the files it is built from, and the session they make
+         *     as a tree.
+         */
+        ConfigView: {
+            /** Path */
+            path: string;
+            /** Sha256 */
+            sha256: string;
+            /** Text */
+            text: string;
+            /** Sources */
+            sources: components["schemas"]["ConfigSourceView"][];
+            /** Session */
+            session: components["schemas"]["ScalarNode"] | components["schemas"]["MappingNode"] | components["schemas"]["ListNode"];
+            /** Problems */
+            problems: components["schemas"]["ErrorProblem"][];
+        };
+        /**
          * Confirmation
          * @description Run the prepared operation `prepared`.
          */
@@ -739,6 +839,32 @@ export interface components {
             local: boolean;
             /** Description */
             description: string | null;
+        };
+        /**
+         * Edit
+         * @description A session file (`base_file`), the files it was built from when the
+         *     edit started, and the overrides on top.
+         */
+        Edit: {
+            /** Base File */
+            base_file: string;
+            /** Sources */
+            sources: components["schemas"]["EditSource"][];
+            /**
+             * Overrides
+             * @default []
+             */
+            overrides: components["schemas"]["Override"][];
+        };
+        /**
+         * EditSource
+         * @description A file the edit started from, as `GET /configs/{path}` gave it.
+         */
+        EditSource: {
+            /** Path */
+            path: string;
+            /** Sha256 */
+            sha256: string;
         };
         /**
          * ErrorBody
@@ -966,6 +1092,33 @@ export interface components {
             /** Task */
             task: string | null;
         };
+        /** ListNode */
+        ListNode: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "list";
+            /** Items */
+            items: (components["schemas"]["ScalarNode"] | components["schemas"]["MappingNode"] | components["schemas"]["ListNode"])[];
+        };
+        /** MappingEntry */
+        MappingEntry: {
+            /** Key */
+            key: string;
+            /** Node */
+            node: components["schemas"]["ScalarNode"] | components["schemas"]["MappingNode"] | components["schemas"]["ListNode"];
+        };
+        /** MappingNode */
+        MappingNode: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "mapping";
+            /** Entries */
+            entries: components["schemas"]["MappingEntry"][];
+        };
         /**
          * Meta
          * @description The bridge a client talks to.
@@ -1069,6 +1222,26 @@ export interface components {
             result: (components["schemas"]["ResumeDone"] | components["schemas"]["CancelDone"] | components["schemas"]["FetchDone"] | components["schemas"]["SyncDone"]) | null;
             error: components["schemas"]["ErrorBody"] | null;
         };
+        /**
+         * Override
+         * @description One override of an edit (a recipe's `{component?, path, value}`):
+         *     a scalar as `value`, a mapping or list as YAML text (`value_yaml`), or
+         *     `remove`; exactly one.
+         */
+        Override: {
+            /** Component */
+            component?: string | null;
+            /** Path */
+            path: string;
+            value?: components["schemas"]["ScalarValue"] | null;
+            /** Value Yaml */
+            value_yaml?: string | null;
+            /**
+             * Remove
+             * @default false
+             */
+            remove: boolean;
+        };
         /** Page[OperationView] */
         Page_OperationView_: {
             /** Items */
@@ -1155,6 +1328,20 @@ export interface components {
              */
             expires: string;
             summary: components["schemas"]["SyncSummary"];
+        };
+        /**
+         * ResolvedView
+         * @description What an edit makes of its base now: the session as a tree (each
+         *     value's origin), and its problems (a conflict when a file it started
+         *     from changed since).
+         */
+        ResolvedView: {
+            /** Session */
+            session: components["schemas"]["ScalarNode"] | components["schemas"]["MappingNode"] | components["schemas"]["ListNode"];
+            /** Problems */
+            problems: components["schemas"]["ErrorProblem"][];
+            /** Conflict */
+            conflict: boolean;
         };
         /**
          * ResumeDone
@@ -1356,6 +1543,66 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * SaveAs
+         * @description Write `edit` as the session file `target` (the repository's): a new
+         *     file, or an existing session file whose content's hash is
+         *     `expected_sha256` (as read).
+         */
+        SaveAs: {
+            edit: components["schemas"]["Edit"];
+            /** Target */
+            target: string;
+            /** Expected Sha256 */
+            expected_sha256?: string | null;
+        };
+        /** Saved */
+        Saved: {
+            /** Path */
+            path: string;
+            /** Sha256 */
+            sha256: string;
+        };
+        /**
+         * ScalarNode
+         * @description A scalar as written (`text`) and what it reads as (`tag`: null,
+         *     bool, int, float, str): never a bare number, so `3e-4` stays `3e-4`.
+         */
+        ScalarNode: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "scalar";
+            /** Text */
+            text: string;
+            /** Tag */
+            tag: string;
+            origin: components["schemas"]["ValueOrigin"] | null;
+        };
+        /**
+         * ScalarValue
+         * @description A scalar as text and YAML tag (`edits.ScalarText`).
+         */
+        ScalarValue: {
+            /** Text */
+            text: string;
+            /**
+             * Tag
+             * @enum {string}
+             */
+            tag: "null" | "bool" | "int" | "float" | "str";
+        };
+        /**
+         * SessionFileView
+         * @description A session file of the repository (`edits.SessionFile`).
+         */
+        SessionFileView: {
+            /** Path */
+            path: string;
+            /** Problem */
+            problem: string | null;
+        };
         /** SkippedExperiment */
         SkippedExperiment: {
             /** Task */
@@ -1475,6 +1722,19 @@ export interface components {
             name: string;
             /** Reason */
             reason: string;
+        };
+        /**
+         * ValueOrigin
+         * @description Where a value comes from (`edits.Origin`): `base` (set by `file`),
+         *     `override` (the edit's override number `override`), or `framework`.
+         */
+        ValueOrigin: {
+            /** Kind */
+            kind: string;
+            /** File */
+            file: string | null;
+            /** Override */
+            override: number | null;
         };
     };
     responses: never;
@@ -2006,6 +2266,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventType"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    configs_api_v1_configs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionFileView"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    save_config_api_v1_configs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveAs"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    config_api_v1_configs__path__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    resolve_edit_api_v1_configs_resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Edit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolvedView"];
                 };
             };
             /** @description an error, in the one shape */

@@ -1132,6 +1132,167 @@
         }
       }
     },
+    "/api/v1/configs": {
+      "get": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Configs",
+        "description": "The repository's session files: every `.yaml` / `.yml` file of its\nworking tree with a session at its top.",
+        "operationId": "configs_api_v1_configs_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionFileView"
+                  },
+                  "type": "array",
+                  "title": "Response Configs Api V1 Configs Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Save Config",
+        "description": "Save an edit as a session file of the repository, the base's\ncomments and text kept.",
+        "operationId": "save_config_api_v1_configs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAs"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/configs/{path}": {
+      "get": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Config",
+        "description": "A session file of the repository, as written and as the session it\nmakes (its includes merged).",
+        "operationId": "config_api_v1_configs__path__get",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/configs/resolve": {
+      "post": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Resolve Edit",
+        "description": "The session an edit makes, as its base is now.",
+        "operationId": "resolve_edit_api_v1_configs_resolve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Edit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolvedView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/operations/resume/prepare": {
       "post": {
         "tags": [
@@ -2064,6 +2225,100 @@
         "title": "Component",
         "description": "A registered component (`catalog.ComponentEntry`)."
       },
+      "ConfigSourceView": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "included_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Included By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "sha256",
+          "included_by"
+        ],
+        "title": "ConfigSourceView",
+        "description": "A file a config is built from: its path, its content's hash, and the\nfile that includes it (None: the file itself)."
+      },
+      "ConfigView": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigSourceView"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScalarNode"
+              },
+              {
+                "$ref": "#/components/schemas/MappingNode"
+              },
+              {
+                "$ref": "#/components/schemas/ListNode"
+              }
+            ],
+            "title": "Session",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "list": "#/components/schemas/ListNode",
+                "mapping": "#/components/schemas/MappingNode",
+                "scalar": "#/components/schemas/ScalarNode"
+              }
+            }
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "sha256",
+          "text",
+          "sources",
+          "session",
+          "problems"
+        ],
+        "title": "ConfigView",
+        "description": "A session file: its text as written, its content's hash (what a save\nover it expects), the files it is built from, and the session they make\nas a tree."
+      },
       "Confirmation": {
         "properties": {
           "prepared": {
@@ -2113,6 +2368,55 @@
         ],
         "title": "Dependency",
         "description": "A component another requires (`catalog.Dependency`)."
+      },
+      "Edit": {
+        "properties": {
+          "base_file": {
+            "type": "string",
+            "title": "Base File"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/EditSource"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/Override"
+            },
+            "type": "array",
+            "title": "Overrides",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "base_file",
+          "sources"
+        ],
+        "title": "Edit",
+        "description": "A session file (`base_file`), the files it was built from when the\nedit started, and the overrides on top."
+      },
+      "EditSource": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "title": "EditSource",
+        "description": "A file the edit started from, as `GET /configs/{path}` gave it."
       },
       "ErrorBody": {
         "properties": {
@@ -2700,6 +3004,104 @@
         "title": "JobToCancel",
         "description": "A job a cancel stops (`services.control.Cancel`)."
       },
+      "ListNode": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "list",
+            "title": "Kind",
+            "default": "list"
+          },
+          "items": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ScalarNode"
+                },
+                {
+                  "$ref": "#/components/schemas/MappingNode"
+                },
+                {
+                  "$ref": "#/components/schemas/ListNode"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "list": "#/components/schemas/ListNode",
+                  "mapping": "#/components/schemas/MappingNode",
+                  "scalar": "#/components/schemas/ScalarNode"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ListNode"
+      },
+      "MappingEntry": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "node": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScalarNode"
+              },
+              {
+                "$ref": "#/components/schemas/MappingNode"
+              },
+              {
+                "$ref": "#/components/schemas/ListNode"
+              }
+            ],
+            "title": "Node",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "list": "#/components/schemas/ListNode",
+                "mapping": "#/components/schemas/MappingNode",
+                "scalar": "#/components/schemas/ScalarNode"
+              }
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "node"
+        ],
+        "title": "MappingEntry"
+      },
+      "MappingNode": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "mapping",
+            "title": "Kind",
+            "default": "mapping"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/MappingEntry"
+            },
+            "type": "array",
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entries"
+        ],
+        "title": "MappingNode"
+      },
       "Meta": {
         "properties": {
           "naavik_version": {
@@ -3093,6 +3495,57 @@
         "title": "OperationView",
         "description": "An operation (`naavik.bridge.operations.Operation`)."
       },
+      "Override": {
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScalarValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value_yaml": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Yaml"
+          },
+          "remove": {
+            "type": "boolean",
+            "title": "Remove",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "title": "Override",
+        "description": "One override of an edit (a recipe's `{component?, path, value}`):\na scalar as `value`, a mapping or list as YAML text (`value_yaml`), or\n`remove`; exactly one."
+      },
       "Page_OperationView_": {
         "properties": {
           "items": {
@@ -3312,6 +3765,51 @@
           "summary"
         ],
         "title": "Prepared[SyncSummary]"
+      },
+      "ResolvedView": {
+        "properties": {
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScalarNode"
+              },
+              {
+                "$ref": "#/components/schemas/MappingNode"
+              },
+              {
+                "$ref": "#/components/schemas/ListNode"
+              }
+            ],
+            "title": "Session",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "list": "#/components/schemas/ListNode",
+                "mapping": "#/components/schemas/MappingNode",
+                "scalar": "#/components/schemas/ScalarNode"
+              }
+            }
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          },
+          "conflict": {
+            "type": "boolean",
+            "title": "Conflict"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session",
+          "problems",
+          "conflict"
+        ],
+        "title": "ResolvedView",
+        "description": "What an edit makes of its base now: the session as a tree (each\nvalue's origin), and its problems (a conflict when a file it started\nfrom changed since)."
       },
       "ResumeDone": {
         "properties": {
@@ -3841,6 +4339,141 @@
         "title": "RunSummary",
         "description": "A recorded run (`naavik.runs.registry.Run`)."
       },
+      "SaveAs": {
+        "properties": {
+          "edit": {
+            "$ref": "#/components/schemas/Edit"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "expected_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "edit",
+          "target"
+        ],
+        "title": "SaveAs",
+        "description": "Write `edit` as the session file `target` (the repository's): a new\nfile, or an existing session file whose content's hash is\n`expected_sha256` (as read)."
+      },
+      "Saved": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "title": "Saved"
+      },
+      "ScalarNode": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "scalar",
+            "title": "Kind",
+            "default": "scalar"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "tag": {
+            "type": "string",
+            "title": "Tag"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "tag",
+          "origin"
+        ],
+        "title": "ScalarNode",
+        "description": "A scalar as written (`text`) and what it reads as (`tag`: null,\nbool, int, float, str): never a bare number, so `3e-4` stays `3e-4`."
+      },
+      "ScalarValue": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "tag": {
+            "type": "string",
+            "enum": [
+              "null",
+              "bool",
+              "int",
+              "float",
+              "str"
+            ],
+            "title": "Tag"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "tag"
+        ],
+        "title": "ScalarValue",
+        "description": "A scalar as text and YAML tag (`edits.ScalarText`)."
+      },
+      "SessionFileView": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "problem"
+        ],
+        "title": "SessionFileView",
+        "description": "A session file of the repository (`edits.SessionFile`)."
+      },
       "SkippedExperiment": {
         "properties": {
           "task": {
@@ -4114,6 +4747,44 @@
           "reason"
         ],
         "title": "UnreachableHost"
+      },
+      "ValueOrigin": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "override": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "file",
+          "override"
+        ],
+        "title": "ValueOrigin",
+        "description": "Where a value comes from (`edits.Origin`): `base` (set by `file`),\n`override` (the edit's override number `override`), or `framework`."
       }
     }
   }

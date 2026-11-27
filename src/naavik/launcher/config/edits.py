@@ -133,6 +133,58 @@ def _tag_of(value: Any) -> str | None:
     return None
 
 
+# -- the session files of a repository -------------------------------------------------------
+
+#: The keys that make a file a session file, at its top (or in its
+#: earlier-form `sessions[0]`): its config, or the files it is built on.
+SESSION_FILE_KEYS = ("session_config", INCLUDES_KEY)
+
+
+@dataclass(frozen=True)
+class SessionFile:
+    """A session file of a repository: `path` (relative to its root), and
+    why it cannot be loaded (`problem`; None when it loads)."""
+
+    path: str
+    problem: str | None = None
+
+
+def is_session_file(path: str | os.PathLike, *, reader: ConfigReader | None = None) -> bool:
+    """Whether the YAML file at `path` is a session file: its top (or its
+    earlier-form `sessions[0]`) has a key of SESSION_FILE_KEYS. A file that
+    is not YAML, or cannot be read, is not."""
+    reader = reader or LocalFiles()
+    try:
+        top = yaml.load((reader.read(os.fspath(path)) or b"").decode("utf-8"), Loader=yaml_loader())
+    except (yaml.YAMLError, UnicodeDecodeError, ConfigFileError):
+        return False
+    if isinstance(top, dict) and isinstance(top.get(SESSIONS_KEY), list) and top[SESSIONS_KEY]:
+        top = top[SESSIONS_KEY][0]
+    return isinstance(top, dict) and any(key in top for key in SESSION_FILE_KEYS)
+
+
+def session_files(root: str | os.PathLike, *, reader: ConfigReader | None = None) -> list[SessionFile]:
+    """The session files (`is_session_file`) of the repository at `root`:
+    every `.yaml` / `.yml` file of its working tree (tracked, or untracked
+    and not ignored) that is one, those that do not load listed with their
+    problem. Mission and project files are not session files."""
+    from naavik.launcher.ports.repository import GitRepository
+
+    repository = GitRepository(root)
+    reader = reader or LocalFiles()
+    found = []
+    for name in repository.working_files("*.yaml", "*.yml"):
+        path = os.path.join(repository.root, name)
+        if not is_session_file(path, reader=reader):
+            continue
+        try:
+            load_session(path, reader=reader)
+            found.append(SessionFile(name))
+        except ConfigFileError as error:
+            found.append(SessionFile(name, str(error)))
+    return found
+
+
 # -- an edit and what it resolves to ----------------------------------------------------------
 
 

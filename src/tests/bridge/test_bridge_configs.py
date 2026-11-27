@@ -1,0 +1,217 @@
+"""The repository's session files through the API: listed, read as a tree
+of values (each as written, with its origin), edited, and saved as a
+session file only where the editor may write."""
+
+import hashlib
+import os
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from tests.bridge.conftest import PORT  # noqa: E402
+
+BASE = """\
+# the base experiment
+includes: [model.yaml]
+session_config:
+  max_iterations: 10   # short, to try it
+  sessions_dir: ./runs
+optimizer:
+  optimizer: {name: AdamW, kwargs: {lr: 3e-4}}
+"""
+MODEL = """\
+model: {depth: 12, width: 384}
+session_config: {rng_seed: 0}
+"""
+
+
+@pytest.fixture
+def api(api):
+    """The bridge's client, its changes coming from the bridge's own page."""
+    api.headers["Origin"] = f"http://127.0.0.1:{PORT}"
+    return api
+
+
+@pytest.fixture
+def repository(bridge_repository):
+    root = bridge_repository
+    (root / "configs").mkdir()
+    (root / "configs" / "base.yaml").write_text(BASE)
+    (root / "configs" / "model.yaml").write_text(MODEL)
+    (root / "configs" / "broken.yaml").write_text("includes: [missing.yaml]\nsession_config: {}\n")
+    (root / "mission.yaml").write_text("groups: {cpu: {experiments: []}}\n")
+    (root / "naavik-project.yaml").write_text("code: {}\n")
+    (root / "ci.yaml").write_text("on: push\n")
+    (root / ".gitignore").write_text("ignored/\n")
+    (root / "ignored").mkdir()
+    (root / "ignored" / "session.yaml").write_text(MODEL)
+    return root
+
+
+def config(api, path="configs/base.yaml") -> dict:
+    response = api.get(f"/api/v1/configs/{path}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def at(node: dict, *keys):
+    """The node at `keys` in a config tree."""
+    for key in keys:
+        if node["kind"] == "mapping":
+            node = next(entry["node"] for entry in node["entries"] if entry["key"] == key)
+        else:
+            node = node["items"][key]
+    return node
+
+
+def edit_of(read: dict, *overrides) -> dict:
+    return {"base_file": read["path"], "sources": [{"path": s["path"], "sha256": s["sha256"]}
+                                                   for s in read["sources"]],
+            "overrides": list(overrides)}
+
+
+# -- listing and reading ---------------------------------------------------------------------
+
+
+def test_the_session_files_of_the_repository_are_listed_with_their_problems(repository, api):
+    listed = {item["path"]: item["problem"] for item in api.get("/api/v1/configs").json()}
+    assert set(listed) == {"configs/base.yaml", "configs/model.yaml", "configs/broken.yaml"}
+    assert listed["configs/base.yaml"] is None and "missing.yaml" in listed["configs/broken.yaml"]
+
+
+def test_a_config_is_read_as_written_and_as_the_session_it_makes(repository, api):
+    read = config(api)
+    assert read["text"] == BASE and read["problems"] == []
+    assert read["sha256"] == hashlib.sha256(BASE.encode()).hexdigest()
+    assert [(s["path"], s["included_by"]) for s in read["sources"]] == [
+        ("configs/base.yaml", None), ("configs/model.yaml", "configs/base.yaml")]
+    lr = at(read["session"], "optimizer", "optimizer", "kwargs", "lr")
+    assert lr == {"kind": "scalar", "text": "3e-4", "tag": "float",
+                  "origin": {"kind": "base", "file": "configs/base.yaml", "override": None}}
+    assert at(read["session"], "session_config", "rng_seed")["origin"]["file"] == "configs/model.yaml"
+    assert at(read["session"], "model", "depth")["text"] == "12"
+
+
+@pytest.mark.parametrize("path, status, code", [
+    ("%2E%2E/outside.yaml", 403, "path_outside"),
+    ("%2E%2E%2Foutside.yaml", 403, "path_outside"),
+    ("ci.txt", 403, "not_a_config"),
+    ("configs/nowhere.yaml", 404, "not_found"),
+])
+def test_a_config_is_read_only_inside_the_repository(repository, api, path, status, code):
+    (repository / "ci.txt").write_text("x")
+    response = api.get(f"/api/v1/configs/{path}")
+    assert (response.status_code, response.json()["code"]) == (status, code)
+
+
+def test_a_link_or_an_include_leading_out_of_the_repository_is_not_followed(repository, api, tmp_path):
+    (tmp_path / "secret.yaml").write_text("session_config: {rng_seed: 1}\n")
+    os.symlink(tmp_path / "secret.yaml", repository / "linked.yaml")
+    assert api.get("/api/v1/configs/linked.yaml").json()["code"] == "path_outside"
+    (repository / "escapes.yaml").write_text(f"includes: [{tmp_path / 'secret.yaml'}]\n")
+    response = api.get("/api/v1/configs/escapes.yaml")
+    assert (response.status_code, response.json()["code"]) == (422, "invalid_config")
+    assert "outside the folders the bridge may read" in response.json()["message"]
+
+
+# -- edits -----------------------------------------------------------------------------------
+
+
+def test_an_edit_resolves_to_the_session_with_each_overrides_origin(repository, api):
+    read = config(api)
+    body = edit_of(read,
+                   {"path": "session_config.max_iterations", "value": {"text": "5", "tag": "int"}},
+                   {"path": "model", "value_yaml": "{depth: 6, width: 192}"},
+                   {"path": "optimizer.optimizer.kwargs.lr", "value": {"text": "1.0e-4", "tag": "float"}})
+    resolved = api.post("/api/v1/configs/resolve", json=body).json()
+    assert resolved["problems"] == [] and resolved["conflict"] is False
+    iterations = at(resolved["session"], "session_config", "max_iterations")
+    assert iterations["text"] == "5" and iterations["origin"] == {"kind": "override", "file": None,
+                                                                 "override": 0}
+    assert at(resolved["session"], "model", "width")["origin"]["override"] == 1
+    assert at(resolved["session"], "optimizer", "optimizer", "kwargs", "lr")["tag"] == "float"
+
+
+def test_an_override_removing_a_value_leaves_it_out(repository, api):
+    read = config(api)
+    resolved = api.post("/api/v1/configs/resolve", json=edit_of(
+        read, {"path": "optimizer", "remove": True})).json()
+    assert "optimizer" not in [entry["key"] for entry in resolved["session"]["entries"]]
+
+
+@pytest.mark.parametrize("override", [
+    {"path": "session_config.max_iterations"},
+    {"path": "session_config.max_iterations", "value": {"text": "5", "tag": "int"}, "remove": True},
+    {"path": "session_config.max_iterations", "value": {"text": "yes", "tag": "int"}},
+    {"path": "model", "value_yaml": "{depth: [unclosed"},
+])
+def test_an_override_that_is_not_one_value_is_refused(repository, api, override):
+    response = api.post("/api/v1/configs/resolve", json=edit_of(config(api), override))
+    assert (response.status_code, response.json()["code"]) == (422, "invalid_request")
+
+
+def test_an_edit_whose_include_changed_since_it_started_is_a_conflict(repository, api):
+    read = config(api)
+    (repository / "configs" / "model.yaml").write_text(MODEL + "# changed\n")
+    resolved = api.post("/api/v1/configs/resolve", json=edit_of(read)).json()
+    assert resolved["conflict"] is True
+    (problem,) = resolved["problems"]
+    assert problem["kind"] == "conflict" and problem["location"]["file"] == "configs/model.yaml"
+
+
+# -- saving ----------------------------------------------------------------------------------
+
+
+def test_an_edit_saved_as_a_new_session_file_keeps_the_base_comments(repository, api):
+    read = config(api)
+    body = {"edit": edit_of(read, {"path": "session_config.max_iterations",
+                                   "value": {"text": "5", "tag": "int"}}),
+            "target": "configs/short.yaml"}
+    saved = api.post("/api/v1/configs", json=body)
+    assert saved.status_code == 201, saved.text
+    written = (repository / "configs" / "short.yaml").read_text()
+    assert saved.json() == {"path": "configs/short.yaml",
+                            "sha256": hashlib.sha256(written.encode()).hexdigest()}
+    assert "# the base experiment" in written and "max_iterations: 5" in written
+    assert at(config(api, "configs/short.yaml")["session"], "session_config", "max_iterations")["text"] == "5"
+
+
+def test_an_existing_session_file_is_written_over_only_as_it_was_read(repository, api):
+    (repository / "configs" / "earlier.yaml").write_text(BASE)
+    read = config(api)
+    change = {"path": "session_config.max_iterations", "value": {"text": "7", "tag": "int"}}
+    over = {"edit": edit_of(read, change), "target": "configs/earlier.yaml"}
+    refused = api.post("/api/v1/configs", json=over)
+    assert (refused.status_code, refused.json()["code"]) == (409, "conflict")
+    stale = api.post("/api/v1/configs", json={**over, "expected_sha256": "0" * 64})
+    assert (stale.status_code, stale.json()["code"]) == (409, "conflict")
+    current = config(api, "configs/earlier.yaml")["sha256"]
+    assert api.post("/api/v1/configs", json={**over, "expected_sha256": current}).status_code == 201
+    assert "max_iterations: 7" in (repository / "configs" / "earlier.yaml").read_text()
+
+
+@pytest.mark.parametrize("target, code", [
+    ("mission.yaml", "not_writable"),
+    ("ci.yaml", "not_writable"),
+    ("naavik-project.yaml", "not_writable"),
+    (".git/config.yaml", "not_writable"),
+    ("../elsewhere.yaml", "path_outside"),
+    ("configs/notes.txt", "not_a_config"),
+])
+def test_the_editor_writes_only_session_files_inside_the_repository(repository, api, target, code):
+    before = {path: path.read_bytes() for path in repository.rglob("*") if path.is_file()}
+    response = api.post("/api/v1/configs", json={"edit": edit_of(config(api)), "target": target})
+    assert (response.status_code, response.json()["code"]) == (403, code)
+    assert {path: path.read_bytes() for path in repository.rglob("*") if path.is_file()} == before
+    assert not (repository.parent / "elsewhere.yaml").exists()
+
+
+def test_a_save_through_a_link_leading_out_of_the_repository_is_refused(repository, api, tmp_path):
+    outside = tmp_path / "outside.yaml"
+    outside.write_text(MODEL)
+    os.symlink(outside, repository / "configs" / "linked.yaml")
+    response = api.post("/api/v1/configs", json={"edit": edit_of(config(api)),
+                                                 "target": "configs/linked.yaml",
+                                                 "expected_sha256": hashlib.sha256(MODEL.encode()).hexdigest()})
+    assert response.json()["code"] == "path_outside" and outside.read_text() == MODEL
