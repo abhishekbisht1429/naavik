@@ -854,7 +854,12 @@ kept on this machine in `missions/<mission-id>/events.jsonl` beside the
 receipts directory. Launch, resume and cancel change a mission one at a
 time: while one runs, another is refused with who is running it (`mission
 ... is being changed by resume (cli, pid ...)`); try again once it has
-finished.
+finished. What `resume`, `cancel` and `fetch` show before asking is what
+they do: once answered, each looks again (`resume` and `cancel` while
+holding the mission), and when it would now do something else (another
+resume ran, a job ended, a checkpoint appeared) it does nothing and says
+what changed (`... changed since this was prepared (no longer: ...; now
+also: ...)`); run it again to see what it would do now.
 
 Every log line written by naavik on the host starts with `[hpc ...]` (`[hpc
 setup ...]`, `[hpc prepare ...]`) and a UTC time. An experiment's log opens

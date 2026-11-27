@@ -11,6 +11,7 @@ from typing import Any
 
 import yaml
 
+from naavik.launcher.actions.cancellation import Cancellation, check
 from naavik.launcher.actions.hosts import HostSelection, host_ports, load_host, require_tools
 from naavik.launcher.actions.reporting import Reporter
 from naavik.launcher.errors import HpcError
@@ -47,7 +48,8 @@ class LaunchResult:
         return self.receipt.status == "submitted"
 
 
-def code_check(repository, profile, report: Reporter, *, fetch_here: bool = False):
+def code_check(repository, profile, report: Reporter, *, fetch_here: bool = False,
+               cancellation: Cancellation | None = None):
     """The compiler's `code_facts` port: every experiment config checked with
     the mission's own code before anything is staged; None (with a warning)
     when the check is turned off. `fetch_here` (launch): data the host
@@ -59,9 +61,11 @@ def code_check(repository, profile, report: Reporter, *, fetch_here: bool = Fals
         return None
 
     def port(sha, manifest, managed, tasks):
+        check(cancellation, "checking the experiment configs")
         report.progress(f"checking {len(tasks)} experiment config(s) with the code of {sha[:12]}")
         facts = evaluate_batch(sha, manifest, managed, tasks, repository, profile)
         if fetch_here and not facts.problems and profile.data is not None:
+            check(cancellation, "fetching the data the host uploads")
             _fetch_uploads_here(sha, manifest, tasks, facts, repository, profile, report)
         return facts
 
@@ -138,11 +142,14 @@ def _report_compiled(compiled, repository, report: Reporter) -> None:
 
 def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, report: Reporter,
                     jobs: Sequence[str] = (), recipes: Sequence[str] = (),
-                    fresh_env: bool = False, fetch_here: bool = False) -> CompiledMission:
+                    fresh_env: bool = False, fetch_here: bool = False,
+                    cancellation: Cancellation | None = None) -> CompiledMission:
     """Compile a committed mission file for `profile`'s host (every check;
     nothing is staged). `jobs` / `recipes` select part of it."""
     # Imported here so the command line's `--help` stays fast.
     from naavik.launcher.compile.compiler import Selection, compile_plan
+
+    check(cancellation, "compiling the mission")
 
     mission_file = Path(mission_file).resolve()
     repository = GitRepository(mission_file.parent)
@@ -154,7 +161,8 @@ def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, rep
         facts=facts_for(repository.root),
         clock=datetime.now(timezone.utc),
         fresh_env=fresh_env,
-        code_facts=code_check(repository, profile, report, fetch_here=fetch_here),
+        code_facts=code_check(repository, profile, report, fetch_here=fetch_here,
+                              cancellation=cancellation),
         selection=Selection(tuple(jobs), tuple(recipes)),
         checkpoint_facts=checkpoint_lookup(profile, report),
     )
@@ -166,7 +174,7 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
                             facts_for: FactsFactory, report: Reporter,
                             overrides: Sequence[str] = (), note: str | None = None,
                             gpus: int | None = None, walltime: str | None = None,
-                            fresh_env: bool = False):
+                            fresh_env: bool = False, cancellation: Cancellation | None = None):
     """A session file as a mission of one experiment, built from its
     repository's project file: (CompiledMission, host profile)."""
     from naavik.launcher.compile.compiler import compile_plan
@@ -174,6 +182,7 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     from naavik.launcher.ports.targets import target_of_profile
     from naavik.launcher.services import quick_run
 
+    check(cancellation, "compiling the mission")
     config = Path(session_file).resolve()
     if not config.is_file():
         raise HpcError(f"{session_file} does not exist")
@@ -201,15 +210,20 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
         manifest_path=label, repository=repository, profile=profile,
         facts=facts_for(repository.root), clock=datetime.now(timezone.utc),
         fresh_env=fresh_env, manifest_data=quick_run.manifest_bytes(manifest),
-        code_facts=code_check(repository, profile, report, fetch_here=True))
+        code_facts=code_check(repository, profile, report, fetch_here=True,
+                              cancellation=cancellation))
     _report_compiled(compiled, repository, report)
     return CompiledMission(compiled, repository, label), profile
 
 
-def launch_mission(profile, mission: CompiledMission, *, review, report: Reporter) -> LaunchResult:
+def launch_mission(profile, mission: CompiledMission, *, review, report: Reporter,
+                   cancellation: Cancellation | None = None) -> LaunchResult:
     """Stage and submit a compiled mission. `review(plan, summary) -> bool`
     decides, once the uploads are known, whether to submit. An error (and an
-    interrupt) raised once the receipt exists carries it as `.receipt`."""
+    interrupt) raised once the receipt exists carries it as `.receipt`.
+    Cancelled, it stops before staging, at the review, or before an upload
+    (OperationCancelled, the receipt saying so); once a job is submitted it
+    runs to the end, as an interrupt does."""
     from naavik.launcher.remote.runtime import current_process_owner
     from naavik.launcher.ports.targets import target_of_profile
     from naavik.launcher.scheduler import get_scheduler
@@ -217,6 +231,7 @@ def launch_mission(profile, mission: CompiledMission, *, review, report: Reporte
     from naavik.launcher.services.staging import SourceStager
     from naavik.launcher.services.submit import submit
 
+    check(cancellation, "staging the mission")
     plan = mission.plan
     for note in plan.notes:
         report.note(note)
@@ -242,6 +257,7 @@ def launch_mission(profile, mission: CompiledMission, *, review, report: Reporte
         executor=ports["executor"], submitter=ports["submitter"],
         transfer=ports["transfer"], probe=ports["probe"], owner=current_process_owner(),
         upload_limit=profile.upload_limit, review=review, progress=report.progress,
+        cancellation=cancellation,
         receipt_info={
             **target_of_profile(profile).receipt_fields(),
             **snapshot_info,

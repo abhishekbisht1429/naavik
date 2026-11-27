@@ -31,6 +31,7 @@ from naavik.launcher.ports import (
 )
 from naavik.launcher.remote import preflight
 from naavik.launcher.scheduler import get_scheduler, scheduler_of, script_path
+from naavik.launcher.actions.cancellation import Cancellation, OperationCancelled, check
 from naavik.launcher.services import receipt as receipts
 from naavik.launcher.services.artifacts import DataPreparer, DataUploader, EnvironmentCache
 from naavik.launcher.services.receipt import Receipt
@@ -122,9 +123,12 @@ def submit(
         review: Callable[[ExecutionPlan, Summary], bool] = lambda plan, summary: not summary.over_limit,
         progress: Callable[[str], None] = lambda message: None,
         receipt_info: dict | None = None,
+        cancellation: Cancellation | None = None,
 ) -> Receipt:
     """`review` sees the summary (uploads, sizes) and may decline; by default
-    it declines an upload above `upload_limit`. `confirm` is a plain yes/no."""
+    it declines an upload above `upload_limit`. `confirm` is a plain yes/no.
+    `cancellation` is checked at the review and before each upload: the
+    receipt records where it stopped (OperationCancelled)."""
     environment = EnvironmentCache(plan, filesystem, executor)
     preparer = DataPreparer(plan, filesystem, executor)
     uploader = DataUploader(plan, filesystem, transfer, probe, owner or {})
@@ -133,7 +137,7 @@ def submit(
         with MissionLock(receipt.path, operation="launch") as lock:
             _submit(plan, manifest_raw, receipt, environment, preparer, uploader,
                     stager, filesystem, executor, submitter, transfer, probe,
-                    upload_limit, confirm, review, progress)
+                    upload_limit, confirm, review, progress, cancellation)
             if receipt.status == receipts.SUBMITTED:
                 lock.emit(MissionSubmitted(
                     tuple(task.name for task in plan.tasks),
@@ -175,7 +179,7 @@ def _record_interrupt(receipt: Receipt, submitter: SchedulerSubmitter) -> None:
 
 def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager,
             filesystem, executor, submitter, transfer, probe, upload_limit, confirm,
-            review, progress) -> Receipt:
+            review, progress, cancellation=None) -> Receipt:
     skipped: set[str] = set()       # nodes whose work is already done
     try:
         if environment.managed and plan.preflight["interpreter"].get("identity"):
@@ -227,7 +231,14 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
         upload_limit=upload_limit,
         environment_ready=env_ready,
     )
-    if not (review(plan, summary) and confirm(plan)):
+    try:
+        check(cancellation, "submitting")
+        accepted = review(plan, summary) and confirm(plan)
+        check(cancellation, "submitting")
+    except OperationCancelled as stopped:
+        receipt.finish(receipts.STAGED, f"not submitted: {stopped}")
+        raise
+    if not accepted:
         reason = ("upload exceeds confirm_uploads_over and was not confirmed"
                   if summary.over_limit else "declined at confirmation")
         receipt.finish(receipts.STAGED, f"not submitted: {reason}")
@@ -235,6 +246,7 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
 
     try:
         for artifact in pending_uploads:
+            check(cancellation, f"uploading data source '{artifact.source}'")
             size = artifact.details.get("size")
             progress(f"uploading data source '{artifact.source}' "
                      f"({'' if size is None else f'{_size(size)}, '}to {artifact.location})")

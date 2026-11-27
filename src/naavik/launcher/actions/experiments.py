@@ -3,11 +3,15 @@ follow, and their logs.
 
 What changes anything is split in two: `prepare_*` reads and decides (it
 changes nothing, so a client can show the result and ask), and the call
-named after the action applies what was prepared.
+named after the action applies what was prepared. That call prepares it
+again first (under the mission lock, when it changes the mission) and
+refuses with `PlanChanged` when it would now do something else, so what
+was shown is what is done, on the mission as it is then.
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import socket
 from collections.abc import Callable, Sequence
@@ -15,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from naavik.launcher.actions.cancellation import Cancellation, check
 from naavik.launcher.actions.hosts import HostSelection, require_tools, target_ports
 from naavik.launcher.actions.receipts import (
     load_receipt,
@@ -23,7 +28,36 @@ from naavik.launcher.actions.receipts import (
     receipt_host,
 )
 from naavik.launcher.actions.reporting import Reporter
-from naavik.launcher.errors import HpcError, NotFound
+from naavik.launcher.errors import HpcError, NotFound, PlanChanged
+
+
+# -- preparing again -------------------------------------------------------------------
+
+
+def _progress_only(report: Reporter) -> Reporter:
+    """`report`, passed only progress: what preparing again finds was
+    reported when it was prepared first."""
+    from naavik.launcher.actions.reporting import OperationProgress, OperationReporter
+
+    def passed_on(data) -> None:
+        if isinstance(data, OperationProgress):
+            report.progress(data.text)
+
+    return OperationReporter(listeners=[passed_on], live_terminal=report.live_terminal)
+
+
+def _prepared_again(plan, report: Reporter):
+    """`plan` as its prepare call makes it now; PlanChanged when it would
+    do something else than it did when it was prepared."""
+    fresh = plan.again(_progress_only(report))
+    if fresh.would_do != plan.would_do:
+        was, now = set(plan.would_do), set(fresh.would_do)
+        changes = [f"no longer: {item}" for item in plan.would_do if item not in now]
+        changes += [f"now also: {item}" for item in fresh.would_do if item not in was]
+        raise PlanChanged(f"{plan.receipt['batch_id']} changed since this was prepared ("
+                          + "; ".join(changes or ["in its order"]) + "); nothing was done; "
+                          "prepare it again to see what it would do now")
+    return fresh
 
 
 # -- resume ----------------------------------------------------------------------------
@@ -41,10 +75,23 @@ class ResumePlan:
     #: Candidates resumed, and those skipped (each with its `reason`).
     chosen: list
     skipped: list
+    #: The prepare call that made this plan, made again (with a reporter).
+    again: Callable[[Reporter], "ResumePlan"] = field(kw_only=True, repr=False, compare=False)
 
     @property
     def batch_dir(self) -> str:
         return self.receipt["batch_dir"]
+
+    @property
+    def would_do(self) -> tuple[str, ...]:
+        """What resuming would do, as it is told: the attempt, and each
+        experiment with where it starts from."""
+        from naavik.launcher.services.resume import RESTART
+
+        return (f"attempt {self.attempt.attempt}", *(
+            f"{candidate.task} from "
+            f"{'its config (restarted)' if candidate.checkpoint == RESTART else candidate.checkpoint}"
+            for candidate in self.chosen))
 
 
 def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
@@ -110,20 +157,31 @@ def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSe
     attempt.skipped = skipped
     report.progress("checking the mission's source, environment, and task entry point on the host")
     resuming.check_cluster(plan, filesystem, executor, restart=bool(restarted))
-    return ResumePlan(path, data, host, bundle, ports, attempt, chosen, skipped)
+    again = functools.partial(prepare_resume, mission, receipts_dir=receipts_dir, selection=selection,
+                              changes=changes, experiments=experiments,
+                              include_failed=include_failed, checkpoints=checkpoints,
+                              restart=restart)
+    return ResumePlan(path, data, host, bundle, ports, attempt, chosen, skipped,
+                      again=lambda report: again(report=report))
 
 
-def resume_experiments(plan: ResumePlan, *, report: Reporter) -> dict:
-    """Submit a prepared resume; the attempt's receipt entry."""
+def resume_experiments(plan: ResumePlan, *, report: Reporter,
+                       cancellation: Cancellation | None = None) -> dict:
+    """Submit a prepared resume (prepared again under the mission lock:
+    PlanChanged when it would now do something else); the attempt's
+    receipt entry."""
     from naavik.launcher.services import resume as resuming
     from naavik.launcher.services.receipt import Receipt
 
     from naavik.launcher.services.mission_events import MissionAttemptStarted
     from naavik.launcher.services.mission_lock import MissionLock
 
-    receipt = Receipt(str(plan.receipt_path), plan.receipt)
-    receipt.mirror_to(plan.ports.filesystem, f"{plan.batch_dir}/receipt.json")
+    check(cancellation, "resuming")
     with MissionLock(plan.receipt_path, operation="resume") as lock:
+        plan = _prepared_again(plan, report)
+        check(cancellation, "submitting the attempt")
+        receipt = Receipt(str(plan.receipt_path), plan.receipt)
+        receipt.mirror_to(plan.ports.filesystem, f"{plan.batch_dir}/receipt.json")
         entry = resuming.submit_attempt(receipt, plan.attempt, plan.ports.filesystem,
                                         plan.scheduler.submitter(plan.ports.executor),
                                         submitted_from=socket.gethostname(),
@@ -150,6 +208,13 @@ class CancelPlan:
     chosen: list
     #: Why each other named experiment is left alone.
     skipped: list[str] = field(default_factory=list)
+    #: The prepare call that made this plan, made again (with a reporter).
+    again: Callable[[Reporter], "CancelPlan"] = field(kw_only=True, repr=False, compare=False)
+
+    @property
+    def would_do(self) -> tuple[str, ...]:
+        """The jobs cancelling would cancel, as they are told."""
+        return tuple(f"{item.label} (job {item.job_ref})" for item in self.chosen)
 
 
 @dataclass(frozen=True)
@@ -169,25 +234,35 @@ def prepare_cancel(mission: str, *, receipts_dir: Path | None, selection: HostSe
     found = mission_on_host(data, selection, report)
     live = queued_states(found.scheduler, found.ports.executor, data)
     chosen, notes = control.to_cancel(data, found.files.tables, experiments, live)
-    return CancelPlan(path, data, found.target, found.scheduler, found.ports, chosen, notes)
+    again = functools.partial(prepare_cancel, mission, receipts_dir=receipts_dir,
+                              selection=selection, experiments=experiments)
+    return CancelPlan(path, data, found.target, found.scheduler, found.ports, chosen, notes,
+                      again=lambda report: again(report=report))
 
 
-def cancel_jobs(plan: CancelPlan) -> list[Cancelled]:
-    """Cancel the prepared jobs, recording each in the receipt."""
+def cancel_jobs(plan: CancelPlan, *, report: Reporter,
+                cancellation: Cancellation | None = None) -> list[Cancelled]:
+    """Cancel the prepared jobs (prepared again under the mission lock:
+    PlanChanged when it would now cancel others), recording each in the
+    receipt. Cancelled itself, it stops before the next job, keeping those
+    already cancelled."""
     from naavik.launcher.services import control
     from naavik.launcher.services.receipt import Receipt
 
     from naavik.launcher.services.mission_events import MissionCancelRequested
     from naavik.launcher.services.mission_lock import MissionLock
 
-    receipt = Receipt(str(plan.receipt_path), plan.receipt)
-    receipt.mirror_to(plan.ports.filesystem, f"{plan.receipt['batch_dir']}/receipt.json")
-    submitter = plan.scheduler.submitter(plan.ports.executor)
+    check(cancellation, "cancelling the jobs")
     outcomes = []
     with MissionLock(plan.receipt_path, operation="cancel") as lock:
+        plan = _prepared_again(plan, report)
+        receipt = Receipt(str(plan.receipt_path), plan.receipt)
+        receipt.mirror_to(plan.ports.filesystem, f"{plan.receipt['batch_dir']}/receipt.json")
+        submitter = plan.scheduler.submitter(plan.ports.executor)
         lock.emit(MissionCancelRequested(tuple(item.label for item in plan.chosen),
                                          tuple(item.job_ref for item in plan.chosen)))
         for item in plan.chosen:
+            check(cancellation, f"cancelling {item.label}")
             result = submitter.cancel(item.job_ref)
             control.record_cancel(receipt, item, result.ok, result.detail)
             outcomes.append(Cancelled(item, result.ok, result.detail))
@@ -211,6 +286,18 @@ class FetchPlan:
     local_root: Path | None = None
     present: int = 0
     present_bytes: int = 0
+    #: The prepare call that made this plan, made again (with a reporter).
+    again: Callable[[Reporter], "FetchPlan"] = field(kw_only=True, repr=False, compare=False)
+
+    @property
+    def would_do(self) -> tuple[str, ...]:
+        """The experiments and checkpoints fetching would copy, and where
+        (not their files' sizes: a running mission's files grow)."""
+        if self.results_here is not None:
+            return (f"nothing: its results are on this machine ({self.results_here})",)
+        return (f"into {self.local_root}", *(
+            f"{task.task}{''.join(f', {relative}' for relative, _ in task.checkpoints)}"
+            for task in self.tasks))
 
     @property
     def total_bytes(self) -> int:
@@ -248,13 +335,18 @@ def prepare_fetch(mission: str, *, receipts_dir: Path | None, selection: HostSel
     from naavik.launcher.services.status import fetch_batches, missing_files, task_rows
 
     _, receipt = load_receipt(mission, receipts_dir)
+    prepare = functools.partial(prepare_fetch, mission, receipts_dir=receipts_dir,
+                                selection=selection, experiments=experiments, state=state,
+                                checkpoints=checkpoints, include=include, logs=logs,
+                                destination=destination)
+    again = lambda report: prepare(report=report)  # noqa: E731
     if not receipt.get("staged"):
         raise HpcError(f"{receipt['batch_id']} never reached the cluster ({receipt.get('status')}); "
                        "there is nothing to fetch")
     host, scheduler, _ = receipt_host(receipt, selection, report)
     if host.is_local and destination is None:
         # Its results are already on this machine; copying needs a reason.
-        return FetchPlan(receipt, host, results_here=receipt["batch_dir"])
+        return FetchPlan(receipt, host, results_here=receipt["batch_dir"], again=again)
     require_tools(*host.tools(transfer=True))
     ports = target_ports(host, report)
     executor = ports.executor
@@ -276,20 +368,30 @@ def prepare_fetch(mission: str, *, receipts_dir: Path | None, selection: HostSel
         fetching.add_logs(executor, batch_dir, receipt, tasks, listing)
     local_root = (destination or Path("hpc-results")) / receipt["batch_id"]
     present, present_bytes = fetching.already_here(listing, str(local_root))
-    return FetchPlan(receipt, host, None, ports, tasks, listing, local_root, present, present_bytes)
+    return FetchPlan(receipt, host, None, ports, tasks, listing, local_root, present, present_bytes,
+                     again=again)
 
 
-def fetch_sessions(plan: FetchPlan, *, report: Reporter) -> FetchResult:
-    """Copy the prepared files here, verify each checkpoint, write the index."""
+def fetch_sessions(plan: FetchPlan, *, report: Reporter,
+                   cancellation: Cancellation | None = None) -> FetchResult:
+    """Copy the prepared files here, verify each checkpoint, write the
+    index. Prepared again first (PlanChanged when it would now copy other
+    experiments or checkpoints), without the mission lock: fetching
+    changes nothing of the mission, and a long copy would hold up a resume
+    or a cancel."""
     from naavik.launcher.services import fetch as fetching
 
     if plan.results_here is not None:
         raise HpcError(f"{plan.receipt['batch_id']} ran on this machine; nothing to fetch")
+    check(cancellation, "fetching")
+    plan = _prepared_again(plan, report)
+    check(cancellation, "copying the files")
     batch_dir = plan.receipt["batch_dir"]
     summary = plan.ports.transfer.fetch(batch_dir, sorted(plan.files), str(plan.local_root))
     verified = {}
     for task in plan.tasks:
         for relative, _ in task.checkpoints:
+            check(cancellation, f"verifying checkpoint {relative}")
             problems = fetching.verify_checkpoint(str(plan.local_root / relative))
             verified[relative] = problems
             for problem in problems:

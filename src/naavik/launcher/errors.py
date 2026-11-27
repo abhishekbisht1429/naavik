@@ -19,6 +19,12 @@ class Ambiguous(HpcError, LookupError):
     shared by several runs); a longer name picks one."""
 
 
+class PlanChanged(HpcError):
+    """What a prepared action would do changed before it ran (the mission
+    changed meanwhile: another resume, a cancel, a job that ended); it did
+    nothing, and preparing it again shows what it would do now."""
+
+
 class ProblemKind(str, Enum):
     """What kind of problem, for a client to act on (offer the nearest key,
     add a missing one, mark a value). Clients branch on the kind, never on

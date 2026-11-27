@@ -827,7 +827,7 @@ def _cancel(args) -> int:
         if input("Cancel? [y/N] ").strip().lower() not in ("y", "yes"):
             print("not cancelled")
             return 1
-    outcomes = cancel_jobs(plan)
+    outcomes = cancel_jobs(plan, report=_REPORT)
     for outcome in outcomes:
         print(f"{'cancelled' if outcome.ok else 'could not cancel'} {outcome.item.label}: "
               f"{outcome.detail}")
