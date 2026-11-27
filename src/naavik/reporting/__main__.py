@@ -8,6 +8,7 @@ import sys
 
 from naavik.reporting.render import TABLES, render_csv, render_json, render_markdown
 from naavik.reporting.sessions import ReportError, discover_sessions
+from naavik.reporting.sources import session_roots
 from naavik.reporting.summary import (
     DEFAULT_IGNORED_KEYS,
     DEFAULT_SEED_KEYS,
@@ -45,7 +46,7 @@ def _parser(prog: str = "python -m naavik.reporting") -> argparse.ArgumentParser
                            help="also this mission (an id or its receipt): read on this machine "
                                 "when it ran here, else from its fetched copy; never "
                                 "downloaded (repeatable)")
-    summarize.add_argument("--fetched", metavar="DIR", default="hpc-results",
+    summarize.add_argument("--fetched", metavar="DIR", default=None,
                            help="where `naavik fetch` put missions from other hosts "
                                 "(default: ./hpc-results)")
     summarize.add_argument("--metric", action="append", default=[], metavar="TAG[:min|:max]",
@@ -83,72 +84,6 @@ def _parser(prog: str = "python -m naavik.reporting") -> argparse.ArgumentParser
     return parser
 
 
-def _recorded_session_dirs(prefixes: list[str]) -> list[str]:
-    """The session directories of recorded runs (`naavik runs`)."""
-    if not prefixes:
-        return []
-    from naavik.runs.registry import find_run, registry_dir
-
-    root = registry_dir()
-    if root is None:
-        raise ReportError("--runs needs the run registry, which is turned off")
-    directories = []
-    for prefix in prefixes:
-        try:
-            run = find_run(root, prefix)
-        except LookupError as error:
-            raise ReportError(str(error)) from None
-        if not run.session_dirs:
-            raise ReportError(f"run {run.run_id} has no session (it failed while building)")
-        directories += run.session_dirs
-    return directories
-
-
-def _batch_roots(batches: list[str], fetched: str) -> list[str]:
-    """The directory to read each batch from: its batch directory when it ran
-    on this machine, else its fetched copy (`naavik fetch` puts it in
-    `<fetched>/<batch-id>`); never downloaded."""
-    if not batches:
-        return []
-    import json
-
-    from naavik.launcher.errors import HpcError
-    from naavik.launcher.ports.targets import target_of_receipt
-    from naavik.launcher.services.receipt import default_receipts_dir
-    from naavik.launcher.services.status import receipt_problem
-
-    roots = []
-    for batch in batches:
-        path = batch if os.path.isfile(batch) else os.path.join(default_receipts_dir(), f"{batch}.json")
-        if not os.path.isfile(path):
-            raise ReportError(f"--mission {batch}: no receipt for it on this machine "
-                              f"(looked at {path})")
-        try:
-            receipt = json.loads(open(path, encoding="utf-8").read())
-        except (OSError, ValueError) as error:
-            raise ReportError(f"--mission {batch}: its receipt {path} cannot be read ({error})") from None
-        if problem := receipt_problem(receipt):
-            raise ReportError(f"--mission {batch}: its receipt {path} is {problem}")
-        batch_id = receipt["batch_id"]
-        try:
-            target = target_of_receipt(receipt)
-        except HpcError as error:
-            raise ReportError(f"--mission {batch}: {error}") from None
-        if target is not None and target.is_local:
-            if not os.path.isdir(receipt["batch_dir"]):
-                raise ReportError(f"--mission {batch_id} ran on this machine, but its mission "
-                                  f"directory {receipt['batch_dir']} is gone")
-            roots.append(receipt["batch_dir"])
-            continue
-        copy = os.path.join(fetched, batch_id)
-        if not os.path.isdir(copy):
-            raise ReportError(f"--mission {batch_id} ran on {target or 'another host'}; fetch "
-                              f"it first (`naavik fetch {batch_id}`), or give --fetched DIR "
-                              f"(looked at {copy})")
-        roots.append(copy)
-    return roots
-
-
 def _summarize(args) -> int:
     if args.table is not None and args.format != "csv":
         raise ReportError("--table only applies with --format csv")
@@ -156,8 +91,7 @@ def _summarize(args) -> int:
         raise ReportError("--seed-key has no effect with --no-seed-groups")
     if args.table == "groups" and args.no_seed_groups:
         raise ReportError("there is no groups table with --no-seed-groups")
-    roots = (list(args.roots) + _recorded_session_dirs(args.runs)
-             + _batch_roots(args.batch, args.fetched))
+    roots = list(args.roots) + session_roots(runs=args.runs, missions=args.batch, fetched=args.fetched)
     if not roots:
         raise ReportError("give a ROOT directory or --runs RUN (or --mission MISSION)")
     discovery = discover_sessions(*roots, include=args.include, exclude=args.exclude)

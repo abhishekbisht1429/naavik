@@ -94,7 +94,7 @@ are the readers; problems, including a file with several sessions, raise
 [Sharing configuration between files](../guide/04-configuration.md#sharing-configuration-between-files).
 
 `naavik.reporting` compares sessions (see
-[Comparing sessions](../guide/12-comparing-sessions.md)): `discover_sessions(*roots,
+[Comparing sessions](../guide/12-comparing-sessions.md)): `sources.session_roots(runs=(), missions=(), fetched=None)` gives the directories to read for recorded runs and missions (a mission where it ran when that is this machine, else its fetched copy, never downloaded; `ReportError` otherwise), as `summarize --runs/--mission` reads them; `discover_sessions(*roots,
 include=(), exclude=())` returns a `Discovery` (`roots`, `sessions`:
 `SessionRecord`s with `session_id`, `session_dir`, `attempts`, ...,
 `problems`); `summarize_sessions(discovery, metrics=(), *, tags=(), last_n=None,
@@ -105,7 +105,7 @@ ignored_keys=DEFAULT_IGNORED_KEYS, sort=None)` returns a `Summary`
 `groups`: `GroupSummary`s with `stats[(tag, field)]`: `Stats`, `shared`,
 `unknown_config_sessions`, `problems`); `render_markdown`, `render_csv(summary, table=...)` and
 `render_json` write it. A metric is a `Metric(tag, direction=None)` or the
-text `"tag[:min|:max]"`. Options that cannot be met raise `ReportError`.
+text `"tag[:min|:max]"`. Options that cannot be met raise `ReportError`. An event file is read once and remembered until it changes (another file, size or time; at most `reporting.events.REMEMBERED_POINTS` points in all), so summarizing again rereads only what grew.
 
 `naavik.functions` holds the small functions `compute` finds by
 name: `weighted_sum(*, weights=None, **terms)`; see
