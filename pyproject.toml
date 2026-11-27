@@ -49,13 +49,13 @@ vision = [
     "torchvision==0.28.0",
     "scipy",
 ]
-# The test suite's own needs: jsonschema validates the component catalog's
-# exported schemas against the built-ins' defaults and documented examples.
 # The control room's server (`naavik bridge`, naavik.bridge).
 bridge = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
 ]
+# The test suite's own needs: jsonschema validates the component catalog's
+# exported schemas against the built-ins' defaults and documented examples.
 test = [
     "jsonschema>=4.18",
     # The bridge's API tests (FastAPI's TestClient); they skip without FastAPI.
@@ -64,3 +64,7 @@ test = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+# The control room's UI, when it was built (`NAAVIK_BUILD_UI=1`, setup.py).
+"naavik.bridge.web" = ["static/*.html", "static/assets/*"]

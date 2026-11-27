@@ -10,12 +10,7 @@ import { bridgeClient } from "./api/client";
 import { BridgeProvider } from "./api/hooks";
 import { bridgeToken } from "./api/token";
 import { router } from "./app/router";
-
-/** The nonce the bridge gives the page's own style elements (its
- * Content-Security-Policy allows no others). */
-function styleNonce(): string {
-  return document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]')?.content ?? "";
-}
+import { styleNonce } from "./ui/nonce";
 
 const token = bridgeToken();
 const queries = new QueryClient({

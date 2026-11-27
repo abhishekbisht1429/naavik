@@ -118,3 +118,19 @@ def test_a_second_start_names_the_lockfile_when_it_cannot_read_it(repository, en
         fcntl.flock(handle, fcntl.LOCK_EX)
         result = run(repository, environment)
     assert result.returncode == 1 and f"it holds {lock}" in result.stderr
+
+
+def test_the_bridge_serves_its_page_and_says_when_the_ui_is_not_built(repository, environment):
+    from naavik.bridge import web
+
+    bridge = start(repository, environment, "--port", "0", "--no-browser")
+    try:
+        _, entry = held(environment)
+        page = httpx.get(f"http://127.0.0.1:{entry['port']}/missions")
+        assert page.status_code == 200 and "content-security-policy" in page.headers
+    finally:
+        bridge.terminate()
+        _, errors = bridge.communicate(timeout=30)
+    # The UI built here or not (`npm run build` writes it beside the package).
+    assert ("UI is not built" in errors) == (not web.built())
+    assert ("is not built" in page.text) == (not web.built())

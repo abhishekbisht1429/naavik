@@ -9,6 +9,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { useEffect, useRef } from "react";
 
+import { withStyleNonce } from "./nonce";
 import type { Output } from "./output";
 
 export function Terminal({ output, height = 420 }: { output: Output; height?: number }) {
@@ -20,7 +21,8 @@ export function Terminal({ output, height = 420 }: { output: Output; height?: nu
     const term = new XTerm({ convertEol: true, scrollback: 10_000, disableStdin: true, fontSize: 12 });
     const fit = new FitAddon();
     term.loadAddon(fit);
-    term.open(element.current!);
+    // Its own style elements (theme, cell sizes) take the page's nonce.
+    withStyleNonce(() => term.open(element.current!));
     terminal.current = term;
     const resize = new ResizeObserver(() => fit.fit());
     resize.observe(element.current!);

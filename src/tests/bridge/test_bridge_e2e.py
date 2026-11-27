@@ -1,0 +1,80 @@
+"""The control room end to end, in a browser: a mission launched on a local
+host, its experiment's session events and output written there, the real
+`naavik bridge` serving the built UI, and the Playwright flows of
+`bridge-ui/e2e/` against it.
+
+Skipped when the UI is not built or Playwright is not installed
+(`cd bridge-ui && npm ci && npm run build && npx playwright install
+chromium`)."""
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+import naavik  # noqa: E402
+from naavik import events  # noqa: E402
+from naavik.bridge import web  # noqa: E402
+from naavik.components.builtin.observability import SessionMetrics  # noqa: E402
+from naavik.engine.session_events import SessionProgress  # noqa: E402
+from naavik.launcher.actions.experiments import experiment_detail  # noqa: E402
+from naavik.launcher.actions.hosts import HostSelection  # noqa: E402
+from naavik.launcher.actions.reporting import OperationReporter  # noqa: E402
+from naavik.session.session_events import SESSION_EVENTS_FILE  # noqa: E402
+from tests.bridge.test_bridge_missions import hosts  # noqa: F401,E402 (fixture)
+from tests.hpc.fake_cluster import fake_cluster  # noqa: F401,E402 (fixture)
+from tests.launcher.test_local_target import launched  # noqa: F401,E402 (fixture)
+
+UI = Path(__file__).resolve().parents[3] / "bridge-ui"
+EXPERIMENT = "probes/frozen/001"
+
+pytestmark = [
+    pytest.mark.skipif(not web.built(), reason=f"the UI is not built: {web.BUILD_COMMAND}"),
+    pytest.mark.skipif(not (UI / "node_modules" / "@playwright" / "test").is_dir(),
+                       reason="Playwright is not installed: cd bridge-ui && npm ci"),
+]
+
+
+def write_what_the_experiment_did(batch_dir: Path) -> None:
+    session = batch_dir / "tasks" / EXPERIMENT / "sessions" / "session_1"
+    session.mkdir(parents=True)
+    writer = events.EventWriter(events.FileStore(session / SESSION_EVENTS_FILE))
+    writer.emit(SessionMetrics(iteration=10, max_iterations=100, loss=0.25, values={"acc": 0.9}))
+    writer.emit(SessionProgress(iteration=12, per_second=4.0, stage="training"))
+    writer.close()
+    detail = experiment_detail(batch_dir.name, EXPERIMENT, receipts_dir=None,
+                               selection=HostSelection(), report=OperationReporter())
+    log = batch_dir / detail.attempts[-1].log
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("step 1\nhello from the experiment\n")
+    config = batch_dir / "tasks" / EXPERIMENT / "config.yaml"
+    config.write_text("# written by the end-to-end test\n" + config.read_text())
+
+
+def test_the_control_room_in_a_browser(hosts, bridge_repository):  # noqa: F811
+    batch_dir, *_ = hosts
+    write_what_the_experiment_did(batch_dir)
+    source = os.path.dirname(os.path.dirname(naavik.__file__))
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [source, os.environ.get("PYTHONPATH")]))}
+    bridge = subprocess.Popen([sys.executable, "-m", "naavik.cli", "bridge", "--port", "0", "--no-browser"],
+                              cwd=bridge_repository, env=environment, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True)
+    try:
+        address = None
+        for line in bridge.stdout:
+            if found := re.search(r"http://127\.0\.0\.1:\d+/#token=\S+", line):
+                address = found.group(0)
+                break
+        assert address, f"the bridge did not start: {bridge.stderr.read() if bridge.poll() is not None else ''}"
+        flows = subprocess.run(["npx", "playwright", "test"], cwd=UI, capture_output=True, text=True,
+                               timeout=600, env={**environment, "BRIDGE_URL": address,
+                                                  "MISSION": batch_dir.name, "EXPERIMENT": EXPERIMENT})
+        assert flows.returncode == 0, flows.stdout[-6000:] + flows.stderr[-3000:]
+    finally:
+        bridge.terminate()
+        bridge.communicate(timeout=30)

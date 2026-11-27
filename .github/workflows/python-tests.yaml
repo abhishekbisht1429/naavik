@@ -50,17 +50,13 @@ jobs:
           cache: npm
           cache-dependency-path: bridge-ui/package-lock.json
 
-      - name: Install package and dependencies
+      # The UI built by the package build (setup.py), as a release is built.
+      - name: Install package and dependencies, with the UI
+        env:
+          NAAVIK_BUILD_UI: "1"
         run: |
           python -m pip install --upgrade pip
           pip install ".[vision,test,bridge]"
-
-      - name: Run the bridge's tests (the committed contract is the API's)
-        run: pytest src/tests/bridge
-
-      - name: Install the UI's dependencies
-        working-directory: bridge-ui
-        run: npm ci
 
       - name: Check the UI's generated client is current
         working-directory: bridge-ui
@@ -68,9 +64,17 @@ jobs:
           npm run api
           git diff --exit-code -- src/api/schema.d.ts
 
-      - name: Type-check, test and build the UI
+      - name: Type-check and test the UI
         working-directory: bridge-ui
         run: |
           npm run typecheck
           npm test
-          npm run build
+
+      - name: Install the browser for the end-to-end flows
+        working-directory: bridge-ui
+        run: npx playwright install --with-deps chromium
+
+      # The bridge's tests, the end-to-end flows in a browser among them, and
+      # the committed contract is the API's.
+      - name: Run the bridge's tests
+        run: pytest src/tests/bridge

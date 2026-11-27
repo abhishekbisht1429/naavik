@@ -106,11 +106,22 @@ delivery, and the JSON Schema of its data).
 
 ## `naavik bridge`
 
-The control room's server, for the repository it is started in. It needs
+The control room's server, for the repository it is started in: the
+control room's UI at its address, and its API under `/api/v1`. It needs
 `pip install 'naavik[bridge]'` (FastAPI and uvicorn); without them it exits
-with status `2` naming the extra. Also `python -m naavik.bridge`. It is
-being built: so far it reads (`GET`, under `/api/v1`; the OpenAPI
-description is `/api/v1/openapi.json`):
+with status `2` naming the extra. Also `python -m naavik.bridge`.
+
+The UI is built when naavik is installed with `NAAVIK_BUILD_UI=1 pip install
+'.[bridge]'` from a clone (it needs Node.js 22 or later; any other value
+than `0` or `1` is refused), or with `cd bridge-ui && npm ci && npm run
+build`. Without it the bridge still starts, says so, and its address shows
+how to build it; the API is served either way. Every address of the UI
+(`/missions/...`) can be opened or reloaded. Each page has its own nonce in
+its `Content-Security-Policy`: no script but the UI's, no style element
+without the nonce.
+
+So far the API reads (`GET`; the OpenAPI description is
+`/api/v1/openapi.json`):
 
 | Route | Gives |
 |---|---|
@@ -145,7 +156,11 @@ committed as `bridge-ui/openapi.json`; the UI's client is generated from it
 (`cd bridge-ui && npm run api`), and both are checked current in CI. To work
 on the UI: `naavik bridge --no-browser`, then `cd bridge-ui && npm ci && npm
 run dev` and open the dev server's address with the bridge's `#token=...`
-(`NAAVIK_BRIDGE_PORT` when the bridge is not on 8790). The UI's pages:
+(`NAAVIK_BRIDGE_PORT` when the bridge is not on 8790). The end-to-end
+flows (`bridge-ui/e2e/`, in a browser against a real bridge) run with the
+bridge's tests once the UI is built and its browser installed (`cd
+bridge-ui && npx playwright install --with-deps chromium`;
+`src/tests/bridge/test_bridge_e2e.py` skips otherwise). The UI's pages:
 the missions (filters in the address: `/missions?active=1&since=7d`), a
 mission (its experiments, steps and its own events, live), an experiment
 (its live progress and metrics, raw output from its last 256 KiB, record,

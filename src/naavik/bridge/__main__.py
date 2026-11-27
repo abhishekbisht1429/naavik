@@ -59,6 +59,7 @@ def main(argv: list[str] | None = None, prog: str = "naavik bridge") -> int:
         print(f"{prog}: needs the bridge's dependencies ({error.name} is missing): "
               "pip install 'naavik[bridge]'", file=sys.stderr)
         return 2
+    from naavik.bridge import web
     from naavik.launcher.errors import HpcError
     from naavik.launcher.ports.repository import GitRepository
 
@@ -79,10 +80,14 @@ def main(argv: list[str] | None = None, prog: str = "naavik bridge") -> int:
         token = new_token()
         claim(port, token)
         app = create_app(BridgeSettings(repository=repository), token=token, port=port)
+        web.mount(app)
         url = bridge_url(port, token)
         print(f"naavik bridge for {repository}\n  {url}\n"
               f"from another machine: ssh -L {port}:{ADDRESS}:{port} <this host>, then open the "
               "same address there", flush=True)
+        if not web.built():
+            print(f"{prog}: the control room's UI is not built (its address shows how to build "
+                  f"it): {web.BUILD_COMMAND}", file=sys.stderr, flush=True)
         if not args.no_browser:
             webbrowser.open(url)
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="off"))

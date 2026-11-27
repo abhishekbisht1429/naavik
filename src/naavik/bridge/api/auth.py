@@ -21,7 +21,7 @@ import json
 import logging
 import secrets
 
-#: Added to every response.
+#: Added to every response that does not set its own.
 SECURITY_HEADERS = (
     (b"content-security-policy", b"default-src 'self'; frame-ancestors 'none'"),
     (b"x-content-type-options", b"nosniff"),
@@ -58,7 +58,13 @@ class Guard:
 
         async def send_with_headers(message) -> None:
             if message["type"] == "http.response.start":
-                message = {**message, "headers": [*message.get("headers", []), *SECURITY_HEADERS]}
+                # A response that sets one of these itself (the UI's page sets
+                # its own Content-Security-Policy, with its styles' nonce) keeps
+                # its own: a second policy would be enforced as well.
+                headers = message.get("headers", [])
+                own = {name.lower() for name, _ in headers}
+                message = {**message, "headers": [*headers, *(header for header in SECURITY_HEADERS
+                                                              if header[0] not in own)]}
             await send(message)
 
         if refusal is not None:
