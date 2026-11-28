@@ -260,6 +260,21 @@ a doubtful comparison. Options that cannot be met, such as a `--metric` no
 session writes (the error lists the tags that exist), exit with status 2 and
 write nothing.
 
+## In the control room
+
+`naavik bridge` shows the same report in a browser, on its **Comparisons**
+page (or **Compare sessions** on a mission's page, or with runs picked on the
+runs page). Pick missions and runs, type metrics as on the command line
+(`loss:min`), and turn seed groups on or off; the address keeps all of it, so
+a comparison can be bookmarked or sent. The page shows the seed groups and
+the sessions as tables (click a metric's header to order by it, best first),
+the shared settings, and the problems, and below them each metric's curves:
+a line per session and, for each seed group, its mean with a ±std band and a
+lighter min-max band. A long curve is thinned for drawing (its highest and
+lowest points kept) and the page says so. It refreshes while sessions run.
+Like the command, it reads only what is on this machine: a mission that ran
+elsewhere is fetched first (`naavik fetch`).
+
 ## Other formats and Python
 
 `--format csv` writes one table, `--table groups` (the default) or

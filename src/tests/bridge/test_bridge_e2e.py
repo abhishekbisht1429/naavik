@@ -1,7 +1,8 @@
 """The control room end to end, in a browser: the real `naavik bridge`
 serving the built UI, and the Playwright flows of `bridge-ui/e2e/` against
 it -- a mission launched on a local host and followed to its experiment,
-and a session file edited, checked and launched there.
+a session file edited, checked and launched there, and the sessions of
+a mission compared with their curves.
 
 Skipped when the UI is not built or Playwright is not installed
 (`cd bridge-ui && npm ci && npm run build && npx playwright install
@@ -34,6 +35,8 @@ from tests.hpc.test_end_to_end import environment, session  # noqa: F401,E402 (f
 from tests.launcher.test_host_end_to_end import here  # noqa: F401,E402 (fixture)
 from tests.launcher.test_launch_session import project  # noqa: E402
 from tests.launcher.test_local_target import launched  # noqa: F401,E402 (fixture)
+from tests.reporting.test_summarize_batch import batch, receipt, receipts  # noqa: F401,E402 (fixture)
+from naavik.launcher.ports.targets import this_machine  # noqa: E402
 
 UI = Path(__file__).resolve().parents[3] / "bridge-ui"
 EXPERIMENT = "probes/frozen/001"
@@ -97,3 +100,9 @@ def test_a_session_file_is_edited_checked_and_launched_in_a_browser(tmp_path, he
     shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     run_flows(project(tmp_path), "editor.spec.ts", SESSION_FILE=BASE)
+
+
+def test_sessions_are_compared_in_a_browser(tmp_path, receipts, bridge_repository):  # noqa: F811
+    batch_dir = batch(tmp_path / "here", "sweep-1")
+    receipt(receipts, "sweep-1", batch_dir, this_machine())
+    run_flows(bridge_repository, "comparisons.spec.ts", MISSION="sweep-1")

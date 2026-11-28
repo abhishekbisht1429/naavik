@@ -205,7 +205,8 @@ run dev` and open the dev server's address with the bridge's `#token=...`
 (`NAAVIK_BRIDGE_PORT` when the bridge is not on 8790). The end-to-end
 flows (`bridge-ui/e2e/`, in a browser against a real bridge: a mission followed to
 its experiment; a session file edited, checked and launched on a local host,
-then cancelled and run again) run with the
+then cancelled and run again; a local mission's sessions compared, with their
+curves drawn) run with the
 bridge's tests once the UI is built and its browser installed (`cd
 bridge-ui && npx playwright install --with-deps chromium`;
 `src/tests/bridge/test_bridge_e2e.py` skips otherwise). The UI's pages:
