@@ -248,6 +248,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comparisons/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Sessions
+         * @description The sessions of `mission`s and `run`s compared (`summarize`): the
+         *     hyperparameters that differ, each metric per session, and sessions that
+         *     differ only in their seed grouped (mean, std, min, max).
+         */
+        get: operations["compare_sessions_api_v1_comparisons_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comparisons/curves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Curves
+         * @description The curves of `curve` tags for the sessions compared as
+         *     `/comparisons/summary` compares them: each session's, and each seed
+         *     group's band.
+         */
+        get: operations["compare_curves_api_v1_comparisons_curves_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalog/components": {
         parameters: {
             query?: never;
@@ -761,6 +805,26 @@ export interface components {
             log: string;
         };
         /**
+         * AttemptView
+         * @description One event file of a session: one launch of it (`reporting.Attempt`).
+         */
+        AttemptView: {
+            /** Path */
+            path: string;
+            /** First Wall Time */
+            first_wall_time: number | null;
+            /** Points */
+            points: number;
+            /** Damage */
+            damage: string | null;
+        };
+        /** BandPointView */
+        BandPointView: {
+            /** Step */
+            step: number;
+            stats: components["schemas"]["StatsView"];
+        };
+        /**
          * CancelDone
          * @description What each job's cancel did.
          */
@@ -845,6 +909,18 @@ export interface components {
             would_do: string[];
         };
         /**
+         * ColumnView
+         * @description A hyperparameter column (`reporting.Column`).
+         */
+        ColumnView: {
+            /** Name */
+            name: string;
+            /** Source */
+            source: string;
+            /** Seed */
+            seed: boolean;
+        };
+        /**
          * Component
          * @description A registered component (`catalog.ComponentEntry`).
          */
@@ -924,6 +1000,20 @@ export interface components {
         Confirmation: {
             /** Prepared */
             prepared: string;
+        };
+        /**
+         * CurvesView
+         * @description Metric curves of compared sessions (`reporting.curves.Curves`).
+         */
+        CurvesView: {
+            /** Tags */
+            tags: string[];
+            /** Sessions */
+            sessions: components["schemas"]["SessionCurveView"][];
+            /** Bands */
+            bands: components["schemas"]["GroupBandView"][];
+            /** Problems */
+            problems: string[];
         };
         /**
          * Dependency
@@ -1171,6 +1261,46 @@ export interface components {
             present_bytes: number;
         };
         /**
+         * GroupBandView
+         * @description A seed group's `tag` at each step (`reporting.curves.GroupBand`).
+         */
+        GroupBandView: {
+            /** Group */
+            group: string;
+            /** Tag */
+            tag: string;
+            /** Points */
+            points: components["schemas"]["BandPointView"][];
+            /** Reduced From */
+            reduced_from: number | null;
+        };
+        /** GroupStatsView */
+        GroupStatsView: {
+            /** Tag */
+            tag: string;
+            /** Field */
+            field: string;
+            stats: components["schemas"]["StatsView"];
+        };
+        /**
+         * GroupSummaryView
+         * @description Sessions that differ only in their seed (`reporting.GroupSummary`).
+         */
+        GroupSummaryView: {
+            /** Name */
+            name: string;
+            /** Hyperparameters */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+            /** Members */
+            members: string[];
+            /** Seeds */
+            seeds: string[];
+            /** Stats */
+            stats: components["schemas"]["GroupStatsView"][];
+        };
+        /**
          * Host
          * @description A machine missions run on (`launcher.ports.targets.Target`).
          */
@@ -1297,6 +1427,43 @@ export interface components {
             api_version: number;
             /** Repository */
             repository: string;
+        };
+        /**
+         * MetricSummaryView
+         * @description A tag of one session (`reporting.MetricSummary`); a value that is not
+         *     finite is null.
+         */
+        MetricSummaryView: {
+            /** Tag */
+            tag: string;
+            /** Last */
+            last: number | null;
+            /** Last Step */
+            last_step: number;
+            /** Best */
+            best: number | null;
+            /** Best Step */
+            best_step: number | null;
+            /** Mean Last N */
+            mean_last_n: number | null;
+            /** Points */
+            points: number;
+            /** Rewritten */
+            rewritten: number;
+            /** Nonfinite */
+            nonfinite: number;
+            /** Duration S */
+            duration_s: number;
+        };
+        /**
+         * MetricView
+         * @description A tag reported (`reporting.Metric`); with a direction its best too.
+         */
+        MetricView: {
+            /** Tag */
+            tag: string;
+            /** Direction */
+            direction: string | null;
         };
         /**
          * Mission
@@ -1441,6 +1608,15 @@ export interface components {
             items: components["schemas"]["OperationView"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** PointView */
+        PointView: {
+            /** Step */
+            step: number;
+            /** Value */
+            value: number;
+            /** Wall Time */
+            wall_time: number;
         };
         /** Prepared[CancelSummary] */
         Prepared_CancelSummary_: {
@@ -1823,6 +1999,22 @@ export interface components {
             path: string[];
         };
         /**
+         * SessionCurveView
+         * @description A session's points of `tag` (`reporting.curves.SessionCurve`).
+         */
+        SessionCurveView: {
+            /** Session Id */
+            session_id: string;
+            /** Tag */
+            tag: string;
+            /** Points */
+            points: components["schemas"]["PointView"][];
+            /** Nonfinite */
+            nonfinite: number;
+            /** Reduced From */
+            reduced_from: number | null;
+        };
+        /**
          * SessionFileView
          * @description A session file of the repository (`edits.SessionFile`).
          */
@@ -1831,6 +2023,62 @@ export interface components {
             path: string;
             /** Problem */
             problem: string | null;
+        };
+        /**
+         * SessionRecordView
+         * @description What a compared session is (`reporting.SessionRecord`, its scalars
+         *     left out: `/comparisons/curves` gives them).
+         */
+        SessionRecordView: {
+            /** Session Dir */
+            session_dir: string;
+            /** Task */
+            task: string | null;
+            /** Variant */
+            variant: {
+                [key: string]: unknown;
+            };
+            /** Extensions */
+            extensions: number;
+            /** Writers */
+            writers: string[];
+            /** Attempts */
+            attempts: components["schemas"]["AttemptView"][];
+            /** Rewritten */
+            rewritten: {
+                [key: string]: number;
+            };
+            /** Problems */
+            problems: string[];
+            /** Code */
+            code: string | null;
+            /** Config File */
+            config_file: string | null;
+            /** Note */
+            note: string | null;
+            /** Source */
+            source: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * SessionSummaryView
+         * @description One session compared (`reporting.SessionSummary`).
+         */
+        SessionSummaryView: {
+            /** Session Id */
+            session_id: string;
+            record: components["schemas"]["SessionRecordView"];
+            /** Hyperparameters */
+            hyperparameters: {
+                [key: string]: unknown;
+            };
+            /** Metrics */
+            metrics: {
+                [key: string]: components["schemas"]["MetricSummaryView"];
+            };
+            /** Group */
+            group: string | null;
         };
         /**
          * SessionText
@@ -1851,6 +2099,26 @@ export interface components {
             state: string;
             /** Reason */
             reason: string | null;
+        };
+        /**
+         * StatsView
+         * @description A metric field over a group's members (`reporting.Stats`).
+         */
+        StatsView: {
+            /** Mean */
+            mean: number | null;
+            /** Std */
+            std: number | null;
+            /** Min */
+            min: number | null;
+            /** Max */
+            max: number | null;
+            /** N */
+            n: number;
+            /** Nonfinite */
+            nonfinite: number;
+            /** Missing */
+            missing: number;
         };
         /**
          * StreamSnapshot
@@ -1895,6 +2163,37 @@ export interface components {
             data: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * SummaryView
+         * @description Sessions compared (`reporting.Summary`).
+         */
+        SummaryView: {
+            /** Metrics */
+            metrics: components["schemas"]["MetricView"][];
+            /** Last N */
+            last_n: number | null;
+            /** Fields */
+            fields: string[];
+            /** Columns */
+            columns: components["schemas"]["ColumnView"][];
+            /** Sessions */
+            sessions: components["schemas"]["SessionSummaryView"][];
+            /** Groups */
+            groups: components["schemas"]["GroupSummaryView"][] | null;
+            /** Seed Keys */
+            seed_keys: string[];
+            /** Shared */
+            shared: {
+                [key: string]: unknown;
+            };
+            /** Unknown Config Sessions */
+            unknown_config_sessions: string[];
+            /** Ignored Keys */
+            ignored_keys: string[];
+            sort: components["schemas"]["MetricView"] | null;
+            /** Problems */
+            problems: string[];
         };
         /** SyncDone */
         SyncDone: {
@@ -2376,6 +2675,114 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunDifferences"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_sessions_api_v1_comparisons_summary_get: {
+        parameters: {
+            query?: {
+                /** @description A mission, by id (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SummaryView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_curves_api_v1_comparisons_curves_get: {
+        parameters: {
+            query: {
+                /** @description A tag whose curves to give (repeatable). */
+                curve: string[];
+                /** @description The most points of a curve; a longer one is reduced, keeping its extremes. */
+                max_points?: number;
+                /** @description A mission, by id (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurvesView"];
                 };
             };
             /** @description an error, in the one shape */

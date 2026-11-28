@@ -132,6 +132,8 @@ So far the API reads (`GET`; the OpenAPI description is
 | `/missions/MISSION/events`, `/missions/MISSION/experiments/NAME/events` (and `.../snapshot`) | the mission's own events (launch, resume, cancel); an experiment's session events, read on its host (`404` until its session starts) |
 | `/missions/MISSION/experiments/NAME/output?attempt&tail` | an experiment's raw output as `output.text` events, terminal codes kept; with `tail=BYTES`, from a line's start in about its last `BYTES` |
 | `/runs?cursor&limit`, `/runs/RUN`, `/runs/A/diff/B?all_keys` | the run registry, as `naavik runs list / show / diff` (a run by the start of its id) |
+| `/comparisons/summary?mission&run&metric&tag&last_n&seed_groups&seed_key&ignore_key&include&exclude&sort` | the sessions of missions and recorded runs compared as `summarize` compares them (a mission read where it ran when that is this machine, else from the repository's `hpc-results/` copy, never downloaded; never a path): columns, each session's hyperparameters and metrics (its scalars left out), seed groups with their stats, `shared`, problems; what cannot be compared `422 invalid` |
+| `/comparisons/curves?curve&max_points&...` (the same sources and options) | the metric curves of `curve` tags: each session's points, each seed group's band (per step: mean, std, min, max, `n`, `missing`), a curve over `max_points` reduced keeping its extremes (`reduced_from`) |
 | `/catalog/components[/NAME]`, `/catalog/roles`, `/catalog/events` (`?session_type&components_package`) | the repository's component catalog, read in a separate process, so the project's code never runs in the bridge |
 
 It reads and edits the repository's session files (every `.yaml` / `.yml`
@@ -254,7 +256,7 @@ left out of a request (`ApiModel`; the client is generated with
   with status `1`; so does a port in use. Outside a Git repository it exits
   with status `2`.
 
-Every error has one shape: `{"code", "message", "problems": [{"kind",
+A number that is not finite (NaN, infinity) is `null`. Every error has one shape: `{"code", "message", "problems": [{"kind",
 "message", "location"}]}`; a client branches on `code`.
 
 ## Session summaries

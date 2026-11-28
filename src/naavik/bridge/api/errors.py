@@ -80,11 +80,11 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
     from naavik.bridge.operations import OperationEnded, PreparedGone
     from naavik.config_files import ConfigFileError
     from naavik.launcher.actions.cancellation import OperationCancelled
+    from naavik.launcher.config.edits import UnreadableEdit
     from naavik.launcher.ports.ssh import TransportError
     from naavik.launcher.services.mission_lock import MissionLocked
+    from naavik.reporting.sessions import ReportError
     from naavik.runs.__main__ import RunsError
-
-    from naavik.launcher.config.edits import UnreadableEdit
 
     message = str(error)
     if isinstance(error, UnreadableEdit):
@@ -105,6 +105,7 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
         (HpcError, 400, "failed"),
         (RunsError, 400, "failed"),
         (ConfigFileError, 422, "invalid_config"),
+        (ReportError, 422, "invalid"),
     ]
     for kind, status, code in by_type:
         if isinstance(error, kind):
@@ -140,13 +141,14 @@ def install(app: FastAPI) -> None:
 
     from naavik.config_files import ConfigFileError
     from naavik.launcher.config.edits import UnreadableEdit
+    from naavik.reporting.sessions import ReportError
     from naavik.runs.__main__ import RunsError
 
     # Domain errors that are not HpcErrors, answered the same way.
     async def _domain_failed(request: Request, error: Exception) -> JSONResponse:
         return error_response(*domain_error(error))
 
-    for kind in (RunsError, ConfigFileError, UnreadableEdit):
+    for kind in (RunsError, ConfigFileError, UnreadableEdit, ReportError):
         app.add_exception_handler(kind, _domain_failed)
 
     @app.exception_handler(CatalogError)

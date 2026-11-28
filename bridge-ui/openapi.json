@@ -855,6 +855,452 @@
         }
       }
     },
+    "/api/v1/comparisons/summary": {
+      "get": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Compare Sessions",
+        "description": "The sessions of `mission`s and `run`s compared (`summarize`): the\nhyperparameters that differ, each metric per session, and sessions that\ndiffer only in their seed grouped (mean, std, min, max).",
+        "operationId": "compare_sessions_api_v1_comparisons_summary_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A mission, by id (repeatable).",
+              "default": [],
+              "title": "Mission"
+            },
+            "description": "A mission, by id (repeatable)."
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A recorded run, by its id or the start of it (repeatable).",
+              "default": [],
+              "title": "Run"
+            },
+            "description": "A recorded run, by its id or the start of it (repeatable)."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Include"
+            },
+            "description": "Only sessions whose id matches one of these globs."
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Not sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Exclude"
+            },
+            "description": "Not sessions whose id matches one of these globs."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag.",
+              "default": [],
+              "title": "Metric"
+            },
+            "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag."
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Every tag matching this glob too (repeatable).",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Every tag matching this glob too (repeatable)."
+          },
+          {
+            "name": "last_n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Also the mean of each tag's last N points.",
+              "title": "Last N"
+            },
+            "description": "Also the mean of each tag's last N points."
+          },
+          {
+            "name": "seed_groups",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Group sessions that differ only in their seed.",
+              "default": true,
+              "title": "Seed Groups"
+            },
+            "description": "Group sessions that differ only in their seed."
+          },
+          {
+            "name": "seed_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The seed's config path (or `component:path`).",
+              "default": [
+                "session_config.rng_seed"
+              ],
+              "title": "Seed Key"
+            },
+            "description": "The seed's config path (or `component:path`)."
+          },
+          {
+            "name": "ignore_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Config keys left out of the comparison (each with what is under it).",
+              "default": [
+                "session_config.sessions_dir",
+                "ddp.master_addr",
+                "ddp.master_port",
+                "resources.ddp.master_addr",
+                "resources.ddp.master_port"
+              ],
+              "title": "Ignore Key"
+            },
+            "description": "Config keys left out of the comparison (each with what is under it)."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Order by this metric (it needs a direction).",
+              "title": "Sort"
+            },
+            "description": "Order by this metric (it needs a direction)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/comparisons/curves": {
+      "get": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Compare Curves",
+        "description": "The curves of `curve` tags for the sessions compared as\n`/comparisons/summary` compares them: each session's, and each seed\ngroup's band.",
+        "operationId": "compare_curves_api_v1_comparisons_curves_get",
+        "parameters": [
+          {
+            "name": "curve",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A tag whose curves to give (repeatable).",
+              "title": "Curve"
+            },
+            "description": "A tag whose curves to give (repeatable)."
+          },
+          {
+            "name": "max_points",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "The most points of a curve; a longer one is reduced, keeping its extremes.",
+              "default": 2000,
+              "title": "Max Points"
+            },
+            "description": "The most points of a curve; a longer one is reduced, keeping its extremes."
+          },
+          {
+            "name": "mission",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A mission, by id (repeatable).",
+              "default": [],
+              "title": "Mission"
+            },
+            "description": "A mission, by id (repeatable)."
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A recorded run, by its id or the start of it (repeatable).",
+              "default": [],
+              "title": "Run"
+            },
+            "description": "A recorded run, by its id or the start of it (repeatable)."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Include"
+            },
+            "description": "Only sessions whose id matches one of these globs."
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Not sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Exclude"
+            },
+            "description": "Not sessions whose id matches one of these globs."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag.",
+              "default": [],
+              "title": "Metric"
+            },
+            "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag."
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Every tag matching this glob too (repeatable).",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Every tag matching this glob too (repeatable)."
+          },
+          {
+            "name": "last_n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Also the mean of each tag's last N points.",
+              "title": "Last N"
+            },
+            "description": "Also the mean of each tag's last N points."
+          },
+          {
+            "name": "seed_groups",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Group sessions that differ only in their seed.",
+              "default": true,
+              "title": "Seed Groups"
+            },
+            "description": "Group sessions that differ only in their seed."
+          },
+          {
+            "name": "seed_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The seed's config path (or `component:path`).",
+              "default": [
+                "session_config.rng_seed"
+              ],
+              "title": "Seed Key"
+            },
+            "description": "The seed's config path (or `component:path`)."
+          },
+          {
+            "name": "ignore_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Config keys left out of the comparison (each with what is under it).",
+              "default": [
+                "session_config.sessions_dir",
+                "ddp.master_addr",
+                "ddp.master_port",
+                "resources.ddp.master_addr",
+                "resources.ddp.master_port"
+              ],
+              "title": "Ignore Key"
+            },
+            "description": "Config keys left out of the comparison (each with what is under it)."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Order by this metric (it needs a direction).",
+              "title": "Sort"
+            },
+            "description": "Order by this metric (it needs a direction)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurvesView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/catalog/components": {
       "get": {
         "tags": [
@@ -2128,6 +2574,66 @@
         "title": "Attempt",
         "description": "One job that ran an experiment (`services.control.TaskJob`)."
       },
+      "AttemptView": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "first_wall_time": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Wall Time"
+          },
+          "points": {
+            "type": "integer",
+            "title": "Points"
+          },
+          "damage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Damage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "first_wall_time",
+          "points",
+          "damage"
+        ],
+        "title": "AttemptView",
+        "description": "One event file of a session: one launch of it (`reporting.Attempt`)."
+      },
+      "BandPointView": {
+        "properties": {
+          "step": {
+            "type": "integer",
+            "title": "Step"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/StatsView"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "stats"
+        ],
+        "title": "BandPointView"
+      },
       "CancelDone": {
         "properties": {
           "kind": {
@@ -2303,6 +2809,30 @@
         ],
         "title": "Checked",
         "description": "Whether an edit launches as it is (the compiler's every check, the\nconfigs checked with the repository's code in their own process): its\nproblems, each where it is, or what launching it would do."
+      },
+      "ColumnView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "seed": {
+            "type": "boolean",
+            "title": "Seed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "source",
+          "seed"
+        ],
+        "title": "ColumnView",
+        "description": "A hyperparameter column (`reporting.Column`)."
       },
       "Component": {
         "properties": {
@@ -2540,6 +3070,47 @@
         ],
         "title": "Confirmation",
         "description": "Run the prepared operation `prepared`."
+      },
+      "CurvesView": {
+        "properties": {
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionCurveView"
+            },
+            "type": "array",
+            "title": "Sessions"
+          },
+          "bands": {
+            "items": {
+              "$ref": "#/components/schemas/GroupBandView"
+            },
+            "type": "array",
+            "title": "Bands"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tags",
+          "sessions",
+          "bands",
+          "problems"
+        ],
+        "title": "CurvesView",
+        "description": "Metric curves of compared sessions (`reporting.curves.Curves`)."
       },
       "Dependency": {
         "properties": {
@@ -3165,6 +3736,111 @@
         "title": "FetchSummary",
         "description": "What a fetch would copy (`actions.experiments.FetchPlan`)."
       },
+      "GroupBandView": {
+        "properties": {
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
+          "tag": {
+            "type": "string",
+            "title": "Tag"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/BandPointView"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "reduced_from": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reduced From"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group",
+          "tag",
+          "points",
+          "reduced_from"
+        ],
+        "title": "GroupBandView",
+        "description": "A seed group's `tag` at each step (`reporting.curves.GroupBand`)."
+      },
+      "GroupStatsView": {
+        "properties": {
+          "tag": {
+            "type": "string",
+            "title": "Tag"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/StatsView"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag",
+          "field",
+          "stats"
+        ],
+        "title": "GroupStatsView"
+      },
+      "GroupSummaryView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "hyperparameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Hyperparameters"
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Members"
+          },
+          "seeds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Seeds"
+          },
+          "stats": {
+            "items": {
+              "$ref": "#/components/schemas/GroupStatsView"
+            },
+            "type": "array",
+            "title": "Stats"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "hyperparameters",
+          "members",
+          "seeds",
+          "stats"
+        ],
+        "title": "GroupSummaryView",
+        "description": "Sessions that differ only in their seed (`reporting.GroupSummary`)."
+      },
       "Host": {
         "properties": {
           "transport": {
@@ -3503,6 +4179,119 @@
         ],
         "title": "Meta",
         "description": "The bridge a client talks to."
+      },
+      "MetricSummaryView": {
+        "properties": {
+          "tag": {
+            "type": "string",
+            "title": "Tag"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          },
+          "last_step": {
+            "type": "integer",
+            "title": "Last Step"
+          },
+          "best": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best"
+          },
+          "best_step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Step"
+          },
+          "mean_last_n": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Last N"
+          },
+          "points": {
+            "type": "integer",
+            "title": "Points"
+          },
+          "rewritten": {
+            "type": "integer",
+            "title": "Rewritten"
+          },
+          "nonfinite": {
+            "type": "integer",
+            "title": "Nonfinite"
+          },
+          "duration_s": {
+            "type": "number",
+            "title": "Duration S"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag",
+          "last",
+          "last_step",
+          "best",
+          "best_step",
+          "mean_last_n",
+          "points",
+          "rewritten",
+          "nonfinite",
+          "duration_s"
+        ],
+        "title": "MetricSummaryView",
+        "description": "A tag of one session (`reporting.MetricSummary`); a value that is not\nfinite is null."
+      },
+      "MetricView": {
+        "properties": {
+          "tag": {
+            "type": "string",
+            "title": "Tag"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag",
+          "direction"
+        ],
+        "title": "MetricView",
+        "description": "A tag reported (`reporting.Metric`); with a direction its best too."
       },
       "Mission": {
         "properties": {
@@ -4033,6 +4822,29 @@
           "next_cursor"
         ],
         "title": "Page[OperationView]"
+      },
+      "PointView": {
+        "properties": {
+          "step": {
+            "type": "integer",
+            "title": "Step"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "wall_time": {
+            "type": "number",
+            "title": "Wall Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "value",
+          "wall_time"
+        ],
+        "title": "PointView"
       },
       "Prepared_CancelSummary_": {
         "properties": {
@@ -4999,6 +5811,50 @@
         "title": "SessionComponentView",
         "description": "A component the session lists (`edits.SessionComponent`): its\ninstance name (its key), the registered component that implements it\n(the catalog's `name`), and the keys to its entry."
       },
+      "SessionCurveView": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "tag": {
+            "type": "string",
+            "title": "Tag"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PointView"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "nonfinite": {
+            "type": "integer",
+            "title": "Nonfinite"
+          },
+          "reduced_from": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reduced From"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "tag",
+          "points",
+          "nonfinite",
+          "reduced_from"
+        ],
+        "title": "SessionCurveView",
+        "description": "A session's points of `tag` (`reporting.curves.SessionCurve`)."
+      },
       "SessionFileView": {
         "properties": {
           "path": {
@@ -5024,6 +5880,168 @@
         ],
         "title": "SessionFileView",
         "description": "A session file of the repository (`edits.SessionFile`)."
+      },
+      "SessionRecordView": {
+        "properties": {
+          "session_dir": {
+            "type": "string",
+            "title": "Session Dir"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          },
+          "variant": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Variant"
+          },
+          "extensions": {
+            "type": "integer",
+            "title": "Extensions"
+          },
+          "writers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Writers"
+          },
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/AttemptView"
+            },
+            "type": "array",
+            "title": "Attempts"
+          },
+          "rewritten": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Rewritten"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "config_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config File"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_dir",
+          "task",
+          "variant",
+          "extensions",
+          "writers",
+          "attempts",
+          "rewritten",
+          "problems",
+          "code",
+          "config_file",
+          "note",
+          "source"
+        ],
+        "title": "SessionRecordView",
+        "description": "What a compared session is (`reporting.SessionRecord`, its scalars\nleft out: `/comparisons/curves` gives them)."
+      },
+      "SessionSummaryView": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "record": {
+            "$ref": "#/components/schemas/SessionRecordView"
+          },
+          "hyperparameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Hyperparameters"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MetricSummaryView"
+            },
+            "type": "object",
+            "title": "Metrics"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "record",
+          "hyperparameters",
+          "metrics",
+          "group"
+        ],
+        "title": "SessionSummaryView",
+        "description": "One session compared (`reporting.SessionSummary`)."
       },
       "SessionText": {
         "properties": {
@@ -5072,6 +6090,78 @@
           "reason"
         ],
         "title": "SkippedExperiment"
+      },
+      "StatsView": {
+        "properties": {
+          "mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean"
+          },
+          "std": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Std"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "n": {
+            "type": "integer",
+            "title": "N"
+          },
+          "nonfinite": {
+            "type": "integer",
+            "title": "Nonfinite"
+          },
+          "missing": {
+            "type": "integer",
+            "title": "Missing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mean",
+          "std",
+          "min",
+          "max",
+          "n",
+          "nonfinite",
+          "missing"
+        ],
+        "title": "StatsView",
+        "description": "A metric field over a group's members (`reporting.Stats`)."
       },
       "StreamSnapshot": {
         "properties": {
@@ -5169,6 +6259,123 @@
         ],
         "title": "StreamedEvent",
         "description": "One event of a stream (`naavik.events.Event`)."
+      },
+      "SummaryView": {
+        "properties": {
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/MetricView"
+            },
+            "type": "array",
+            "title": "Metrics"
+          },
+          "last_n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last N"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fields"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ColumnView"
+            },
+            "type": "array",
+            "title": "Columns"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionSummaryView"
+            },
+            "type": "array",
+            "title": "Sessions"
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GroupSummaryView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groups"
+          },
+          "seed_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Seed Keys"
+          },
+          "shared": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Shared"
+          },
+          "unknown_config_sessions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unknown Config Sessions"
+          },
+          "ignored_keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ignored Keys"
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "metrics",
+          "last_n",
+          "fields",
+          "columns",
+          "sessions",
+          "groups",
+          "seed_keys",
+          "shared",
+          "unknown_config_sessions",
+          "ignored_keys",
+          "sort",
+          "problems"
+        ],
+        "title": "SummaryView",
+        "description": "Sessions compared (`reporting.Summary`)."
       },
       "SyncDone": {
         "properties": {

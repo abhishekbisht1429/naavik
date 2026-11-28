@@ -11,7 +11,7 @@ from fastapi import FastAPI
 
 from naavik.bridge.api import errors
 from naavik.bridge.api.auth import Guard
-from naavik.bridge.api.v1 import catalog, configs, meta, missions, operations, runs
+from naavik.bridge.api.v1 import catalog, comparisons, configs, meta, missions, operations, runs
 
 #: The API's version: its routes are under `/api/v<API_VERSION>`.
 API_VERSION = 1
@@ -34,7 +34,7 @@ def create_app(settings: BridgeSettings, *, token: str, port: int) -> FastAPI:
                   openapi_url=f"/api/v{API_VERSION}/openapi.json")
     app.state.settings = settings
     errors.install(app)
-    for router in (meta.router, missions.router, runs.router, catalog.router, configs.router, operations.router):
+    for router in (meta.router, missions.router, runs.router, comparisons.router, catalog.router, configs.router, operations.router):
         app.include_router(router, prefix=f"/api/v{API_VERSION}", responses=errors.ERROR_RESPONSES)
     app.add_middleware(Guard, token=token, port=port)
     return app
