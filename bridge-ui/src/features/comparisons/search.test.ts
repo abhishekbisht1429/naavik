@@ -1,0 +1,31 @@
+import { expect, test } from "vitest";
+
+import { comparisonSearch, comparisonQuery, hasSources } from "./search";
+import { fieldHeader, statsText } from "./tables";
+
+test("an address's comparison keeps its sources, metrics and options, and drops the rest", () => {
+  expect(comparisonSearch({ mission: ["sweep-1", " sweep-1 ", ""], run: "4f2a", metric: "loss:min", other: 1 })).toEqual({
+    mission: ["sweep-1"], run: ["4f2a"], metric: ["loss:min"], seed_groups: true,
+  });
+  expect(comparisonSearch({ seed_groups: "0", last_n: "10" })).toEqual({ mission: [], run: [], metric: [], seed_groups: false, last_n: 10 });
+  expect(comparisonSearch({ seed_groups: false, last_n: -2 }).last_n).toBeUndefined();
+  expect(comparisonSearch({ last_n: "1.5", mission: [3] })).toEqual({ mission: [], run: [], metric: [], seed_groups: true });
+});
+
+test("a comparison asks the bridge for its sources and options", () => {
+  const search = comparisonSearch({ mission: "a", last_n: 5, seed_groups: false });
+  expect(hasSources(search)).toBe(true);
+  expect(hasSources(comparisonSearch({}))).toBe(false);
+  expect(comparisonQuery(search)).toEqual({ mission: ["a"], run: [], metric: [], seed_groups: false, last_n: 5 });
+  expect(comparisonQuery(comparisonSearch({}))).not.toHaveProperty("last_n");
+});
+
+test("a metric's fields and a group's stats read as people read them", () => {
+  expect(fieldHeader("loss", "best", null)).toBe("loss best");
+  expect(fieldHeader("loss", "mean_last_n", 10)).toBe("loss mean10");
+  const stats = { mean: 0.5123456, std: 0.03, min: 0.4, max: 0.6, n: 3, nonfinite: 0, missing: 0 };
+  expect(statsText(stats)).toBe("0.512346 ± 0.03 (n=3)");
+  expect(statsText({ ...stats, std: null, n: 1, missing: 1, nonfinite: 1 })).toBe("0.512346 (n=1, 2 without)");
+  expect(statsText({ ...stats, mean: null })).toBe("");
+  expect(statsText(undefined)).toBe("");
+});

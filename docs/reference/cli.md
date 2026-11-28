@@ -215,7 +215,9 @@ Resume, Resume or restart (those without a checkpoint run again from
 their config), Fetch and Cancel), an experiment (its live progress and metrics,
 raw output from its last 256 KiB, record, its config file as written on
 its host, attempts, checkpoints), the runs (Sync), a run, two runs
-compared, the session files and the editor of one (`/configs/PATH`: an
+compared, sessions compared (`/comparisons?mission=..&run=..&metric=loss:min`: seed groups
+with each metric's mean ± std, the sessions with the hyperparameters that differ, a
+metric column ordered best first by its direction, the config they share, problems), the session files and the editor of one (`/configs/PATH`: an
 outline of the session, marking what the edit changed, values from an
 include and problems; a form of the selected part, each value typed from
 its component's schema with its base value, default and reset, a field

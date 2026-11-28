@@ -4,6 +4,8 @@
 
 import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router";
 
+import { ComparisonsPage } from "../features/comparisons/ComparisonsPage";
+import { comparisonSearch } from "../features/comparisons/search";
 import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
 import { ExperimentPage } from "../features/experiments/ExperimentPage";
 import { missionFilters } from "../features/missions/filters";
@@ -81,6 +83,16 @@ const diff = createRoute({
   },
 });
 
+const compare = createRoute({
+  getParentRoute: () => root,
+  path: "/comparisons",
+  validateSearch: comparisonSearch,
+  component: function Compare() {
+    const navigate = compare.useNavigate();
+    return <ComparisonsPage search={compare.useSearch()} onSearch={(search) => navigate({ search })} />;
+  },
+});
+
 const operations = createRoute({ getParentRoute: () => root, path: "/operations", component: OperationsPage });
 
 const operation = createRoute({
@@ -115,6 +127,7 @@ export const routeTree = root.addChildren([
   runs,
   run,
   diff,
+  compare,
   operations,
   operation,
   configs.addChildren([configList, config]),

@@ -11,6 +11,7 @@ import { NavLinkLink } from "../ui/links";
 const PAGES = [
   { to: "/missions", label: "Missions" },
   { to: "/runs", label: "Runs" },
+  { to: "/comparisons", label: "Comparisons" },
   { to: "/configs", label: "Configs" },
   { to: "/operations", label: "Operations" },
 ] as const;
