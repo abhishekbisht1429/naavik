@@ -8,7 +8,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from naavik.launcher.ports.targets import Target  # noqa: E402
+from naavik.launcher.ports.targets import Target, this_machine  # noqa: E402
 from naavik.reporting.__main__ import main  # noqa: E402
 from tests.reporting.helpers import config, losses, write_session  # noqa: E402
 from tests.reporting.test_summarize_batch import batch, receipt, receipts  # noqa: F401,E402 (fixture)
@@ -18,7 +18,7 @@ from tests.reporting.test_summarize_batch import batch, receipt, receipts  # noq
 def mission(tmp_path, receipts):  # noqa: F811
     """A mission that ran here: two seeds of one setting."""
     batch_dir = batch(tmp_path / "here", "sweep-1")
-    receipt(receipts, "sweep-1", batch_dir, Target("local", None))
+    receipt(receipts, "sweep-1", batch_dir, this_machine())
     return batch_dir
 
 

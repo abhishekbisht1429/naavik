@@ -118,3 +118,15 @@ def test_an_experiments_page_has_its_config_file_as_written(hosts, api):
     body = api.get(f"/api/v1/missions/{batch_dir.name}/experiments/{EXPERIMENT}").json()
     assert body["config_text"] == config.read_text()
     assert isinstance(body["config"], dict)
+
+
+def test_a_receipt_whose_target_cannot_be_read_is_listed_with_why_beside_the_others(hosts, api, tmp_path):
+    batch_dir, *_ = hosts
+    damaged = json.loads((receipts(tmp_path) / f"{batch_dir.name}.json").read_text())
+    damaged["batch_id"], damaged["target"] = "damaged-mission", {"transport": "local", "host": None}
+    (receipts(tmp_path) / "damaged-mission.json").write_text(json.dumps(damaged))
+    listed = api.get("/api/v1/missions")
+    assert listed.status_code == 200, listed.text
+    items = {item["mission"]: item for item in listed.json()["items"]}
+    assert items[batch_dir.name]["host"] is not None
+    assert "malformed: target" in (items["damaged-mission"]["error"] or items["damaged-mission"]["problem"])

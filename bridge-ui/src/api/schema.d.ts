@@ -735,8 +735,9 @@ export interface paths {
         };
         /**
          * Operation Events
-         * @description What an operation reports as it runs (`operation.progress`, `.info`,
-         *     `.note`, `.warning`), ended by `operation.finished`.
+         * @description An operation's log, which is all there is of it: `operation.started`,
+         *     what it reports as it runs (`operation.progress`, `.info`, `.note`,
+         *     `.warning`), `operation.cancel_requested`, ended by `operation.finished`.
          */
         get: operations["operation_events_api_v1_operations__operation__events_get"];
         put?: never;
@@ -756,8 +757,9 @@ export interface paths {
         };
         /**
          * Operation Events Snapshot
-         * @description What an operation reports as it runs (`operation.progress`, `.info`,
-         *     `.note`, `.warning`), ended by `operation.finished`.
+         * @description An operation's log, which is all there is of it: `operation.started`,
+         *     what it reports as it runs (`operation.progress`, `.info`, `.note`,
+         *     `.warning`), `operation.cancel_requested`, ended by `operation.finished`.
          */
         get: operations["operation_events_snapshot_api_v1_operations__operation__events_snapshot_get"];
         put?: never;

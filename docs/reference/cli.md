@@ -167,7 +167,7 @@ answers the operation. A fetch copies into the repository's `hpc-results/`.
 | Route | Gives |
 |---|---|
 | `/operations?mission&cursor&limit`, `/operations/OPERATION` | the operations, newest first: kind, mission, state (`running`, `succeeded`, `failed`, `cancelled`, `interrupted`), what it was confirmed as doing, its result or error |
-| `/operations/OPERATION/events` (and `.../snapshot`) | what it reports as it runs (`operation.progress`, `.info`, `.note`, `.warning`), ended by `operation.finished` (its state, result, error) |
+| `/operations/OPERATION/events` (and `.../snapshot`) | the operation's log, which is all there is of it: `operation.started` (its kind, mission and summary), what it reports as it runs (`operation.progress`, `.info`, `.note`, `.warning`), `operation.cancel_requested`, ended by `operation.finished` (its state, result, error); a log a stopped bridge left open is `interrupted`, and nothing is written into it |
 | `POST /operations/OPERATION/cancel` | asks it to stop before its next step (`409` `operation_ended` once it has ended) |
 
 An operation does only what was shown: run, the action prepares itself

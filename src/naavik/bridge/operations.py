@@ -4,14 +4,20 @@ a client prepared, saw, confirmed, and now follows while it runs.
 - `prepare` keeps what a client was shown (an action's prepared plan, and
   how to run it) under an id for `PREPARED_FOR` seconds, in memory: a
   restart forgets it, and the client prepares again.
-- `start` runs it on a thread of its own: what it reports is the
-  operation's event log (`operations/<id>/events.jsonl`, a file store),
-  ended by `operation.finished` with its state; its record
-  (`operations/<id>/operation.json`) says where it stands.
+- `start` runs it on a thread of its own. The operation's event log
+  (`operations/<id>/events.jsonl`, a file store) is all there is of it:
+  `operation.started` (what it is), what it reports, perhaps
+  `operation.cancel_requested`, and at its end `operation.finished` (how it
+  ended) then `writer.closed`. Its record (`Operation`) is read from that log
+  (`get`, `listing`), so the two can never disagree.
 - `cancel` asks the action to stop at its next step
   (`launcher.actions.cancellation`).
-- An operation still `running` when the bridge starts again was cut short:
-  it is `interrupted`. Records older than `KEPT_FOR` are removed then.
+- Whose logs these are: the operations directory belongs to the bridge that
+  holds the bridge lock (one bridge per user, `bridge.__main__`). A log this
+  bridge is not writing and that never closed was cut short by a bridge that
+  stopped: that operation is `interrupted` (the event reader's
+  `writer.abandoned`); nothing is written into it. Operations that ended
+  more than `KEPT_FOR` ago are removed when the bridge starts.
 
 What the action does to a mission is the action's: it prepares itself
 again when it runs and refuses when the mission changed meanwhile
@@ -27,7 +33,7 @@ import shutil
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
@@ -40,10 +46,13 @@ from naavik.launcher.errors import HpcError, NotFound
 
 #: Seconds a prepared operation waits for its confirmation.
 PREPARED_FOR = 600
-#: How long a finished operation's record and log are kept.
+#: How long a finished operation's log is kept.
 KEPT_FOR = timedelta(days=14)
-RECORD_FILE = "operation.json"
 EVENTS_FILE = "events.jsonl"
+#: Written beside the log before operations were read from their logs
+#: (2026-11-28); read only for what such a log does not say (its kind,
+#: mission and summary). They age out after `KEPT_FOR`.
+EARLIER_RECORD_FILE = "operation.json"
 
 
 class OperationState(str, Enum):
@@ -54,6 +63,25 @@ class OperationState(str, Enum):
     CANCELLED = "cancelled"
     #: The bridge stopped while it ran.
     INTERRUPTED = "interrupted"
+
+
+@events.event_type("operation.started")
+@dataclass(frozen=True)
+class OperationStarted:
+    """The first event of an operation's log: what it is. Its time is when
+    the operation was created."""
+
+    kind: str
+    #: The mission it acts on (None: none, as sync).
+    mission: str | None
+    #: What the client was shown and confirmed (JSON).
+    summary: Any = None
+
+
+@events.event_type("operation.cancel_requested")
+@dataclass(frozen=True)
+class OperationCancelRequested:
+    """A client asked it to stop at its next step."""
 
 
 @events.event_type("operation.finished")
@@ -149,9 +177,9 @@ class Operations:
         self._prepared_for, self._clock = prepared_for, clock
         self._lock = threading.Lock()
         self._prepared: dict[str, tuple[float, Prepared]] = {}
-        self._running: dict[str, Cancellation] = {}
+        self._running: dict[str, _Running] = {}
         self._threads: dict[str, threading.Thread] = {}
-        self._start_again(kept_for)
+        self._forget_ended(kept_for)
 
     # -- prepared ---------------------------------------------------------------------
 
@@ -186,52 +214,57 @@ class Operations:
         """Run the prepared `kind` operation `prepared`; its record as it
         starts. PreparedGone when there is none."""
         chosen = self._take(prepared, kind)
-        operation = Operation(_new_id(), kind, chosen.mission, OperationState.RUNNING,
-                              chosen.summary, _now())
-        folder = self.root / operation.operation
+        operation = _new_id()
+        folder = self.root / operation
         folder.mkdir()
-        self._write(operation)
-        cancellation = Cancellation()
         writer = events.EventWriter(events.FileStore(folder / EVENTS_FILE))
-        thread = threading.Thread(target=self._run, args=(operation, chosen, writer, cancellation),
-                                  name=f"operation {operation.operation}", daemon=True)
+        writer.emit(OperationStarted(chosen.kind, chosen.mission, chosen.summary))
+        # On disk before anyone is told of it: a listing never meets an
+        # operation whose log does not say what it is yet.
+        writer.flush()
+        running = _Running(Cancellation(), writer)
+        thread = threading.Thread(target=self._run, args=(operation, chosen, running),
+                                  name=f"operation {operation}", daemon=True)
         with self._lock:
-            self._running[operation.operation] = cancellation
-            self._threads[operation.operation] = thread
+            self._running[operation] = running
+            self._threads[operation] = thread
+        # Its record as it starts: read while it is this bridge's and has not
+        # begun (a quick one may have ended by the time `start` returns).
+        record = self.get(operation)
         thread.start()
-        return operation
+        return record
 
-    def _run(self, operation: Operation, chosen: Prepared, writer: events.EventWriter,
-             cancellation: Cancellation) -> None:
+    def _run(self, operation: str, chosen: Prepared, running: _Running) -> None:
         result = error = None
         try:
-            result = chosen.outcome(chosen.run(OperationReporter(writer), cancellation))
+            result = chosen.outcome(chosen.run(OperationReporter(running.writer), running.cancellation))
             state = OperationState.SUCCEEDED
         except OperationCancelled as stopped:
             state, error = OperationState.CANCELLED, chosen.failure(stopped)
         except Exception as failed:  # an operation's failure is its record's, not the bridge's
             state, error = OperationState.FAILED, chosen.failure(failed)
+        # Its end is written and closed before it is forgotten, under the
+        # lock `cancel` takes: nothing is written into a closed log, and an
+        # operation this bridge no longer runs always has its whole log.
         with self._lock:
-            asked = self._running.pop(operation.operation).cancelled
-            self._threads.pop(operation.operation, None)
-            ended = replace(operation, state=state, finished=_now(), cancel_requested=asked,
-                            result=result, error=error)
-            self._write(ended)
-        writer.emit(OperationFinished(state.value, result, error))
-        writer.close("succeeded" if state is OperationState.SUCCEEDED else state.value)
+            running.writer.emit(OperationFinished(state.value, result, error))
+            running.writer.close(state.value)
+            del self._running[operation]
+            self._threads.pop(operation, None)
 
     def cancel(self, operation: str) -> Operation:
         """Ask a running operation to stop at its next step; its record.
         NotFound when there is none; OperationEnded when it has ended."""
         with self._lock:
-            found = self.get(operation)
-            cancellation = self._running.get(operation)
-            if cancellation is None:
+            running = self._running.get(operation)
+            if running is None:
+                found = self.get(operation)
                 raise OperationEnded(f"operation {operation} has ended ({found.state.value})")
-            cancellation.cancel()
-            asked = replace(found, cancel_requested=True)
-            self._write(asked)
-            return asked
+            if not running.cancellation.cancelled:
+                running.writer.emit(OperationCancelRequested())
+                running.writer.flush()
+                running.cancellation.cancel()
+        return self.get(operation)
 
     def wait(self, operation: str, timeout: float | None = None) -> Operation:
         """The record once the operation ended (or `timeout` passed)."""
@@ -241,24 +274,21 @@ class Operations:
             thread.join(timeout)
         return self.get(operation)
 
-    # -- records ----------------------------------------------------------------------
+    # -- records: read from the logs --------------------------------------------------
 
     def get(self, operation: str) -> Operation:
-        path = self._folder(operation) / RECORD_FILE
-        try:
-            return Operation.from_json(json.loads(path.read_text()))
-        except FileNotFoundError:
-            raise NotFound(f"no operation {operation!r}") from None
+        found = self._read(self._folder(operation))
+        if found is None:
+            raise NotFound(f"no operation {operation!r}")
+        return found
 
     def listing(self, *, mission: str | None = None) -> list[Operation]:
         """Every operation kept, newest first (of `mission`, when given)."""
         found = []
         for folder in sorted(self.root.iterdir(), reverse=True):
-            record = folder / RECORD_FILE
-            if folder.is_dir() and record.is_file():
-                operation = Operation.from_json(json.loads(record.read_text()))
-                if mission is None or operation.mission == mission:
-                    found.append(operation)
+            operation = self._read(folder) if folder.is_dir() else None
+            if operation is not None and (mission is None or operation.mission == mission):
+                found.append(operation)
         return found
 
     def events(self, operation: str) -> events.FileStore:
@@ -272,22 +302,68 @@ class Operations:
             raise NotFound(f"no operation {operation!r}")
         return self.root / operation
 
-    def _write(self, operation: Operation) -> None:
-        path = self.root / operation.operation / RECORD_FILE
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(operation.as_json(), indent=1))
-        os.replace(temporary, path)
+    def _read(self, folder: Path) -> Operation | None:
+        """The operation whose log is in `folder`, as its log says; None
+        when there is none (no log, or one that does not say what it is)."""
+        log = folder / EVENTS_FILE
+        if not log.is_file():
+            return None
+        operation = folder.name
+        # Asked before reading, not after: an operation that ends while its
+        # log is read is then still this bridge's (running, or ended if the
+        # read saw its end), never taken for one a stopped bridge left.
+        gone = operation not in self._running
+        snapshot = events.EventReader(events.FileStore(log)).snapshot(producer_gone=lambda: gone)
+        header = _header(snapshot, folder)
+        if header is None:
+            return None
+        kind, mission, summary, created = header
+        finished = snapshot.get("operation.finished")
+        if snapshot.closed is not None and finished is not None:
+            state = OperationState(finished.data["state"])
+            ended = _time(snapshot.get("writer.closed") or finished)
+            result, error = finished.data.get("result"), finished.data.get("error")
+        elif snapshot.closed is not None or snapshot.abandoned:
+            # Cut short: a bridge that stopped (its writer gone), or a log
+            # closed without saying how it ended.
+            state, result, error = OperationState.INTERRUPTED, None, None
+            ended = max(_time(event) for event in snapshot.latest.values())
+        else:
+            state, ended, result, error = OperationState.RUNNING, None, None, None
+        return Operation(operation, kind, mission, state, summary, created, ended,
+                         snapshot.get("operation.cancel_requested") is not None, result, error)
 
-    def _start_again(self, kept_for: timedelta) -> None:
-        """After a restart: what was running is interrupted (its log says
-        so), and what ended before `kept_for` ago is removed."""
+    def _forget_ended(self, kept_for: timedelta) -> None:
+        """When the bridge starts: operations that ended more than `kept_for`
+        ago are removed."""
         oldest = _now() - kept_for
         for operation in self.listing():
-            if operation.state is OperationState.RUNNING:
-                ended = replace(operation, state=OperationState.INTERRUPTED, finished=_now())
-                self._write(ended)
-                writer = events.EventWriter(events.FileStore(self.root / operation.operation / EVENTS_FILE))
-                writer.emit(OperationFinished(OperationState.INTERRUPTED.value))
-                writer.close(OperationState.INTERRUPTED.value)
-            elif operation.finished is not None and operation.finished < oldest:
+            if operation.finished is not None and operation.finished < oldest:
                 shutil.rmtree(self.root / operation.operation, ignore_errors=True)
+
+
+@dataclass(frozen=True)
+class _Running:
+    """What this bridge holds of an operation it runs."""
+
+    cancellation: Cancellation
+    writer: events.EventWriter
+
+
+def _time(event: events.Event) -> datetime:
+    return datetime.fromisoformat(event.time)
+
+
+def _header(snapshot, folder: Path) -> tuple[str, str | None, Any, datetime] | None:
+    """What an operation is: (kind, mission, summary, created), from its
+    `operation.started`, or for one written before that event existed, from
+    its earlier record."""
+    started = snapshot.get("operation.started")
+    if started is not None:
+        return (started.data["kind"], started.data.get("mission"), started.data.get("summary"),
+                _time(started))
+    try:
+        earlier = Operation.from_json(json.loads((folder / EARLIER_RECORD_FILE).read_text()))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return earlier.kind, earlier.mission, earlier.summary, earlier.created

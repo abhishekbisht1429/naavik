@@ -31,8 +31,12 @@ class Target:
     host: str
 
     def __post_init__(self):
+        # A Target that exists is valid: every reader of one (a receipt's
+        # included, `target_of_receipt`) relies on it.
         if self.transport not in TRANSPORTS:
             raise ValueError(f"unknown transport {self.transport!r} (known: {', '.join(TRANSPORTS)})")
+        if not isinstance(self.host, str) or not self.host.strip():
+            raise ValueError(f"a {self.transport} target needs its host's name, not {self.host!r}")
         if self.transport == "ssh" and (problem := check_command_argument(self.host, "the SSH host")):
             raise ValueError(problem)
 

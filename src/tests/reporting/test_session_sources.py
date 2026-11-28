@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from naavik.launcher.ports.targets import Target
+from naavik.launcher.ports.targets import Target, this_machine
 from naavik.reporting.events import read_event_file
 from naavik.reporting.sessions import ReportError
 from naavik.reporting.sources import session_roots
@@ -16,7 +16,7 @@ from .test_summarize_batch import batch, receipt, receipts  # noqa: F401 (fixtur
 
 def test_a_mission_is_read_where_it_ran_or_from_its_fetched_copy(tmp_path, receipts, monkeypatch):  # noqa: F811
     here = batch(tmp_path / "here", "sweep-1")
-    receipt(receipts, "sweep-1", here, Target("local", None))
+    receipt(receipts, "sweep-1", here, this_machine())
     receipt(receipts, "sweep-2", "/scratch/sweep-2", Target("ssh", "cluster"))
     copy = batch(tmp_path / "results", "sweep-2")
     assert session_roots(missions=["sweep-1", "sweep-2"], fetched=tmp_path / "results") == \

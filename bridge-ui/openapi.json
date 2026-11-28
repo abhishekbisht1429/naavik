@@ -2370,7 +2370,7 @@
           "operations"
         ],
         "summary": "Operation Events",
-        "description": "What an operation reports as it runs (`operation.progress`, `.info`,\n`.note`, `.warning`), ended by `operation.finished`.",
+        "description": "An operation's log, which is all there is of it: `operation.started`,\nwhat it reports as it runs (`operation.progress`, `.info`, `.note`,\n`.warning`), `operation.cancel_requested`, ended by `operation.finished`.",
         "operationId": "operation_events_api_v1_operations__operation__events_get",
         "parameters": [
           {
@@ -2467,7 +2467,7 @@
           "operations"
         ],
         "summary": "Operation Events Snapshot",
-        "description": "What an operation reports as it runs (`operation.progress`, `.info`,\n`.note`, `.warning`), ended by `operation.finished`.",
+        "description": "An operation's log, which is all there is of it: `operation.started`,\nwhat it reports as it runs (`operation.progress`, `.info`, `.note`,\n`.warning`), `operation.cancel_requested`, ended by `operation.finished`.",
         "operationId": "operation_events_snapshot_api_v1_operations__operation__events_snapshot_get",
         "parameters": [
           {

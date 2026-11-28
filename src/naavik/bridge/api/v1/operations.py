@@ -443,8 +443,9 @@ def operation(operation: str, kept=Depends(bridge_operations)):
 
 @domain_stream(router, "/operations/{operation}/events")
 def operation_events(operation: str, kept=Depends(bridge_operations)):
-    """What an operation reports as it runs (`operation.progress`, `.info`,
-    `.note`, `.warning`), ended by `operation.finished`."""
+    """An operation's log, which is all there is of it: `operation.started`,
+    what it reports as it runs (`operation.progress`, `.info`, `.note`,
+    `.warning`), `operation.cancel_requested`, ended by `operation.finished`."""
     return kept.events(operation)
 
 

@@ -298,7 +298,7 @@ def _task_state_row(task, values, index, group, record, receipt, attempts, live,
 #: allowed): a receipt with any other is unreadable, so it cannot break the
 #: listing of the others.
 _OPTIONAL_FIELDS = (
-    ("sha", str), ("profile", str), ("scheduler", str), ("target", (str, dict)),
+    ("sha", str), ("profile", str), ("scheduler", str), ("target", dict),
     ("ssh_host", str), ("submitted_from", str), ("description", str),
     ("manifest", str), ("error", str), ("finished", str), ("staged", bool),
     ("task_count", int), ("group_count", int),
@@ -348,6 +348,15 @@ def receipt_problem(receipt) -> str | None:
             and isinstance(entry.get("status"), str) and isinstance(entry.get("tasks", {}), dict)
             for entry in attempts):
         return "malformed: attempts"
+    # Its target is read the way every user of the receipt reads it, so a
+    # receipt that passes here has a usable one (or records none: earlier).
+    from naavik.launcher.errors import HpcError
+    from naavik.launcher.ports.targets import target_of_receipt
+
+    try:
+        target_of_receipt(receipt)
+    except HpcError as error:
+        return f"malformed: target ({error})"
     return None
 
 

@@ -17,7 +17,6 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from naavik.launcher.errors import HpcError
 from naavik.launcher.ports.targets import Target, target_of_receipt
 from naavik.launcher.scheduler import LEGACY_SCHEDULER
 from naavik.launcher.services.status import (
@@ -61,12 +60,9 @@ class BatchView:
     @property
     def host(self) -> Target | None:
         """Where it went; None when the receipt does not record it (written
-        before receipts did) or records it incompletely, so one such receipt
-        never breaks a listing of the others."""
-        try:
-            return target_of_receipt(self.receipt)
-        except HpcError:
-            return None
+        before receipts did). A receipt whose target cannot be read never
+        becomes a view: `status.receipt_problem` lists it as unreadable."""
+        return target_of_receipt(self.receipt)
 
     @property
     def batch_dir(self) -> str | None:
@@ -192,11 +188,7 @@ def add_live_state(views: list[BatchView], connect, fallback=None) -> None:
         if view.receipt.get("status") == "unreadable receipt":
             view.problem = view.receipt.get("error")
             continue
-        try:
-            target = target_of_receipt(view.receipt)
-        except HpcError as error:
-            view.problem = str(error)
-            continue
+        target = target_of_receipt(view.receipt)
         if target is not None:
             cluster = (target, view.receipt.get("scheduler") or LEGACY_SCHEDULER)
         else:

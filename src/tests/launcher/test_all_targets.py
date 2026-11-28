@@ -16,7 +16,7 @@ from naavik.cli import main as naavik
 def receipt(batch_id, target, batch_dir):
     return {"batch_id": batch_id, "batch_dir": str(batch_dir), "status": "submitted",
             "nodes": {}, "profile": target, "created": "2026-11-17T09:00:00+00:00",
-            "task_count": 2, "scheduler": "host", "target": {"transport": "local"}}
+            "task_count": 2, "scheduler": "host", "target": {"transport": "local", "host": target}}
 
 
 def local_target(root):

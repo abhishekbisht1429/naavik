@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from naavik.launcher.ports.targets import Target
+from naavik.launcher.ports.targets import Target, this_machine
 from naavik.reporting.__main__ import main
 
 from .helpers import config, losses, write_session
@@ -39,7 +39,7 @@ def receipt(receipts, batch_id, batch_dir, target):
 
 def test_a_batch_that_ran_here_is_read_where_it_is(tmp_path, receipts, capsys):
     batch_dir = batch(tmp_path / "here" / "batches", "sweep-1")
-    receipt(receipts, "sweep-1", batch_dir, Target("local", None))
+    receipt(receipts, "sweep-1", batch_dir, this_machine())
     assert main(["summarize", "--mission", "sweep-1", "--metric", "loss"]) == 0
     report = capsys.readouterr().out
     assert f"`{batch_dir}`" in report and "| g/e/000 |" in report.replace("tasks/", "")
@@ -62,20 +62,20 @@ def test_a_batch_not_fetched_yet_is_not_downloaded(tmp_path, receipts, capsys):
 
 def test_two_batches_compare_in_one_report(tmp_path, receipts, capsys):
     for name in ("sweep-a", "sweep-b"):
-        receipt(receipts, name, batch(tmp_path / "here", name), Target("local", None))
+        receipt(receipts, name, batch(tmp_path / "here", name), this_machine())
     assert main(["summarize", "--mission", "sweep-a", "--mission", "sweep-b", "--metric", "loss"]) == 0
     report = capsys.readouterr().out
     assert "sweep-a/" in report and "sweep-b/" in report
 
 
 def test_a_receipt_path_is_accepted(tmp_path, receipts, capsys):
-    path = receipt(receipts, "sweep-4", batch(tmp_path / "here", "sweep-4"), Target("local", None))
+    path = receipt(receipts, "sweep-4", batch(tmp_path / "here", "sweep-4"), this_machine())
     assert main(["summarize", "--mission", str(path), "--metric", "loss"]) == 0
 
 
 @pytest.mark.parametrize("make, message", [
     (lambda tmp_path, receipts: None, "no receipt for it on this machine"),
-    (lambda tmp_path, receipts: receipt(receipts, "gone", tmp_path / "nowhere", Target("local", None)),
+    (lambda tmp_path, receipts: receipt(receipts, "gone", tmp_path / "nowhere", this_machine()),
      "its mission directory .* is gone"),
     (lambda tmp_path, receipts: (receipts / "gone.json").write_text("{not json"),
      "cannot be read"),

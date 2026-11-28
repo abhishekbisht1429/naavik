@@ -216,3 +216,32 @@ def test_the_current_environment_is_refused_for_a_remote_target():
     data["profiles"]["cluster"]["env"] = {"existing": "current"}
     with pytest.raises(PlanError, match=r"'current' .* needs a host on this machine"):
         parse_profiles(data, None, "targets.yaml")
+
+
+# A target is valid by construction; a receipt is valid only with one -----------------------
+
+
+@pytest.mark.parametrize("transport", ["local", "ssh"])
+@pytest.mark.parametrize("host", [None, "", "   ", 3])
+def test_a_target_names_its_host(transport, host):
+    with pytest.raises(ValueError, match="needs its host's name"):
+        Target(transport, host)
+
+
+@pytest.mark.parametrize("target", [
+    {"transport": "local", "host": None},
+    {"transport": "local"},
+    {"transport": "local", "host": ""},
+    {"transport": "teleport", "host": "box"},
+    "local",
+])
+def test_a_receipt_whose_target_cannot_be_read_is_listed_as_unreadable(tmp_path, target):
+    from naavik.launcher.services.batches import load_receipts
+    from tests.hpc.services.test_batches import receipt, write_receipts
+
+    write_receipts(tmp_path, receipt("good", target={"transport": "local", "host": "box"}),
+                   receipt("damaged", target=target))
+    views = {view.batch_id: view for view in load_receipts(str(tmp_path))}
+    assert views["good"].host == Target("local", "box")
+    assert views["damaged"].receipt["status"] == "unreadable receipt"
+    assert "malformed: target" in views["damaged"].receipt["error"]
