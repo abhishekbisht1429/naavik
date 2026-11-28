@@ -6,9 +6,49 @@ from __future__ import annotations
 
 import os
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from naavik.reporting.sessions import ReportError
+
+
+@dataclass(frozen=True)
+class MissionSource:
+    """Where a mission's sessions are read: its own directory when it ran on
+    this machine (`fetched` False), else the copy fetched from `host` (None:
+    a receipt that does not say), last fetched at `fetched_at` (ISO 8601;
+    None: a copy without a fetch index, made by hand)."""
+
+    mission: str
+    path: str
+    fetched: bool
+    host: str | None
+    fetched_at: str | None
+
+
+@dataclass(frozen=True)
+class MissingCopy:
+    """A mission that ran elsewhere with no fetched copy here: the `index`-th
+    of the missions asked for, which ran on `host`, looked for at `looked_at`."""
+
+    index: int
+    mission: str
+    host: str | None
+    looked_at: str
+
+    @property
+    def message(self) -> str:
+        return (f"--mission {self.mission} ran on {self.host or 'another host'}; fetch it first "
+                f"(`naavik fetch {self.mission}`), or give --fetched DIR (looked at {self.looked_at})")
+
+
+class NotFetched(ReportError):
+    """Missions that ran elsewhere have no fetched copy here (`missing`, each
+    a `MissingCopy`); fetching them is what is left to do."""
+
+    def __init__(self, missing: Sequence[MissingCopy]):
+        self.missing = tuple(missing)
+        super().__init__("\n".join(copy.message for copy in self.missing))
 
 
 def session_roots(*, runs: Sequence[str] = (), missions: Sequence[str] = (),
@@ -17,12 +57,22 @@ def session_roots(*, runs: Sequence[str] = (), missions: Sequence[str] = (),
     missions `missions` (ids or receipt paths): each run's session
     directories, then each mission's directory when it ran here, else its
     copy in `fetched` (None: where `naavik fetch` run here puts it,
-    `fetch_destination`). ReportError naming the run or mission otherwise."""
+    `fetch_destination`). ReportError naming the run or mission otherwise;
+    NotFetched when missions that ran elsewhere have no copy."""
+    return _recorded_session_dirs(list(runs)) + [source.path for source in
+                                                  mission_sources(missions, fetched=fetched)]
+
+
+def mission_sources(missions: Sequence[str], *,
+                    fetched: str | os.PathLike | None = None) -> list[MissionSource]:
+    """Where each of `missions` (ids or receipt paths) is read, in order (see
+    `session_roots`). NotFetched names every one that ran elsewhere and has
+    no copy in `fetched`; ReportError for a mission that cannot be read."""
     if fetched is None:
         from naavik.launcher.actions.experiments import fetch_destination
 
         fetched = fetch_destination(Path("."))
-    return _recorded_session_dirs(list(runs)) + _batch_roots(list(missions), str(fetched))
+    return _batch_sources(list(missions), str(fetched))
 
 
 def _recorded_session_dirs(prefixes: list[str]) -> list[str]:
@@ -46,21 +96,22 @@ def _recorded_session_dirs(prefixes: list[str]) -> list[str]:
     return directories
 
 
-def _batch_roots(batches, fetched: str) -> list[str]:
-    """The directory to read each batch from: its batch directory when it ran
-    on this machine, else its fetched copy (`naavik fetch` puts it in
+def _batch_sources(batches, fetched: str) -> list[MissionSource]:
+    """Where to read each batch: its batch directory when it ran on this
+    machine, else its fetched copy (`naavik fetch` puts it in
     `<fetched>/<batch-id>`); never downloaded."""
     if not batches:
         return []
     import json
 
     from naavik.launcher.errors import HpcError
+    from naavik.launcher.services.fetch import last_fetch
     from naavik.launcher.ports.targets import target_of_receipt
     from naavik.launcher.services.receipt import default_receipts_dir
     from naavik.launcher.services.status import receipt_problem
 
-    roots = []
-    for batch in batches:
+    sources, missing = [], []
+    for index, batch in enumerate(batches):
         path = batch if os.path.isfile(batch) else os.path.join(default_receipts_dir(), f"{batch}.json")
         if not os.path.isfile(path):
             raise ReportError(f"--mission {batch}: no receipt for it on this machine "
@@ -80,12 +131,14 @@ def _batch_roots(batches, fetched: str) -> list[str]:
             if not os.path.isdir(receipt["batch_dir"]):
                 raise ReportError(f"--mission {batch_id} ran on this machine, but its mission "
                                   f"directory {receipt['batch_dir']} is gone")
-            roots.append(receipt["batch_dir"])
+            sources.append(MissionSource(batch_id, receipt["batch_dir"], False, None, None))
             continue
+        host = None if target is None else str(target)
         copy = os.path.join(fetched, batch_id)
         if not os.path.isdir(copy):
-            raise ReportError(f"--mission {batch_id} ran on {target or 'another host'}; fetch "
-                              f"it first (`naavik fetch {batch_id}`), or give --fetched DIR "
-                              f"(looked at {copy})")
-        roots.append(copy)
-    return roots
+            missing.append(MissingCopy(index, batch_id, host, copy))
+            continue
+        sources.append(MissionSource(batch_id, copy, True, host, last_fetch(copy)))
+    if missing:
+        raise NotFetched(missing)
+    return sources

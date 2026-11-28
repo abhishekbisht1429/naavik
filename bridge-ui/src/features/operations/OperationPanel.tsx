@@ -2,7 +2,7 @@
  * as the action reports it, how it ended, and Cancel while it runs. */
 
 import { Alert, Button, Code, Group, List, Stack, Text, Title } from "@mantine/core";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { useCancelOperation, useDomain, useStream } from "../../api/hooks";
 import { streamUrl } from "../../api/stream";
@@ -49,7 +49,11 @@ function Log({ operation }: { operation: string }) {
   );
 }
 
-export function OperationPanel({ operation }: { operation: string }) {
+export function OperationPanel({ operation, onSucceeded }: {
+  operation: string;
+  /** Called once, when the operation is seen to have succeeded. */
+  onSucceeded?: () => void;
+}) {
   const record = useDomain(
     "/api/v1/operations/{operation}",
     { params: { path: { operation } } },
@@ -60,6 +64,14 @@ export function OperationPanel({ operation }: { operation: string }) {
   useEffect(() => {
     if (cancel.isSuccess) void refetch();
   }, [cancel.isSuccess, refetch]);
+  const succeeded = record.data?.state === "succeeded";
+  const told = useRef(false);
+  useEffect(() => {
+    if (succeeded && !told.current) {
+      told.current = true;
+      onSucceeded?.();
+    }
+  }, [succeeded, onSucceeded]);
   return (
     <Loading query={record}>
       {(data) => (

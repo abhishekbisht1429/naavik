@@ -1,17 +1,23 @@
 /** Sessions compared, as `summarize` compares them: the missions and runs
  * picked (kept in the address), a table of seed groups and one of the
  * sessions (the hyperparameters that differ, then each metric), the config
- * they share, and the problems the bridge found. */
+ * they share, and the problems the bridge found. A mission that ran
+ * elsewhere is read from its fetched copy: the page offers to fetch its
+ * metrics (the Fetch operation, without checkpoints or logs), and to fetch
+ * them again. */
 
 import { Accordion, Alert, Code, Group, List, MultiSelect, Stack, Switch, TagsInput, Text, Title } from "@mantine/core";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
 
 import { useDomain, usePaged } from "../../api/hooks";
 import { DataTable, columnsOf } from "../../ui/DataTable";
-import { valueText } from "../../ui/format";
+import { at, valueText } from "../../ui/format";
 import { Loading } from "../../ui/Loading";
 import { REFRESH_MS } from "../missions/MissionsPage";
+import { OperationAction } from "../operations/OperationAction";
 import { CurvesSection } from "./CurvesSection";
-import { type ComparisonSearch, comparisonQuery, hasSources } from "./search";
+import { type ComparisonSearch, comparisonQuery, hasSources, missionsToFetch } from "./search";
 import {
   type GroupRow,
   type SessionRow,
@@ -123,10 +129,78 @@ function Sources({ search, onSearch }: { search: ComparisonSearch; onSearch: (se
 
 type Searched = { search: ComparisonSearch; onSearch: (search: ComparisonSearch) => void };
 
+const COMPARED_PATHS: readonly unknown[] = ["/api/v1/comparisons/summary", "/api/v1/comparisons/curves"];
+
+/** Asks the comparison again (its summary and curves), once a fetch has
+ * brought what it reads. */
+function useCompareAgain() {
+  const client = useQueryClient();
+  return useCallback(
+    () => void client.invalidateQueries({ predicate: (query) => COMPARED_PATHS.includes(query.queryKey[0]) }),
+    [client],
+  );
+}
+
+/** Fetch a mission's metrics into the repository's copy: every file of its
+ * experiments but checkpoints and logs, of running experiments too. */
+function FetchMetrics({ mission, label }: { mission: string; label: string }) {
+  const compareAgain = useCompareAgain();
+  return (
+    <OperationAction
+      kind="fetch"
+      request={{ mission, state: "all", checkpoints: "none", logs: false }}
+      label={label}
+      variant="light"
+      onSucceeded={compareAgain}
+    />
+  );
+}
+
+/** Where each mission is read: a fetched copy says from where and when, and
+ * can be fetched again (it is not refreshed by itself). */
+function ReadFrom({ summary }: { summary: Summary }) {
+  const copies = summary.sources.filter((source) => source.fetched);
+  if (copies.length === 0) return null;
+  return (
+    <Stack gap={4} aria-label="Fetched copies">
+      {copies.map((source) => (
+        <Group key={source.mission} gap="xs">
+          <Text size="sm">
+            <Code>{source.mission}</Code> is read from a copy fetched
+            {source.host ? ` from ${source.host}` : ""}
+            {source.fetched_at ? ` at ${at(source.fetched_at)}` : " by hand"}
+          </Text>
+          <FetchMetrics mission={source.mission} label={`Fetch ${source.mission} again`} />
+        </Group>
+      ))}
+    </Stack>
+  );
+}
+
+/** The missions that ran elsewhere and are not fetched here yet. */
+function NotFetched({ missions }: { missions: string[] }) {
+  return (
+    <Alert color="blue" title="Not fetched yet">
+      <Stack gap="xs">
+        <Text size="sm">
+          These missions ran elsewhere; their metrics are compared from a copy fetched into this repository.
+        </Text>
+        {missions.map((mission) => (
+          <Group key={mission} gap="xs">
+            <Code>{mission}</Code>
+            <FetchMetrics mission={mission} label={`Fetch ${mission}'s metrics`} />
+          </Group>
+        ))}
+      </Stack>
+    </Alert>
+  );
+}
+
 function Comparison({ summary, search, onSearch }: { summary: Summary } & Searched) {
   const shared = Object.entries(summary.shared);
   return (
     <Stack>
+      <ReadFrom summary={summary} />
       {summary.problems.length > 0 && (
         <Alert color="yellow" title="Problems">
           <List size="sm" aria-label="Problems">
@@ -170,6 +244,8 @@ function Comparison({ summary, search, onSearch }: { summary: Summary } & Search
 
 function Summarized({ search, onSearch }: Searched) {
   const summary = useDomain("/api/v1/comparisons/summary", { params: { query: comparisonQuery(search) } }, { refetchInterval: REFRESH_MS });
+  const toFetch = missionsToFetch(summary.error, search.mission);
+  if (toFetch.length > 0) return <NotFetched missions={toFetch} />;
   return <Loading query={summary}>{(data) => <Comparison summary={data} search={search} onSearch={onSearch} />}</Loading>;
 }
 

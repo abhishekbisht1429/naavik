@@ -42,7 +42,7 @@ def test_a_mission_is_compared_as_summarize_compares_it(api, mission, capsys):
 def test_a_mission_from_elsewhere_is_read_from_the_repositorys_fetched_copy(api, receipts, bridge_repository):  # noqa: F811
     receipt(receipts, "sweep-2", "/scratch/sweep-2", Target("ssh", "cluster"))
     absent = api.get("/api/v1/comparisons/summary", params={"mission": "sweep-2"})
-    assert (absent.status_code, absent.json()["code"]) == (422, "invalid")
+    assert (absent.status_code, absent.json()["code"]) == (409, "not_fetched")
     assert "`naavik fetch sweep-2`" in absent.json()["message"]
     batch(bridge_repository / "hpc-results", "sweep-2")
     found = api.get("/api/v1/comparisons/summary", params={"mission": "sweep-2"}).json()
@@ -88,3 +88,26 @@ def test_a_value_that_is_not_finite_is_null(api, mission):
     assert response.status_code == 200, response.text
     session = next(s for s in response.json()["sessions"] if s["session_id"].startswith("g/e/002"))
     assert None in session["hyperparameters"].values()
+
+
+def test_a_mission_not_fetched_yet_is_refused_naming_where_it_was_asked(api, mission, receipts):  # noqa: F811
+    receipt(receipts, "sweep-2", "/scratch/sweep-2", Target("ssh", "cluster"))
+    refused = api.get("/api/v1/comparisons/summary", params={"mission": ["sweep-1", "sweep-2"]})
+    assert (refused.status_code, refused.json()["code"]) == (409, "not_fetched")
+    (problem,) = refused.json()["problems"]
+    assert problem["location"]["path"] == ["mission", 1] and "`naavik fetch sweep-2`" in problem["message"]
+    curves = api.get("/api/v1/comparisons/curves", params={"mission": "sweep-2", "curve": "loss"})
+    assert curves.json()["code"] == "not_fetched"
+
+
+def test_a_comparison_says_where_each_mission_is_read(api, mission, receipts, bridge_repository):  # noqa: F811
+    receipt(receipts, "sweep-2", "/scratch/sweep-2", Target("ssh", "cluster"))
+    copy = batch(bridge_repository / "hpc-results", "sweep-2")
+    params = {"mission": ["sweep-1", "sweep-2"]}
+    here, by_hand = api.get("/api/v1/comparisons/summary", params=params).json()["sources"]
+    assert (here["mission"], here["path"], here["fetched"]) == ("sweep-1", str(mission), False)
+    assert (by_hand["mission"], by_hand["fetched"], by_hand["host"]) == ("sweep-2", True, "cluster")
+    assert by_hand["path"] == str(copy) and by_hand["fetched_at"] is None    # copied by hand
+    (copy / "fetched.json").write_text(json.dumps({"last_fetch": "2026-11-28T10:00:00+00:00"}))
+    fetched = api.get("/api/v1/comparisons/summary", params=params).json()["sources"][1]
+    assert fetched["fetched_at"] == "2026-11-28T10:00:00+00:00"

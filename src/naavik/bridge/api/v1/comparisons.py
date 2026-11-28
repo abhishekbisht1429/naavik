@@ -45,6 +45,13 @@ class Compared:
         self.metrics, self.tags, self.last_n, self.seed_groups = metric, tag, last_n, seed_groups
         self.seed_keys, self.ignored_keys, self.sort = seed_key, ignore_key, sort
 
+    def sources(self):
+        """Where each mission is read (`reporting.sources.mission_sources`)."""
+        from naavik.launcher.actions.experiments import fetch_destination
+        from naavik.reporting.sources import mission_sources
+
+        return mission_sources(self.missions, fetched=fetch_destination(self.root))
+
     def summary(self):
         from naavik.launcher.actions.experiments import fetch_destination
         from naavik.reporting import discover_sessions, summarize_sessions
@@ -170,8 +177,22 @@ class GroupSummaryView(ApiModel):
                           for (tag, field), stats in group.stats.items()])
 
 
+class MissionSourceView(FromDomain):
+    """Where a compared mission is read (`reporting.sources.MissionSource`)."""
+
+    mission: str
+    path: str
+    #: False: read where it ran, on this machine.
+    fetched: bool
+    #: Where it ran, when it was fetched (None: the receipt does not say).
+    host: str | None
+    #: When its copy was last fetched (None: a copy made by hand).
+    fetched_at: str | None
+
+
 class SummaryView(ApiModel):
-    """Sessions compared (`reporting.Summary`)."""
+    """Sessions compared (`reporting.Summary`), and where each mission is
+    read (`sources`, in the order asked)."""
 
     metrics: list[MetricView]
     last_n: int | None
@@ -189,9 +210,10 @@ class SummaryView(ApiModel):
     ignored_keys: list[str]
     sort: MetricView | None
     problems: list[str]
+    sources: list[MissionSourceView]
 
     @classmethod
-    def of(cls, summary) -> "SummaryView":
+    def of(cls, summary, sources) -> "SummaryView":
         return cls(metrics=[MetricView.model_validate(metric) for metric in summary.metrics],
                    last_n=summary.last_n, fields=summary.fields,
                    columns=[ColumnView.model_validate(column) for column in summary.columns],
@@ -201,7 +223,8 @@ class SummaryView(ApiModel):
                    unknown_config_sessions=summary.unknown_config_sessions,
                    ignored_keys=summary.ignored_keys,
                    sort=None if summary.sort is None else MetricView.model_validate(summary.sort),
-                   problems=summary.problems)
+                   problems=summary.problems,
+                   sources=[MissionSourceView.model_validate(source) for source in sources])
 
 
 @domain_route(router, "/comparisons/summary", SummaryView)
@@ -209,7 +232,7 @@ def compare_sessions(compared: Compared = Depends()):
     """The sessions of `mission`s and `run`s compared (`summarize`): the
     hyperparameters that differ, each metric per session, and sessions that
     differ only in their seed grouped (mean, std, min, max)."""
-    return SummaryView.of(compared.summary())
+    return SummaryView.of(compared.summary(), compared.sources())
 
 
 # -- curves ----------------------------------------------------------------------------------

@@ -84,12 +84,18 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
     from naavik.launcher.ports.ssh import TransportError
     from naavik.launcher.services.mission_lock import MissionLocked
     from naavik.reporting.sessions import ReportError
+    from naavik.reporting.sources import NotFetched
     from naavik.runs.__main__ import RunsError
 
     # A domain refusal's headline, its reasons apart (`HpcError.problems`).
     message = error.headline if isinstance(error, HpcError) else str(error)
     if isinstance(error, UnreadableEdit):
         return 422, "invalid_request", message, error.problems or (Problem(message, ProblemKind.INVALID_VALUE),)
+    if isinstance(error, NotFetched):
+        # Each mission to fetch first, located at its place in the request's `mission`s.
+        return 409, "not_fetched", message, tuple(
+            Problem(copy.message, ProblemKind.MISSING_REFERENCE, Location(path=("mission", Item(copy.index))))
+            for copy in error.missing)
     if isinstance(error, PlanError):
         if any(problem.kind is ProblemKind.CONFLICT for problem in error.located):
             return 409, "conflict", message, tuple(error.located)

@@ -2,6 +2,8 @@
  * (`/comparisons?mission=sweep-1&run=4f2a&metric=loss:min`), so it can be
  * bookmarked and linked to from a mission or the runs. */
 
+import type { ApiError } from "../../api/client";
+
 export interface ComparisonSearch {
   /** Missions, by id. */
   mission: string[];
@@ -52,4 +54,16 @@ export function comparisonQuery(search: ComparisonSearch) {
     seed_groups: search.seed_groups,
     ...(search.last_n !== undefined ? { last_n: search.last_n } : {}),
   };
+}
+
+/** The missions a comparison was refused for, not fetched here yet
+ * (`not_fetched`): each problem is located at its place in the request's
+ * `mission`s. */
+export function missionsToFetch(error: ApiError | null, missions: readonly string[]): string[] {
+  if (error?.code !== "not_fetched") return [];
+  const found = error.problems.flatMap((problem) => {
+    const [field, index] = problem.location?.path ?? [];
+    return field === "mission" && typeof index === "number" && missions[index] !== undefined ? [missions[index]] : [];
+  });
+  return [...new Set(found)];
 }

@@ -4479,6 +4479,54 @@
         ],
         "title": "MissionList"
       },
+      "MissionSourceView": {
+        "properties": {
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "fetched": {
+            "type": "boolean",
+            "title": "Fetched"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "fetched_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission",
+          "path",
+          "fetched",
+          "host",
+          "fetched_at"
+        ],
+        "title": "MissionSourceView",
+        "description": "Where a compared mission is read (`reporting.sources.MissionSource`)."
+      },
       "MissionStatus": {
         "properties": {
           "warnings": {
@@ -6357,6 +6405,13 @@
             },
             "type": "array",
             "title": "Problems"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/MissionSourceView"
+            },
+            "type": "array",
+            "title": "Sources"
           }
         },
         "type": "object",
@@ -6372,10 +6427,11 @@
           "unknown_config_sessions",
           "ignored_keys",
           "sort",
-          "problems"
+          "problems",
+          "sources"
         ],
         "title": "SummaryView",
-        "description": "Sessions compared (`reporting.Summary`)."
+        "description": "Sessions compared (`reporting.Summary`), and where each mission is\nread (`sources`, in the order asked)."
       },
       "SyncDone": {
         "properties": {

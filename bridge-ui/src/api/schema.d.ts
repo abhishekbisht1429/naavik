@@ -1514,6 +1514,22 @@ export interface components {
             /** Unreachable Hosts */
             unreachable_hosts: components["schemas"]["UnreachableHost"][];
         };
+        /**
+         * MissionSourceView
+         * @description Where a compared mission is read (`reporting.sources.MissionSource`).
+         */
+        MissionSourceView: {
+            /** Mission */
+            mission: string;
+            /** Path */
+            path: string;
+            /** Fetched */
+            fetched: boolean;
+            /** Host */
+            host: string | null;
+            /** Fetched At */
+            fetched_at: string | null;
+        };
         /** MissionStatus */
         MissionStatus: {
             /**
@@ -2168,7 +2184,8 @@ export interface components {
         };
         /**
          * SummaryView
-         * @description Sessions compared (`reporting.Summary`).
+         * @description Sessions compared (`reporting.Summary`), and where each mission is
+         *     read (`sources`, in the order asked).
          */
         SummaryView: {
             /** Metrics */
@@ -2196,6 +2213,8 @@ export interface components {
             sort: components["schemas"]["MetricView"] | null;
             /** Problems */
             problems: string[];
+            /** Sources */
+            sources: components["schemas"]["MissionSourceView"][];
         };
         /** SyncDone */
         SyncDone: {

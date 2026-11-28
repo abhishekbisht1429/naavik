@@ -18,6 +18,7 @@ export function OperationAction<K extends OperationKind>({
   color,
   variant = "light",
   disabled = false,
+  onSucceeded,
 }: {
   kind: K;
   request: OperationRequest<K>;
@@ -26,6 +27,8 @@ export function OperationAction<K extends OperationKind>({
   variant?: ButtonProps["variant"];
   /** Not offered now (what it would act on has problems). */
   disabled?: boolean;
+  /** Called when the operation it started has succeeded. */
+  onSucceeded?: () => void;
 }) {
   const { prepare, run } = useOperation(kind);
   const [following, setFollowing] = useState<string | null>(null);
@@ -105,7 +108,7 @@ export function OperationAction<K extends OperationKind>({
         </Stack>
       </Modal>
       <Drawer opened={following !== null} onClose={() => setFollowing(null)} position="right" size="lg" title={label}>
-        {following && <OperationPanel operation={following} />}
+        {following && <OperationPanel operation={following} onSucceeded={onSucceeded} />}
       </Drawer>
     </>
   );

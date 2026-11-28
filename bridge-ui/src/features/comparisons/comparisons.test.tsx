@@ -51,6 +51,7 @@ const SUMMARY: Model<"SummaryView"> = {
   ignored_keys: [],
   sort: null,
   problems: ["lr0.3/s1: loss is not written by this session"],
+  sources: [],
 };
 
 function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | undefined) {
@@ -178,4 +179,35 @@ test("with no metric reported there is no curve to draw, and none is asked for",
   );
   expect(await screen.findByText("no tag to draw")).toBeTruthy();
   expect(curvesAsked(sent)).toHaveLength(0);
+});
+
+test("a mission not fetched yet offers to fetch its metrics, without checkpoints or logs", async () => {
+  const refused = {
+    code: "not_fetched", message: "--mission sweep-2 ran on cluster; fetch it first",
+    problems: [{ kind: "missing_reference", message: "--mission sweep-2 ran on cluster; fetch it first",
+                 location: { file: null, path: ["mission", 1] } }],
+  };
+  const { sent } = renderAt("/comparisons?mission=sweep-1&mission=sweep-2", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json(refused, 409) : undefined,
+  );
+  expect(await screen.findByText("Not fetched yet")).toBeTruthy();
+  expect(screen.queryByText("Fetch sweep-1's metrics")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Fetch sweep-2's metrics" }));
+  await waitFor(() => expect(sent.some((request) => request.url.pathname === "/api/v1/operations/fetch/prepare")).toBe(true));
+  const prepare = sent.find((request) => request.url.pathname === "/api/v1/operations/fetch/prepare");
+  expect(prepare?.body).toEqual({ mission: "sweep-2", state: "all", checkpoints: "none", logs: false });
+});
+
+test("a mission read from a fetched copy says from where and when, and can be fetched again", async () => {
+  const sources: Model<"MissionSourceView">[] = [
+    { mission: "sweep-1", path: "/here/sweep-1", fetched: false, host: null, fetched_at: null },
+    { mission: "sweep-2", path: "/repo/hpc-results/sweep-2", fetched: true, host: "cluster", fetched_at: "2026-11-28T10:00:00+00:00" },
+  ];
+  renderAt("/comparisons?mission=sweep-1&mission=sweep-2", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json({ ...SUMMARY, sources }) : undefined,
+  );
+  const copies = await screen.findByLabelText("Fetched copies");
+  expect(within(copies).getByText(/is read from a copy fetched from cluster at/)).toBeTruthy();
+  expect(within(copies).getByRole("button", { name: "Fetch sweep-2 again" })).toBeTruthy();
+  expect(within(copies).queryByText("sweep-1")).toBeNull();                      // read where it ran
 });

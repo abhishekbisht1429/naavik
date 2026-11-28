@@ -94,7 +94,7 @@ are the readers; problems, including a file with several sessions, raise
 [Sharing configuration between files](../guide/04-configuration.md#sharing-configuration-between-files).
 
 `naavik.reporting` compares sessions (see
-[Comparing sessions](../guide/12-comparing-sessions.md)): `sources.session_roots(runs=(), missions=(), fetched=None)` gives the directories to read for recorded runs and missions (a mission where it ran when that is this machine, else its fetched copy, never downloaded; `ReportError` otherwise), as `summarize --runs/--mission` reads them; `discover_sessions(*roots,
+[Comparing sessions](../guide/12-comparing-sessions.md)): `sources.session_roots(runs=(), missions=(), fetched=None)` gives the directories to read for recorded runs and missions (a mission where it ran when that is this machine, else its fetched copy, never downloaded; `ReportError` otherwise, `NotFetched` naming every mission that ran elsewhere and has no copy, each a `MissingCopy(index, mission, host, looked_at)`), as `summarize --runs/--mission` reads them; `sources.mission_sources(missions, fetched=None)` says where each mission is read (`MissionSource(mission, path, fetched, host, fetched_at)`, `fetched_at` the copy's last fetch from its `fetched.json`); `discover_sessions(*roots,
 include=(), exclude=())` returns a `Discovery` (`roots`, `sessions`:
 `SessionRecord`s with `session_id`, `session_dir`, `attempts`, ...,
 `problems`); `summarize_sessions(discovery, metrics=(), *, tags=(), last_n=None,

@@ -89,3 +89,12 @@ def test_what_cannot_be_read_is_said(tmp_path, receipts, capsys, make, message):
     make(tmp_path, receipts)
     assert main(["summarize", "--mission", "gone"]) == 2
     assert re.search(message, capsys.readouterr().err)
+
+
+def test_every_batch_not_fetched_yet_is_named_at_once(tmp_path, receipts, capsys):  # noqa: F811
+    for batch_id in ("sweep-4", "sweep-5"):
+        receipt(receipts, batch_id, f"/scratch/me/batches/{batch_id}", Target("ssh", "cluster"))
+    assert main(["summarize", "--mission", "sweep-4", "--mission", "sweep-5",
+                 "--fetched", str(tmp_path / "results")]) == 2
+    err = capsys.readouterr().err
+    assert all(f"--mission {batch_id} ran on cluster" in err for batch_id in ("sweep-4", "sweep-5"))

@@ -30,6 +30,7 @@ from naavik.launcher.actions.reporting import OperationReporter  # noqa: E402
 from naavik.session.session_events import SESSION_EVENTS_FILE  # noqa: E402
 from tests.bridge.test_bridge_launch import BASE  # noqa: E402
 from tests.bridge.test_bridge_missions import hosts  # noqa: F401,E402 (fixture)
+from tests.bridge.test_bridge_operations import on_a_cluster  # noqa: F401,E402 (fixture)
 from tests.hpc.fake_cluster import fake_cluster  # noqa: F401,E402 (fixture)
 from tests.hpc.test_end_to_end import environment, session  # noqa: F401,E402 (fixture)
 from tests.launcher.test_host_end_to_end import here  # noqa: F401,E402 (fixture)
@@ -106,3 +107,7 @@ def test_sessions_are_compared_in_a_browser(tmp_path, receipts, bridge_repositor
     batch_dir = batch(tmp_path / "here", "sweep-1")
     receipt(receipts, "sweep-1", batch_dir, this_machine())
     run_flows(bridge_repository, "comparisons.spec.ts", MISSION="sweep-1")
+
+
+def test_a_mission_from_a_cluster_is_fetched_and_compared_in_a_browser(on_a_cluster, bridge_repository):  # noqa: F811
+    run_flows(bridge_repository, "fetched-comparisons.spec.ts", MISSION=on_a_cluster.name)

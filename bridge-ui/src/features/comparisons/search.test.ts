@@ -2,6 +2,8 @@ import { expect, test } from "vitest";
 
 import { comparisonSearch, comparisonQuery, hasSources } from "./search";
 import { fieldHeader, statsText } from "./tables";
+import { ApiError } from "../../api/client";
+import { missionsToFetch } from "./search";
 
 test("an address's comparison keeps its sources, metrics and options, and drops the rest", () => {
   expect(comparisonSearch({ mission: ["sweep-1", " sweep-1 ", ""], run: "4f2a", metric: "loss:min", other: 1 })).toEqual({
@@ -28,4 +30,15 @@ test("a metric's fields and a group's stats read as people read them", () => {
   expect(statsText({ ...stats, std: null, n: 1, missing: 1, nonfinite: 1 })).toBe("0.512346 (n=1, 2 without)");
   expect(statsText({ ...stats, mean: null })).toBe("");
   expect(statsText(undefined)).toBe("");
+});
+
+test("the missions to fetch are those a not_fetched refusal locates in the request", () => {
+  const problem = (path: (string | number)[]) => ({ kind: "missing_reference", message: "m", location: { file: null, path } });
+  const refusal = (code: string, problems: ReturnType<typeof problem>[]) =>
+    new ApiError(409, { code, message: "m", problems });
+  const missions = ["a", "b", "c"];
+  expect(missionsToFetch(refusal("not_fetched", [problem(["mission", 2]), problem(["mission", 0])]), missions)).toEqual(["c", "a"]);
+  expect(missionsToFetch(refusal("invalid", [problem(["mission", 0])]), missions)).toEqual([]);
+  expect(missionsToFetch(refusal("not_fetched", [problem(["mission", 9]), problem(["run", 0])]), missions)).toEqual([]);
+  expect(missionsToFetch(null, missions)).toEqual([]);
 });

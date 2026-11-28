@@ -239,3 +239,38 @@ def test_a_fetch_with_nothing_to_fetch_is_refused_with_each_experiments_reason(
     assert body["code"] == "failed" and body["message"] == "no experiment to fetch"
     assert EXPERIMENT in experiments
     assert sorted(problem["message"].split(":")[0] for problem in body["problems"]) == experiments
+
+
+@pytest.fixture
+def on_a_cluster(fake_cluster, tmp_path, monkeypatch, capsys):  # noqa: F811
+    """A mission that ran on a cluster (the fake one), its experiments
+    writing metrics, and its hosts file where the bridge reads it."""
+    import shutil
+
+    from tests.hpc.services.test_fetch import submitted_and_finished
+    from tests.reporting.helpers import config, losses, write_session
+
+    batch_dir, profiles = submitted_and_finished(fake_cluster, tmp_path, monkeypatch, capsys)
+    for seed, task_dir in enumerate(sorted(path.parent for path in batch_dir.glob("tasks/*/*/*/config.yaml"))):
+        write_session(task_dir / "sessions", losses(2.0, 1.0 + seed / 10),
+                      config(seed=seed, sessions_dir=str(task_dir / "sessions")))
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(profiles, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    return batch_dir
+
+
+def test_a_mission_from_a_cluster_is_compared_once_its_metrics_are_fetched(on_a_cluster, api,
+                                                                          bridge_repository):
+    mission = on_a_cluster.name
+    refused = api.get("/api/v1/comparisons/summary", params={"mission": mission})
+    assert refused.json()["code"] == "not_fetched", refused.text
+    _, done = run(api, "fetch", {"mission": mission, "state": "all", "checkpoints": "none", "logs": False})
+    assert done["state"] == "succeeded", done["error"]
+    copy = bridge_repository / "hpc-results" / mission
+    assert not list(copy.glob("**/checkpoints/*/manifest.json"))           # metrics only
+    compared = api.get("/api/v1/comparisons/summary", params={"mission": mission})
+    assert compared.status_code == 200, compared.text
+    assert len(compared.json()["sessions"]) == 4
+    (source,) = compared.json()["sources"]
+    assert source["fetched"] and source["path"] == str(copy) and source["fetched_at"]

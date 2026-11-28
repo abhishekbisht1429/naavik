@@ -272,8 +272,14 @@ the shared settings, and the problems, and below them each metric's curves:
 a line per session and, for each seed group, its mean with a ±std band and a
 lighter min-max band. A long curve is thinned for drawing (its highest and
 lowest points kept) and the page says so. It refreshes while sessions run.
-Like the command, it reads only what is on this machine: a mission that ran
-elsewhere is fetched first (`naavik fetch`).
+Like the command, it reads only what is on this machine. A mission that ran
+elsewhere and is not fetched yet is named with a "Fetch its metrics" button:
+it is the Fetch operation of the mission page (shown, then confirmed) with
+what a comparison needs only, every experiment's files but its checkpoints
+and logs (`naavik fetch MISSION --state all --checkpoints none --no-logs`);
+once it succeeds the page compares again. A mission read from a copy says so,
+with where it ran and when it was last fetched; the copy is not refreshed by
+itself, so "Fetch again" brings what the experiments wrote since.
 
 ## Other formats and Python
 
