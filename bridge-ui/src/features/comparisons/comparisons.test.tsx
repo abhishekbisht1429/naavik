@@ -140,3 +140,42 @@ test("what the bridge cannot compare is said", async () => {
   );
   expect(await screen.findByText(/naavik fetch sweep-9/)).toBeTruthy();
 });
+
+const CURVES: Model<"CurvesView"> = {
+  tags: ["loss"],
+  sessions: [
+    { session_id: "lr0.1/s1", tag: "loss", points: [{ step: 1, value: 1, wall_time: 1 }], nonfinite: 0, reduced_from: 4000 },
+  ],
+  bands: [],
+  problems: ["lr0.3/s1: no loss written"],
+};
+
+const curvesAsked = (sent: Asked[]) => sent.filter((request) => request.url.pathname === "/api/v1/comparisons/curves");
+
+test("a comparison draws the curves of its first metrics, says what they leave out, and their problems", async () => {
+  const { sent } = renderAt("/comparisons?mission=sweep-1", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY) : url.pathname === "/api/v1/comparisons/curves" ? json(CURVES) : undefined,
+  );
+  expect(await screen.findByRole("figure", { name: "loss curves" })).toBeTruthy();
+  expect(within(screen.getByRole("list", { name: "loss notes" })).getByText("lr0.1/s1: 1 of 4000 points shown (reduced, its extremes kept)")).toBeTruthy();
+  expect(within(screen.getByRole("list", { name: "Curve problems" })).getByText("lr0.3/s1: no loss written")).toBeTruthy();
+  const query = curvesAsked(sent)[0]?.url.searchParams;
+  expect(query?.getAll("curve")).toEqual(["loss"]);
+  expect(query?.getAll("mission")).toEqual(["sweep-1"]);
+});
+
+test("the tags drawn are kept in the address and asked for", async () => {
+  const { sent } = renderAt("/comparisons?mission=sweep-1&curve=acc", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY) : url.pathname === "/api/v1/comparisons/curves" ? json({ ...CURVES, tags: ["acc"], sessions: [], problems: [] }) : undefined,
+  );
+  expect(await screen.findByRole("figure", { name: "acc curves" })).toBeTruthy();
+  expect(curvesAsked(sent)[0]?.url.searchParams.getAll("curve")).toEqual(["acc"]);
+});
+
+test("with no metric reported there is no curve to draw, and none is asked for", async () => {
+  const { sent } = renderAt("/comparisons?mission=sweep-1", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json({ ...SUMMARY, metrics: [], fields: [] }) : undefined,
+  );
+  expect(await screen.findByText("no tag to draw")).toBeTruthy();
+  expect(curvesAsked(sent)).toHaveLength(0);
+});

@@ -286,3 +286,15 @@ test("without the file's text, the config is shown as its parsed value", async (
   fireEvent.click(await screen.findByRole("tab", { name: "Config" }));
   expect(await screen.findByText((_, element) => element?.tagName === "PRE" && element.textContent === '{\n  "lr": 0.1\n}')).toBeTruthy();
 });
+
+test("runs picked are compared session by session", async () => {
+  const { router } = renderAt("/runs", (url) =>
+    url.pathname === "/api/v1/runs" ? json({ items: [run("r1"), run("r2")], next_cursor: null, registry: "/r", problems: [] }) : undefined,
+  );
+  const link = await screen.findByRole("link", { name: "Compare sessions" });
+  expect(link.getAttribute("data-disabled") ?? link.getAttribute("aria-disabled")).toBeTruthy();
+  fireEvent.click(await screen.findByLabelText("compare r2"));
+  fireEvent.click(screen.getByRole("link", { name: "Compare sessions" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/comparisons"));
+  expect(router.state.location.search).toMatchObject({ run: ["r2"] });
+});

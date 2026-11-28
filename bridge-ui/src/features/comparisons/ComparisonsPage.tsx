@@ -9,6 +9,8 @@ import { useDomain, usePaged } from "../../api/hooks";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { valueText } from "../../ui/format";
 import { Loading } from "../../ui/Loading";
+import { REFRESH_MS } from "../missions/MissionsPage";
+import { CurvesSection } from "./CurvesSection";
 import { type ComparisonSearch, comparisonQuery, hasSources } from "./search";
 import {
   type GroupRow,
@@ -119,7 +121,9 @@ function Sources({ search, onSearch }: { search: ComparisonSearch; onSearch: (se
   );
 }
 
-function Comparison({ summary }: { summary: Summary }) {
+type Searched = { search: ComparisonSearch; onSearch: (search: ComparisonSearch) => void };
+
+function Comparison({ summary, search, onSearch }: { summary: Summary } & Searched) {
   const shared = Object.entries(summary.shared);
   return (
     <Stack>
@@ -140,6 +144,7 @@ function Comparison({ summary }: { summary: Summary }) {
       )}
       <Title order={5}>Sessions</Title>
       <DataTable rows={summary.sessions} columns={sessionColumns(summary)} rowKey={(row) => row.session_id} label="Sessions" />
+      <CurvesSection summary={summary} search={search} onSearch={onSearch} />
       <Accordion variant="contained">
         <Accordion.Item value="shared">
           <Accordion.Control>Shared by every session ({shared.length} keys)</Accordion.Control>
@@ -163,9 +168,9 @@ function Comparison({ summary }: { summary: Summary }) {
   );
 }
 
-function Summarized({ search }: { search: ComparisonSearch }) {
-  const summary = useDomain("/api/v1/comparisons/summary", { params: { query: comparisonQuery(search) } });
-  return <Loading query={summary}>{(data) => <Comparison summary={data} />}</Loading>;
+function Summarized({ search, onSearch }: Searched) {
+  const summary = useDomain("/api/v1/comparisons/summary", { params: { query: comparisonQuery(search) } }, { refetchInterval: REFRESH_MS });
+  return <Loading query={summary}>{(data) => <Comparison summary={data} search={search} onSearch={onSearch} />}</Loading>;
 }
 
 export function ComparisonsPage({ search, onSearch }: { search: ComparisonSearch; onSearch: (search: ComparisonSearch) => void }) {
@@ -174,7 +179,7 @@ export function ComparisonsPage({ search, onSearch }: { search: ComparisonSearch
       <Title order={3}>Comparisons</Title>
       <Sources search={search} onSearch={onSearch} />
       {hasSources(search) ? (
-        <Summarized search={search} />
+        <Summarized search={search} onSearch={onSearch} />
       ) : (
         <Text size="sm" c="dimmed">
           Pick missions or runs to compare their sessions.

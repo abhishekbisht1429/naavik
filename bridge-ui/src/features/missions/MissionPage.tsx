@@ -9,7 +9,8 @@ import { streamUrl } from "../../api/stream";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago, at } from "../../ui/format";
-import { AnchorLink } from "../../ui/links";
+import { AnchorLink, ButtonLink } from "../../ui/links";
+import { comparisonSearch } from "../comparisons/search";
 import { Loading } from "../../ui/Loading";
 import { OperationAction } from "../operations/OperationAction";
 import { OperationsTable } from "../operations/OperationsPage";
@@ -107,6 +108,9 @@ export function MissionPage({ mission }: { mission: string }) {
               <OperationAction kind="resume" request={{ mission, restart: true }} label="Resume or restart" />
               <OperationAction kind="fetch" request={{ mission }} label="Fetch" />
               <OperationAction kind="cancel" request={{ mission }} label="Cancel" color="red" />
+              <ButtonLink to="/comparisons" search={comparisonSearch({ mission })} variant="light" size="sm">
+                Compare sessions
+              </ButtonLink>
               <StateBadge state={data.mission.status} />
             </Group>
           </Group>

@@ -9,6 +9,8 @@ export interface ComparisonSearch {
   run: string[];
   /** Tags to report, `tag[:min|:max]`; none: every tag. */
   metric: string[];
+  /** Tags whose curves to draw; none: the first metrics reported. */
+  curve?: string[];
   /** Group sessions that differ only in their seed (the default). */
   seed_groups: boolean;
   /** Also the mean of each tag's last N points. */
@@ -29,6 +31,8 @@ export function comparisonSearch(search: Record<string, unknown>): ComparisonSea
     metric: texts(search.metric),
     seed_groups: !(search.seed_groups === false || search.seed_groups === "0" || search.seed_groups === "false"),
   };
+  const curve = texts(search.curve);
+  if (curve.length) found.curve = curve;
   const lastN = Number(search.last_n);
   if (Number.isInteger(lastN) && lastN > 0) found.last_n = lastN;
   return found;

@@ -10,6 +10,7 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago, at } from "../../ui/format";
 import { AnchorLink, ButtonLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
+import { comparisonSearch } from "../comparisons/search";
 import { OperationAction } from "../operations/OperationAction";
 
 type Run = Model<"RunSummary">;
@@ -76,6 +77,9 @@ export function RunsPage() {
             variant="light"
           >
             Compare
+          </ButtonLink>
+          <ButtonLink to="/comparisons" search={comparisonSearch({ run: picked })} disabled={picked.length === 0} variant="light">
+            Compare sessions
           </ButtonLink>
         </Group>
       </Group>
