@@ -335,3 +335,16 @@ def test_each_component_says_the_group_a_session_lists_it_under():
     assert entries == {"resource": "resources", "stateful_resource": "resources",
                        "hook": "hooks", "step": "steps"}
     assert component_entry("metrics_recorder").as_json()["group"] == "hooks"
+
+
+def test_each_component_category_declares_its_name_and_group_once():
+    from naavik.components.base import COMPONENT_CATEGORIES
+    from naavik.components.config import reserved_config_names
+    from naavik.session.components import component_group
+
+    for category in COMPONENT_CATEGORIES:
+        class Member(category): ...
+        assert component_group(Member) == category.category_group
+        assert category.category_group in reserved_config_names()
+    kinds = {entry.kind for entry in component_catalog()}
+    assert kinds - {"stateful_resource"} <= {category.category_name for category in COMPONENT_CATEGORIES}

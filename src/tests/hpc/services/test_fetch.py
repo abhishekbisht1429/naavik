@@ -298,3 +298,18 @@ def test_fetch_through_the_cli_and_again(fake_cluster, tmp_path, monkeypatch, ca
     again = capsys.readouterr().out
     total = again.split(" file(s), ")[0].rsplit("\n", 1)[-1]
     assert f"already here: {total} file(s)" in again             # nothing new to download
+
+
+def test_a_fetch_with_nothing_to_fetch_says_why_for_each_experiment(fake_cluster, tmp_path,
+                                                                    monkeypatch, capsys):
+    batch_dir, _ = submitted_and_finished(fake_cluster, tmp_path, monkeypatch, capsys)
+    for record in batch_dir.glob("tasks/*/*/*/record.json"):              # none succeeded
+        record.write_text(json.dumps({**json.loads(record.read_text()), "exit_status": 1}))
+    capsys.readouterr()
+    assert main(["fetch", batch_dir.name, "--dest", str(tmp_path / "results")]) == 2
+    out, err = capsys.readouterr()
+    experiments = sorted(path.parent.relative_to(batch_dir / "tasks").as_posix()
+                         for path in batch_dir.glob("tasks/*/*/*/record.json"))
+    assert "error: no experiment to fetch:" in err and "see above" not in err
+    assert all(err.count(f"- {name}: ") == 1 for name in experiments)    # each reason, once
+    assert "skip " not in out

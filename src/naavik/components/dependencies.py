@@ -21,7 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from naavik.components.base import Component, Hook, Resource, Step
+from naavik.components.base import COMPONENT_CATEGORIES, Component, Hook, Resource, Step
 from naavik.components.config import DEPENDENCY_BINDINGS_KEY
 from naavik.components.naming import validate_component_name
 
@@ -70,6 +70,17 @@ _CATEGORIES: dict[type[Component], _Category] = {
         "Step subclasses. '{name}' is not a Step.", False,
     ),
 }
+
+if set(_CATEGORIES) != set(COMPONENT_CATEGORIES):  # a new category says how it is required
+    raise TypeError("dependencies._CATEGORIES must have an entry for each of "
+                    f"{', '.join(category.__name__ for category in COMPONENT_CATEGORIES)}")
+
+
+def required_attribute(category: type[Component]) -> str:
+    """The public class list of the names of `category` a class requires
+    (`required_resources`, ...)."""
+    return _CATEGORIES[category].attribute
+
 
 _DECLARATIONS_ATTR = "_dependency_declarations"
 """Class attribute: `{category: {name: DependencyDeclaration}}`."""

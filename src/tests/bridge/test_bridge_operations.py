@@ -223,3 +223,19 @@ def test_an_invalid_plan_is_answered_with_its_located_problems():
     problem = Problem("lr must be a number", location=Location(file="s.yaml", path=("lr",)))
     status, code, _, problems = domain_error(PlanError([problem]))
     assert (status, code) == (422, "invalid") and list(problems) == [problem]
+
+
+def test_a_fetch_with_nothing_to_fetch_is_refused_with_each_experiments_reason(
+        hosts, api, nothing_queued, bridge_repository):
+    batch_dir, *_ = hosts
+    experiments = sorted(config.parent.relative_to(batch_dir / "tasks").as_posix()
+                         for config in batch_dir.glob("tasks/*/*/*/config.yaml"))
+    for experiment in experiments:                                       # each one failed
+        (batch_dir / "tasks" / experiment / "record.json").write_text(
+            json.dumps({"exit_status": 1, "interrupted": False, "run_directories": []}))
+    refused = api.post("/api/v1/operations/fetch/prepare", json={"mission": batch_dir.name})
+    assert refused.status_code == 400, refused.text
+    body = refused.json()
+    assert body["code"] == "failed" and body["message"] == "no experiment to fetch"
+    assert EXPERIMENT in experiments
+    assert sorted(problem["message"].split(":")[0] for problem in body["problems"]) == experiments

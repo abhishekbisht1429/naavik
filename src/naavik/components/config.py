@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from naavik.components.base import COMPONENT_CATEGORIES
 from naavik.util import ConfigDeprecationWarning
 
 
@@ -23,7 +24,7 @@ LEGACY_BINDINGS_KEY = "component_bindings"
 LEGACY_ALIASES_KEY = "aliases"
 _BINDINGS_KEYS = (ROLE_BINDINGS_KEY, LEGACY_BINDINGS_KEY, LEGACY_ALIASES_KEY)
 
-COMPONENT_GROUPS = ("resources", "hooks", "steps")
+COMPONENT_GROUPS = tuple(category.category_group for category in COMPONENT_CATEGORIES)
 """Top-level keys that list components of one kind. Which kind each holds is
 checked where the registry is known (`SessionComponents`)."""
 

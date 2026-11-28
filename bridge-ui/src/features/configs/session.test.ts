@@ -19,6 +19,7 @@ import {
   withoutOverride,
   yamlOf,
 } from "./session";
+import { freeInstanceName } from "./AddComponent";
 
 const base = (file: string) => ({ kind: "base", file, override: null });
 const SESSION: ConfigNode = {
@@ -142,8 +143,7 @@ test("a session is written as block YAML, each scalar as written and every strin
   expect(sessionYaml({ kind: "mapping", entries: [] })).toBe("{}\n");
 });
 
-test("an added component takes its own name, or the first free #N", async () => {
-  const { freeInstanceName } = await import("./AddComponent");
+test("an added component takes its own name, or the first free #N", () => {
   const listed = (...names: string[]) => names.map((instance) => ({ instance, component: "x", path: [instance] }));
   expect(freeInstanceName("logger", listed("model"))).toBe("logger");
   expect(freeInstanceName("logger", listed("logger", "logger#2"))).toBe("logger#3");

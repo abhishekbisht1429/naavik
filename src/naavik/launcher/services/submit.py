@@ -39,8 +39,7 @@ from naavik.launcher.services.receipt import Receipt
 
 class PreflightFailed(HpcError):
     def __init__(self, problems: list[str]):
-        self.problems = problems
-        super().__init__("preflight failed:\n" + "\n".join(f"- {p}" for p in problems))
+        super().__init__("preflight failed", problems)
 
 
 @dataclass(frozen=True)

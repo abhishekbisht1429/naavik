@@ -262,7 +262,11 @@ left out of a request (`ApiModel`; the client is generated with
   with status `2`.
 
 A number that is not finite (NaN, infinity) is `null`. Every error has one shape: `{"code", "message", "problems": [{"kind",
-"message", "location"}]}`; a client branches on `code`.
+"message", "location"}]}`; a client branches on `code`. A refusal's `message` says what could not be
+done and its `problems` say why, one each (nothing can be resumed: each experiment and its reason); the
+command line prints the same reasons listed under its `error:` line. A message names an option by its
+flag, as the command line spells it; the API's field is that name with `_` for `-`, plural when the
+option repeats (`--restart` is `restart`, `--experiment` is `experiments`).
 
 ## Session summaries
 

@@ -20,10 +20,11 @@ import inspect
 from dataclasses import dataclass, field
 from typing import Any
 
-from naavik.components.base import Component, Hook, Resource, StatefulResource, Step
-from naavik.components.dependencies import dependency_declaration
+from naavik.components.base import COMPONENT_CATEGORIES, Component, StatefulResource
+from naavik.components.dependencies import dependency_declaration, required_attribute
 from naavik.components.json_schema import JSON_SCHEMA_DIALECT, UNTYPED_KEYWORD, json_schema
 from naavik.components.registry import (
+    _component_type,
     component_registry,
     declared_roles,
     registration_deprecation,
@@ -47,11 +48,6 @@ EVENT_TYPE_MODULES = (
 #: The session types a catalog can be asked for.
 SESSION_TYPES = (TRAINING_SESSION_TYPE, ANALYSIS_SESSION_TYPE)
 
-_DEPENDENCY_ATTRIBUTES = (
-    (Resource, "required_resources"),
-    (Hook, "required_hooks"),
-    (Step, "required_steps"),
-)
 
 
 @dataclass(frozen=True)
@@ -219,12 +215,11 @@ def _checked(session_type: str) -> str:
 
 
 def _kind(cls: type) -> str:
+    """Its category's name; a stateful resource is told apart (it is
+    checkpointed)."""
     if issubclass(cls, StatefulResource):
         return "stateful_resource"
-    for category, kind in ((Resource, "resource"), (Hook, "hook"), (Step, "step")):
-        if issubclass(cls, category):
-            return kind
-    raise TypeError(f"{cls!r} is not a Resource, Hook or Step")
+    return _component_type(cls).category_name
 
 
 def _docstring(cls: type) -> tuple[str | None, str | None]:
@@ -238,8 +233,8 @@ def _docstring(cls: type) -> tuple[str | None, str | None]:
 
 def _dependencies(cls: type[Component]) -> tuple[Dependency, ...]:
     found = []
-    for category, attribute in _DEPENDENCY_ATTRIBUTES:
-        for name in getattr(cls, attribute, ()) or ():
+    for category in COMPONENT_CATEGORIES:
+        for name in getattr(cls, required_attribute(category), ()) or ():
             declaration = dependency_declaration(cls, name, category)
             found.append(Dependency(name, _kind(category), declaration.local,
                                     declaration.description))

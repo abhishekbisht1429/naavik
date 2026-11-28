@@ -1,11 +1,33 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from enum import Enum
 
 
+def _listed(headline: str, problems: list[str]) -> str:
+    """The headline with its problems listed under it (a terminal's text);
+    a lone problem that is the headline is said once."""
+    if not problems or problems == [headline]:
+        return headline
+    return f"{headline}:\n" + "\n".join(f"- {problem}" for problem in problems)
+
+
 class HpcError(Exception):
-    """An HPC batch operation could not proceed."""
+    """An HPC batch operation could not proceed.
+
+    `headline` says what could not be done; `problems` (texts) and `located`
+    (each a `Problem`, with its kind and location) say why, when the reasons
+    are known. Its text, as a terminal shows it, is the headline with the
+    problems listed under it; an API shows the headline and the problems
+    apart. Every refusal carries its reasons this way, never as "see above".
+    """
+
+    def __init__(self, message: str = "", problems: Iterable[str | Problem] = ()):
+        self.headline = message
+        self.located = [_as_problem(problem) for problem in problems]
+        self.problems = [problem.message for problem in self.located]
+        super().__init__(_listed(message, self.problems))
 
 
 class NotFound(HpcError, LookupError):
@@ -134,15 +156,9 @@ class PlanError(HpcError):
     """
 
     def __init__(self, problems: list[str | Problem]):
-        self.located = [_as_problem(problem) for problem in problems]
-        self.problems = [problem.message for problem in self.located]
-        if len(self.problems) == 1:
-            message = self.problems[0]
-        else:
-            message = f"{len(self.problems)} problems:\n" + "\n".join(
-                f"- {problem}" for problem in self.problems
-            )
-        super().__init__(message)
+        located = [_as_problem(problem) for problem in problems]
+        headline = located[0].message if len(located) == 1 else f"{len(located)} problems"
+        super().__init__(headline, located)
 
 
 class Problems:

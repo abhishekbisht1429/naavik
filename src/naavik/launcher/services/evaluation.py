@@ -12,6 +12,7 @@ pinned commit.
 
 from __future__ import annotations
 
+import collections
 import json
 import os
 import re
@@ -21,6 +22,9 @@ import tempfile
 from pathlib import Path
 
 from naavik.launcher.errors import HpcError
+
+#: Lines of a failed fetch's output its error carries.
+FAILED_OUTPUT_LINES = 20
 
 _FULL_SHA = re.compile(r"@([0-9a-f]{40})\b")
 #: `NAAVIK_CODE_CHECK=0` (earlier: `TRAINING_FRAMEWORK_CODE_CHECK=0`) skips
@@ -149,10 +153,18 @@ def fetch_here(sha, manifest, requirement, entry: dict, repository, profile,
     command = [interpreter] + command[1:-1]          # this machine's lease: no --under-lease
     command[command.index("--config") + 1] = json.dumps(entry, sort_keys=True, default=str)
     progress(f"fetching data '{requirement.requirement['name']}' here, into {requirement.location}")
-    completed = subprocess.run(command, cwd=str(tree), env=env, check=False)
-    if completed.returncode != 0:
+    # Its output is reported as it comes (the CLI's terminal, an operation's
+    # log), and its end carried by a failure, which never says "see above".
+    last: collections.deque[str] = collections.deque(maxlen=FAILED_OUTPUT_LINES)
+    with subprocess.Popen(command, cwd=str(tree), env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, errors="replace") as running:
+        for line in running.stdout:
+            line = line.rstrip("\n")
+            last.append(line)
+            progress(line)
+    if running.returncode != 0:
         raise HpcError(f"could not fetch data '{requirement.requirement['name']}' here "
-                       f"(exit {completed.returncode}; see above)")
+                       f"(exit {running.returncode}); its last output", list(last))
 
 
 def evaluate_batch(sha, manifest, managed, tasks, repository, profile):

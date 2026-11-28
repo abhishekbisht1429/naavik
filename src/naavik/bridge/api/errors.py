@@ -86,7 +86,8 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
     from naavik.reporting.sessions import ReportError
     from naavik.runs.__main__ import RunsError
 
-    message = str(error)
+    # A domain refusal's headline, its reasons apart (`HpcError.problems`).
+    message = error.headline if isinstance(error, HpcError) else str(error)
     if isinstance(error, UnreadableEdit):
         return 422, "invalid_request", message, error.problems or (Problem(message, ProblemKind.INVALID_VALUE),)
     if isinstance(error, PlanError):
@@ -107,9 +108,10 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
         (ConfigFileError, 422, "invalid_config"),
         (ReportError, 422, "invalid"),
     ]
+    located = tuple(error.located) if isinstance(error, HpcError) else ()
     for kind, status, code in by_type:
         if isinstance(error, kind):
-            return status, code, message, (Problem(message),)
+            return status, code, message, located or (Problem(message),)
     # Not a domain error: a fault of the bridge, said as what it is.
     message = f"{type(error).__name__}: {error}"
     return 500, "internal", message, (Problem(message),)

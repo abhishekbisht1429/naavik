@@ -122,12 +122,14 @@ def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSe
     restarted = resuming.restart_without_checkpoint(candidates) if restart else []
     chosen = [c for c in candidates if c.reason is None]
     skipped = [c for c in candidates if c.reason is not None]
-    for candidate in skipped:
-        report.info(f"skip {candidate.task} ({candidate.state}): {candidate.reason}")
+    reasons = [f"{c.task} ({c.state}): {c.reason}" for c in skipped]
     if not chosen:
+        # Each experiment's reason is the refusal's own (`HpcError.problems`).
         hint = ("" if restart or not any(c.no_checkpoint for c in skipped) else
-                "; --restart runs experiments without a checkpoint again from their config")
-        raise HpcError(f"nothing can be resumed (see above){hint}")
+                " (--restart runs experiments without a checkpoint again from their config)")
+        raise HpcError(f"nothing can be resumed{hint}", reasons)
+    for reason in reasons:
+        report.info(f"skip {reason}")
     plan = resuming.read_plan(filesystem, batch_dir)
     attempt = resuming.build_attempt(plan, data, chosen, resuming.plan_dialect(plan), changes)
     attempt.skipped = skipped
@@ -344,10 +346,11 @@ def prepare_fetch(mission: str, *, receipts_dir: Path | None, selection: HostSel
     rows = task_rows(receipt, files, live)
     tasks, skipped = fetching.select(receipt, rows, task_index(files.tables),
                                      experiments, state)
+    if not tasks:
+        # Each experiment's reason is the refusal's own (`HpcError.problems`).
+        raise HpcError("no experiment to fetch", [f"{name}: {reason}" for name, reason in skipped])
     for name, reason in skipped:
         report.info(f"skip {name}: {reason}")
-    if not tasks:
-        raise HpcError("no experiment to fetch (see above)")
     listing = fetching.plan_files(executor, batch_dir, tasks, checkpoints, include)
     if logs:
         fetching.add_logs(executor, batch_dir, receipt, tasks, listing)
