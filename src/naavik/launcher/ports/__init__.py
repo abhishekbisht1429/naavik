@@ -93,6 +93,52 @@ class CancelResult:
     detail: str
 
 
+@dataclass(frozen=True)
+class GpuState:
+    """One GPU of a host as its scheduler sees it now."""
+
+    #: `nvidia-smi`'s index.
+    index: int
+    uuid: str
+    memory_used_mib: int | None
+    memory_total_mib: int | None
+    #: In use by any process (`nvidia-smi` lists one, or its memory is).
+    busy: bool
+    #: Experiments may use it (the host's GPU pool).
+    in_pool: bool
+    #: The job element holding it (`<job>_<index>`), the job alone when its
+    #: lease does not say the element, or None.
+    held_by: str | None
+
+
+@dataclass(frozen=True)
+class QueuedJob:
+    """One of this user's jobs or job elements still queued or running."""
+
+    job: str
+    #: The scheduler's job name (`<mission>.<node>`), when known.
+    name: str | None
+    state: str
+    #: Why it has not started, when the scheduler says.
+    waiting: str | None = None
+    #: GPUs it asked for, when known.
+    gpus: int | None = None
+
+
+@dataclass(frozen=True)
+class SchedulerUsage:
+    """What a host's scheduler is doing now: its GPUs (None: it does not
+    list them; `gpu_problem` says why when it could not), and this user's
+    queued and running jobs; the GPUs experiments may use (`gpu_pool`, None:
+    any) and how many at once (`gpu_limit`, None: as many as there are)."""
+
+    gpus: tuple[GpuState, ...] | None
+    jobs: tuple[QueuedJob, ...]
+    gpu_problem: str | None = None
+    gpu_pool: tuple[int, ...] | None = None
+    gpu_limit: int | None = None
+
+
 class LiveStates(dict):
     """A scheduler's live states, `{job or element id: state}`, and why
     some pending ones wait (`details`: `{id: reason}`; empty when the

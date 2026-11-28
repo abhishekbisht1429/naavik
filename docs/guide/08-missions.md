@@ -138,6 +138,16 @@ cluster host.
   one with a compute process `nvidia-smi` lists, or with memory in use
   (other containers' processes are not listed, but their memory is);
   `when_gpus_busy: use_anyway` ignores other users.
+- **What a host is doing (`naavik hosts`):** `naavik hosts` lists the hosts
+  of your hosts file; `naavik hosts HOST` shows what that host is doing for
+  you now: each GPU with its memory and who holds it (which of your
+  experiments, linked to its mission; `busy outside naavik` for anything
+  your runners did not start, whose processes are never named), the pool
+  and limit, and your queued and running jobs with why those waiting wait.
+  A Slurm host lists your jobs only (a cluster's GPUs are not yours to
+  list), each pending one with Slurm's own reason (`waiting in the queue:
+  Resources`), which `naavik status` now shows too. The control room's
+  Hosts page shows the same, refreshed while it is open.
 - **Never limited by `builtin`:** CPUs and memory. `per_experiment.cpus`,
   `memory`, and `walltime` may be left out for a builtin host (no limit);
   given, `cpus` and `memory` are recorded, with a note saying so. A Slurm

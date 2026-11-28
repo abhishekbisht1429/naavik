@@ -200,9 +200,9 @@ class Slots:
         #: Why the last `take` returned None (for the job file).
         self.reason = None
 
-    def take(self, count):
-        """`count` free GPUs (their leases now held), or None (`reason`
-        says why)."""
+    def take(self, count, element=None):
+        """`count` free GPUs (their leases now held, each saying it is for
+        `element`), or None (`reason` says why)."""
         if count == 0:
             return []
         with self._locked():
@@ -216,9 +216,9 @@ class Slots:
             for uuid in free:
                 if len(taken) == count:
                     break
+                owner = self.owner if element is None else dict(self.owner, element=element)
                 lease = Lease(StdlibFilesystem(), _ProcessOwners(),
-                              os.path.join(self.directory, "slots", SLOT_PREFIX + uuid),
-                              self.owner)
+                              os.path.join(self.directory, "slots", SLOT_PREFIX + uuid), owner)
                 if lease.try_acquire():
                     self.held[uuid] = lease
                     taken.append(uuid)
@@ -473,7 +473,7 @@ class Runner:
                             self.stop(index, kill=True)
                 reason = None
                 while waiting and len(self.running) < self.max_parallel:
-                    uuids = self.slots.take(self.gpus) if self.gpus else None
+                    uuids = self.slots.take(self.gpus, waiting[0]) if self.gpus else None
                     if self.gpus and uuids is None:
                         reason = self.slots.reason    # no free GPU yet
                         break
@@ -571,6 +571,77 @@ def live_details(refs=None):
     return details
 
 
+def _memory_mib(text):
+    """The MiB of an `nvidia-smi` memory field (`1234 MiB`), or None."""
+    amount = text.strip().split(" ")[0]
+    return int(amount) if amount.isdigit() else None
+
+
+def gpu_holders():
+    """{UUID: {"ref", "element"}} of the GPUs a live runner of this user
+    holds; `element` is None in a lease taken before runners recorded it."""
+    holders = {}
+    for state in reversed(state_dirs()):         # the current name wins a clash
+        slots = os.path.join(state, "slots")
+        try:
+            names = os.listdir(slots)
+        except FileNotFoundError:
+            continue
+        for name in names:
+            if not (name.startswith(SLOT_PREFIX) and name.endswith(LOCK_SUFFIX)):
+                continue
+            data = StdlibFilesystem().read(os.path.join(slots, name, "owner.json"))
+            owner = json.loads(data.decode()) if data else None
+            if owner is None or not _ProcessOwners().is_alive(owner):
+                continue
+            holders[name[len(SLOT_PREFIX):-len(LOCK_SUFFIX)]] = {
+                "ref": "h{}.{}".format(owner["pid"], owner["start_time"]),
+                "element": owner.get("element")}
+    return holders
+
+
+def usage():
+    """What this host's GPUs and this user's runners are doing now: each GPU
+    (`nvidia-smi` index, UUID, memory used and total in MiB, busy as a
+    runner sees it, the live runner and element holding it), and each live
+    runner (its job name, element states, why elements wait, and the GPUs
+    each element asked for). Without `nvidia-smi`: no GPUs and `gpu_problem`
+    saying why."""
+    gpus, problem = [], None
+    try:
+        busy = busy_uuids()
+        memory = {}
+        for line in _nvidia_smi("gpu=index,uuid,memory.used,memory.total"):
+            index, uuid, used, total = (part.strip() for part in line.split(","))
+            memory[uuid] = (int(index), _memory_mib(used), _memory_mib(total))
+        holders = gpu_holders()
+        for uuid, (index, used, total) in sorted(memory.items(), key=lambda item: item[1][0]):
+            gpus.append({"index": index, "uuid": uuid, "memory_used_mib": used,
+                         "memory_total_mib": total, "busy": uuid in busy,
+                         "held_by": holders.get(uuid)})
+    except (OSError, RuntimeError, ValueError) as error:
+        problem = str(error)
+    runners = []
+    states = live_states()
+    details = live_details()
+    for ref in sorted(key for key in states if "_" not in key):
+        data = read_job(job_dir(ref), ref) or {}
+        try:
+            directives = read_directives(data["script"]) if data.get("script") else {}
+        except OSError:            # its script removed with its batch: GPUs unknown
+            directives = {}
+        elements = {key.split("_", 1)[1]: value for key, value in states.items()
+                    if key.startswith(ref + "_")}
+        runners.append({
+            "ref": ref, "job_name": data.get("job_name"), "elements": elements,
+            "waiting": {key.split("_", 1)[1]: reason for key, reason in details.items()
+                        if key.startswith(ref + "_")},
+            "gpus": int(directives["gpus"]) if directives.get("gpus") else None,
+        })
+    return {"host": socket.gethostname(), "gpus": gpus, "gpu_problem": problem,
+            "runners": runners}
+
+
 def request_cancel(ref, indices):
     """Ask a runner to stop: everything (SIGTERM), or only `indices`."""
     if not ref_alive(ref):
@@ -604,6 +675,10 @@ def main(argv=None):
     if command == "cancel":
         print(request_cancel(argv[0], [int(i) for i in argv[1:]]))
         return 0
+    if command == "usage":
+        # Read as `states` is: the launcher passes this program itself.
+        print(json.dumps(usage(), sort_keys=True))
+        return 0
     sys.stderr.write("usage: host_runner.py run SCRIPT [--after REF ...] | states [REF ...] | "
-                     "cancel REF [INDEX ...]\n")
+                     "cancel REF [INDEX ...] | usage\n")
     return 2

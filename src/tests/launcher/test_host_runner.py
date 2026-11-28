@@ -389,3 +389,59 @@ def test_a_job_whose_runner_is_starting_is_pending_until_its_runner_is_gone(host
         starting.kill()
         starting.wait()
     assert job_states(LocalExecutor())([ref]) == {}
+
+
+# What the host is doing --------------------------------------------------------------------
+
+
+def with_memory_totals(tmp_path):
+    """The fake `nvidia-smi`, also answering the usage query (16 GiB each)."""
+    fake = tmp_path / "bin" / "nvidia-smi"
+    fake.write_text(f"#!{sys.executable}\n" + FAKE_NVIDIA_SMI.replace("else:\n    sys.exit(2)", '''elif query == "--query-gpu=index,uuid,memory.used,memory.total":
+    used = dict(item.split(":") for item in os.environ.get("FAKE_MEMORY", "").split(",") if item)
+    for index, uuid in gpus:
+        print("%s, %s, %s MiB, 16384 MiB" % (index, uuid, used.get(uuid, "0")))
+else:
+    sys.exit(2)'''))
+
+
+def runner_usage():
+    result = LocalExecutor().run([sys.executable, "-c", render_runner(), "usage"])
+    assert result.status == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_the_usage_says_which_element_holds_each_gpu_and_why_others_wait(host, tmp_path, monkeypatch):
+    batch, started = host
+    with_memory_totals(tmp_path)
+    monkeypatch.setenv("FAKE_MEMORY", "GPU-b:9000")
+    ref = submit(batch, started, job(batch, "g", "sleep 30", elements=range(2), gpus=1, pool="0"))
+    wait_for(lambda: any(gpu["held_by"] for gpu in runner_usage()["gpus"]), "a GPU held")
+    usage = runner_usage()
+    first, second = usage["gpus"]
+    assert (first["index"], first["uuid"], first["memory_total_mib"]) == (0, "GPU-a", 16384)
+    assert first["held_by"] == {"ref": ref, "element": 0}
+    assert second["held_by"] is None and second["busy"] and second["memory_used_mib"] == 9000
+    (runner,) = usage["runners"]
+    assert runner["ref"] == ref and runner["job_name"] == "b.g" and runner["gpus"] == 1
+    assert runner["elements"] == {"0": "running", "1": "pending"}
+    assert runner["waiting"]["1"].startswith("waiting for GPUs")
+    assert usage["gpu_problem"] is None
+
+
+def test_a_lease_taken_before_leases_said_their_element_is_held_by_its_runner(host, tmp_path):
+    batch, started = host
+    with_memory_totals(tmp_path)
+    ref = submit(batch, started, job(batch, "g", "sleep 30", gpus=1, pool="0"))
+    wait_for(lambda: runner_usage()["gpus"][0]["held_by"], "the GPU held")
+    owner = next((Path(host_runner.state_dir()) / "slots").glob("gpu-GPU-a*/owner.json"))
+    data = json.loads(owner.read_text())
+    owner.write_text(json.dumps({key: value for key, value in data.items() if key != "element"}))
+    assert runner_usage()["gpus"][0]["held_by"] == {"ref": ref, "element": None}
+
+
+def test_when_nvidia_smi_fails_the_usage_has_no_gpus_and_says_why(host, tmp_path):
+    (tmp_path / "bin" / "nvidia-smi").write_text("#!/bin/sh\necho 'no devices were found' >&2\nexit 9\n")
+    usage = runner_usage()
+    assert usage["gpus"] == [] and "no devices were found" in usage["gpu_problem"]
+    assert usage["runners"] == []

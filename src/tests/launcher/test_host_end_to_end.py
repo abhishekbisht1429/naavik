@@ -209,3 +209,37 @@ def test_a_cancelled_batch_task_is_recorded_as_interrupted(tmp_path, here, monke
     wait_for(lambda: record(batch_dir, "cpu/seeds/000"), "the task's record")
     (run,) = list_runs(registry)[0]
     assert run.state == "interrupted" and run.finished["last_iteration"][0] > 0
+
+
+def test_naavik_hosts_lists_the_hosts_and_says_what_one_is_doing(tmp_path, here, monkeypatch, capsys):
+    import sys
+
+    from tests.launcher.test_host_runner import FAKE_NVIDIA_SMI, with_memory_totals
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "nvidia-smi").write_text(f"#!{sys.executable}\n{FAKE_NVIDIA_SMI}")
+    (bin_dir / "nvidia-smi").chmod(0o755)
+    with_memory_totals(tmp_path)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_GPUS", "0:GPU-a")
+    monkeypatch.setenv("FAKE_MEMORY", "GPU-a:5000")
+
+    assert naavik_cli(["hosts", "--hosts-file", str(here)]) == 0
+    assert capsys.readouterr().out.split() == ["cluster", "local", "host"]
+    batch_dir, receipt = launch(repo(tmp_path, session(tmp_path / "progress", max_iterations=1_000_000),
+                                     [1]), here, capsys)
+    wait_for(lambda: (batch_dir / "tasks" / "cpu" / "seeds" / "000" / "sessions").exists(),
+             "the experiment to start")
+    assert naavik_cli(["hosts", "cluster", "--hosts-file", str(here), "--json"]) == 0
+    usage = json.loads(capsys.readouterr().out)
+    assert usage["host"] == "cluster" and usage["scheduler"] == "host"
+    (gpu,) = usage["gpus"]
+    assert gpu["memory_used_mib"] == 5000 and gpu["busy_outside"] and gpu["held_by"] is None
+    (job,) = usage["jobs"]
+    ref = receipt["nodes"]["group-cpu"]["job_ref"]
+    assert job["job"] == f"{ref}_0" and job["state"] == "running"
+    assert (job["mission"], job["node"], job["experiment"]) == (batch_dir.name, "group-cpu", "cpu/seeds/000")
+    assert naavik_cli(["hosts", "cluster", "--hosts-file", str(here)]) == 0
+    text = capsys.readouterr().out
+    assert "busy outside naavik" in text and f"{batch_dir.name} cpu/seeds/000" in text

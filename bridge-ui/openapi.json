@@ -1301,6 +1301,81 @@
         }
       }
     },
+    "/api/v1/hosts": {
+      "get": {
+        "tags": [
+          "hosts"
+        ],
+        "summary": "Hosts",
+        "description": "Every host of the hosts file, in its order.",
+        "operationId": "hosts_api_v1_hosts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hosts/{host}/usage": {
+      "get": {
+        "tags": [
+          "hosts"
+        ],
+        "summary": "Host Usage",
+        "description": "`host`'s GPUs (memory, which experiment of this user holds each, or\nbusy outside naavik) and this user's queued and running jobs, with why\nthose waiting wait.",
+        "operationId": "host_usage_api_v1_hosts__host__usage_get",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Host"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostUsageView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/catalog/components": {
       "get": {
         "tags": [
@@ -3736,6 +3811,95 @@
         "title": "FetchSummary",
         "description": "What a fetch would copy (`actions.experiments.FetchPlan`)."
       },
+      "GpuUsageView": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index"
+          },
+          "uuid": {
+            "type": "string",
+            "title": "Uuid"
+          },
+          "memory_used_mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Used Mib"
+          },
+          "memory_total_mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Total Mib"
+          },
+          "in_pool": {
+            "type": "boolean",
+            "title": "In Pool"
+          },
+          "held_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held By"
+          },
+          "mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission"
+          },
+          "experiment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiment"
+          },
+          "busy_outside": {
+            "type": "boolean",
+            "title": "Busy Outside"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "uuid",
+          "memory_used_mib",
+          "memory_total_mib",
+          "in_pool",
+          "held_by",
+          "mission",
+          "experiment",
+          "busy_outside"
+        ],
+        "title": "GpuUsageView",
+        "description": "One GPU (`actions.hosts.GpuUsage`): `held_by` is a job of `jobs` (or\nits job alone when the lease does not say the element)."
+      },
       "GroupBandView": {
         "properties": {
           "group": {
@@ -3860,6 +4024,171 @@
         "title": "Host",
         "description": "A machine missions run on (`launcher.ports.targets.Target`)."
       },
+      "HostEntryView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "transport": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transport"
+          },
+          "scheduler": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "transport",
+          "scheduler",
+          "problem"
+        ],
+        "title": "HostEntryView",
+        "description": "A host of the hosts file (`actions.hosts.HostEntry`)."
+      },
+      "HostList": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HostEntryView"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "items"
+        ],
+        "title": "HostList"
+      },
+      "HostUsageView": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "scheduler": {
+            "type": "string",
+            "title": "Scheduler"
+          },
+          "gpus": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GpuUsageView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpus"
+          },
+          "gpu_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Problem"
+          },
+          "gpu_pool": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Pool"
+          },
+          "gpu_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Limit"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/JobUsageView"
+            },
+            "type": "array",
+            "title": "Jobs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "host",
+          "scheduler",
+          "gpus",
+          "gpu_problem",
+          "gpu_pool",
+          "gpu_limit",
+          "jobs"
+        ],
+        "title": "HostUsageView",
+        "description": "What a host is doing now for this user (`actions.hosts.HostUsage`)."
+      },
       "JobToCancel": {
         "properties": {
           "label": {
@@ -3890,6 +4219,97 @@
         ],
         "title": "JobToCancel",
         "description": "A job a cancel stops (`services.control.Cancel`)."
+      },
+      "JobUsageView": {
+        "properties": {
+          "job": {
+            "type": "string",
+            "title": "Job"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting"
+          },
+          "gpus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpus"
+          },
+          "mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node"
+          },
+          "experiment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiment"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job",
+          "name",
+          "state",
+          "waiting",
+          "gpus",
+          "mission",
+          "node",
+          "experiment"
+        ],
+        "title": "JobUsageView",
+        "description": "One of this user's jobs or job elements queued or running there\n(`actions.hosts.JobUsage`), with the mission, job node and experiment a\nreceipt here records."
       },
       "LaunchDone": {
         "properties": {

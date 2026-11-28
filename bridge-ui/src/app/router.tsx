@@ -8,6 +8,7 @@ import { ComparisonsPage } from "../features/comparisons/ComparisonsPage";
 import { comparisonSearch } from "../features/comparisons/search";
 import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
 import { ExperimentPage } from "../features/experiments/ExperimentPage";
+import { HostPage, HostsPage } from "../features/hosts/HostsPage";
 import { missionFilters } from "../features/missions/filters";
 import { MissionPage } from "../features/missions/MissionPage";
 import { MissionsPage } from "../features/missions/MissionsPage";
@@ -93,6 +94,17 @@ const compare = createRoute({
   },
 });
 
+const hosts = createRoute({ getParentRoute: () => root, path: "/hosts", component: HostsPage });
+
+const host = createRoute({
+  getParentRoute: () => root,
+  path: "/hosts/$host",
+  component: function Host() {
+    const { host: name } = host.useParams();
+    return <HostPage key={name} host={name} />;
+  },
+});
+
 const operations = createRoute({ getParentRoute: () => root, path: "/operations", component: OperationsPage });
 
 const operation = createRoute({
@@ -128,6 +140,8 @@ export const routeTree = root.addChildren([
   run,
   diff,
   compare,
+  hosts,
+  host,
   operations,
   operation,
   configs.addChildren([configList, config]),

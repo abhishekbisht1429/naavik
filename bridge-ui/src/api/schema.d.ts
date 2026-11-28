@@ -292,6 +292,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Hosts
+         * @description Every host of the hosts file, in its order.
+         */
+        get: operations["hosts_api_v1_hosts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosts/{host}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Host Usage
+         * @description `host`'s GPUs (memory, which experiment of this user holds each, or
+         *     busy outside naavik) and this user's queued and running jobs, with why
+         *     those waiting wait.
+         */
+        get: operations["host_usage_api_v1_hosts__host__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalog/components": {
         parameters: {
             query?: never;
@@ -1263,6 +1305,31 @@ export interface components {
             present_bytes: number;
         };
         /**
+         * GpuUsageView
+         * @description One GPU (`actions.hosts.GpuUsage`): `held_by` is a job of `jobs` (or
+         *     its job alone when the lease does not say the element).
+         */
+        GpuUsageView: {
+            /** Index */
+            index: number;
+            /** Uuid */
+            uuid: string;
+            /** Memory Used Mib */
+            memory_used_mib: number | null;
+            /** Memory Total Mib */
+            memory_total_mib: number | null;
+            /** In Pool */
+            in_pool: boolean;
+            /** Held By */
+            held_by: string | null;
+            /** Mission */
+            mission: string | null;
+            /** Experiment */
+            experiment: string | null;
+            /** Busy Outside */
+            busy_outside: boolean;
+        };
+        /**
          * GroupBandView
          * @description A seed group's `tag` at each step (`reporting.curves.GroupBand`).
          */
@@ -1313,6 +1380,55 @@ export interface components {
             name: string;
         };
         /**
+         * HostEntryView
+         * @description A host of the hosts file (`actions.hosts.HostEntry`).
+         */
+        HostEntryView: {
+            /** Name */
+            name: string;
+            /** Transport */
+            transport: string | null;
+            /** Scheduler */
+            scheduler: string | null;
+            /** Problem */
+            problem: string | null;
+        };
+        /** HostList */
+        HostList: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Items */
+            items: components["schemas"]["HostEntryView"][];
+        };
+        /**
+         * HostUsageView
+         * @description What a host is doing now for this user (`actions.hosts.HostUsage`).
+         */
+        HostUsageView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Host */
+            host: string;
+            /** Scheduler */
+            scheduler: string;
+            /** Gpus */
+            gpus: components["schemas"]["GpuUsageView"][] | null;
+            /** Gpu Problem */
+            gpu_problem: string | null;
+            /** Gpu Pool */
+            gpu_pool: number[] | null;
+            /** Gpu Limit */
+            gpu_limit: number | null;
+            /** Jobs */
+            jobs: components["schemas"]["JobUsageView"][];
+        };
+        /**
          * JobToCancel
          * @description A job a cancel stops (`services.control.Cancel`).
          */
@@ -1323,6 +1439,30 @@ export interface components {
             job_ref: string;
             /** Task */
             task: string | null;
+        };
+        /**
+         * JobUsageView
+         * @description One of this user's jobs or job elements queued or running there
+         *     (`actions.hosts.JobUsage`), with the mission, job node and experiment a
+         *     receipt here records.
+         */
+        JobUsageView: {
+            /** Job */
+            job: string;
+            /** Name */
+            name: string | null;
+            /** State */
+            state: string;
+            /** Waiting */
+            waiting: string | null;
+            /** Gpus */
+            gpus: number | null;
+            /** Mission */
+            mission: string | null;
+            /** Node */
+            node: string | null;
+            /** Experiment */
+            experiment: string | null;
         };
         /**
          * LaunchDone
@@ -2804,6 +2944,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CurvesView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    hosts_api_v1_hosts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    host_usage_api_v1_hosts__host__usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostUsageView"];
                 };
             };
             /** @description an error, in the one shape */

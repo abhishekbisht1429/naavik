@@ -375,6 +375,16 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                                     "closes (Ctrl-C stops following, not the session)")
     receipts(events_parser)
     host_options(events_parser)
+    hosts = add("hosts", help="list the hosts file's hosts, or show what one is doing",
+                description="With no HOST, list the hosts of the hosts file. With HOST, show "
+                            "what it is doing now for you: its GPUs (memory, which of your "
+                            "experiments holds each, or busy outside naavik) and your queued "
+                            "and running jobs, with why those waiting wait.")
+    hosts.add_argument("host", metavar="HOST", nargs="?", help="the host to show")
+    hosts.add_argument("--hosts-file", dest="profiles", type=Path,
+                       help="the hosts file (default: $XDG_CONFIG_HOME/naavik/hosts.yaml)")
+    hosts.add_argument("--json", action="store_true", help="print JSON instead of a table")
+    receipts(hosts)
     probe = add("show-site-interpreter",
                 help="print the site interpreter's identity on the host, for "
                      "python_environment.site_interpreter")
@@ -842,6 +852,59 @@ def _logs(args) -> int:
     return 0
 
 
+def _hosts(args) -> int:
+    import dataclasses
+
+    from naavik.launcher.actions.hosts import host_usage, list_hosts
+
+    if args.host is None:
+        entries = list_hosts(HostSelection(args.profiles, None), _REPORT)
+        if args.json:
+            print(json.dumps([dataclasses.asdict(entry) for entry in entries], indent=2))
+            return 0
+        for entry in entries:
+            print(f"{entry.name}\t{entry.problem}" if entry.problem else
+                  f"{entry.name}\t{entry.transport}\t{entry.scheduler}")
+        return 0
+    usage = host_usage(HostSelection(args.profiles, args.host), _REPORT, receipts_dir=args.receipts)
+    if args.json:
+        print(json.dumps(dataclasses.asdict(usage), indent=2))
+        return 0
+    print(_usage_text(usage))
+    return 0
+
+
+def _usage_text(usage) -> str:
+    """A host's usage as the terminal shows it."""
+    def memory(gpu):
+        if gpu.memory_used_mib is None or gpu.memory_total_mib is None:
+            return "memory ?"
+        return f"{gpu.memory_used_mib}/{gpu.memory_total_mib} MiB"
+
+    def held(gpu):
+        if gpu.held_by:
+            what = gpu.experiment or gpu.mission or gpu.held_by
+            return f"{what} ({gpu.held_by})" if what != gpu.held_by else what
+        return "busy outside naavik" if gpu.busy_outside else "free"
+
+    lines = [f"{usage.host} ({usage.scheduler})"]
+    if usage.gpus is not None:
+        pool = "all" if usage.gpu_pool is None else ", ".join(str(i) for i in usage.gpu_pool)
+        limit = "" if usage.gpu_limit is None else f"; at most {usage.gpu_limit} at once"
+        lines.append(f"GPUs (pool: {pool}{limit}):")
+        for gpu in usage.gpus:
+            outside = "" if gpu.in_pool else " (not in the pool)"
+            lines.append(f"  {gpu.index}  {memory(gpu)}  {held(gpu)}{outside}")
+    if usage.gpu_problem:
+        lines.append(f"GPUs cannot be read: {usage.gpu_problem}")
+    lines.append(f"your jobs ({len(usage.jobs)}):" if usage.jobs else "your jobs: none queued or running")
+    for job in usage.jobs:
+        what = " ".join(part for part in (job.mission, job.experiment or job.node) if part) or (job.name or "")
+        why = f"  -- {job.waiting}" if job.waiting else ""
+        lines.append(f"  {job.job}  {job.state}  {what}{why}")
+    return "\n".join(lines)
+
+
 def _events(args) -> int:
     from naavik import events
     from naavik.session.session_events import session_event_store
@@ -958,6 +1021,8 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
             return _logs(args)
         if args.command == "events":
             return _events(args)
+        if args.command == "hosts":
+            return _hosts(args)
         if args.command == "run":
             return _run(args)
         if args.command == "launch" and args.session is not None:
