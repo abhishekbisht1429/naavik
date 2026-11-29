@@ -962,6 +962,27 @@ error. In the control room, a mission's page groups its failures when you
 click **Group its failures**: each group's signature and count, its
 experiments (each linking to its page and log), and an example error.
 
+### GPU time: `gpu-hours`
+
+```text
+$ naavik gpu-hours arch-20261118T090000Z-9e04101571a2
+arch-20261118T090000Z-9e04101571a2: 14.20 GPU-hours, from the runs of 5 of 6 experiments in ~/.local/share/naavik/runs
+  long/full/000  attempt 1  2 GPUs  3.10 GPU-hours  01JDX...
+  long/full/000  attempt 2  2 GPUs  6.40 GPU-hours  01JDY...
+  short/base/001  attempt 1  1 GPU  1.20 GPU-hours (so far: running)  01JDZ...
+  ...
+1 experiments have no run here; `naavik runs sync` brings a host's runs
+```
+
+A mission's GPU time, from the run records of its experiments' runs in this
+machine's run registry: every attempt, each its run, the distinct GPUs its
+workers used (two ranks on one GPU count once; a run on CPUs counts none)
+times its hours, from its start to its end. A run still going counts to now
+and one that ended without its end recorded counts to its last event, each
+marked `so far`. A host's runs arrive with `naavik runs sync`, so it says
+how many of the mission's experiments have a run here: one not synced is
+never counted as none. `--json` gives each run.
+
 ### Stars, tags and notes: `annotate`
 
 ```bash

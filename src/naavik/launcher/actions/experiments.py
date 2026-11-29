@@ -678,3 +678,103 @@ def mission_failures(mission: str, *, receipts_dir: Path | None, selection: Host
     ordered = sorted(groups.items(), key=lambda item: -len(item[1]))      # stable: first seen first
     return MissionFailures(status.receipt.get("batch_id", mission),
                            [FailureGroup(signature, items) for signature, items in ordered])
+
+
+# GPU-hours ------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RunGpuHours:
+    """One run (an attempt of an experiment) of a mission and its GPU time."""
+
+    run_id: str
+    experiment: str | None
+    attempt: int
+    #: The distinct GPUs its workers used (0: it ran on CPUs).
+    gpus: int
+    #: Its run state (`naavik.runs`): finished, failed, running, ended
+    #: without a record...
+    state: str
+    #: GPUs x hours from its start to its end: its `finished` event; while
+    #: running, now; ended without one, its last event. None when its
+    #: record has no time to end it at.
+    gpu_hours: float | None
+    #: Whether `gpu_hours` ends somewhere other than its `finished` event.
+    open_ended: bool
+
+
+@dataclass(frozen=True)
+class MissionGpuHours:
+    mission: str
+    #: The sum of its runs' known GPU-hours.
+    gpu_hours: float
+    runs: list[RunGpuHours]
+    #: Its experiments with at least one run in this machine's registry.
+    experiments_with_runs: int
+    #: How many experiments it has (its receipt here); None without one.
+    experiment_count: int | None
+    #: The registry read (runs of other hosts arrive with `naavik runs sync`).
+    registry: str
+
+
+def _gpus_used(run) -> int:
+    used = set()
+    for rank, facts in run.ranks.items():
+        if str(facts.get("device") or "").startswith("cuda"):
+            used.add(facts.get("uuid") or (facts.get("host"), facts.get("cuda_visible_devices"), facts.get("index"), rank))
+    return len(used)
+
+
+def _hours_of(run) -> tuple[float | None, bool]:
+    from datetime import datetime, timezone
+
+    from naavik.runs.registry import RUNNING
+
+    def parsed(text):
+        try:
+            return datetime.fromisoformat(text)
+        except (TypeError, ValueError):
+            return None
+
+    start = run.started
+    finished = run.finished
+    if finished is not None and parsed(finished.get("at")) is not None:
+        return (parsed(finished["at"]) - start).total_seconds() / 3600, False
+    if run.state == RUNNING:
+        return (datetime.now(timezone.utc) - start).total_seconds() / 3600, True
+    times = [time for time in (parsed(item.get("at")) for item in [*run.events, *run.ranks.values()]) if time]
+    return ((max(times) - start).total_seconds() / 3600, True) if times else (None, True)
+
+
+def mission_gpu_hours(mission: str, *, receipts_dir: Path | None, registry: Path | None = None) -> MissionGpuHours:
+    """The GPU time of every run of `mission` in this machine's run
+    registry (every attempt; a host's runs after `naavik runs sync`): per
+    run, the distinct GPUs its workers used x its hours. It says how many
+    of the mission's experiments have a run here, so one not synced is
+    never counted as none."""
+    from naavik.launcher.names import check_mission_id
+    from naavik.runs.registry import list_runs, registry_dir
+
+    if problem := check_mission_id(mission, "the mission"):
+        raise HpcError(problem)
+    root = registry if registry is not None else registry_dir()
+    if root is None:
+        raise HpcError("the run registry is turned off on this machine, so no run's GPU time is recorded")
+    try:
+        _, receipt = load_receipt(mission, receipts_dir)
+        count = receipt.get("task_count")
+    except (NotFound, HpcError):
+        count = None
+    runs, _ = list_runs(root) if Path(root).is_dir() else ([], [])
+    found = []
+    for run in runs:
+        launch = run.launch
+        if launch.get("batch_id") != mission:
+            continue
+        hours, open_ended = _hours_of(run)
+        gpus = _gpus_used(run)
+        found.append(RunGpuHours(run.run_id, launch.get("task"), int(launch.get("attempt") or 1), gpus, run.state,
+                                 None if hours is None else gpus * hours, open_ended))
+    found.sort(key=lambda item: (item.experiment or "", item.attempt, item.run_id))
+    return MissionGpuHours(mission, sum(item.gpu_hours or 0.0 for item in found), found,
+                           len({item.experiment for item in found}), count if isinstance(count, int) else None, str(root))

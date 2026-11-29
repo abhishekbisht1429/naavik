@@ -408,6 +408,14 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     failures.add_argument("--json", action="store_true", help="print JSON instead of groups")
     receipts(failures)
     host_options(failures)
+    hours = add("gpu-hours", help="the GPU time of a mission's runs",
+                description="The GPU time of every run (every attempt) of a mission in this machine's "
+                            "run registry: the distinct GPUs its workers used x its hours. A host's runs "
+                            "arrive here with `naavik runs sync`; how many experiments have a run here "
+                            "is said, so one not synced is not counted as none.")
+    hours.add_argument("batch_id", metavar="MISSION", help="a mission id")
+    hours.add_argument("--json", action="store_true", help="print JSON instead of lines")
+    receipts(hours)
     annotate = add("annotate", help="star, tag or note a mission, an experiment or a run",
                    description="Change one annotation on a mission, one of its experiments, or a run: "
                                "a star, a tag, or its note (one per target; a new one replaces it). "
@@ -946,6 +954,36 @@ def _checkpoints(args) -> int:
     return 0
 
 
+def gpu_hours_json(found) -> dict:
+    """A `MissionGpuHours` as `naavik gpu-hours --json` prints it."""
+    return {"mission": found.mission, "gpu_hours": found.gpu_hours, "registry": found.registry,
+            "experiments_with_runs": found.experiments_with_runs, "experiment_count": found.experiment_count,
+            "runs": [{"run_id": item.run_id, "experiment": item.experiment, "attempt": item.attempt,
+                      "gpus": item.gpus, "state": item.state, "gpu_hours": item.gpu_hours,
+                      "open_ended": item.open_ended} for item in found.runs]}
+
+
+def _gpu_hours(args) -> int:
+    from naavik.launcher.actions.experiments import mission_gpu_hours
+
+    found = mission_gpu_hours(args.batch_id, receipts_dir=args.receipts)
+    if args.json:
+        print(json.dumps(gpu_hours_json(found), indent=2))
+        return 0
+    of = f" of {found.experiment_count}" if found.experiment_count is not None else ""
+    print(f"{found.mission}: {found.gpu_hours:.2f} GPU-hours, from the runs of "
+          f"{found.experiments_with_runs}{of} experiments in {found.registry}")
+    for item in found.runs:
+        hours = "?" if item.gpu_hours is None else f"{item.gpu_hours:.2f}"
+        mark = f" (so far: {item.state})" if item.open_ended else ""
+        print(f"  {item.experiment}  attempt {item.attempt}  {item.gpus} GPU{'' if item.gpus == 1 else 's'}  "
+              f"{hours} GPU-hours{mark}  {item.run_id}")
+    if found.experiment_count is not None and found.experiments_with_runs < found.experiment_count:
+        print(f"{found.experiment_count - found.experiments_with_runs} experiments have no run here; "
+              "`naavik runs sync` brings a host's runs")
+    return 0
+
+
 def failures_json(found) -> dict:
     """A `MissionFailures` as `naavik failures --json` prints it."""
     return {"mission": found.mission, "problem": found.problem, "groups": [
@@ -1176,6 +1214,8 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
             return _events(args)
         if args.command == "checkpoints":
             return _checkpoints(args)
+        if args.command == "gpu-hours":
+            return _gpu_hours(args)
         if args.command == "failures":
             return _failures(args)
         if args.command == "annotate":
