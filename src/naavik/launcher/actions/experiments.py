@@ -66,7 +66,8 @@ class ResumePlan:
         experiment with where it starts from."""
         from naavik.launcher.services.resume import RESTART
 
-        return (f"attempt {self.attempt.attempt}", *(
+        extension = (f", extending with {' '.join(self.attempt.overrides)}" if self.attempt.overrides else "")
+        return (f"attempt {self.attempt.attempt}{extension}", *(
             f"{candidate.task} from "
             f"{'its config (restarted)' if candidate.checkpoint == RESTART else candidate.checkpoint}"
             for candidate in self.chosen))
@@ -75,23 +76,31 @@ class ResumePlan:
 def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
                    report: Reporter, changes, experiments: Sequence[str] | None = None,
                    include_failed: bool = False, checkpoints: Sequence[str] = (),
-                   restart: bool = False) -> ResumePlan:
+                   restart: bool = False, extension: Sequence[str] = ()) -> ResumePlan:
     """Which experiments of a launched mission can resume, from which
     checkpoint, as which attempt (`changes`: a `services.resume.
     ResourceChanges`; `experiments` None: every one that can; `checkpoints`:
-    NAME=PATH choices). Checks the host; submits nothing."""
+    NAME=PATH choices). With `extension` (PATH=VALUE overrides) it extends
+    finished experiments instead (`experiments` None: every finished one),
+    each from its newest checkpoint, by the engine's extension rules.
+    Checks the host; submits nothing."""
     from naavik.launcher.scheduler import get_scheduler
     from naavik.launcher.services import resume as resuming
     from naavik.launcher.services.status import fetch_batches, missing_files, task_rows
 
+    overrides = resuming.parse_extension(extension) if extension else ()
+    verb = "extended" if overrides else "resumed"
+    if overrides and (restart or include_failed):
+        raise HpcError("an extension continues finished experiments from their checkpoints; "
+                       "--restart and --include-failed are resume's")
     path, data = load_receipt(mission, receipts_dir)
     if not data.get("staged") or data.get("status") != "submitted":
         raise HpcError(f"{data['batch_id']} was not submitted ({data.get('status')}); "
-                       "only a launched mission can be resumed")
+                       f"only a launched mission can be {verb}")
     for attempt in data.get("attempts", []):
         if attempt.get("status") == "needs reconciliation":
             raise HpcError(f"attempt {attempt['attempt']} needs reconciliation: "
-                           f"{attempt.get('error')}; resolve it before resuming again")
+                           f"{attempt.get('error')}; resolve it before a new attempt")
     # The receipt names the host; the plan holds the scheduler settings the
     # mission was rendered with, so the current hosts file does not matter.
     host, scheduler, _ = receipt_host(data, selection, report)
@@ -105,42 +114,50 @@ def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSe
     live = bundle.user_job_states(executor) if bundle.user_job_states else {}
     if running := resuming.active_jobs(data, live):
         raise HpcError(f"{data['batch_id']} still has jobs in the queue ({', '.join(running[:5])}"
-                       f"{' ...' if len(running) > 5 else ''}); resume after they end, or cancel them")
+                       f"{' ...' if len(running) > 5 else ''}); "
+                       f"{'extend' if overrides else 'resume'} after they end, or cancel them")
     files = fetch_batches(executor, [batch_dir]).get(batch_dir)
     if problem := missing_files(data, files):
         raise HpcError(f"{problem} on {host}")
     rows = task_rows(data, files, live)
-    candidates = resuming.select_tasks(data, rows, resuming.task_index(files.tables),
-                                       experiments, include_failed)
-    if not candidates:
-        raise HpcError(f"{data['batch_id']} has no interrupted experiments and none that ended "
-                       "without a record; name them with --experiment (or --include-failed)")
+    if overrides:
+        candidates = resuming.select_finished(data, rows, resuming.task_index(files.tables), experiments)
+        if not candidates:
+            raise HpcError(f"{data['batch_id']} has no finished experiment to extend")
+    else:
+        candidates = resuming.select_tasks(data, rows, resuming.task_index(files.tables),
+                                           experiments, include_failed)
+        if not candidates:
+            raise HpcError(f"{data['batch_id']} has no interrupted experiments and none that ended "
+                           "without a record; name them with --experiment (or --include-failed)")
     explicit = resuming.explicit_checkpoints(filesystem, batch_dir, checkpoints)
     if unknown := sorted(set(explicit) - {c.task for c in candidates}):
         raise HpcError(f"--checkpoint names {', '.join(unknown)}, which this command does not "
                        "resume; name it with --experiment too, or fix the experiment name")
     found, configs = resuming.find_checkpoints(executor, batch_dir, [c.task for c in candidates])
-    resuming.choose_checkpoints(candidates, found, configs, explicit)
+    resuming.choose_checkpoints(candidates, found, configs, explicit, extending=bool(overrides))
+    if overrides:
+        resuming.check_extensions(candidates, overrides)
     restarted = resuming.restart_without_checkpoint(candidates) if restart else []
     chosen = [c for c in candidates if c.reason is None]
     skipped = [c for c in candidates if c.reason is not None]
     reasons = [f"{c.task} ({c.state}): {c.reason}" for c in skipped]
     if not chosen:
         # Each experiment's reason is the refusal's own (`HpcError.problems`).
-        hint = ("" if restart or not any(c.no_checkpoint for c in skipped) else
+        hint = ("" if restart or overrides or not any(c.no_checkpoint for c in skipped) else
                 " (--restart runs experiments without a checkpoint again from their config)")
-        raise HpcError(f"nothing can be resumed{hint}", reasons)
+        raise HpcError(f"nothing can be {verb}{hint}", reasons)
     for reason in reasons:
         report.info(f"skip {reason}")
     plan = resuming.read_plan(filesystem, batch_dir)
-    attempt = resuming.build_attempt(plan, data, chosen, resuming.plan_dialect(plan), changes)
+    attempt = resuming.build_attempt(plan, data, chosen, resuming.plan_dialect(plan), changes, overrides)
     attempt.skipped = skipped
     report.progress("checking the mission's source, environment, and task entry point on the host")
-    resuming.check_cluster(plan, filesystem, executor, restart=bool(restarted))
+    resuming.check_cluster(plan, filesystem, executor, restart=bool(restarted), extend=bool(overrides))
     again = functools.partial(prepare_resume, mission, receipts_dir=receipts_dir, selection=selection,
                               changes=changes, experiments=experiments,
                               include_failed=include_failed, checkpoints=checkpoints,
-                              restart=restart)
+                              restart=restart, extension=extension)
     return ResumePlan(path, data, host, bundle, ports, attempt, chosen, skipped,
                       again=lambda report: again(report=report))
 
@@ -157,7 +174,8 @@ def resume_experiments(plan: ResumePlan, *, report: Reporter,
     from naavik.launcher.services.mission_lock import MissionLock
 
     check(cancellation, "resuming")
-    with MissionLock(plan.receipt_path, operation="resume") as lock:
+    operation = "extend" if plan.attempt.overrides else "resume"
+    with MissionLock(plan.receipt_path, operation=operation) as lock:
         plan = _prepared_again(plan, report)
         check(cancellation, "submitting the attempt")
         receipt = Receipt(str(plan.receipt_path), plan.receipt)
@@ -170,7 +188,7 @@ def resume_experiments(plan: ResumePlan, *, report: Reporter,
         lock.emit(MissionAttemptStarted(
             entry["attempt"], tuple(sorted(entry["tasks"])),
             {node_id: nodes[node_id]["job_ref"] for node_id in entry["nodes"]
-             if nodes.get(node_id, {}).get("job_ref")}))
+             if nodes.get(node_id, {}).get("job_ref")}, tuple(plan.attempt.overrides)))
     return entry
 
 

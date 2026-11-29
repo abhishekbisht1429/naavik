@@ -23,11 +23,14 @@ class MissionSubmitted:
 @events.event_type("mission.attempt_started")
 @dataclass(frozen=True)
 class MissionAttemptStarted:
-    """`naavik resume` submitted another attempt of some experiments."""
+    """`naavik resume` (or `naavik extend`) submitted another attempt of
+    some experiments."""
 
     attempt: int
     experiments: tuple[str, ...]
     jobs: dict[str, str] = field(default_factory=dict)
+    #: An extension's overrides (PATH=VALUE); empty for a resume.
+    overrides: tuple[str, ...] = ()
 
 
 @events.event_type("mission.cancel_requested")

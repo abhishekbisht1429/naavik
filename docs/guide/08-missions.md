@@ -1152,6 +1152,38 @@ To lose less work when an experiment is stopped, checkpoint often enough
 (`checkpointer.checkpoint_every`): the stop keeps the latest periodic
 checkpoint.
 
+### Extending finished experiments: `extend`
+
+```bash
+naavik extend <mission-id> --override session_config.max_iterations=5000 \
+  --override optimizer.optimizer.kwargs.lr=0.0001
+```
+
+```
+extend vit-probes-20261014T220100Z-9a8b7c6d5e4f as attempt 3: 4 experiment(s)
+  with session_config.max_iterations=5000 optimizer.optimizer.kwargs.lr=0.0001
+  probes/frozen/001   done                    from iteration 2000/2000  tasks/probes/frozen/001/sessions/.../checkpoints/...
+  ...
+Extend? [y/N]
+```
+
+Continues finished (`done`) experiments, each from its latest checkpoint
+(or `--checkpoint NAME=PATH`), with changed settings, as a new attempt in
+the same mission directory and environment: every finished one, or those
+named with `--experiment`. The overrides are the engine's extension
+overrides ([Extend](05-checkpoints-and-resume.md#extend)): its rules decide
+what may change. One they refuse fails the experiment when it starts, its
+error recorded, so `naavik failures` shows it. Checked before anything is
+submitted: each override reads as `PATH=VALUE`, a new
+`session_config.max_iterations` is above the checkpoint's iteration, and
+without a new run length (`max_iterations` or `epochs`) an experiment at
+its end is refused, since it would run nothing. `--walltime`, `--cpus`,
+`--memory` and `--max-parallel` are resume's. The attempt records its
+overrides (in the receipt, the mission's events, and each experiment's
+record as `extended_with`). A mission launched with a naavik older than
+`extend` is refused, saying so (its own framework runs it): launch it again
+to extend it.
+
 ## 11. Getting results back
 
 Every experiment also has a [run record](13-run-registry.md) on the machine

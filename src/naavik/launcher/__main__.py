@@ -308,6 +308,30 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                         help="show what would be resumed and the job scripts; submit nothing")
     receipts(resume)
     host_options(resume)
+    extend = add(
+        "extend", help="continue a mission's finished experiments with changed settings",
+        description="Extend a mission's finished experiments: each continues from its latest "
+                    "checkpoint with these overrides (such as more iterations), as a new attempt "
+                    "in the same mission directory, with the same environment. The engine's "
+                    "extension rules decide what may change; an override they refuse fails the "
+                    "experiment when it starts, its error recorded (`naavik failures`).")
+    extend.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+    extend.add_argument("--override", action="append", default=[], required=True, metavar="PATH=VALUE",
+                        help="a setting to change (repeatable), such as "
+                             "session_config.max_iterations=5000")
+    extend.add_argument("--experiment", "--task", dest="task", action="append", metavar="NAME",
+                        help="extend this experiment (repeatable); default: every finished one")
+    extend.add_argument("--checkpoint", action="append", default=[], metavar="NAME=PATH",
+                        help="extend experiment NAME from this checkpoint instead of its latest")
+    extend.add_argument("--walltime", help="walltime of the extended experiments ([D-]HH:MM:SS)")
+    extend.add_argument("--cpus", type=int, help="CPUs per extended experiment")
+    extend.add_argument("--memory", help="memory per extended experiment (e.g. 64G)")
+    extend.add_argument("--max-parallel", type=int, help="most extended experiments running at once")
+    extend.add_argument("--yes", action="store_true", help="do not ask")
+    extend.add_argument("--dry-run", action="store_true",
+                        help="show what would be extended and the job scripts; submit nothing")
+    receipts(extend)
+    host_options(extend)
     fetch = add(
         "fetch", help="download a mission's results (records, logs, run files, checkpoints)",
         description="Download the results of a mission's experiments to this machine: "
@@ -588,15 +612,20 @@ def _batches(args) -> int:
 
 
 def _resume(args) -> int:
+    """`naavik resume`, and `naavik extend` (a resume with overrides)."""
     from naavik.launcher.services import resume as resuming
 
+    extension = getattr(args, "override", ())
+    verb, done = ("extend", "extended") if extension else ("resume", "resumed")
     plan = prepare_resume(
         args.batch_id, receipts_dir=args.receipts, selection=_selection(args), report=_REPORT,
         changes=resuming.ResourceChanges(args.walltime, args.cpus, args.memory, args.max_parallel),
-        experiments=args.task, include_failed=args.include_failed,
-        checkpoints=args.checkpoint, restart=args.restart)
+        experiments=args.task, include_failed=getattr(args, "include_failed", False),
+        checkpoints=args.checkpoint, restart=getattr(args, "restart", False), extension=extension)
     data, attempt, batch_dir = plan.receipt, plan.attempt, plan.batch_dir
-    print(f"resume {data['batch_id']} as attempt {attempt.attempt}: {len(plan.chosen)} experiment(s)")
+    print(f"{verb} {data['batch_id']} as attempt {attempt.attempt}: {len(plan.chosen)} experiment(s)")
+    if attempt.overrides:
+        print(f"  with {' '.join(attempt.overrides)}")
     for candidate in plan.chosen:
         if candidate.restarts:
             print(f"  {candidate.task:<30} {candidate.state:<24} restart from its config "
@@ -614,13 +643,15 @@ def _resume(args) -> int:
     if args.dry_run:
         for group in attempt.groups:
             print(f"\n# {group.script_path}\n{group.script}# {group.table_path}\n{group.table}")
+            if group.extension_path:
+                print(f"# {group.extension_path}\n{group.extension}")
         return 0
     if not args.yes:
         if not sys.stdin.isatty():
-            print("error: not interactive; pass --yes to resume", file=sys.stderr)
+            print(f"error: not interactive; pass --yes to {verb}", file=sys.stderr)
             return 1
-        if input("Resume? [y/N] ").strip().lower() not in ("y", "yes"):
-            print("not resumed")
+        if input(f"{verb.capitalize()}? [y/N] ").strip().lower() not in ("y", "yes"):
+            print(f"not {done}")
             return 1
     try:
         entry = resume_experiments(plan, report=_REPORT)
@@ -630,7 +661,7 @@ def _resume(args) -> int:
     except HpcError:
         print(f"receipt: {plan.receipt_path}")
         raise
-    print(f"resumed: attempt {entry['attempt']} of {data['batch_id']}")
+    print(f"{done}: attempt {entry['attempt']} of {data['batch_id']}")
     print(f"receipt: {plan.receipt_path}")
     return 0
 
@@ -1233,7 +1264,7 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
             return _batches(args)
         if args.command == "status":
             return _status(args)
-        if args.command == "resume":
+        if args.command in ("resume", "extend"):
             return _resume(args)
         if args.command == "fetch":
             return _fetch(args)
