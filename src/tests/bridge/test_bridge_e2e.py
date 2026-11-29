@@ -217,3 +217,24 @@ def test_a_comparisons_tensorboard_command_in_a_browser(tmp_path, receipts, brid
     batch_dir = batch(tmp_path / "here", "sweep-1")
     receipt(receipts, "sweep-1", batch_dir, this_machine())
     run_flows(bridge_repository, "tensorboard.spec.ts", MISSION="sweep-1")
+
+
+def test_a_mission_is_extended_and_its_chain_shown_in_a_browser(tmp_path, here, monkeypatch, capsys):  # noqa: F811
+    import json as _json
+
+    from tests.launcher.test_host_end_to_end import launch, repo
+    from tests.launcher.test_mission_chaining import after
+    from tests.launcher.test_mission_extend import finished_mission, left_the_queue
+    from tests.launcher.test_host_end_to_end import wait_for
+
+    monkeypatch.setenv("TRAINING_FRAMEWORK_CODE_CHECK", "1")
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    batch_dir, mission = finished_mission(tmp_path / "trained", here, capsys)
+    _, chained = launch(after(repo(tmp_path / "next", session(), [1]), mission), here, capsys)
+
+    run_flows(tmp_path / "trained" / "repo", "extend.spec.ts", MISSION=mission, NEXT=chained["batch_id"])
+    attempt = _json.loads((batch_dir / "receipt.json").read_text())["attempts"][-1]
+    assert (attempt["attempt"], attempt["kind"], attempt["overrides"]) == (2, "extend", ["session_config.max_iterations=80"])
+    wait_for(lambda: left_the_queue(mission), "the extension to end")

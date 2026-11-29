@@ -872,6 +872,49 @@
         }
       }
     },
+    "/api/v1/missions/{mission}/chain": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Mission Chain",
+        "description": "The missions it runs after (`after`) and those that run after it.",
+        "operationId": "mission_chain_api_v1_missions__mission__chain_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionChainView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/runs": {
       "get": {
         "tags": [
@@ -2537,6 +2580,90 @@
         }
       }
     },
+    "/api/v1/operations/extend/prepare": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Prepare Extend",
+        "description": "What extending finished experiments of a mission would do (`naavik extend`).",
+        "operationId": "prepare_extend_api_v1_operations_extend_prepare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prepared_ExtendSummary_"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/extend": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Run Extend",
+        "description": "Run a prepared extend as an operation; follow it at `/operations/{operation}/events`.",
+        "operationId": "run_extend_api_v1_operations_extend_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/operations/cancel/prepare": {
       "post": {
         "tags": [
@@ -3196,6 +3323,28 @@
   },
   "components": {
     "schemas": {
+      "AfterMissionView": {
+        "properties": {
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "jobs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Jobs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission",
+          "jobs"
+        ],
+        "title": "AfterMissionView",
+        "description": "A mission another runs after, and the jobs of it that one waited for\nwhen it was launched (none: it had ended)."
+      },
       "AnalysisPicks": {
         "properties": {
           "session_file": {
@@ -4565,6 +4714,182 @@
         ],
         "title": "ExperimentState",
         "description": "How one experiment, or setup step, stands (`services.status.Row`)."
+      },
+      "ExtendDone": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "extend",
+            "title": "Kind",
+            "default": "extend"
+          },
+          "attempt": {
+            "type": "integer",
+            "title": "Attempt"
+          },
+          "experiments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experiments"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Overrides"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "attempt",
+          "experiments",
+          "overrides"
+        ],
+        "title": "ExtendDone",
+        "description": "The attempt an extension submitted (its receipt entry)."
+      },
+      "ExtendRequest": {
+        "properties": {
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Overrides"
+          },
+          "experiments": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiments"
+          },
+          "walltime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Walltime"
+          },
+          "cpus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpus"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory"
+          },
+          "max_parallel": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Parallel"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission",
+          "overrides"
+        ],
+        "title": "ExtendRequest",
+        "description": "Extend finished experiments of `mission` with changed settings (`naavik\nextend`): each from its newest checkpoint, by the engine's extension rules."
+      },
+      "ExtendSummary": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "extend",
+            "title": "Kind",
+            "default": "extend"
+          },
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "attempt": {
+            "type": "integer",
+            "title": "Attempt"
+          },
+          "would_do": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Would Do"
+          },
+          "chosen": {
+            "items": {
+              "$ref": "#/components/schemas/ResumedExperiment"
+            },
+            "type": "array",
+            "title": "Chosen"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedExperiment"
+            },
+            "type": "array",
+            "title": "Skipped"
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Overrides"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "mission",
+          "attempt",
+          "would_do",
+          "chosen",
+          "skipped",
+          "overrides"
+        ],
+        "title": "ExtendSummary",
+        "description": "What an extension would do (`actions.experiments.ResumePlan` with\noverrides)."
       },
       "FailedExperimentView": {
         "properties": {
@@ -5984,6 +6309,36 @@
         "title": "MissionAddress",
         "description": "How a mission file's `overrides` / `vary` names a value of a session\n(`address.address_of`): `{component, path}` inside a component listed\nin a group, else the path from the session's top; a list item as\n`{key: value}`."
       },
+      "MissionChainView": {
+        "properties": {
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "after": {
+            "items": {
+              "$ref": "#/components/schemas/AfterMissionView"
+            },
+            "type": "array",
+            "title": "After"
+          },
+          "runs_after_it": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Runs After It"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission",
+          "after",
+          "runs_after_it"
+        ],
+        "title": "MissionChainView",
+        "description": "What a mission runs after and what runs after it\n(`actions.missions.MissionChain`), from the receipts here."
+      },
       "MissionCheckpointsView": {
         "properties": {
           "warnings": {
@@ -6400,6 +6755,9 @@
                 "$ref": "#/components/schemas/ResumeSummary"
               },
               {
+                "$ref": "#/components/schemas/ExtendSummary"
+              },
+              {
                 "$ref": "#/components/schemas/CancelSummary"
               },
               {
@@ -6417,6 +6775,7 @@
               "propertyName": "kind",
               "mapping": {
                 "cancel": "#/components/schemas/CancelSummary",
+                "extend": "#/components/schemas/ExtendSummary",
                 "fetch": "#/components/schemas/FetchSummary",
                 "launch": "#/components/schemas/LaunchSummary",
                 "resume": "#/components/schemas/ResumeSummary",
@@ -6453,6 +6812,9 @@
                     "$ref": "#/components/schemas/ResumeDone"
                   },
                   {
+                    "$ref": "#/components/schemas/ExtendDone"
+                  },
+                  {
                     "$ref": "#/components/schemas/CancelDone"
                   },
                   {
@@ -6469,6 +6831,7 @@
                   "propertyName": "kind",
                   "mapping": {
                     "cancel": "#/components/schemas/CancelDone",
+                    "extend": "#/components/schemas/ExtendDone",
                     "fetch": "#/components/schemas/FetchDone",
                     "launch": "#/components/schemas/LaunchDone",
                     "resume": "#/components/schemas/ResumeDone",
@@ -6758,6 +7121,55 @@
           "summary"
         ],
         "title": "Prepared[CancelSummary]"
+      },
+      "Prepared_ExtendSummary_": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "prepared": {
+            "type": "string",
+            "title": "Prepared"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission"
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ExtendSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "prepared",
+          "kind",
+          "mission",
+          "expires",
+          "summary"
+        ],
+        "title": "Prepared[ExtendSummary]"
       },
       "Prepared_FetchSummary_": {
         "properties": {

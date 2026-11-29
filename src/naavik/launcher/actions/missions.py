@@ -556,6 +556,31 @@ def jobs_to_wait_for(profile, after: Sequence[str], *, receipts_dir: Path | None
     return found
 
 
+@dataclass(frozen=True)
+class MissionChain:
+    """Which missions `mission` runs after (as its receipt records them,
+    with the jobs it waited for), and which missions launched from this
+    machine run after it (their ids, newest first)."""
+
+    mission: str
+    after: tuple[AfterMission, ...]
+    runs_after_it: tuple[str, ...]
+
+
+def mission_chain(mission: str, *, receipts_dir: Path | None = None) -> MissionChain:
+    """`mission`'s place among the missions run after one another, read from
+    the receipts here (nothing on its host)."""
+    from naavik.launcher.actions.receipts import load_receipt
+    from naavik.launcher.services.batches import load_receipts
+
+    path, receipt = load_receipt(mission, receipts_dir)
+    mission_id = receipt["batch_id"]
+    after = tuple(AfterMission(entry["mission"], tuple(entry["jobs"])) for entry in receipt.get("after", []))
+    followers = [view for view in load_receipts(str(path.parent))     # newest first
+                 if any(entry["mission"] == mission_id for entry in view.receipt.get("after", []))]
+    return MissionChain(mission_id, after, tuple(view.batch_id for view in followers))
+
+
 def launch_mission(profile, mission: CompiledMission, *, review=None, report: Reporter,
                    cancellation: Cancellation | None = None) -> LaunchResult:
     """Stage and submit a compiled mission. The summary (experiments, jobs,

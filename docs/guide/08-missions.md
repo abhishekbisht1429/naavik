@@ -727,6 +727,10 @@ mission is compiled, and that mission's checkpoints do not exist until it
 has run. `validate` says so; launch the analysis once that mission has
 ended.
 
+In the control room, the sweep builder's **After** picks the missions a
+mission file runs after, and a mission's page says what it runs after and
+what runs after it.
+
 ## 7. Keeping track of your missions
 
 Every `launch` leaves a **receipt**: a small JSON file describing the
@@ -1217,6 +1221,10 @@ overrides (in the receipt, the mission's events, and each experiment's
 record as `extended_with`). A mission launched with a naavik older than
 `extend` is refused, saying so (its own framework runs it): launch it again
 to extend it.
+
+In the control room, a mission's **Extend…** takes the overrides (one
+PATH=VALUE a line) and which finished experiments, shows what it would
+extend, and submits it once confirmed.
 
 ## 11. Getting results back
 

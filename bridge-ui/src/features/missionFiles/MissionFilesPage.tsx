@@ -5,10 +5,10 @@
  * typing settles; saved with the file's comments kept; launched once it is
  * committed (the bridge never commits). */
 
-import { ActionIcon, Alert, Badge, Button, Code, Group, Paper, Select, Stack, Text, TextInput, Title } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Button, Code, Group, MultiSelect, Paper, Select, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
 
-import { useDomain, useDomainChange, useDomainPost } from "../../api/hooks";
+import { useDomain, useDomainChange, useDomainPost, usePaged } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { useDebounced } from "../../ui/debounce";
@@ -20,6 +20,7 @@ import {
   addressKey,
   addressLabel,
   addressOfRow,
+  afterOf,
   baseFileOf,
   jobsOf,
   launchOnly,
@@ -44,6 +45,7 @@ import {
   withRowRemoved,
   withRowValue,
   type Picks,
+  withAfter,
 } from "./draft";
 
 /** How long typing settles before the draft is previewed again. */
@@ -58,6 +60,35 @@ function Problems({ problems }: { problems: Problem[] }) {
       {problem.message}
     </Text>
   ));
+}
+
+/** The missions it runs after (`after`): picked from those launched from
+ * here, each with its host (a mission runs after missions on its own host;
+ * launching checks it). What it names stays offered, listed or not. */
+function AfterField({ mission, problems, change }: { mission: Mission; problems: Problem[]; change: Change }) {
+  const missions = usePaged("/api/v1/missions", {});
+  const named = afterOf(mission);
+  const hosts = new Map(missions.items.map((item) => [item.mission, item.host?.name]));
+  const data = [...new Set([...named, ...missions.items.map((item) => item.mission)])].map((id) => ({
+    value: id,
+    label: hosts.get(id) ? `${id} (on ${hosts.get(id)})` : id,
+  }));
+  return (
+    <Stack gap={4}>
+      <MultiSelect
+        label="After"
+        description="start only once these missions' jobs succeeded (on the same host)"
+        placeholder={named.length ? undefined : "runs at once"}
+        data={data}
+        value={named}
+        onChange={(picked) => change((current) => withAfter(current, picked))}
+        searchable
+        clearable
+        maw={720}
+      />
+      <Problems problems={problemsAt(problems, ["after"], true)} />
+    </Stack>
+  );
 }
 
 /** An address picked from the session's places (the row's own kept as an
@@ -338,6 +369,7 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
         </Alert>
       )}
       {preview.error && <ErrorPanel error={preview.error} title="It cannot be previewed" />}
+      <AfterField mission={mission} problems={problems} change={change} />
       {jobsOf(mission).map(([name]) => (
         <JobForm key={name} name={name} mission={mission} places={places} problems={problems} change={change} />
       ))}

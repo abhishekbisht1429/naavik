@@ -358,6 +358,12 @@ def receipt_problem(receipt) -> str | None:
             and isinstance(entry.get("status"), str) and isinstance(entry.get("tasks", {}), dict)
             for entry in attempts):
         return "malformed: attempts"
+    after = receipt.get("after", [])
+    if not isinstance(after, list) or not all(
+            isinstance(entry, dict) and isinstance(entry.get("mission"), str)
+            and isinstance(entry.get("jobs"), list) and all(isinstance(job, str) for job in entry["jobs"])
+            for entry in after):
+        return "malformed: after"
     # Its target is read the way every user of the receipt reads it, so a
     # receipt that passes here has a usable one (or records none: earlier).
     from naavik.launcher.errors import HpcError

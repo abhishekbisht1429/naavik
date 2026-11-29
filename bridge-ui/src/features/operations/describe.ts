@@ -30,6 +30,8 @@ export function resultLines(result: Result): string[] {
   switch (result.kind) {
     case "resume":
       return [`attempt ${result.attempt}: ${result.experiments.length} experiments resubmitted`];
+    case "extend":
+      return [`attempt ${result.attempt}: ${result.experiments.length} experiments extended with ${result.overrides.join(" ")}`];
     case "cancel":
       return [`${result.jobs.length} jobs asked to stop`];
     case "fetch":

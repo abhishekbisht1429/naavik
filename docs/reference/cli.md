@@ -142,6 +142,7 @@ So far the API reads (`GET`; the OpenAPI description is
 | `/missions/MISSION/checkpoints?fetched_copy` | every complete checkpoint of its experiments (iteration, the run's iterations, when written; from the manifests), with what each varied, read where it ran or (`fetched_copy`) from its copy in `hpc-results/`, as `naavik checkpoints` |
 | `/missions/MISSION/failures` | its failed experiments grouped by how they failed (`signature`, each experiment's state, detail and whole `error`), the largest group first, as `naavik failures` |
 | `/missions/MISSION/gpu-hours` | its GPU time from this machine's run registry (each run: `gpus`, `gpu_hours`, `open_ended`; `experiments_with_runs` of `experiment_count`), as `naavik gpu-hours` (`404` `registry_off` when the registry is turned off) |
+| `/missions/MISSION/chain` | the missions it runs after (`after`: each `mission` and the `jobs` of it it waited for when launched) and those launched from here that run after it (`runs_after_it`, newest first), from the receipts here |
 | `/missions/MISSION/disk-use` | its disk use on its host (`kib`, each experiment's, the largest first; `problem` when its directory is gone), as `naavik disk-use` |
 | `/hosts`, `/hosts/HOST/usage` | the hosts of the hosts file, and what one is doing now for you, as `naavik hosts [HOST] --json` (a host not in the hosts file `422 invalid`) |
 | `/runs?cursor&limit`, `/runs/RUN`, `/runs/A/diff/B?all_keys` | the run registry, as `naavik runs list / show / diff` (a run by the start of its id) |
@@ -186,8 +187,9 @@ committed is refused, the bridge never commits; exactly one of `edit` and
 `mission_file`, and `note` / `gpus` / `walltime` only with an edit; the
 summary names the `session_file` or the `mission_file`, and its
 `experiments`), in two steps:
-`POST /operations/KIND/prepare` (KIND: `launch`, `resume`, `cancel`,
-`fetch`, `sync`; the body as the command's options) answers what
+`POST /operations/KIND/prepare` (KIND: `launch`, `resume`, `extend`,
+`cancel`, `fetch`, `sync`; the body as the command's options; `extend`'s
+`overrides` as `naavik extend --override` takes them, at least one) answers what
 it would do (`summary`) and a `prepared` id, kept 10 minutes in the bridge's
 memory; `POST /operations/KIND` with `{prepared}` runs it (`202`) and
 answers the operation. A fetch copies into the repository's `hpc-results/`.
@@ -241,8 +243,10 @@ bridge-ui && npx playwright install --with-deps chromium`;
 `src/tests/bridge/test_bridge_e2e.py` skips otherwise). The UI's pages:
 the missions (filters in the address: `/missions?active=1&since=7d`), a
 mission (its experiments, steps, its own events, live, and its operations;
-Resume, Resume or restart (those without a checkpoint run again from
-their config), Fetch and Cancel), an experiment (its live progress and metrics,
+what it runs after and what runs after it; Resume, Resume or restart
+(those without a checkpoint run again from their config), Extend (the
+overrides, one PATH=VALUE a line, and which finished experiments), Fetch
+and Cancel), an experiment (its live progress and metrics,
 raw output from its last 256 KiB, record, its config file as written on
 its host, attempts, checkpoints), the runs (Sync), a run, two runs
 compared, sessions compared (`/comparisons?mission=..&run=..&metric=loss:min`: seed groups
@@ -266,7 +270,8 @@ session file at `/mission-files/new?from=PATH`, one opened at
 `/mission-files/PATH`: each job's resources and each recipe's overrides
 and vary rows as forms, a row's address picked from the session's places,
 the experiments it would launch and its problems previewed as typing
-settles, each problem on its row; Save / Save as, the file's comments
+settles, each problem on its row; the missions it runs after (After);
+Save / Save as, the file's comments
 kept; Launch once it is committed), the
 operations, and an operation (what it was to do, its log as
 it runs, how it ended; Cancel while it runs). An action's button prepares

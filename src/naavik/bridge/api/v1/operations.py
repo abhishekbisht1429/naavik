@@ -108,6 +108,52 @@ class ResumeDone(ApiModel):
         return cls(attempt=entry["attempt"], experiments=sorted(entry["tasks"]))
 
 
+# -- extend ------------------------------------------------------------------------------
+
+
+class ExtendRequest(ApiModel):
+    """Extend finished experiments of `mission` with changed settings (`naavik
+    extend`): each from its newest checkpoint, by the engine's extension rules."""
+
+    mission: str
+    #: PATH=VALUE, as `naavik extend --override` takes them; at least one.
+    overrides: list[str] = Field(min_length=1)
+    #: None: every finished one.
+    experiments: list[str] | None = None
+    walltime: str | None = None
+    cpus: int | None = None
+    memory: str | None = None
+    max_parallel: int | None = None
+
+
+class ExtendSummary(ResumeSummary):
+    """What an extension would do (`actions.experiments.ResumePlan` with
+    overrides)."""
+
+    kind: Literal["extend"] = "extend"
+    #: The overrides each experiment is extended with.
+    overrides: list[str]
+
+    @classmethod
+    def of(cls, plan) -> "ExtendSummary":
+        resumed = ResumeSummary.of(plan)
+        return cls(**{**resumed.model_dump(), "kind": "extend"}, overrides=list(plan.attempt.overrides))
+
+
+class ExtendDone(ApiModel):
+    """The attempt an extension submitted (its receipt entry)."""
+
+    kind: Literal["extend"] = "extend"
+    attempt: int
+    experiments: list[str]
+    overrides: list[str]
+
+    @classmethod
+    def of(cls, entry: dict) -> "ExtendDone":
+        return cls(attempt=entry["attempt"], experiments=sorted(entry["tasks"]),
+                   overrides=list(entry.get("overrides", [])))
+
+
 # -- cancel ------------------------------------------------------------------------------
 
 
@@ -329,9 +375,9 @@ class LaunchDone(ApiModel):
 
 # -- operations --------------------------------------------------------------------------
 
-Summary = Annotated[ResumeSummary | CancelSummary | FetchSummary | SyncSummary | LaunchSummary,
+Summary = Annotated[ResumeSummary | ExtendSummary | CancelSummary | FetchSummary | SyncSummary | LaunchSummary,
                     Field(discriminator="kind")]
-Result = Annotated[ResumeDone | CancelDone | FetchDone | SyncDone | LaunchDone,
+Result = Annotated[ResumeDone | ExtendDone | CancelDone | FetchDone | SyncDone | LaunchDone,
                    Field(discriminator="kind")]
 
 
@@ -385,6 +431,18 @@ def prepare_resume(request: ResumeRequest, reading: Reading = Depends()):
         request.mission, **reading.arguments, changes=changes, experiments=request.experiments,
         include_failed=request.include_failed, restart=request.restart,
         checkpoints=[f"{name}={path}" for name, path in request.checkpoints.items()])
+
+
+@domain_operation(router, "extend", summary=ExtendSummary, run=_resume, result=ExtendDone,
+                  started=OperationView)
+def prepare_extend(request: ExtendRequest, reading: Reading = Depends()):
+    """What extending finished experiments of a mission would do (`naavik extend`)."""
+    from naavik.launcher.services.resume import ResourceChanges
+
+    changes = ResourceChanges(walltime=request.walltime, cpus=request.cpus,
+                              memory=request.memory, max_parallel=request.max_parallel)
+    return experiments.prepare_resume(request.mission, **reading.arguments, changes=changes,
+                                      experiments=request.experiments, extension=request.overrides)
 
 
 def _cancel(plan, report, cancellation):

@@ -271,6 +271,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/missions/{mission}/chain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission Chain
+         * @description The missions it runs after (`after`) and those that run after it.
+         */
+        get: operations["mission_chain_api_v1_missions__mission__chain_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -824,6 +844,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/extend/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Extend
+         * @description What extending finished experiments of a mission would do (`naavik extend`).
+         */
+        post: operations["prepare_extend_api_v1_operations_extend_prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/extend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Extend
+         * @description Run a prepared extend as an operation; follow it at `/operations/{operation}/events`.
+         */
+        post: operations["run_extend_api_v1_operations_extend_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/cancel/prepare": {
         parameters: {
             query?: never;
@@ -1079,6 +1139,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AfterMissionView
+         * @description A mission another runs after, and the jobs of it that one waited for
+         *     when it was launched (none: it had ended).
+         */
+        AfterMissionView: {
+            /** Mission */
+            mission: string;
+            /** Jobs */
+            jobs: string[];
+        };
         /**
          * AnalysisPicks
          * @description Checkpoints of `mission` picked to analyse with the analysis session
@@ -1609,6 +1680,68 @@ export interface components {
             config_file: string | null;
         };
         /**
+         * ExtendDone
+         * @description The attempt an extension submitted (its receipt entry).
+         */
+        ExtendDone: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "extend";
+            /** Attempt */
+            attempt: number;
+            /** Experiments */
+            experiments: string[];
+            /** Overrides */
+            overrides: string[];
+        };
+        /**
+         * ExtendRequest
+         * @description Extend finished experiments of `mission` with changed settings (`naavik
+         *     extend`): each from its newest checkpoint, by the engine's extension rules.
+         */
+        ExtendRequest: {
+            /** Mission */
+            mission: string;
+            /** Overrides */
+            overrides: string[];
+            /** Experiments */
+            experiments?: string[] | null;
+            /** Walltime */
+            walltime?: string | null;
+            /** Cpus */
+            cpus?: number | null;
+            /** Memory */
+            memory?: string | null;
+            /** Max Parallel */
+            max_parallel?: number | null;
+        };
+        /**
+         * ExtendSummary
+         * @description What an extension would do (`actions.experiments.ResumePlan` with
+         *     overrides).
+         */
+        ExtendSummary: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "extend";
+            /** Mission */
+            mission: string;
+            /** Attempt */
+            attempt: number;
+            /** Would Do */
+            would_do: string[];
+            /** Chosen */
+            chosen: components["schemas"]["ResumedExperiment"][];
+            /** Skipped */
+            skipped: components["schemas"]["SkippedExperiment"][];
+            /** Overrides */
+            overrides: string[];
+        };
+        /**
          * FailedExperimentView
          * @description A failed experiment (`actions.experiments.FailedExperiment`).
          */
@@ -2095,6 +2228,19 @@ export interface components {
             })[];
         };
         /**
+         * MissionChainView
+         * @description What a mission runs after and what runs after it
+         *     (`actions.missions.MissionChain`), from the receipts here.
+         */
+        MissionChainView: {
+            /** Mission */
+            mission: string;
+            /** After */
+            after: components["schemas"]["AfterMissionView"][];
+            /** Runs After It */
+            runs_after_it: string[];
+        };
+        /**
          * MissionCheckpointsView
          * @description A mission's checkpoints (`actions.experiments.MissionCheckpoints`).
          */
@@ -2254,7 +2400,7 @@ export interface components {
             /** State */
             state: string;
             /** Summary */
-            summary: components["schemas"]["ResumeSummary"] | components["schemas"]["CancelSummary"] | components["schemas"]["FetchSummary"] | components["schemas"]["SyncSummary"] | components["schemas"]["LaunchSummary"];
+            summary: components["schemas"]["ResumeSummary"] | components["schemas"]["ExtendSummary"] | components["schemas"]["CancelSummary"] | components["schemas"]["FetchSummary"] | components["schemas"]["SyncSummary"] | components["schemas"]["LaunchSummary"];
             /**
              * Created
              * Format: date-time
@@ -2265,7 +2411,7 @@ export interface components {
             /** Cancel Requested */
             cancel_requested: boolean;
             /** Result */
-            result: (components["schemas"]["ResumeDone"] | components["schemas"]["CancelDone"] | components["schemas"]["FetchDone"] | components["schemas"]["SyncDone"] | components["schemas"]["LaunchDone"]) | null;
+            result: (components["schemas"]["ResumeDone"] | components["schemas"]["ExtendDone"] | components["schemas"]["CancelDone"] | components["schemas"]["FetchDone"] | components["schemas"]["SyncDone"] | components["schemas"]["LaunchDone"]) | null;
             error: components["schemas"]["ErrorBody"] | null;
         };
         /**
@@ -2355,6 +2501,26 @@ export interface components {
              */
             expires: string;
             summary: components["schemas"]["CancelSummary"];
+        };
+        /** Prepared[ExtendSummary] */
+        Prepared_ExtendSummary_: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Prepared */
+            prepared: string;
+            /** Kind */
+            kind: string;
+            /** Mission */
+            mission: string | null;
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            summary: components["schemas"]["ExtendSummary"];
         };
         /** Prepared[FetchSummary] */
         Prepared_FetchSummary_: {
@@ -3540,6 +3706,37 @@ export interface operations {
             };
         };
     };
+    mission_chain_api_v1_missions__mission__chain_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mission: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionChainView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_runs_api_v1_runs_get: {
         parameters: {
             query?: {
@@ -4452,6 +4649,72 @@ export interface operations {
         };
     };
     run_resume_api_v1_operations_resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    prepare_extend_api_v1_operations_extend_prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExtendRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prepared_ExtendSummary_"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    run_extend_api_v1_operations_extend_post: {
         parameters: {
             query?: never;
             header?: never;

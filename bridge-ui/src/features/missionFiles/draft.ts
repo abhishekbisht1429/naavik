@@ -216,3 +216,15 @@ export function picksOrNull(value: unknown): Picks | null {
     ? (value as Picks)
     : null;
 }
+
+/** The missions it runs after (its top-level `after`), in the file's order. */
+export function afterOf(mission: Mission): string[] {
+  return Array.isArray(mission.after) ? mission.after.filter((item): item is string => typeof item === "string") : [];
+}
+
+/** The mission with `after` set to `missions` (none: the key removed, as
+ * the file says it runs after nothing). */
+export function withAfter(mission: Mission, missions: string[]): Mission {
+  const { after: _dropped, ...rest } = mission;
+  return missions.length ? { ...rest, after: missions } : rest;
+}

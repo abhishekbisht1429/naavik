@@ -13,7 +13,9 @@ import { AnchorLink, ButtonLink } from "../../ui/links";
 import { comparisonSearch } from "../comparisons/search";
 import { Loading } from "../../ui/Loading";
 import { AnnotationBar, StarToggle, TagBadges } from "../annotations/Annotations";
+import { MissionChain } from "./Chain";
 import { MissionCheckpoints } from "./Checkpoints";
+import { ExtendForm } from "./Extend";
 import { MissionFailures } from "./Failures";
 import { NotifyToggle } from "./notifications";
 import { MissionUsage } from "./Usage";
@@ -105,6 +107,7 @@ export function MissionPage({ mission }: { mission: string }) {
               <OperationAction kind="resume" request={{ mission }} label="Resume" />
               {/* Those without a checkpoint (one cancelled early) run again from their config. */}
               <OperationAction kind="resume" request={{ mission, restart: true }} label="Resume or restart" />
+              <ExtendForm mission={mission} experiments={data.experiments} />
               <OperationAction kind="fetch" request={{ mission }} label="Fetch" />
               <OperationAction kind="cancel" request={{ mission }} label="Cancel" color="red" />
               <ButtonLink to="/comparisons" search={comparisonSearch({ mission })} variant="light" size="sm">
@@ -119,6 +122,7 @@ export function MissionPage({ mission }: { mission: string }) {
             {data.mission.attempts.length} attempt{data.mission.attempts.length === 1 ? "" : "s"}
             {data.mission.description ? ` · ${data.mission.description}` : ""}
           </Text>
+          <MissionChain mission={mission} />
           <AnnotationBar target={{ mission }} />
           {(data.problem ?? data.mission.error) && (
             <Alert color="red" title="The mission says">

@@ -343,3 +343,29 @@ def mission_disk_use(mission: str, reading: Reading = Depends()):
     from naavik.launcher.actions.experiments import mission_disk_use as measured
 
     return measured(mission, **reading.arguments)
+
+
+class AfterMissionView(FromDomain):
+    """A mission another runs after, and the jobs of it that one waited for
+    when it was launched (none: it had ended)."""
+
+    mission: str
+    jobs: list[str]
+
+
+class MissionChainView(FromDomain):
+    """What a mission runs after and what runs after it
+    (`actions.missions.MissionChain`), from the receipts here."""
+
+    mission: str
+    after: list[AfterMissionView]
+    #: Missions launched from here that run after it, newest first.
+    runs_after_it: list[str]
+
+
+@domain_route(router, "/missions/{mission}/chain", MissionChainView)
+def mission_chain(mission: str):
+    """The missions it runs after (`after`) and those that run after it."""
+    from naavik.launcher.actions.missions import mission_chain as chained
+
+    return chained(mission, receipts_dir=None)
