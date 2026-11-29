@@ -778,3 +778,58 @@ def mission_gpu_hours(mission: str, *, receipts_dir: Path | None, registry: Path
     found.sort(key=lambda item: (item.experiment or "", item.attempt, item.run_id))
     return MissionGpuHours(mission, sum(item.gpu_hours or 0.0 for item in found), found,
                            len({item.experiment for item in found}), count if isinstance(count, int) else None, str(root))
+
+
+# Disk use -------------------------------------------------------------------------------------
+
+#: Sizes in KiB, one `du -sk` line each: the mission's directory, then each
+#: experiment's (`tasks/<job>/<recipe>/<n>`). Exit 3: no such directory.
+_DISK_USE = r'''cd "$1" 2>/dev/null || exit 3
+du -sk . 2>/dev/null
+for d in tasks/*/*/*; do [ -d "$d" ] && du -sk "$d" 2>/dev/null; done
+exit 0'''
+
+
+@dataclass(frozen=True)
+class ExperimentDiskUse:
+    experiment: str
+    kib: int
+
+
+@dataclass(frozen=True)
+class MissionDiskUse:
+    mission: str
+    host: str
+    batch_dir: str
+    #: The whole mission directory (its experiments, setup and logs).
+    kib: int | None
+    experiments: list[ExperimentDiskUse]
+    #: Why it could not be read (its directory gone); None when it was.
+    problem: str | None = None
+
+
+def mission_disk_use(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
+                     report: Reporter) -> MissionDiskUse:
+    """How much disk a mission takes on its host, read there in one
+    read-only command (`du -sk`): its directory and each experiment's,
+    the largest first."""
+    _, receipt = load_receipt(mission, receipts_dir)
+    host, _, _ = receipt_host(receipt, selection, report)
+    require_tools(*host.tools(transfer=False))
+    batch_dir = receipt["batch_dir"]
+    result = target_ports(host, report).executor.run(["sh", "-c", _DISK_USE, "sh", batch_dir])
+    if result.status == 3:
+        return MissionDiskUse(mission, str(host), batch_dir, None, [], f"{batch_dir} is not on {host}")
+    if result.status != 0:
+        raise HpcError(f"reading the disk use of {batch_dir} on {host} failed: {result.stderr.strip()}")
+    total, experiments = None, []
+    for line in result.stdout.splitlines():
+        size, _, path = line.partition("\t")
+        if not size.isdigit():
+            continue
+        if path == ".":
+            total = int(size)
+        elif path.startswith("tasks/"):
+            experiments.append(ExperimentDiskUse(path.removeprefix("tasks/"), int(size)))
+    experiments.sort(key=lambda item: (-item.kib, item.experiment))
+    return MissionDiskUse(mission, str(host), batch_dir, total, experiments)

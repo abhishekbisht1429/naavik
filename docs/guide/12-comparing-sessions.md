@@ -117,6 +117,12 @@ Every point is read. TensorBoard's own reader keeps a sample of 10 000 points
 per tag and, when a step goes backwards, drops later points without a word;
 `summarize` reads the event files itself.
 
+To look at the same sessions in TensorBoard itself,
+`naavik.reporting.sources.tensorboard_command` gives the command to run,
+each session under its name (`tensorboard --logdir_spec name:dir,...`); the
+control room's comparison page shows it to copy. Nothing is served for you:
+TensorBoard has no sign-in, so whoever runs it decides where it listens.
+
 **Resumed sessions.** A resume is a new run of the same session: it adds a
 new event file to the same writer directory and writes again the steps after
 the checkpoint it started from. The files are ordered by when they were

@@ -5,7 +5,8 @@ its fetched copy (never downloaded)."""
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -61,6 +62,37 @@ def session_roots(*, runs: Sequence[str] = (), missions: Sequence[str] = (),
     NotFetched when missions that ran elsewhere have no copy."""
     return _recorded_session_dirs(list(runs)) + [source.path for source in
                                                   mission_sources(missions, fetched=fetched)]
+
+
+def tensorboard_command(sessions: Mapping[str, str]) -> str | None:
+    """The command that shows `sessions` (each session's name, such as its
+    session id, to its directory: the sessions a report read) in
+    TensorBoard, run by whoever wants it (nothing is served): one session
+    as `--logdir`, more each under its name (`--logdir_spec name:dir,...`;
+    a `,` or `:` in a name is written `_`, a leading `/` dropped, and a
+    name made unique). A directory whose path has a `,` cannot be named to
+    TensorBoard (it splits the spec there); then the sessions' common
+    parent is shown whole. None for no session."""
+    import shlex
+
+    roots: dict[str, str] = {}
+    for name, directory in sessions.items():
+        roots.setdefault(str(Path(directory)), str(name))
+    if not roots:
+        return None
+    if len(roots) == 1:
+        return f"tensorboard --logdir {shlex.quote(next(iter(roots)))}"
+    if any("," in root for root in roots):
+        return f"tensorboard --logdir {shlex.quote(os.path.commonpath(list(roots)))}"
+    names: list[str] = []
+    for name in roots.values():
+        name = re.sub(r"[,:]", "_", name).lstrip("/") or "session"
+        unique, number = name, 2
+        while unique in names:
+            unique, number = f"{name}-{number}", number + 1
+        names.append(unique)
+    spec = ",".join(f"{name}:{root}" for name, root in zip(names, roots))
+    return f"tensorboard --logdir_spec {shlex.quote(spec)}"
 
 
 def mission_sources(missions: Sequence[str], *,

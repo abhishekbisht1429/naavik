@@ -983,6 +983,21 @@ marked `so far`. A host's runs arrive with `naavik runs sync`, so it says
 how many of the mission's experiments have a run here: one not synced is
 never counted as none. `--json` gives each run.
 
+### Disk: `disk-use`
+
+```text
+$ naavik disk-use arch-20261118T090000Z-9e04101571a2
+arch-20261118T090000Z-9e04101571a2: 41.2 GiB in /scratch/me/hpc-runs/arch-20261118T090000Z-9e04101571a2 on cluster
+    12.1 GiB  long/full/000
+     9.8 GiB  long/full/002
+    ...
+```
+
+How much disk a mission takes on its host: its directory (its experiments,
+setup and logs) and each experiment's, the largest first, read there with
+one read-only `du -sk`. A mission whose directory is gone (cleaned) says so
+and exits 1. `--json` gives the sizes in KiB.
+
 ### Stars, tags and notes: `annotate`
 
 ```bash

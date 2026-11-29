@@ -416,6 +416,13 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     hours.add_argument("batch_id", metavar="MISSION", help="a mission id")
     hours.add_argument("--json", action="store_true", help="print JSON instead of lines")
     receipts(hours)
+    disk = add("disk-use", help="how much disk a mission takes on its host",
+               description="How much disk a mission takes on its host: its directory and each "
+                           "experiment's, read there with one read-only `du -sk`, the largest first.")
+    disk.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+    disk.add_argument("--json", action="store_true", help="print JSON instead of lines")
+    receipts(disk)
+    host_options(disk)
     annotate = add("annotate", help="star, tag or note a mission, an experiment or a run",
                    description="Change one annotation on a mission, one of its experiments, or a run: "
                                "a star, a tag, or its note (one per target; a new one replaces it). "
@@ -984,6 +991,30 @@ def _gpu_hours(args) -> int:
     return 0
 
 
+def disk_use_json(found) -> dict:
+    """A `MissionDiskUse` as `naavik disk-use --json` prints it."""
+    return {"mission": found.mission, "host": found.host, "batch_dir": found.batch_dir, "kib": found.kib,
+            "problem": found.problem,
+            "experiments": [{"experiment": item.experiment, "kib": item.kib} for item in found.experiments]}
+
+
+def _disk_use(args) -> int:
+    from naavik.launcher.actions.experiments import mission_disk_use
+
+    found = mission_disk_use(args.batch_id, receipts_dir=args.receipts, selection=_selection(args),
+                             report=_REPORT)
+    if args.json:
+        print(json.dumps(disk_use_json(found), indent=2))
+        return 0 if found.problem is None else 1
+    if found.problem is not None:
+        print(f"error: {found.problem}", file=sys.stderr)
+        return 1
+    print(f"{found.mission}: {_size((found.kib or 0) * 1024)} in {found.batch_dir} on {found.host}")
+    for item in found.experiments:
+        print(f"  {_size(item.kib * 1024):>10}  {item.experiment}")
+    return 0
+
+
 def failures_json(found) -> dict:
     """A `MissionFailures` as `naavik failures --json` prints it."""
     return {"mission": found.mission, "problem": found.problem, "groups": [
@@ -1214,6 +1245,8 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
             return _events(args)
         if args.command == "checkpoints":
             return _checkpoints(args)
+        if args.command == "disk-use":
+            return _disk_use(args)
         if args.command == "gpu-hours":
             return _gpu_hours(args)
         if args.command == "failures":

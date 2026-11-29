@@ -37,5 +37,7 @@ def test_a_first_attempt_with_its_record_is_in_the_queue_until_its_element_ends(
             break
         assert time.monotonic() < deadline, "timed out waiting for the runner to end"
         time.sleep(0.1)
+    rows = {row.name: row for row in mission_status(receipt["batch_id"], receipts_dir=None,      # read after the last element ended
+                                                     selection=HostSelection(), report=OperationReporter()).rows}
     assert all(not row.in_queue and row.record for row in rows.values())
     assert seen_recorded_in_queue, "never saw a recorded experiment while its element was still queued"
