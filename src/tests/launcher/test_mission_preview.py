@@ -86,3 +86,25 @@ def test_a_vary_row_naming_a_component_the_session_lacks_is_located_at_its_row(t
     (problem,) = located
     assert problem.kind is ProblemKind.INVALID_VALUE
     assert problem.location.path == ("jobs", "cpu", "recipes", Item(0, "seeds"), "vary", Item(1))
+
+
+def test_an_analysis_draft_has_a_recipe_per_set_of_picked_iterations(tmp_path):
+    from tests.launcher.test_from_mission import SOURCE
+    from tests.launcher.test_launch_session import project
+    from naavik.launcher.actions.missions import analysis_draft
+    from naavik.launcher.errors import HpcError
+
+    root = project(tmp_path)
+    draft = analysis_draft(root / "configs/model/base.yaml", SOURCE,
+                           {"cpu/seeds/000": [4, 2], "cpu/seeds/001": [2, 4], "cpu/seeds/002": [4]})
+    (job,) = draft["jobs"].values()
+    assert job["recipes"] == [
+        {"name": "at-2-4", "from_mission": {"id": SOURCE, "experiments": ["cpu/seeds/000", "cpu/seeds/001"],
+                                            "checkpoint": [2, 4]}},
+        {"name": "at-4", "from_mission": {"id": SOURCE, "experiments": ["cpu/seeds/002"], "checkpoint": [4]}}]
+    assert draft["base"] == {"config_file": "configs/model/base.yaml"}
+    for mission_id, picks, message in ((SOURCE, {}, "no checkpoint was picked"),
+                                       ("arch", {"a": [1]}, "must be a mission id"),
+                                       (SOURCE, {"a": [1.5]}, "whole numbers")):
+        with pytest.raises(HpcError, match=message):
+            analysis_draft(root / "configs/model/base.yaml", mission_id, picks)

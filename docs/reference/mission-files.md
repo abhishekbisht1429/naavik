@@ -207,14 +207,17 @@ itself.
 |---|---|---|---|
 | `id` | yes | | The mission whose checkpoints are analysed, as `naavik missions` lists it. Its receipt must be on this machine. |
 | `experiments` | no | all | Names or globs of its experiments (`short/*`). A glob that matches none is an error. |
-| `checkpoint` | no | `latest` | `latest`: each experiment's newest complete checkpoint; `all`: every complete one. |
+| `checkpoint` | no | `latest` | `latest`: each experiment's newest complete checkpoint; `all`: every complete one; a list of iterations (`[1000, 2000]`): each experiment's complete checkpoint at each of them (`naavik checkpoints` lists them). |
 | `into` | no | `{component: trained_model, path: model_checkpoint_path}` | The address the checkpoint's path is written at. It must not also be set by `overrides` or `vary`. |
 
 The checkpoints are chosen when the mission is compiled (`validate`,
 `render`, `launch`), so the plan names each experiment's exact checkpoint
 and a resume reuses it. The checkpoint is the slowest axis: each checkpoint
 with every combination of `vary` values. An experiment without a complete
-checkpoint is left out with a note; if none is left, it is an error.
+checkpoint is left out with a note; if none is left, it is an error. With
+a list of iterations, an experiment without a complete checkpoint at one of
+them is an error, naming the iterations it has (located at the recipe's
+`from_mission.checkpoint`).
 
 The source is read where the analysis runs: on the same host (read-only;
 `validate` connects for it and says so), or, for a mission on this

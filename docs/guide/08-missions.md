@@ -301,7 +301,7 @@ jobs:
         from_mission:
           id: arch-20261118T090000Z-9e04101571a2   # the training mission
           experiments: ["short/*"]                 # optional: names or globs
-          checkpoint: latest                       # latest (default) | all
+          checkpoint: latest                       # latest (default) | all | [1000, 2000]
           # into: {component: trained_model, path: model_checkpoint_path}   (the default)
 ```
 
@@ -327,7 +327,11 @@ ok: 6 experiment(s) in 1 job(s); commit ...
   ```
 - **One experiment per checkpoint**, with the checkpoint's path written at
   `into`. `checkpoint: latest` takes each source experiment's newest
-  complete checkpoint; `all` takes every one. It combines with `overrides`
+  complete checkpoint; `all` takes every one; a list of iterations
+  (`[1000, 2000]`) takes each chosen experiment's complete checkpoint at
+  each of them. An experiment without one of those is refused, naming the
+  iterations it has (never left out, as `latest` and `all` leave out an
+  experiment with no checkpoint yet). It combines with `overrides`
   and `vary`: each checkpoint with every combination.
 - **Chosen when the mission is compiled.** The plan names each
   experiment's exact checkpoint, so `validate` shows what will run, and

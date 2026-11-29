@@ -823,18 +823,18 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
     by iteration. Each mission is asked for once."""
     import fnmatch
 
-    wanted = [(group, experiment) for group in manifest.groups
-              for experiment in group.experiments if experiment.from_mission is not None]
+    wanted = [(group, index, experiment) for group in manifest.groups
+              for index, experiment in enumerate(group.experiments) if experiment.from_mission is not None]
     if not wanted:
         return {}
     if checkpoint_facts is None:
-        for group, experiment in wanted:
+        for group, _, experiment in wanted:
             problems.add(f"jobs.{group.name}.recipes[{experiment.name}].from_mission: this "
                          "command cannot list another mission's checkpoints")
         return {}
     missions: dict[str, SourceMission] = {}
     chosen = {}
-    for group, experiment in wanted:
+    for group, recipe_index, experiment in wanted:
         origin = experiment.from_mission
         where = f"jobs.{group.name}.recipes[{experiment.name}].from_mission"
         if origin.id not in missions:
@@ -855,17 +855,34 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
         selected = [name for name in names if not origin.experiments
                     or any(fnmatch.fnmatchcase(name, p) for p in origin.experiments)]
         picked, left_out = [], []
+        listed = origin.checkpoint if isinstance(origin.checkpoint, tuple) else None
         for name in selected:
             checkpoints = sorted(source.experiments[name], key=lambda c: (c.iteration, c.path))
-            if not checkpoints:
+            if listed is not None:
+                # Each iteration asked for, exactly: one an experiment lacks is
+                # a problem, never left out.
+                at = {checkpoint.iteration: checkpoint for checkpoint in checkpoints}
+                if missing := [iteration for iteration in listed if iteration not in at]:
+                    problems.add(
+                        f"{where}.checkpoint: {name} of {origin.id} has no complete checkpoint at "
+                        f"iteration {', '.join(map(str, missing))} (it has: "
+                        f"{', '.join(str(c.iteration) for c in checkpoints) or 'none'})",
+                        kind=ProblemKind.MISSING_REFERENCE,
+                        at=Location(path=("jobs", group.name, "recipes", Item(recipe_index, experiment.name),
+                                          "from_mission", "checkpoint"), file_in_text=False))
+                    continue
+                chosen_here = [at[iteration] for iteration in listed]
+            elif not checkpoints:
                 left_out.append(name)
                 continue
-            for checkpoint in (checkpoints[-1:] if origin.checkpoint == "latest" else checkpoints):
+            else:
+                chosen_here = checkpoints[-1:] if origin.checkpoint == "latest" else checkpoints
+            for checkpoint in chosen_here:
                 picked.append((name, checkpoint, tuple(source.variants.get(name, ()))))
         if left_out:
             notes.append(f"{group.name}/{experiment.name}: {', '.join(left_out)} of {origin.id} "
                          "has no complete checkpoint; left out")
-        if selected and not picked:
+        if selected and not picked and listed is None:     # listed: each missing one said above
             problems.add(f"{where}: no experiment of {origin.id} it chooses has a complete "
                          "checkpoint, so it makes no experiment")
         chosen[(group.name, experiment.name)] = picked

@@ -205,6 +205,34 @@ def mission_draft(session_file: Path) -> dict:
                                   overrides=[], note=None, gpus=None, walltime=None)
 
 
+def analysis_draft(session_file: Path, mission: str, picks: Mapping[str, Sequence[int]]) -> dict:
+    """A mission file's mapping that analyses the checkpoints `picks` (source
+    experiment -> iterations) of `mission` with the analysis session file
+    `session_file`: `mission_draft`'s job, one recipe per distinct set of
+    iterations, each `from_mission: {id, experiments, checkpoint: [...]}`
+    (its `into` left to the default). Refused (HpcError) when nothing is
+    picked or an iteration is not a whole number."""
+    from naavik.launcher.names import check_mission_id
+
+    if problem := check_mission_id(mission, "mission"):
+        raise HpcError(problem)
+    if not picks:
+        raise HpcError("no checkpoint was picked")
+    by_iterations: dict[tuple[int, ...], list[str]] = {}
+    for experiment, iterations in picks.items():
+        if not iterations or not all(isinstance(item, int) and not isinstance(item, bool) and item >= 0
+                                     for item in iterations):
+            raise HpcError(f"{experiment}: the iterations picked must be whole numbers; got {list(iterations)!r}")
+        by_iterations.setdefault(tuple(sorted(set(iterations))), []).append(experiment)
+    draft = mission_draft(session_file)
+    (job,) = draft["jobs"].values()
+    job["recipes"] = [
+        {"name": f"at-{'-'.join(map(str, iterations))}",
+         "from_mission": {"id": mission, "experiments": experiments, "checkpoint": list(iterations)}}
+        for iterations, experiments in by_iterations.items()]
+    return draft
+
+
 @dataclass(frozen=True)
 class MissionPreview:
     """What a mission file's text would launch: its experiments (the plan's
