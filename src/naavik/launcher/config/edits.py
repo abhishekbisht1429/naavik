@@ -19,7 +19,6 @@ client shows what was written.
 from __future__ import annotations
 
 import copy
-import hashlib
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -663,8 +662,7 @@ def save_session_file(edit: ConfigEdit, target: str | os.PathLike, *,
     file would not load back as the edit's session. `target` must not exist,
     unless `expected_sha256` is its current content's hash (it was not
     changed since it was read). Returns what was written."""
-    from ruamel.yaml import YAML
-    from ruamel.yaml.util import load_yaml_guess_indent
+    from naavik import yaml_edit
 
     reader = LocalFiles()
     result = resolve(edit, reader=reader, owned=())
@@ -673,20 +671,10 @@ def save_session_file(edit: ConfigEdit, target: str | os.PathLike, *,
     loaded = load_session(edit.base_file, reader=reader)
     base_path = loaded.sources[0].path
     target_path = os.path.realpath(os.fspath(target))
-    _check_target_file(target_path, expected_sha256)
+    yaml_edit.check_target_file(target_path, expected_sha256)
 
     text = (reader.read(base_path) or b"").decode("utf-8")
-    _, indent, sequence_offset = load_yaml_guess_indent(text) if text.strip() else (None, 2, 0)
-    yaml_rt = YAML()
-    yaml_rt.preserve_quotes = True
-    yaml_rt.width = 4096
-    yaml_rt.indent(mapping=max(indent - sequence_offset, 2) if sequence_offset else indent,
-                   sequence=indent, offset=sequence_offset)
-    document = yaml_rt.load(text) if text.strip() else None
-    if document is None:
-        from ruamel.yaml.comments import CommentedMap
-
-        document = CommentedMap()
+    yaml_rt, document = yaml_edit.round_trip(text)
     own = document
     if loaded.wrapped:
         own = document[SESSIONS_KEY][0]       # written in the current form
@@ -706,35 +694,9 @@ def save_session_file(edit: ConfigEdit, target: str | os.PathLike, *,
             if relative != name:
                 includes[index] = relative
 
-    import io
-
-    written = io.StringIO()
-    yaml_rt.dump(own, written)
-    data = written.getvalue().encode("utf-8")
+    data = yaml_edit.dumped(yaml_rt, own)
     _check_written(data, target_path, result.session)
-    temporary = f"{target_path}.{os.getpid()}.tmp"
-    with open(temporary, "wb") as handle:
-        handle.write(data)
-    _check_target_file(target_path, expected_sha256)      # nothing changed it meanwhile
-    os.replace(temporary, target_path)
-    return ConfigSource(target_path, hashlib.sha256(data).hexdigest(), None)
-
-
-def _check_target_file(path: str, expected_sha256: str | None) -> None:
-    if not os.path.exists(path):
-        if expected_sha256 is not None:
-            raise PlanError([Problem(f"{path} no longer exists; it was expected with content "
-                                     f"{expected_sha256[:12]}", ProblemKind.CONFLICT, Location(file=path))])
-        return
-    if expected_sha256 is None:
-        raise PlanError([Problem(f"{path} already exists; saving never overwrites a file it "
-                                 "was not given the content hash of", ProblemKind.CONFLICT,
-                                 Location(file=path))])
-    with open(path, "rb") as handle:
-        current = hashlib.sha256(handle.read()).hexdigest()
-    if current != expected_sha256:
-        raise PlanError([Problem(f"{path} has changed since it was read; read it again",
-                                 ProblemKind.CONFLICT, Location(file=path))])
+    return ConfigSource(target_path, yaml_edit.replace_file(target_path, data, expected_sha256), None)
 
 
 def _check_written(data: bytes, target_path: str, session: dict) -> None:
@@ -757,6 +719,8 @@ def _apply_to_file(own, merged: dict, edited: dict, override: Mapping) -> None:
     """Make `override` (an override from the merged base to the edited
     session) in the file's own content `own`: at the place it has in the
     merged session, so a grouped component's change lands in its group."""
+    from naavik import yaml_edit
+
     if override.get("remove") is True and "path" not in override:
         path = framework.find_entry_path(merged, override["component"])
         _remove_from_file(own, path)
@@ -769,48 +733,17 @@ def _apply_to_file(own, merged: dict, edited: dict, override: Mapping) -> None:
     if removing:
         _remove_from_file(own, where)
     else:
-        _set_in_file(own, where, edited)
-
-
-def _set_in_file(own, path: Path, edited: dict) -> None:
-    """Set the edited value at `path` in the file's content. A mapping the
-    file does not have yet is added empty (the file overlays its includes
-    key by key); a list it does not hold as it is (absent, or another
-    length) is written whole, as lists are merged."""
-    from ruamel.yaml.comments import CommentedMap
-
-    node, value = own, edited
-    for depth, key in enumerate(path):
-        value = value[key]
-        if depth == len(path) - 1:
-            node[key] = _written(value)
-            return
-        held = (isinstance(node, Mapping) and key in node) or (
-            isinstance(node, list) and isinstance(key, int) and key < len(node))
-        child = node[key] if held else None
-        if isinstance(child, Mapping) or (isinstance(child, list) and len(child) == len(value)):
-            node = child
-        elif isinstance(value, Mapping) and not held:
-            node[key] = CommentedMap()
-            node = node[key]
-        else:
-            node[key] = _written(value)
-            return
+        yaml_edit.set_in(own, where, edited)
 
 
 def _remove_from_file(own, path: Path) -> None:
-    container = own
-    for depth, key in enumerate(path):
-        last = depth == len(path) - 1
-        present = (isinstance(container, Mapping) and key in container) or (
-            isinstance(container, list) and isinstance(key, int) and key < len(container))
-        if not present:
-            raise ValueError(f"{_shown_path(path)} is set by an included file; a session file "
-                             "cannot remove what it includes (drop the include, or edit that file)")
-        if last:
-            del container[key]
-            return
-        container = container[key]
+    from naavik import yaml_edit
+
+    try:
+        yaml_edit.remove_in(own, path)
+    except LookupError:
+        raise ValueError(f"{_shown_path(path)} is set by an included file; a session file "
+                         "cannot remove what it includes (drop the include, or edit that file)") from None
 
 
 def _shown_path(path: Path) -> str:
@@ -820,20 +753,3 @@ def _shown_path(path: Path) -> str:
     return text
 
 
-def _written(value: Any) -> Any:
-    """`value` for ruamel to write so the session loader reads it back the
-    same: a string it would read as something else is quoted."""
-    from ruamel.yaml.scalarstring import SingleQuotedScalarString
-
-    if isinstance(value, Mapping):
-        return {key: _written(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_written(item) for item in value]
-    if isinstance(value, str):
-        try:
-            reads = yaml.load(value, Loader=yaml_loader())
-        except yaml.YAMLError:
-            reads = None
-        if reads != value or not value or value != value.strip():
-            return SingleQuotedScalarString(value)
-    return value
