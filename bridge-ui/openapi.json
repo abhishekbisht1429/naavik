@@ -743,6 +743,49 @@
         }
       }
     },
+    "/api/v1/missions/{mission}/failures": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Mission Failures",
+        "description": "The mission's failed experiments grouped by how they failed, as\n`naavik failures` prints them (read with its status; no log read).",
+        "operationId": "mission_failures_api_v1_missions__mission__failures_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionFailuresView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/runs": {
       "get": {
         "tags": [
@@ -2963,6 +3006,106 @@
           }
         }
       }
+    },
+    "/api/v1/annotations": {
+      "get": {
+        "tags": [
+          "annotations"
+        ],
+        "summary": "Annotations",
+        "description": "Every annotated mission, experiment and run, in the order each was\nfirst annotated; only those starred, or tagged `tag`, when asked.",
+        "operationId": "annotations_api_v1_annotations_get",
+        "parameters": [
+          {
+            "name": "starred",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Starred"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "annotations"
+        ],
+        "summary": "Annotate",
+        "description": "Change one annotation; what the target has now.",
+        "operationId": "annotate_api_v1_annotations_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotationChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2996,6 +3139,205 @@
         ],
         "title": "AnalysisPicks",
         "description": "Checkpoints of `mission` picked to analyse with the analysis session\nfile `session_file` (the repository's): source experiment -> iterations."
+      },
+      "AnnotationChange": {
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/AnnotationTarget-Input"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "star",
+              "tag",
+              "note"
+            ],
+            "title": "Kind"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "present": {
+            "type": "boolean",
+            "title": "Present",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "target",
+          "kind"
+        ],
+        "title": "AnnotationChange",
+        "description": "One annotation set (`present`) or removed: a star (no value), a tag,\nor the target's note (its text; none to remove it)."
+      },
+      "AnnotationList": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AnnotationsView"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "items"
+        ],
+        "title": "AnnotationList"
+      },
+      "AnnotationTarget-Input": {
+        "properties": {
+          "mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission"
+          },
+          "experiment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiment"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run"
+          }
+        },
+        "type": "object",
+        "title": "AnnotationTarget",
+        "description": "A mission (`mission`), one of its experiments (`mission` and\n`experiment`), or a run (`run`)."
+      },
+      "AnnotationTarget-Output": {
+        "properties": {
+          "mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission"
+          },
+          "experiment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiment"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission",
+          "experiment",
+          "run"
+        ],
+        "title": "AnnotationTarget",
+        "description": "A mission (`mission`), one of its experiments (`mission` and\n`experiment`), or a run (`run`)."
+      },
+      "AnnotationsView": {
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/AnnotationTarget-Output"
+          },
+          "starred": {
+            "type": "boolean",
+            "title": "Starred"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "changed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target",
+          "starred",
+          "tags",
+          "note",
+          "changed"
+        ],
+        "title": "AnnotationsView",
+        "description": "What a target has (`actions.annotations.Annotations`)."
       },
       "Attempt": {
         "properties": {
@@ -4119,6 +4461,76 @@
         ],
         "title": "ExperimentState",
         "description": "How one experiment, or setup step, stands (`services.status.Row`)."
+      },
+      "FailedExperimentView": {
+        "properties": {
+          "experiment": {
+            "type": "string",
+            "title": "Experiment"
+          },
+          "attempt": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "experiment",
+          "attempt",
+          "state",
+          "detail",
+          "error"
+        ],
+        "title": "FailedExperimentView",
+        "description": "A failed experiment (`actions.experiments.FailedExperiment`)."
+      },
+      "FailureGroupView": {
+        "properties": {
+          "signature": {
+            "type": "string",
+            "title": "Signature"
+          },
+          "experiments": {
+            "items": {
+              "$ref": "#/components/schemas/FailedExperimentView"
+            },
+            "type": "array",
+            "title": "Experiments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "signature",
+          "experiments"
+        ],
+        "title": "FailureGroupView",
+        "description": "Experiments that failed the same way (`FailureGroup`)."
       },
       "FetchDone": {
         "properties": {
@@ -5503,6 +5915,49 @@
         ],
         "title": "MissionCheckpointsView",
         "description": "A mission's checkpoints (`actions.experiments.MissionCheckpoints`)."
+      },
+      "MissionFailuresView": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/FailureGroupView"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "mission",
+          "groups",
+          "problem"
+        ],
+        "title": "MissionFailuresView",
+        "description": "A mission's failed experiments grouped, the largest group first\n(`actions.experiments.MissionFailures`)."
       },
       "MissionFileList": {
         "properties": {

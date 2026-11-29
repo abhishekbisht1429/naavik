@@ -10,6 +10,7 @@ import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
 import { ExperimentPage } from "../features/experiments/ExperimentPage";
 import { HostPage, HostsPage } from "../features/hosts/HostsPage";
 import { MissionFilePage, MissionFilesPage, NewMissionFilePage } from "../features/missionFiles/MissionFilesPage";
+import { annotationFilters, AnnotationsPage } from "../features/annotations/AnnotationsPage";
 import { type Picks, picksOrNull } from "../features/missionFiles/draft";
 import { missionFilters } from "../features/missions/filters";
 import { MissionPage } from "../features/missions/MissionPage";
@@ -37,6 +38,16 @@ const missions = createRoute({
   component: function Missions() {
     const navigate = missions.useNavigate();
     return <MissionsPage filters={missions.useSearch()} onFilters={(search) => navigate({ search })} />;
+  },
+});
+
+const annotated = createRoute({
+  getParentRoute: () => root,
+  path: "/annotations",
+  validateSearch: annotationFilters,
+  component: function Annotated() {
+    const navigate = annotated.useNavigate();
+    return <AnnotationsPage filters={annotated.useSearch()} onFilters={(search) => navigate({ search })} />;
   },
 });
 
@@ -168,6 +179,7 @@ const missionFile = createRoute({
 export const routeTree = root.addChildren([
   home,
   missions,
+  annotated,
   mission,
   experiment,
   runs,

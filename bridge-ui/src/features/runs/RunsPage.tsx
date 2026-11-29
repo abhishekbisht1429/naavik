@@ -10,6 +10,7 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago, at } from "../../ui/format";
 import { AnchorLink, ButtonLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
+import { StarToggle, TagBadges } from "../annotations/Annotations";
 import { comparisonSearch } from "../comparisons/search";
 import { OperationAction } from "../operations/OperationAction";
 
@@ -34,6 +35,7 @@ function runColumns(picked: string[], toggle: (run: string) => void) {
         />
       ),
     }),
+    column.display({ id: "star", header: "", cell: (cell) => <StarToggle target={{ run: cell.row.original.run_id }} /> }),
     column.accessor("run_id", {
       header: "Run",
       cell: (cell) => (
@@ -42,6 +44,7 @@ function runColumns(picked: string[], toggle: (run: string) => void) {
         </AnchorLink>
       ),
     }),
+    column.display({ id: "tags", header: "Tags", cell: (cell) => <TagBadges target={{ run: cell.row.original.run_id }} /> }),
     column.accessor("started", {
       header: "Started",
       sortFn: "datetime",

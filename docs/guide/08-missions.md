@@ -958,7 +958,9 @@ values is one group. One without a recorded error (killed from outside,
 such as by the kernel when out of memory, or a job that ended without a
 record) is grouped by its state. It reads what `status` reads, so it
 connects once and reads no log; `--json` gives each experiment's whole
-error.
+error. In the control room, a mission's page groups its failures when you
+click **Group its failures**: each group's signature and count, its
+experiments (each linking to its page and log), and an example error.
 
 ### Stars, tags and notes: `annotate`
 
@@ -974,7 +976,11 @@ starred, tagged, and given a note; `--unstar`, `--untag TAG` and
 `--clear-note` take them back, and a new note replaces the old one. They are
 kept on this machine (`$XDG_STATE_HOME/naavik/annotations/`), apart from
 what they are about: a record stays as it was written. The command line and
-the control room write them alike.
+the control room write them alike: in the control room, a star and the tags
+show beside each mission, experiment and run where they are listed; the
+page of each one stars it, adds and removes its tags, and saves or clears
+its note; and **Starred & tagged** lists everything annotated, only the
+starred or one tag's when asked.
 
 ### Cancelling: `cancel`
 

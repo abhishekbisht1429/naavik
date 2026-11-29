@@ -11,12 +11,14 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago, at } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
+import { StarToggle, TagBadges } from "../annotations/Annotations";
 import { AGES, type MissionFilters } from "./filters";
 
 export const REFRESH_MS = 10_000;
 
 const column = columnsOf<Model<"Mission">>();
 const columns = [
+  column.display({ id: "star", header: "", cell: (cell) => <StarToggle target={{ mission: cell.row.original.mission }} /> }),
   column.accessor("mission", {
     header: "Mission",
     cell: (cell) => (
@@ -25,6 +27,7 @@ const columns = [
       </AnchorLink>
     ),
   }),
+  column.display({ id: "tags", header: "Tags", cell: (cell) => <TagBadges target={{ mission: cell.row.original.mission }} /> }),
   column.accessor((mission) => mission.host?.name ?? "", { id: "host", header: "Host" }),
   column.accessor("status", { header: "Status", cell: (cell) => <StateBadge state={cell.getValue()} /> }),
   column.accessor("experiment_count", { header: "Experiments" }),

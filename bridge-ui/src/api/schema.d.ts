@@ -208,6 +208,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/missions/{mission}/failures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission Failures
+         * @description The mission's failed experiments grouped by how they failed, as
+         *     `naavik failures` prints them (read with its status; no log read).
+         */
+        get: operations["mission_failures_api_v1_missions__mission__failures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -987,6 +1008,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Annotations
+         * @description Every annotated mission, experiment and run, in the order each was
+         *     first annotated; only those starred, or tagged `tag`, when asked.
+         */
+        get: operations["annotations_api_v1_annotations_get"];
+        put?: never;
+        /**
+         * Annotate
+         * @description Change one annotation; what the target has now.
+         */
+        post: operations["annotate_api_v1_annotations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1005,6 +1051,77 @@ export interface components {
             picks: {
                 [key: string]: number[];
             };
+        };
+        /**
+         * AnnotationChange
+         * @description One annotation set (`present`) or removed: a star (no value), a tag,
+         *     or the target's note (its text; none to remove it).
+         */
+        AnnotationChange: {
+            target: components["schemas"]["AnnotationTarget-Input"];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "star" | "tag" | "note";
+            /** Value */
+            value?: string | null;
+            /**
+             * Present
+             * @default true
+             */
+            present?: boolean;
+        };
+        /** AnnotationList */
+        AnnotationList: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Items */
+            items: components["schemas"]["AnnotationsView"][];
+        };
+        /**
+         * AnnotationTarget
+         * @description A mission (`mission`), one of its experiments (`mission` and
+         *     `experiment`), or a run (`run`).
+         */
+        "AnnotationTarget-Input": {
+            /** Mission */
+            mission?: string | null;
+            /** Experiment */
+            experiment?: string | null;
+            /** Run */
+            run?: string | null;
+        };
+        /**
+         * AnnotationTarget
+         * @description A mission (`mission`), one of its experiments (`mission` and
+         *     `experiment`), or a run (`run`).
+         */
+        "AnnotationTarget-Output": {
+            /** Mission */
+            mission: string | null;
+            /** Experiment */
+            experiment: string | null;
+            /** Run */
+            run: string | null;
+        };
+        /**
+         * AnnotationsView
+         * @description What a target has (`actions.annotations.Annotations`).
+         */
+        AnnotationsView: {
+            target: components["schemas"]["AnnotationTarget-Output"];
+            /** Starred */
+            starred: boolean;
+            /** Tags */
+            tags: string[];
+            /** Note */
+            note: string | null;
+            /** Changed */
+            changed: string | null;
         };
         /**
          * Attempt
@@ -1441,6 +1558,32 @@ export interface components {
             waiting: string | null;
             /** Config File */
             config_file: string | null;
+        };
+        /**
+         * FailedExperimentView
+         * @description A failed experiment (`actions.experiments.FailedExperiment`).
+         */
+        FailedExperimentView: {
+            /** Experiment */
+            experiment: string;
+            /** Attempt */
+            attempt: number | null;
+            /** State */
+            state: string;
+            /** Detail */
+            detail: string;
+            /** Error */
+            error: string | null;
+        };
+        /**
+         * FailureGroupView
+         * @description Experiments that failed the same way (`FailureGroup`).
+         */
+        FailureGroupView: {
+            /** Signature */
+            signature: string;
+            /** Experiments */
+            experiments: components["schemas"]["FailedExperimentView"][];
         };
         /**
          * FetchDone
@@ -1918,6 +2061,24 @@ export interface components {
             where: string;
             /** Experiments */
             experiments: components["schemas"]["ExperimentCheckpointsView"][];
+        };
+        /**
+         * MissionFailuresView
+         * @description A mission's failed experiments grouped, the largest group first
+         *     (`actions.experiments.MissionFailures`).
+         */
+        MissionFailuresView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Mission */
+            mission: string;
+            /** Groups */
+            groups: components["schemas"]["FailureGroupView"][];
+            /** Problem */
+            problem: string | null;
         };
         /** MissionFileList */
         MissionFileList: {
@@ -3159,6 +3320,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MissionCheckpointsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mission_failures_api_v1_missions__mission__failures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mission: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionFailuresView"];
                 };
             };
             /** @description an error, in the one shape */
@@ -4464,6 +4656,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OperationView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    annotations_api_v1_annotations_get: {
+        parameters: {
+            query?: {
+                starred?: boolean;
+                tag?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    annotate_api_v1_annotations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotationChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationsView"];
                 };
             };
             /** @description an error, in the one shape */

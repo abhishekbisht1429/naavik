@@ -171,3 +171,27 @@ def test_a_trained_missions_checkpoint_is_picked_and_analysed_in_a_browser(tmp_p
     plan = _json.loads((analysis / "plan.json").read_text())
     assert [(task["source"]["experiment"], task["source"]["iteration"]) for task in plan["tasks"]] == [
         ("cpu/seeds/000", 2)]
+
+
+def test_a_failed_mission_is_annotated_and_its_failures_grouped_in_a_browser(tmp_path, here, monkeypatch, capsys):  # noqa: F811
+    import json as _json
+
+    from naavik.cli import main as naavik_cli
+    from tests.launcher.test_host_end_to_end import launch, record, repo, wait_for
+
+    monkeypatch.setenv("TRAINING_FRAMEWORK_CODE_CHECK", "1")
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    config = session()
+    config["integration_dataset"] = {"dataset_size": "four"}          # each experiment fails when it starts
+    root = repo(tmp_path, config, [1, 2])
+    batch_dir, receipt = launch(root, here, capsys)
+    wait_for(lambda: all(record(batch_dir, f"cpu/seeds/00{index}") for index in (0, 1)), "both records")
+
+    run_flows(root, "annotations.spec.ts", MISSION=receipt["batch_id"])
+    capsys.readouterr()
+    assert naavik_cli(["annotations", "--json"]) == 0
+    (item,) = _json.loads(capsys.readouterr().out)
+    assert (item["target"], item["starred"], item["tags"], item["note"]) == (
+        {"mission": receipt["batch_id"]}, True, ["bad-dataset"], "dataset_size must be a number")

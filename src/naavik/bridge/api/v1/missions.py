@@ -239,3 +239,40 @@ def mission_checkpoints(mission: str, request: Request, reading: Reading = Depen
                                   checkpoints=[CheckpointView.model_validate(checkpoint._asdict())
                                                for checkpoint in item.checkpoints])
         for item in found.experiments])
+
+
+class FailedExperimentView(FromDomain):
+    """A failed experiment (`actions.experiments.FailedExperiment`)."""
+
+    experiment: str
+    attempt: int | None
+    state: str
+    detail: str
+    #: Its recorded error, whole; None when it has none.
+    error: str | None
+
+
+class FailureGroupView(FromDomain):
+    """Experiments that failed the same way (`FailureGroup`)."""
+
+    signature: str
+    experiments: list[FailedExperimentView]
+
+
+class MissionFailuresView(Reported):
+    """A mission's failed experiments grouped, the largest group first
+    (`actions.experiments.MissionFailures`)."""
+
+    mission: str
+    groups: list[FailureGroupView]
+    #: Why its experiments could not be read; then no group.
+    problem: str | None
+
+
+@domain_route(router, "/missions/{mission}/failures", MissionFailuresView)
+def mission_failures(mission: str, reading: Reading = Depends()):
+    """The mission's failed experiments grouped by how they failed, as
+    `naavik failures` prints them (read with its status; no log read)."""
+    from naavik.launcher.actions.experiments import mission_failures as grouped
+
+    return grouped(mission, **reading.arguments)

@@ -11,6 +11,7 @@ import { AnchorLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { StateBadge } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";
+import { AnnotationBar } from "../annotations/Annotations";
 
 const checkpointColumn = columnsOf<Model<"RunCheckpoint">>();
 const checkpointColumns = [
@@ -33,6 +34,7 @@ export function RunPage({ run }: { run: string }) {
             </Title>
             <StateBadge state={data.summary.state} />
           </Group>
+          <AnnotationBar target={{ run }} />
           <Text size="sm" c="dimmed">
             started {at(data.summary.started)}
             {data.summary.host && <> on {data.summary.host}</>}

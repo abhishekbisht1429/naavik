@@ -20,6 +20,7 @@ import { isActive } from "../missions/MissionPage";
 import { REFRESH_MS } from "../missions/MissionsPage";
 import { foldLive, LIVE_TYPES, type Metrics, NOT_LIVE, valueNames } from "./live";
 import { LivePanel } from "./LivePanel";
+import { AnnotationBar } from "../annotations/Annotations";
 
 /** How much of a long output is shown at first: its last 256 KiB. */
 export const OUTPUT_TAIL_BYTES = 256 * 1024;
@@ -124,6 +125,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
             </Title>
             <StateBadge state={data.experiment.state} />
           </Group>
+          <AnnotationBar target={{ mission, experiment }} />
           <Text size="sm" c="dimmed">
             {data.experiment.values && <>{data.experiment.values} · </>}
             on <b>{data.host.name}</b>

@@ -12,7 +12,9 @@ import { ago, at } from "../../ui/format";
 import { AnchorLink, ButtonLink } from "../../ui/links";
 import { comparisonSearch } from "../comparisons/search";
 import { Loading } from "../../ui/Loading";
+import { AnnotationBar, StarToggle, TagBadges } from "../annotations/Annotations";
 import { MissionCheckpoints } from "./Checkpoints";
+import { MissionFailures } from "./Failures";
 import { OperationAction } from "../operations/OperationAction";
 import { OperationsTable } from "../operations/OperationsPage";
 import { StateBadge } from "../../ui/StateBadge";
@@ -31,6 +33,11 @@ export function isActive(row: Experiment): boolean {
 function experimentColumns(mission: string) {
   const column = columnsOf<Experiment>();
   return [
+    column.display({
+      id: "star",
+      header: "",
+      cell: (cell) => <StarToggle target={{ mission, experiment: cell.row.original.name }} />,
+    }),
     column.accessor("name", {
       header: "Experiment",
       cell: (cell) => (
@@ -45,6 +52,11 @@ function experimentColumns(mission: string) {
       ),
     }),
     column.accessor("values", { header: "Values", enableSorting: false }),
+    column.display({
+      id: "tags",
+      header: "Tags",
+      cell: (cell) => <TagBadges target={{ mission, experiment: cell.row.original.name }} />,
+    }),
     column.accessor("state", { header: "State", cell: (cell) => <StateBadge state={cell.getValue()} /> }),
     column.accessor("attempt", { header: "Attempt" }),
     column.accessor((row) => row.waiting ?? row.detail, { id: "detail", header: "Detail", enableSorting: false }),
@@ -120,6 +132,7 @@ export function MissionPage({ mission }: { mission: string }) {
             {data.mission.attempts.length} attempt{data.mission.attempts.length === 1 ? "" : "s"}
             {data.mission.description ? ` · ${data.mission.description}` : ""}
           </Text>
+          <AnnotationBar target={{ mission }} />
           {(data.problem ?? data.mission.error) && (
             <Alert color="red" title="The mission says">
               {data.problem ?? data.mission.error}
@@ -132,6 +145,8 @@ export function MissionPage({ mission }: { mission: string }) {
           ))}
           <Title order={4}>Experiments</Title>
           <DataTable rows={data.experiments} columns={experimentColumns(mission)} rowKey={(row) => row.name} label="Experiments" />
+          <Title order={4}>Failures</Title>
+          <MissionFailures mission={mission} />
           <Title order={4}>Checkpoints</Title>
           <MissionCheckpoints mission={mission} host={data.mission.launched_with_host} />
           {data.steps.length > 0 && (
