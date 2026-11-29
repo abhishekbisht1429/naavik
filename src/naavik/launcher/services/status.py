@@ -31,10 +31,11 @@ class Row:
     config_file: str | None = None
     #: Why a queued job or element has not started, when its scheduler says.
     waiting: str | None = None
-    #: The experiment's job element is still in the scheduler's queue. True
-    #: with every live row, and also after its record is written while its
+    #: The scheduler's state of its job (element) when it was read; None
+    #: when the scheduler no longer has it. A live row's is its `state`; an
+    #: experiment's is set also after its record is written, while its
     #: wrapper is still running (and still writing its log).
-    in_queue: bool = False
+    queue_state: str | None = None
     #: An experiment's overrides as its table records them (each
     #: `{"address": ..., "value": ...}`; `values` is their text). None for a step.
     variant: list | None = None
@@ -43,6 +44,11 @@ class Row:
     attempt: int | None = None
     #: The record the state was read from, when there is one.
     record: dict | None = None
+
+    @property
+    def in_queue(self) -> bool:
+        """Its job (element) is still in the scheduler's queue."""
+        return self.queue_state is not None and self.queue_state not in TERMINAL_STATES
 
 
 #: Slurm job states after which a job holds nothing and will not run again.
@@ -157,7 +163,7 @@ def _live_row(name: str, values: str, live: dict, key: str, suffix: str = "") ->
     details = getattr(live, "details", None) or {}
     reason = details.get(key) or details.get(f"{key}_0")
     detail = f"job {key}: {reason}" if reason else f"job {key}"
-    return Row(name, values, live[key], detail + suffix, True, waiting=reason, in_queue=True)
+    return Row(name, values, live[key], detail + suffix, True, waiting=reason, queue_state=live[key])
 
 
 def _is_group(node_id: str, node: dict) -> bool:
@@ -198,8 +204,7 @@ def _attempt_row(task, values, group, index, attempt, node, record, live,
     element = f"{node.get('job_ref')}_{index}"
     if record and record.get("attempt", 1) >= attempt:
         state, detail = _record_state(record)
-        return Row(task, values, state, detail + suffix if detail else suffix.strip(" ()"),
-                   in_queue=element in live and live[element] not in TERMINAL_STATES)
+        return Row(task, values, state, detail + suffix if detail else suffix.strip(" ()"))
     if element in live:
         return _live_row(task, values, live, element, suffix)
     if cancelled:      # its element left the queue; the job may run on for others
@@ -261,10 +266,15 @@ def _task_row(line, group, files, receipt, attempts, live, node, rows) -> None:
     if len(fields) > 5 and fields[5]:
         values = " ".join(item for item in (f"config={fields[5]}", values) if item)
     record = files.records.get(f"{config.rsplit('/', 1)[0]}/record.json")
-    attempt = attempts.get((group, int(index)), (1, None))[0]
+    attempt, attempt_node = attempts.get((group, int(index)), (1, None))
     start = len(rows)
     _task_state_row(task, values, index, group, record, receipt, attempts, live, node, rows)
-    rows[start] = dataclasses.replace(rows[start], variant=overrides, attempt=attempt, record=record)
+    row = rows[start]
+    # Where its job element is now, whatever its state was read from (its
+    # record is written before its wrapper ends); a live row's is its own.
+    element = f"{(attempt_node or node).get('job_ref')}_{index}"
+    rows[start] = dataclasses.replace(row, variant=overrides, attempt=attempt, record=record,
+                                      queue_state=row.queue_state if row.live else live.get(element))
 
 
 def _task_state_row(task, values, index, group, record, receipt, attempts, live, node, rows) -> None:

@@ -300,12 +300,12 @@ def test_following_reads_the_lines_written_after_the_record_until_the_job_ends()
         n = len(polls)
         if n == 1:
             log.extend(b"training\n")
-            return [Row("run/x/000", "", "running", "job 1_0", True, in_queue=True)]
+            return [Row("run/x/000", "", "running", "job 1_0", True, queue_state="running")]
         if n == 2:      # the record exists; the wrapper is still writing
-            return [Row("run/x/000", "", "done", "", in_queue=True)]
+            return [Row("run/x/000", "", "done", "", queue_state="running")]
         if n == 3:
             log.extend(b"finished: exit 0 (ok)\n")
-            return [Row("run/x/000", "", "done", "", in_queue=True)]
+            return [Row("run/x/000", "", "done", "", queue_state="running")]
         return [Row("run/x/000", "", "done", "")]
 
     out = bytearray()
