@@ -1772,6 +1772,49 @@
         }
       }
     },
+    "/api/v1/session-addresses/{path}": {
+      "get": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Session Addresses",
+        "description": "The address a mission file writes for each place of the session a\nsession file makes (its includes merged).",
+        "operationId": "session_addresses_api_v1_session_addresses__path__get",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionAddresses"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/configs/resolve": {
       "post": {
         "tags": [
@@ -1898,13 +1941,170 @@
         }
       }
     },
+    "/api/v1/mission-files": {
+      "get": {
+        "tags": [
+          "mission files"
+        ],
+        "summary": "Mission Files",
+        "description": "The repository's mission files: every `.yaml` / `.yml` file of its\nworking tree whose top lists `jobs`.",
+        "operationId": "mission_files_api_v1_mission_files_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionFileList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "mission files"
+        ],
+        "summary": "Save",
+        "description": "Save a draft as a mission file, the file's comments and the text of\nwhat did not change kept. A draft with problems is saved (preview says\nthem); it is never committed.",
+        "operationId": "save_api_v1_mission_files_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedMission"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mission-files/{path}": {
+      "get": {
+        "tags": [
+          "mission files"
+        ],
+        "summary": "Mission File",
+        "description": "A mission file of the repository, as written and as its mapping.",
+        "operationId": "mission_file_api_v1_mission_files__path__get",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionFileView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mission-files/preview": {
+      "post": {
+        "tags": [
+          "mission files"
+        ],
+        "summary": "Preview",
+        "description": "What a draft would launch on a host, every check of a launch made;\nnothing written, staged or launched.",
+        "operationId": "preview_api_v1_mission_files_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Draft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/operations/launch/prepare": {
       "post": {
         "tags": [
           "operations"
         ],
         "summary": "Prepare Launch",
-        "description": "What launching an edit as a mission of one experiment would do\n(`naavik launch --session`), compiled with every check.",
+        "description": "What launching an edit as a mission of one experiment (`naavik launch\n--session`), or a committed mission file (`naavik launch MISSION_FILE`),\nwould do, compiled with every check.",
         "operationId": "prepare_launch_api_v1_operations_launch_prepare_post",
         "requestBody": {
           "content": {
@@ -3223,6 +3423,53 @@
         "title": "Dependency",
         "description": "A component another requires (`catalog.Dependency`)."
       },
+      "Draft": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "mission": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Mission"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "jobs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Jobs",
+            "default": []
+          },
+          "recipes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recipes",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "mission"
+        ],
+        "title": "Draft",
+        "description": "A mission file's mapping as it would be saved at `path` (the\nrepository's), previewed for `host` (None: the default one); `jobs` /\n`recipes` select part of it, as `naavik launch --job/--recipe` do."
+      },
       "Edit": {
         "properties": {
           "base_file": {
@@ -4365,7 +4612,41 @@
       "LaunchRequest": {
         "properties": {
           "edit": {
-            "$ref": "#/components/schemas/Edit"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Edit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mission_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission File"
+          },
+          "jobs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Jobs",
+            "default": []
+          },
+          "recipes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recipes",
+            "default": []
           },
           "host": {
             "anyOf": [
@@ -4418,11 +4699,8 @@
           }
         },
         "type": "object",
-        "required": [
-          "edit"
-        ],
         "title": "LaunchRequest",
-        "description": "Launch an edit as a mission of one experiment (`naavik launch\n--session`): on `host` (None: the project's, else the default one)."
+        "description": "Launch an edit as a mission of one experiment (`naavik launch\n--session`; `note`, `gpus`, `walltime` are its), or a committed mission\nfile of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`\nselect part of it): exactly one of `edit` and `mission_file`. On `host`\n(None: the project's, else the default one)."
       },
       "LaunchSummary": {
         "properties": {
@@ -4437,16 +4715,48 @@
             "title": "Mission"
           },
           "session_file": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Session File"
+          },
+          "mission_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission File"
           },
           "host": {
             "type": "string",
             "title": "Host"
           },
           "experiment": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Experiment"
+          },
+          "experiments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experiments"
           },
           "would_do": {
             "items": {
@@ -4468,13 +4778,15 @@
           "kind",
           "mission",
           "session_file",
+          "mission_file",
           "host",
           "experiment",
+          "experiments",
           "would_do",
           "notes"
         ],
         "title": "LaunchSummary",
-        "description": "What launching an edit would do (`actions.missions.SessionLaunchPlan`):\nthe session file, the host, the experiment, and every check's notes."
+        "description": "What a launch would do (`actions.missions.LaunchPlan`): what is\nlaunched (an edit's `session_file`, or a `mission_file`), the host, its\nexperiments, and every check's notes."
       },
       "ListNode": {
         "properties": {
@@ -4853,6 +5165,89 @@
         ],
         "title": "Mission",
         "description": "A launched mission (`services.batches.BatchView`)."
+      },
+      "MissionAddress": {
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "component",
+          "path"
+        ],
+        "title": "MissionAddress",
+        "description": "How a mission file's `overrides` / `vary` names a value of a session\n(`address.address_of`): `{component, path}` inside a component listed\nin a group, else the path from the session's top; a list item as\n`{key: value}`."
+      },
+      "MissionFileList": {
+        "properties": {
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "MissionFileList"
+      },
+      "MissionFileView": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "mission": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Mission"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "sha256",
+          "text",
+          "mission"
+        ],
+        "title": "MissionFileView",
+        "description": "A mission file: its text as written, its content's hash (what a save\nover it expects) and the mapping its YAML says (what a draft edits)."
       },
       "MissionList": {
         "properties": {
@@ -5291,6 +5686,33 @@
         ],
         "title": "Page[OperationView]"
       },
+      "PlaceAddress": {
+        "properties": {
+          "at": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "At"
+          },
+          "address": {
+            "$ref": "#/components/schemas/MissionAddress"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "address"
+        ],
+        "title": "PlaceAddress"
+      },
       "PointView": {
         "properties": {
           "step": {
@@ -5558,6 +5980,84 @@
           "summary"
         ],
         "title": "Prepared[SyncSummary]"
+      },
+      "Preview": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "experiments": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewedExperiment"
+            },
+            "type": "array",
+            "title": "Experiments"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "experiments",
+          "problems"
+        ],
+        "title": "Preview",
+        "description": "The experiments a draft would launch (none when it does not compile)\nand every problem, located; `launch_only` ones block only launching it\n(not committed as it is, uncommitted changes)."
+      },
+      "PreviewedExperiment": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
+          "experiment": {
+            "type": "string",
+            "title": "Experiment"
+          },
+          "variant": {
+            "items": {
+              "$ref": "#/components/schemas/VariantEntry"
+            },
+            "type": "array",
+            "title": "Variant"
+          },
+          "config_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "group",
+          "experiment",
+          "variant",
+          "config_file"
+        ],
+        "title": "PreviewedExperiment",
+        "description": "An experiment the draft would launch (the plan's `Task`)."
       },
       "ResolvedView": {
         "properties": {
@@ -6171,6 +6671,37 @@
         "title": "SaveAs",
         "description": "Write `edit` as the session file `target` (the repository's): a new\nfile, or an existing session file whose content's hash is\n`expected_sha256` (as read)."
       },
+      "SaveMission": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "mission": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Mission"
+          },
+          "expected_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "mission"
+        ],
+        "title": "SaveMission",
+        "description": "Write `mission` as the mission file `path` (the repository's): a new\nfile, or an existing mission file whose content's hash is\n`expected_sha256` (as read)."
+      },
       "Saved": {
         "properties": {
           "path": {
@@ -6188,6 +6719,24 @@
           "sha256"
         ],
         "title": "Saved"
+      },
+      "SavedMission": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "title": "SavedMission"
       },
       "ScalarNode": {
         "properties": {
@@ -6251,6 +6800,28 @@
         ],
         "title": "ScalarValue",
         "description": "A scalar as text and YAML tag (`edits.ScalarText`)."
+      },
+      "SessionAddresses": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceAddress"
+            },
+            "type": "array",
+            "title": "Places"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "places"
+        ],
+        "title": "SessionAddresses",
+        "description": "Every place of a session file a mission file can name, with its\naddress (a list item with no key naming it is left out)."
       },
       "SessionComponentView": {
         "properties": {
@@ -7040,6 +7611,24 @@
         ],
         "title": "ValueOrigin",
         "description": "Where a value comes from (`edits.Origin`): `base` (set by `file`),\n`override` (the edit's override number `override`), or `framework`."
+      },
+      "VariantEntry": {
+        "properties": {
+          "address": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Address"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "address",
+          "value"
+        ],
+        "title": "VariantEntry"
       }
     }
   }

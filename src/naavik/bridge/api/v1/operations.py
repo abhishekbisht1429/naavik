@@ -279,24 +279,33 @@ class SyncDone(ApiModel):
 
 
 class LaunchSummary(ApiModel):
-    """What launching an edit would do (`actions.missions.SessionLaunchPlan`):
-    the session file, the host, the experiment, and every check's notes."""
+    """What a launch would do (`actions.missions.LaunchPlan`): what is
+    launched (an edit's `session_file`, or a `mission_file`), the host, its
+    experiments, and every check's notes."""
 
     kind: Literal["launch"] = "launch"
     #: None until it is launched: a mission's id is made when it is.
     mission: None = None
-    session_file: str
+    #: The edit's session file; None for a mission file.
+    session_file: str | None
+    #: The mission file (the repository's); None for an edit.
+    mission_file: str | None
     host: str
-    experiment: str
+    #: An edit's one experiment; None for a mission file (see `experiments`).
+    experiment: str | None
+    experiments: list[str]
     would_do: list[str]
     notes: list[str]
 
     @classmethod
     def of(cls, plan) -> "LaunchSummary":
         compiled = plan.mission.plan
-        return cls(session_file=plan.mission.label, host=compiled.profile,
-                   experiment=compiled.tasks[0].name, would_do=plan.would_do,
-                   notes=list(compiled.notes))
+        names = [task.name for task in compiled.tasks]
+        from_session = plan.mission_file is None
+        return cls(session_file=plan.mission.label if from_session else None,
+                   mission_file=plan.mission_file,
+                   host=compiled.profile, experiment=names[0] if from_session else None,
+                   experiments=names, would_do=plan.would_do, notes=list(compiled.notes))
 
 
 class LaunchDone(ApiModel):
@@ -345,16 +354,17 @@ class OperationView(FromDomain):
 
 
 def _launch(plan, report, cancellation):
-    from naavik.launcher.actions.missions import launch_session
+    from naavik.launcher.actions.missions import launch_prepared
 
-    return launch_session(plan, report=report, cancellation=cancellation)
+    return launch_prepared(plan, report=report, cancellation=cancellation)
 
 
 @domain_operation(router, "launch", summary=LaunchSummary, run=_launch, result=LaunchDone,
                   started=OperationView)
 def prepare_launch(request: LaunchRequest, http: Request, reading: Reading = Depends()):
-    """What launching an edit as a mission of one experiment would do
-    (`naavik launch --session`), compiled with every check."""
+    """What launching an edit as a mission of one experiment (`naavik launch
+    --session`), or a committed mission file (`naavik launch MISSION_FILE`),
+    would do, compiled with every check."""
     return configs.prepare_launch(request, Path(http.app.state.settings.repository).resolve(),
                                   reading.arguments["report"], fetch_here=True)
 

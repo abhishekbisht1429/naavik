@@ -1,0 +1,146 @@
+"""The repository's mission files (`actions.missions`): listed, read,
+previewed as a draft (the experiments it would launch on a host and every
+problem, before it is saved or committed) and saved, its comments kept.
+
+Every path is the repository's, checked inside it (security rule 7): a
+mission file is written only as a `.yaml` / `.yml` file there, never the
+project file or `.git/`, and an existing file only when it is a mission
+file and `expected_sha256` is its content's hash as read. The bridge never
+commits: a saved mission file is launched once it is committed."""
+
+from __future__ import annotations
+
+import hashlib
+from typing import Any
+
+import yaml
+from fastapi import APIRouter, Request
+
+from naavik.bridge.api.errors import ErrorProblem
+from naavik.bridge.api.model import ApiModel
+from naavik.bridge.api.paths import ConfinedFiles
+from naavik.bridge.api.v1.configs import _existing, _problems, _root, _shown, writable_path
+from naavik.bridge.api.v1.routing import FromDomain, Reading, Reported, domain_route
+
+router = APIRouter(tags=["mission files"])
+
+
+class MissionFileList(FromDomain):
+    #: Paths relative to the repository.
+    items: list[str]
+
+
+@domain_route(router, "/mission-files", MissionFileList)
+def mission_files(request: Request):
+    """The repository's mission files: every `.yaml` / `.yml` file of its
+    working tree whose top lists `jobs`."""
+    from naavik.launcher.actions.missions import mission_files as listed
+
+    return MissionFileList(items=listed(_root(request)))
+
+
+class MissionFileView(ApiModel):
+    """A mission file: its text as written, its content's hash (what a save
+    over it expects) and the mapping its YAML says (what a draft edits)."""
+
+    path: str
+    sha256: str
+    text: str
+    mission: dict[str, Any]
+
+
+@domain_route(router, "/mission-files/{path:path}", MissionFileView)
+def mission_file(path: str, request: Request):
+    """A mission file of the repository, as written and as its mapping."""
+    from naavik.config_files import yaml_loader
+
+    root = _root(request)
+    file = _existing(writable_path(path, root), path)
+    data = ConfinedFiles([root]).read(str(file)) or b""
+    mission = yaml.load(data, Loader=yaml_loader())
+    return MissionFileView(path=_shown(str(file), root), sha256=hashlib.sha256(data).hexdigest(),
+                           text=data.decode("utf-8"), mission=mission if isinstance(mission, dict) else {})
+
+
+class Draft(ApiModel):
+    """A mission file's mapping as it would be saved at `path` (the
+    repository's), previewed for `host` (None: the default one); `jobs` /
+    `recipes` select part of it, as `naavik launch --job/--recipe` do."""
+
+    path: str
+    mission: dict[str, Any]
+    host: str | None = None
+    jobs: list[str] = []
+    recipes: list[str] = []
+
+
+class VariantEntry(ApiModel):
+    #: As a mission file writes it: `{component?, path}`.
+    address: dict[str, Any]
+    value: Any
+
+
+class PreviewedExperiment(FromDomain):
+    """An experiment the draft would launch (the plan's `Task`)."""
+
+    name: str
+    group: str
+    experiment: str
+    variant: list[VariantEntry]
+    config_file: str | None
+
+
+class Preview(Reported):
+    """The experiments a draft would launch (none when it does not compile)
+    and every problem, located; `launch_only` ones block only launching it
+    (not committed as it is, uncommitted changes)."""
+
+    experiments: list[PreviewedExperiment]
+    problems: list[ErrorProblem]
+
+
+@router.post("/mission-files/preview", response_model=Preview)
+def preview(draft: Draft, request: Request) -> Any:
+    """What a draft would launch on a host, every check of a launch made;
+    nothing written, staged or launched."""
+    from naavik.launcher.__main__ import WorkstationFacts
+    from naavik.launcher.actions.hosts import HostSelection
+    from naavik.launcher.actions.missions import preview_mission
+
+    root = _root(request)
+    file = writable_path(draft.path, root)
+    reading = Reading()
+    found = preview_mission(draft.mission, file.relative_to(root).as_posix(), repository_root=root,
+                            selection=HostSelection(host=draft.host), facts_for=WorkstationFacts,
+                            report=reading.arguments["report"], jobs=draft.jobs, recipes=draft.recipes)
+    return Preview(experiments=[PreviewedExperiment.model_validate(task) for task in found.experiments],
+                   problems=_problems(found.problems, root), warnings=reading.warnings)
+
+
+class SaveMission(ApiModel):
+    """Write `mission` as the mission file `path` (the repository's): a new
+    file, or an existing mission file whose content's hash is
+    `expected_sha256` (as read)."""
+
+    path: str
+    mission: dict[str, Any]
+    expected_sha256: str | None = None
+
+
+class SavedMission(ApiModel):
+    path: str
+    sha256: str
+
+
+@router.post("/mission-files", response_model=SavedMission, status_code=201)
+def save(save: SaveMission, request: Request) -> Any:
+    """Save a draft as a mission file, the file's comments and the text of
+    what did not change kept. A draft with problems is saved (preview says
+    them); it is never committed."""
+    from naavik.launcher.actions.missions import save_mission_file
+
+    root = _root(request)
+    file = writable_path(save.path, root)
+    relative = file.relative_to(root).as_posix()
+    sha256 = save_mission_file(root, relative, save.mission, expected_sha256=save.expected_sha256)
+    return SavedMission(path=relative, sha256=sha256)

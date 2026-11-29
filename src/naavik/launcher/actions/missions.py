@@ -273,14 +273,17 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
 
 
 @dataclass
-class SessionLaunchPlan:
-    """A session file compiled as a mission of one experiment, to launch
-    (`prepare_session_launch`, then `launch_session`)."""
+class LaunchPlan:
+    """A mission compiled to launch: a session file as a mission of one
+    experiment (`prepare_session_launch`) or a mission file
+    (`prepare_mission_launch`); then `launch_prepared`."""
 
     mission: CompiledMission
     profile: Any
     #: The prepare call that made this plan, made again (with a reporter).
-    again: Callable[[Reporter], "SessionLaunchPlan"] = field(kw_only=True, repr=False, compare=False)
+    again: Callable[[Reporter], "LaunchPlan"] = field(kw_only=True, repr=False, compare=False)
+    #: The mission file launched (the repository's path); None: a session file.
+    mission_file: str | None = field(default=None, kw_only=True)
 
     @property
     def would_do(self) -> tuple[str, ...]:
@@ -326,23 +329,40 @@ def prepare_session_launch(session_file: Path, selection: HostSelection, *, fact
                            report: Reporter, override_entries: Sequence[Mapping] = (),
                            note: str | None = None, gpus: int | None = None,
                            walltime: str | None = None, fresh_env: bool = False,
-                           fetch_here: bool = True) -> SessionLaunchPlan:
+                           fetch_here: bool = True) -> LaunchPlan:
     """What launching a session file (with `override_entries`, as a recipe
     holds them) as a mission of one experiment would do: compiled with
     every check, nothing staged (`compile_session_mission`)."""
-    def prepare(report: Reporter) -> SessionLaunchPlan:
+    def prepare(report: Reporter) -> LaunchPlan:
         mission, profile = compile_session_mission(
             session_file, selection, facts_for=facts_for, report=report, note=note, gpus=gpus,
             walltime=walltime, fresh_env=fresh_env, override_entries=override_entries,
             fetch_here=fetch_here)
-        return SessionLaunchPlan(mission, profile, again=prepare)
+        return LaunchPlan(mission, profile, again=prepare)
 
     return prepare(report)
 
 
-def launch_session(plan: SessionLaunchPlan, *, review=None, report: Reporter,
-                   cancellation: Cancellation | None = None) -> LaunchResult:
-    """Launch a prepared session: compiled again first (PlanChanged, nothing
+def prepare_mission_launch(mission_file: Path, selection: HostSelection, *,
+                           facts_for: FactsFactory, report: Reporter,
+                           jobs: Sequence[str] = (), recipes: Sequence[str] = (),
+                           fresh_env: bool = False, fetch_here: bool = True) -> LaunchPlan:
+    """What launching a committed mission file (`jobs` / `recipes`: part of
+    it) would do, as `naavik launch MISSION_FILE` compiles it: every check,
+    nothing staged."""
+    def prepare(report: Reporter) -> LaunchPlan:
+        profile = load_host(selection, report)
+        mission = compile_mission(mission_file, profile, facts_for=facts_for, report=report,
+                                  jobs=jobs, recipes=recipes, fresh_env=fresh_env,
+                                  fetch_here=fetch_here)
+        return LaunchPlan(mission, profile, again=prepare, mission_file=mission.label)
+
+    return prepare(report)
+
+
+def launch_prepared(plan: LaunchPlan, *, review=None, report: Reporter,
+                    cancellation: Cancellation | None = None) -> LaunchResult:
+    """Launch a prepared mission: compiled again first (PlanChanged, nothing
     staged, when it would now do something else: the code, a config, the
     host changed), then `launch_mission`."""
     from naavik.launcher.actions.preparing import prepared_again
@@ -351,6 +371,64 @@ def launch_session(plan: SessionLaunchPlan, *, review=None, report: Reporter,
     plan = prepared_again(plan, report, subject=plan.mission.label)
     return launch_mission(plan.profile, plan.mission, review=review, report=report,
                           cancellation=cancellation)
+
+
+#: Earlier names (a session file was the only thing the bridge launched).
+SessionLaunchPlan = LaunchPlan
+launch_session = launch_prepared
+
+
+def mission_files(repository_root: Path) -> list[str]:
+    """The mission files of the repository at `repository_root`: every
+    `.yaml` / `.yml` file of its working tree (tracked, or untracked and not
+    ignored) whose top lists `jobs` (earlier: `groups`), relative to its root."""
+    from naavik.config_files import yaml_loader
+    from naavik.launcher.config.schema import PROJECT_FILE
+
+    repository = GitRepository(Path(repository_root))
+    found = []
+    for name in repository.working_files("*.yaml", "*.yml"):
+        if name == PROJECT_FILE:
+            continue
+        try:
+            top = yaml.load(Path(repository.root, name).read_bytes(), Loader=yaml_loader())
+        except (OSError, yaml.YAMLError, UnicodeDecodeError):
+            continue
+        if _is_mission_mapping(top):
+            found.append(name)
+    return found
+
+
+def _is_mission_mapping(top: Any) -> bool:
+    return isinstance(top, Mapping) and isinstance(top.get("jobs", top.get("groups")), Mapping)
+
+
+def save_mission_file(repository_root: Path, path: str, mission: Mapping, *,
+                      expected_sha256: str | None) -> str:
+    """Write the mapping `mission` as the mission file `path` (relative to
+    the repository at `repository_root`): a new file, or the existing
+    mission file whose content's hash is `expected_sha256` (as read),
+    changed only where it differs, its comments kept
+    (`yaml_edit.write_mapping`). A draft may have problems (preview says
+    them); it must list `jobs`. Never commits. Returns the content's sha256."""
+    from naavik import yaml_edit
+    from naavik.config_files import yaml_loader
+    from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
+
+    target = Path(repository_root, path)
+    if not _is_mission_mapping(mission):
+        raise PlanError([Problem("a mission file lists its jobs under 'jobs'", ProblemKind.MISSING_KEY,
+                                 Location(path=("jobs",)))])
+    if target.exists():
+        try:
+            top = yaml.load(target.read_bytes(), Loader=yaml_loader())
+        except yaml.YAMLError:
+            top = None
+        if not _is_mission_mapping(top):
+            raise PlanError([Problem(f"{path} exists and is not a mission file; only a mission "
+                                     "file is written over", ProblemKind.CONFLICT, Location(file=path))])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return yaml_edit.write_mapping(target, mission, expected_sha256=expected_sha256)
 
 
 def _told(review, report: Reporter):

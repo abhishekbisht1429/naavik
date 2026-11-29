@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Request
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from naavik.bridge.api.errors import ApiError, ErrorProblem
 from naavik.bridge.api.model import ApiModel
@@ -200,6 +200,56 @@ def config(path: str, request: Request):
                       problems=_problems(resolved.problems, root))
 
 
+class MissionAddress(ApiModel):
+    """How a mission file's `overrides` / `vary` names a value of a session
+    (`address.address_of`): `{component, path}` inside a component listed
+    in a group, else the path from the session's top; a list item as
+    `{key: value}`."""
+
+    component: str | None = None
+    path: list[str | dict[str, Any]]
+
+
+class PlaceAddress(ApiModel):
+    #: The keys and list positions to the place, as the session's tree has them.
+    at: list[str | int]
+    address: MissionAddress
+
+
+class SessionAddresses(ApiModel):
+    """Every place of a session file a mission file can name, with its
+    address (a list item with no key naming it is left out)."""
+
+    path: str
+    places: list[PlaceAddress]
+
+
+@domain_route(router, "/session-addresses/{path:path}", SessionAddresses)
+def session_addresses(path: str, request: Request):
+    """The address a mission file writes for each place of the session a
+    session file makes (its includes merged)."""
+    from naavik.launcher.config import address as addresses
+
+    root = _root(request)
+    reader = ConfinedFiles([root])
+    file = _existing(_config_file(path, root), path)
+    session = edits.resolve(edits.start_edit(file, reader=reader), reader=reader).session
+    places = []
+
+    def walk(value: Any, at: tuple) -> None:
+        if at and (found := addresses.address_of(session, at)) is not None:
+            places.append(PlaceAddress(at=list(at), address=MissionAddress.model_validate(found.as_json())))
+        if isinstance(value, dict):
+            for key, item in value.items():
+                walk(item, (*at, key))
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                walk(item, (*at, index))
+
+    walk(session, ())
+    return SessionAddresses(path=_shown(str(file), root), places=places)
+
+
 # -- edits -----------------------------------------------------------------------------------
 
 
@@ -316,8 +366,10 @@ class Saved(ApiModel):
     sha256: str
 
 
-def _writable(target: str, root: Path) -> Path:
-    """`target` resolved, if the editor may write it (security rule 7)."""
+def writable_path(target: str, root: Path) -> Path:
+    """`target` resolved, a `.yaml` / `.yml` file of the repository the
+    bridge may write (security rule 7): never inside `.git/`, never the
+    project file."""
     from naavik.launcher.config.schema import PROJECT_FILE
 
     resolved = _config_file(target, root)
@@ -326,6 +378,12 @@ def _writable(target: str, root: Path) -> Path:
         raise ApiError(403, "not_writable", "the editor never writes inside .git/")
     if relative == Path(PROJECT_FILE):
         raise ApiError(403, "not_writable", f"the project file ({PROJECT_FILE}) is not edited here")
+    return resolved
+
+
+def _writable(target: str, root: Path) -> Path:
+    """`target` resolved, if the editor may write it as a session file."""
+    resolved = writable_path(target, root)
     if resolved.exists() and not edits.is_session_file(resolved):
         raise ApiError(403, "not_writable", f"{target!r} exists and is not a session file; "
                        "the editor writes only session files")
@@ -359,23 +417,47 @@ def checked_edit(edit: Edit, root: Path) -> edits.ConfigEdit:
 
 class LaunchRequest(ApiModel):
     """Launch an edit as a mission of one experiment (`naavik launch
-    --session`): on `host` (None: the project's, else the default one)."""
+    --session`; `note`, `gpus`, `walltime` are its), or a committed mission
+    file of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`
+    select part of it): exactly one of `edit` and `mission_file`. On `host`
+    (None: the project's, else the default one)."""
 
-    edit: Edit
+    edit: Edit | None = None
+    mission_file: str | None = None
+    jobs: list[str] = []
+    recipes: list[str] = []
     host: str | None = None
     note: str | None = None
     gpus: int | None = None
     walltime: str | None = None
     fresh_env: bool = False
 
+    @model_validator(mode="after")
+    def _one_subject(self) -> "LaunchRequest":
+        if (self.edit is None) == (self.mission_file is None):
+            raise ValueError("give exactly one of 'edit' and 'mission_file'")
+        if self.edit is not None and (self.jobs or self.recipes):
+            raise ValueError("'jobs' and 'recipes' select part of a mission file; an edit is one experiment")
+        if self.mission_file is not None and any(
+                value is not None for value in (self.note, self.gpus, self.walltime)):
+            raise ValueError("'note', 'gpus' and 'walltime' are an edit's; a mission file sets its own")
+        return self
+
 
 def prepare_launch(request: LaunchRequest, root: Path, report, *, fetch_here: bool):
     """What launching `request` would do (`actions.missions.
-    prepare_session_launch`), compiled with every check."""
+    prepare_session_launch` or `prepare_mission_launch`), compiled with
+    every check."""
     from naavik.launcher.__main__ import WorkstationFacts
     from naavik.launcher.actions.hosts import HostSelection
-    from naavik.launcher.actions.missions import prepare_session_launch
+    from naavik.launcher.actions.missions import prepare_mission_launch, prepare_session_launch
 
+    if request.mission_file is not None:
+        file = _existing(_config_file(request.mission_file, root), request.mission_file)
+        return prepare_mission_launch(
+            file, HostSelection(host=request.host), facts_for=WorkstationFacts, report=report,
+            jobs=request.jobs, recipes=request.recipes, fresh_env=request.fresh_env,
+            fetch_here=fetch_here)
     edit = checked_edit(request.edit, root)
     return prepare_session_launch(
         Path(edit.base_file), HostSelection(host=request.host), facts_for=WorkstationFacts,

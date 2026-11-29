@@ -463,6 +463,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/session-addresses/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Addresses
+         * @description The address a mission file writes for each place of the session a
+         *     session file makes (its includes merged).
+         */
+        get: operations["session_addresses_api_v1_session_addresses__path__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/configs/resolve": {
         parameters: {
             query?: never;
@@ -525,6 +546,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mission-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission Files
+         * @description The repository's mission files: every `.yaml` / `.yml` file of its
+         *     working tree whose top lists `jobs`.
+         */
+        get: operations["mission_files_api_v1_mission_files_get"];
+        put?: never;
+        /**
+         * Save
+         * @description Save a draft as a mission file, the file's comments and the text of
+         *     what did not change kept. A draft with problems is saved (preview says
+         *     them); it is never committed.
+         */
+        post: operations["save_api_v1_mission_files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mission-files/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission File
+         * @description A mission file of the repository, as written and as its mapping.
+         */
+        get: operations["mission_file_api_v1_mission_files__path__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mission-files/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview
+         * @description What a draft would launch on a host, every check of a launch made;
+         *     nothing written, staged or launched.
+         */
+        post: operations["preview_api_v1_mission_files_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/launch/prepare": {
         parameters: {
             query?: never;
@@ -536,8 +625,9 @@ export interface paths {
         put?: never;
         /**
          * Prepare Launch
-         * @description What launching an edit as a mission of one experiment would do
-         *     (`naavik launch --session`), compiled with every check.
+         * @description What launching an edit as a mission of one experiment (`naavik launch
+         *     --session`), or a committed mission file (`naavik launch MISSION_FILE`),
+         *     would do, compiled with every check.
          */
         post: operations["prepare_launch_api_v1_operations_launch_prepare_post"];
         delete?: never;
@@ -1074,6 +1164,32 @@ export interface components {
             description: string | null;
         };
         /**
+         * Draft
+         * @description A mission file's mapping as it would be saved at `path` (the
+         *     repository's), previewed for `host` (None: the default one); `jobs` /
+         *     `recipes` select part of it, as `naavik launch --job/--recipe` do.
+         */
+        Draft: {
+            /** Path */
+            path: string;
+            /** Mission */
+            mission: {
+                [key: string]: unknown;
+            };
+            /** Host */
+            host?: string | null;
+            /**
+             * Jobs
+             * @default []
+             */
+            jobs?: string[];
+            /**
+             * Recipes
+             * @default []
+             */
+            recipes?: string[];
+        };
+        /**
          * Edit
          * @description A session file (`base_file`), the files it was built from when the
          *     edit started, and the overrides on top.
@@ -1489,10 +1605,25 @@ export interface components {
         /**
          * LaunchRequest
          * @description Launch an edit as a mission of one experiment (`naavik launch
-         *     --session`): on `host` (None: the project's, else the default one).
+         *     --session`; `note`, `gpus`, `walltime` are its), or a committed mission
+         *     file of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`
+         *     select part of it): exactly one of `edit` and `mission_file`. On `host`
+         *     (None: the project's, else the default one).
          */
         LaunchRequest: {
-            edit: components["schemas"]["Edit"];
+            edit?: components["schemas"]["Edit"] | null;
+            /** Mission File */
+            mission_file?: string | null;
+            /**
+             * Jobs
+             * @default []
+             */
+            jobs?: string[];
+            /**
+             * Recipes
+             * @default []
+             */
+            recipes?: string[];
             /** Host */
             host?: string | null;
             /** Note */
@@ -1509,8 +1640,9 @@ export interface components {
         };
         /**
          * LaunchSummary
-         * @description What launching an edit would do (`actions.missions.SessionLaunchPlan`):
-         *     the session file, the host, the experiment, and every check's notes.
+         * @description What a launch would do (`actions.missions.LaunchPlan`): what is
+         *     launched (an edit's `session_file`, or a `mission_file`), the host, its
+         *     experiments, and every check's notes.
          */
         LaunchSummary: {
             /**
@@ -1521,11 +1653,15 @@ export interface components {
             /** Mission */
             mission: null;
             /** Session File */
-            session_file: string;
+            session_file: string | null;
+            /** Mission File */
+            mission_file: string | null;
             /** Host */
             host: string;
             /** Experiment */
-            experiment: string;
+            experiment: string | null;
+            /** Experiments */
+            experiments: string[];
             /** Would Do */
             would_do: string[];
             /** Notes */
@@ -1639,6 +1775,43 @@ export interface components {
             attempts: {
                 [key: string]: unknown;
             }[];
+        };
+        /**
+         * MissionAddress
+         * @description How a mission file's `overrides` / `vary` names a value of a session
+         *     (`address.address_of`): `{component, path}` inside a component listed
+         *     in a group, else the path from the session's top; a list item as
+         *     `{key: value}`.
+         */
+        MissionAddress: {
+            /** Component */
+            component: string | null;
+            /** Path */
+            path: (string | {
+                [key: string]: unknown;
+            })[];
+        };
+        /** MissionFileList */
+        MissionFileList: {
+            /** Items */
+            items: string[];
+        };
+        /**
+         * MissionFileView
+         * @description A mission file: its text as written, its content's hash (what a save
+         *     over it expects) and the mapping its YAML says (what a draft edits).
+         */
+        MissionFileView: {
+            /** Path */
+            path: string;
+            /** Sha256 */
+            sha256: string;
+            /** Text */
+            text: string;
+            /** Mission */
+            mission: {
+                [key: string]: unknown;
+            };
         };
         /** MissionList */
         MissionList: {
@@ -1767,6 +1940,12 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** PlaceAddress */
+        PlaceAddress: {
+            /** At */
+            at: (string | number)[];
+            address: components["schemas"]["MissionAddress"];
+        };
         /** PointView */
         PointView: {
             /** Step */
@@ -1875,6 +2054,39 @@ export interface components {
              */
             expires: string;
             summary: components["schemas"]["SyncSummary"];
+        };
+        /**
+         * Preview
+         * @description The experiments a draft would launch (none when it does not compile)
+         *     and every problem, located; `launch_only` ones block only launching it
+         *     (not committed as it is, uncommitted changes).
+         */
+        Preview: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Experiments */
+            experiments: components["schemas"]["PreviewedExperiment"][];
+            /** Problems */
+            problems: components["schemas"]["ErrorProblem"][];
+        };
+        /**
+         * PreviewedExperiment
+         * @description An experiment the draft would launch (the plan's `Task`).
+         */
+        PreviewedExperiment: {
+            /** Name */
+            name: string;
+            /** Group */
+            group: string;
+            /** Experiment */
+            experiment: string;
+            /** Variant */
+            variant: components["schemas"]["VariantEntry"][];
+            /** Config File */
+            config_file: string | null;
         };
         /**
          * ResolvedView
@@ -2105,8 +2317,31 @@ export interface components {
             /** Expected Sha256 */
             expected_sha256?: string | null;
         };
+        /**
+         * SaveMission
+         * @description Write `mission` as the mission file `path` (the repository's): a new
+         *     file, or an existing mission file whose content's hash is
+         *     `expected_sha256` (as read).
+         */
+        SaveMission: {
+            /** Path */
+            path: string;
+            /** Mission */
+            mission: {
+                [key: string]: unknown;
+            };
+            /** Expected Sha256 */
+            expected_sha256?: string | null;
+        };
         /** Saved */
         Saved: {
+            /** Path */
+            path: string;
+            /** Sha256 */
+            sha256: string;
+        };
+        /** SavedMission */
+        SavedMission: {
             /** Path */
             path: string;
             /** Sha256 */
@@ -2141,6 +2376,17 @@ export interface components {
              * @enum {string}
              */
             tag: "null" | "bool" | "int" | "float" | "str";
+        };
+        /**
+         * SessionAddresses
+         * @description Every place of a session file a mission file can name, with its
+         *     address (a list item with no key naming it is left out).
+         */
+        SessionAddresses: {
+            /** Path */
+            path: string;
+            /** Places */
+            places: components["schemas"]["PlaceAddress"][];
         };
         /**
          * SessionComponentView
@@ -2435,6 +2681,15 @@ export interface components {
             file: string | null;
             /** Override */
             override: number | null;
+        };
+        /** VariantEntry */
+        VariantEntry: {
+            /** Address */
+            address: {
+                [key: string]: unknown;
+            };
+            /** Value */
+            value: unknown;
         };
     };
     responses: never;
@@ -3240,6 +3495,37 @@ export interface operations {
             };
         };
     };
+    session_addresses_api_v1_session_addresses__path__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionAddresses"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     resolve_edit_api_v1_configs_resolve_post: {
         parameters: {
             query?: never;
@@ -3326,6 +3612,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Checked"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mission_files_api_v1_mission_files_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionFileList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    save_api_v1_mission_files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMission"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMission"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mission_file_api_v1_mission_files__path__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionFileView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    preview_api_v1_mission_files_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Draft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preview"];
                 };
             };
             /** @description an error, in the one shape */

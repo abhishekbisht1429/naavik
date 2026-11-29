@@ -148,6 +148,11 @@ file of its working tree with `session_config` or `includes` at its top):
 | `POST /configs/resolve` | an edit (`base_file`, the `sources` as read, `overrides`: each a `value` as `{text, tag}`, a `value_yaml` for a mapping or list, or `remove`; a `path` through a component group, `hooks.NAME.KEY`, is that component's; `hooks.NAME` adds a component in that group, or sets the whole entry of the one listed there) as the session it makes now; `conflict` when a file it started from changed since; a value that does not read as its tag is refused (`422 invalid_request`), its problem located at the path it sets |
 | `POST /configs/overrides` | a whole session as YAML text over an edit's base (`{edit, yaml}`; the edit's own overrides not used): the fewest overrides that make it, each at its path in the session, a scalar as written in the text (`1.0e-3` stays `1.0e-3`); text that is not YAML or not a mapping `422`, a base that changed `409 conflict` |
 | `POST /configs` | an edit saved as a session file (`target`), the base's comments and text kept (`201`) |
+| `/session-addresses/PATH` | each place of the session a session file makes (`at`: the keys and list positions of its tree), with the address a mission file's `overrides` / `vary` writes for it (`{component, path}` inside a component listed in a group, else the path from the session's top; a list item as `{key: value}` by a plain key unique among its items, `name` first; a list item no key names is left out) |
+| `/mission-files` | the mission files: every `.yaml` / `.yml` file of the working tree whose top lists `jobs` |
+| `/mission-files/PATH` | one: its text as written, its content's `sha256` and the mapping its YAML says (what a draft edits) |
+| `POST /mission-files/preview` | a draft (`{path, mission, host, jobs, recipes}`: the mapping as it would be saved at `path`) compiled for the host with every check a launch makes, nothing written or staged: the `experiments` it would launch (`name`, `group`: its job, `experiment`: its recipe, `variant` as `{address, value}`, `config_file`) and every problem, located (a refused `overrides` / `vary` entry at its row); `launch_only` problems (not committed as it is, uncommitted changes) leave the experiments listed, any other leaves none |
+| `POST /mission-files` | a draft saved as a mission file (`{path, mission, expected_sha256}`, `201`): a new file (its folder made), or the existing mission file changed only where it differs, its comments and the text of the rest kept; saved with problems (preview says them), never committed; one without `jobs` `422`; an existing file that is not a mission file `409 conflict` |
 | `POST /configs/check` | an edit checked as `naavik launch --session` would (`{edit, host, note, gpus, walltime, fresh_env}`; every compiler check, the configs checked with the repository's code in their own process; no data fetched): its problems, each where it is (a conflict among them), or what launching would do |
 
 Every path is the repository's: one leading out of it, through `..`, a
@@ -155,11 +160,18 @@ link or an include, is refused (`403` `path_outside`; an include, `422`
 `invalid_config`). A save writes only a `.yaml` / `.yml` session file there:
 never the project file, `.git/`, or a file that is not a session file (`403`
 `not_writable`); over an existing one only with `expected_sha256`, its hash
-as read (`409` `conflict` otherwise, or when it changed since).
+as read (`409` `conflict` otherwise, or when it changed since). A mission
+file is saved under the same rules, over an existing mission file only.
 
 It also runs what `naavik resume`, `cancel`, `fetch` and `runs sync` do, as
 operations, and launches an edit (`launch`, as `naavik launch --session`
-with the edit's overrides; the body as `/configs/check`'s), in two steps:
+with the edit's overrides; the body as `/configs/check`'s) or a committed
+mission file (`launch` with `{mission_file, jobs, recipes, host,
+fresh_env}`, as `naavik launch MISSION_FILE --job --recipe`; one not
+committed is refused, the bridge never commits; exactly one of `edit` and
+`mission_file`, and `note` / `gpus` / `walltime` only with an edit; the
+summary names the `session_file` or the `mission_file`, and its
+`experiments`), in two steps:
 `POST /operations/KIND/prepare` (KIND: `launch`, `resume`, `cancel`,
 `fetch`, `sync`; the body as the command's options) answers what
 it would do (`summary`) and a `prepared` id, kept 10 minutes in the bridge's
