@@ -690,6 +690,59 @@
         }
       }
     },
+    "/api/v1/missions/{mission}/checkpoints": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Mission Checkpoints",
+        "description": "Every complete checkpoint of the mission's experiments, read where it\nran (read-only), or (`fetched_copy`) from its copy in the repository's\n`hpc-results/`, as `naavik checkpoints` does.",
+        "operationId": "mission_checkpoints_api_v1_missions__mission__checkpoints_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          },
+          {
+            "name": "fetched_copy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Fetched Copy"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionCheckpointsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/runs": {
       "get": {
         "tags": [
@@ -2058,6 +2111,50 @@
         }
       }
     },
+    "/api/v1/mission-draft/analysis": {
+      "post": {
+        "tags": [
+          "mission files"
+        ],
+        "summary": "Analysis Draft",
+        "description": "A new mission file's mapping analysing the picked checkpoints\n(`actions.missions.analysis_draft`), for the builder to start from.",
+        "operationId": "analysis_draft_api_v1_mission_draft_analysis_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisPicks"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Analysis Draft Api V1 Mission Draft Analysis Post"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mission-files/{path}": {
       "get": {
         "tags": [
@@ -2870,6 +2967,36 @@
   },
   "components": {
     "schemas": {
+      "AnalysisPicks": {
+        "properties": {
+          "session_file": {
+            "type": "string",
+            "title": "Session File"
+          },
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "picks": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Picks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_file",
+          "mission",
+          "picks"
+        ],
+        "title": "AnalysisPicks",
+        "description": "Checkpoints of `mission` picked to analyse with the analysis session\nfile `session_file` (the repository's): source experiment -> iterations."
+      },
       "Attempt": {
         "properties": {
           "attempt": {
@@ -3129,6 +3256,56 @@
         ],
         "title": "Checked",
         "description": "Whether an edit launches as it is (the compiler's every check, the\nconfigs checked with the repository's code in their own process): its\nproblems, each where it is, or what launching it would do."
+      },
+      "CheckpointView": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "iteration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iteration"
+          },
+          "total_iterations": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Iterations"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "iteration",
+          "total_iterations",
+          "created_at"
+        ],
+        "title": "CheckpointView",
+        "description": "A complete checkpoint (`services.checkpoints.FoundCheckpoint`), from\nits manifest."
       },
       "ColumnView": {
         "properties": {
@@ -3741,6 +3918,37 @@
         ],
         "title": "ExperimentCheckpoint",
         "description": "A complete checkpoint on the host (`services.checkpoints.FoundCheckpoint`)."
+      },
+      "ExperimentCheckpointsView": {
+        "properties": {
+          "experiment": {
+            "type": "string",
+            "title": "Experiment"
+          },
+          "variant": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Variant"
+          },
+          "checkpoints": {
+            "items": {
+              "$ref": "#/components/schemas/CheckpointView"
+            },
+            "type": "array",
+            "title": "Checkpoints"
+          }
+        },
+        "type": "object",
+        "required": [
+          "experiment",
+          "variant",
+          "checkpoints"
+        ],
+        "title": "ExperimentCheckpointsView",
+        "description": "An experiment, what it varied, and its complete checkpoints by iteration."
       },
       "ExperimentDetail": {
         "properties": {
@@ -5248,6 +5456,42 @@
         "title": "MissionAddress",
         "description": "How a mission file's `overrides` / `vary` names a value of a session\n(`address.address_of`): `{component, path}` inside a component listed\nin a group, else the path from the session's top; a list item as\n`{key: value}`."
       },
+      "MissionCheckpointsView": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "where": {
+            "type": "string",
+            "title": "Where"
+          },
+          "experiments": {
+            "items": {
+              "$ref": "#/components/schemas/ExperimentCheckpointsView"
+            },
+            "type": "array",
+            "title": "Experiments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "mission",
+          "where",
+          "experiments"
+        ],
+        "title": "MissionCheckpointsView",
+        "description": "A mission's checkpoints (`actions.experiments.MissionCheckpoints`)."
+      },
       "MissionFileList": {
         "properties": {
           "items": {
@@ -6091,6 +6335,18 @@
               }
             ],
             "title": "Config File"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           }
         },
         "type": "object",
@@ -6099,7 +6355,8 @@
           "group",
           "experiment",
           "variant",
-          "config_file"
+          "config_file",
+          "source"
         ],
         "title": "PreviewedExperiment",
         "description": "An experiment the draft would launch (the plan's `Task`)."

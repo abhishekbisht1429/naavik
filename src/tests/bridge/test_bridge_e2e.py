@@ -133,3 +133,41 @@ def test_a_mission_file_is_built_saved_and_launched_in_a_browser(tmp_path, here,
                    cwd=root, check=True)
     run_flows(root, "mission-launch.spec.ts", MISSION_FILE="missions/base.yaml")
     assert list((tmp_path / "here" / "batches").rglob("receipt.json"))
+
+
+def test_a_trained_missions_checkpoint_is_picked_and_analysed_in_a_browser(tmp_path, here, monkeypatch, capsys):  # noqa: F811
+    import json as _json
+
+    import yaml
+
+    from naavik.launcher.config.schema import PROJECT_FILE
+    from tests.launcher.test_from_mission import trained_and_analysis_repo
+    from tests.launcher.test_host_end_to_end import launch, record, wait_for
+
+    monkeypatch.setenv("TRAINING_FRAMEWORK_CODE_CHECK", "1")
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    root = trained_and_analysis_repo(tmp_path)
+    (root / PROJECT_FILE).write_text(yaml.safe_dump({
+        "code": {"framework": "dependency", "paths": ["."]},
+        "run_defaults": {"resources": {"walltime": "00:30:00", "cpus": 2, "memory": "4G"}}}))
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "project file"],
+                   cwd=root, check=True)
+    train_dir, receipt = launch(root, here, capsys)
+    names = ["cpu/seeds/000", "cpu/seeds/001"]
+    wait_for(lambda: all(record(train_dir, name) for name in names), "the training records")
+
+    run_flows(root, "analysis-builder.spec.ts", MISSION=receipt["batch_id"], SESSION_FILE="configs/analysis.yaml")
+    (saved,) = (root / "missions").glob("*.yaml")
+    assert yaml.safe_load(saved.read_text())["jobs"]
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "the analysis"],
+                   cwd=root, check=True)
+    run_flows(root, "analysis-launch.spec.ts", MISSION_FILE=str(saved.relative_to(root)))
+    (analysis,) = [path.parent for path in (tmp_path / "here" / "batches").rglob("receipt.json")
+                   if path.parent != train_dir]
+    plan = _json.loads((analysis / "plan.json").read_text())
+    assert [(task["source"]["experiment"], task["source"]["iteration"]) for task in plan["tasks"]] == [
+        ("cpu/seeds/000", 2)]

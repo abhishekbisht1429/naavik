@@ -4,9 +4,10 @@ status`): `launcher.actions.listing` and `launcher.actions.experiments`."""
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field
 
 from naavik.bridge.api.paging import page
@@ -189,3 +190,49 @@ def experiment_detail(mission: str, experiment: str, reading: Reading = Depends(
     from naavik.launcher.actions.experiments import experiment_detail as detail
 
     return detail(mission, experiment, **reading.arguments)
+
+
+class CheckpointView(FromDomain):
+    """A complete checkpoint (`services.checkpoints.FoundCheckpoint`), from
+    its manifest."""
+
+    path: str
+    iteration: int | None
+    total_iterations: int | None
+    #: When it was written (ISO 8601); None when its manifest does not say.
+    created_at: str | None
+
+
+class ExperimentCheckpointsView(FromDomain):
+    """An experiment, what it varied, and its complete checkpoints by iteration."""
+
+    experiment: str
+    #: [{address, value}], as its plan has them.
+    variant: list[dict[str, Any]]
+    checkpoints: list[CheckpointView]
+
+
+class MissionCheckpointsView(Reported):
+    """A mission's checkpoints (`actions.experiments.MissionCheckpoints`)."""
+
+    mission: str
+    where: str
+    experiments: list[ExperimentCheckpointsView]
+
+
+@domain_route(router, "/missions/{mission}/checkpoints", MissionCheckpointsView)
+def mission_checkpoints(mission: str, request: Request, reading: Reading = Depends(),
+                        fetched_copy: bool = False):
+    """Every complete checkpoint of the mission's experiments, read where it
+    ran (read-only), or (`fetched_copy`) from its copy in the repository's
+    `hpc-results/`, as `naavik checkpoints` does."""
+    from naavik.launcher.actions.experiments import fetch_destination, mission_checkpoints as listed
+
+    repository = Path(request.app.state.settings.repository).resolve()
+    found = listed(mission, **reading.arguments,
+                   fetched=fetch_destination(repository) if fetched_copy else None)
+    return MissionCheckpointsView(mission=found.mission, where=found.where, experiments=[
+        ExperimentCheckpointsView(experiment=item.experiment, variant=[dict(entry) for entry in item.variant],
+                                  checkpoints=[CheckpointView.model_validate(checkpoint._asdict())
+                                               for checkpoint in item.checkpoints])
+        for item in found.experiments])

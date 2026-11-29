@@ -118,6 +118,7 @@ function previewOf(mission: Mission): Model<"Preview"> {
       group: "run",
       experiment: "base",
       config_file: null,
+      source: null,
       variant: value === null ? [] : [{ address: { path: ["session_config", "rng_seed"] }, value }],
     })),
     problems: [{ message: "missions/base.yaml is not committed", kind: "launch_only", location: null }],

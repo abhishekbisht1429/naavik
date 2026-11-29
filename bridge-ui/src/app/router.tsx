@@ -10,6 +10,7 @@ import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
 import { ExperimentPage } from "../features/experiments/ExperimentPage";
 import { HostPage, HostsPage } from "../features/hosts/HostsPage";
 import { MissionFilePage, MissionFilesPage, NewMissionFilePage } from "../features/missionFiles/MissionFilesPage";
+import { type Picks, picksOrNull } from "../features/missionFiles/draft";
 import { missionFilters } from "../features/missions/filters";
 import { MissionPage } from "../features/missions/MissionPage";
 import { MissionsPage } from "../features/missions/MissionsPage";
@@ -140,12 +141,16 @@ const missionFileList = createRoute({ getParentRoute: () => missionFiles, path: 
 const newMissionFile = createRoute({
   getParentRoute: () => missionFiles,
   path: "new",
-  validateSearch: (search: Record<string, unknown>): { from: string } => ({
+  // `analyse` and `picks` (experiment -> iterations): a new analysis
+  // mission over another mission's checkpoints. Picks of any other shape are
+  // kept as null, for the page to say so.
+  validateSearch: (search: Record<string, unknown>): { from: string; analyse?: string; picks?: Picks | null } => ({
     from: typeof search.from === "string" ? search.from : "",
+    ...(typeof search.analyse === "string" ? { analyse: search.analyse, picks: picksOrNull(search.picks) } : {}),
   }),
   component: function NewMissionFile() {
-    const { from } = newMissionFile.useSearch();
-    return <NewMissionFilePage key={from} from={from} />;
+    const search = newMissionFile.useSearch();
+    return <NewMissionFilePage key={JSON.stringify(search)} {...search} />;
   },
 });
 

@@ -43,6 +43,7 @@ import {
   withRowAddress,
   withRowRemoved,
   withRowValue,
+  type Picks,
 } from "./draft";
 
 /** How long typing settles before the draft is previewed again. */
@@ -199,6 +200,13 @@ function JobForm({ name, mission, places, problems, change }: {
                   Remove recipe {index + 1}
                 </Button>
               </Group>
+              {recipe.from_mission !== undefined && (
+                <FromMission
+                  origin={recipe.from_mission}
+                  onRemove={() => change((current) => withRecipeKey(current, name, index, "from_mission", undefined))}
+                />
+              )}
+              <Problems problems={problemsAt(problems, ["jobs", name, "recipes", index, "from_mission"], true)} />
               <Text size="xs" c="dimmed">
                 overrides: set in each of its experiments
               </Text>
@@ -228,6 +236,11 @@ function experimentColumns() {
     column.accessor(
       (experiment) => experiment.variant.map((entry) => `${addressLabel(entry.address as MissionAddress)}=${valueText(entry.value)}`).join(", "),
       { id: "variant", header: "Varies" },
+    ),
+    // The checkpoint it analyses (a recipe with from_mission).
+    column.accessor(
+      (experiment) => (experiment.source ? `${String(experiment.source.experiment)} @ ${String(experiment.source.iteration)}` : ""),
+      { id: "source", header: "Analyses" },
     ),
   ];
 }
@@ -334,10 +347,55 @@ function Builder({ initial, path: openedPath, sha256, text }: {
   );
 }
 
-/** A new mission file that starts as the session file `from` runs alone. */
-export function NewMissionFilePage({ from }: { from: string }) {
+/** A new mission file that starts as the session file `from` runs alone,
+ * or (`analyse`, `picks`) analyses those checkpoints of that mission. */
+export function NewMissionFilePage({ from, analyse, picks }: { from: string; analyse?: string; picks?: Picks | null }) {
+  if (analyse !== undefined) return <NewAnalysisPage from={from} mission={analyse} picks={picks ?? null} />;
+  return <NewDraftPage from={from} />;
+}
+
+function NewDraftPage({ from }: { from: string }) {
   const draft = useDomain("/api/v1/mission-draft/{path}", { params: { path: { path: from } } }, { refetchOnWindowFocus: false });
   return <Loading query={draft}>{(data) => <Builder initial={data} path={null} sha256={null} text={null} />}</Loading>;
+}
+
+function NewAnalysisPage({ from, mission, picks }: { from: string; mission: string; picks: Picks | null }) {
+  const draft = useDomainPost("/api/v1/mission-draft/analysis", picks ? { session_file: from, mission, picks } : null);
+  if (!picks) {
+    return (
+      <Alert color="red" title="The picked checkpoints cannot be read">
+        Pick them again on the mission's page.
+      </Alert>
+    );
+  }
+  return (
+    <Loading query={draft}>{(data) => <Builder initial={data} path={null} sha256={null} text={null} />}</Loading>
+  );
+}
+
+/** A recipe's `from_mission`, as the file says it (its experiments are made
+ * from that mission's checkpoints when it is compiled). */
+function FromMission({ origin, onRemove }: { origin: unknown; onRemove: () => void }) {
+  if (typeof origin !== "object" || origin === null) return null;
+  const { id, experiments, checkpoint, into } = origin as Record<string, unknown>;
+  return (
+    <Group gap="xs" aria-label="Checkpoints analysed">
+      <Badge variant="light" tt="none">
+        from mission
+      </Badge>
+      <AnchorLink to="/missions/$mission" params={{ mission: String(id) }} ff="monospace" size="xs">
+        {String(id)}
+      </AnchorLink>
+      <Text size="xs">
+        {Array.isArray(experiments) && experiments.length ? experiments.join(", ") : "every experiment"} · checkpoint{" "}
+        {Array.isArray(checkpoint) ? checkpoint.join(", ") : String(checkpoint ?? "latest")}
+        {into ? ` · into ${addressLabel(into as MissionAddress)}` : ""}
+      </Text>
+      <Button size="compact-xs" variant="subtle" color="red" onClick={onRemove}>
+        Remove
+      </Button>
+    </Group>
+  );
 }
 
 export function MissionFilePage({ path }: { path: string }) {

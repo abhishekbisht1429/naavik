@@ -12,6 +12,7 @@ import { ago, at } from "../../ui/format";
 import { AnchorLink, ButtonLink } from "../../ui/links";
 import { comparisonSearch } from "../comparisons/search";
 import { Loading } from "../../ui/Loading";
+import { MissionCheckpoints } from "./Checkpoints";
 import { OperationAction } from "../operations/OperationAction";
 import { OperationsTable } from "../operations/OperationsPage";
 import { StateBadge } from "../../ui/StateBadge";
@@ -131,6 +132,8 @@ export function MissionPage({ mission }: { mission: string }) {
           ))}
           <Title order={4}>Experiments</Title>
           <DataTable rows={data.experiments} columns={experimentColumns(mission)} rowKey={(row) => row.name} label="Experiments" />
+          <Title order={4}>Checkpoints</Title>
+          <MissionCheckpoints mission={mission} />
           {data.steps.length > 0 && (
             <>
               <Title order={4}>Setup steps</Title>

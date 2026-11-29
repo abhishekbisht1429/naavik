@@ -204,3 +204,15 @@ export function rowPlace(job: string, index: number, field: RowField, row: numbe
 export function launchOnly(problem: Problem): boolean {
   return problem.kind === "launch_only";
 }
+
+/** Checkpoints picked to analyse: source experiment -> iterations. */
+export type Picks = Record<string, number[]>;
+
+/** `value` as picks, or null when it is not experiment -> whole numbers. */
+export function picksOrNull(value: unknown): Picks | null {
+  if (!isRecord(value) || Object.keys(value).length === 0) return null;
+  const entries = Object.values(value);
+  return entries.every((item) => Array.isArray(item) && item.length > 0 && item.every((n) => Number.isInteger(n) && (n as number) >= 0))
+    ? (value as Picks)
+    : null;
+}

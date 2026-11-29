@@ -141,3 +141,85 @@ def test_a_draft_from_a_session_file_runs_it_as_launch_session_would(bridge):
     refused = api.get(f"/api/v1/mission-draft/{BASE}")
     assert (refused.status_code, refused.json()["code"]) == (400, "failed")
     assert "needs a project file" in refused.json()["message"]
+
+
+# A mission's checkpoints, and an analysis over those picked ------------------------------------
+
+
+def checkpointed_mission(api_root, monkeypatch, tmp_path):
+    """A mission on this machine with one checkpoint (iteration 4), its
+    receipt where the bridge reads receipts."""
+    from tests.launcher.test_from_mission import SOURCE, hand_made_mission, local_receipt
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    mission_dir = tmp_path / "missions" / SOURCE
+    checkpoint_dir = hand_made_mission(mission_dir)
+    receipts = local_receipt(tmp_path, mission_dir)
+    target = tmp_path / "state" / "naavik" / "submissions"
+    target.mkdir(parents=True)
+    (target / f"{SOURCE}.json").write_text((receipts / f"{SOURCE}.json").read_text())
+    return SOURCE, checkpoint_dir
+
+
+def test_a_missions_checkpoints_are_listed_where_it_ran_or_from_its_fetched_copy(bridge, monkeypatch, tmp_path):
+    from tests.launcher.test_from_mission import hand_made_mission
+
+    api, root = bridge
+    mission, checkpoint_dir = checkpointed_mission(root, monkeypatch, tmp_path)
+    listed = api.get(f"/api/v1/missions/{mission}/checkpoints")
+    assert listed.status_code == 200, listed.text
+    body = listed.json()
+    assert body["mission"] == mission and "read-only" in body["where"]
+    (experiment,) = body["experiments"]
+    assert experiment["experiment"] == "cpu/seeds/000"
+    assert experiment["variant"] == [{"address": {"path": ["session_config", "rng_seed"]}, "value": 41}]
+    assert experiment["checkpoints"] == [
+        {"path": str(checkpoint_dir), "iteration": 4, "total_iterations": None, "created_at": None}]
+
+    missing = api.get(f"/api/v1/missions/{mission}/checkpoints", params={"fetched_copy": True})
+    assert missing.status_code >= 400 and "fetched copy" in missing.json()["message"]
+    copied = hand_made_mission(root / "hpc-results" / mission)
+    fetched = api.get(f"/api/v1/missions/{mission}/checkpoints", params={"fetched_copy": True}).json()
+    assert fetched["where"].startswith("from its fetched copy")
+    assert fetched["experiments"][0]["checkpoints"][0]["path"] == str(copied)
+
+
+ANALYSIS_FILE = "configs/analysis.yaml"
+
+
+def test_picked_checkpoints_make_an_analysis_draft_that_previews_each_one(bridge, monkeypatch, tmp_path):
+    import yaml
+
+    api, root = bridge
+    mission, checkpoint_dir = checkpointed_mission(root, monkeypatch, tmp_path)
+    (root / ANALYSIS_FILE).write_text(yaml.safe_dump({"sessions": [{
+        "session_type": "analysis",
+        "session_config": {"rng_seed": 0, "sessions_dir": "./runs", "max_iterations": 1, "device": "cpu",
+                           "components_package": "my_project.components"},
+        "trained_model": {"model_checkpoint_path": "unset"}}]}))
+    commit(root, "analysis session")
+    drafted = api.post("/api/v1/mission-draft/analysis",
+                       json={"session_file": ANALYSIS_FILE, "mission": mission, "picks": {"cpu/seeds/000": [4]}})
+    assert drafted.status_code == 200, drafted.text
+    draft = drafted.json()
+    assert draft["base"] == {"config_file": ANALYSIS_FILE}
+    ((job, spec),) = draft["jobs"].items()
+    assert spec["recipes"] == [{"name": "at-4", "from_mission": {
+        "id": mission, "experiments": ["cpu/seeds/000"], "checkpoint": [4]}}]
+    body = api.post("/api/v1/mission-files/preview",
+                    json={"path": "missions/eval.yaml", "mission": draft, "host": "cluster"}).json()
+    assert [problem["kind"] for problem in body["problems"]] == ["launch_only"], body["problems"]
+    ((experiment),) = body["experiments"]
+    assert experiment["name"] == f"{job}/at-4/000"
+    assert (experiment["source"]["experiment"], experiment["source"]["iteration"],
+            experiment["source"]["checkpoint"]) == ("cpu/seeds/000", 4, str(checkpoint_dir))
+
+    draft["jobs"][job]["recipes"][0]["from_mission"]["checkpoint"] = [2]
+    body = api.post("/api/v1/mission-files/preview",
+                    json={"path": "missions/eval.yaml", "mission": draft, "host": "cluster"}).json()
+    located = [problem for problem in body["problems"] if problem["kind"] == "missing_reference"]
+    assert located and located[0]["location"]["path"] == ["jobs", job, "recipes", 0, "from_mission", "checkpoint"]
+    for picks in ({}, {"cpu/seeds/000": [1.5]}):
+        refused = api.post("/api/v1/mission-draft/analysis",
+                           json={"session_file": ANALYSIS_FILE, "mission": mission, "picks": picks})
+        assert refused.status_code in (400, 422), refused.text

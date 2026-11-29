@@ -60,6 +60,26 @@ def mission_draft(path: str, request: Request):
     return drafted(_existing(_config_file(path, root), path))
 
 
+class AnalysisPicks(ApiModel):
+    """Checkpoints of `mission` picked to analyse with the analysis session
+    file `session_file` (the repository's): source experiment -> iterations."""
+
+    session_file: str
+    mission: str
+    picks: dict[str, list[int]]
+
+
+@router.post("/mission-draft/analysis", response_model=dict[str, Any])
+def analysis_draft(body: AnalysisPicks, request: Request) -> Any:
+    """A new mission file's mapping analysing the picked checkpoints
+    (`actions.missions.analysis_draft`), for the builder to start from."""
+    from naavik.launcher.actions.missions import analysis_draft as drafted
+
+    root = _root(request)
+    return drafted(_existing(_config_file(body.session_file, root), body.session_file), body.mission,
+                   body.picks)
+
+
 @domain_route(router, "/mission-files/{path:path}", MissionFileView)
 def mission_file(path: str, request: Request):
     """A mission file of the repository, as written and as its mapping."""
@@ -99,6 +119,9 @@ class PreviewedExperiment(FromDomain):
     experiment: str
     variant: list[VariantEntry]
     config_file: str | None
+    #: The checkpoint it analyses (a recipe with `from_mission`): {mission,
+    #: experiment, checkpoint, iteration, into, variant}; None otherwise.
+    source: dict[str, Any] | None = None
 
 
 class Preview(Reported):

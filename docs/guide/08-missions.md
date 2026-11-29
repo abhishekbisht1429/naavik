@@ -281,6 +281,20 @@ control room never commits, and until then the page says so (**Launch**
 stays off). Launching runs `naavik launch MISSION_FILE` as the command
 line does.
 
+**Analysing a mission's checkpoints from the control room.** On a
+mission's page, **List its checkpoints** reads them as `naavik checkpoints`
+does (where the mission ran, read-only, or from its fetched copy here):
+each experiment with what it varied, and each checkpoint's iteration and
+when it was written. Tick the checkpoints to analyse (**Pick the latest of
+each** ticks each experiment's newest), choose the analysis session file,
+and **Analyse picked** opens the builder on a new mission file analysing
+exactly those: a recipe per set of iterations, each with its
+[`from_mission`](#analysing-another-missions-checkpoints-from_mission)
+(`checkpoint: [iterations]`). The builder shows each recipe's `from_mission`
+and, for each experiment it would launch, the checkpoint it analyses; pick
+the host it runs on (where the checkpoints are), then save, commit and
+launch it as any mission file.
+
 ### Analysing another mission's checkpoints: `from_mission`
 
 An [analysis session](07-analysis-sessions.md) evaluates one trained

@@ -186,6 +186,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/missions/{mission}/checkpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission Checkpoints
+         * @description Every complete checkpoint of the mission's experiments, read where it
+         *     ran (read-only), or (`fetched_copy`) from its copy in the repository's
+         *     `hpc-results/`, as `naavik checkpoints` does.
+         */
+        get: operations["mission_checkpoints_api_v1_missions__mission__checkpoints_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -595,6 +617,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mission-draft/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Analysis Draft
+         * @description A new mission file's mapping analysing the picked checkpoints
+         *     (`actions.missions.analysis_draft`), for the builder to start from.
+         */
+        post: operations["analysis_draft_api_v1_mission_draft_analysis_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mission-files/{path}": {
         parameters: {
             query?: never;
@@ -949,6 +992,21 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AnalysisPicks
+         * @description Checkpoints of `mission` picked to analyse with the analysis session
+         *     file `session_file` (the repository's): source experiment -> iterations.
+         */
+        AnalysisPicks: {
+            /** Session File */
+            session_file: string;
+            /** Mission */
+            mission: string;
+            /** Picks */
+            picks: {
+                [key: string]: number[];
+            };
+        };
+        /**
          * Attempt
          * @description One job that ran an experiment (`services.control.TaskJob`).
          */
@@ -1063,6 +1121,21 @@ export interface components {
             problems: components["schemas"]["ErrorProblem"][];
             /** Would Do */
             would_do: string[];
+        };
+        /**
+         * CheckpointView
+         * @description A complete checkpoint (`services.checkpoints.FoundCheckpoint`), from
+         *     its manifest.
+         */
+        CheckpointView: {
+            /** Path */
+            path: string;
+            /** Iteration */
+            iteration: number | null;
+            /** Total Iterations */
+            total_iterations: number | null;
+            /** Created At */
+            created_at: string | null;
         };
         /**
          * ColumnView
@@ -1302,6 +1375,20 @@ export interface components {
             iteration: number | null;
             /** Total Iterations */
             total_iterations: number | null;
+        };
+        /**
+         * ExperimentCheckpointsView
+         * @description An experiment, what it varied, and its complete checkpoints by iteration.
+         */
+        ExperimentCheckpointsView: {
+            /** Experiment */
+            experiment: string;
+            /** Variant */
+            variant: {
+                [key: string]: unknown;
+            }[];
+            /** Checkpoints */
+            checkpoints: components["schemas"]["CheckpointView"][];
         };
         /** ExperimentDetail */
         ExperimentDetail: {
@@ -1813,6 +1900,23 @@ export interface components {
                 [key: string]: unknown;
             })[];
         };
+        /**
+         * MissionCheckpointsView
+         * @description A mission's checkpoints (`actions.experiments.MissionCheckpoints`).
+         */
+        MissionCheckpointsView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Mission */
+            mission: string;
+            /** Where */
+            where: string;
+            /** Experiments */
+            experiments: components["schemas"]["ExperimentCheckpointsView"][];
+        };
         /** MissionFileList */
         MissionFileList: {
             /** Items */
@@ -2109,6 +2213,10 @@ export interface components {
             variant: components["schemas"]["VariantEntry"][];
             /** Config File */
             config_file: string | null;
+            /** Source */
+            source: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * ResolvedView
@@ -3029,6 +3137,39 @@ export interface operations {
             };
         };
     };
+    mission_checkpoints_api_v1_missions__mission__checkpoints_get: {
+        parameters: {
+            query?: {
+                fetched_copy?: boolean;
+            };
+            header?: never;
+            path: {
+                mission: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionCheckpointsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_runs_api_v1_runs_get: {
         parameters: {
             query?: {
@@ -3719,6 +3860,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    analysis_draft_api_v1_mission_draft_analysis_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisPicks"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
