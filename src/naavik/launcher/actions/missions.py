@@ -170,6 +170,41 @@ def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, rep
     return CompiledMission(compiled, repository, manifest_path)
 
 
+def _session_project(session_file: Path, needed_by: str):
+    """(the session file resolved, its repository, the repository's
+    project) for a session file launched or drafted as a mission
+    (`needed_by` says which, when there is no project file)."""
+    from naavik.launcher.config.schema import PROJECT_FILE, parse_project
+
+    config = Path(session_file).resolve()
+    if not config.is_file():
+        raise HpcError(f"{session_file} does not exist")
+    # The project is the repository holding the config.
+    repository = GitRepository(config.parent)
+    project_file = repository.root.resolve() / PROJECT_FILE
+    if not project_file.is_file():
+        raise HpcError(f"{needed_by} needs a project file: {project_file} does not exist "
+                       "(it holds the code, python_packages, and quick_run_defaults of the project)")
+    try:
+        project = parse_project(yaml.safe_load(project_file.read_text()), PROJECT_FILE)
+    except yaml.YAMLError as error:
+        raise HpcError(f"{PROJECT_FILE} is not valid YAML ({error})") from None
+    return config, repository, project
+
+
+def mission_draft(session_file: Path) -> dict:
+    """A mission file's mapping that runs the session file as it is: the
+    mission `naavik launch --session` makes of it (its project's
+    `quick_run_defaults`), for a person to grow into a sweep."""
+    from naavik.launcher.config.schema import PROJECT_FILE
+    from naavik.launcher.services import quick_run
+
+    config, repository, project = _session_project(session_file, "a mission drafted from a session file")
+    return quick_run.run_manifest(config=config.relative_to(repository.root.resolve()).as_posix(),
+                                  project=PROJECT_FILE, run_defaults=project.run_defaults,
+                                  overrides=[], note=None, gpus=None, walltime=None)
+
+
 @dataclass(frozen=True)
 class MissionPreview:
     """What a mission file's text would launch: its experiments (the plan's
@@ -233,25 +268,13 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     `overrides` (the command line's). `fetch_here`: data the host uploads
     is fetched on this machine when it is missing (False: only checked)."""
     from naavik.launcher.compile.compiler import compile_plan
-    from naavik.launcher.config.schema import PROJECT_FILE, parse_project
+    from naavik.launcher.config.schema import PROJECT_FILE
     from naavik.launcher.ports.targets import target_of_profile
     from naavik.launcher.services import quick_run
 
     check(cancellation, "compiling the mission")
-    config = Path(session_file).resolve()
-    if not config.is_file():
-        raise HpcError(f"{session_file} does not exist")
-    # The project is the repository holding the config.
-    repository = GitRepository(config.parent)
+    config, repository, project = _session_project(session_file, "naavik launch --session")
     root = repository.root.resolve()
-    project_file = root / PROJECT_FILE
-    if not project_file.is_file():
-        raise HpcError(f"naavik launch --session needs a project file: {project_file} does not exist "
-                       "(it holds the code, python_packages, and quick_run_defaults of the project)")
-    try:
-        project = parse_project(yaml.safe_load(project_file.read_text()), PROJECT_FILE)
-    except yaml.YAMLError as error:
-        raise HpcError(f"{PROJECT_FILE} is not valid YAML ({error})") from None
     if selection.host is None and project.run_defaults.target:
         selection = HostSelection(selection.hosts_file, project.run_defaults.target)
     profile = load_host(selection, report)

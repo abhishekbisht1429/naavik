@@ -2013,6 +2013,51 @@
         }
       }
     },
+    "/api/v1/mission-draft/{path}": {
+      "get": {
+        "tags": [
+          "mission files"
+        ],
+        "summary": "Mission Draft",
+        "description": "A new mission file's mapping that runs the session file `path` as it\nis (`actions.missions.mission_draft`: as `naavik launch --session`\nmakes it), for the builder to start from.",
+        "operationId": "mission_draft_api_v1_mission_draft__path__get",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Mission Draft Api V1 Mission Draft  Path  Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mission-files/{path}": {
       "get": {
         "tags": [

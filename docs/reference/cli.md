@@ -152,6 +152,7 @@ file of its working tree with `session_config` or `includes` at its top):
 | `/mission-files` | the mission files: every `.yaml` / `.yml` file of the working tree whose top lists `jobs` |
 | `/mission-files/PATH` | one: its text as written, its content's `sha256` and the mapping its YAML says (what a draft edits) |
 | `POST /mission-files/preview` | a draft (`{path, mission, host, jobs, recipes}`: the mapping as it would be saved at `path`) compiled for the host with every check a launch makes, nothing written or staged: the `experiments` it would launch (`name`, `group`: its job, `experiment`: its recipe, `variant` as `{address, value}`, `config_file`) and every problem, located (a refused `overrides` / `vary` entry at its row); `launch_only` problems (not committed as it is, uncommitted changes) leave the experiments listed, any other leaves none |
+| `/mission-draft/PATH` | a new mission file's mapping that runs the session file `PATH` as it is (the mission `naavik launch --session` makes of it: the project's `quick_run_defaults`), for the builder to start from; a repository without a project file `400 failed` |
 | `POST /mission-files` | a draft saved as a mission file (`{path, mission, expected_sha256}`, `201`): a new file (its folder made), or the existing mission file changed only where it differs, its comments and the text of the rest kept; saved with problems (preview says them), never committed; one without `jobs` `422`; an existing file that is not a mission file `409 conflict` |
 | `POST /configs/check` | an edit checked as `naavik launch --session` would (`{edit, host, note, gpus, walltime, fresh_env}`; every compiler check, the configs checked with the repository's code in their own process; no data fetched): its problems, each where it is (a conflict among them), or what launching would do |
 
@@ -219,7 +220,8 @@ run dev` and open the dev server's address with the bridge's `#token=...`
 (`NAAVIK_BRIDGE_PORT` when the bridge is not on 8790). The end-to-end
 flows (`bridge-ui/e2e/`, in a browser against a real bridge: a mission followed to
 its experiment; a session file edited, checked and launched on a local host,
-then cancelled and run again; a local mission's sessions compared, with their
+then cancelled and run again; a mission file built from a session file,
+previewed, saved, committed and launched; a local mission's sessions compared, with their
 curves drawn) run with the
 bridge's tests once the UI is built and its browser installed (`cd
 bridge-ui && npx playwright install --with-deps chromium`;
@@ -246,6 +248,13 @@ the session's instances of the component each names, the roles offering
 the components of their kind; Add component from the catalog, under its
 group when the session has that group (else at the top level), under a name the session does not have; and a YAML view of the
 whole session, applied as the fewest overrides over the base), the
+mission files and the sweep builder (`/mission-files`, a new one from a
+session file at `/mission-files/new?from=PATH`, one opened at
+`/mission-files/PATH`: each job's resources and each recipe's overrides
+and vary rows as forms, a row's address picked from the session's places,
+the experiments it would launch and its problems previewed as typing
+settles, each problem on its row; Save / Save as, the file's comments
+kept; Launch once it is committed), the
 operations, and an operation (what it was to do, its log as
 it runs, how it ended; Cancel while it runs). An action's button prepares
 it and shows what it would do; Confirm runs that, and only that (it is

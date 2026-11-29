@@ -255,6 +255,32 @@ jobs:
 - `note` (optional) says why the mission runs; it is kept in the receipt and
   in each experiment's run record.
 
+### Building a mission file in the control room
+
+`naavik bridge`'s **Mission files** page lists the repository's mission
+files and its session files. Start one from a session file and it begins as
+the mission `naavik launch --session` makes of it: one job with the project's
+`quick_run_defaults` resources, one recipe running the session as it is.
+Then, as forms:
+
+- each job's `per_experiment` resources;
+- recipes, added and removed, each with its `overrides` (set in each of its
+  experiments) and `vary` rows (an experiment per combination of their
+  values). A row's address is picked from the session's places, written as
+  the mission file needs it (`{component, path}` inside a component listed
+  in a group); a value is typed as JSON (`2`, `0.1`, `[1, 2]`), a plain word
+  as a string (`relu`), and a vary row's values separated by commas.
+
+As typing settles, the page shows the experiments the mission would launch
+on the host picked and every problem, each on the row it is about (an
+address the session refuses, for one). **Save** writes the mission file
+(**Save as** under another path); an existing one keeps its comments and
+the text of what you did not change, and is written over only when it is
+as you opened it. A saved file is launched once it is committed: the
+control room never commits, and until then the page says so (**Launch**
+stays off). Launching runs `naavik launch MISSION_FILE` as the command
+line does.
+
 ### Analysing another mission's checkpoints: `from_mission`
 
 An [analysis session](07-analysis-sessions.md) evaluates one trained

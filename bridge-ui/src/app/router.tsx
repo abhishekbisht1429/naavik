@@ -9,6 +9,7 @@ import { comparisonSearch } from "../features/comparisons/search";
 import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
 import { ExperimentPage } from "../features/experiments/ExperimentPage";
 import { HostPage, HostsPage } from "../features/hosts/HostsPage";
+import { MissionFilePage, MissionFilesPage, NewMissionFilePage } from "../features/missionFiles/MissionFilesPage";
 import { missionFilters } from "../features/missions/filters";
 import { MissionPage } from "../features/missions/MissionPage";
 import { MissionsPage } from "../features/missions/MissionsPage";
@@ -131,6 +132,32 @@ const config = createRoute({
   },
 });
 
+// As /configs: the list is the index, so a splat is always a file.
+const missionFiles = createRoute({ getParentRoute: () => root, path: "/mission-files" });
+
+const missionFileList = createRoute({ getParentRoute: () => missionFiles, path: "/", component: MissionFilesPage });
+
+const newMissionFile = createRoute({
+  getParentRoute: () => missionFiles,
+  path: "new",
+  validateSearch: (search: Record<string, unknown>): { from: string } => ({
+    from: typeof search.from === "string" ? search.from : "",
+  }),
+  component: function NewMissionFile() {
+    const { from } = newMissionFile.useSearch();
+    return <NewMissionFilePage key={from} from={from} />;
+  },
+});
+
+const missionFile = createRoute({
+  getParentRoute: () => missionFiles,
+  path: "$",
+  component: function MissionFile() {
+    const path = missionFile.useParams()._splat ?? "";
+    return <MissionFilePage key={path} path={path} />;
+  },
+});
+
 export const routeTree = root.addChildren([
   home,
   missions,
@@ -145,6 +172,7 @@ export const routeTree = root.addChildren([
   operations,
   operation,
   configs.addChildren([configList, config]),
+  missionFiles.addChildren([missionFileList, newMissionFile, missionFile]),
 ]);
 
 export const router = createRouter({ routeTree });

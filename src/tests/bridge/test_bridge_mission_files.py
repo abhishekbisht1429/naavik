@@ -125,3 +125,19 @@ def test_a_launch_names_exactly_one_thing_and_only_its_options(bridge, request_b
     api, _ = bridge
     response = api.post("/api/v1/operations/launch/prepare", json=request_body)
     assert response.status_code == 422, response.text
+
+
+def test_a_draft_from_a_session_file_runs_it_as_launch_session_would(bridge):
+    api, root = bridge
+    draft = api.get(f"/api/v1/mission-draft/{BASE}")
+    assert draft.status_code == 200, draft.text
+    mission = draft.json()
+    assert mission["base"] == {"config_file": BASE} and mission["project_file"] == PROJECT_FILE
+    ((job, spec),) = mission["jobs"].items()
+    assert spec["per_experiment"] == RESOURCES and [recipe["name"] for recipe in spec["recipes"]] == ["base"]
+    body = api.post("/api/v1/mission-files/preview", json={"path": SWEEP, "mission": mission, "host": "cluster"}).json()
+    assert [item["name"] for item in body["experiments"]] == [f"{job}/base/000"]
+    (root / PROJECT_FILE).unlink()
+    refused = api.get(f"/api/v1/mission-draft/{BASE}")
+    assert (refused.status_code, refused.json()["code"]) == (400, "failed")
+    assert "needs a project file" in refused.json()["message"]

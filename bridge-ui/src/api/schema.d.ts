@@ -573,6 +573,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mission-draft/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission Draft
+         * @description A new mission file's mapping that runs the session file `path` as it
+         *     is (`actions.missions.mission_draft`: as `naavik launch --session`
+         *     makes it), for the builder to start from.
+         */
+        get: operations["mission_draft_api_v1_mission_draft__path__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mission-files/{path}": {
         parameters: {
             query?: never;
@@ -3674,6 +3696,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SavedMission"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mission_draft_api_v1_mission_draft__path__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description an error, in the one shape */

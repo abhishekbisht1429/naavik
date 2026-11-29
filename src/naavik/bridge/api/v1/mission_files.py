@@ -19,7 +19,7 @@ from fastapi import APIRouter, Request
 from naavik.bridge.api.errors import ErrorProblem
 from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.paths import ConfinedFiles
-from naavik.bridge.api.v1.configs import _existing, _problems, _root, _shown, writable_path
+from naavik.bridge.api.v1.configs import _config_file, _existing, _problems, _root, _shown, writable_path
 from naavik.bridge.api.v1.routing import FromDomain, Reading, Reported, domain_route
 
 router = APIRouter(tags=["mission files"])
@@ -47,6 +47,17 @@ class MissionFileView(ApiModel):
     sha256: str
     text: str
     mission: dict[str, Any]
+
+
+@domain_route(router, "/mission-draft/{path:path}", dict[str, Any])
+def mission_draft(path: str, request: Request):
+    """A new mission file's mapping that runs the session file `path` as it
+    is (`actions.missions.mission_draft`: as `naavik launch --session`
+    makes it), for the builder to start from."""
+    from naavik.launcher.actions.missions import mission_draft as drafted
+
+    root = _root(request)
+    return drafted(_existing(_config_file(path, root), path))
 
 
 @domain_route(router, "/mission-files/{path:path}", MissionFileView)

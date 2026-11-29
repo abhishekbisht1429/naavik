@@ -117,3 +117,19 @@ def test_a_mission_from_a_cluster_is_fetched_and_compared_in_a_browser(on_a_clus
 def test_a_hosts_page_in_a_browser(busy_host, bridge_repository):  # noqa: F811
     batch_dir, _ = busy_host
     run_flows(bridge_repository, "hosts.spec.ts", MISSION=batch_dir.name, EXPERIMENT="cpu/seeds/000")
+
+
+def test_a_mission_file_is_built_saved_and_launched_in_a_browser(tmp_path, here, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("TRAINING_FRAMEWORK_CODE_CHECK", "1")
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    root = project(tmp_path)
+    run_flows(root, "mission-builder.spec.ts", SESSION_FILE=BASE)
+    saved = root / "missions" / "base.yaml"
+    assert "rng_seed" in saved.read_text()
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "the sweep"],
+                   cwd=root, check=True)
+    run_flows(root, "mission-launch.spec.ts", MISSION_FILE="missions/base.yaml")
+    assert list((tmp_path / "here" / "batches").rglob("receipt.json"))

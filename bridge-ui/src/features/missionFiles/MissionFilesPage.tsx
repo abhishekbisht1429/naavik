@@ -1,0 +1,392 @@
+/** The sweep builder: a mission file made from a session file, or one of
+ * the repository's opened, as forms (its jobs' resources, each recipe's
+ * overrides and vary rows, their addresses picked from the session's
+ * places); the experiments it would launch and its problems previewed as
+ * typing settles; saved with the file's comments kept; launched once it is
+ * committed (the bridge never commits). */
+
+import { ActionIcon, Alert, Badge, Button, Code, Group, Paper, Select, Stack, Text, TextInput, Title } from "@mantine/core";
+import { useMemo, useState } from "react";
+
+import { useDomain, useDomainChange, useDomainPost } from "../../api/hooks";
+import type { Model } from "../../api/models";
+import { DataTable, columnsOf } from "../../ui/DataTable";
+import { useDebounced } from "../../ui/debounce";
+import { ErrorPanel } from "../../ui/ErrorPanel";
+import { AnchorLink } from "../../ui/links";
+import { Loading } from "../../ui/Loading";
+import { OperationAction } from "../operations/OperationAction";
+import {
+  addressKey,
+  addressLabel,
+  addressOfRow,
+  baseFileOf,
+  jobsOf,
+  launchOnly,
+  type Mission,
+  type MissionAddress,
+  type Problem,
+  problemsAt,
+  recipesOf,
+  type RowField,
+  rowPlace,
+  rowsOf,
+  valueOf,
+  valuesOf,
+  valuesText,
+  valueText,
+  withPerExperiment,
+  withRecipeAdded,
+  withRecipeKey,
+  withRecipeRemoved,
+  withRowAdded,
+  withRowAddress,
+  withRowRemoved,
+  withRowValue,
+} from "./draft";
+
+/** How long typing settles before the draft is previewed again. */
+export const PREVIEW_AFTER_MS = 400;
+
+type Experiment = Model<"PreviewedExperiment">;
+type Change = (change: (mission: Mission) => Mission) => void;
+
+function Problems({ problems }: { problems: Problem[] }) {
+  return problems.map((problem) => (
+    <Text key={`${problem.kind}:${problem.message}`} size="xs" c={launchOnly(problem) ? "yellow.8" : "red"}>
+      {problem.message}
+    </Text>
+  ));
+}
+
+/** An address picked from the session's places (the row's own kept as an
+ * option when the session has no such place: the preview says why). */
+function AddressPicker({ places, address, label, onPick }: {
+  places: MissionAddress[];
+  address: MissionAddress | null;
+  label: string;
+  onPick: (address: MissionAddress) => void;
+}) {
+  const options = useMemo(() => {
+    const listed = places.map((place) => ({ value: addressKey(place), label: addressLabel(place) }));
+    if (address && !listed.some((option) => option.value === addressKey(address))) {
+      listed.unshift({ value: addressKey(address), label: addressLabel(address) });
+    }
+    return listed;
+  }, [places, address]);
+  const byKey = useMemo(() => new Map([...places, ...(address ? [address] : [])].map((place) => [addressKey(place), place])), [places, address]);
+  return (
+    <Select
+      size="xs"
+      searchable
+      aria-label={label}
+      placeholder="pick a value of the session"
+      data={options}
+      value={address ? addressKey(address) : null}
+      onChange={(key) => {
+        const picked = key ? byKey.get(key) : undefined;
+        if (picked) onPick(picked);
+      }}
+      miw={260}
+    />
+  );
+}
+
+function Rows({ job, index, field, rows, places, problems, change }: {
+  job: string;
+  index: number;
+  field: RowField;
+  rows: Record<string, unknown>[];
+  places: MissionAddress[];
+  problems: Problem[];
+  change: Change;
+}) {
+  const what = field === "vary" ? "Vary" : "Override";
+  return (
+    <Stack gap={4}>
+      {rows.map((row, at) => {
+        // Keyed by place and count: a row removed remounts those after it,
+        // so a typed value never stays on another row.
+        const name = `${at}:${rows.length}`;
+        return (
+          <Stack key={name} gap={2}>
+            <Group gap="xs" wrap="nowrap">
+              <AddressPicker
+                places={places}
+                address={addressOfRow(row)}
+                label={`${what} ${at + 1} of recipe ${index + 1} in ${job}: address`}
+                onPick={(address) => change((mission) => withRowAddress(mission, job, index, field, at, address))}
+              />
+              <TextInput
+                size="xs"
+                aria-label={`${what} ${at + 1} of recipe ${index + 1} in ${job}: ${field === "vary" ? "values" : "value"}`}
+                placeholder={field === "vary" ? "1, 2, 3" : "value"}
+                defaultValue={field === "vary" ? valuesText(row.values) : valueText(row.value)}
+                onChange={(event) => {
+                  const text = event.currentTarget.value;
+                  change((mission) => withRowValue(mission, job, index, field, at, field === "vary" ? valuesOf(text) : valueOf(text)));
+                }}
+              />
+              <ActionIcon
+                size="sm"
+                variant="subtle"
+                color="gray"
+                aria-label={`Remove ${what.toLowerCase()} ${at + 1} of recipe ${index + 1} in ${job}`}
+                onClick={() => change((mission) => withRowRemoved(mission, job, index, field, at))}
+              >
+                ×
+              </ActionIcon>
+            </Group>
+            <Problems problems={problemsAt(problems, rowPlace(job, index, field, at), true)} />
+          </Stack>
+        );
+      })}
+      <Group>
+        <Button size="compact-xs" variant="subtle" onClick={() => change((mission) => withRowAdded(mission, job, index, field))}>
+          Add {field === "vary" ? "a vary row" : "an override"} to recipe {index + 1} in {job}
+        </Button>
+      </Group>
+    </Stack>
+  );
+}
+
+function JobForm({ name, mission, places, problems, change }: {
+  name: string;
+  mission: Mission;
+  places: MissionAddress[];
+  problems: Problem[];
+  change: Change;
+}) {
+  const job = jobsOf(mission).find(([found]) => found === name)?.[1] ?? {};
+  const resources = job.per_experiment ?? {};
+  return (
+    <Paper withBorder p="sm" aria-label={`Job ${name}`}>
+      <Stack gap="sm">
+        <Group gap="xs">
+          <Text fw={600}>job</Text>
+          <Code>{name}</Code>
+        </Group>
+        <Group gap="xs" aria-label={`Each experiment of ${name} gets`}>
+          {Object.entries(resources).map(([key, value]) => (
+            <TextInput
+              key={key}
+              size="xs"
+              w={110}
+              label={key}
+              defaultValue={valueText(value)}
+              onChange={(event) => {
+                const text = event.currentTarget.value;
+                change((current) => withPerExperiment(current, name, key, valueOf(text)));
+              }}
+            />
+          ))}
+        </Group>
+        <Problems problems={problemsAt(problems, ["jobs", name, "per_experiment"], true)} />
+        {recipesOf(job).map((recipe, index, recipes) => (
+          <Paper key={`${index}:${recipes.length}`} withBorder p="xs" aria-label={`Recipe ${index + 1} in ${name}`}>
+            <Stack gap="xs">
+              <Group justify="space-between">
+                <TextInput
+                  size="xs"
+                  label="recipe"
+                  defaultValue={String(recipe.name ?? "")}
+                  onChange={(event) => {
+                    const text = event.currentTarget.value;
+                    change((current) => withRecipeKey(current, name, index, "name", text));
+                  }}
+                />
+                <Button size="compact-xs" variant="subtle" color="red" onClick={() => change((current) => withRecipeRemoved(current, name, index))}>
+                  Remove recipe {index + 1}
+                </Button>
+              </Group>
+              <Text size="xs" c="dimmed">
+                overrides: set in each of its experiments
+              </Text>
+              <Rows job={name} index={index} field="overrides" rows={rowsOf(recipe, "overrides")} places={places} problems={problems} change={change} />
+              <Text size="xs" c="dimmed">
+                vary: an experiment per combination of these values
+              </Text>
+              <Rows job={name} index={index} field="vary" rows={rowsOf(recipe, "vary")} places={places} problems={problems} change={change} />
+              <Problems problems={problemsAt(problems, ["jobs", name, "recipes", index])} />
+            </Stack>
+          </Paper>
+        ))}
+        <Group>
+          <Button size="xs" variant="light" onClick={() => change((current) => withRecipeAdded(current, name))}>
+            Add a recipe to {name}
+          </Button>
+        </Group>
+      </Stack>
+    </Paper>
+  );
+}
+
+function experimentColumns() {
+  const column = columnsOf<Experiment>();
+  return [
+    column.accessor("name", { header: "Experiment", cell: (cell) => <Code>{cell.getValue()}</Code> }),
+    column.accessor(
+      (experiment) => experiment.variant.map((entry) => `${addressLabel(entry.address as MissionAddress)}=${valueText(entry.value)}`).join(", "),
+      { id: "variant", header: "Varies" },
+    ),
+  ];
+}
+
+function Builder({ initial, path: openedPath, sha256, text }: {
+  initial: Mission;
+  /** The file it was read from; null: a new one. */
+  path: string | null;
+  sha256: string | null;
+  text: string | null;
+}) {
+  const [mission, setMission] = useState<Mission>(initial);
+  const [path, setPath] = useState(openedPath ?? `missions/${String(initial.name ?? "mission")}.yaml`);
+  const [saved, setSaved] = useState<{ path: string; sha256: string; mission: Mission } | null>(
+    openedPath && sha256 ? { path: openedPath, sha256, mission: initial } : null,
+  );
+  const [host, setHost] = useState<string | null>(null);
+  const change: Change = (step) => setMission((current) => step(current));
+  const hosts = useDomain("/api/v1/hosts", {});
+  const baseFile = baseFileOf(mission);
+  const addresses = useDomain(
+    "/api/v1/session-addresses/{path}",
+    { params: { path: { path: baseFile ?? "" } } },
+    { enabled: baseFile !== null },
+  );
+  const places = useMemo(() => (addresses.data?.places ?? []).map((place) => place.address), [addresses.data]);
+  const draft = useMemo(() => ({ path, mission, host }), [path, mission, host]);
+  const settled = useDebounced(draft, PREVIEW_AFTER_MS);
+  const preview = useDomainPost("/api/v1/mission-files/preview", settled);
+  const problems = preview.data?.problems ?? [];
+  const save = useDomainChange("/api/v1/mission-files");
+  const unsaved = !saved || saved.path !== path || JSON.stringify(saved.mission) !== JSON.stringify(mission);
+  const blocking = problems.filter((problem) => !launchOnly(problem));
+  const unplaced = problems.filter((problem) => !problem.location?.path?.length);
+  const onSave = () =>
+    save.mutate(
+      { path, mission, expected_sha256: saved && saved.path === path ? saved.sha256 : null },
+      { onSuccess: (written) => setSaved({ path: written.path, sha256: written.sha256, mission }) },
+    );
+  return (
+    <Stack>
+      <Group justify="space-between">
+        <Title order={3}>{openedPath ? <Code fz="inherit">{openedPath}</Code> : "New mission file"}</Title>
+        <AnchorLink to="/mission-files" size="sm">
+          all mission files
+        </AnchorLink>
+      </Group>
+      {baseFile && (
+        <Text size="sm" c="dimmed">
+          from the session file <Code>{baseFile}</Code>
+        </Text>
+      )}
+      <Group align="end">
+        <TextInput label="Mission file" w={360} value={path} onChange={(event) => setPath(event.currentTarget.value)} />
+        <Select
+          label="Previewed for host"
+          placeholder="the default host"
+          clearable
+          data={(hosts.data?.items ?? []).map((item) => item.name)}
+          value={host}
+          onChange={setHost}
+        />
+        <Button onClick={onSave} loading={save.isPending} disabled={!unsaved}>
+          {saved && saved.path !== path ? "Save as" : "Save"}
+        </Button>
+        {saved && (
+          <OperationAction
+            kind="launch"
+            label="Launch"
+            variant="filled"
+            request={{ mission_file: saved.path, host }}
+            disabled={unsaved || problems.length > 0}
+          />
+        )}
+      </Group>
+      {save.error && <ErrorPanel error={save.error} title="Not saved" />}
+      {saved && !unsaved && problems.some(launchOnly) && blocking.length === 0 && (
+        <Alert color="yellow" title="Commit it to launch it">
+          <Text size="sm">
+            Saved as <Code>{saved.path}</Code>. A mission runs an exact commit: commit the file (and any other change) in
+            the repository, then Launch.
+          </Text>
+        </Alert>
+      )}
+      {preview.error && <ErrorPanel error={preview.error} title="It cannot be previewed" />}
+      {jobsOf(mission).map(([name]) => (
+        <JobForm key={name} name={name} mission={mission} places={places} problems={problems} change={change} />
+      ))}
+      <Title order={5}>
+        It would launch{" "}
+        <Badge variant="light" tt="none">
+          {preview.data?.experiments.length ?? 0} experiments
+        </Badge>
+      </Title>
+      <Problems problems={unplaced} />
+      <DataTable rows={preview.data?.experiments ?? []} columns={experimentColumns()} rowKey={(row) => row.name} label="Experiments" />
+      {text !== null && (
+        <details>
+          <summary>The file as it was read</summary>
+          <Code block>{text}</Code>
+        </details>
+      )}
+    </Stack>
+  );
+}
+
+/** A new mission file that starts as the session file `from` runs alone. */
+export function NewMissionFilePage({ from }: { from: string }) {
+  const draft = useDomain("/api/v1/mission-draft/{path}", { params: { path: { path: from } } }, { refetchOnWindowFocus: false });
+  return <Loading query={draft}>{(data) => <Builder initial={data} path={null} sha256={null} text={null} />}</Loading>;
+}
+
+export function MissionFilePage({ path }: { path: string }) {
+  const file = useDomain("/api/v1/mission-files/{path}", { params: { path: { path } } }, { refetchOnWindowFocus: false });
+  return (
+    <Loading query={file}>
+      {(data) => <Builder initial={data.mission} path={data.path} sha256={data.sha256} text={data.text} />}
+    </Loading>
+  );
+}
+
+export function MissionFilesPage() {
+  const files = useDomain("/api/v1/mission-files", {});
+  const sessions = useDomain("/api/v1/configs", {});
+  return (
+    <Stack>
+      <Title order={3}>Mission files</Title>
+      <Text size="sm" c="dimmed">
+        A mission file says which experiments to run: open one to change it, or start one from a session file and add
+        recipes, overrides and the values to vary.
+      </Text>
+      <Loading query={files}>
+        {(data) => (
+          <Stack gap={4} aria-label="Mission files">
+            {data.items.length === 0 && (
+              <Text size="sm" c="dimmed">
+                no mission files in the repository
+              </Text>
+            )}
+            {data.items.map((path) => (
+              <AnchorLink key={path} to="/mission-files/$" params={{ _splat: path }} ff="monospace" size="sm">
+                {path}
+              </AnchorLink>
+            ))}
+          </Stack>
+        )}
+      </Loading>
+      <Title order={5}>New from a session file</Title>
+      <Loading query={sessions}>
+        {(data) => (
+          <Stack gap={4} aria-label="Start from a session file">
+            {data.map((file) => (
+              <AnchorLink key={file.path} to="/mission-files/new" search={{ from: file.path }} ff="monospace" size="sm">
+                {file.path}
+              </AnchorLink>
+            ))}
+          </Stack>
+        )}
+      </Loading>
+    </Stack>
+  );
+}

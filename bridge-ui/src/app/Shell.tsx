@@ -14,6 +14,7 @@ const PAGES = [
   { to: "/comparisons", label: "Comparisons" },
   { to: "/hosts", label: "Hosts" },
   { to: "/configs", label: "Configs" },
+  { to: "/mission-files", label: "Mission files" },
   { to: "/operations", label: "Operations" },
 ] as const;
 
