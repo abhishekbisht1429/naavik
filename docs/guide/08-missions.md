@@ -312,6 +312,19 @@ note: eval/test-set: short/base/003 of arch-... has no complete checkpoint; left
 ok: 6 experiment(s) in 1 job(s); commit ...
 ```
 
+- **What there is to choose from:** `naavik checkpoints <id>` lists every
+  complete checkpoint of the training mission, each experiment with what it
+  varied and each checkpoint's iteration and when it was written (read from
+  the manifests on its host; `--fetched-copy` reads `./hpc-results/<id>`
+  instead).
+
+  ```text
+  $ naavik checkpoints arch-20261118T090000Z-9e04101571a2
+  arch-20261118T090000Z-9e04101571a2 on cluster (read-only)
+  short/base/000  (optimizer: optimizer.kwargs.lr=0.001): 2 checkpoints
+    1000/2000  2026-11-18T10:12:40+00:00  /scratch/.../checkpoints/iteration_1000
+    2000/2000  2026-11-18T11:02:13+00:00  /scratch/.../checkpoints/iteration_2000
+  ```
 - **One experiment per checkpoint**, with the checkpoint's path written at
   `into`. `checkpoint: latest` takes each source experiment's newest
   complete checkpoint; `all` takes every one. It combines with `overrides`

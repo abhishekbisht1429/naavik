@@ -24,6 +24,9 @@ class FoundCheckpoint(NamedTuple):
     #: The iterations the run was resolved to; None for a checkpoint written
     #: before manifests recorded it.
     total_iterations: int | None = None
+    #: When it was written (the manifest's `created_at`, ISO 8601); None when
+    #: it was not read.
+    created_at: str | None = None
 
 
 class FoundConfigs(dict):
@@ -38,8 +41,8 @@ class FoundConfigs(dict):
 
 # For each task: every complete checkpoint directory (one with manifest.json;
 # directories still being written end in `.tmp`) with its iteration and the
-# run's total iterations, and the task's config. Lines:
-# `K <task> <relative dir> <iteration> <total iterations>`,
+# run's total iterations and when it was written, and the task's config. Lines:
+# `K <task> <relative dir> <iteration> <total iterations> <created_at>`,
 # `C <task> <base64 config.yaml>`.
 _FIND = r'''
 cd "$1" || exit 3
@@ -51,7 +54,8 @@ for t in "$@"; do
     [ -f "$d/manifest.json" ] || continue
     it=$(grep -o '"iteration": *[0-9]*' "$d/manifest.json" | head -1 | grep -o '[0-9]*$')
     total=$(grep -o '"total_iterations": *[0-9]*' "$d/manifest.json" | head -1 | grep -o '[0-9]*$')
-    printf 'K\t%s\t%s\t%s\t%s\n' "$t" "$d" "$it" "$total"
+    at=$(grep -o '"created_at": *"[^"]*"' "$d/manifest.json" | head -1 | sed 's/.*: *"//; s/"$//')
+    printf 'K\t%s\t%s\t%s\t%s\t%s\n' "$t" "$d" "$it" "$total" "$at"
   done
   [ -f "tasks/$t/config.yaml" ] && printf 'C\t%s\t%s\n' "$t" "$(base64 < "tasks/$t/config.yaml" | tr -d '\n')"
 done
@@ -71,9 +75,9 @@ def find_checkpoints(executor, batch_dir: str, tasks: list[str]):
         raise HpcError(f"cannot list checkpoints in {batch_dir}: {result.stderr.strip()}")
     for line in result.stdout.splitlines():
         parts = line.split("\t")
-        if parts[0] == "K" and len(parts) == 5 and parts[1] in checkpoints:
+        if parts[0] == "K" and len(parts) == 6 and parts[1] in checkpoints:
             checkpoints[parts[1]].append(FoundCheckpoint(
-                f"{batch_dir}/{parts[2]}", _count(parts[3]), _count(parts[4]),
+                f"{batch_dir}/{parts[2]}", _count(parts[3]), _count(parts[4]), parts[5] or None,
             ))
         elif parts[0] == "C" and len(parts) == 3:
             try:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import socket
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -542,3 +543,56 @@ def experiment_detail(mission: str, experiment: str, *, receipts_dir: Path | Non
     return ExperimentDetail(found.target, row, configs.get(experiment),
                             configs.texts.get(experiment), jobs[experiment],
                             checkpoints[experiment])
+
+
+@dataclass(frozen=True)
+class ExperimentCheckpoints:
+    """One experiment of a mission, what it varied, and its complete
+    checkpoints (`services.checkpoints.FoundCheckpoint`), by iteration."""
+
+    experiment: str
+    #: Its varied values, as its plan has them ([{address, value}]).
+    variant: tuple
+    checkpoints: tuple
+
+
+@dataclass(frozen=True)
+class MissionCheckpoints:
+    """A mission's experiments with their complete checkpoints, and where
+    they were read."""
+
+    mission: str
+    where: str
+    experiments: tuple[ExperimentCheckpoints, ...]
+
+
+def mission_checkpoints(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
+                        report: Reporter, experiments: Sequence[str] = (),
+                        fetched: str | os.PathLike | None = None) -> MissionCheckpoints:
+    """Every complete checkpoint of a mission's experiments (those matching
+    the globs `experiments`; none given: all), each with its iteration, the
+    run's iterations and when it was written, from its manifest (no tensor is
+    read). Read where the mission ran, read-only; `fetched`: from its copy
+    brought back by `naavik fetch` into that folder instead, the host not
+    asked."""
+    import fnmatch
+
+    from naavik.launcher.services.resume import task_index
+    from naavik.launcher.services.source_mission import fetched_copy, read_checkpoints
+
+    if fetched is not None:
+        executor, mission_dir, names = fetched_copy(mission, fetched)
+        where = f"from its fetched copy {mission_dir}"
+    else:
+        _, data = load_receipt(mission, receipts_dir)
+        found = mission_on_host(data, selection, report)
+        executor, mission_dir = found.ports.executor, data["batch_dir"]
+        names = list(task_index(found.files.tables))
+        where = f"on {found.target} (read-only)"
+    if experiments:
+        names = [name for name in names if any(fnmatch.fnmatchcase(name, glob) for glob in experiments)]
+    found_checkpoints, variants = read_checkpoints(executor, mission_dir, names, mission)
+    return MissionCheckpoints(mission, where, tuple(
+        ExperimentCheckpoints(name, tuple(variants.get(name, ())), tuple(sorted(
+            found_checkpoints.get(name, []), key=lambda item: (item.iteration is None, item.iteration or 0, item.path))))
+        for name in names))

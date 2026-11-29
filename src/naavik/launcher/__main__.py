@@ -385,6 +385,20 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                        help="the hosts file (default: $XDG_CONFIG_HOME/naavik/hosts.yaml)")
     hosts.add_argument("--json", action="store_true", help="print JSON instead of a table")
     receipts(hosts)
+    listed = add("checkpoints", help="list a mission's complete checkpoints",
+                 description="List every complete checkpoint of a mission's experiments: each one's "
+                             "iteration, the run's iterations and when it was written, from its "
+                             "manifest (no tensor is read), with what each experiment varied. "
+                             "Read on the mission's host, read-only.")
+    listed.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+    listed.add_argument("--experiment", dest="experiments", action="append", default=[], metavar="GLOB",
+                        help="only experiments whose name matches GLOB (repeatable)")
+    listed.add_argument("--fetched-copy", dest="fetched", nargs="?", const="hpc-results", default=None,
+                        metavar="DIR", help="read its copy brought back by `naavik fetch` (in DIR, "
+                                            "default hpc-results) instead of asking its host")
+    listed.add_argument("--json", action="store_true", help="print JSON instead of a table")
+    receipts(listed)
+    host_options(listed)
     probe = add("show-site-interpreter",
                 help="print the site interpreter's identity on the host, for "
                      "python_environment.site_interpreter")
@@ -874,6 +888,42 @@ def _hosts(args) -> int:
     return 0
 
 
+def checkpoints_json(listed) -> dict:
+    """`actions.experiments.MissionCheckpoints` as `naavik checkpoints --json` prints it."""
+    return {"mission": listed.mission, "where": listed.where, "experiments": [
+        {"experiment": item.experiment, "variant": list(item.variant), "checkpoints": [
+            checkpoint._asdict() for checkpoint in item.checkpoints]} for item in listed.experiments]}
+
+
+def _checkpoints(args) -> int:
+    from naavik.launcher.actions.experiments import mission_checkpoints
+
+    listed = mission_checkpoints(args.batch_id, receipts_dir=args.receipts, selection=_selection(args),
+                                 report=_REPORT, experiments=args.experiments, fetched=args.fetched)
+    if args.json:
+        print(json.dumps(checkpoints_json(listed), indent=2))
+        return 0
+    print(f"{listed.mission} {listed.where}")
+    for item in listed.experiments:
+        varied = ", ".join(f"{_address_text(entry.get('address'))}={entry.get('value')}" for entry in item.variant)
+        print(f"{item.experiment}{f'  ({varied})' if varied else ''}: "
+              f"{len(item.checkpoints)} checkpoint{'' if len(item.checkpoints) == 1 else 's'}")
+        for checkpoint in item.checkpoints:
+            of = f"/{checkpoint.total_iterations}" if checkpoint.total_iterations is not None else ""
+            iteration = "?" if checkpoint.iteration is None else checkpoint.iteration
+            print(f"  {iteration}{of}  {checkpoint.created_at or '-'}  {checkpoint.path}")
+    return 0
+
+
+def _address_text(address) -> str:
+    from naavik.launcher.config import address as addresses
+
+    if not isinstance(address, dict):
+        return str(address)
+    parsed, problems = addresses.parse_address(address, "variant")
+    return parsed.describe() if parsed is not None and not problems else str(address)
+
+
 def _usage_text(usage) -> str:
     """A host's usage as the terminal shows it."""
     def memory(gpu):
@@ -1021,6 +1071,8 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
             return _logs(args)
         if args.command == "events":
             return _events(args)
+        if args.command == "checkpoints":
+            return _checkpoints(args)
         if args.command == "hosts":
             return _hosts(args)
         if args.command == "run":

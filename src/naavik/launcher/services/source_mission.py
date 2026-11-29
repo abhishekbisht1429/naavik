@@ -34,13 +34,11 @@ def read_source_mission(mission_id: str, profile, *, receipts_dir=None, fetched=
 
 
 def _read(mission_id, profile, receipts_dir, fetched, require_tools):
-    from naavik.launcher.ports.local import LocalExecutor
     from naavik.launcher.ports.targets import (
         ports_for,
         target_of_profile,
         target_of_receipt,
     )
-    from naavik.launcher.services.checkpoints import find_checkpoints
     from naavik.launcher.services.resume import task_index
     from naavik.launcher.services.status import fetch_batches, missing_files
 
@@ -65,28 +63,47 @@ def _read(mission_id, profile, receipts_dir, fetched, require_tools):
         names = list(task_index(files.tables))
         where = f"on host '{profile.name}' (read-only)"
     elif host.is_local:
-        copy = os.path.abspath(os.path.join(fetched, mission_id))
-        if not os.path.isdir(copy):
-            raise HpcError(
-                f"{mission_id} ran on {source}, and this mission runs on this machine: fetch "
-                f"it here first (`naavik fetch {mission_id}`; add --checkpoints all for "
-                f"checkpoint: all) (looked at {copy})")
-        names = list(task_index(_tables(copy)))
-        if not names:
-            raise HpcError(f"the fetched copy {copy} has no experiment tables (groups/*/tasks.tsv)")
-        executor, mission_dir = LocalExecutor(), copy
-        where = f"from its fetched copy {copy}"
+        executor, mission_dir, names = fetched_copy(
+            mission_id, fetched, missing=f"{mission_id} ran on {source}, and this mission runs on "
+            f"this machine: fetch it here first (`naavik fetch {mission_id}`; add --checkpoints "
+            "all for checkpoint: all)")
+        where = f"from its fetched copy {mission_dir}"
     else:
         raise HpcError(
             f"{mission_id} ran on {source}, but this mission runs on host '{profile.name}' "
             f"({host}): an analysis runs where its checkpoints are. Launch it on {source}, "
             f"or fetch {mission_id} and launch it on this machine")
-    found, _ = find_checkpoints(executor, mission_dir, names)
+    found, variants = read_checkpoints(executor, mission_dir, names, mission_id)
     return SourceMission(
         {name: tuple(SourceCheckpoint(checkpoint.path, checkpoint.iteration)
                      for checkpoint in found.get(name, []) if checkpoint.iteration is not None)
          for name in names},
-        [], where, _variants(executor, mission_dir, mission_id))
+        [], where, variants)
+
+
+def fetched_copy(mission_id: str, fetched: str | os.PathLike = FETCHED, *, missing: str | None = None):
+    """(executor, its folder, its experiments) of a mission's copy brought back
+    by `naavik fetch` (`<fetched>/<mission-id>`); HpcError when there is none
+    (`missing` says why one is needed)."""
+    from naavik.launcher.ports.local import LocalExecutor
+    from naavik.launcher.services.resume import task_index
+
+    copy = os.path.abspath(os.path.join(fetched, mission_id))
+    if not os.path.isdir(copy):
+        raise HpcError(f"{missing or f'{mission_id} has no fetched copy here'} (looked at {copy})")
+    names = list(task_index(_tables(copy)))
+    if not names:
+        raise HpcError(f"the fetched copy {copy} has no experiment tables (groups/*/tasks.tsv)")
+    return LocalExecutor(), copy, names
+
+
+def read_checkpoints(executor, mission_dir: str, names: list[str], mission_id: str):
+    """({experiment: [FoundCheckpoint]}, {experiment: its varied values}) of a
+    mission's folder, read-only (two commands; no tensor is read)."""
+    from naavik.launcher.services.checkpoints import find_checkpoints
+
+    found, _ = find_checkpoints(executor, mission_dir, names)
+    return found, _variants(executor, mission_dir, mission_id)
 
 
 def _variants(executor, mission_dir, mission_id) -> dict[str, tuple[dict, ...]]:
