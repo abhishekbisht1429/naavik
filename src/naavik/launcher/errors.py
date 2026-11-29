@@ -58,6 +58,9 @@ class ProblemKind(str, Enum):
     UNKNOWN_COMPONENT = "unknown_component"
     MISSING_REFERENCE = "missing_reference"
     CONFLICT = "conflict"
+    #: Blocks only launching what was checked (a mission file not committed,
+    #: a repository with uncommitted changes); what it makes is still known.
+    LAUNCH_ONLY = "launch_only"
     OTHER = "other"
 
 

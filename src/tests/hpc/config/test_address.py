@@ -87,3 +87,29 @@ def test_a_component_removed_whole_may_be_listed_again_by_the_same_overrides():
     assert problems == [] and len(parsed) == 2
     parsed, problems = address.parse_entries(entries[1:], "value", "overrides", session)
     assert parsed == [] and "listed under 'hooks'" in problems[0]
+
+
+OUTLINED = {"optimizer": {"kwargs": {"lr": 0.1}},
+            "hooks": {"checkpointer": {"every": 1, "groups": [{"name": "head", "lr": 1},
+                                                              {"name": "body", "lr": 2}]}}}
+
+
+def test_an_outline_place_inside_a_grouped_component_is_addressed_through_the_component():
+    found = address.address_of(OUTLINED, ("hooks", "checkpointer", "groups", 1, "lr"))
+    assert found.as_json() == {"component": "checkpointer", "path": ["groups", {"name": "body"}, "lr"]}
+    parsed, problems = address.parse_entries([{**found.as_json(), "value": 3}], "value", "overrides", OUTLINED)
+    assert problems == [] and parsed == [(found, 3)]
+
+
+def test_an_outline_place_outside_any_group_is_its_top_level_path():
+    assert address.address_of(OUTLINED, ("optimizer", "kwargs", "lr")).as_json() == {
+        "path": ["optimizer", "kwargs", "lr"]}
+    assert address.address_of(OUTLINED, ("hooks", "checkpointer")).as_json() == {
+        "path": ["hooks", "checkpointer"]}
+
+
+def test_a_place_not_in_the_session_or_an_item_without_a_naming_key_has_no_address():
+    unnamed = {"optimizer": {"groups": [{"lr": 1}, {"lr": 1}]}}
+    assert address.address_of(OUTLINED, ("no_such", "key")) is None
+    assert address.address_of(OUTLINED, ("hooks", "checkpointer", "groups", 5)) is None
+    assert address.address_of(unnamed, ("optimizer", "groups", 0, "lr")) is None

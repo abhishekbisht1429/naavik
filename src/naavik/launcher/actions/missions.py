@@ -170,6 +170,57 @@ def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, rep
     return CompiledMission(compiled, repository, manifest_path)
 
 
+@dataclass(frozen=True)
+class MissionPreview:
+    """What a mission file's text would launch: its experiments (the plan's
+    `Task`s; empty when it does not compile) and every problem, those that
+    only block launching it (`ProblemKind.LAUNCH_ONLY`: not committed as it
+    is, a repository with uncommitted changes) besides."""
+
+    experiments: tuple
+    problems: tuple
+
+
+def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
+                    selection: HostSelection, facts_for: FactsFactory, report: Reporter,
+                    jobs: Sequence[str] = (), recipes: Sequence[str] = (),
+                    cancellation: Cancellation | None = None) -> MissionPreview:
+    """Compile the mission file `mission` (a mapping, as its YAML says) as if
+    saved at `path` (relative to the repository at `repository_root`) for
+    the selected host, every check of a launch made: its experiments and its
+    problems, nothing written or staged."""
+    from naavik import yaml_edit
+    from naavik.config_files import yaml_loader
+    from naavik.launcher.compile.compiler import Selection, compile_plan, repository_problem
+    from naavik.launcher.errors import PlanError, Problem, ProblemKind
+
+    check(cancellation, "checking the mission")
+    profile = load_host(selection, report)
+    repository = GitRepository(Path(repository_root))
+    data = yaml_edit.mapping_text(mission)
+    blocked = []
+    committed = repository.read(repository.resolve("HEAD"), path)
+    if committed is None:
+        blocked.append(f"{path} is not committed; save and commit it to launch it")
+    elif yaml.load(committed, Loader=yaml_loader()) != yaml.load(data, Loader=yaml_loader()):
+        blocked.append(f"{path} differs from its committed version; save and commit it to launch it")
+    if problem := repository_problem(repository, profile):
+        blocked.append(problem)
+    launch_only = tuple(Problem(message, ProblemKind.LAUNCH_ONLY) for message in blocked)
+    try:
+        compiled = compile_plan(
+            manifest_path=path, repository=repository, profile=profile,
+            facts=facts_for(repository.root), clock=datetime.now(timezone.utc),
+            manifest_data=data, preview=True,
+            code_facts=code_check(repository, profile, report, cancellation=cancellation),
+            selection=Selection(tuple(jobs), tuple(recipes)),
+            checkpoint_facts=checkpoint_lookup(profile, report),
+        )
+    except PlanError as error:
+        return MissionPreview((), tuple(error.located) + launch_only)
+    return MissionPreview(tuple(compiled.plan.tasks), launch_only)
+
+
 def compile_session_mission(session_file: Path, selection: HostSelection, *,
                             facts_for: FactsFactory, report: Reporter,
                             overrides: Sequence[str] = (), note: str | None = None,

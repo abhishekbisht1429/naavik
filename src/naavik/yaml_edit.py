@@ -178,6 +178,13 @@ def _write_differences(document, old: Any, new: Any, path: Path) -> None:
     _node_at(document, path[:-1])[path[-1]] = written(new)
 
 
+def mapping_text(new: Mapping) -> bytes:
+    """`new` as the YAML `write_mapping` writes for a new file."""
+    writer, document = round_trip("")
+    document.update(written(dict(new)))
+    return dumped(writer, document)
+
+
 def write_mapping(path: str | os.PathLike, new: Mapping, *, expected_sha256: str | None,
                   check: Callable[[bytes], None] | None = None) -> str:
     """Write the mapping `new` as the YAML file at `path`: a new file, or the

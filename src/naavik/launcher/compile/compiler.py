@@ -31,7 +31,7 @@ from naavik.launcher import EXECUTION_PROTOCOL_VERSION, task_module
 from naavik.launcher.config import address as addresses
 from naavik.launcher.compile import data as data_module
 from naavik.launcher.compile.data import LocalFacts
-from naavik.launcher.errors import HpcError, Problem, Problems
+from naavik.launcher.errors import HpcError, Item, Location, Problem, ProblemKind, Problems
 from naavik.launcher.names import hash_bytes, hash_value
 from naavik.launcher.compile.plan import (
     Artifact,
@@ -209,6 +209,16 @@ def _load_yaml(data: bytes, source: str, problems: Problems, *, as_session_file:
         return None
 
 
+def repository_problem(repository: RepositoryReader, profile: Profile) -> str | None:
+    """Why a mission cannot run the repository as it is now: uncommitted
+    changes, unless the host runs from the working tree."""
+    if profile.worktree == "snapshot" or repository.is_clean():
+        return None
+    return ("the repository has uncommitted changes or untracked files; "
+            "commit or ignore them (missions run an exact commit), or set "
+            "run_code_from: working_tree on the host (hosts.yaml)")
+
+
 def compile_plan(
         *,
         manifest_path: str,
@@ -221,6 +231,7 @@ def compile_plan(
         code_facts: CodeFactsPort | None = None,
         selection: Selection | None = None,
         checkpoint_facts: CheckpointFactsPort | None = None,
+        preview: bool = False,
 ) -> Compiled:
     """`manifest_data`: a manifest given as data rather than read from the
     repository (`naavik run` builds one); `manifest_path` then only names
@@ -229,7 +240,9 @@ def compile_plan(
     reports stop the compile there); None: not asked. `selection`: only
     these groups and experiments become tasks (None: all).
     `checkpoint_facts`: lists the checkpoints of the missions recipes take
-    theirs from (`from_mission`); needed only when one does."""
+    theirs from (`from_mission`); needed only when one does. `preview`:
+    what only a launch needs is not checked (`repository_problem`; the
+    caller says it, as `actions.missions.preview_mission` does)."""
     problems = Problems()
 
     # The batch runs one exact tree: HEAD (worktree: commit, which must then
@@ -243,12 +256,8 @@ def compile_plan(
             problems.raise_if_any()
         head = snapshot.sha
     else:
-        if not repository.is_clean():
-            problems.add(
-                "the repository has uncommitted changes or untracked files; "
-                "commit or ignore them (missions run an exact commit), or set "
-                "run_code_from: working_tree on the host (hosts.yaml)"
-            )
+        if not preview and (problem := repository_problem(repository, profile)):
+            problems.add(problem)
         head = repository.resolve("HEAD")
     head_bytes = manifest_data if manifest_data is not None else repository.read(head, manifest_path)
     if head_bytes is None:
@@ -798,10 +807,13 @@ def _with_sessions_dir(session: dict, path: str) -> dict:
     return {**session, "session_config": session_config}
 
 
-def _parse_entries(entries, field, where, base, problems):
+def _parse_entries(entries, field, where, base, problems, at: Location | None = None):
+    """Parse and check recipe entries; each problem located at its entry
+    under `at` (the list's place in the mission file), when given."""
     parsed, found = addresses.parse_entries(entries, field, where, base)
     for problem in found:
-        problems.add(problem)
+        problems.add(str(problem), kind=ProblemKind.INVALID_VALUE if at is not None else ProblemKind.OTHER,
+                     at=None if at is None else at / Item(problem.index))
     return parsed
 
 
@@ -906,7 +918,7 @@ def _expand(manifest, session_of, dialect, problems, chosen=None, files_of=None)
         for problem in dialect.check_resources(group.resources, f"{where}.resources"):
             problems.add(problem)
         array_index = 0
-        for experiment in group.experiments:
+        for recipe_index, experiment in enumerate(group.experiments):
             e_where = f"{where}.recipes[{experiment.name}]"
             origin = experiment.from_mission
             paths = files_of(experiment)
@@ -916,9 +928,12 @@ def _expand(manifest, session_of, dialect, problems, chosen=None, files_of=None)
             for path in paths:
                 found = Problems() if len(paths) > 1 else problems
                 base_session = session_of(path)
+                recipe_at = Location(path=("jobs", group.name, "recipes",
+                                           Item(recipe_index, experiment.name)), file_in_text=False)
                 overrides = _parse_entries(experiment.overrides, "value", f"{e_where}.overrides",
-                                           base_session, found)
-                matrix = _parse_entries(experiment.matrix, "values", f"{e_where}.vary", base_session, found)
+                                           base_session, found, recipe_at / "overrides")
+                matrix = _parse_entries(experiment.matrix, "values", f"{e_where}.vary", base_session,
+                                        found, recipe_at / "vary")
                 session = base_session
                 for target, value in overrides:
                     try:

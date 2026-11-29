@@ -13,7 +13,7 @@ fit is refused with the address and what it met.
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -371,11 +371,24 @@ class _Remove:
 REMOVE = _Remove()
 
 
+class EntryProblem(str):
+    """A problem of one recipe entry: its text, and the entry's `index` in
+    the list it was read from (so a client can mark that entry)."""
+
+    index: int
+
+    def __new__(cls, text: str, index: int) -> "EntryProblem":
+        problem = super().__new__(cls, text)
+        problem.index = index
+        return problem
+
+
 def parse_entries(entries, field: str, where: str, base: Mapping,
-                  owned=FRAMEWORK_OWNED) -> tuple[list[tuple[Address, Any]], list[str]]:
+                  owned=FRAMEWORK_OWNED) -> tuple[list[tuple[Address, Any]], list[EntryProblem]]:
     """Recipe entries (`overrides`, `vary`) as (address, its `field`), each
     checked against `base` (`owned`: as `check_target`); an override with
-    `remove: true` holds REMOVE. Returns the parsed entries and the problems."""
+    `remove: true` holds REMOVE. Returns the parsed entries and the problems,
+    each saying which entry it is about (`EntryProblem.index`)."""
     parsed, problems = [], []
     seen = set()
     removed = frozenset(entry["component"] for entry in entries
@@ -388,14 +401,14 @@ def parse_entries(entries, field: str, where: str, base: Mapping,
             target, target_problems = Address(entry["component"], ()), []      # the whole entry
         else:
             target, target_problems = parse_address(entry, here)
-        problems.extend(target_problems)
+        problems.extend(EntryProblem(problem, index) for problem in target_problems)
         if target is None:
             continue
         if problem := check_target(target, base, owned, removed):
-            problems.append(f"{here}: {problem}")
+            problems.append(EntryProblem(f"{here}: {problem}", index))
             continue
         if target in seen:
-            problems.append(f"{here}: {target.describe()} is addressed twice")
+            problems.append(EntryProblem(f"{here}: {target.describe()} is addressed twice", index))
             continue
         seen.add(target)
         parsed.append((target, REMOVE if removes else entry[field]))
@@ -479,3 +492,55 @@ def concrete_path(session: Mapping, address: Address) -> tuple[str | int, ...] |
         else:
             return None
     return tuple(path)
+
+
+def address_of(session: Mapping, path: Sequence[str | int]) -> Address | None:
+    """The address a mission file's `overrides`/`vary` writes for the place
+    `path` (keys and list positions from the session's top, as an outline
+    shows it) in `session`: `{component, path}` inside a component listed in
+    a group, else the top-level path, one `check_target` accepts. A list
+    item is named by a key whose value is plain and unique among its items
+    (`name` first). None when the place is not in the session, or a list
+    item there has no such key (address the list whole)."""
+    groups = framework.COMPONENT_GROUPS
+    path = tuple(path)
+    component, start = None, 0
+    if len(path) >= 3 and path[0] in groups and isinstance(path[1], str) \
+            and framework.find_entry_path(session, path[1]) == (path[0], path[1]):
+        component, start = path[1], 2
+    segments: list[Segment] = []
+    node: Any = session
+    for index, key in enumerate(path):
+        if isinstance(key, int):
+            if not isinstance(node, list) or not 0 <= key < len(node):
+                return None
+            selector = _selector_of(node, key)
+            if selector is None:
+                return None
+            node = node[key]
+            if index >= start:
+                segments.append(selector)
+            continue
+        if not isinstance(node, Mapping) or key not in node:
+            return None
+        node = node[key]
+        if index >= start:
+            segments.append(key)
+    if not segments:
+        return None
+    address = Address(component, tuple(segments))
+    return address if check_target(address, session, owned=()) is None else None
+
+
+def _selector_of(items: list, index: int) -> ItemSelector | None:
+    item = items[index]
+    if not isinstance(item, Mapping):
+        return None
+    keys = sorted(item, key=lambda key: (key != "name", str(key)))
+    for key in keys:
+        value = item[key]
+        if not isinstance(key, str) or isinstance(value, (Mapping, list)):
+            continue
+        if sum(1 for other in items if isinstance(other, Mapping) and other.get(key) == value) == 1:
+            return ItemSelector(key, value)
+    return None

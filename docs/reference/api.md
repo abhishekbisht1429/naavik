@@ -290,8 +290,14 @@ cannot be compiled, with every problem found:
 
 A program acting on a problem branches on `kind`, never on the message,
 whose wording may change. The kinds are `unknown_key`, `missing_key`,
-`invalid_value`, `unknown_component`, `missing_reference`, `conflict` and
-`other` (any problem not yet classified). The set only grows; a kind is
-never renamed. Locations use the current key names: a file written with
+`invalid_value`, `unknown_component`, `missing_reference`, `conflict`,
+`launch_only` and `other` (any problem not yet classified). `launch_only`
+blocks only launching what was checked, while what it would launch is still
+known: a mission file not committed as it is, or a repository with
+uncommitted changes. The set only grows; a kind is never renamed.
+A recipe's `overrides` or `vary` entry whose address the session refuses
+(a component it does not list, a path through a component group, an
+address given twice) is `invalid_value`, located at that entry
+(`jobs.J.recipes[R].vary[i]`). Locations use the current key names: a file written with
 earlier names (see [Earlier names](earlier-names.md)) gets its messages but
 no locations.
