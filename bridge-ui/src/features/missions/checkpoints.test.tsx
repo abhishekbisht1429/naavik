@@ -106,3 +106,41 @@ test("picked checkpoints that cannot be read are said, not guessed", async () =>
     cleanup();
   }
 });
+
+function renderAnalysis(host: string, listed: string[]) {
+  const picks = encodeURIComponent(JSON.stringify({ "cpu/seeds/000": [2] }));
+  return renderAt(`/mission-files/new?from=${ANALYSIS}&analyse=${SOURCE}&picks=${picks}&host=${host}`, (url) => {
+    if (url.pathname === "/api/v1/mission-draft/analysis") return json(DRAFT);
+    if (url.pathname === `/api/v1/session-addresses/${ANALYSIS}`) return json({ path: ANALYSIS, places: [] });
+    if (url.pathname === "/api/v1/hosts") {
+      return json({ warnings: [], items: listed.map((name) => ({ name, transport: "local", scheduler: "host", problem: null })) });
+    }
+    if (url.pathname === "/api/v1/mission-files/preview") return json({ warnings: [], experiments: [], problems: [] });
+    return undefined;
+  });
+}
+
+function previewedFor(bridge: ReturnType<typeof renderAt>): (string | null | undefined)[] {
+  return bridge.sent
+    .filter((item) => item.url.pathname === "/api/v1/mission-files/preview")
+    .map((item) => (item.body as { host?: string | null }).host);
+}
+
+test("an analysis is previewed first for the host its mission was launched with, and can be changed", async () => {
+  const bridge = renderAnalysis("cluster", ["workstation", "cluster"]);
+  const select = await screen.findByRole("combobox", { name: "Previewed for host" });
+  await waitFor(() => expect(select).toHaveProperty("value", "cluster"));
+  await waitFor(() => expect(previewedFor(bridge).at(-1)).toBe("cluster"), { timeout: 3000 });
+  fireEvent.click(select);
+  // The dropdown is still opening (hidden) when it is clicked.
+  fireEvent.click(await screen.findByRole("option", { name: "workstation", hidden: true }));
+  await waitFor(() => expect(previewedFor(bridge).at(-1)).toBe("workstation"), { timeout: 3000 });
+});
+
+test("a launch host the hosts file no longer lists is said, and the default host used", async () => {
+  const bridge = renderAnalysis("gone", ["cluster"]);
+  expect(await screen.findByText(/which the hosts file no longer lists/)).toBeTruthy();
+  expect(screen.getByRole("combobox", { name: "Previewed for host" })).toHaveProperty("value", "");
+  await waitFor(() => expect(previewedFor(bridge).length).toBeGreaterThan(0), { timeout: 3000 });
+  expect(previewedFor(bridge).every((host) => host === null || host === undefined)).toBe(true);
+});

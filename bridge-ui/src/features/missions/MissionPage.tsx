@@ -133,7 +133,7 @@ export function MissionPage({ mission }: { mission: string }) {
           <Title order={4}>Experiments</Title>
           <DataTable rows={data.experiments} columns={experimentColumns(mission)} rowKey={(row) => row.name} label="Experiments" />
           <Title order={4}>Checkpoints</Title>
-          <MissionCheckpoints mission={mission} />
+          <MissionCheckpoints mission={mission} host={data.mission.launched_with_host} />
           {data.steps.length > 0 && (
             <>
               <Title order={4}>Setup steps</Title>

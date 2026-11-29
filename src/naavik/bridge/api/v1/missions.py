@@ -39,6 +39,9 @@ class Mission(FromDomain):
     created: datetime | None
     #: Where it went; None for a receipt from before receipts recorded it.
     host: Host | None
+    #: The hosts file's host it was launched with (as `--host` names it);
+    #: None when its receipt does not say.
+    launched_with_host: str | None
     batch_dir: str | None
     description: str | None
     experiment_count: int | None

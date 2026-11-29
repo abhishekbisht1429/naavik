@@ -43,7 +43,7 @@ export function latestOfEach(listed: Listed): Set<string> {
   return picked;
 }
 
-function Listing({ listed }: { listed: Listed }) {
+function Listing({ listed, host }: { listed: Listed; host: string | null }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [sessionFile, setSessionFile] = useState<string | null>(null);
   const sessions = useDomain("/api/v1/configs", {});
@@ -140,7 +140,7 @@ function Listing({ listed }: { listed: Listed }) {
         {picked.size > 0 && sessionFile ? (
           <ButtonLink
             to="/mission-files/new"
-            search={{ from: sessionFile, analyse: listed.mission, picks }}
+            search={{ from: sessionFile, analyse: listed.mission, picks, ...(host ? { host } : {}) }}
             size="xs"
           >
             Analyse picked ({picked.size})
@@ -155,7 +155,9 @@ function Listing({ listed }: { listed: Listed }) {
   );
 }
 
-export function MissionCheckpoints({ mission }: { mission: string }) {
+/** `host`: the hosts file's host the mission was launched with, for the
+ * analysis to run on first. */
+export function MissionCheckpoints({ mission, host }: { mission: string; host: string | null }) {
   const [asked, setAsked] = useState(false);
   const [fetchedCopy, setFetchedCopy] = useState(false);
   const listed = useDomain(
@@ -176,7 +178,7 @@ export function MissionCheckpoints({ mission }: { mission: string }) {
           onChange={(event) => setFetchedCopy(event.currentTarget.checked)}
         />
       </Group>
-      {asked && <Loading query={listed}>{(data) => <Listing listed={data} />}</Loading>}
+      {asked && <Loading query={listed}>{(data) => <Listing listed={data} host={host} />}</Loading>}
     </Stack>
   );
 }

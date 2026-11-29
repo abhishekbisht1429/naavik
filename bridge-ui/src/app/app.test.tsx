@@ -22,6 +22,7 @@ function mission(id: string, overrides: Partial<Model<"Mission">> = {}): Model<"
     mission: id,
     created: "2026-11-27T10:00:00Z",
     host: { transport: "ssh", name: "cluster" },
+    launched_with_host: null,
     batch_dir: `/scratch/${id}`,
     description: "a sweep",
     experiment_count: 2,

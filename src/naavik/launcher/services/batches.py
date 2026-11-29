@@ -65,6 +65,14 @@ class BatchView:
         return target_of_receipt(self.receipt)
 
     @property
+    def launched_with_host(self) -> str | None:
+        """The hosts file's host it was launched with (the receipt's
+        `profile`), as `--host` names it; None when the receipt does not
+        record one. `host` is the machine that host named then."""
+        name = self.receipt.get("profile")
+        return name if isinstance(name, str) and name else None
+
+    @property
     def batch_dir(self) -> str | None:
         return self.receipt.get("batch_dir")
 

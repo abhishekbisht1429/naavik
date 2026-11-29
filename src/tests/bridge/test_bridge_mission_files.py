@@ -223,3 +223,17 @@ def test_picked_checkpoints_make_an_analysis_draft_that_previews_each_one(bridge
         refused = api.post("/api/v1/mission-draft/analysis",
                            json={"session_file": ANALYSIS_FILE, "mission": mission, "picks": picks})
         assert refused.status_code in (400, 422), refused.text
+
+
+def test_a_mission_says_the_hosts_file_host_it_was_launched_with(bridge, monkeypatch, tmp_path):
+    from tests.launcher.test_from_mission import write_receipt
+
+    api, root = bridge
+    mission, _ = checkpointed_mission(root, monkeypatch, tmp_path)
+    (listed,) = [item for item in api.get("/api/v1/missions").json()["items"] if item["mission"] == mission]
+    assert listed["launched_with_host"] == "cluster"
+    receipts = tmp_path / "state" / "naavik" / "submissions"
+    write_receipt(receipts, profile=None, ssh_host=None, batch_dir=str(tmp_path / "missions" / mission),
+                  target={"transport": "local", "host": "this-machine"})        # from before receipts said
+    (listed,) = [item for item in api.get("/api/v1/missions").json()["items"] if item["mission"] == mission]
+    assert listed["launched_with_host"] is None

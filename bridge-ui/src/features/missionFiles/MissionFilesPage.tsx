@@ -245,21 +245,28 @@ function experimentColumns() {
   ];
 }
 
-function Builder({ initial, path: openedPath, sha256, text }: {
+function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null }: {
   initial: Mission;
   /** The file it was read from; null: a new one. */
   path: string | null;
   sha256: string | null;
   text: string | null;
+  /** The host to preview for until one is picked, when the hosts file
+   * lists it (an analysis: the host its checkpoints are on). */
+  suggestedHost?: string | null;
 }) {
   const [mission, setMission] = useState<Mission>(initial);
   const [path, setPath] = useState(openedPath ?? `missions/${String(initial.name ?? "mission")}.yaml`);
   const [saved, setSaved] = useState<{ path: string; sha256: string; mission: Mission } | null>(
     openedPath && sha256 ? { path: openedPath, sha256, mission: initial } : null,
   );
-  const [host, setHost] = useState<string | null>(null);
+  // undefined: none picked yet (the suggested host when listed, else the default).
+  const [picked, setHost] = useState<string | null | undefined>(undefined);
   const change: Change = (step) => setMission((current) => step(current));
   const hosts = useDomain("/api/v1/hosts", {});
+  const hostNames = (hosts.data?.items ?? []).map((item) => item.name);
+  const suggestionListed = suggestedHost !== null && hostNames.includes(suggestedHost);
+  const host = picked !== undefined ? picked : suggestionListed ? suggestedHost : null;
   const baseFile = baseFileOf(mission);
   const addresses = useDomain(
     "/api/v1/session-addresses/{path}",
@@ -299,10 +306,15 @@ function Builder({ initial, path: openedPath, sha256, text }: {
           label="Previewed for host"
           placeholder="the default host"
           clearable
-          data={(hosts.data?.items ?? []).map((item) => item.name)}
+          data={hostNames}
           value={host}
           onChange={setHost}
         />
+        {suggestedHost !== null && hosts.data && !suggestionListed && picked === undefined && (
+          <Text size="xs" c="yellow.8">
+            its checkpoints were written on host <Code>{suggestedHost}</Code>, which the hosts file no longer lists
+          </Text>
+        )}
         <Button onClick={onSave} loading={save.isPending} disabled={!unsaved}>
           {saved && saved.path !== path ? "Save as" : "Save"}
         </Button>
@@ -349,8 +361,8 @@ function Builder({ initial, path: openedPath, sha256, text }: {
 
 /** A new mission file that starts as the session file `from` runs alone,
  * or (`analyse`, `picks`) analyses those checkpoints of that mission. */
-export function NewMissionFilePage({ from, analyse, picks }: { from: string; analyse?: string; picks?: Picks | null }) {
-  if (analyse !== undefined) return <NewAnalysisPage from={from} mission={analyse} picks={picks ?? null} />;
+export function NewMissionFilePage({ from, analyse, picks, host }: { from: string; analyse?: string; picks?: Picks | null; host?: string }) {
+  if (analyse !== undefined) return <NewAnalysisPage from={from} mission={analyse} picks={picks ?? null} host={host ?? null} />;
   return <NewDraftPage from={from} />;
 }
 
@@ -359,7 +371,7 @@ function NewDraftPage({ from }: { from: string }) {
   return <Loading query={draft}>{(data) => <Builder initial={data} path={null} sha256={null} text={null} />}</Loading>;
 }
 
-function NewAnalysisPage({ from, mission, picks }: { from: string; mission: string; picks: Picks | null }) {
+function NewAnalysisPage({ from, mission, picks, host }: { from: string; mission: string; picks: Picks | null; host: string | null }) {
   const draft = useDomainPost("/api/v1/mission-draft/analysis", picks ? { session_file: from, mission, picks } : null);
   if (!picks) {
     return (
@@ -369,7 +381,7 @@ function NewAnalysisPage({ from, mission, picks }: { from: string; mission: stri
     );
   }
   return (
-    <Loading query={draft}>{(data) => <Builder initial={data} path={null} sha256={null} text={null} />}</Loading>
+    <Loading query={draft}>{(data) => <Builder initial={data} path={null} sha256={null} text={null} suggestedHost={host} />}</Loading>
   );
 }
 

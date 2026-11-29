@@ -291,9 +291,11 @@ and **Analyse picked** opens the builder on a new mission file analysing
 exactly those: a recipe per set of iterations, each with its
 [`from_mission`](#analysing-another-missions-checkpoints-from_mission)
 (`checkpoint: [iterations]`). The builder shows each recipe's `from_mission`
-and, for each experiment it would launch, the checkpoint it analyses; pick
-the host it runs on (where the checkpoints are), then save, commit and
-launch it as any mission file.
+and, for each experiment it would launch, the checkpoint it analyses. It
+is previewed for the host the training mission was launched with (where
+its checkpoints are; it says so when your hosts file no longer lists that
+host), and you can pick another; then save, commit and launch it as any
+mission file.
 
 ### Analysing another mission's checkpoints: `from_mission`
 

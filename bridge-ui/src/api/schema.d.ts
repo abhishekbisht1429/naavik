@@ -1862,6 +1862,8 @@ export interface components {
             /** Created */
             created: string | null;
             host: components["schemas"]["Host"] | null;
+            /** Launched With Host */
+            launched_with_host: string | null;
             /** Batch Dir */
             batch_dir: string | null;
             /** Description */

@@ -5306,6 +5306,17 @@
               }
             ]
           },
+          "launched_with_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Launched With Host"
+          },
           "batch_dir": {
             "anyOf": [
               {
@@ -5405,6 +5416,7 @@
           "mission",
           "created",
           "host",
+          "launched_with_host",
           "batch_dir",
           "description",
           "experiment_count",

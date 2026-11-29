@@ -142,11 +142,13 @@ const newMissionFile = createRoute({
   getParentRoute: () => missionFiles,
   path: "new",
   // `analyse` and `picks` (experiment -> iterations): a new analysis
-  // mission over another mission's checkpoints. Picks of any other shape are
-  // kept as null, for the page to say so.
-  validateSearch: (search: Record<string, unknown>): { from: string; analyse?: string; picks?: Picks | null } => ({
+  // mission over another mission's checkpoints, previewed first for `host`
+  // (the one it was launched with). Picks of any other shape are kept as
+  // null, for the page to say so.
+  validateSearch: (search: Record<string, unknown>): { from: string; analyse?: string; picks?: Picks | null; host?: string } => ({
     from: typeof search.from === "string" ? search.from : "",
     ...(typeof search.analyse === "string" ? { analyse: search.analyse, picks: picksOrNull(search.picks) } : {}),
+    ...(typeof search.host === "string" ? { host: search.host } : {}),
   }),
   component: function NewMissionFile() {
     const search = newMissionFile.useSearch();
