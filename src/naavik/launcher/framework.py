@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from naavik.components.naming import implementation_of
 from naavik.components.config import (
     COMPONENT_GROUPS,
     component_entry,
@@ -23,10 +24,14 @@ from naavik.session.config import device_spelling_problem
 __all__ = [
     "COMPONENT_GROUPS",
     "component_entry_of",
+    "component_names",
+    "find_entry_path",
+    "registered_name_of",
     "device_spelling_problem",
     "is_listed_component",
     "reserved_names",
     "with_entry",
+    "without_entry",
 ]
 
 
@@ -53,3 +58,43 @@ def component_entry_of(session: Mapping, name: str) -> Any:
 def with_entry(session: Mapping, name: str, entry: Any) -> dict:
     """A copy of `session` with `name`'s entry replaced where it is listed."""
     return with_component_entry(session, name, entry)
+
+
+def component_names(session: Mapping) -> list[str]:
+    """The components `session` lists, as written: its top-level entries
+    that are not reserved names, then each group's members."""
+    reserved = reserved_names(session.get("session_type"))
+    names = [name for name in session if name not in reserved and name not in COMPONENT_GROUPS]
+    for group in COMPONENT_GROUPS:
+        members = session.get(group)
+        if isinstance(members, Mapping):
+            names.extend(members)
+    return names
+
+
+def without_entry(session: Mapping, name: str) -> dict:
+    """A copy of `session` without `name`'s entry, wherever it is listed."""
+    import copy
+
+    path = find_component_entry(session, name)
+    if path is None:
+        raise ValueError(f"component '{name}' is not listed in the session")
+    updated = copy.deepcopy(dict(session))
+    container = updated
+    for key in path[:-1]:
+        container = container[key]
+    del container[path[-1]]
+    return updated
+
+
+def registered_name_of(instance: str) -> str:
+    """The registered component an instance name stands for (`logger` for
+    `logger` and `logger#2`; a name it cannot explain, as given: the
+    catalog then has no such component)."""
+    return implementation_of(instance)
+
+
+def find_entry_path(session: Mapping, name: str) -> tuple[str, ...] | None:
+    """The keys to `name`'s entry: `(name,)` at the top level, or
+    `(group, name)`; None when it is not listed."""
+    return find_component_entry(session, name)

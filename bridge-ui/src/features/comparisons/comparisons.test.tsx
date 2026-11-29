@@ -1,0 +1,229 @@
+import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
+
+import { bridgeClient } from "../../api/client";
+import { BridgeProvider } from "../../api/hooks";
+import type { Model } from "../../api/models";
+import { fakeBridge, json, type Sent } from "../../api/testing";
+
+type Asked = Sent & { url: URL };
+import { routeTree } from "../../app/router";
+
+afterEach(cleanup);
+
+const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
+
+function record(dir: string): Model<"SessionRecordView"> {
+  return {
+    session_dir: dir, task: null, variant: {}, extensions: 0, writers: ["tb"], attempts: [], rewritten: {},
+    problems: [], code: null, config_file: null, note: null, source: null,
+  };
+}
+
+function metric(best: number): Model<"MetricSummaryView"> {
+  return {
+    tag: "loss", last: best + 0.1, last_step: 10, best, best_step: 9, mean_last_n: null, points: 10, rewritten: 0,
+    nonfinite: 0, duration_s: 60,
+  };
+}
+
+const SUMMARY: Model<"SummaryView"> = {
+  metrics: [{ tag: "loss", direction: "min" }],
+  last_n: null,
+  fields: ["last", "best"],
+  columns: [{ name: "optimizer.lr", source: "config", seed: false }, { name: "session_config.rng_seed", source: "config", seed: true }],
+  sessions: [
+    { session_id: "lr0.1/s1", record: record("/a"), hyperparameters: { "optimizer.lr": 0.1, "session_config.rng_seed": 1 }, metrics: { loss: metric(0.5) }, group: "G1" },
+    { session_id: "lr0.1/s2", record: record("/b"), hyperparameters: { "optimizer.lr": 0.1, "session_config.rng_seed": 2 }, metrics: { loss: metric(0.7) }, group: "G1" },
+    { session_id: "lr0.3/s1", record: record("/c"), hyperparameters: { "optimizer.lr": 0.3, "session_config.rng_seed": 1 }, metrics: {}, group: "G2" },
+  ],
+  groups: [
+    { name: "G1", hyperparameters: { "optimizer.lr": 0.1 }, members: ["lr0.1/s1", "lr0.1/s2"], seeds: ["1", "2"],
+      stats: [{ tag: "loss", field: "best", stats: { mean: 0.6, std: 0.141421, min: 0.5, max: 0.7, n: 2, nonfinite: 0, missing: 0 } }] },
+    { name: "G2", hyperparameters: { "optimizer.lr": 0.3 }, members: ["lr0.3/s1"], seeds: ["1"], stats: [] },
+  ],
+  seed_keys: ["session_config.rng_seed"],
+  shared: { "session_config.max_iterations": 10 },
+  unknown_config_sessions: [],
+  ignored_keys: [],
+  sort: null,
+  problems: ["lr0.3/s1: loss is not written by this session"],
+  sources: [],
+  tensorboard_command: null,
+};
+
+function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | undefined) {
+  const bridge = fakeBridge((url, sent) => {
+    if (url.pathname === "/api/v1/meta") return json(META);
+    if (url.pathname === "/api/v1/missions") return json({ items: [{ mission: "sweep-1" }, { mission: "sweep-2" }], next_cursor: null, unreachable_hosts: [], warnings: [] });
+    if (url.pathname === "/api/v1/runs") return json({ items: [], next_cursor: null, registry: "/r", problems: [] });
+    return answer(url, sent);
+  });
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={queries}>
+        <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
+          <RouterProvider router={router} />
+        </BridgeProvider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  return { router, sent: bridge.sent };
+}
+
+const summaries = (sent: Asked[]) => sent.filter((request) => request.url.pathname === "/api/v1/comparisons/summary");
+
+test("with nothing picked the page says what to pick and asks nothing", async () => {
+  const { sent } = renderAt("/comparisons", () => undefined);
+  expect(await screen.findByText("Pick missions or runs to compare their sessions.")).toBeTruthy();
+  expect(summaries(sent)).toHaveLength(0);
+});
+
+test("a comparison shows its seed groups, its sessions, the shared config and its problems", async () => {
+  const { sent } = renderAt("/comparisons?mission=sweep-1&metric=loss%3Amin", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY) : undefined,
+  );
+  const groups = await screen.findByRole("table", { name: "Seed groups" });
+  expect(within(groups).getByText("0.6 ± 0.141421 (n=2)")).toBeTruthy();
+  expect(within(groups).queryByText("session_config.rng_seed")).toBeNull();          // not a group's column
+  const sessions = screen.getByRole("table", { name: "Sessions" });
+  expect(within(sessions).getByText("session_config.rng_seed")).toBeTruthy();
+  expect(within(sessions).getByText("lr0.3/s1")).toBeTruthy();
+  expect(within(screen.getByRole("list", { name: "Problems" })).getByText("lr0.3/s1: loss is not written by this session")).toBeTruthy();
+  fireEvent.click(screen.getByText("Shared by every session (1 keys)"));
+  expect(await screen.findByText("session_config.max_iterations = 10")).toBeTruthy();
+  const query = summaries(sent)[0]?.url.searchParams;
+  expect(query?.getAll("mission")).toEqual(["sweep-1"]);
+  expect(query?.getAll("metric")).toEqual(["loss:min"]);
+  expect(query?.get("seed_groups")).toBe("true");
+});
+
+test("sessions are ordered by a metric when its header is clicked", async () => {
+  renderAt("/comparisons?mission=sweep-1", (url) => (url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY) : undefined));
+  const sessions = await screen.findByRole("table", { name: "Sessions" });
+  fireEvent.click(within(sessions).getByText(/^loss best/));
+  const ids = () => within(sessions).getAllByRole("row").slice(1).map((row) => row.querySelector("code")?.textContent);
+  // `loss` is a min metric: lowest first; a session without it last.
+  await waitFor(() => expect(ids()).toEqual(["lr0.1/s1", "lr0.1/s2", "lr0.3/s1"]));
+  fireEvent.click(within(sessions).getByText(/^loss best/));
+  await waitFor(() => expect(ids()).toEqual(["lr0.1/s2", "lr0.1/s1", "lr0.3/s1"]));
+});
+
+test("a max metric is ordered highest first", async () => {
+  const accuracy = { ...SUMMARY, metrics: [{ tag: "loss", direction: "max" }] };
+  renderAt("/comparisons?mission=sweep-1", (url) => (url.pathname === "/api/v1/comparisons/summary" ? json(accuracy) : undefined));
+  const sessions = await screen.findByRole("table", { name: "Sessions" });
+  fireEvent.click(within(sessions).getByText(/^loss best/));
+  const ids = () => within(sessions).getAllByRole("row").slice(1).map((row) => row.querySelector("code")?.textContent);
+  await waitFor(() => expect(ids()).toEqual(["lr0.1/s2", "lr0.1/s1", "lr0.3/s1"]));
+});
+
+test("picking turns seed groups off in the address and asks again", async () => {
+  const { router, sent } = renderAt("/comparisons?mission=sweep-1", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json({ ...SUMMARY, groups: null }) : undefined,
+  );
+  await screen.findByRole("table", { name: "Sessions" });
+  expect(screen.queryByRole("table", { name: "Seed groups" })).toBeNull();
+  fireEvent.click(screen.getByLabelText("Seed groups"));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ seed_groups: false }));
+  await waitFor(() => expect(summaries(sent).at(-1)?.url.searchParams.get("seed_groups")).toBe("false"));
+});
+
+test("what the bridge cannot compare is said", async () => {
+  renderAt("/comparisons?mission=sweep-9", (url) =>
+    url.pathname === "/api/v1/comparisons/summary"
+      ? json({ code: "invalid", message: "sweep-9 ran on cluster; fetch it first (`naavik fetch sweep-9`)", problems: [] }, 422)
+      : undefined,
+  );
+  expect(await screen.findByText(/naavik fetch sweep-9/)).toBeTruthy();
+});
+
+const CURVES: Model<"CurvesView"> = {
+  tags: ["loss"],
+  sessions: [
+    { session_id: "lr0.1/s1", tag: "loss", points: [{ step: 1, value: 1, wall_time: 1 }], nonfinite: 0, reduced_from: 4000 },
+  ],
+  bands: [],
+  problems: ["lr0.3/s1: no loss written"],
+};
+
+const curvesAsked = (sent: Asked[]) => sent.filter((request) => request.url.pathname === "/api/v1/comparisons/curves");
+
+test("a comparison draws the curves of its first metrics, says what they leave out, and their problems", async () => {
+  const { sent } = renderAt("/comparisons?mission=sweep-1", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY) : url.pathname === "/api/v1/comparisons/curves" ? json(CURVES) : undefined,
+  );
+  expect(await screen.findByRole("figure", { name: "loss curves" })).toBeTruthy();
+  expect(within(screen.getByRole("list", { name: "loss notes" })).getByText("lr0.1/s1: 1 of 4000 points shown (reduced, its extremes kept)")).toBeTruthy();
+  expect(within(screen.getByRole("list", { name: "Curve problems" })).getByText("lr0.3/s1: no loss written")).toBeTruthy();
+  const query = curvesAsked(sent)[0]?.url.searchParams;
+  expect(query?.getAll("curve")).toEqual(["loss"]);
+  expect(query?.getAll("mission")).toEqual(["sweep-1"]);
+});
+
+test("the tags drawn are kept in the address and asked for", async () => {
+  const { sent } = renderAt("/comparisons?mission=sweep-1&curve=acc", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY) : url.pathname === "/api/v1/comparisons/curves" ? json({ ...CURVES, tags: ["acc"], sessions: [], problems: [] }) : undefined,
+  );
+  expect(await screen.findByRole("figure", { name: "acc curves" })).toBeTruthy();
+  expect(curvesAsked(sent)[0]?.url.searchParams.getAll("curve")).toEqual(["acc"]);
+});
+
+test("with no metric reported there is no curve to draw, and none is asked for", async () => {
+  const { sent } = renderAt("/comparisons?mission=sweep-1", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json({ ...SUMMARY, metrics: [], fields: [] }) : undefined,
+  );
+  expect(await screen.findByText("no tag to draw")).toBeTruthy();
+  expect(curvesAsked(sent)).toHaveLength(0);
+});
+
+test("a mission not fetched yet offers to fetch its metrics, without checkpoints or logs", async () => {
+  const refused = {
+    code: "not_fetched", message: "--mission sweep-2 ran on cluster; fetch it first",
+    problems: [{ kind: "missing_reference", message: "--mission sweep-2 ran on cluster; fetch it first",
+                 location: { file: null, path: ["mission", 1] } }],
+  };
+  const { sent } = renderAt("/comparisons?mission=sweep-1&mission=sweep-2", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json(refused, 409) : undefined,
+  );
+  expect(await screen.findByText("Not fetched yet")).toBeTruthy();
+  expect(screen.queryByText("Fetch sweep-1's metrics")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Fetch sweep-2's metrics" }));
+  await waitFor(() => expect(sent.some((request) => request.url.pathname === "/api/v1/operations/fetch/prepare")).toBe(true));
+  const prepare = sent.find((request) => request.url.pathname === "/api/v1/operations/fetch/prepare");
+  expect(prepare?.body).toEqual({ mission: "sweep-2", state: "all", checkpoints: "none", logs: false });
+});
+
+test("a mission read from a fetched copy says from where and when, and can be fetched again", async () => {
+  const sources: Model<"MissionSourceView">[] = [
+    { mission: "sweep-1", path: "/here/sweep-1", fetched: false, host: null, fetched_at: null },
+    { mission: "sweep-2", path: "/repo/hpc-results/sweep-2", fetched: true, host: "cluster", fetched_at: "2026-11-28T10:00:00+00:00" },
+  ];
+  renderAt("/comparisons?mission=sweep-1&mission=sweep-2", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json({ ...SUMMARY, sources }) : undefined,
+  );
+  const copies = await screen.findByLabelText("Fetched copies");
+  expect(within(copies).getByText(/is read from a copy fetched from cluster at/)).toBeTruthy();
+  expect(within(copies).getByRole("button", { name: "Fetch sweep-2 again" })).toBeTruthy();
+  expect(within(copies).queryByText("sweep-1")).toBeNull();                      // read where it ran
+});
+
+test("a comparison gives the command that shows its sessions in TensorBoard, and none without one", async () => {
+  const command = "tensorboard --logdir_spec 'lr0.1/s1:/a,lr0.1/s2:/b'";
+  renderAt("/comparisons?mission=sweep-1", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json({ ...SUMMARY, tensorboard_command: command }) : undefined,
+  );
+  expect((await screen.findByLabelText("The TensorBoard command")).textContent).toBe(command);
+  expect(screen.getByRole("button", { name: "Copy the command" })).toBeTruthy();
+  cleanup();
+  renderAt("/comparisons?mission=sweep-1", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json({ ...SUMMARY, tensorboard_command: null }) : undefined,
+  );
+  await screen.findByRole("table", { name: "Sessions" });
+  expect(screen.queryByLabelText("The TensorBoard command")).toBeNull();
+});

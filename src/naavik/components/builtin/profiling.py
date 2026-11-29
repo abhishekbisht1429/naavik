@@ -6,7 +6,7 @@ import os
 import warnings
 import weakref
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from torch import distributed
 from torch.profiler import ProfilerAction, ProfilerActivity, profile
@@ -18,6 +18,7 @@ from naavik.components import (
     LifecycleHook,
     hook,
 )
+from naavik.components.json_schema import Minimum
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -39,6 +40,9 @@ DEVICE_SORT_KEYS = (
     "device_memory_usage",
     "self_device_memory_usage",
 )
+#: `profiler.activities` and `profiler.summary_sort_by`: the names above.
+Activity = Literal[tuple(ACTIVITIES)]
+SortKey = Literal[CPU_SORT_KEYS + DEVICE_SORT_KEYS]
 
 # What an extended session may change: when and how much is recorded, not
 # what is recorded or where it goes.
@@ -63,18 +67,18 @@ def _flag(value: Any, name: str) -> bool:
 
 @dataclass
 class ProfilerConfig:
-    activities: Any
-    start_iteration: Any = 1
-    warmup: Any = 1
-    active: Any = 3
-    wait: Any = 0
-    repeat: Any = 1
-    ranks: Any = (0,)
-    record_shapes: Any = False
-    profile_memory: Any = False
-    with_stack: Any = False
-    summary_sort_by: Any = None
-    summary_rows: Any = 25
+    activities: list[Activity]
+    start_iteration: Annotated[int, Minimum(1)] = 1
+    warmup: Annotated[int, Minimum(1)] = 1
+    active: Annotated[int, Minimum(1)] = 3
+    wait: Annotated[int, Minimum(0)] = 0
+    repeat: Annotated[int, Minimum(1)] = 1
+    ranks: list[Annotated[int, Minimum(0)]] = (0,)
+    record_shapes: bool = False
+    profile_memory: bool = False
+    with_stack: bool = False
+    summary_sort_by: SortKey | None = None
+    summary_rows: Annotated[int, Minimum(1)] = 25
 
     def __post_init__(self):
         activities = self.activities

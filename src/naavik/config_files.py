@@ -172,6 +172,15 @@ class RepositoryFiles:
         return resolved
 
 
+def yaml_loader():
+    """The YAML loader session files are read with (OmegaConf's: `3e-4` and
+    `1e3` are floats, unlike `yaml.safe_load`), for reading a config's text
+    exactly as `load_session` does."""
+    from omegaconf._utils import get_yaml_loader
+
+    return get_yaml_loader()
+
+
 def load_session(path: str | os.PathLike, *, reader: ConfigReader | None = None) -> LoadedSession:
     """The session file at `path`, its includes merged. Raises
     `ConfigFileError` naming the file (and the chain of includes) for

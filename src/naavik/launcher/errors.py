@@ -1,11 +1,50 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from enum import Enum
 
 
+def _listed(headline: str, problems: list[str]) -> str:
+    """The headline with its problems listed under it (a terminal's text);
+    a lone problem that is the headline is said once."""
+    if not problems or problems == [headline]:
+        return headline
+    return f"{headline}:\n" + "\n".join(f"- {problem}" for problem in problems)
+
+
 class HpcError(Exception):
-    """An HPC batch operation could not proceed."""
+    """An HPC batch operation could not proceed.
+
+    `headline` says what could not be done; `problems` (texts) and `located`
+    (each a `Problem`, with its kind and location) say why, when the reasons
+    are known. Its text, as a terminal shows it, is the headline with the
+    problems listed under it; an API shows the headline and the problems
+    apart. Every refusal carries its reasons this way, never as "see above".
+    """
+
+    def __init__(self, message: str = "", problems: Iterable[str | Problem] = ()):
+        self.headline = message
+        self.located = [_as_problem(problem) for problem in problems]
+        self.problems = [problem.message for problem in self.located]
+        super().__init__(_listed(message, self.problems))
+
+
+class NotFound(HpcError, LookupError):
+    """What was asked for does not exist: no mission (receipt), run, or
+    experiment by that name. A client tells it from other failures by its
+    type, never by its message."""
+
+
+class Ambiguous(HpcError, LookupError):
+    """What was asked for names more than one thing (a run id's prefix
+    shared by several runs); a longer name picks one."""
+
+
+class PlanChanged(HpcError):
+    """What a prepared action would do changed before it ran (the mission
+    changed meanwhile: another resume, a cancel, a job that ended); it did
+    nothing, and preparing it again shows what it would do now."""
 
 
 class ProblemKind(str, Enum):
@@ -19,6 +58,9 @@ class ProblemKind(str, Enum):
     UNKNOWN_COMPONENT = "unknown_component"
     MISSING_REFERENCE = "missing_reference"
     CONFLICT = "conflict"
+    #: Blocks only launching what was checked (a mission file not committed,
+    #: a repository with uncommitted changes); what it makes is still known.
+    LAUNCH_ONLY = "launch_only"
     OTHER = "other"
 
 
@@ -117,15 +159,9 @@ class PlanError(HpcError):
     """
 
     def __init__(self, problems: list[str | Problem]):
-        self.located = [_as_problem(problem) for problem in problems]
-        self.problems = [problem.message for problem in self.located]
-        if len(self.problems) == 1:
-            message = self.problems[0]
-        else:
-            message = f"{len(self.problems)} problems:\n" + "\n".join(
-                f"- {problem}" for problem in self.problems
-            )
-        super().__init__(message)
+        located = [_as_problem(problem) for problem in problems]
+        headline = located[0].message if len(located) == 1 else f"{len(located)} problems"
+        super().__init__(headline, located)
 
 
 class Problems:

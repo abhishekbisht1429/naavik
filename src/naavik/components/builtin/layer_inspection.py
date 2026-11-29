@@ -4,7 +4,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar
 
 from torch import nn
 
@@ -16,6 +16,7 @@ from naavik.components import (
 )
 from naavik.components.importing import import_module_class
 from naavik.util import requires_context
+from naavik.components.json_schema import ChoosesCode
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -57,9 +58,9 @@ class LayerInspectorConfig:
     """The `layer_inspector` config: layers chosen by name (regular
     expressions) and/or module type (dotted class paths, imported here)."""
 
-    name_patterns: Any = None
-    module_types: Any = None
-    always_call: Any = False
+    name_patterns: list[str] | None = None
+    module_types: list[Annotated[str, ChoosesCode()]] | None = None
+    always_call: bool = False
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
 
     def __post_init__(self) -> None:

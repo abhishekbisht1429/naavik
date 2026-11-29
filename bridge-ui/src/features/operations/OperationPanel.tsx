@@ -1,0 +1,135 @@
+/** One operation as it runs and once it ended: what it was to do, its log
+ * as the action reports it, how it ended, and Cancel while it runs. */
+
+import { Alert, Button, Code, Group, List, Stack, Text, Title } from "@mantine/core";
+import { useEffect, useRef } from "react";
+
+import { useCancelOperation, useDomain, useStream } from "../../api/hooks";
+import { streamUrl } from "../../api/stream";
+import { ErrorPanel } from "../../ui/ErrorPanel";
+import { ago } from "../../ui/format";
+import { AnchorLink } from "../../ui/links";
+import { Loading } from "../../ui/Loading";
+import { StateBadge } from "../../ui/StateBadge";
+import { foldLog, type LogLine, resultLines, summaryLines } from "./describe";
+
+/** How often a running operation's record is read again. */
+export const RUNNING_REFRESH_MS = 1_000;
+
+const LEVEL_COLOURS: Record<LogLine["level"], string | undefined> = {
+  progress: "dimmed",
+  info: undefined,
+  note: "dimmed",
+  warning: "yellow",
+  finished: undefined,
+};
+
+function Log({ operation }: { operation: string }) {
+  const url = streamUrl("/api/v1/operations/{operation}/events", { path: { operation } });
+  const log = useStream(url, foldLog, []);
+  if (log.error) return <ErrorPanel error={log.error} title="Its log could not be read" />;
+  return (
+    <Stack gap={2} aria-label="Its log">
+      {log.state.length === 0 && (
+        <Text size="sm" c="dimmed">
+          nothing reported yet
+        </Text>
+      )}
+      {log.state.map((line) => (
+        <Text key={line.key} size="sm" ff="monospace" c={LEVEL_COLOURS[line.level]}>
+          {line.text}
+        </Text>
+      ))}
+      {log.dropped && (
+        <Text size="xs" c="yellow">
+          connection lost, reconnecting…
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
+export function OperationPanel({ operation, onSucceeded }: {
+  operation: string;
+  /** Called once, when the operation is seen to have succeeded. */
+  onSucceeded?: () => void;
+}) {
+  const record = useDomain(
+    "/api/v1/operations/{operation}",
+    { params: { path: { operation } } },
+    { refetchInterval: (query) => (query.state.data?.state === "running" ? RUNNING_REFRESH_MS : false) },
+  );
+  const cancel = useCancelOperation();
+  const { refetch } = record;
+  useEffect(() => {
+    if (cancel.isSuccess) void refetch();
+  }, [cancel.isSuccess, refetch]);
+  const succeeded = record.data?.state === "succeeded";
+  const told = useRef(false);
+  useEffect(() => {
+    if (succeeded && !told.current) {
+      told.current = true;
+      onSucceeded?.();
+    }
+  }, [succeeded, onSucceeded]);
+  return (
+    <Loading query={record}>
+      {(data) => (
+        <Stack>
+          <Group justify="space-between">
+            <Group gap="xs">
+              <Text fw={600}>{data.kind}</Text>
+              {data.mission && (
+                <AnchorLink to="/missions/$mission" params={{ mission: data.mission }} ff="monospace" size="sm">
+                  {data.mission}
+                </AnchorLink>
+              )}
+            </Group>
+            <StateBadge state={data.state} />
+          </Group>
+          <Text size="xs" c="dimmed">
+            started {ago(data.created)}
+            {data.finished ? ` · ended ${ago(data.finished)}` : ""}
+            {data.cancel_requested ? " · cancel asked" : ""}
+          </Text>
+          <Title order={5}>What it was to do</Title>
+          <List size="sm">
+            {summaryLines(data.summary).map((line) => (
+              <List.Item key={line}>
+                <Code>{line}</Code>
+              </List.Item>
+            ))}
+          </List>
+          <Title order={5}>Its log</Title>
+          <Log operation={operation} />
+          {data.result && (
+            <Alert color="green" title="It did">
+              {resultLines(data.result).map((line) => (
+                <Text key={line} size="sm">
+                  {line}
+                </Text>
+              ))}
+            </Alert>
+          )}
+          {data.error && (
+            <ErrorPanel error={data.error} title={data.state === "cancelled" ? "It was cancelled" : "It failed"} />
+          )}
+          {data.state === "running" && (
+            <Group>
+              <Button
+                color="red"
+                variant="light"
+                onClick={() => cancel.mutate(operation)}
+                loading={cancel.isPending}
+                disabled={data.cancel_requested}
+              >
+                {data.cancel_requested ? "Cancel asked: stopping at its next step" : "Cancel"}
+              </Button>
+            </Group>
+          )}
+          {cancel.error && <ErrorPanel error={cancel.error} title="It could not be cancelled" />}
+        </Stack>
+      )}
+    </Loading>
+  );
+}

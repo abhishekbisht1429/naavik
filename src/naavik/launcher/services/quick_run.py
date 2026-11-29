@@ -12,10 +12,12 @@ overrides are the `--override`s. Resources are the project's
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import yaml
 
+from naavik.config_files import yaml_loader
 from naavik.launcher.errors import HpcError
 
 GROUP = "run"
@@ -23,16 +25,27 @@ GROUP = "run"
 
 def parse_override(text: str) -> dict:
     """`PATH=VALUE` (a path in the session) or `component:PATH=VALUE`
-    (inside that component's entry wherever it is listed); VALUE is YAML."""
-    key, separator, value = text.partition("=")
+    (inside that component's entry wherever it is listed); VALUE is YAML,
+    read as a session file is (`3e-4` is a float)."""
+    # The first `=` outside `[...]`: a list item is picked as `[key=value]`.
+    depth, split = 0, None
+    for index, character in enumerate(text):
+        depth += {"[": 1, "]": -1}.get(character, 0)
+        if character == "=" and depth == 0:
+            split = index
+            break
+    key, separator, value = (text[:split], "=", text[split + 1:]) if split is not None else (text, "", "")
     if not separator or not key.strip():
         raise HpcError(f"--override {text!r} must be PATH=VALUE or component:PATH=VALUE")
-    component, colon, path = key.strip().partition(":")
+    # `component:` comes before the path's first `.` or `[`.
+    key = key.strip()
+    head = min([index for index in (key.find("."), key.find("[")) if index != -1] or [len(key)])
+    component, colon, path = key.partition(":") if ":" in key[:head] else (key, "", "")
     item = {"path": path, "component": component} if colon else {"path": component}
     if not item["path"] or (colon and not component):
         raise HpcError(f"--override {text!r} must be PATH=VALUE or component:PATH=VALUE")
     try:
-        item["value"] = yaml.safe_load(value)
+        item["value"] = yaml.load(value, Loader=yaml_loader())     # as a session file reads it
     except yaml.YAMLError as error:
         raise HpcError(f"--override {text!r}: the value is not valid YAML ({error})") from None
     return item
@@ -45,9 +58,12 @@ def experiment_name(config: str) -> str:
 
 
 def run_manifest(*, config: str, project: str, run_defaults, overrides: list[str],
-                 note: str | None, gpus: int | None, walltime: str | None) -> dict:
+                 note: str | None, gpus: int | None, walltime: str | None,
+                 override_entries: Sequence[Mapping] = (), after: Sequence[str] = ()) -> dict:
     """The mission file of `naavik run`, in the current names
-    (repository-relative `config` and `project`)."""
+    (repository-relative `config` and `project`). `overrides` are as the
+    command line writes them; `override_entries` already as a recipe holds
+    them (`{component?, path, value}` or `remove`), after those."""
     resources = dict(run_defaults.resources)
     if gpus is not None:
         resources["gpus"] = gpus
@@ -55,13 +71,16 @@ def run_manifest(*, config: str, project: str, run_defaults, overrides: list[str
         resources["walltime"] = walltime
     job = {"per_experiment": resources,
            "recipes": [{"name": experiment_name(config),
-                        "overrides": [parse_override(item) for item in overrides]}]}
+                        "overrides": [*(parse_override(item) for item in overrides),
+                                      *(dict(entry) for entry in override_entries)]}]}
     if run_defaults.max_parallel:
         job["max_parallel_experiments"] = run_defaults.max_parallel
     manifest = {"format_version": 1, "name": experiment_name(config), "project_file": project,
                 "base": {"config_file": config}, "jobs": {GROUP: job}}
     if note:
         manifest["note"] = note
+    if after:
+        manifest["after"] = list(after)
     return manifest
 
 

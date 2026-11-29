@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import socket
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,6 +11,7 @@ from typing import Any
 
 import yaml
 
+from naavik.launcher.actions.cancellation import Cancellation, check
 from naavik.launcher.actions.hosts import HostSelection, host_ports, load_host, require_tools
 from naavik.launcher.actions.reporting import Reporter
 from naavik.launcher.errors import HpcError
@@ -47,7 +48,8 @@ class LaunchResult:
         return self.receipt.status == "submitted"
 
 
-def code_check(repository, profile, report: Reporter, *, fetch_here: bool = False):
+def code_check(repository, profile, report: Reporter, *, fetch_here: bool = False,
+               cancellation: Cancellation | None = None):
     """The compiler's `code_facts` port: every experiment config checked with
     the mission's own code before anything is staged; None (with a warning)
     when the check is turned off. `fetch_here` (launch): data the host
@@ -59,9 +61,11 @@ def code_check(repository, profile, report: Reporter, *, fetch_here: bool = Fals
         return None
 
     def port(sha, manifest, managed, tasks):
+        check(cancellation, "checking the experiment configs")
         report.progress(f"checking {len(tasks)} experiment config(s) with the code of {sha[:12]}")
         facts = evaluate_batch(sha, manifest, managed, tasks, repository, profile)
         if fetch_here and not facts.problems and profile.data is not None:
+            check(cancellation, "fetching the data the host uploads")
             _fetch_uploads_here(sha, manifest, tasks, facts, repository, profile, report)
         return facts
 
@@ -138,11 +142,14 @@ def _report_compiled(compiled, repository, report: Reporter) -> None:
 
 def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, report: Reporter,
                     jobs: Sequence[str] = (), recipes: Sequence[str] = (),
-                    fresh_env: bool = False, fetch_here: bool = False) -> CompiledMission:
+                    fresh_env: bool = False, fetch_here: bool = False,
+                    cancellation: Cancellation | None = None) -> CompiledMission:
     """Compile a committed mission file for `profile`'s host (every check;
     nothing is staged). `jobs` / `recipes` select part of it."""
     # Imported here so the command line's `--help` stays fast.
     from naavik.launcher.compile.compiler import Selection, compile_plan
+
+    check(cancellation, "compiling the mission")
 
     mission_file = Path(mission_file).resolve()
     repository = GitRepository(mission_file.parent)
@@ -154,7 +161,8 @@ def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, rep
         facts=facts_for(repository.root),
         clock=datetime.now(timezone.utc),
         fresh_env=fresh_env,
-        code_facts=code_check(repository, profile, report, fetch_here=fetch_here),
+        code_facts=code_check(repository, profile, report, fetch_here=fetch_here,
+                              cancellation=cancellation),
         selection=Selection(tuple(jobs), tuple(recipes)),
         checkpoint_facts=checkpoint_lookup(profile, report),
     )
@@ -162,32 +170,141 @@ def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, rep
     return CompiledMission(compiled, repository, manifest_path)
 
 
-def compile_session_mission(session_file: Path, selection: HostSelection, *,
-                            facts_for: FactsFactory, report: Reporter,
-                            overrides: Sequence[str] = (), note: str | None = None,
-                            gpus: int | None = None, walltime: str | None = None,
-                            fresh_env: bool = False):
-    """A session file as a mission of one experiment, built from its
-    repository's project file: (CompiledMission, host profile)."""
-    from naavik.launcher.compile.compiler import compile_plan
+def _session_project(session_file: Path, needed_by: str):
+    """(the session file resolved, its repository, the repository's
+    project) for a session file launched or drafted as a mission
+    (`needed_by` says which, when there is no project file)."""
     from naavik.launcher.config.schema import PROJECT_FILE, parse_project
-    from naavik.launcher.ports.targets import target_of_profile
-    from naavik.launcher.services import quick_run
 
     config = Path(session_file).resolve()
     if not config.is_file():
         raise HpcError(f"{session_file} does not exist")
     # The project is the repository holding the config.
     repository = GitRepository(config.parent)
-    root = repository.root.resolve()
-    project_file = root / PROJECT_FILE
+    project_file = repository.root.resolve() / PROJECT_FILE
     if not project_file.is_file():
-        raise HpcError(f"naavik launch --session needs a project file: {project_file} does not exist "
+        raise HpcError(f"{needed_by} needs a project file: {project_file} does not exist "
                        "(it holds the code, python_packages, and quick_run_defaults of the project)")
     try:
         project = parse_project(yaml.safe_load(project_file.read_text()), PROJECT_FILE)
     except yaml.YAMLError as error:
         raise HpcError(f"{PROJECT_FILE} is not valid YAML ({error})") from None
+    return config, repository, project
+
+
+def mission_draft(session_file: Path) -> dict:
+    """A mission file's mapping that runs the session file as it is: the
+    mission `naavik launch --session` makes of it (its project's
+    `quick_run_defaults`), for a person to grow into a sweep."""
+    from naavik.launcher.config.schema import PROJECT_FILE
+    from naavik.launcher.services import quick_run
+
+    config, repository, project = _session_project(session_file, "a mission drafted from a session file")
+    return quick_run.run_manifest(config=config.relative_to(repository.root.resolve()).as_posix(),
+                                  project=PROJECT_FILE, run_defaults=project.run_defaults,
+                                  overrides=[], note=None, gpus=None, walltime=None)
+
+
+def analysis_draft(session_file: Path, mission: str, picks: Mapping[str, Sequence[int]]) -> dict:
+    """A mission file's mapping that analyses the checkpoints `picks` (source
+    experiment -> iterations) of `mission` with the analysis session file
+    `session_file`: `mission_draft`'s job, one recipe per distinct set of
+    iterations, each `from_mission: {id, experiments, checkpoint: [...]}`
+    (its `into` left to the default). Refused (HpcError) when nothing is
+    picked or an iteration is not a whole number."""
+    from naavik.launcher.names import check_mission_id
+
+    if problem := check_mission_id(mission, "mission"):
+        raise HpcError(problem)
+    if not picks:
+        raise HpcError("no checkpoint was picked")
+    by_iterations: dict[tuple[int, ...], list[str]] = {}
+    for experiment, iterations in picks.items():
+        if not iterations or not all(isinstance(item, int) and not isinstance(item, bool) and item >= 0
+                                     for item in iterations):
+            raise HpcError(f"{experiment}: the iterations picked must be whole numbers; got {list(iterations)!r}")
+        by_iterations.setdefault(tuple(sorted(set(iterations))), []).append(experiment)
+    draft = mission_draft(session_file)
+    (job,) = draft["jobs"].values()
+    job["recipes"] = [
+        {"name": f"at-{'-'.join(map(str, iterations))}",
+         "from_mission": {"id": mission, "experiments": experiments, "checkpoint": list(iterations)}}
+        for iterations, experiments in by_iterations.items()]
+    return draft
+
+
+@dataclass(frozen=True)
+class MissionPreview:
+    """What a mission file's text would launch: its experiments (the plan's
+    `Task`s; empty when it does not compile) and every problem, those that
+    only block launching it (`ProblemKind.LAUNCH_ONLY`: not committed as it
+    is, a repository with uncommitted changes) besides."""
+
+    experiments: tuple
+    problems: tuple
+
+
+def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
+                    selection: HostSelection, facts_for: FactsFactory, report: Reporter,
+                    jobs: Sequence[str] = (), recipes: Sequence[str] = (),
+                    cancellation: Cancellation | None = None) -> MissionPreview:
+    """Compile the mission file `mission` (a mapping, as its YAML says) as if
+    saved at `path` (relative to the repository at `repository_root`) for
+    the selected host, every check of a launch made: its experiments and its
+    problems, nothing written or staged."""
+    from naavik import yaml_edit
+    from naavik.config_files import yaml_loader
+    from naavik.launcher.compile.compiler import Selection, compile_plan, repository_problem
+    from naavik.launcher.errors import PlanError, Problem, ProblemKind
+
+    check(cancellation, "checking the mission")
+    profile = load_host(selection, report)
+    repository = GitRepository(Path(repository_root))
+    data = yaml_edit.mapping_text(mission)
+    blocked = []
+    committed = repository.read(repository.resolve("HEAD"), path)
+    if committed is None:
+        blocked.append(f"{path} is not committed; save and commit it to launch it")
+    elif yaml.load(committed, Loader=yaml_loader()) != yaml.load(data, Loader=yaml_loader()):
+        blocked.append(f"{path} differs from its committed version; save and commit it to launch it")
+    if problem := repository_problem(repository, profile):
+        blocked.append(problem)
+    launch_only = tuple(Problem(message, ProblemKind.LAUNCH_ONLY) for message in blocked)
+    try:
+        compiled = compile_plan(
+            manifest_path=path, repository=repository, profile=profile,
+            facts=facts_for(repository.root), clock=datetime.now(timezone.utc),
+            manifest_data=data, preview=True,
+            code_facts=code_check(repository, profile, report, cancellation=cancellation),
+            selection=Selection(tuple(jobs), tuple(recipes)),
+            checkpoint_facts=checkpoint_lookup(profile, report),
+        )
+    except PlanError as error:
+        return MissionPreview((), tuple(error.located) + launch_only)
+    return MissionPreview(tuple(compiled.plan.tasks), launch_only)
+
+
+def compile_session_mission(session_file: Path, selection: HostSelection, *,
+                            facts_for: FactsFactory, report: Reporter,
+                            overrides: Sequence[str] = (), note: str | None = None,
+                            gpus: int | None = None, walltime: str | None = None,
+                            fresh_env: bool = False, cancellation: Cancellation | None = None,
+                            override_entries: Sequence[Mapping] = (), fetch_here: bool = True,
+                            after: Sequence[str] = ()):
+    """A session file as a mission of one experiment, built from its
+    repository's project file: (CompiledMission, host profile).
+    `override_entries`: overrides as a recipe holds them, after
+    `overrides` (the command line's). `fetch_here`: data the host uploads
+    is fetched on this machine when it is missing (False: only checked).
+    `after`: the missions it runs after (a mission file's `after`)."""
+    from naavik.launcher.compile.compiler import compile_plan
+    from naavik.launcher.config.schema import PROJECT_FILE
+    from naavik.launcher.ports.targets import target_of_profile
+    from naavik.launcher.services import quick_run
+
+    check(cancellation, "compiling the mission")
+    config, repository, project = _session_project(session_file, "naavik launch --session")
+    root = repository.root.resolve()
     if selection.host is None and project.run_defaults.target:
         selection = HostSelection(selection.hosts_file, project.run_defaults.target)
     profile = load_host(selection, report)
@@ -195,21 +312,285 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     relative = config.relative_to(root).as_posix()
     manifest = quick_run.run_manifest(
         config=relative, project=PROJECT_FILE, run_defaults=project.run_defaults,
-        overrides=list(overrides), note=note, gpus=gpus, walltime=walltime)
+        overrides=list(overrides), note=note, gpus=gpus, walltime=walltime,
+        override_entries=list(override_entries), after=list(after))
     label = f"naavik launch --session {relative}"
     compiled = compile_plan(
         manifest_path=label, repository=repository, profile=profile,
         facts=facts_for(repository.root), clock=datetime.now(timezone.utc),
         fresh_env=fresh_env, manifest_data=quick_run.manifest_bytes(manifest),
-        code_facts=code_check(repository, profile, report, fetch_here=True))
+        code_facts=code_check(repository, profile, report, fetch_here=fetch_here,
+                              cancellation=cancellation))
     _report_compiled(compiled, repository, report)
     return CompiledMission(compiled, repository, label), profile
 
 
-def launch_mission(profile, mission: CompiledMission, *, review, report: Reporter) -> LaunchResult:
-    """Stage and submit a compiled mission. `review(plan, summary) -> bool`
-    decides, once the uploads are known, whether to submit. An error (and an
-    interrupt) raised once the receipt exists carries it as `.receipt`."""
+@dataclass
+class LaunchPlan:
+    """A mission compiled to launch: a session file as a mission of one
+    experiment (`prepare_session_launch`) or a mission file
+    (`prepare_mission_launch`); then `launch_prepared`."""
+
+    mission: CompiledMission
+    profile: Any
+    #: The prepare call that made this plan, made again (with a reporter).
+    again: Callable[[Reporter], "LaunchPlan"] = field(kw_only=True, repr=False, compare=False)
+    #: The mission file launched (the repository's path); None: a session file.
+    mission_file: str | None = field(default=None, kw_only=True)
+
+    @property
+    def would_do(self) -> tuple[str, ...]:
+        """What launching would do, as it is told: the code, the host, the
+        mission file, each experiment's config and each job's resources
+        (not what is made from the mission's id, which is made from the
+        time: its folder, and the sessions folder in each config)."""
+        plan = self.mission.plan
+        jobs = []
+        for node in plan.nodes:
+            resources = node.resources
+            shown = ("" if resources is None else
+                     f": {resources.gpus} GPU(s), {resources.cpus or '-'} CPU(s), "
+                     f"{resources.memory or '-'} memory, {resources.walltime or '-'} walltime")
+            jobs.append(f"job {node.id}{shown}")
+        return (f"code {plan.sha}", f"on {plan.profile}", f"mission file {plan.manifest_hash}",
+                *(f"{task.name} (config {_own_config_hash(task.config)})" for task in plan.tasks),
+                *jobs)
+
+
+def _own_config_hash(config: dict) -> str:
+    """An experiment config's hash without what the framework sets in it
+    for the mission (`address.FRAMEWORK_OWNED`: the sessions folder, in the
+    mission's folder)."""
+    import copy
+
+    from naavik.config_files import SESSIONS_KEY
+    from naavik.launcher.config.address import FRAMEWORK_OWNED
+    from naavik.launcher.names import hash_value
+
+    own = copy.deepcopy(config)
+    for session in own.get(SESSIONS_KEY, [own]):
+        for path in FRAMEWORK_OWNED:
+            parent = session
+            for key in path[:-1]:
+                parent = parent.get(key) if isinstance(parent, dict) else None
+            if isinstance(parent, dict):
+                parent.pop(path[-1], None)
+    return hash_value(own)
+
+
+def prepare_session_launch(session_file: Path, selection: HostSelection, *, facts_for: FactsFactory,
+                           report: Reporter, override_entries: Sequence[Mapping] = (),
+                           note: str | None = None, gpus: int | None = None,
+                           walltime: str | None = None, fresh_env: bool = False,
+                           fetch_here: bool = True) -> LaunchPlan:
+    """What launching a session file (with `override_entries`, as a recipe
+    holds them) as a mission of one experiment would do: compiled with
+    every check, nothing staged (`compile_session_mission`)."""
+    def prepare(report: Reporter) -> LaunchPlan:
+        mission, profile = compile_session_mission(
+            session_file, selection, facts_for=facts_for, report=report, note=note, gpus=gpus,
+            walltime=walltime, fresh_env=fresh_env, override_entries=override_entries,
+            fetch_here=fetch_here)
+        return LaunchPlan(mission, profile, again=prepare)
+
+    return prepare(report)
+
+
+def prepare_mission_launch(mission_file: Path, selection: HostSelection, *,
+                           facts_for: FactsFactory, report: Reporter,
+                           jobs: Sequence[str] = (), recipes: Sequence[str] = (),
+                           fresh_env: bool = False, fetch_here: bool = True) -> LaunchPlan:
+    """What launching a committed mission file (`jobs` / `recipes`: part of
+    it) would do, as `naavik launch MISSION_FILE` compiles it: every check,
+    nothing staged."""
+    def prepare(report: Reporter) -> LaunchPlan:
+        profile = load_host(selection, report)
+        mission = compile_mission(mission_file, profile, facts_for=facts_for, report=report,
+                                  jobs=jobs, recipes=recipes, fresh_env=fresh_env,
+                                  fetch_here=fetch_here)
+        return LaunchPlan(mission, profile, again=prepare, mission_file=mission.label)
+
+    return prepare(report)
+
+
+def launch_prepared(plan: LaunchPlan, *, review=None, report: Reporter,
+                    cancellation: Cancellation | None = None) -> LaunchResult:
+    """Launch a prepared mission: compiled again first (PlanChanged, nothing
+    staged, when it would now do something else: the code, a config, the
+    host changed), then `launch_mission`."""
+    from naavik.launcher.actions.preparing import prepared_again
+
+    check(cancellation, "compiling the mission again")
+    plan = prepared_again(plan, report, subject=plan.mission.label)
+    return launch_mission(plan.profile, plan.mission, review=review, report=report,
+                          cancellation=cancellation)
+
+
+#: Earlier names (a session file was the only thing the bridge launched).
+SessionLaunchPlan = LaunchPlan
+launch_session = launch_prepared
+
+
+def mission_files(repository_root: Path) -> list[str]:
+    """The mission files of the repository at `repository_root`: every
+    `.yaml` / `.yml` file of its working tree (tracked, or untracked and not
+    ignored) whose top lists `jobs` (earlier: `groups`), relative to its root."""
+    from naavik.config_files import yaml_loader
+    from naavik.launcher.config.schema import PROJECT_FILE
+
+    repository = GitRepository(Path(repository_root))
+    found = []
+    for name in repository.working_files("*.yaml", "*.yml"):
+        if name == PROJECT_FILE:
+            continue
+        try:
+            top = yaml.load(Path(repository.root, name).read_bytes(), Loader=yaml_loader())
+        except (OSError, yaml.YAMLError, UnicodeDecodeError):
+            continue
+        if _is_mission_mapping(top):
+            found.append(name)
+    return found
+
+
+def _is_mission_mapping(top: Any) -> bool:
+    return isinstance(top, Mapping) and isinstance(top.get("jobs", top.get("groups")), Mapping)
+
+
+def save_mission_file(repository_root: Path, path: str, mission: Mapping, *,
+                      expected_sha256: str | None) -> str:
+    """Write the mapping `mission` as the mission file `path` (relative to
+    the repository at `repository_root`): a new file, or the existing
+    mission file whose content's hash is `expected_sha256` (as read),
+    changed only where it differs, its comments kept
+    (`yaml_edit.write_mapping`). A draft may have problems (preview says
+    them); it must list `jobs`. Never commits. Returns the content's sha256."""
+    from naavik import yaml_edit
+    from naavik.config_files import yaml_loader
+    from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
+
+    target = Path(repository_root, path)
+    if not _is_mission_mapping(mission):
+        raise PlanError([Problem("a mission file lists its jobs under 'jobs'", ProblemKind.MISSING_KEY,
+                                 Location(path=("jobs",)))])
+    if target.exists():
+        try:
+            top = yaml.load(target.read_bytes(), Loader=yaml_loader())
+        except yaml.YAMLError:
+            top = None
+        if not _is_mission_mapping(top):
+            raise PlanError([Problem(f"{path} exists and is not a mission file; only a mission "
+                                     "file is written over", ProblemKind.CONFLICT, Location(file=path))])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return yaml_edit.write_mapping(target, mission, expected_sha256=expected_sha256)
+
+
+def _told(review, report: Reporter):
+    """`review` (None: `submit.within_upload_limit`), after the summary is
+    reported."""
+    from naavik.launcher.services.submit import within_upload_limit
+
+    decide = review or within_upload_limit
+
+    def reviewed(plan, summary) -> bool:
+        for line in summary.lines(plan.batch_id):
+            report.info(line)
+        return decide(plan, summary)
+
+    return reviewed
+
+
+@dataclass(frozen=True)
+class AfterMission:
+    """A mission another runs after, and its jobs still queued or running
+    (those the new one's jobs wait for; none: it ended)."""
+
+    mission: str
+    jobs: tuple[str, ...]
+
+
+def jobs_to_wait_for(profile, after: Sequence[str], *, receipts_dir: Path | None = None,
+                     report: Reporter) -> list[AfterMission]:
+    """For a mission that runs after `after` (mission ids) on `profile`'s
+    host: each one's jobs not yet ended, which the new mission's jobs wait
+    for (the scheduler's "after these succeeded"). HpcError when one has no
+    receipt here, was launched elsewhere (job references mean nothing on
+    another host), or has an experiment that ended other than done
+    (failed, interrupted, cancelled...): it did not succeed, so the new one
+    must not run after it."""
+    from naavik.launcher.actions.listing import mission_status
+    from naavik.launcher.actions.receipts import load_receipt, queued_states
+    from naavik.launcher.errors import NotFound
+    from naavik.launcher.ports.targets import target_of_profile
+    from naavik.launcher.scheduler import get_scheduler
+    from naavik.launcher.services.status import TERMINAL_STATES
+
+    found = []
+    here = target_of_profile(profile).receipt_fields()
+    executor = host_ports(profile, report)["executor"] if after else None
+    for mission in after:
+        try:
+            _, receipt = load_receipt(mission, receipts_dir)
+        except NotFound:
+            raise HpcError(f"after: {mission} has no receipt on this machine; a mission runs after "
+                           "missions launched from here") from None
+        if receipt.get("status") != "submitted":
+            raise HpcError(f"after: {mission} was not submitted ({receipt.get('status')})")
+        if any(receipt.get(key) != value for key, value in here.items()) or (
+                receipt.get("scheduler", profile.scheduler) != profile.scheduler):
+            raise HpcError(f"after: {mission} was launched on another host; a mission runs after "
+                           f"missions on its own host ({profile.name})")
+        status = mission_status(mission, receipts_dir=receipts_dir, selection=HostSelection(), report=report)
+        if status.rows is None:
+            raise HpcError(f"after: {mission}: {status.problem}")
+        if ended := [row for row in status.experiments if not row.in_queue and row.state != "done"]:
+            raise HpcError(f"after: {len(ended)} experiment(s) of {mission} ended without succeeding ("
+                           + ", ".join(f"{row.name}: {row.state}" for row in ended[:5])
+                           + (" ..." if len(ended) > 5 else "")
+                           + "), so a mission after it must not run; resume or fix it first")
+        live = queued_states(get_scheduler(profile.scheduler), executor, receipt)
+        refs = [node["job_ref"] for node in receipt["nodes"].values() if node.get("job_ref")]
+        waiting = tuple(ref for ref in refs if any(
+            state not in TERMINAL_STATES and (element == ref or element.startswith(f"{ref}_"))
+            for element, state in live.items()))
+        found.append(AfterMission(mission, waiting))
+    return found
+
+
+@dataclass(frozen=True)
+class MissionChain:
+    """Which missions `mission` runs after (as its receipt records them,
+    with the jobs it waited for), and which missions launched from this
+    machine run after it (their ids, newest first)."""
+
+    mission: str
+    after: tuple[AfterMission, ...]
+    runs_after_it: tuple[str, ...]
+
+
+def mission_chain(mission: str, *, receipts_dir: Path | None = None) -> MissionChain:
+    """`mission`'s place among the missions run after one another, read from
+    the receipts here (nothing on its host)."""
+    from naavik.launcher.actions.receipts import load_receipt
+    from naavik.launcher.services.batches import load_receipts
+
+    path, receipt = load_receipt(mission, receipts_dir)
+    mission_id = receipt["batch_id"]
+    after = tuple(AfterMission(entry["mission"], tuple(entry["jobs"])) for entry in receipt.get("after", []))
+    followers = [view for view in load_receipts(str(path.parent))     # newest first
+                 if any(entry["mission"] == mission_id for entry in view.receipt.get("after", []))]
+    return MissionChain(mission_id, after, tuple(view.batch_id for view in followers))
+
+
+def launch_mission(profile, mission: CompiledMission, *, review=None, report: Reporter,
+                   cancellation: Cancellation | None = None) -> LaunchResult:
+    """Stage and submit a compiled mission. The summary (experiments, jobs,
+    uploads) is reported once the uploads are known; then `review(plan,
+    summary) -> bool` decides whether to submit (None: unless the uploads
+    are over the host's limit, `submit.within_upload_limit`). An error (and an
+    interrupt) raised once the receipt exists carries it as `.receipt`.
+    Cancelled, it stops before staging, at the review, or before an upload
+    (OperationCancelled, the receipt saying so); once a job is submitted it
+    runs to the end, as an interrupt does."""
     from naavik.launcher.remote.runtime import current_process_owner
     from naavik.launcher.ports.targets import target_of_profile
     from naavik.launcher.scheduler import get_scheduler
@@ -217,6 +598,7 @@ def launch_mission(profile, mission: CompiledMission, *, review, report: Reporte
     from naavik.launcher.services.staging import SourceStager
     from naavik.launcher.services.submit import submit
 
+    check(cancellation, "staging the mission")
     plan = mission.plan
     for note in plan.notes:
         report.note(note)
@@ -227,6 +609,10 @@ def launch_mission(profile, mission: CompiledMission, *, review, report: Reporte
         if problems:
             raise HpcError("the host cannot run this mission:\n  " + "\n  ".join(problems))
     manifest = mission.compiled.manifest
+    after = jobs_to_wait_for(profile, manifest.after, report=report) if manifest.after else []
+    for item in after:
+        report.info(f"after {item.mission}: " + (f"waits for job(s) {', '.join(item.jobs)}" if item.jobs
+                                                 else "it has ended; nothing to wait for"))
     repository = mission.repository
     snapshot_info = {}
     if plan.base_sha:
@@ -241,7 +627,8 @@ def launch_mission(profile, mission: CompiledMission, *, review, report: Reporte
         plan, manifest.raw, stager=stager, filesystem=ports["filesystem"],
         executor=ports["executor"], submitter=ports["submitter"],
         transfer=ports["transfer"], probe=ports["probe"], owner=current_process_owner(),
-        upload_limit=profile.upload_limit, review=review, progress=report.progress,
+        upload_limit=profile.upload_limit, review=_told(review, report), progress=report.progress,
+        cancellation=cancellation, after=tuple(ref for item in after for ref in item.jobs),
         receipt_info={
             **target_of_profile(profile).receipt_fields(),
             **snapshot_info,
@@ -250,6 +637,8 @@ def launch_mission(profile, mission: CompiledMission, *, review, report: Reporte
             "manifest": mission.label,
             **({"description": plan.description} if plan.description else {}),
             **({"selection": plan.selection} if plan.selection else {}),
+            **({"after": [{"mission": item.mission, "jobs": list(item.jobs)} for item in after]}
+               if after else {}),
             "submitted_from": socket.gethostname(),
         },
     )

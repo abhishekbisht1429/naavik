@@ -1,0 +1,323 @@
+"""JSON Schema (2020-12) of a dataclass, read from its annotations.
+
+`json_schema(SomeConfig)` describes the mapping a component's
+`config_schema` (or an event type's data) accepts: one property per field,
+typed from the field's annotation, with its default and the class's
+docstring. Nothing is stored: the schema is built from the class each time.
+
+Annotations understood: `bool`, `int`, `float`, `str`, `None`, `Any`,
+`X | Y` / `Optional`, `Literal[...]`, an `Enum`, `list` / `Sequence` /
+`tuple` / `set` (`tuple[X, ...]` or fixed `tuple[X, Y]`), `dict` /
+`Mapping`, `os.PathLike` (a string), a `TypedDict`, a nested dataclass, and `Annotated[T, ...]`
+(its `SchemaMarker` metadata adds keywords; other metadata is ignored).
+A bare `Any` is exported as an untyped value (`x-naavik-untyped`). Any
+other annotation is refused with the field it is on: never guessed.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import enum
+import inspect
+import json
+import os
+import types
+import typing
+from collections.abc import Mapping, Sequence, Set
+from typing import Any, Literal, Union, get_args, get_origin
+
+JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
+
+#: A value the annotation leaves open (`Any`): exported as accepting anything.
+UNTYPED_KEYWORD = "x-naavik-untyped"
+
+
+class SchemaMarker:
+    """`Annotated[T, marker]` metadata: keywords it adds to `T`'s schema, and
+    the same rule checked when a config is parsed, so what a schema says and
+    what the parser accepts are one declaration."""
+
+    def keywords(self) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def problem(self, value: Any) -> str | None:
+        """Why `value` breaks the rule (after its type was checked), or None."""
+        raise NotImplementedError
+
+
+class _Bound(SchemaMarker):
+    keyword = ""
+    phrase = ""
+
+    def __init__(self, bound: float) -> None:
+        if isinstance(bound, bool) or not isinstance(bound, (int, float)):
+            raise TypeError(f"{type(self).__name__} takes a number; got {bound!r}")
+        self.bound = bound
+
+    def keywords(self) -> dict[str, Any]:
+        return {self.keyword: self.bound}
+
+    def problem(self, value: Any) -> str | None:
+        return None if self._holds(value) else f"must be {self.phrase} {self.bound}"
+
+    def _holds(self, value) -> bool:
+        raise NotImplementedError
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self.bound!r})"
+
+
+class Minimum(_Bound):
+    """`Annotated[int, Minimum(1)]`: at least the bound."""
+
+    keyword, phrase = "minimum", "at least"
+
+    def _holds(self, value) -> bool:
+        return value >= self.bound
+
+
+class ExclusiveMinimum(_Bound):
+    """`Annotated[float, ExclusiveMinimum(0)]`: more than the bound."""
+
+    keyword, phrase = "exclusiveMinimum", "more than"
+
+    def _holds(self, value) -> bool:
+        return value > self.bound
+
+
+class Maximum(_Bound):
+    """`Annotated[float, Maximum(1)]`: at most the bound."""
+
+    keyword, phrase = "maximum", "at most"
+
+    def _holds(self, value) -> bool:
+        return value <= self.bound
+
+
+#: Says a string names code the framework imports (a dotted path, or a
+#: name it looks up): an editor offers code completion rather than free text.
+CODE_KEYWORD = "x-naavik-code"
+
+
+class ChoosesCode(SchemaMarker):
+    """`Annotated[str, ChoosesCode()]`: the string names code to import
+    (`compute.function`, a dataset's `transform`). Exported as
+    `x-naavik-code: true`; whether the code exists is checked where it is
+    imported, which names the key."""
+
+    def keywords(self) -> dict[str, Any]:
+        return {CODE_KEYWORD: True}
+
+    def problem(self, value: Any) -> str | None:
+        return None
+
+    def __repr__(self) -> str:
+        return "ChoosesCode()"
+
+
+#: The key that names each item of a list of mappings.
+ITEM_KEY_KEYWORD = "x-naavik-item-key"
+
+
+class ItemKey(SchemaMarker):
+    """`Annotated[list[Spec], ItemKey("match")]`: each item is named by its
+    `match`, so an override picks it as `param_groups[match=head.*]` and
+    still finds it when the list is reordered. Exported as
+    `x-naavik-item-key`; a selector that picks no item or several is
+    refused where it is applied, naming the address."""
+
+    def __init__(self, key: str) -> None:
+        if not isinstance(key, str) or not key:
+            raise TypeError(f"ItemKey takes a key name; got {key!r}")
+        self.key = key
+
+    def keywords(self) -> dict[str, Any]:
+        return {ITEM_KEY_KEYWORD: self.key}
+
+    def problem(self, value: Any) -> str | None:
+        return None
+
+    def __repr__(self) -> str:
+        return f"ItemKey({self.key!r})"
+
+
+class SchemaExportError(TypeError):
+    """An annotation the exporter cannot describe; names the field."""
+
+
+def json_schema(schema: type, *, title: str | None = None) -> dict[str, Any]:
+    """The JSON Schema of the mapping dataclass `schema` accepts."""
+    exported = _dataclass_schema(schema, path=schema.__qualname__)
+    if title is not None:
+        exported = {"title": title, **exported}
+    return {"$schema": JSON_SCHEMA_DIALECT, **exported}
+
+
+def _dataclass_schema(schema: type, *, path: str) -> dict[str, Any]:
+    if not (isinstance(schema, type) and dataclasses.is_dataclass(schema)):
+        raise SchemaExportError(f"{path}: {schema!r} is not a dataclass")
+    hints = _hints(schema, path)
+    properties: dict[str, Any] = {}
+    required: list[str] = []
+    for field in dataclasses.fields(schema):
+        if not field.init:
+            continue
+        where = f"{path}.{field.name}"
+        exported = _annotation_schema(hints[field.name], path=where)
+        default = _default(field)
+        if default is not dataclasses.MISSING:
+            exported = {**exported, "default": default}
+        elif field.default is dataclasses.MISSING and field.default_factory is dataclasses.MISSING:
+            required.append(field.name)
+        properties[field.name] = exported
+    result: dict[str, Any] = {"type": "object", "properties": properties,
+                              "additionalProperties": False}
+    if required:
+        result["required"] = required
+    description = _description(schema)
+    if description:
+        result = {"description": description, **result}
+    return result
+
+
+def _hints(owner: type, path: str) -> dict[str, Any]:
+    try:
+        return typing.get_type_hints(owner, include_extras=True)
+    except Exception as error:      # NameError, TypeError: an unresolvable annotation
+        raise SchemaExportError(f"{path}: cannot resolve its annotations: {error}") from error
+
+
+def _default(field: dataclasses.Field) -> Any:
+    """The field's default as JSON, or MISSING when it has none or it is not
+    JSON (a callable, an object): then the schema says nothing about it."""
+    if field.default is not dataclasses.MISSING:
+        value = field.default
+    elif field.default_factory is not dataclasses.MISSING:
+        value = field.default_factory()
+    else:
+        return dataclasses.MISSING
+    value = _plain_json(value)
+    try:
+        json.dumps(value)
+    except (TypeError, ValueError):
+        return dataclasses.MISSING
+    return value
+
+
+def _plain_json(value: Any) -> Any:
+    if isinstance(value, enum.Enum):
+        return value.value
+    if isinstance(value, Mapping):
+        return {key: _plain_json(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, frozenset, set)):
+        return [_plain_json(item) for item in value]
+    return value
+
+
+def _description(owner: type) -> str | None:
+    doc = owner.__dict__.get("__doc__")
+    if not doc or (dataclasses.is_dataclass(owner) and doc.startswith(owner.__name__ + "(")):
+        return None             # the signature dataclasses writes when there is none
+    return inspect.cleandoc(doc)
+
+
+_SCALARS = {bool: "boolean", int: "integer", float: "number", str: "string", type(None): "null"}
+
+
+def _annotation_schema(annotation: Any, *, path: str) -> dict[str, Any]:
+    if annotation is Any:
+        return {UNTYPED_KEYWORD: True}
+    if annotation in _SCALARS:
+        return {"type": _SCALARS[annotation]}
+    if annotation is os.PathLike:
+        return {"type": "string"}          # a path, written in a config as text
+    if annotation is None:
+        return {"type": "null"}
+    origin = get_origin(annotation)
+    arguments = get_args(annotation)
+    if origin is typing.Annotated:
+        exported = _annotation_schema(arguments[0], path=path)
+        for metadata in arguments[1:]:
+            if isinstance(metadata, SchemaMarker):
+                exported = {**exported, **metadata.keywords()}
+        return exported
+    if origin is Literal:
+        values = [_plain_json(value) for value in arguments]
+        return {"enum": values}
+    if origin in (Union, types.UnionType):
+        return _union_schema(arguments, path=path)
+    if isinstance(annotation, type) and issubclass(annotation, enum.Enum):
+        return {"enum": [member.value for member in annotation]}
+    if _is_typed_dict(annotation):
+        return _typed_dict_schema(annotation, path=path)
+    if isinstance(annotation, type) and dataclasses.is_dataclass(annotation):
+        return _dataclass_schema(annotation, path=path)
+    container = origin if origin is not None else annotation
+    if container is tuple and arguments and arguments[-1] is not Ellipsis:
+        return {"type": "array", "minItems": len(arguments), "maxItems": len(arguments),
+                "prefixItems": [_annotation_schema(item, path=f"{path}[{index}]")
+                                for index, item in enumerate(arguments)]}
+    if isinstance(container, type) and issubclass(container, Mapping):
+        exported: dict[str, Any] = {"type": "object"}
+        if len(arguments) == 2:
+            if arguments[0] not in (str, Any):
+                raise SchemaExportError(f"{path}: a mapping's keys must be str to be JSON "
+                                        f"object keys; got {arguments[0]!r}")
+            values = _annotation_schema(arguments[1], path=f"{path}[*]")
+            exported["additionalProperties"] = values
+        return exported
+    if isinstance(container, type) and (
+            issubclass(container, (Sequence, Set)) and not issubclass(container, (str, bytes))):
+        exported = {"type": "array"}
+        if arguments:
+            exported["items"] = _annotation_schema(arguments[0], path=f"{path}[*]")
+        return exported
+    raise SchemaExportError(f"{path}: cannot describe the annotation {annotation!r} "
+                            "as JSON Schema")
+
+
+def _union_schema(arguments: tuple, *, path: str) -> dict[str, Any]:
+    alternatives = [_annotation_schema(argument, path=path) for argument in arguments]
+    if any(UNTYPED_KEYWORD in alternative for alternative in alternatives):
+        return {UNTYPED_KEYWORD: True}
+    if all(set(alternative) == {"type"} for alternative in alternatives):
+        names = []
+        for alternative in alternatives:
+            if alternative["type"] not in names:
+                names.append(alternative["type"])
+        return {"type": names[0] if len(names) == 1 else names}
+    return {"anyOf": alternatives}
+
+
+def _is_typed_dict(annotation: Any) -> bool:
+    return isinstance(annotation, type) and issubclass(annotation, dict) and hasattr(
+        annotation, "__required_keys__")
+
+
+def _typed_dict_schema(annotation: type, *, path: str) -> dict[str, Any]:
+    """A TypedDict's keys. Which are required is read from the resolved
+    annotations (`Required` / `NotRequired`, else the class's totality): with
+    `from __future__ import annotations` Python cannot see them when it
+    builds `__required_keys__`."""
+    hints = _hints(annotation, f"{path} ({annotation.__qualname__})")
+    total = getattr(annotation, "__total__", True)
+    properties = {}
+    required = []
+    for key, value in hints.items():
+        origin = get_origin(value)
+        if origin in (typing.Required, typing.NotRequired):
+            is_required = origin is typing.Required
+            value = get_args(value)[0]
+        else:
+            is_required = total
+        if is_required:
+            required.append(key)
+        properties[key] = _annotation_schema(value, path=f"{path}.{key}")
+    exported: dict[str, Any] = {"type": "object", "properties": properties,
+                                "additionalProperties": False}
+    if required:
+        exported["required"] = required
+    description = _description(annotation)
+    if description:
+        exported = {"description": description, **exported}
+    return exported

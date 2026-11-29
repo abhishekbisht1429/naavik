@@ -117,6 +117,12 @@ Every point is read. TensorBoard's own reader keeps a sample of 10 000 points
 per tag and, when a step goes backwards, drops later points without a word;
 `summarize` reads the event files itself.
 
+To look at the same sessions in TensorBoard itself,
+`naavik.reporting.sources.tensorboard_command` gives the command to run,
+each session under its name (`tensorboard --logdir_spec name:dir,...`); the
+control room's comparison page shows it to copy. Nothing is served for you:
+TensorBoard has no sign-in, so whoever runs it decides where it listens.
+
 **Resumed sessions.** A resume is a new run of the same session: it adds a
 new event file to the same writer directory and writes again the steps after
 the checkpoint it started from. The files are ordered by when they were
@@ -259,6 +265,27 @@ exits with status 1 when there are any, for scripts that must not go on with
 a doubtful comparison. Options that cannot be met, such as a `--metric` no
 session writes (the error lists the tags that exist), exit with status 2 and
 write nothing.
+
+## In the control room
+
+`naavik bridge` shows the same report in a browser, on its **Comparisons**
+page (or **Compare sessions** on a mission's page, or with runs picked on the
+runs page). Pick missions and runs, type metrics as on the command line
+(`loss:min`), and turn seed groups on or off; the address keeps all of it, so
+a comparison can be bookmarked or sent. The page shows the seed groups and
+the sessions as tables (click a metric's header to order by it, best first),
+the shared settings, and the problems, and below them each metric's curves:
+a line per session and, for each seed group, its mean with a ±std band and a
+lighter min-max band. A long curve is thinned for drawing (its highest and
+lowest points kept) and the page says so. It refreshes while sessions run.
+Like the command, it reads only what is on this machine. A mission that ran
+elsewhere and is not fetched yet is named with a "Fetch its metrics" button:
+it is the Fetch operation of the mission page (shown, then confirmed) with
+what a comparison needs only, every experiment's files but its checkpoints
+and logs (`naavik fetch MISSION --state all --checkpoints none --no-logs`);
+once it succeeds the page compares again. A mission read from a copy says so,
+with where it ran and when it was last fetched; the copy is not refreshed by
+itself, so "Fetch again" brings what the experiments wrote since.
 
 ## Other formats and Python
 

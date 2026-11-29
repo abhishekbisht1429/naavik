@@ -1,0 +1,300 @@
+"""Sessions compared, read-only (`summarize`): `naavik.reporting`'s summary
+of the sessions of missions and recorded runs on this machine, and their
+metric curves (`reporting.curves`)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, Query, Request
+
+from naavik.bridge.api.model import ApiModel
+from naavik.bridge.api.v1.routing import FromDomain, domain_route
+from naavik.reporting.curves import DEFAULT_MAX_POINTS
+from naavik.reporting.summary import DEFAULT_IGNORED_KEYS, DEFAULT_SEED_KEYS
+
+router = APIRouter(tags=["comparisons"])
+
+
+class Compared:
+    """Which sessions to compare and how (a route's dependency), as
+    `summarize` takes them: missions (read where they ran when that is this
+    machine, else from the repository's fetched copies; never downloaded)
+    and recorded runs, never a path."""
+
+    def __init__(
+            self,
+            request: Request,
+            mission: list[str] = Query([], description="A mission, by id (repeatable)."),
+            run: list[str] = Query([], description="A recorded run, by its id or the start of it (repeatable)."),
+            include: list[str] = Query([], description="Only sessions whose id matches one of these globs."),
+            exclude: list[str] = Query([], description="Not sessions whose id matches one of these globs."),
+            metric: list[str] = Query([], description="A tag to report, `tag[:min|:max]` (repeatable); "
+                                                      "with no metric and no tag, every tag."),
+            tag: list[str] = Query([], description="Every tag matching this glob too (repeatable)."),
+            last_n: int | None = Query(None, description="Also the mean of each tag's last N points."),
+            seed_groups: bool = Query(True, description="Group sessions that differ only in their seed."),
+            seed_key: list[str] = Query(list(DEFAULT_SEED_KEYS), description="The seed's config path "
+                                                                             "(or `component:path`)."),
+            ignore_key: list[str] = Query(list(DEFAULT_IGNORED_KEYS), description="Config keys left out "
+                                          "of the comparison (each with what is under it)."),
+            sort: str | None = Query(None, description="Order by this metric (it needs a direction)."),
+    ):
+        self.root = request.app.state.settings.repository
+        self.missions, self.runs, self.include, self.exclude = mission, run, include, exclude
+        self.metrics, self.tags, self.last_n, self.seed_groups = metric, tag, last_n, seed_groups
+        self.seed_keys, self.ignored_keys, self.sort = seed_key, ignore_key, sort
+
+    def sources(self):
+        """Where each mission is read (`reporting.sources.mission_sources`)."""
+        from naavik.launcher.actions.experiments import fetch_destination
+        from naavik.reporting.sources import mission_sources
+
+        return mission_sources(self.missions, fetched=fetch_destination(self.root))
+
+    def summary(self):
+        from naavik.launcher.actions.experiments import fetch_destination
+        from naavik.reporting import discover_sessions, summarize_sessions
+        from naavik.reporting.sources import session_roots
+
+        roots = session_roots(runs=self.runs, missions=self.missions, fetched=fetch_destination(self.root))
+        discovery = discover_sessions(*roots, include=self.include, exclude=self.exclude)
+        return summarize_sessions(discovery, self.metrics, tags=self.tags, last_n=self.last_n,
+                                  group_by_seed=self.seed_groups, seed_keys=self.seed_keys,
+                                  ignored_keys=self.ignored_keys, sort=self.sort)
+
+
+# -- the summary -----------------------------------------------------------------------------
+
+
+class MetricView(FromDomain):
+    """A tag reported (`reporting.Metric`); with a direction its best too."""
+
+    tag: str
+    #: "min", "max", or None.
+    direction: str | None
+
+
+class ColumnView(FromDomain):
+    """A hyperparameter column (`reporting.Column`)."""
+
+    name: str
+    #: "matrix" (a value of a mission's matrix) or "config" (a config path).
+    source: str
+    seed: bool
+
+
+class AttemptView(FromDomain):
+    """One event file of a session: one launch of it (`reporting.Attempt`)."""
+
+    path: str
+    first_wall_time: float | None
+    points: int
+    damage: str | None
+
+
+class MetricSummaryView(FromDomain):
+    """A tag of one session (`reporting.MetricSummary`); a value that is not
+    finite is null."""
+
+    tag: str
+    last: float | None
+    last_step: int
+    best: float | None
+    best_step: int | None
+    mean_last_n: float | None
+    points: int
+    rewritten: int
+    nonfinite: int
+    duration_s: float
+
+
+class StatsView(FromDomain):
+    """A metric field over a group's members (`reporting.Stats`)."""
+
+    mean: float | None
+    std: float | None
+    min: float | None
+    max: float | None
+    n: int
+    nonfinite: int
+    missing: int
+
+
+class SessionRecordView(FromDomain):
+    """What a compared session is (`reporting.SessionRecord`, its scalars
+    left out: `/comparisons/curves` gives them)."""
+
+    session_dir: str
+    task: str | None
+    #: The mission's matrix values, by label.
+    variant: dict[str, Any]
+    extensions: int
+    writers: list[str]
+    attempts: list[AttemptView]
+    #: Points a later attempt wrote again, per tag.
+    rewritten: dict[str, int]
+    problems: list[str]
+    code: str | None
+    config_file: str | None
+    note: str | None
+    source: dict[str, Any] | None
+
+
+class SessionSummaryView(FromDomain):
+    """One session compared (`reporting.SessionSummary`)."""
+
+    session_id: str
+    record: SessionRecordView
+    #: Its value of each column, by the column's name.
+    hyperparameters: dict[str, Any]
+    metrics: dict[str, MetricSummaryView]
+    #: Its seed group's name, when grouped.
+    group: str | None
+
+
+class GroupStatsView(ApiModel):
+    tag: str
+    #: "last", "best" or "mean_last_n".
+    field: str
+    stats: StatsView
+
+
+class GroupSummaryView(ApiModel):
+    """Sessions that differ only in their seed (`reporting.GroupSummary`)."""
+
+    name: str
+    hyperparameters: dict[str, Any]
+    members: list[str]
+    seeds: list[str]
+    stats: list[GroupStatsView]
+
+    @classmethod
+    def of(cls, group) -> "GroupSummaryView":
+        return cls(name=group.name, hyperparameters=group.hyperparameters, members=group.members,
+                   seeds=group.seeds,
+                   stats=[GroupStatsView(tag=tag, field=field, stats=StatsView.model_validate(stats))
+                          for (tag, field), stats in group.stats.items()])
+
+
+class MissionSourceView(FromDomain):
+    """Where a compared mission is read (`reporting.sources.MissionSource`)."""
+
+    mission: str
+    path: str
+    #: False: read where it ran, on this machine.
+    fetched: bool
+    #: Where it ran, when it was fetched (None: the receipt does not say).
+    host: str | None
+    #: When its copy was last fetched (None: a copy made by hand).
+    fetched_at: str | None
+
+
+class SummaryView(ApiModel):
+    """Sessions compared (`reporting.Summary`), and where each mission is
+    read (`sources`, in the order asked)."""
+
+    metrics: list[MetricView]
+    last_n: int | None
+    #: The metric fields reported, in order.
+    fields: list[str]
+    columns: list[ColumnView]
+    sessions: list[SessionSummaryView]
+    #: None when sessions are not grouped by seed.
+    groups: list[GroupSummaryView] | None
+    seed_keys: list[str]
+    #: Config paths (and matrix labels) equal in every session with a config.
+    shared: dict[str, Any]
+    #: Sessions whose config could not be read: `shared` says nothing about them.
+    unknown_config_sessions: list[str]
+    ignored_keys: list[str]
+    sort: MetricView | None
+    problems: list[str]
+    sources: list[MissionSourceView]
+    #: The command showing the sessions compared in TensorBoard, each under
+    #: its session id (`reporting.sources.tensorboard_command`); None for none.
+    tensorboard_command: str | None
+
+    @classmethod
+    def of(cls, summary, sources) -> "SummaryView":
+        from naavik.reporting.sources import tensorboard_command
+
+        return cls(tensorboard_command=tensorboard_command(
+                       {session.session_id: session.record.session_dir for session in summary.sessions}),
+                   metrics=[MetricView.model_validate(metric) for metric in summary.metrics],
+                   last_n=summary.last_n, fields=summary.fields,
+                   columns=[ColumnView.model_validate(column) for column in summary.columns],
+                   sessions=[SessionSummaryView.model_validate(session) for session in summary.sessions],
+                   groups=None if summary.groups is None else [GroupSummaryView.of(g) for g in summary.groups],
+                   seed_keys=summary.seed_keys, shared=summary.shared,
+                   unknown_config_sessions=summary.unknown_config_sessions,
+                   ignored_keys=summary.ignored_keys,
+                   sort=None if summary.sort is None else MetricView.model_validate(summary.sort),
+                   problems=summary.problems,
+                   sources=[MissionSourceView.model_validate(source) for source in sources])
+
+
+@domain_route(router, "/comparisons/summary", SummaryView)
+def compare_sessions(compared: Compared = Depends()):
+    """The sessions of `mission`s and `run`s compared (`summarize`): the
+    hyperparameters that differ, each metric per session, and sessions that
+    differ only in their seed grouped (mean, std, min, max)."""
+    return SummaryView.of(compared.summary(), compared.sources())
+
+
+# -- curves ----------------------------------------------------------------------------------
+
+
+class PointView(FromDomain):
+    step: int
+    value: float
+    wall_time: float
+
+
+class SessionCurveView(FromDomain):
+    """A session's points of `tag` (`reporting.curves.SessionCurve`)."""
+
+    session_id: str
+    tag: str
+    points: list[PointView]
+    #: Values left out as not finite.
+    nonfinite: int
+    #: How many points there were before it was reduced (None: not reduced).
+    reduced_from: int | None
+
+
+class BandPointView(FromDomain):
+    step: int
+    stats: StatsView
+
+
+class GroupBandView(FromDomain):
+    """A seed group's `tag` at each step (`reporting.curves.GroupBand`)."""
+
+    group: str
+    tag: str
+    points: list[BandPointView]
+    reduced_from: int | None
+
+
+class CurvesView(FromDomain):
+    """Metric curves of compared sessions (`reporting.curves.Curves`)."""
+
+    tags: list[str]
+    sessions: list[SessionCurveView]
+    #: Empty when sessions are not grouped by seed.
+    bands: list[GroupBandView]
+    problems: list[str]
+
+
+@domain_route(router, "/comparisons/curves", CurvesView)
+def compare_curves(curve: list[str] = Query(..., description="A tag whose curves to give (repeatable)."),
+                   max_points: int = Query(DEFAULT_MAX_POINTS, description="The most points of a curve; "
+                                           "a longer one is reduced, keeping its extremes."),
+                   compared: Compared = Depends()):
+    """The curves of `curve` tags for the sessions compared as
+    `/comparisons/summary` compares them: each session's, and each seed
+    group's band."""
+    from naavik.reporting.curves import session_curves
+
+    return session_curves(compared.summary(), curve, max_points=max_points)

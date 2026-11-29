@@ -1,0 +1,240 @@
+"""The control room end to end, in a browser: the real `naavik bridge`
+serving the built UI, and the Playwright flows of `bridge-ui/e2e/` against
+it -- a mission launched on a local host and followed to its experiment,
+a session file edited, checked and launched there, and the sessions of
+a mission compared with their curves.
+
+Skipped when the UI is not built or Playwright is not installed
+(`cd bridge-ui && npm ci && npm run build && npx playwright install
+chromium`)."""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+import naavik  # noqa: E402
+from naavik import events  # noqa: E402
+from naavik.bridge import web  # noqa: E402
+from naavik.components.builtin.observability import SessionMetrics  # noqa: E402
+from naavik.engine.session_events import SessionProgress  # noqa: E402
+from naavik.launcher.actions.experiments import experiment_detail  # noqa: E402
+from naavik.launcher.actions.hosts import HostSelection  # noqa: E402
+from naavik.launcher.actions.reporting import OperationReporter  # noqa: E402
+from naavik.session.session_events import SESSION_EVENTS_FILE  # noqa: E402
+from tests.bridge.test_bridge_launch import BASE  # noqa: E402
+from tests.bridge.test_bridge_missions import hosts  # noqa: F401,E402 (fixture)
+from tests.bridge.test_bridge_operations import on_a_cluster  # noqa: F401,E402 (fixture)
+from tests.bridge.test_bridge_hosts import busy_host  # noqa: F401,E402 (fixture)
+from tests.hpc.fake_cluster import fake_cluster  # noqa: F401,E402 (fixture)
+from tests.hpc.test_end_to_end import environment, session  # noqa: F401,E402 (fixture)
+from tests.launcher.test_host_end_to_end import here  # noqa: F401,E402 (fixture)
+from tests.launcher.test_launch_session import project  # noqa: E402
+from tests.launcher.test_local_target import launched  # noqa: F401,E402 (fixture)
+from tests.reporting.test_summarize_batch import batch, receipt, receipts  # noqa: F401,E402 (fixture)
+from naavik.launcher.ports.targets import this_machine  # noqa: E402
+
+UI = Path(__file__).resolve().parents[3] / "bridge-ui"
+EXPERIMENT = "probes/frozen/001"
+
+pytestmark = [
+    pytest.mark.skipif(not web.built(), reason=f"the UI is not built: {web.BUILD_COMMAND}"),
+    pytest.mark.skipif(not (UI / "node_modules" / "@playwright" / "test").is_dir(),
+                       reason="Playwright is not installed: cd bridge-ui && npm ci"),
+]
+
+
+def write_what_the_experiment_did(batch_dir: Path) -> None:
+    session = batch_dir / "tasks" / EXPERIMENT / "sessions" / "session_1"
+    session.mkdir(parents=True)
+    writer = events.EventWriter(events.FileStore(session / SESSION_EVENTS_FILE))
+    writer.emit(SessionMetrics(iteration=10, max_iterations=100, loss=0.25, values={"acc": 0.9}))
+    writer.emit(SessionProgress(iteration=12, per_second=4.0, stage="training"))
+    writer.close()
+    detail = experiment_detail(batch_dir.name, EXPERIMENT, receipts_dir=None,
+                               selection=HostSelection(), report=OperationReporter())
+    log = batch_dir / detail.attempts[-1].log
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("step 1\nhello from the experiment\n")
+    config = batch_dir / "tasks" / EXPERIMENT / "config.yaml"
+    config.write_text("# written by the end-to-end test\n" + config.read_text())
+
+
+def run_flows(repository: Path, spec: str, **variables: str) -> None:
+    """Start `naavik bridge` in `repository` and run the Playwright flows of
+    `bridge-ui/e2e/<spec>` against it, `variables` in their environment."""
+    source = os.path.dirname(os.path.dirname(naavik.__file__))
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [source, os.environ.get("PYTHONPATH")]))}
+    bridge = subprocess.Popen([sys.executable, "-m", "naavik.cli", "bridge", "--port", "0", "--no-browser"],
+                              cwd=repository, env=environment, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True)
+    try:
+        address = None
+        for line in bridge.stdout:
+            if found := re.search(r"http://127\.0\.0\.1:\d+/#token=\S+", line):
+                address = found.group(0)
+                break
+        assert address, f"the bridge did not start: {bridge.stderr.read() if bridge.poll() is not None else ''}"
+        flows = subprocess.run(["npx", "playwright", "test", f"e2e/{spec}"], cwd=UI, capture_output=True,
+                               text=True, timeout=600,
+                               env={**environment, "BRIDGE_URL": address, **variables})
+        assert flows.returncode == 0, flows.stdout[-6000:] + flows.stderr[-3000:]
+    finally:
+        bridge.terminate()
+        bridge.communicate(timeout=30)
+
+
+def test_the_control_room_in_a_browser(hosts, bridge_repository):  # noqa: F811
+    batch_dir, *_ = hosts
+    write_what_the_experiment_did(batch_dir)
+    run_flows(bridge_repository, "control-room.spec.ts", MISSION=batch_dir.name, EXPERIMENT=EXPERIMENT)
+
+
+def test_a_session_file_is_edited_checked_and_launched_in_a_browser(tmp_path, here, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("TRAINING_FRAMEWORK_CODE_CHECK", "1")
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    run_flows(project(tmp_path), "editor.spec.ts", SESSION_FILE=BASE)
+
+
+def test_sessions_are_compared_in_a_browser(tmp_path, receipts, bridge_repository):  # noqa: F811
+    batch_dir = batch(tmp_path / "here", "sweep-1")
+    receipt(receipts, "sweep-1", batch_dir, this_machine())
+    run_flows(bridge_repository, "comparisons.spec.ts", MISSION="sweep-1")
+
+
+def test_a_mission_from_a_cluster_is_fetched_and_compared_in_a_browser(on_a_cluster, bridge_repository):  # noqa: F811
+    run_flows(bridge_repository, "fetched-comparisons.spec.ts", MISSION=on_a_cluster.name)
+
+
+def test_a_hosts_page_in_a_browser(busy_host, bridge_repository):  # noqa: F811
+    batch_dir, _ = busy_host
+    run_flows(bridge_repository, "hosts.spec.ts", MISSION=batch_dir.name, EXPERIMENT="cpu/seeds/000")
+
+
+def test_a_mission_file_is_built_saved_and_launched_in_a_browser(tmp_path, here, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("TRAINING_FRAMEWORK_CODE_CHECK", "1")
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    root = project(tmp_path)
+    run_flows(root, "mission-builder.spec.ts", SESSION_FILE=BASE)
+    saved = root / "missions" / "base.yaml"
+    assert "rng_seed" in saved.read_text()
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "the sweep"],
+                   cwd=root, check=True)
+    run_flows(root, "mission-launch.spec.ts", MISSION_FILE="missions/base.yaml")
+    assert list((tmp_path / "here" / "batches").rglob("receipt.json"))
+
+
+def test_a_trained_missions_checkpoint_is_picked_and_analysed_in_a_browser(tmp_path, here, monkeypatch, capsys):  # noqa: F811
+    import json as _json
+
+    import yaml
+
+    from naavik.launcher.config.schema import PROJECT_FILE
+    from tests.launcher.test_from_mission import trained_and_analysis_repo
+    from tests.launcher.test_host_end_to_end import launch, record, wait_for
+
+    monkeypatch.setenv("TRAINING_FRAMEWORK_CODE_CHECK", "1")
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    root = trained_and_analysis_repo(tmp_path)
+    (root / PROJECT_FILE).write_text(yaml.safe_dump({
+        "code": {"framework": "dependency", "paths": ["."]},
+        "run_defaults": {"resources": {"walltime": "00:30:00", "cpus": 2, "memory": "4G"}}}))
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "project file"],
+                   cwd=root, check=True)
+    train_dir, receipt = launch(root, here, capsys)
+    names = ["cpu/seeds/000", "cpu/seeds/001"]
+    wait_for(lambda: all(record(train_dir, name) for name in names), "the training records")
+
+    run_flows(root, "analysis-builder.spec.ts", MISSION=receipt["batch_id"], SESSION_FILE="configs/analysis.yaml")
+    (saved,) = (root / "missions").glob("*.yaml")
+    assert yaml.safe_load(saved.read_text())["jobs"]
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "the analysis"],
+                   cwd=root, check=True)
+    run_flows(root, "analysis-launch.spec.ts", MISSION_FILE=str(saved.relative_to(root)))
+    (analysis,) = [path.parent for path in (tmp_path / "here" / "batches").rglob("receipt.json")
+                   if path.parent != train_dir]
+    plan = _json.loads((analysis / "plan.json").read_text())
+    assert [(task["source"]["experiment"], task["source"]["iteration"]) for task in plan["tasks"]] == [
+        ("cpu/seeds/000", 2)]
+
+
+def test_a_failed_mission_is_annotated_and_its_failures_grouped_in_a_browser(tmp_path, here, monkeypatch, capsys):  # noqa: F811
+    import json as _json
+
+    from naavik.cli import main as naavik_cli
+    from tests.launcher.test_host_end_to_end import launch, record, repo, wait_for
+
+    monkeypatch.setenv("TRAINING_FRAMEWORK_CODE_CHECK", "1")
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    config = session()
+    config["integration_dataset"] = {"dataset_size": "four"}          # each experiment fails when it starts
+    root = repo(tmp_path, config, [1, 2])
+    batch_dir, receipt = launch(root, here, capsys)
+    wait_for(lambda: all(record(batch_dir, f"cpu/seeds/00{index}") for index in (0, 1)), "both records")
+
+    run_flows(root, "annotations.spec.ts", MISSION=receipt["batch_id"])
+    capsys.readouterr()
+    assert naavik_cli(["annotations", "--json"]) == 0
+    (item,) = _json.loads(capsys.readouterr().out)
+    assert (item["target"], item["starred"], item["tags"], item["note"]) == (
+        {"mission": receipt["batch_id"]}, True, ["bad-dataset"], "dataset_size must be a number")
+
+
+def test_a_missions_usage_in_a_browser(tmp_path, here, monkeypatch, capsys):  # noqa: F811
+    from tests.launcher.test_host_end_to_end import launch, record, repo, wait_for
+
+    monkeypatch.setenv("TRAINING_FRAMEWORK_CODE_CHECK", "1")
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("TRAINING_FRAMEWORK_RUNS", str(tmp_path / "runs"))     # its runs, and only them
+    root = repo(tmp_path, session(), [1, 2])
+    batch_dir, receipt = launch(root, here, capsys)
+    wait_for(lambda: all((record(batch_dir, f"cpu/seeds/00{index}") or {}).get("finished") for index in (0, 1)),
+             "both records")
+
+    run_flows(root, "usage.spec.ts", MISSION=receipt["batch_id"])
+
+
+def test_a_comparisons_tensorboard_command_in_a_browser(tmp_path, receipts, bridge_repository):  # noqa: F811
+    batch_dir = batch(tmp_path / "here", "sweep-1")
+    receipt(receipts, "sweep-1", batch_dir, this_machine())
+    run_flows(bridge_repository, "tensorboard.spec.ts", MISSION="sweep-1")
+
+
+def test_a_mission_is_extended_and_its_chain_shown_in_a_browser(tmp_path, here, monkeypatch, capsys):  # noqa: F811
+    import json as _json
+
+    from tests.launcher.test_host_end_to_end import launch, repo
+    from tests.launcher.test_mission_chaining import after
+    from tests.launcher.test_mission_extend import finished_mission, left_the_queue
+    from tests.launcher.test_host_end_to_end import wait_for
+
+    monkeypatch.setenv("TRAINING_FRAMEWORK_CODE_CHECK", "1")
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    batch_dir, mission = finished_mission(tmp_path / "trained", here, capsys)
+    _, chained = launch(after(repo(tmp_path / "next", session(), [1]), mission), here, capsys)
+
+    run_flows(tmp_path / "trained" / "repo", "extend.spec.ts", MISSION=mission, NEXT=chained["batch_id"])
+    attempt = _json.loads((batch_dir / "receipt.json").read_text())["attempts"][-1]
+    assert (attempt["attempt"], attempt["kind"], attempt["overrides"]) == (2, "extend", ["session_config.max_iterations=80"])
+    wait_for(lambda: left_the_queue(mission), "the extension to end")

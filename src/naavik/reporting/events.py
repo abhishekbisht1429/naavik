@@ -13,7 +13,10 @@ CRC-32C.
 
 from __future__ import annotations
 
+import os
 import struct
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 
 from tensorboard.compat.proto import event_pb2
@@ -50,12 +53,58 @@ class EventFileScalars:
         return min(times) if times else None
 
 
+#: The most points the event files read are remembered by (the oldest
+#: files read are forgotten first).
+REMEMBERED_POINTS = 2_000_000
+
+_remembered: OrderedDict[str, tuple[tuple[int, ...], EventFileScalars]] = OrderedDict()
+_remembered_points = 0
+_remembering = threading.Lock()
+
+
 def read_event_file(path: str) -> EventFileScalars:
     """Every scalar in the event file at `path`.
 
     Raises OSError when the file cannot be opened; a damaged record ends
     the read and is reported in `damage`, with what came before it kept.
+    A file read before, the same file (inode), size and times since, is not
+    read again (up to `REMEMBERED_POINTS` points are remembered); each call
+    gives its own copy.
     """
+    global _remembered_points
+    status = os.stat(path)
+    key = os.path.abspath(path)
+    version = (status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns)
+    with _remembering:
+        found = _remembered.get(key)
+        if found is not None and found[0] == version:
+            _remembered.move_to_end(key)
+            return _copy(found[1])
+    result = _read_event_file(path)
+    points = _points(result)
+    with _remembering:
+        if (old := _remembered.pop(key, None)) is not None:
+            _remembered_points -= _points(old[1])
+        if points <= REMEMBERED_POINTS:
+            _remembered[key] = (version, result)
+            _remembered_points += points
+        while _remembered_points > REMEMBERED_POINTS:
+            _, (_, forgotten) = _remembered.popitem(last=False)
+            _remembered_points -= _points(forgotten)
+    return _copy(result)
+
+
+def _points(scalars: EventFileScalars) -> int:
+    return sum(len(points) for points in scalars.scalars.values())
+
+
+def _copy(scalars: EventFileScalars) -> EventFileScalars:
+    return EventFileScalars(path=scalars.path,
+                            scalars={tag: list(points) for tag, points in scalars.scalars.items()},
+                            records=scalars.records, damage=scalars.damage)
+
+
+def _read_event_file(path: str) -> EventFileScalars:
     with open(path, "rb") as handle:
         data = handle.read()
     result = EventFileScalars(path=path)

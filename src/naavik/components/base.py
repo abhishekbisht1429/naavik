@@ -529,6 +529,10 @@ _HOOK_TIER = "_registered_hook_tier"
 class Hook(Component, ABC):
     """Base category for session and iteration hooks."""
 
+    #: Its name where components are declared (`@hook`) and described.
+    category_name: ClassVar[str] = "hook"
+    #: The group that may list components of it in a session.
+    category_group: ClassVar[str] = "hooks"
     _context_managed_lifecycle = True
 
     @classmethod
@@ -589,6 +593,8 @@ class LifecycleHook(SessionHook, IterationHook, ABC):
 
 class Resource(Component, ABC):
 
+    category_name: ClassVar[str] = "resource"
+    category_group: ClassVar[str] = "resources"
     _context_managed_lifecycle = True
 
     @classmethod
@@ -614,6 +620,9 @@ class Resource(Component, ABC):
 
 
 class Step(Component, ABC):
+
+    category_name: ClassVar[str] = "step"
+    category_group: ClassVar[str] = "steps"
 
     @classmethod
     def _component_category_name(cls) -> str:
@@ -656,3 +665,10 @@ class StatefulStep(Step, Stateful, ABC):
 
 class StatefulResource(Resource, Stateful, ABC):
     pass
+
+
+#: The component categories, in order: the one list the registry (its
+#: `_component_type`), the catalog, the session's groups and the config's
+#: reserved names read. A new category is a class here, with its
+#: `category_name` and `category_group`.
+COMPONENT_CATEGORIES: tuple[type[Component], ...] = (Resource, Hook, Step)

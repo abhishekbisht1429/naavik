@@ -1,0 +1,89 @@
+/** What an experiment's session events say about it now: its progress,
+ * its latest metrics (and the recent ones), and how its run ended. */
+
+import type { StreamBatch, StreamedEvent } from "../../api/stream";
+
+export interface Progress {
+  iteration: number;
+  /** Iterations per second lately (null: not known yet). */
+  perSecond: number | null;
+  stage: string;
+}
+
+/** One recorded iteration's values (`session.metrics`). */
+export interface Metrics {
+  iteration: number;
+  loss: number | null;
+  gradNorm: number | null;
+  learningRates: number[] | null;
+  /** Each configured value, by name. */
+  values: Record<string, unknown>;
+}
+
+export interface Live {
+  progress: Progress | null;
+  /** From the latest metrics that know it. */
+  maxIterations: number | null;
+  /** The recent metrics, oldest first. */
+  metrics: Metrics[];
+  /** Why the run is stopping (`run.stopping`), until it has finished. */
+  stopping: string | null;
+  /** How the run ended (`run.finished`). */
+  finished: { status: string; error: string | null } | null;
+}
+
+export const NOT_LIVE: Live = { progress: null, maxIterations: null, metrics: [], stopping: null, finished: null };
+
+/** The most metrics kept (the latest). */
+export const KEPT_METRICS = 500;
+
+/** The event types the live panel asks its stream for. */
+export const LIVE_TYPES = "session.progress,session.metrics,run.*";
+
+const number = (value: unknown): number | null => (typeof value === "number" ? value : null);
+
+function apply(live: Live, event: StreamedEvent): Live {
+  const data = event.data;
+  switch (event.type) {
+    case "session.progress":
+      return {
+        ...live,
+        progress: { iteration: number(data.iteration) ?? 0, perSecond: number(data.per_second), stage: String(data.stage ?? "") },
+      };
+    case "session.metrics": {
+      const metrics: Metrics = {
+        iteration: number(data.iteration) ?? 0,
+        loss: number(data.loss),
+        gradNorm: number(data.grad_norm),
+        learningRates: Array.isArray(data.lrs) ? data.lrs.filter((rate): rate is number => typeof rate === "number") : null,
+        values: (data.values as Record<string, unknown> | undefined) ?? {},
+      };
+      return {
+        ...live,
+        maxIterations: number(data.max_iterations) ?? live.maxIterations,
+        metrics: [...live.metrics, metrics].slice(-KEPT_METRICS),
+      };
+    }
+    case "run.started": // another attempt: it runs again
+      return { ...live, stopping: null, finished: null };
+    case "run.stopping":
+      return { ...live, stopping: String(data.reason ?? "") };
+    case "run.finished":
+      return {
+        ...live,
+        stopping: null,
+        finished: { status: String(data.status ?? ""), error: typeof data.error === "string" ? data.error : null },
+      };
+    default:
+      return live;
+  }
+}
+
+export function foldLive(live: Live, batch: StreamBatch): Live {
+  return batch.events.reduce(apply, batch.reset ? NOT_LIVE : live);
+}
+
+/** The names of every configured value the metrics have, in first-seen order. */
+export function valueNames(metrics: Metrics[]): string[] {
+  return [...new Set(metrics.flatMap((row) => Object.keys(row.values)))];
+}

@@ -54,9 +54,10 @@ def batch_dir_of(output: str) -> Path:
     ("session_config.max_iterations=5", {"path": "session_config.max_iterations", "value": 5}),
     ("optimizer:optimizer.kwargs.lr=3.0e-4",
      {"component": "optimizer", "path": "optimizer.kwargs.lr", "value": 3e-4}),
-    # Read as config files are (YAML 1.1): a float needs its dot.
+    # Read as session files are: `3e-4` is a float there too.
     ("optimizer:optimizer.kwargs.lr=3e-4",
-     {"component": "optimizer", "path": "optimizer.kwargs.lr", "value": "3e-4"}),
+     {"component": "optimizer", "path": "optimizer.kwargs.lr", "value": 3e-4}),
+    ("note='3e-4'", {"path": "note", "value": "3e-4"}),
     ("a.b=[1, 2]", {"path": "a.b", "value": [1, 2]}),
     ("a.b=", {"path": "a.b", "value": None}),
 ])
@@ -299,12 +300,12 @@ def test_following_reads_the_lines_written_after_the_record_until_the_job_ends()
         n = len(polls)
         if n == 1:
             log.extend(b"training\n")
-            return [Row("run/x/000", "", "running", "job 1_0", True, in_queue=True)]
+            return [Row("run/x/000", "", "running", "job 1_0", True, queue_state="running")]
         if n == 2:      # the record exists; the wrapper is still writing
-            return [Row("run/x/000", "", "done", "", in_queue=True)]
+            return [Row("run/x/000", "", "done", "", queue_state="running")]
         if n == 3:
             log.extend(b"finished: exit 0 (ok)\n")
-            return [Row("run/x/000", "", "done", "", in_queue=True)]
+            return [Row("run/x/000", "", "done", "", queue_state="running")]
         return [Row("run/x/000", "", "done", "")]
 
     out = bytearray()
@@ -314,3 +315,23 @@ def test_following_reads_the_lines_written_after_the_record_until_the_job_ends()
                        sleep=lambda _: None).run()
     assert outcome.status == 0
     assert out.decode().endswith("finished: exit 0 (ok)\n")
+
+
+@pytest.mark.parametrize("text, item", [
+    ("optimizer:param_groups[match=backbone.*].kwargs.lr=0.1",
+     {"component": "optimizer", "path": "param_groups[match=backbone.*].kwargs.lr", "value": 0.1}),
+    ("schedules[name=a:b].value=1", {"path": "schedules[name=a:b].value", "value": 1}),
+    ("note=a:b=c", {"path": "note", "value": "a:b=c"}),
+])
+def test_an_override_may_pick_a_list_item_by_its_key(text, item):
+    assert parse_override(text) == item
+
+
+def test_overrides_as_a_recipe_holds_them_come_after_the_command_lines():
+    defaults = RunDefaults({"gpus": 1}, None, None)
+    manifest = run_manifest(config="configs/a.yaml", project=PROJECT_FILE, run_defaults=defaults,
+                            overrides=["session_config.max_iterations=5"], note=None, gpus=None,
+                            walltime=None, override_entries=[{"path": "model", "remove": True}])
+    (recipe,) = manifest["jobs"]["run"]["recipes"]
+    assert recipe["overrides"] == [{"path": "session_config.max_iterations", "value": 5},
+                                   {"path": "model", "remove": True}]

@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from naavik.launcher.errors import HpcError
+from naavik.launcher.errors import HpcError, NotFound
 
 #: Exit status of a follow that was detached, or of a task that ended without
 #: an exit status of its own (cancelled, no record).
@@ -61,7 +61,7 @@ class Follower:
         for row in self.rows():
             if row.name == self.task:
                 return row
-        raise HpcError(f"'{self.task}' is not an experiment of this mission")
+        raise NotFound(f"'{self.task}' is not an experiment of this mission")
 
     def _drain(self) -> None:
         path = self.log()

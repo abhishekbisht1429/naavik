@@ -225,7 +225,7 @@ def test_slurm_job_states_cover_array_elements_and_finished_jobs():
     states = job_states(executor)(["7", "8"])
     assert states == {"7_0": "running", "7_[1-3%2]": "pending"}
     assert executor.calls[0] == ["squeue", "--noheader", "--array", "--jobs", "7",
-                                 "--format", "%i|%T"]
+                                 "--format", "%i|%T|%r|%j"]
     assert get_scheduler("slurm").job_states is job_states
 
 
@@ -384,3 +384,25 @@ def test_a_dataset_named_by_two_sources_is_hashed_once(tmp_path, monkeypatch):
     facts = cli.WorkstationFacts(tmp_path, cache_path=tmp_path / "cache.sqlite3")
     assert facts.content(str(data)) == facts.content(str(data))
     assert calls == [str(data)]
+
+
+def test_slurm_says_why_a_pending_job_waits():
+    executor = SqueueExecutor({"7": "7_0|RUNNING|None|b.group-g\n7_[1-3]|PENDING|Resources|b.group-g\n"})
+    states = job_states(executor)(["7"])
+    assert states == {"7_0": "running", "7_[1-3]": "pending"}
+    assert states.details == {"7_[1-3]": "waiting in the queue: Resources"}
+
+
+def test_slurms_usage_is_the_users_queue_with_reasons_and_no_gpus():
+    from naavik.hpc.scheduler.slurm_submitter import usage
+
+    class Queue:
+        def run(self, argv, context=None, timeout=None):
+            assert "--user" in argv[-1]
+            return ExecResult(0, "9|PENDING|Priority|m.group-g\n10|RUNNING|None|m.setup\n", "")
+
+    found = usage(Queue(), None)
+    assert found.gpus is None and found.gpu_problem is None
+    assert [(job.job, job.name, job.state, job.waiting) for job in found.jobs] == [
+        ("9", "m.group-g", "pending", "waiting in the queue: Priority"), ("10", "m.setup", "running", None)]
+    assert get_scheduler("slurm").usage is usage

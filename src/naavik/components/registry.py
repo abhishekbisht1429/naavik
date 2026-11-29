@@ -3,7 +3,15 @@ from collections import ChainMap
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from naavik.components.base import _HOOK_TIER, Component, Hook, HookTier, Resource, Step
+from naavik.components.base import (
+    _HOOK_TIER,
+    COMPONENT_CATEGORIES,
+    Component,
+    Hook,
+    HookTier,
+    Resource,
+    Step,
+)
 from naavik.components.config import reserved_config_names
 from naavik.components.dependencies import (
     dependency_decorator,
@@ -21,8 +29,11 @@ from naavik.components.naming import (
 from naavik.util import ConfigDeprecationWarning
 
 
-_COMPONENT_TYPES = (Resource, Hook, Step)
-_ROLE_DECORATOR_NAMES = {Resource: "resource", Hook: "hook", Step: "step"}
+_COMPONENT_TYPES = COMPONENT_CATEGORIES
+_ROLE_DECORATOR_NAMES = {category: category.category_name for category in COMPONENT_CATEGORIES}
+#: "Resource, Hook, or Step", for messages.
+_CATEGORY_NAMES = ", ".join(category.__name__ for category in COMPONENT_CATEGORIES[:-1]) + \
+    f", or {COMPONENT_CATEGORIES[-1].__name__}"
 TRAINING_SESSION_TYPE = "training"
 ANALYSIS_SESSION_TYPE = "analysis"
 _SHARED_COMPONENT_REGISTRY: dict[str, type[Component]] = {}
@@ -159,7 +170,7 @@ def _component_type(component: Component | type[Component]) -> type[Component]:
         ) or "none"
         raise TypeError(
             f"{component_class.__name__} must inherit exactly one component "
-            f"category (Resource, Hook, or Step); found {categories}"
+            f"category ({_CATEGORY_NAMES}); found {categories}"
         )
     return matching_types[0]
 
@@ -365,7 +376,7 @@ def role(
     validate_component_name(name, kind="Role name")
     if category not in _COMPONENT_TYPES:
         raise TypeError(
-            "role() category must be Resource, Hook, or Step; got "
+            f"role() category must be {_CATEGORY_NAMES}; got "
             f"{getattr(category, '__name__', category)!r}"
         )
 

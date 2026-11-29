@@ -183,6 +183,10 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                                  help="with --session: set PATH (in the session) or "
                                       "component:PATH to VALUE, read as YAML; repeatable")
             command.add_argument("--note", help="with --session: why this mission runs")
+            command.add_argument("--after", action="append", default=[], metavar="MISSION",
+                                 help="with --session: start only after this mission's jobs "
+                                      "succeeded, on the same host (repeatable; a mission file "
+                                      "says it as `after:`)")
             command.add_argument("--gpus", type=int,
                                  help="with --session: GPUs for the experiment "
                                       "(default: quick_run_defaults)")
@@ -308,6 +312,30 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                         help="show what would be resumed and the job scripts; submit nothing")
     receipts(resume)
     host_options(resume)
+    extend = add(
+        "extend", help="continue a mission's finished experiments with changed settings",
+        description="Extend a mission's finished experiments: each continues from its latest "
+                    "checkpoint with these overrides (such as more iterations), as a new attempt "
+                    "in the same mission directory, with the same environment. The engine's "
+                    "extension rules decide what may change; an override they refuse fails the "
+                    "experiment when it starts, its error recorded (`naavik failures`).")
+    extend.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+    extend.add_argument("--override", action="append", default=[], required=True, metavar="PATH=VALUE",
+                        help="a setting to change (repeatable), such as "
+                             "session_config.max_iterations=5000")
+    extend.add_argument("--experiment", "--task", dest="task", action="append", metavar="NAME",
+                        help="extend this experiment (repeatable); default: every finished one")
+    extend.add_argument("--checkpoint", action="append", default=[], metavar="NAME=PATH",
+                        help="extend experiment NAME from this checkpoint instead of its latest")
+    extend.add_argument("--walltime", help="walltime of the extended experiments ([D-]HH:MM:SS)")
+    extend.add_argument("--cpus", type=int, help="CPUs per extended experiment")
+    extend.add_argument("--memory", help="memory per extended experiment (e.g. 64G)")
+    extend.add_argument("--max-parallel", type=int, help="most extended experiments running at once")
+    extend.add_argument("--yes", action="store_true", help="do not ask")
+    extend.add_argument("--dry-run", action="store_true",
+                        help="show what would be extended and the job scripts; submit nothing")
+    receipts(extend)
+    host_options(extend)
     fetch = add(
         "fetch", help="download a mission's results (records, logs, run files, checkpoints)",
         description="Download the results of a mission's experiments to this machine: "
@@ -375,6 +403,76 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                                     "closes (Ctrl-C stops following, not the session)")
     receipts(events_parser)
     host_options(events_parser)
+    hosts = add("hosts", help="list the hosts file's hosts, or show what one is doing",
+                description="With no HOST, list the hosts of the hosts file. With HOST, show "
+                            "what it is doing now for you: its GPUs (memory, which of your "
+                            "experiments holds each, or busy outside naavik) and your queued "
+                            "and running jobs, with why those waiting wait.")
+    hosts.add_argument("host", metavar="HOST", nargs="?", help="the host to show")
+    hosts.add_argument("--hosts-file", dest="profiles", type=Path,
+                       help="the hosts file (default: $XDG_CONFIG_HOME/naavik/hosts.yaml)")
+    hosts.add_argument("--json", action="store_true", help="print JSON instead of a table")
+    receipts(hosts)
+    listed = add("checkpoints", help="list a mission's complete checkpoints",
+                 description="List every complete checkpoint of a mission's experiments: each one's "
+                             "iteration, the run's iterations and when it was written, from its "
+                             "manifest (no tensor is read), with what each experiment varied. "
+                             "Read on the mission's host, read-only.")
+    listed.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+    listed.add_argument("--experiment", dest="experiments", action="append", default=[], metavar="GLOB",
+                        help="only experiments whose name matches GLOB (repeatable)")
+    listed.add_argument("--fetched-copy", dest="fetched", nargs="?", const="hpc-results", default=None,
+                        metavar="DIR", help="read its copy brought back by `naavik fetch` (in DIR, "
+                                            "default hpc-results) instead of asking its host")
+    listed.add_argument("--json", action="store_true", help="print JSON instead of a table")
+    receipts(listed)
+    host_options(listed)
+    failures = add("failures", help="a mission's failed experiments, grouped by how they failed",
+                   description="Group a mission's failed experiments by their error: the last line of "
+                               "the exception each one's record holds, with numbers, paths and hex ids "
+                               "masked; those without one (killed, or ended without a record) by their "
+                               "state. Read from the mission's status (no log is read).")
+    failures.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+    failures.add_argument("--json", action="store_true", help="print JSON instead of groups")
+    receipts(failures)
+    host_options(failures)
+    hours = add("gpu-hours", help="the GPU time of a mission's runs",
+                description="The GPU time of every run (every attempt) of a mission in this machine's "
+                            "run registry: the distinct GPUs its workers used x its hours. A host's runs "
+                            "arrive here with `naavik runs sync`; how many experiments have a run here "
+                            "is said, so one not synced is not counted as none.")
+    hours.add_argument("batch_id", metavar="MISSION", help="a mission id")
+    hours.add_argument("--json", action="store_true", help="print JSON instead of lines")
+    receipts(hours)
+    disk = add("disk-use", help="how much disk a mission takes on its host",
+               description="How much disk a mission takes on its host: its directory and each "
+                           "experiment's, read there with one read-only `du -sk`, the largest first.")
+    disk.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+    disk.add_argument("--json", action="store_true", help="print JSON instead of lines")
+    receipts(disk)
+    host_options(disk)
+    annotate = add("annotate", help="star, tag or note a mission, an experiment or a run",
+                   description="Change one annotation on a mission, one of its experiments, or a run: "
+                               "a star, a tag, or its note (one per target; a new one replaces it). "
+                               "Kept on this machine, apart from the records, which stay as written.")
+    annotate.add_argument("target", metavar="TARGET", help="a mission id, or a run id")
+    annotate.add_argument("experiment", metavar="EXPERIMENT", nargs="?", default=None,
+                          help="one of the mission's experiments (such as run/seeds/000)")
+    change = annotate.add_mutually_exclusive_group(required=True)
+    change.add_argument("--star", dest="change", action="store_const", const=("star", None, True))
+    change.add_argument("--unstar", dest="change", action="store_const", const=("star", None, False))
+    change.add_argument("--tag", dest="change", type=lambda text: ("tag", text, True), metavar="TAG")
+    change.add_argument("--untag", dest="change", type=lambda text: ("tag", text, False), metavar="TAG")
+    change.add_argument("--note", dest="change", type=lambda text: ("note", text, True), metavar="TEXT",
+                        help="set its note (replacing any it has)")
+    change.add_argument("--clear-note", dest="change", action="store_const", const=("note", None, False))
+    annotate.add_argument("--json", action="store_true", help="print what it has now as JSON")
+    listing = add("annotations", help="list what is starred, tagged or noted",
+                  description="List every mission, experiment and run annotated on this machine, "
+                              "with its star, tags and note.")
+    listing.add_argument("--starred", action="store_true", help="only those starred")
+    listing.add_argument("--tag", default=None, metavar="TAG", help="only those tagged TAG")
+    listing.add_argument("--json", action="store_true", help="print JSON instead of lines")
     probe = add("show-site-interpreter",
                 help="print the site interpreter's identity on the host, for "
                      "python_environment.site_interpreter")
@@ -406,16 +504,9 @@ def _size(value) -> str:
 
 
 def _review(assume_yes: bool, only_over_limit: bool = False):
-    """Print the batch's summary; ask before submitting (`only_over_limit`:
+    """Ask before submitting, once the summary is reported (`only_over_limit`:
     only when the uploads exceed the profile's upload_limit)."""
     def review(plan, summary) -> bool:
-        print(f"mission {plan.batch_id}: {summary.tasks} experiment(s) in {summary.groups} job(s)")
-        print(f"environment: {'ready' if summary.environment_ready else 'will be built'}")
-        for source, local, size in summary.uploads:
-            print(f"upload {source}: {local} ({_size(size)})")
-        if summary.uploads:
-            limit = f" (limit {_size(summary.upload_limit)})" if summary.upload_limit else ""
-            print(f"total upload: {_size(summary.upload_bytes)}{limit}")
         if assume_yes or (only_over_limit and not summary.over_limit):
             return True
         if not sys.stdin.isatty():
@@ -525,15 +616,20 @@ def _batches(args) -> int:
 
 
 def _resume(args) -> int:
+    """`naavik resume`, and `naavik extend` (a resume with overrides)."""
     from naavik.launcher.services import resume as resuming
 
+    extension = getattr(args, "override", ())
+    verb, done = ("extend", "extended") if extension else ("resume", "resumed")
     plan = prepare_resume(
         args.batch_id, receipts_dir=args.receipts, selection=_selection(args), report=_REPORT,
         changes=resuming.ResourceChanges(args.walltime, args.cpus, args.memory, args.max_parallel),
-        experiments=args.task, include_failed=args.include_failed,
-        checkpoints=args.checkpoint, restart=args.restart)
+        experiments=args.task, include_failed=getattr(args, "include_failed", False),
+        checkpoints=args.checkpoint, restart=getattr(args, "restart", False), extension=extension)
     data, attempt, batch_dir = plan.receipt, plan.attempt, plan.batch_dir
-    print(f"resume {data['batch_id']} as attempt {attempt.attempt}: {len(plan.chosen)} experiment(s)")
+    print(f"{verb} {data['batch_id']} as attempt {attempt.attempt}: {len(plan.chosen)} experiment(s)")
+    if attempt.overrides:
+        print(f"  with {' '.join(attempt.overrides)}")
     for candidate in plan.chosen:
         if candidate.restarts:
             print(f"  {candidate.task:<30} {candidate.state:<24} restart from its config "
@@ -551,13 +647,15 @@ def _resume(args) -> int:
     if args.dry_run:
         for group in attempt.groups:
             print(f"\n# {group.script_path}\n{group.script}# {group.table_path}\n{group.table}")
+            if group.extension_path:
+                print(f"# {group.extension_path}\n{group.extension}")
         return 0
     if not args.yes:
         if not sys.stdin.isatty():
-            print("error: not interactive; pass --yes to resume", file=sys.stderr)
+            print(f"error: not interactive; pass --yes to {verb}", file=sys.stderr)
             return 1
-        if input("Resume? [y/N] ").strip().lower() not in ("y", "yes"):
-            print("not resumed")
+        if input(f"{verb.capitalize()}? [y/N] ").strip().lower() not in ("y", "yes"):
+            print(f"not {done}")
             return 1
     try:
         entry = resume_experiments(plan, report=_REPORT)
@@ -567,7 +665,7 @@ def _resume(args) -> int:
     except HpcError:
         print(f"receipt: {plan.receipt_path}")
         raise
-    print(f"resumed: attempt {entry['attempt']} of {data['batch_id']}")
+    print(f"{done}: attempt {entry['attempt']} of {data['batch_id']}")
     print(f"receipt: {plan.receipt_path}")
     return 0
 
@@ -692,7 +790,7 @@ def _launch_session(args) -> int:
     mission, profile = compile_session_mission(
         Path(args.session), _selection(args), facts_for=WorkstationFacts, report=_REPORT,
         overrides=args.override, note=args.note, gpus=args.gpus, walltime=args.walltime,
-        fresh_env=args.fresh_env)
+        fresh_env=args.fresh_env, after=args.after)
     status, receipt = _launch(profile, mission, review=_review(args.yes, only_over_limit=True))
     task = mission.plan.tasks[0].name
     if status != 0 or receipt is None or args.detach:
@@ -767,7 +865,10 @@ def _run(args) -> int:
                        addresses.check_target(address, session, owned=()))
             if problem:
                 raise HpcError(f"--override {text!r}: {problem}")
-            session = addresses.write(session, address, item["value"])
+            try:
+                session = addresses.write(session, address, item["value"])
+            except ValueError as error:
+                raise HpcError(f"--override {text!r}: {error}") from None
         try:
             check_no_interpolation(session, f"{path} with --override")
         except ConfigFileError as error:
@@ -824,7 +925,7 @@ def _cancel(args) -> int:
         if input("Cancel? [y/N] ").strip().lower() not in ("y", "yes"):
             print("not cancelled")
             return 1
-    outcomes = cancel_jobs(plan)
+    outcomes = cancel_jobs(plan, report=_REPORT)
     for outcome in outcomes:
         print(f"{'cancelled' if outcome.ok else 'could not cancel'} {outcome.item.label}: "
               f"{outcome.detail}")
@@ -844,6 +945,221 @@ def _logs(args) -> int:
         raise HpcError(f"no log at {log.host}:{log.path} yet ({result.stderr.strip()})")
     sys.stdout.write(result.stdout)
     return 0
+
+
+def _hosts(args) -> int:
+    import dataclasses
+
+    from naavik.launcher.actions.hosts import host_usage, list_hosts
+
+    if args.host is None:
+        entries = list_hosts(HostSelection(args.profiles, None), _REPORT)
+        if args.json:
+            print(json.dumps([dataclasses.asdict(entry) for entry in entries], indent=2))
+            return 0
+        for entry in entries:
+            print(f"{entry.name}\t{entry.problem}" if entry.problem else
+                  f"{entry.name}\t{entry.transport}\t{entry.scheduler}")
+        return 0
+    usage = host_usage(HostSelection(args.profiles, args.host), _REPORT, receipts_dir=args.receipts)
+    if args.json:
+        print(json.dumps(dataclasses.asdict(usage), indent=2))
+        return 0
+    print(_usage_text(usage))
+    return 0
+
+
+def checkpoints_json(listed) -> dict:
+    """`actions.experiments.MissionCheckpoints` as `naavik checkpoints --json` prints it."""
+    return {"mission": listed.mission, "where": listed.where, "experiments": [
+        {"experiment": item.experiment, "variant": list(item.variant), "checkpoints": [
+            checkpoint._asdict() for checkpoint in item.checkpoints]} for item in listed.experiments]}
+
+
+def _checkpoints(args) -> int:
+    from naavik.launcher.actions.experiments import mission_checkpoints
+
+    listed = mission_checkpoints(args.batch_id, receipts_dir=args.receipts, selection=_selection(args),
+                                 report=_REPORT, experiments=args.experiments, fetched=args.fetched)
+    if args.json:
+        print(json.dumps(checkpoints_json(listed), indent=2))
+        return 0
+    print(f"{listed.mission} {listed.where}")
+    for item in listed.experiments:
+        varied = ", ".join(f"{_address_text(entry.get('address'))}={entry.get('value')}" for entry in item.variant)
+        print(f"{item.experiment}{f'  ({varied})' if varied else ''}: "
+              f"{len(item.checkpoints)} checkpoint{'' if len(item.checkpoints) == 1 else 's'}")
+        for checkpoint in item.checkpoints:
+            of = f"/{checkpoint.total_iterations}" if checkpoint.total_iterations is not None else ""
+            iteration = "?" if checkpoint.iteration is None else checkpoint.iteration
+            print(f"  {iteration}{of}  {checkpoint.created_at or '-'}  {checkpoint.path}")
+    return 0
+
+
+def gpu_hours_json(found) -> dict:
+    """A `MissionGpuHours` as `naavik gpu-hours --json` prints it."""
+    return {"mission": found.mission, "gpu_hours": found.gpu_hours, "registry": found.registry,
+            "experiments_with_runs": found.experiments_with_runs, "experiment_count": found.experiment_count,
+            "runs": [{"run_id": item.run_id, "experiment": item.experiment, "attempt": item.attempt,
+                      "gpus": item.gpus, "state": item.state, "gpu_hours": item.gpu_hours,
+                      "open_ended": item.open_ended} for item in found.runs]}
+
+
+def _gpu_hours(args) -> int:
+    from naavik.launcher.actions.experiments import mission_gpu_hours
+
+    found = mission_gpu_hours(args.batch_id, receipts_dir=args.receipts)
+    if args.json:
+        print(json.dumps(gpu_hours_json(found), indent=2))
+        return 0
+    of = f" of {found.experiment_count}" if found.experiment_count is not None else ""
+    print(f"{found.mission}: {found.gpu_hours:.2f} GPU-hours, from the runs of "
+          f"{found.experiments_with_runs}{of} experiments in {found.registry}")
+    for item in found.runs:
+        hours = "?" if item.gpu_hours is None else f"{item.gpu_hours:.2f}"
+        mark = f" (so far: {item.state})" if item.open_ended else ""
+        print(f"  {item.experiment}  attempt {item.attempt}  {item.gpus} GPU{'' if item.gpus == 1 else 's'}  "
+              f"{hours} GPU-hours{mark}  {item.run_id}")
+    if found.experiment_count is not None and found.experiments_with_runs < found.experiment_count:
+        print(f"{found.experiment_count - found.experiments_with_runs} experiments have no run here; "
+              "`naavik runs sync` brings a host's runs")
+    return 0
+
+
+def disk_use_json(found) -> dict:
+    """A `MissionDiskUse` as `naavik disk-use --json` prints it."""
+    return {"mission": found.mission, "host": found.host, "batch_dir": found.batch_dir, "kib": found.kib,
+            "problem": found.problem,
+            "experiments": [{"experiment": item.experiment, "kib": item.kib} for item in found.experiments]}
+
+
+def _disk_use(args) -> int:
+    from naavik.launcher.actions.experiments import mission_disk_use
+
+    found = mission_disk_use(args.batch_id, receipts_dir=args.receipts, selection=_selection(args),
+                             report=_REPORT)
+    if args.json:
+        print(json.dumps(disk_use_json(found), indent=2))
+        return 0 if found.problem is None else 1
+    if found.problem is not None:
+        print(f"error: {found.problem}", file=sys.stderr)
+        return 1
+    print(f"{found.mission}: {_size((found.kib or 0) * 1024)} in {found.batch_dir} on {found.host}")
+    for item in found.experiments:
+        print(f"  {_size(item.kib * 1024):>10}  {item.experiment}")
+    return 0
+
+
+def failures_json(found) -> dict:
+    """A `MissionFailures` as `naavik failures --json` prints it."""
+    return {"mission": found.mission, "problem": found.problem, "groups": [
+        {"signature": group.signature, "experiments": [
+            {"experiment": item.experiment, "attempt": item.attempt, "state": item.state,
+             "detail": item.detail, "error": item.error} for item in group.experiments]}
+        for group in found.groups]}
+
+
+def _failures(args) -> int:
+    from naavik.launcher.actions.experiments import mission_failures
+
+    found = mission_failures(args.batch_id, receipts_dir=args.receipts, selection=_selection(args),
+                             report=_REPORT)
+    if args.json:
+        print(json.dumps(failures_json(found), indent=2))
+        return 0
+    if found.problem:
+        raise HpcError(found.problem)
+    if not found.groups:
+        print(f"{found.mission}: no experiment failed")
+        return 0
+    for group in found.groups:
+        count = len(group.experiments)
+        print(f"{count} experiment{'' if count == 1 else 's'}: {group.signature}")
+        for item in group.experiments:
+            # The detail of one with an error is that error's line, the signature already.
+            detail = f"  {item.detail}" if item.detail and not item.error else ""
+            print(f"  {item.experiment}  {item.state}{detail}")
+    return 0
+
+
+def annotations_json(item) -> dict:
+    """An `Annotations` as `naavik annotations --json` prints it."""
+    return {"target": item.target, "starred": item.starred, "tags": list(item.tags),
+            "note": item.note, "changed": item.changed}
+
+
+def _annotation_line(item) -> str:
+    target = item.target.get("run") or " ".join(filter(None, (item.target.get("mission"),
+                                                              item.target.get("experiment"))))
+    marks = (["*"] if item.starred else []) + [f"#{tag}" for tag in item.tags]
+    note = f"  {item.note!r}" if item.note else ""
+    return f"{target}  {' '.join(marks) or '-'}{note}"
+
+
+def _annotate(args) -> int:
+    from naavik.launcher.actions.annotations import annotate, target_of
+    from naavik.runs.ids import is_run_id
+
+    if is_run_id(args.target) and args.experiment is None:
+        target = target_of(run=args.target)
+    else:
+        target = target_of(mission=args.target, experiment=args.experiment)
+    kind, value, present = args.change
+    now = annotate(target, kind, value, present=present)
+    print(json.dumps(annotations_json(now), indent=2) if args.json else _annotation_line(now))
+    return 0
+
+
+def _annotations(args) -> int:
+    from naavik.launcher.actions.annotations import annotated
+
+    listed = annotated(starred=args.starred, tag=args.tag)
+    if args.json:
+        print(json.dumps([annotations_json(item) for item in listed], indent=2))
+    else:
+        for item in listed:
+            print(_annotation_line(item))
+    return 0
+
+
+def _address_text(address) -> str:
+    from naavik.launcher.config import address as addresses
+
+    if not isinstance(address, dict):
+        return str(address)
+    parsed, problems = addresses.parse_address(address, "variant")
+    return parsed.describe() if parsed is not None and not problems else str(address)
+
+
+def _usage_text(usage) -> str:
+    """A host's usage as the terminal shows it."""
+    def memory(gpu):
+        if gpu.memory_used_mib is None or gpu.memory_total_mib is None:
+            return "memory ?"
+        return f"{gpu.memory_used_mib}/{gpu.memory_total_mib} MiB"
+
+    def held(gpu):
+        if gpu.held_by:
+            what = gpu.experiment or gpu.mission or gpu.held_by
+            return f"{what} ({gpu.held_by})" if what != gpu.held_by else what
+        return "busy outside naavik" if gpu.busy_outside else "free"
+
+    lines = [f"{usage.host} ({usage.scheduler})"]
+    if usage.gpus is not None:
+        pool = "all" if usage.gpu_pool is None else ", ".join(str(i) for i in usage.gpu_pool)
+        limit = "" if usage.gpu_limit is None else f"; at most {usage.gpu_limit} at once"
+        lines.append(f"GPUs (pool: {pool}{limit}):")
+        for gpu in usage.gpus:
+            outside = "" if gpu.in_pool else " (not in the pool)"
+            lines.append(f"  {gpu.index}  {memory(gpu)}  {held(gpu)}{outside}")
+    if usage.gpu_problem:
+        lines.append(f"GPUs cannot be read: {usage.gpu_problem}")
+    lines.append(f"your jobs ({len(usage.jobs)}):" if usage.jobs else "your jobs: none queued or running")
+    for job in usage.jobs:
+        what = " ".join(part for part in (job.mission, job.experiment or job.node) if part) or (job.name or "")
+        why = f"  -- {job.waiting}" if job.waiting else ""
+        lines.append(f"  {job.job}  {job.state}  {what}{why}")
+    return "\n".join(lines)
 
 
 def _events(args) -> int:
@@ -952,7 +1268,7 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
             return _batches(args)
         if args.command == "status":
             return _status(args)
-        if args.command == "resume":
+        if args.command in ("resume", "extend"):
             return _resume(args)
         if args.command == "fetch":
             return _fetch(args)
@@ -962,6 +1278,20 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
             return _logs(args)
         if args.command == "events":
             return _events(args)
+        if args.command == "checkpoints":
+            return _checkpoints(args)
+        if args.command == "disk-use":
+            return _disk_use(args)
+        if args.command == "gpu-hours":
+            return _gpu_hours(args)
+        if args.command == "failures":
+            return _failures(args)
+        if args.command == "annotate":
+            return _annotate(args)
+        if args.command == "annotations":
+            return _annotations(args)
+        if args.command == "hosts":
+            return _hosts(args)
         if args.command == "run":
             return _run(args)
         if args.command == "launch" and args.session is not None:
@@ -973,6 +1303,9 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
             return _launch_session(args)
         if args.command == "launch" and args.batch is None:
             raise HpcError("naavik launch needs MISSION_FILE or --session CONFIG")
+        if args.command == "launch" and args.after:
+            raise HpcError("--after is for --session; a mission file says what it runs after "
+                           "as its top-level `after:` list")
         if args.command == "init":
             return _init(args)
         profile = _profile(args)

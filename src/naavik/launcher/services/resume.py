@@ -75,6 +75,9 @@ class GroupAttempt:
     table: str
     script_path: str
     script: str = ""
+    #: An extension's overrides file (`--extend`) and its text; None for a resume.
+    extension_path: str | None = None
+    extension: str | None = None
 
 
 @dataclass
@@ -83,6 +86,8 @@ class ResumePlan:
     chosen: list[Candidate]
     skipped: list[Candidate]
     groups: list[GroupAttempt] = field(default_factory=list)
+    #: An extension's overrides (PATH=VALUE); empty for a resume.
+    overrides: tuple[str, ...] = ()
 
 
 # Selection ------------------------------------------------------------------------
@@ -126,6 +131,84 @@ def select_tasks(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int
     return [Candidate(name, *index[name], states[name]) for name in chosen]
 
 
+def select_finished(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int]],
+                    names: list[str] | None = None) -> list[Candidate]:
+    """The tasks to extend: the named ones, each finished (done), or every
+    finished task."""
+    states = {row.name: row.state for row in rows if is_task(row, receipt) and row.name in index}
+    if names:
+        problems = [f"'{name}' is not an experiment of this mission" if name not in states else
+                    f"'{name}' has not finished ({states[name]}); only a finished experiment is "
+                    "extended (resume one that stopped)"
+                    for name in names if states.get(name) != "done"]
+        if problems:
+            raise ResumeError("cannot extend: " + "; ".join(problems))
+        chosen = list(dict.fromkeys(names))
+    else:
+        chosen = [name for name, state in states.items() if state == "done"]
+    return [Candidate(name, *index[name], states[name]) for name in chosen]
+
+
+def parse_extension(overrides) -> tuple[str, ...]:
+    """An extension's overrides, checked as the engine reads them
+    (`PATH=VALUE`, an OmegaConf dot-list, no interpolation); ResumeError
+    naming each that does not read."""
+    from omegaconf import OmegaConf
+
+    from naavik.config_files import check_no_interpolation
+
+    given = tuple(overrides)
+    if not given:
+        raise ResumeError("an extension needs at least one override (PATH=VALUE), such as "
+                          "session_config.max_iterations=5000")
+    problems = []
+    for item in given:
+        path, equals, _ = item.partition("=")
+        if not equals or not path.strip():
+            problems.append(f"'{item}' is not PATH=VALUE")
+            continue
+        try:
+            OmegaConf.from_dotlist([item])
+            check_no_interpolation([item], "an override")
+        except Exception as error:      # OmegaConf's grammar errors, and interpolation, vary in type
+            problems.append(f"'{item}': {error}")
+    if problems:
+        raise ResumeError("cannot extend: " + "; ".join(problems))
+    return given
+
+
+def extended_max_iterations(overrides) -> int | None:
+    """The `session_config.max_iterations` an extension sets, or None."""
+    for item in reversed(tuple(overrides)):
+        path, _, value = item.partition("=")
+        if path.strip() == "session_config.max_iterations":
+            try:
+                return int(value)
+            except ValueError:
+                raise ResumeError(f"'{item}': max_iterations is a whole number") from None
+    return None
+
+
+def check_extensions(candidates: list[Candidate], overrides) -> None:
+    """Give each candidate (its checkpoint chosen) the reason it cannot be
+    extended: a new `max_iterations` not above its checkpoint's iteration,
+    or no new run length while its checkpoint is at its end. A new
+    `epochs` is counted by the restored data manager, so it is not checked
+    here."""
+    target = extended_max_iterations(overrides)
+    new_epochs = any(item.partition("=")[0].strip() == "session_config.epochs" for item in overrides)
+    for candidate in candidates:
+        if candidate.reason is not None or candidate.iteration is None:
+            continue
+        if target is not None and target <= candidate.iteration:
+            candidate.reason = (f"its checkpoint is at iteration {candidate.iteration}; "
+                                f"max_iterations={target} would not extend it")
+        elif (target is None and not new_epochs and candidate.max_iterations is not None
+              and candidate.iteration >= candidate.max_iterations):
+            candidate.reason = (f"its checkpoint is at iteration {candidate.iteration}, the run's end; "
+                                "raise session_config.max_iterations (or epochs) to extend it")
+
+
 # Checkpoints ----------------------------------------------------------------------
 
 def _has_key(value, key: str) -> bool:
@@ -153,7 +236,8 @@ def _max_iterations(config: dict | None) -> int | None:
 
 
 def choose_checkpoints(candidates: list[Candidate], checkpoints, configs,
-                       overrides: dict[str, FoundCheckpoint] | None = None) -> None:
+                       overrides: dict[str, FoundCheckpoint] | None = None, *,
+                       extending: bool = False) -> None:
     """Fill each candidate's checkpoint (the newest complete one, by
     iteration) and the run's total iterations, or the reason it cannot be
     resumed. The total is the one the checkpoint's manifest records -- what
@@ -182,7 +266,8 @@ def choose_checkpoints(candidates: list[Candidate], checkpoints, configs,
         candidate.checkpoint, candidate.iteration = found.path, found.iteration
         if found.total_iterations is not None:
             candidate.max_iterations = found.total_iterations
-        if (candidate.max_iterations is not None and candidate.iteration is not None
+        # An extension sets the run's length anew (`check_extensions`).
+        if (not extending and candidate.max_iterations is not None and candidate.iteration is not None
                 and candidate.iteration >= candidate.max_iterations):
             candidate.reason = (f"its checkpoint is at iteration {candidate.iteration}, the "
                                 "run's total iterations: nothing is left to run")
@@ -269,7 +354,8 @@ def restart_without_checkpoint(candidates: list[Candidate]) -> list[Candidate]:
     return restarted
 
 
-def check_cluster(plan: dict, filesystem, executor, *, restart: bool = False) -> None:
+def check_cluster(plan: dict, filesystem, executor, *, restart: bool = False,
+                  extend: bool = False) -> None:
     """The source, the environment, and a remote side that can resume."""
     batch_dir = plan["batch_dir"]
     if not filesystem.exists(f"{batch_dir}/source"):
@@ -297,6 +383,9 @@ def check_cluster(plan: dict, filesystem, executor, *, restart: bool = False) ->
     if "resume" not in capabilities:
         problems.append("the mission's naavik.hpc predates resume (its task entry "
                         "point has no --resume); launch a new mission with a newer framework")
+    elif extend and "extend" not in capabilities:
+        problems.append("the mission's framework predates extending a finished experiment "
+                        "(--extend); launch a new mission with a newer framework to extend it")
     elif restart and "restart" not in capabilities:
         problems.append("the mission's framework predates restarting an experiment without a "
                         "checkpoint (--restart); resume only experiments with checkpoints, or "
@@ -328,13 +417,15 @@ class ResourceChanges:
 
 
 def build_attempt(plan: dict, receipt: dict, chosen: list[Candidate], dialect,
-                  changes: ResourceChanges) -> ResumePlan:
-    """One array per group with chosen tasks, rendered like the first attempt."""
+                  changes: ResourceChanges, overrides: tuple[str, ...] = ()) -> ResumePlan:
+    """One array per group with chosen tasks, rendered like the first
+    attempt; with `overrides`, an extension (each task's session extended
+    from its checkpoint with them)."""
     changes.check()
     attempt = 1 + max([item.get("attempt", 1) for item in receipt.get("attempts", [])] or [1])
     timeout, _ = parse_engine_options(tuple(plan["engine_options"]))
     batch_id, batch_dir = plan["batch_id"], plan["batch_dir"]
-    result = ResumePlan(attempt, chosen, [])
+    result = ResumePlan(attempt, chosen, [], overrides=tuple(overrides))
     by_group: dict[str, list[Candidate]] = {}
     for candidate in chosen:
         by_group.setdefault(candidate.group, []).append(candidate)
@@ -368,13 +459,15 @@ def build_attempt(plan: dict, receipt: dict, chosen: list[Candidate], dialect,
             stop_grace_seconds=stop_grace,
         )
         table_path = f"{batch_dir}/groups/{group}/resume-{attempt}.tsv"
+        extension_path = f"{batch_dir}/groups/{group}/extend-{attempt}.json" if overrides else None
         table = "\n".join(["index\ttask\tcheckpoint\titeration"] + [
             f"{task.index}\t{task.task}\t{task.checkpoint}\t{task.iteration}" for task in tasks
         ]) + "\n"
         command = [
             node.context.interpreter, "-m", task_module(plan["protocol_version"]),
             "--config", "{config}", "--record", "{record}", "--plan", f"{batch_dir}/plan.json",
-            "--resume", "{checkpoint}", "--attempt", str(attempt), *plan["engine_options"],
+            "--resume", "{checkpoint}", "--attempt", str(attempt),
+            *(["--extend", extension_path] if extension_path else []), *plan["engine_options"],
         ]
         script = dialect.render(node, batch_id, batch_dir, command, lead,
                                 array_indices=[task.index for task in tasks],
@@ -382,6 +475,7 @@ def build_attempt(plan: dict, receipt: dict, chosen: list[Candidate], dialect,
         result.groups.append(GroupAttempt(
             group, node, tasks, table_path, table,
             f"{batch_dir}/{script_path(scheduler_of(plan), node)}", script,
+            extension_path, json.dumps(list(overrides)) if overrides else None,
         ))
     return result
 
@@ -403,6 +497,8 @@ def submit_attempt(receipt, plan: ResumePlan, filesystem, submitter, *,
         "resources": {g.group: {"walltime": g.node.resources.walltime, "cpus": g.node.resources.cpus,
                                 "memory": g.node.resources.memory, "max_parallel": g.node.max_parallel}
                       for g in plan.groups},
+        "kind": "extend" if plan.overrides else "resume",
+        **({"overrides": list(plan.overrides)} if plan.overrides else {}),
         "tasks": {task.task: {"group": task.group, "index": task.index,
                               "checkpoint": task.checkpoint, "iteration": task.iteration}
                   for task in plan.chosen},
@@ -416,6 +512,8 @@ def submit_attempt(receipt, plan: ResumePlan, filesystem, submitter, *,
     try:
         for g in plan.groups:
             filesystem.write(g.table_path, g.table.encode())
+            if g.extension_path is not None:
+                filesystem.write(g.extension_path, g.extension.encode())
             filesystem.write(g.script_path, g.script.encode())
     except Exception as error:
         raise ResumeError(f"could not write attempt {plan.attempt}'s job scripts to the cluster: "

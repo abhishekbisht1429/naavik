@@ -7,7 +7,7 @@ import time
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar, override
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, override
 
 import torch
 
@@ -29,6 +29,7 @@ from naavik.components.config_schema import (
     parse_component_config,
     positive_every,
 )
+from naavik.components.json_schema import Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session, TrainingSession
@@ -70,8 +71,8 @@ class LoggerConfig:
     """The `logger` config (`log_every` comes from the session's defaults
     when the entry leaves it out)."""
 
-    log_every: Any
-    log_file: Any = None
+    log_every: Annotated[int, Minimum(1)]
+    log_file: str | None = None
     #: Restoring a checkpoint from before this schema: keys the logger never
     #: read are dropped with a warning, so the checkpoint still resumes.
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
@@ -86,7 +87,7 @@ class LoggerConfig:
 class TimerConfig:
     """The `timer` config."""
 
-    call_every: Any
+    call_every: Annotated[int, Minimum(1)]
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
@@ -104,10 +105,10 @@ class TensorboardConfig:
     """The `tensorboard` config: the writer always; with `serve` (default),
     also a TensorBoard server on `host`:`port`, which it then needs."""
 
-    serve: Any = True
-    host: Any = None
-    port: Any = None
-    logdir: Any = None
+    serve: bool = True
+    host: str | None = None
+    port: int | str | None = None
+    logdir: str | None = None
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
 
     #: Keys that only configure the server.
@@ -226,6 +227,8 @@ class Logger(LifecycleHook, ExtendableComponent):
 @rank_zero_only
 @resource("tensorboard")
 class Tensorboard(Resource):
+    """Exposes a TensorBoard `SummaryWriter`; starts a TensorBoard server
+    unless `serve: false`."""
 
     config_schema = TensorboardConfig
 
@@ -321,8 +324,8 @@ class TensorboardSummariesConfig:
     rates (one tag per group), gradient norm, loss and completed steps.
     """
 
-    call_every: int = 1
-    scalars: Any = field(default_factory=dict)
+    call_every: Annotated[int, Minimum(1)] = 1
+    scalars: dict[str, str] = field(default_factory=dict)
     optimizer: bool = False
 
     def __post_init__(self):
@@ -471,10 +474,10 @@ class MetricsRecorderConfig:
     norm and loss when one reports them.
     """
 
-    call_every: int = 10
-    values: Any = field(default_factory=dict)
+    call_every: Annotated[int, Minimum(1)] = 10
+    values: dict[str, str] = field(default_factory=dict)
     optimizer: bool = True
-    log_file: Any = None
+    log_file: str | None = None
 
     def __post_init__(self) -> None:
         positive_every(self.call_every, "metrics_recorder.call_every")
@@ -590,6 +593,8 @@ class MetricsRecorder(LifecycleHook, ExtendableComponent):
 @rank_zero_only
 @hook("timer", session_type="training")
 class Timer(LifecycleHook):
+    """Reports iteration and elapsed durations every `call_every`
+    iterations."""
 
     config_schema = TimerConfig
 

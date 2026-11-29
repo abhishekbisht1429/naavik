@@ -15,6 +15,7 @@ from naavik.components import (
     Step,
 )
 from naavik.components.base import (
+    COMPONENT_CATEGORIES,
     _DEPENDENCIES_KEYWORD,
     _give_prerequisites,
     _given_prerequisites,
@@ -64,7 +65,14 @@ from naavik.session.config import TRAINING_SESSION_TYPE, normalize_session_type
 from naavik.util import ConfigDeprecationWarning
 
 
-_GROUP_KINDS = {"resources": Resource, "hooks": Hook, "steps": Step}
+_GROUP_KINDS = {category.category_group: category for category in COMPONENT_CATEGORIES}
+
+
+def component_group(component_class: type[Component]) -> str:
+    """The group that lists components of `component_class`'s category
+    (`resources`, `hooks` or `steps`; a stateful resource is a resource):
+    where a session may list it besides the top level."""
+    return _component_type(component_class).category_group
 
 
 def read_session_config(
@@ -109,9 +117,7 @@ def _check_component_group(
     if issubclass(component_class, expected):
         return
     actual = _component_type(component_class)
-    right_group = next(
-        key for key, kind in _GROUP_KINDS.items() if kind is actual
-    )
+    right_group = component_group(component_class)
     raise ValueError(
         f"'{name}' is listed under '{group}', but it is a "
         f"{actual.__name__}, not a {expected.__name__}. List it under "

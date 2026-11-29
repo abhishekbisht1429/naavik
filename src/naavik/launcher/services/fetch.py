@@ -208,6 +208,18 @@ def verify_checkpoint(directory: str) -> list[str]:
     return problems
 
 
+def last_fetch(local_root: str) -> str | None:
+    """When the copy in `local_root` was last fetched (ISO 8601, from its
+    `fetched.json`); None when it has no readable index (copied by hand)."""
+    try:
+        with open(os.path.join(local_root, "fetched.json")) as handle:
+            index = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    value = index.get("last_fetch") if isinstance(index, dict) else None
+    return value if isinstance(value, str) else None
+
+
 def write_index(local_root: str, receipt: dict, host: str, tasks: list[FetchTask],
                 verified: dict[str, list[str]], transferred) -> str:
     """`fetched.json`: what was fetched, from where; earlier fetches of other

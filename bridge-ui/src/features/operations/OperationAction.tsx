@@ -1,0 +1,115 @@
+/** An action on the bridge, done only as it was shown: the button
+ * prepares it, a dialog shows what it would do, Confirm runs it, and a
+ * drawer follows it to its end. */
+
+import { Alert, Button, type ButtonProps, Code, Drawer, Group, List, Modal, Stack, Text } from "@mantine/core";
+import { useState } from "react";
+
+import { type OperationKind, type OperationRequest, useOperation } from "../../api/hooks";
+import { ErrorPanel } from "../../ui/ErrorPanel";
+import { at } from "../../ui/format";
+import { summaryLines } from "./describe";
+import { OperationPanel } from "./OperationPanel";
+
+export function OperationAction<K extends OperationKind>({
+  kind,
+  request,
+  label,
+  color,
+  variant = "light",
+  disabled = false,
+  onSucceeded,
+}: {
+  kind: K;
+  request: OperationRequest<K>;
+  label: string;
+  color?: ButtonProps["color"];
+  variant?: ButtonProps["variant"];
+  /** Not offered now (what it would act on has problems). */
+  disabled?: boolean;
+  /** Called when the operation it started has succeeded. */
+  onSucceeded?: () => void;
+}) {
+  const { prepare, run } = useOperation(kind);
+  const [following, setFollowing] = useState<string | null>(null);
+  const shown = prepare.data;
+  const lines = shown ? summaryLines(shown.summary) : [];
+  const close = () => {
+    prepare.reset();
+    run.reset();
+  };
+  const ask = () => {
+    run.reset();
+    prepare.mutate(request);
+  };
+  return (
+    <>
+      <Button color={color} variant={variant} onClick={ask} loading={prepare.isPending && !prepare.data} disabled={disabled}>
+        {label}
+      </Button>
+      <Modal opened={prepare.isSuccess || prepare.isError} onClose={close} title={label} size="lg">
+        <Stack>
+          {prepare.error && <ErrorPanel error={prepare.error} title="It cannot be done" />}
+          {shown && (
+            <>
+              {shown.warnings?.map((warning) => (
+                <Alert key={warning} color="yellow">
+                  {warning}
+                </Alert>
+              ))}
+              {lines.length === 0 ? (
+                <Text size="sm">Nothing to do.</Text>
+              ) : (
+                <>
+                  <Text size="sm">It would do this, and only this (it is checked again as it starts):</Text>
+                  <List size="sm" aria-label="What it would do">
+                    {lines.map((line) => (
+                      <List.Item key={line}>
+                        <Code>{line}</Code>
+                      </List.Item>
+                    ))}
+                  </List>
+                </>
+              )}
+              <Text size="xs" c="dimmed">
+                prepared until {at(shown.expires)}
+              </Text>
+            </>
+          )}
+          {run.error && <ErrorPanel error={run.error} title="It did not start" />}
+          <Group justify="flex-end">
+            <Button variant="default" onClick={close}>
+              Close
+            </Button>
+            {run.error?.code === "prepared_gone" ? (
+              <Button onClick={ask} loading={prepare.isPending}>
+                Prepare again
+              </Button>
+            ) : (
+              shown && (
+                <Button
+                  color={color}
+                  disabled={lines.length === 0}
+                  loading={run.isPending}
+                  onClick={() =>
+                    run.mutate(shown.prepared, {
+                      onSuccess: (started) => {
+                        close();
+                        setFollowing(started.operation);
+                      },
+                    })
+                  }
+                >
+                  Confirm
+                </Button>
+              )
+            )}
+          </Group>
+        </Stack>
+      </Modal>
+      <Drawer opened={following !== null} onClose={() => setFollowing(null)} position="right" size="lg" title={label}>
+        {following && <OperationPanel operation={following} onSucceeded={onSucceeded} />}
+      </Drawer>
+    </>
+  );
+}

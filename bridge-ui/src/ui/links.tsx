@@ -1,0 +1,34 @@
+/** Mantine's anchor, button and nav link as the router's links, so every
+ * link's address and params are checked against the routes (TanStack
+ * Router's pattern for Mantine: a plain component first, then the link). */
+
+import {
+  Anchor,
+  type AnchorProps,
+  Button,
+  type ButtonProps,
+  NavLink,
+  type NavLinkProps,
+} from "@mantine/core";
+import { createLink, type LinkComponent } from "@tanstack/react-router";
+import type { AnchorHTMLAttributes, Ref } from "react";
+
+type Native = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "color" | "style">;
+
+function MantineAnchor(props: AnchorProps & Native & { ref?: Ref<HTMLAnchorElement> }) {
+  return <Anchor {...props} />;
+}
+function MantineButton(props: ButtonProps & Native & { ref?: Ref<HTMLAnchorElement> }) {
+  return <Button component="a" {...props} />;
+}
+function MantineNavLink(props: NavLinkProps & Native & { ref?: Ref<HTMLAnchorElement> }) {
+  return <NavLink component="a" {...props} />;
+}
+
+const LinkedAnchor = createLink(MantineAnchor);
+const LinkedButton = createLink(MantineButton);
+const LinkedNavLink = createLink(MantineNavLink);
+
+export const AnchorLink: LinkComponent<typeof MantineAnchor> = (props) => <LinkedAnchor {...props} />;
+export const ButtonLink: LinkComponent<typeof MantineButton> = (props) => <LinkedButton {...props} />;
+export const NavLinkLink: LinkComponent<typeof MantineNavLink> = (props) => <LinkedNavLink {...props} />;

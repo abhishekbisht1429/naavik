@@ -37,7 +37,7 @@ from naavik.runs.facts import environment_hash
 SUPPORTED_PROTOCOL_VERSIONS = (1, EXECUTION_PROTOCOL_VERSION)
 INTERRUPTED_EXIT = 75
 #: What this remote side can do beyond the protocol; `resume` checks for it.
-CAPABILITIES = ("resume", "restart")
+CAPABILITIES = ("resume", "restart", "extend")
 #: `--resume` value of a later attempt that starts again from the config
 #: (the task had no checkpoint; `resume --restart`).
 RESTART = "-"
@@ -142,7 +142,8 @@ def _previous_attempts(record_path: str) -> list[dict]:
 
 
 def run_task(config_path: str, record_path: str, plan_path: str,
-             engine_options: list[str], resume: str | None = None, attempt: int = 1) -> int:
+             engine_options: list[str], resume: str | None = None, attempt: int = 1,
+             extend: str | None = None) -> int:
     interrupted = False
 
     def on_sigint(signum, frame):
@@ -171,6 +172,17 @@ def run_task(config_path: str, record_path: str, plan_path: str,
         resume = None
     elif resume:
         log(f"attempt {attempt}: resuming from {resume}")
+    # An extension: the attempt's overrides (`--extend`, a JSON list of
+    # PATH=VALUE, the same for every task of the attempt) applied to the
+    # checkpoint's session by the engine's extension rules.
+    overrides: list[str] = []
+    if extend:
+        with open(extend) as handle:
+            overrides = json.load(handle)
+        if not resume or not isinstance(overrides, list) or not overrides:
+            raise SystemExit(f"--extend {extend}: an extension needs a checkpoint (--resume) and a "
+                             "non-empty list of PATH=VALUE overrides")
+        log(f"attempt {attempt}: extending with {' '.join(overrides)}")
     started = datetime.now(timezone.utc).isoformat()
     status, error = 0, None
     # The engine's run record says which batch task it is, and that the code
@@ -187,7 +199,10 @@ def run_task(config_path: str, record_path: str, plan_path: str,
         from naavik.config_files import SessionsListWarning
         from naavik.engine import Configurator, TrainingEngine
 
-        if resume:
+        if overrides:
+            sys.argv = [sys.argv[0], "--extend-session-from-checkpoint", resume, *engine_options,
+                        "--override", *overrides]
+        elif resume:
             # The checkpoint holds the session (config, iteration, RNG, data
             # position); only the launch topology comes from this run.
             sys.argv = [sys.argv[0], "--resume-session-from-checkpoint", resume, *engine_options]
@@ -229,6 +244,8 @@ def run_task(config_path: str, record_path: str, plan_path: str,
         record["note"] = plan["description"]
     if resume:
         record["resumed_from"] = resume
+    if overrides:
+        record["extended_with"] = overrides
     if restart:
         record["restarted"] = True
     if resume or restart:
@@ -249,6 +266,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--resume", metavar="CHECKPOINT",
                         help="continue the task from this checkpoint (a later attempt)")
     parser.add_argument("--attempt", type=int, default=1)
+    parser.add_argument("--extend", metavar="OVERRIDES_JSON",
+                        help="extend the session of --resume with these overrides (a later attempt)")
     args, engine_options = parser.parse_known_args(argv)
     if args.preflight:
         with open(args.preflight) as handle:
@@ -264,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
     if not (args.config and args.record and args.plan):
         parser.error("a task needs --config, --record, and --plan")
     return run_task(args.config, args.record, args.plan, engine_options,
-                    resume=args.resume, attempt=args.attempt)
+                    resume=args.resume, attempt=args.attempt, extend=args.extend)
 
 
 if __name__ == "__main__":

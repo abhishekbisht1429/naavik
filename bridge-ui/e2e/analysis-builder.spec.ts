@@ -1,0 +1,42 @@
+// A trained mission's checkpoints, against a real bridge serving the
+// repository it was trained from (src/tests/bridge/test_bridge_e2e.py):
+// listed on its mission page, one picked, and an analysis mission over it
+// drafted in the builder, previewed (each experiment naming the checkpoint
+// it analyses) and saved. The test commits it; analysis-launch.spec.ts
+// then launches it.
+import { expect, test } from "@playwright/test";
+
+const address = process.env.BRIDGE_URL ?? "";
+const mission = process.env.MISSION ?? "";
+const sessionFile = process.env.SESSION_FILE ?? "";
+
+test.beforeAll(() => {
+  expect(address, "BRIDGE_URL: the bridge's address with its #token=").toContain("#token=");
+  expect(mission, "MISSION: the trained mission").not.toBe("");
+  expect(sessionFile, "SESSION_FILE: the analysis session file").not.toBe("");
+});
+
+test("a trained mission's checkpoint is picked and an analysis over it is drafted and saved", async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.goto(address);
+  await expect(page).toHaveURL(/\/missions$/);
+  await page.getByRole("link", { name: mission }).click();
+  await page.getByRole("button", { name: "List its checkpoints" }).click();
+  const checkpoints = page.getByRole("table", { name: "Checkpoints" });
+  await expect(checkpoints).toContainText("cpu/seeds/001", { timeout: 60_000 });
+  await expect(checkpoints).toContainText("session_config.rng_seed=2");
+
+  await page.getByRole("checkbox", { name: "Pick cpu/seeds/000 at 2" }).check();
+  const session = page.getByRole("combobox", { name: "Analyse with the session file" });
+  await session.click();
+  await session.fill("analysis");
+  await page.getByRole("option", { name: sessionFile, exact: true }).click();
+  await page.getByRole("link", { name: "Analyse picked (1)" }).click();
+
+  await expect(page.getByText("New mission file")).toBeVisible();
+  await expect(page.getByLabel("Checkpoints analysed")).toContainText(mission);
+  const experiments = page.getByRole("table", { name: "Experiments" });
+  await expect(experiments).toContainText("cpu/seeds/000 @ 2", { timeout: 60_000 });
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("alert", { name: "Commit it to launch it" })).toBeVisible();
+});

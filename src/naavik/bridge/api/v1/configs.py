@@ -1,0 +1,489 @@
+"""The repository's session files, read and edited (`launcher.config.
+edits`): listed, read as a tree of values (each scalar as written, with
+where it comes from), an edit resolved (the base plus overrides), and an
+edit saved as a session file.
+
+Every path is the repository's (relative to its root) and checked inside
+it (security rule 7): a config is read only there, includes too; it is
+written only as a `.yaml` / `.yml` session file there, never the project
+file or `.git/`, and an existing file only when it is a session file and
+`expected_sha256` is its content's hash as read."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Request
+from pydantic import Field, model_validator
+
+from naavik.bridge.api.errors import ApiError, ErrorProblem
+from naavik.bridge.api.model import ApiModel
+from naavik.bridge.api.paths import ConfinedFiles, confined
+from naavik.bridge.api.v1.routing import FromDomain, domain_route
+from naavik.launcher.config import edits
+
+router = APIRouter(tags=["configs"])
+
+CONFIG_SUFFIXES = (".yaml", ".yml")
+
+
+def _root(request: Request) -> Path:
+    return Path(request.app.state.settings.repository).resolve()
+
+
+def _shown(path: str | None, root: Path) -> str | None:
+    """A path as the API shows it: relative to the repository."""
+    if path is None:
+        return None
+    resolved = Path(path).resolve()
+    return resolved.relative_to(root).as_posix() if resolved.is_relative_to(root) else str(resolved)
+
+
+def _config_file(path: str, root: Path) -> Path:
+    """`path` (the repository's) resolved, a `.yaml` / `.yml` file there."""
+    resolved = confined(path, [root], what="config")
+    if resolved.suffix not in CONFIG_SUFFIXES:
+        raise ApiError(403, "not_a_config", f"{path!r} is not a .yaml or .yml file")
+    return resolved
+
+
+def _existing(file: Path, path: str) -> Path:
+    from naavik.launcher.errors import NotFound
+
+    if not file.is_file():
+        raise NotFound(f"no config {path!r} in the repository")
+    return file
+
+
+# -- the tree of values ----------------------------------------------------------------------
+
+
+class ValueOrigin(FromDomain):
+    """Where a value comes from (`edits.Origin`): `base` (set by `file`),
+    `override` (the edit's override number `override`), or `framework`."""
+
+    kind: str
+    file: str | None
+    override: int | None
+
+
+class ScalarNode(ApiModel):
+    """A scalar as written (`text`) and what it reads as (`tag`: null,
+    bool, int, float, str): never a bare number, so `3e-4` stays `3e-4`."""
+
+    kind: Literal["scalar"] = "scalar"
+    text: str
+    tag: str
+    origin: ValueOrigin | None
+
+
+class MappingEntry(ApiModel):
+    key: str
+    node: ConfigNode
+
+
+class MappingNode(ApiModel):
+    kind: Literal["mapping"] = "mapping"
+    entries: list[MappingEntry]
+
+
+class ListNode(ApiModel):
+    kind: Literal["list"] = "list"
+    items: list[ConfigNode]
+
+
+ConfigNode = Annotated[ScalarNode | MappingNode | ListNode, Field(discriminator="kind")]
+MappingEntry.model_rebuild()
+ListNode.model_rebuild()
+
+
+def _tree(resolved: edits.ResolvedEdit, root: Path):
+    def node(value: Any, path: tuple) -> Any:
+        if isinstance(value, dict):
+            return MappingNode(entries=[MappingEntry(key=str(key), node=node(item, (*path, key)))
+                                        for key, item in value.items()])
+        if isinstance(value, list):
+            return ListNode(items=[node(item, (*path, index)) for index, item in enumerate(value)])
+        text = resolved.texts.get(path) or edits.scalar_text(value)
+        origin = resolved.origins.get(path)
+        return ScalarNode(text=text.text, tag=text.tag, origin=None if origin is None else ValueOrigin(
+            kind=origin.kind, file=_shown(origin.file, root), override=origin.override))
+
+    return node(resolved.session, ())
+
+
+def _problems(problems, root: Path) -> list[dict]:
+    shown = []
+    for problem in problems:
+        data = problem.as_json()
+        if data.get("location") and data["location"].get("file"):
+            data["location"] = {**data["location"], "file": _shown(data["location"]["file"], root)}
+        shown.append(data)
+    return shown
+
+
+# -- listing and reading ---------------------------------------------------------------------
+
+
+class SessionFileView(FromDomain):
+    """A session file of the repository (`edits.SessionFile`)."""
+
+    path: str
+    #: Why it cannot be loaded; None when it loads.
+    problem: str | None
+
+
+@domain_route(router, "/configs", list[SessionFileView])
+def configs(request: Request):
+    """The repository's session files: every `.yaml` / `.yml` file of its
+    working tree with a session at its top."""
+    root = _root(request)
+    return edits.session_files(root, reader=ConfinedFiles([root]))
+
+
+class ConfigSourceView(ApiModel):
+    """A file a config is built from: its path, its content's hash, and the
+    file that includes it (None: the file itself)."""
+
+    path: str
+    sha256: str
+    included_by: str | None
+
+
+class SessionComponentView(FromDomain):
+    """A component the session lists (`edits.SessionComponent`): its
+    instance name (its key), the registered component that implements it
+    (the catalog's `name`), and the keys to its entry."""
+
+    instance: str
+    component: str
+    path: list[str]
+
+
+def _components(resolved: edits.ResolvedEdit) -> list[SessionComponentView]:
+    return [SessionComponentView.model_validate(component) for component in resolved.components]
+
+
+class ConfigView(ApiModel):
+    """A session file: its text as written, its content's hash (what a save
+    over it expects), the files it is built from, and the session they make
+    as a tree."""
+
+    path: str
+    sha256: str
+    text: str
+    sources: list[ConfigSourceView]
+    session: ConfigNode
+    components: list[SessionComponentView]
+    problems: list[ErrorProblem]
+
+
+def _sources(sources, root: Path) -> list[ConfigSourceView]:
+    return [ConfigSourceView(path=_shown(source.path, root), sha256=source.sha256,
+                             included_by=_shown(source.included_by, root)) for source in sources]
+
+
+@domain_route(router, "/configs/{path:path}", ConfigView)
+def config(path: str, request: Request):
+    """A session file of the repository, as written and as the session it
+    makes (its includes merged)."""
+    root = _root(request)
+    reader = ConfinedFiles([root])
+    file = _existing(_config_file(path, root), path)
+    edit = edits.start_edit(file, reader=reader)
+    resolved = edits.resolve(edit, reader=reader)
+    return ConfigView(path=_shown(str(file), root), sha256=edit.sources[0].sha256,
+                      text=(reader.read(str(file)) or b"").decode("utf-8"),
+                      sources=_sources(edit.sources, root), session=_tree(resolved, root),
+                      components=_components(resolved),
+                      problems=_problems(resolved.problems, root))
+
+
+class MissionAddress(ApiModel):
+    """How a mission file's `overrides` / `vary` names a value of a session
+    (`address.address_of`): `{component, path}` inside a component listed
+    in a group, else the path from the session's top; a list item as
+    `{key: value}`."""
+
+    component: str | None = None
+    path: list[str | dict[str, Any]]
+
+
+class PlaceAddress(ApiModel):
+    #: The keys and list positions to the place, as the session's tree has them.
+    at: list[str | int]
+    address: MissionAddress
+
+
+class SessionAddresses(ApiModel):
+    """Every place of a session file a mission file can name, with its
+    address (a list item with no key naming it is left out)."""
+
+    path: str
+    places: list[PlaceAddress]
+
+
+@domain_route(router, "/session-addresses/{path:path}", SessionAddresses)
+def session_addresses(path: str, request: Request):
+    """The address a mission file writes for each place of the session a
+    session file makes (its includes merged)."""
+    from naavik.launcher.config import address as addresses
+
+    root = _root(request)
+    reader = ConfinedFiles([root])
+    file = _existing(_config_file(path, root), path)
+    session = edits.resolve(edits.start_edit(file, reader=reader), reader=reader).session
+    places = []
+
+    def walk(value: Any, at: tuple) -> None:
+        if at and (found := addresses.address_of(session, at)) is not None:
+            places.append(PlaceAddress(at=list(at), address=MissionAddress.model_validate(found.as_json())))
+        if isinstance(value, dict):
+            for key, item in value.items():
+                walk(item, (*at, key))
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                walk(item, (*at, index))
+
+    walk(session, ())
+    return SessionAddresses(path=_shown(str(file), root), places=places)
+
+
+# -- edits -----------------------------------------------------------------------------------
+
+
+class ScalarValue(ApiModel):
+    """A scalar as text and YAML tag (`edits.ScalarText`)."""
+
+    text: str
+    tag: Literal["null", "bool", "int", "float", "str"]
+
+
+class Override(ApiModel):
+    """One override of an edit (`edits.OverrideText`): a scalar as `value`,
+    a mapping or list as YAML text (`value_yaml`), or `remove`; exactly one."""
+
+    component: str | None = None
+    path: str
+    value: ScalarValue | None = None
+    value_yaml: str | None = None
+    remove: bool = False
+
+    def domain(self) -> edits.OverrideText:
+        scalar = None if self.value is None else edits.ScalarText(self.value.text, self.value.tag)
+        return edits.OverrideText(self.path, self.component, scalar, self.value_yaml, self.remove)
+
+    @classmethod
+    def of(cls, override: edits.OverrideText) -> "Override":
+        value = (None if override.scalar is None
+                 else ScalarValue(text=override.scalar.text, tag=override.scalar.tag))
+        return cls(component=override.component, path=override.path, value=value,
+                   value_yaml=override.value_yaml, remove=override.remove)
+
+
+class EditSource(ApiModel):
+    """A file the edit started from, as `GET /configs/{path}` gave it."""
+
+    path: str
+    sha256: str
+
+
+class Edit(ApiModel):
+    """A session file (`base_file`), the files it was built from when the
+    edit started, and the overrides on top."""
+
+    base_file: str
+    sources: list[EditSource]
+    overrides: list[Override] = []
+
+    def domain(self, root: Path) -> edits.ConfigEdit:
+        from naavik.config_files import ConfigSource
+
+        base = _existing(_config_file(self.base_file, root), self.base_file)
+        sources = tuple(ConfigSource(str(confined(source.path, [root], what="config")),
+                                     source.sha256, None) for source in self.sources)
+        return edits.ConfigEdit(str(base), sources,
+                                edits.override_entries(override.domain() for override in self.overrides))
+
+
+class ResolvedView(ApiModel):
+    """What an edit makes of its base now: the session as a tree (each
+    value's origin), and its problems (a conflict when a file it started
+    from changed since)."""
+
+    session: ConfigNode
+    components: list[SessionComponentView]
+    problems: list[ErrorProblem]
+    conflict: bool
+
+
+@router.post("/configs/resolve", response_model=ResolvedView)
+def resolve_edit(edit: Edit, request: Request) -> Any:
+    """The session an edit makes, as its base is now."""
+    root = _root(request)
+    resolved = edits.resolve(edit.domain(root), reader=ConfinedFiles([root]), owned=())
+    return ResolvedView(session=_tree(resolved, root), components=_components(resolved),
+                        problems=_problems(resolved.problems, root), conflict=resolved.conflict)
+
+
+class SessionText(ApiModel):
+    """A whole session as YAML text (as the editor's YAML view has it),
+    edited over `edit`'s base: the overrides `edit` has are not used, the
+    text is the session."""
+
+    edit: Edit
+    yaml: str
+
+
+class OverridesView(ApiModel):
+    """The fewest overrides that make a session from its base."""
+
+    overrides: list[Override]
+
+
+@router.post("/configs/overrides", response_model=OverridesView)
+def overrides_of(body: SessionText, request: Request) -> Any:
+    """The overrides that make the session `body.yaml` from the edit's
+    base (as it is now; a conflict when a file it started from changed)."""
+    root = _root(request)
+    found = edits.overrides_from_text(body.edit.domain(root), body.yaml, reader=ConfinedFiles([root]))
+    return OverridesView(overrides=[Override.of(override) for override in found])
+
+
+class SaveAs(ApiModel):
+    """Write `edit` as the session file `target` (the repository's): a new
+    file, or an existing session file whose content's hash is
+    `expected_sha256` (as read)."""
+
+    edit: Edit
+    target: str
+    expected_sha256: str | None = None
+
+
+class Saved(ApiModel):
+    path: str
+    sha256: str
+
+
+def writable_path(target: str, root: Path) -> Path:
+    """`target` resolved, a `.yaml` / `.yml` file of the repository the
+    bridge may write (security rule 7): never inside `.git/`, never the
+    project file."""
+    from naavik.launcher.config.schema import PROJECT_FILE
+
+    resolved = _config_file(target, root)
+    relative = resolved.relative_to(root)
+    if relative.parts[0] == ".git":
+        raise ApiError(403, "not_writable", "the editor never writes inside .git/")
+    if relative == Path(PROJECT_FILE):
+        raise ApiError(403, "not_writable", f"the project file ({PROJECT_FILE}) is not edited here")
+    return resolved
+
+
+def _writable(target: str, root: Path) -> Path:
+    """`target` resolved, if the editor may write it as a session file."""
+    resolved = writable_path(target, root)
+    if resolved.exists() and not edits.is_session_file(resolved):
+        raise ApiError(403, "not_writable", f"{target!r} exists and is not a session file; "
+                       "the editor writes only session files")
+    return resolved
+
+
+@router.post("/configs", response_model=Saved, status_code=201)
+def save_config(save: SaveAs, request: Request) -> Any:
+    """Save an edit as a session file of the repository, the base's
+    comments and text kept."""
+    root = _root(request)
+    target = _writable(save.target, root)
+    edit = save.edit.domain(root)
+    # Read once through the confined reader: nothing outside the
+    # repository is part of what is written.
+    edits.resolve(edit, reader=ConfinedFiles([root]), owned=())
+    written = edits.save_session_file(edit, target, expected_sha256=save.expected_sha256)
+    return Saved(path=_shown(written.path, root), sha256=written.sha256)
+
+
+# -- launching an edit -----------------------------------------------------------------------
+
+
+def checked_edit(edit: Edit, root: Path) -> edits.ConfigEdit:
+    """`edit` in the domain's terms, refused unless it applies as its files
+    are now, inside the repository (`edits.resolve_or_refuse`)."""
+    domain = edit.domain(root)
+    edits.resolve_or_refuse(domain, reader=ConfinedFiles([root]))
+    return domain
+
+
+class LaunchRequest(ApiModel):
+    """Launch an edit as a mission of one experiment (`naavik launch
+    --session`; `note`, `gpus`, `walltime` are its), or a committed mission
+    file of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`
+    select part of it): exactly one of `edit` and `mission_file`. On `host`
+    (None: the project's, else the default one)."""
+
+    edit: Edit | None = None
+    mission_file: str | None = None
+    jobs: list[str] = []
+    recipes: list[str] = []
+    host: str | None = None
+    note: str | None = None
+    gpus: int | None = None
+    walltime: str | None = None
+    fresh_env: bool = False
+
+    @model_validator(mode="after")
+    def _one_subject(self) -> "LaunchRequest":
+        if (self.edit is None) == (self.mission_file is None):
+            raise ValueError("give exactly one of 'edit' and 'mission_file'")
+        if self.edit is not None and (self.jobs or self.recipes):
+            raise ValueError("'jobs' and 'recipes' select part of a mission file; an edit is one experiment")
+        if self.mission_file is not None and any(
+                value is not None for value in (self.note, self.gpus, self.walltime)):
+            raise ValueError("'note', 'gpus' and 'walltime' are an edit's; a mission file sets its own")
+        return self
+
+
+def prepare_launch(request: LaunchRequest, root: Path, report, *, fetch_here: bool):
+    """What launching `request` would do (`actions.missions.
+    prepare_session_launch` or `prepare_mission_launch`), compiled with
+    every check."""
+    from naavik.launcher.__main__ import WorkstationFacts
+    from naavik.launcher.actions.hosts import HostSelection
+    from naavik.launcher.actions.missions import prepare_mission_launch, prepare_session_launch
+
+    if request.mission_file is not None:
+        file = _existing(_config_file(request.mission_file, root), request.mission_file)
+        return prepare_mission_launch(
+            file, HostSelection(host=request.host), facts_for=WorkstationFacts, report=report,
+            jobs=request.jobs, recipes=request.recipes, fresh_env=request.fresh_env,
+            fetch_here=fetch_here)
+    edit = checked_edit(request.edit, root)
+    return prepare_session_launch(
+        Path(edit.base_file), HostSelection(host=request.host), facts_for=WorkstationFacts,
+        report=report, override_entries=edit.overrides, note=request.note, gpus=request.gpus,
+        walltime=request.walltime, fresh_env=request.fresh_env, fetch_here=fetch_here)
+
+
+class Checked(ApiModel):
+    """Whether an edit launches as it is (the compiler's every check, the
+    configs checked with the repository's code in their own process): its
+    problems, each where it is, or what launching it would do."""
+
+    problems: list[ErrorProblem]
+    would_do: list[str]
+
+
+@router.post("/configs/check", response_model=Checked)
+def check_edit(request: LaunchRequest, http: Request) -> Any:
+    """Check an edit as `launch` would, launching nothing (no data is
+    fetched)."""
+    from naavik.bridge.api.v1.routing import Reading
+    from naavik.launcher.errors import PlanError
+
+    root = _root(http)
+    try:
+        plan = prepare_launch(request, root, Reading().arguments["report"], fetch_here=False)
+    except PlanError as error:
+        return Checked(problems=_problems(error.located, root), would_do=[])
+    return Checked(problems=[], would_do=list(plan.would_do))

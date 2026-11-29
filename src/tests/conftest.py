@@ -98,3 +98,28 @@ def run_registry_out_of_the_users_home(tmp_path_factory):
             os.environ.pop(name, None)
         else:
             os.environ[name] = value
+
+
+@pytest.fixture
+def image_datasets():
+    """The optional image datasets, registered for this test (the registry is
+    reset around every test, and a module imports once): each module that
+    defines one of its components and was imported before is reloaded, as a
+    run's import registers it. Skips without torchvision."""
+    import importlib
+    import sys
+
+    imported_before = set(sys.modules)
+    datasets = pytest.importorskip("naavik.components.builtin.datasets")
+    from naavik.components import Component
+
+    modules = sorted({
+        value.__module__ for value in vars(datasets).values()
+        if isinstance(value, type) and issubclass(value, Component)
+        and value.__module__.startswith(datasets.__name__ + ".")
+        and value.__module__ != datasets.__name__ + ".base"
+    })
+    for module in modules:
+        if module in imported_before:      # imported just now: registered already
+            importlib.reload(sys.modules[module])
+    return importlib.import_module(datasets.__name__)

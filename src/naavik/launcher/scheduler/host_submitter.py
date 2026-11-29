@@ -16,7 +16,15 @@ import re
 import subprocess
 
 from naavik.launcher.compile.plan import JobNode
-from naavik.launcher.ports import CancelResult, LiveStates, SubmissionFailed, SubmissionUncertain
+from naavik.launcher.ports import (
+    CancelResult,
+    GpuState,
+    LiveStates,
+    QueuedJob,
+    SchedulerUsage,
+    SubmissionFailed,
+    SubmissionUncertain,
+)
 from naavik.launcher.ports.remote_probe import RemoteProcessProbe
 from naavik.launcher.ports.ssh import TransportError
 
@@ -103,6 +111,34 @@ def job_states(executor):
 
 def user_job_states(executor) -> dict:
     return _states(executor, None)
+
+
+def usage(executor, settings) -> SchedulerUsage:
+    """The host's GPUs (who holds each, memory, whether `settings`' pool has
+    it) and this user's runners' queued and running elements, in one call
+    (the runner's `usage`)."""
+    result = executor.run([RUNNER_PYTHON, "-c", _runner_program(), "usage"])
+    if result.status != 0:
+        raise RuntimeError(f"reading the host's usage failed: {result.stderr.strip()}")
+    data = json.loads(result.stdout or "{}")
+    gpus = []
+    for gpu in data.get("gpus") or []:
+        holder = gpu.get("held_by")
+        held_by = None
+        if holder:
+            element = holder.get("element")
+            held_by = holder["ref"] if element is None else f"{holder['ref']}_{element}"
+        pool = settings.gpu_indices
+        gpus.append(GpuState(gpu["index"], gpu["uuid"], gpu.get("memory_used_mib"),
+                             gpu.get("memory_total_mib"), bool(gpu.get("busy")),
+                             pool is None or gpu["index"] in pool, held_by))
+    jobs = []
+    for runner in data.get("runners") or []:
+        for index, state in sorted(runner["elements"].items(), key=lambda item: int(item[0])):
+            jobs.append(QueuedJob(f"{runner['ref']}_{index}", runner.get("job_name"), state,
+                                  (runner.get("waiting") or {}).get(index), runner.get("gpus")))
+    return SchedulerUsage(tuple(gpus), tuple(jobs), data.get("gpu_problem"),
+                          settings.gpu_indices, settings.gpu_limit)
 
 
 def owner_probe(executor):

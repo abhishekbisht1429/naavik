@@ -5,3 +5,5 @@ src/tests/outputs
 .claude/.cc-writes
 .claude/settings.local.json
 **/__pycache__
+# The built control-room UI (bridge-ui: npm run build)
+src/naavik/bridge/web/static/

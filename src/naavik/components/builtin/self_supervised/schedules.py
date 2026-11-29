@@ -19,12 +19,25 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
+from naavik.components.json_schema import Minimum
 
 #: How a schedule moves from `start` to `end`.
 SCHEDULE_KINDS = ("constant", "linear", "cosine")
 
 _KEYS = ("start", "end", "kind", "steps")
+#: `kind` of a schedule: the names `SCHEDULE_KINDS` lists.
+ScheduleKind = Literal[SCHEDULE_KINDS]
+
+
+class ScheduleSpec(TypedDict):
+    """A schedule in a config: from `start` to `end` over `steps` optimizer
+    steps (null: the whole run), `kind` constant, linear or cosine."""
+
+    start: float
+    end: NotRequired[float]
+    kind: NotRequired[ScheduleKind]
+    steps: NotRequired[Annotated[int, Minimum(1)] | None]
 
 
 def _finite(value: Any, name: str) -> float:
@@ -64,6 +77,11 @@ class Schedule:
 
     def values(self) -> tuple[float, float]:
         return self.start, self.end
+
+
+#: What a scheduled config value takes (`parse_schedule`): a number, a
+#: `ScheduleSpec`, or a `Schedule` from the Python API.
+ScheduleValue = float | ScheduleSpec | Schedule
 
 
 def parse_schedule(value: Any, name: str) -> Schedule:

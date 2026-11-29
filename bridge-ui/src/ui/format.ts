@@ -1,0 +1,51 @@
+/** How values read on screen: times, durations and free-form values. */
+
+const RELATIVE = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+const STEPS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ["second", 60],
+  ["minute", 60],
+  ["hour", 24],
+  ["day", 30],
+  ["month", 12],
+  ["year", Infinity],
+];
+
+/** A time as "3 minutes ago" (relative to `now`); "" for none. */
+export function ago(iso: string | null | undefined, now: Date = new Date()): string {
+  if (!iso) return "";
+  let amount = (new Date(iso).getTime() - now.getTime()) / 1000;
+  if (Number.isNaN(amount)) return iso;
+  for (const [unit, size] of STEPS) {
+    if (Math.abs(amount) < size) return RELATIVE.format(Math.round(amount), unit);
+    amount /= size;
+  }
+  return iso;
+}
+
+/** A time in full, the user's locale and zone (a tooltip beside `ago`). */
+export function at(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const time = new Date(iso);
+  return Number.isNaN(time.getTime()) ? iso : time.toLocaleString();
+}
+
+/** Any value as one line of text: strings as they are, numbers in at most
+ * 6 significant digits, the rest as JSON; "" for none. */
+export function valueText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(6)));
+  return JSON.stringify(value);
+}
+
+/** A size in bytes as people read it (1024 a step): "512 B", "3.4 MiB". */
+export function size(bytes: number): string {
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let value = bytes;
+  let unit = 0;
+  while (Math.abs(value) >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return unit === 0 ? `${value} B` : `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
+}

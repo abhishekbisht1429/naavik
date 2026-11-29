@@ -58,7 +58,7 @@ DEFAULT_SETUP_RESOURCES = {"walltime": "01:00:00", "cpus": 4, "memory": "16G"}
 #: The keys of a mission file (`missions/*.yaml`).
 MISSION_FILE_KEYS = frozenset({
     "format_version", "name", "note", "project_file", "code_transfer", "code",
-    "python_packages", "base", "data_sources", "jobs",
+    "python_packages", "base", "data_sources", "jobs", "after",
 })
 #: The project file (`naavik-project.yaml`): what a project's batches share.
 PROJECT_FILE = "naavik-project.yaml"
@@ -547,7 +547,7 @@ class Resources:
 
 
 #: `from_mission.checkpoint`: each source experiment's newest complete
-#: checkpoint, or every complete one.
+#: checkpoint, or every complete one (or a list of iterations: those).
 CHECKPOINT_CHOICES = ("latest", "all")
 #: `from_mission.into` when not given: where an analysis session loads a
 #: trained model from (`components/builtin/model.py`).
@@ -563,13 +563,16 @@ class FromMission:
     id: str
     #: Globs over the source's experiment names; () = all of them.
     experiments: tuple[str, ...]
-    checkpoint: str               # latest | all
+    #: latest | all, or the iterations to take (each chosen experiment's
+    #: complete checkpoint at each, in increasing order).
+    checkpoint: str | tuple[int, ...]
     #: Raw address {component?, path} the checkpoint's path is written at.
     into: dict
 
     def as_json(self) -> dict:
+        checkpoint = list(self.checkpoint) if isinstance(self.checkpoint, tuple) else self.checkpoint
         return {"id": self.id, "experiments": list(self.experiments),
-                "checkpoint": self.checkpoint, "into": dict(self.into)}
+                "checkpoint": checkpoint, "into": dict(self.into)}
 
 
 @dataclass(frozen=True)
@@ -618,6 +621,9 @@ class MissionFile:
     description: str | None = None
     #: Earlier names it was written with (`old -> new`), for one warning.
     renamed: tuple[str, ...] = ()
+    #: `after`: the missions (ids) whose jobs this one's wait for, on the
+    #: same host; () = none.
+    after: tuple[str, ...] = ()
 
 
 _PROFILE_KEY_MESSAGE = (
@@ -846,6 +852,8 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
                 if group is not None:
                     groups.append(group)
 
+    after = _parse_after(reader.get("after"), _child(at, "after"), f"{source}.after", problems)
+
     problems.raise_if_any()
     return MissionFile(
         version=version,
@@ -865,7 +873,31 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
         raw=dict(raw),
         description=reader.string("note"),
         renamed=tuple(renamed),
+        after=after,
     )
+
+
+def _parse_after(raw, at, where: str, problems) -> tuple[str, ...]:
+    """`after`: a list of mission ids, each once."""
+    from naavik.launcher.names import check_mission_id
+
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or not raw:
+        problems.add(f"{where} must be a non-empty list of mission ids (the missions this one runs after)",
+                     kind=_INVALID, at=_location(at))
+        return ()
+    found = []
+    for index, item in enumerate(raw):
+        problem = check_mission_id(item, f"{where}[{index}]") if isinstance(item, str) else (
+            f"{where}[{index}] must be a mission id; got {item!r}")
+        if problem:
+            problems.add(problem, kind=_INVALID, at=_location(at, Item(index)))
+        elif item in found:
+            problems.add(f"{where} names {item} twice", kind=_INVALID, at=_location(at, Item(index)))
+        else:
+            found.append(item)
+    return tuple(found)
 
 
 def _parse_group(name, raw, where, problems) -> Group | None:
@@ -935,14 +967,25 @@ def _parse_experiment(raw, where, problems) -> Experiment | None:
             if not isinstance(item, Mapping):
                 problems.add(f"{where}.{key}[{index}] must be a mapping")
                 continue
-            unknown = set(item) - {"component", "path", field_name}
+            # An override sets a value or, with `remove: true`, removes the key
+            # (with only `component`, its whole entry).
+            fields = {"component", "path", field_name} | ({"remove"} if key == "overrides" else set())
+            unknown = set(item) - fields
             if unknown:
                 problems.add(
                     f"{where}.{key}[{index}]: unknown field(s) "
-                    f"{', '.join(sorted(unknown))} (allowed: component, "
-                    f"path, {field_name})"
+                    f"{', '.join(sorted(unknown))} (allowed: {', '.join(sorted(fields))})"
                 )
-            if field_name not in item:
+            if key == "overrides" and "remove" in item:
+                if item["remove"] is not True:
+                    problems.add(f"{where}.{key}[{index}].remove must be true; leave it out "
+                                 "to set a value")
+                elif field_name in item:
+                    problems.add(f"{where}.{key}[{index}]: give value or remove: true, not both")
+                elif "path" not in item and "component" not in item:
+                    problems.add(f"{where}.{key}[{index}]: remove needs a path, or a component "
+                                 "to remove its whole entry")
+            elif field_name not in item:
                 problems.add(f"{where}.{key}[{index}].{field_name} is required")
             elif field_name == "values" and (
                     not isinstance(item["values"], list) or not item["values"]
@@ -971,6 +1014,19 @@ def _config_files(raw, where, problems) -> tuple[str, ...]:
     return tuple(raw)
 
 
+def _iterations(raw: list, where, problems) -> tuple[int, ...] | None:
+    """`from_mission.checkpoint` as a list of iterations, in increasing order."""
+    at = where if isinstance(where, Location) else None
+    if not raw or not all(isinstance(item, int) and not isinstance(item, bool) and item >= 0 for item in raw):
+        problems.add(f"{where} must be latest, all, or a non-empty list of iterations "
+                     "(whole numbers, such as [1000, 2000])", kind=_INVALID, at=at)
+        return None
+    if len(set(raw)) != len(raw):
+        problems.add(f"{where} names an iteration twice", kind=_INVALID, at=at)
+        return None
+    return tuple(sorted(raw))
+
+
 def _parse_from_mission(raw, where, problems) -> FromMission | None:
     """A recipe's `from_mission` (its checkpoints are listed when compiling)."""
     from naavik.launcher.names import check_mission_id
@@ -990,7 +1046,10 @@ def _parse_from_mission(raw, where, problems) -> FromMission | None:
         patterns = None
     elif len(set(patterns)) != len(patterns):
         problems.add(f"{where}.experiments names an experiment or glob twice")
-    checkpoint = reader.choice("checkpoint", CHECKPOINT_CHOICES, "latest")
+    if isinstance(reader.get("checkpoint", "latest"), list):
+        checkpoint = _iterations(reader.get("checkpoint"), _child(where, "checkpoint"), problems)
+    else:
+        checkpoint = reader.choice("checkpoint", CHECKPOINT_CHOICES, "latest")
     into = reader.get("into", DEFAULT_CHECKPOINT_INTO)
     if not isinstance(into, Mapping):
         problems.add(f"{where}.into must be an address {{component?, path}}")

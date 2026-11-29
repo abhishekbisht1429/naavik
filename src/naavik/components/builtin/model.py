@@ -22,7 +22,7 @@ class TrainedModelConfig:
     """The `trained_model` config. Whether the checkpoint exists is checked
     when the component is built: it depends on the machine that runs."""
 
-    model_checkpoint_path: Any
+    model_checkpoint_path: str | os.PathLike
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
 
     @staticmethod

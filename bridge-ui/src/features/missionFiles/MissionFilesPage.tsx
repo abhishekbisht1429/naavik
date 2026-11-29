@@ -1,0 +1,494 @@
+/** The sweep builder: a mission file made from a session file, or one of
+ * the repository's opened, as forms (its jobs' resources, each recipe's
+ * overrides and vary rows, their addresses picked from the session's
+ * places); the experiments it would launch and its problems previewed as
+ * typing settles; saved with the file's comments kept; launched once it is
+ * committed (the bridge never commits). */
+
+import { ActionIcon, Alert, Badge, Button, Code, Group, MultiSelect, Paper, Select, Stack, Text, TextInput, Title } from "@mantine/core";
+import { useMemo, useState } from "react";
+
+import { useDomain, useDomainChange, useDomainPost, usePaged } from "../../api/hooks";
+import type { Model } from "../../api/models";
+import { DataTable, columnsOf } from "../../ui/DataTable";
+import { useDebounced } from "../../ui/debounce";
+import { ErrorPanel } from "../../ui/ErrorPanel";
+import { AnchorLink } from "../../ui/links";
+import { Loading } from "../../ui/Loading";
+import { OperationAction } from "../operations/OperationAction";
+import {
+  addressKey,
+  addressLabel,
+  addressOfRow,
+  afterOf,
+  baseFileOf,
+  jobsOf,
+  launchOnly,
+  type Mission,
+  type MissionAddress,
+  type Problem,
+  problemsAt,
+  recipesOf,
+  type RowField,
+  rowPlace,
+  rowsOf,
+  valueOf,
+  valuesOf,
+  valuesText,
+  valueText,
+  withPerExperiment,
+  withRecipeAdded,
+  withRecipeKey,
+  withRecipeRemoved,
+  withRowAdded,
+  withRowAddress,
+  withRowRemoved,
+  withRowValue,
+  type Picks,
+  withAfter,
+} from "./draft";
+
+/** How long typing settles before the draft is previewed again. */
+export const PREVIEW_AFTER_MS = 400;
+
+type Experiment = Model<"PreviewedExperiment">;
+type Change = (change: (mission: Mission) => Mission) => void;
+
+function Problems({ problems }: { problems: Problem[] }) {
+  return problems.map((problem) => (
+    <Text key={`${problem.kind}:${problem.message}`} size="xs" c={launchOnly(problem) ? "yellow.8" : "red"}>
+      {problem.message}
+    </Text>
+  ));
+}
+
+/** The missions it runs after (`after`): picked from those launched from
+ * here, each with its host (a mission runs after missions on its own host;
+ * launching checks it). What it names stays offered, listed or not. */
+function AfterField({ mission, problems, change }: { mission: Mission; problems: Problem[]; change: Change }) {
+  const missions = usePaged("/api/v1/missions", {});
+  const named = afterOf(mission);
+  const hosts = new Map(missions.items.map((item) => [item.mission, item.host?.name]));
+  const data = [...new Set([...named, ...missions.items.map((item) => item.mission)])].map((id) => ({
+    value: id,
+    label: hosts.get(id) ? `${id} (on ${hosts.get(id)})` : id,
+  }));
+  return (
+    <Stack gap={4}>
+      <MultiSelect
+        label="After"
+        description="start only once these missions' jobs succeeded (on the same host)"
+        placeholder={named.length ? undefined : "runs at once"}
+        data={data}
+        value={named}
+        onChange={(picked) => change((current) => withAfter(current, picked))}
+        searchable
+        clearable
+        maw={720}
+      />
+      <Problems problems={problemsAt(problems, ["after"], true)} />
+    </Stack>
+  );
+}
+
+/** An address picked from the session's places (the row's own kept as an
+ * option when the session has no such place: the preview says why). */
+function AddressPicker({ places, address, label, onPick }: {
+  places: MissionAddress[];
+  address: MissionAddress | null;
+  label: string;
+  onPick: (address: MissionAddress) => void;
+}) {
+  const options = useMemo(() => {
+    const listed = places.map((place) => ({ value: addressKey(place), label: addressLabel(place) }));
+    if (address && !listed.some((option) => option.value === addressKey(address))) {
+      listed.unshift({ value: addressKey(address), label: addressLabel(address) });
+    }
+    return listed;
+  }, [places, address]);
+  const byKey = useMemo(() => new Map([...places, ...(address ? [address] : [])].map((place) => [addressKey(place), place])), [places, address]);
+  return (
+    <Select
+      size="xs"
+      searchable
+      aria-label={label}
+      placeholder="pick a value of the session"
+      data={options}
+      value={address ? addressKey(address) : null}
+      onChange={(key) => {
+        const picked = key ? byKey.get(key) : undefined;
+        if (picked) onPick(picked);
+      }}
+      miw={260}
+    />
+  );
+}
+
+function Rows({ job, index, field, rows, places, problems, change }: {
+  job: string;
+  index: number;
+  field: RowField;
+  rows: Record<string, unknown>[];
+  places: MissionAddress[];
+  problems: Problem[];
+  change: Change;
+}) {
+  const what = field === "vary" ? "Vary" : "Override";
+  return (
+    <Stack gap={4}>
+      {rows.map((row, at) => {
+        // Keyed by place and count: a row removed remounts those after it,
+        // so a typed value never stays on another row.
+        const name = `${at}:${rows.length}`;
+        return (
+          <Stack key={name} gap={2}>
+            <Group gap="xs" wrap="nowrap">
+              <AddressPicker
+                places={places}
+                address={addressOfRow(row)}
+                label={`${what} ${at + 1} of recipe ${index + 1} in ${job}: address`}
+                onPick={(address) => change((mission) => withRowAddress(mission, job, index, field, at, address))}
+              />
+              <TextInput
+                size="xs"
+                aria-label={`${what} ${at + 1} of recipe ${index + 1} in ${job}: ${field === "vary" ? "values" : "value"}`}
+                placeholder={field === "vary" ? "1, 2, 3" : "value"}
+                defaultValue={field === "vary" ? valuesText(row.values) : valueText(row.value)}
+                onChange={(event) => {
+                  const text = event.currentTarget.value;
+                  change((mission) => withRowValue(mission, job, index, field, at, field === "vary" ? valuesOf(text) : valueOf(text)));
+                }}
+              />
+              <ActionIcon
+                size="sm"
+                variant="subtle"
+                color="gray"
+                aria-label={`Remove ${what.toLowerCase()} ${at + 1} of recipe ${index + 1} in ${job}`}
+                onClick={() => change((mission) => withRowRemoved(mission, job, index, field, at))}
+              >
+                ×
+              </ActionIcon>
+            </Group>
+            <Problems problems={problemsAt(problems, rowPlace(job, index, field, at), true)} />
+          </Stack>
+        );
+      })}
+      <Group>
+        <Button size="compact-xs" variant="subtle" onClick={() => change((mission) => withRowAdded(mission, job, index, field))}>
+          Add {field === "vary" ? "a vary row" : "an override"} to recipe {index + 1} in {job}
+        </Button>
+      </Group>
+    </Stack>
+  );
+}
+
+function JobForm({ name, mission, places, problems, change }: {
+  name: string;
+  mission: Mission;
+  places: MissionAddress[];
+  problems: Problem[];
+  change: Change;
+}) {
+  const job = jobsOf(mission).find(([found]) => found === name)?.[1] ?? {};
+  const resources = job.per_experiment ?? {};
+  return (
+    <Paper withBorder p="sm" aria-label={`Job ${name}`}>
+      <Stack gap="sm">
+        <Group gap="xs">
+          <Text fw={600}>job</Text>
+          <Code>{name}</Code>
+        </Group>
+        <Group gap="xs" aria-label={`Each experiment of ${name} gets`}>
+          {Object.entries(resources).map(([key, value]) => (
+            <TextInput
+              key={key}
+              size="xs"
+              w={110}
+              label={key}
+              defaultValue={valueText(value)}
+              onChange={(event) => {
+                const text = event.currentTarget.value;
+                change((current) => withPerExperiment(current, name, key, valueOf(text)));
+              }}
+            />
+          ))}
+        </Group>
+        <Problems problems={problemsAt(problems, ["jobs", name, "per_experiment"], true)} />
+        {recipesOf(job).map((recipe, index, recipes) => (
+          <Paper key={`${index}:${recipes.length}`} withBorder p="xs" aria-label={`Recipe ${index + 1} in ${name}`}>
+            <Stack gap="xs">
+              <Group justify="space-between">
+                <TextInput
+                  size="xs"
+                  label="recipe"
+                  defaultValue={String(recipe.name ?? "")}
+                  onChange={(event) => {
+                    const text = event.currentTarget.value;
+                    change((current) => withRecipeKey(current, name, index, "name", text));
+                  }}
+                />
+                <Button size="compact-xs" variant="subtle" color="red" onClick={() => change((current) => withRecipeRemoved(current, name, index))}>
+                  Remove recipe {index + 1}
+                </Button>
+              </Group>
+              {recipe.from_mission !== undefined && (
+                <FromMission
+                  origin={recipe.from_mission}
+                  onRemove={() => change((current) => withRecipeKey(current, name, index, "from_mission", undefined))}
+                />
+              )}
+              <Problems problems={problemsAt(problems, ["jobs", name, "recipes", index, "from_mission"], true)} />
+              <Text size="xs" c="dimmed">
+                overrides: set in each of its experiments
+              </Text>
+              <Rows job={name} index={index} field="overrides" rows={rowsOf(recipe, "overrides")} places={places} problems={problems} change={change} />
+              <Text size="xs" c="dimmed">
+                vary: an experiment per combination of these values
+              </Text>
+              <Rows job={name} index={index} field="vary" rows={rowsOf(recipe, "vary")} places={places} problems={problems} change={change} />
+              <Problems problems={problemsAt(problems, ["jobs", name, "recipes", index])} />
+            </Stack>
+          </Paper>
+        ))}
+        <Group>
+          <Button size="xs" variant="light" onClick={() => change((current) => withRecipeAdded(current, name))}>
+            Add a recipe to {name}
+          </Button>
+        </Group>
+      </Stack>
+    </Paper>
+  );
+}
+
+function experimentColumns() {
+  const column = columnsOf<Experiment>();
+  return [
+    column.accessor("name", { header: "Experiment", cell: (cell) => <Code>{cell.getValue()}</Code> }),
+    column.accessor(
+      (experiment) => experiment.variant.map((entry) => `${addressLabel(entry.address as MissionAddress)}=${valueText(entry.value)}`).join(", "),
+      { id: "variant", header: "Varies" },
+    ),
+    // The checkpoint it analyses (a recipe with from_mission).
+    column.accessor(
+      (experiment) => (experiment.source ? `${String(experiment.source.experiment)} @ ${String(experiment.source.iteration)}` : ""),
+      { id: "source", header: "Analyses" },
+    ),
+  ];
+}
+
+function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null }: {
+  initial: Mission;
+  /** The file it was read from; null: a new one. */
+  path: string | null;
+  sha256: string | null;
+  text: string | null;
+  /** The host to preview for until one is picked, when the hosts file
+   * lists it (an analysis: the host its checkpoints are on). */
+  suggestedHost?: string | null;
+}) {
+  const [mission, setMission] = useState<Mission>(initial);
+  const [path, setPath] = useState(openedPath ?? `missions/${String(initial.name ?? "mission")}.yaml`);
+  const [saved, setSaved] = useState<{ path: string; sha256: string; mission: Mission } | null>(
+    openedPath && sha256 ? { path: openedPath, sha256, mission: initial } : null,
+  );
+  // undefined: none picked yet (the suggested host when listed, else the default).
+  const [picked, setHost] = useState<string | null | undefined>(undefined);
+  const change: Change = (step) => setMission((current) => step(current));
+  const hosts = useDomain("/api/v1/hosts", {});
+  const hostNames = (hosts.data?.items ?? []).map((item) => item.name);
+  const suggestionListed = suggestedHost !== null && hostNames.includes(suggestedHost);
+  const host = picked !== undefined ? picked : suggestionListed ? suggestedHost : null;
+  const baseFile = baseFileOf(mission);
+  const addresses = useDomain(
+    "/api/v1/session-addresses/{path}",
+    { params: { path: { path: baseFile ?? "" } } },
+    { enabled: baseFile !== null },
+  );
+  const places = useMemo(() => (addresses.data?.places ?? []).map((place) => place.address), [addresses.data]);
+  const draft = useMemo(() => ({ path, mission, host }), [path, mission, host]);
+  const settled = useDebounced(draft, PREVIEW_AFTER_MS);
+  const preview = useDomainPost("/api/v1/mission-files/preview", settled);
+  const problems = preview.data?.problems ?? [];
+  const save = useDomainChange("/api/v1/mission-files");
+  const unsaved = !saved || saved.path !== path || JSON.stringify(saved.mission) !== JSON.stringify(mission);
+  const blocking = problems.filter((problem) => !launchOnly(problem));
+  const unplaced = problems.filter((problem) => !problem.location?.path?.length);
+  const onSave = () =>
+    save.mutate(
+      { path, mission, expected_sha256: saved && saved.path === path ? saved.sha256 : null },
+      { onSuccess: (written) => setSaved({ path: written.path, sha256: written.sha256, mission }) },
+    );
+  return (
+    <Stack>
+      <Group justify="space-between">
+        <Title order={3}>{openedPath ? <Code fz="inherit">{openedPath}</Code> : "New mission file"}</Title>
+        <AnchorLink to="/mission-files" size="sm">
+          all mission files
+        </AnchorLink>
+      </Group>
+      {baseFile && (
+        <Text size="sm" c="dimmed">
+          from the session file <Code>{baseFile}</Code>
+        </Text>
+      )}
+      <Group align="end">
+        <TextInput label="Mission file" w={360} value={path} onChange={(event) => setPath(event.currentTarget.value)} />
+        <Select
+          label="Previewed for host"
+          placeholder="the default host"
+          clearable
+          data={hostNames}
+          value={host}
+          onChange={setHost}
+        />
+        {suggestedHost !== null && hosts.data && !suggestionListed && picked === undefined && (
+          <Text size="xs" c="yellow.8">
+            its checkpoints were written on host <Code>{suggestedHost}</Code>, which the hosts file no longer lists
+          </Text>
+        )}
+        <Button onClick={onSave} loading={save.isPending} disabled={!unsaved}>
+          {saved && saved.path !== path ? "Save as" : "Save"}
+        </Button>
+        {saved && (
+          <OperationAction
+            kind="launch"
+            label="Launch"
+            variant="filled"
+            request={{ mission_file: saved.path, host }}
+            disabled={unsaved || problems.length > 0}
+          />
+        )}
+      </Group>
+      {save.error && <ErrorPanel error={save.error} title="Not saved" />}
+      {saved && !unsaved && problems.some(launchOnly) && blocking.length === 0 && (
+        <Alert color="yellow" title="Commit it to launch it">
+          <Text size="sm">
+            Saved as <Code>{saved.path}</Code>. A mission runs an exact commit: commit the file (and any other change) in
+            the repository, then Launch.
+          </Text>
+        </Alert>
+      )}
+      {preview.error && <ErrorPanel error={preview.error} title="It cannot be previewed" />}
+      <AfterField mission={mission} problems={problems} change={change} />
+      {jobsOf(mission).map(([name]) => (
+        <JobForm key={name} name={name} mission={mission} places={places} problems={problems} change={change} />
+      ))}
+      <Title order={5}>
+        It would launch{" "}
+        <Badge variant="light" tt="none">
+          {preview.data?.experiments.length ?? 0} experiments
+        </Badge>
+      </Title>
+      <Problems problems={unplaced} />
+      <DataTable rows={preview.data?.experiments ?? []} columns={experimentColumns()} rowKey={(row) => row.name} label="Experiments" />
+      {text !== null && (
+        <details>
+          <summary>The file as it was read</summary>
+          <Code block>{text}</Code>
+        </details>
+      )}
+    </Stack>
+  );
+}
+
+/** A new mission file that starts as the session file `from` runs alone,
+ * or (`analyse`, `picks`) analyses those checkpoints of that mission. */
+export function NewMissionFilePage({ from, analyse, picks, host }: { from: string; analyse?: string; picks?: Picks | null; host?: string }) {
+  if (analyse !== undefined) return <NewAnalysisPage from={from} mission={analyse} picks={picks ?? null} host={host ?? null} />;
+  return <NewDraftPage from={from} />;
+}
+
+function NewDraftPage({ from }: { from: string }) {
+  const draft = useDomain("/api/v1/mission-draft/{path}", { params: { path: { path: from } } }, { refetchOnWindowFocus: false });
+  return <Loading query={draft}>{(data) => <Builder initial={data} path={null} sha256={null} text={null} />}</Loading>;
+}
+
+function NewAnalysisPage({ from, mission, picks, host }: { from: string; mission: string; picks: Picks | null; host: string | null }) {
+  const draft = useDomainPost("/api/v1/mission-draft/analysis", picks ? { session_file: from, mission, picks } : null);
+  if (!picks) {
+    return (
+      <Alert color="red" title="The picked checkpoints cannot be read">
+        Pick them again on the mission's page.
+      </Alert>
+    );
+  }
+  return (
+    <Loading query={draft}>{(data) => <Builder initial={data} path={null} sha256={null} text={null} suggestedHost={host} />}</Loading>
+  );
+}
+
+/** A recipe's `from_mission`, as the file says it (its experiments are made
+ * from that mission's checkpoints when it is compiled). */
+function FromMission({ origin, onRemove }: { origin: unknown; onRemove: () => void }) {
+  if (typeof origin !== "object" || origin === null) return null;
+  const { id, experiments, checkpoint, into } = origin as Record<string, unknown>;
+  return (
+    <Group gap="xs" aria-label="Checkpoints analysed">
+      <Badge variant="light" tt="none">
+        from mission
+      </Badge>
+      <AnchorLink to="/missions/$mission" params={{ mission: String(id) }} ff="monospace" size="xs">
+        {String(id)}
+      </AnchorLink>
+      <Text size="xs">
+        {Array.isArray(experiments) && experiments.length ? experiments.join(", ") : "every experiment"} · checkpoint{" "}
+        {Array.isArray(checkpoint) ? checkpoint.join(", ") : String(checkpoint ?? "latest")}
+        {into ? ` · into ${addressLabel(into as MissionAddress)}` : ""}
+      </Text>
+      <Button size="compact-xs" variant="subtle" color="red" onClick={onRemove}>
+        Remove
+      </Button>
+    </Group>
+  );
+}
+
+export function MissionFilePage({ path }: { path: string }) {
+  const file = useDomain("/api/v1/mission-files/{path}", { params: { path: { path } } }, { refetchOnWindowFocus: false });
+  return (
+    <Loading query={file}>
+      {(data) => <Builder initial={data.mission} path={data.path} sha256={data.sha256} text={data.text} />}
+    </Loading>
+  );
+}
+
+export function MissionFilesPage() {
+  const files = useDomain("/api/v1/mission-files", {});
+  const sessions = useDomain("/api/v1/configs", {});
+  return (
+    <Stack>
+      <Title order={3}>Mission files</Title>
+      <Text size="sm" c="dimmed">
+        A mission file says which experiments to run: open one to change it, or start one from a session file and add
+        recipes, overrides and the values to vary.
+      </Text>
+      <Loading query={files}>
+        {(data) => (
+          <Stack gap={4} aria-label="Mission files">
+            {data.items.length === 0 && (
+              <Text size="sm" c="dimmed">
+                no mission files in the repository
+              </Text>
+            )}
+            {data.items.map((path) => (
+              <AnchorLink key={path} to="/mission-files/$" params={{ _splat: path }} ff="monospace" size="sm">
+                {path}
+              </AnchorLink>
+            ))}
+          </Stack>
+        )}
+      </Loading>
+      <Title order={5}>New from a session file</Title>
+      <Loading query={sessions}>
+        {(data) => (
+          <Stack gap={4} aria-label="Start from a session file">
+            {data.map((file) => (
+              <AnchorLink key={file.path} to="/mission-files/new" search={{ from: file.path }} ff="monospace" size="sm">
+                {file.path}
+              </AnchorLink>
+            ))}
+          </Stack>
+        )}
+      </Loading>
+    </Stack>
+  );
+}

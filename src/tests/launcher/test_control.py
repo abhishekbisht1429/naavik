@@ -146,7 +146,8 @@ def test_a_task_that_never_ran_restarts_from_its_config(tmp_path, here, capsys):
 
     assert naavik_cli(["resume", batch_dir.name, "--task", "cpu/seeds/001", "--yes"]) == 2
     captured = capsys.readouterr()
-    assert "skip cpu/seeds/001" in captured.out and "--restart runs experiments" in captured.err
+    assert "- cpu/seeds/001 (cancelled): no checkpoint" in captured.err \
+        and "--restart runs experiments" in captured.err and "skip " not in captured.out
 
     assert naavik_cli(["resume", batch_dir.name, "--task", "cpu/seeds/001", "--restart", "--yes"]) == 0
     assert "restart from its config (no checkpoint)" in capsys.readouterr().out

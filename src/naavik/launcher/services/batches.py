@@ -17,8 +17,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from naavik.launcher.errors import HpcError
-from naavik.launcher.ports.targets import target_of_receipt
+from naavik.launcher.ports.targets import Target, target_of_receipt
 from naavik.launcher.scheduler import LEGACY_SCHEDULER
 from naavik.launcher.services.status import (
     Row,
@@ -55,6 +54,52 @@ class BatchView:
             return datetime.fromisoformat(self.receipt["created"])
         except (KeyError, TypeError, ValueError):
             return None
+
+    # What a receipt records, typed (`status.receipt_problem` checked it).
+
+    @property
+    def host(self) -> Target | None:
+        """Where it went; None when the receipt does not record it (written
+        before receipts did). A receipt whose target cannot be read never
+        becomes a view: `status.receipt_problem` lists it as unreadable."""
+        return target_of_receipt(self.receipt)
+
+    @property
+    def launched_with_host(self) -> str | None:
+        """The hosts file's host it was launched with (the receipt's
+        `profile`), as `--host` names it; None when the receipt does not
+        record one. `host` is the machine that host named then."""
+        name = self.receipt.get("profile")
+        return name if isinstance(name, str) and name else None
+
+    @property
+    def batch_dir(self) -> str | None:
+        return self.receipt.get("batch_dir")
+
+    @property
+    def description(self) -> str | None:
+        return self.receipt.get("description") or None
+
+    @property
+    def experiment_count(self) -> int | None:
+        return self.receipt.get("task_count")
+
+    @property
+    def status(self) -> str:
+        return self.receipt.get("status", "?")
+
+    @property
+    def error(self) -> str | None:
+        return self.receipt.get("error")
+
+    @property
+    def submitted_from(self) -> str | None:
+        return self.receipt.get("submitted_from")
+
+    @property
+    def attempts(self) -> list[dict]:
+        """Every `resume` of it: attempt, status, and its experiments."""
+        return self.receipt.get("attempts") or []
 
 
 def parse_age(text: str) -> timedelta:
@@ -151,11 +196,7 @@ def add_live_state(views: list[BatchView], connect, fallback=None) -> None:
         if view.receipt.get("status") == "unreadable receipt":
             view.problem = view.receipt.get("error")
             continue
-        try:
-            target = target_of_receipt(view.receipt)
-        except HpcError as error:
-            view.problem = str(error)
-            continue
+        target = target_of_receipt(view.receipt)
         if target is not None:
             cluster = (target, view.receipt.get("scheduler") or LEGACY_SCHEDULER)
         else:
@@ -277,6 +318,10 @@ def format_views(views: list[BatchView], *, live: bool, tasks: bool, origins: bo
     return "\n".join(line.rstrip() for line in lines).rstrip()
 
 
+#: Row fields left out of `naavik missions --json`, which keeps its text form.
+_STRUCTURED_ROW_FIELDS = frozenset({"variant", "attempt", "record"})
+
+
 def as_json(views: list[BatchView], *, tasks: bool) -> list[dict]:
     output = []
     for view in views:
@@ -300,8 +345,10 @@ def as_json(views: list[BatchView], *, tasks: bool) -> list[dict]:
         }
         if tasks:
             # `config_file` only for experiments that have one.
+            # The structured fields (`variant`, `attempt`, `record`) are the API's.
             entry["tasks"] = [{key: value for key, value in row.__dict__.items()
-                               if key != "config_file" or value is not None}
+                               if (key != "config_file" or value is not None)
+                               and key not in _STRUCTURED_ROW_FIELDS}
                               for row in view.rows or []]
         output.append(entry)
     return output

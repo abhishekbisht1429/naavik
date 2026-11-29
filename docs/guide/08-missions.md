@@ -138,6 +138,16 @@ cluster host.
   one with a compute process `nvidia-smi` lists, or with memory in use
   (other containers' processes are not listed, but their memory is);
   `when_gpus_busy: use_anyway` ignores other users.
+- **What a host is doing (`naavik hosts`):** `naavik hosts` lists the hosts
+  of your hosts file; `naavik hosts HOST` shows what that host is doing for
+  you now: each GPU with its memory and who holds it (which of your
+  experiments, linked to its mission; `busy outside naavik` for anything
+  your runners did not start, whose processes are never named), the pool
+  and limit, and your queued and running jobs with why those waiting wait.
+  A Slurm host lists your jobs only (a cluster's GPUs are not yours to
+  list), each pending one with Slurm's own reason (`waiting in the queue:
+  Resources`), which `naavik status` now shows too. The control room's
+  Hosts page shows the same, refreshed while it is open.
 - **Never limited by `builtin`:** CPUs and memory. `per_experiment.cpus`,
   `memory`, and `walltime` may be left out for a builtin host (no limit);
   given, `cpus` and `memory` are recorded, with a note saying so. A Slurm
@@ -245,6 +255,48 @@ jobs:
 - `note` (optional) says why the mission runs; it is kept in the receipt and
   in each experiment's run record.
 
+### Building a mission file in the control room
+
+`naavik bridge`'s **Mission files** page lists the repository's mission
+files and its session files. Start one from a session file and it begins as
+the mission `naavik launch --session` makes of it: one job with the project's
+`quick_run_defaults` resources, one recipe running the session as it is.
+Then, as forms:
+
+- each job's `per_experiment` resources;
+- recipes, added and removed, each with its `overrides` (set in each of its
+  experiments) and `vary` rows (an experiment per combination of their
+  values). A row's address is picked from the session's places, written as
+  the mission file needs it (`{component, path}` inside a component listed
+  in a group); a value is typed as JSON (`2`, `0.1`, `[1, 2]`), a plain word
+  as a string (`relu`), and a vary row's values separated by commas.
+
+As typing settles, the page shows the experiments the mission would launch
+on the host picked and every problem, each on the row it is about (an
+address the session refuses, for one). **Save** writes the mission file
+(**Save as** under another path); an existing one keeps its comments and
+the text of what you did not change, and is written over only when it is
+as you opened it. A saved file is launched once it is committed: the
+control room never commits, and until then the page says so (**Launch**
+stays off). Launching runs `naavik launch MISSION_FILE` as the command
+line does.
+
+**Analysing a mission's checkpoints from the control room.** On a
+mission's page, **List its checkpoints** reads them as `naavik checkpoints`
+does (where the mission ran, read-only, or from its fetched copy here):
+each experiment with what it varied, and each checkpoint's iteration and
+when it was written. Tick the checkpoints to analyse (**Pick the latest of
+each** ticks each experiment's newest), choose the analysis session file,
+and **Analyse picked** opens the builder on a new mission file analysing
+exactly those: a recipe per set of iterations, each with its
+[`from_mission`](#analysing-another-missions-checkpoints-from_mission)
+(`checkpoint: [iterations]`). The builder shows each recipe's `from_mission`
+and, for each experiment it would launch, the checkpoint it analyses. It
+is previewed for the host the training mission was launched with (where
+its checkpoints are; it says so when your hosts file no longer lists that
+host), and you can pick another; then save, commit and launch it as any
+mission file.
+
 ### Analysing another mission's checkpoints: `from_mission`
 
 An [analysis session](07-analysis-sessions.md) evaluates one trained
@@ -265,7 +317,7 @@ jobs:
         from_mission:
           id: arch-20261118T090000Z-9e04101571a2   # the training mission
           experiments: ["short/*"]                 # optional: names or globs
-          checkpoint: latest                       # latest (default) | all
+          checkpoint: latest                       # latest (default) | all | [1000, 2000]
           # into: {component: trained_model, path: model_checkpoint_path}   (the default)
 ```
 
@@ -276,9 +328,26 @@ note: eval/test-set: short/base/003 of arch-... has no complete checkpoint; left
 ok: 6 experiment(s) in 1 job(s); commit ...
 ```
 
+- **What there is to choose from:** `naavik checkpoints <id>` lists every
+  complete checkpoint of the training mission, each experiment with what it
+  varied and each checkpoint's iteration and when it was written (read from
+  the manifests on its host; `--fetched-copy` reads `./hpc-results/<id>`
+  instead).
+
+  ```text
+  $ naavik checkpoints arch-20261118T090000Z-9e04101571a2
+  arch-20261118T090000Z-9e04101571a2 on cluster (read-only)
+  short/base/000  (optimizer: optimizer.kwargs.lr=0.001): 2 checkpoints
+    1000/2000  2026-11-18T10:12:40+00:00  /scratch/.../checkpoints/iteration_1000
+    2000/2000  2026-11-18T11:02:13+00:00  /scratch/.../checkpoints/iteration_2000
+  ```
 - **One experiment per checkpoint**, with the checkpoint's path written at
   `into`. `checkpoint: latest` takes each source experiment's newest
-  complete checkpoint; `all` takes every one. It combines with `overrides`
+  complete checkpoint; `all` takes every one; a list of iterations
+  (`[1000, 2000]`) takes each chosen experiment's complete checkpoint at
+  each of them. An experiment without one of those is refused, naming the
+  iterations it has (never left out, as `latest` and `all` leave out an
+  experiment with no checkpoint yet). It combines with `overrides`
   and `vary`: each checkpoint with every combination.
 - **Chosen when the mission is compiled.** The plan names each
   experiment's exact checkpoint, so `validate` shows what will run, and
@@ -604,9 +673,10 @@ that too).
 
 - `--override PATH=VALUE` sets a path in the session;
   `--override component:PATH=VALUE` a path inside that component's entry,
-  wherever it is listed (the mission file's [addresses](#2-the-mission-file-committed)).
-  `VALUE` is YAML, read like a config file: `3e-4` is the *string*
-  `"3e-4"`, `3.0e-4` the number. Repeatable.
+  wherever it is listed (the mission file's [addresses](#2-the-mission-file-committed));
+  a list item by its key, `optimizer:param_groups[match=backbone.*].kwargs.lr=0.1`.
+  `VALUE` is YAML, read as a session file is: `3e-4` and `3.0e-4` are both
+  numbers (quote it for the string), as in the mission file. Repeatable.
 - `--note TEXT` is the mission's `note`: kept in the receipt and in the run
   record (`naavik runs show` prints it).
 
@@ -622,6 +692,44 @@ ends `interrupted`); a **second Ctrl-C** stops following, and prints the
 With `run_code_from: working_tree` on the host, `naavik launch --session` runs your
 working tree as it is: no commit is needed for a quick try, and the snapshot
 keeps exactly what ran.
+
+### Running after another mission: `after`
+
+```yaml
+after:
+  - arch-20261118T090000Z-9e04101571a2
+```
+
+A mission file's `after` lists missions this one runs after (a quick run
+says it as `naavik launch --session CONFIG --after MISSION`). Its jobs are
+submitted at once and wait in the queue for every job of those missions not
+yet ended; they run only once those succeeded, the scheduler's own "after
+these succeeded" (Slurm's `afterok`; the `host` scheduler's runner waits
+the same way). If one of them does not complete -- an experiment fails, is
+cancelled or stopped at its time limit -- the jobs waiting for it are
+cancelled (Slurm) or end without running (`host`), and `status` shows it.
+
+`launch` checks first: each mission named was launched from this machine
+(it has its receipt), on the same host (job references mean nothing on
+another), and none of its experiments ended without succeeding (one
+`failed`, `interrupted`, `cancelled`, or `ended without a record` would
+never let it run: resume or fix it first). A mission that has ended
+successfully is waited for by nothing. The receipt records what it waited
+for (`after`: each mission and its jobs).
+
+Every job of the mission waits, its setup job included. What runs on the
+login node (an environment built there, `prepare` steps at `location:
+login`) runs when it is launched, not after the other.
+
+A recipe cannot take its checkpoints (`from_mission`) from a mission it runs
+after: each checkpoint's path is written into the analysis config when the
+mission is compiled, and that mission's checkpoints do not exist until it
+has run. `validate` says so; launch the analysis once that mission has
+ended.
+
+In the control room, the sweep builder's **After** picks the missions a
+mission file runs after, and a mission's page says what it runs after and
+what runs after it.
 
 ## 7. Keeping track of your missions
 
@@ -853,7 +961,12 @@ kept on this machine in `missions/<mission-id>/events.jsonl` beside the
 receipts directory. Launch, resume and cancel change a mission one at a
 time: while one runs, another is refused with who is running it (`mission
 ... is being changed by resume (cli, pid ...)`); try again once it has
-finished.
+finished. What `resume`, `cancel` and `fetch` show before asking is what
+they do: once answered, each looks again (`resume` and `cancel` while
+holding the mission), and when it would now do something else (another
+resume ran, a job ended, a checkpoint appeared) it does nothing and says
+what changed (`... changed since this was prepared (no longer: ...; now
+also: ...)`); run it again to see what it would do now.
 
 Every log line written by naavik on the host starts with `[hpc ...]` (`[hpc
 setup ...]`, `[hpc prepare ...]`) and a UTC time. An experiment's log opens
@@ -863,6 +976,95 @@ wrapper adds when the scheduler's advance signal arrived and the
 experiment's exit status. Environment build and data preparation logs show
 each step, whom they are waiting for when another job holds the lease, and,
 on failure, a single `FAILED:` line.
+
+### What failed, and how: `failures`
+
+```text
+$ naavik failures arch-20261118T090000Z-9e04101571a2
+3 experiments: RuntimeError: CUDA out of memory. Tried to allocate <n> GiB on device <n>
+  short/base/001  failed (exit 1)
+  short/base/004  failed (exit 1)
+  long/full/002  failed (exit 1)
+1 experiment: failed (exit 137)
+  long/full/000  failed (exit 137)
+```
+
+Groups a mission's failed experiments by how they failed: the last line of
+the exception each one's record holds, with numbers, paths and hex ids
+masked (`<n>`, `<path>`, `<hex>`), so the same failure with different
+values is one group. One without a recorded error (killed from outside,
+such as by the kernel when out of memory, or a job that ended without a
+record) is grouped by its state. It reads what `status` reads, so it
+connects once and reads no log; `--json` gives each experiment's whole
+error. In the control room, a mission's page groups its failures when you
+click **Group its failures**: each group's signature and count, its
+experiments (each linking to its page and log), and an example error.
+
+### GPU time: `gpu-hours`
+
+```text
+$ naavik gpu-hours arch-20261118T090000Z-9e04101571a2
+arch-20261118T090000Z-9e04101571a2: 14.20 GPU-hours, from the runs of 5 of 6 experiments in ~/.local/share/naavik/runs
+  long/full/000  attempt 1  2 GPUs  3.10 GPU-hours  01JDX...
+  long/full/000  attempt 2  2 GPUs  6.40 GPU-hours  01JDY...
+  short/base/001  attempt 1  1 GPU  1.20 GPU-hours (so far: running)  01JDZ...
+  ...
+1 experiments have no run here; `naavik runs sync` brings a host's runs
+```
+
+A mission's GPU time, from the run records of its experiments' runs in this
+machine's run registry: every attempt, each its run, the distinct GPUs its
+workers used (two ranks on one GPU count once; a run on CPUs counts none)
+times its hours, from its start to its end. A run still going counts to now
+and one that ended without its end recorded counts to its last event, each
+marked `so far`. A host's runs arrive with `naavik runs sync`, so it says
+how many of the mission's experiments have a run here: one not synced is
+never counted as none. `--json` gives each run.
+In the control room, a mission's page has a **Usage** section: its GPU
+time by run (each linking to the run), what is not synced yet, and its disk
+use when you click **Measure its disk use** (read on its host, so only when
+asked).
+
+**Notify me**, on a mission's page, has this browser tell you of each
+change of the mission's status while a tab of the control room is open, on
+whatever page it shows. It is kept in the browser, not by the bridge, and
+asks the browser's permission the first time; a browser that blocks the
+control room's notifications leaves it off.
+
+### Disk: `disk-use`
+
+```text
+$ naavik disk-use arch-20261118T090000Z-9e04101571a2
+arch-20261118T090000Z-9e04101571a2: 41.2 GiB in /scratch/me/hpc-runs/arch-20261118T090000Z-9e04101571a2 on cluster
+    12.1 GiB  long/full/000
+     9.8 GiB  long/full/002
+    ...
+```
+
+How much disk a mission takes on its host: its directory (its experiments,
+setup and logs) and each experiment's, the largest first, read there with
+one read-only `du -sk`. A mission whose directory is gone (cleaned) says so
+and exits 1. `--json` gives the sizes in KiB.
+
+### Stars, tags and notes: `annotate`
+
+```bash
+naavik annotate arch-20261118T090000Z-9e04101571a2 --star
+naavik annotate arch-20261118T090000Z-9e04101571a2 short/base/001 --tag diverged
+naavik annotate arch-20261118T090000Z-9e04101571a2 --note "lr too high after 2k"
+naavik annotations --starred          # or --tag diverged; --json
+```
+
+A mission, one of its experiments, or a run (by its run id) can be
+starred, tagged, and given a note; `--unstar`, `--untag TAG` and
+`--clear-note` take them back, and a new note replaces the old one. They are
+kept on this machine (`$XDG_STATE_HOME/naavik/annotations/`), apart from
+what they are about: a record stays as it was written. The command line and
+the control room write them alike: in the control room, a star and the tags
+show beside each mission, experiment and run where they are listed; the
+page of each one stars it, adds and removes its tags, and saves or clears
+its note; and **Starred & tagged** lists everything annotated, only the
+starred or one tag's when asked.
 
 ### Cancelling: `cancel`
 
@@ -987,6 +1189,42 @@ resources, under the same transactional rules as `launch`.
 To lose less work when an experiment is stopped, checkpoint often enough
 (`checkpointer.checkpoint_every`): the stop keeps the latest periodic
 checkpoint.
+
+### Extending finished experiments: `extend`
+
+```bash
+naavik extend <mission-id> --override session_config.max_iterations=5000 \
+  --override optimizer.optimizer.kwargs.lr=0.0001
+```
+
+```
+extend vit-probes-20261014T220100Z-9a8b7c6d5e4f as attempt 3: 4 experiment(s)
+  with session_config.max_iterations=5000 optimizer.optimizer.kwargs.lr=0.0001
+  probes/frozen/001   done                    from iteration 2000/2000  tasks/probes/frozen/001/sessions/.../checkpoints/...
+  ...
+Extend? [y/N]
+```
+
+Continues finished (`done`) experiments, each from its latest checkpoint
+(or `--checkpoint NAME=PATH`), with changed settings, as a new attempt in
+the same mission directory and environment: every finished one, or those
+named with `--experiment`. The overrides are the engine's extension
+overrides ([Extend](05-checkpoints-and-resume.md#extend)): its rules decide
+what may change. One they refuse fails the experiment when it starts, its
+error recorded, so `naavik failures` shows it. Checked before anything is
+submitted: each override reads as `PATH=VALUE`, a new
+`session_config.max_iterations` is above the checkpoint's iteration, and
+without a new run length (`max_iterations` or `epochs`) an experiment at
+its end is refused, since it would run nothing. `--walltime`, `--cpus`,
+`--memory` and `--max-parallel` are resume's. The attempt records its
+overrides (in the receipt, the mission's events, and each experiment's
+record as `extended_with`). A mission launched with a naavik older than
+`extend` is refused, saying so (its own framework runs it): launch it again
+to extend it.
+
+In the control room, a mission's **Extend…** takes the overrides (one
+PATH=VALUE a line) and which finished experiments, shows what it would
+extend, and submits it once confirmed.
 
 ## 11. Getting results back
 

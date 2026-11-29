@@ -25,12 +25,13 @@ from naavik.config_files import (
     RepositoryFiles,
     check_no_interpolation,
     load_session,
+    yaml_loader,
 )
 from naavik.launcher import EXECUTION_PROTOCOL_VERSION, task_module
 from naavik.launcher.config import address as addresses
 from naavik.launcher.compile import data as data_module
 from naavik.launcher.compile.data import LocalFacts
-from naavik.launcher.errors import HpcError, Problem, Problems
+from naavik.launcher.errors import HpcError, Item, Location, Problem, ProblemKind, Problems
 from naavik.launcher.names import hash_bytes, hash_value
 from naavik.launcher.compile.plan import (
     Artifact,
@@ -196,12 +197,26 @@ CheckpointFactsPort = Callable[[str], SourceMission]
 CodeFactsPort = Callable[[str, MissionFile, bool, list[tuple[str, dict]]], CodeFacts]
 
 
-def _load_yaml(data: bytes, source: str, problems: Problems) -> Any:
+def _load_yaml(data: bytes, source: str, problems: Problems, *, as_session_file: bool = False) -> Any:
+    """`as_session_file`: read as session files are (`3e-4` is a float), for
+    the mission file, whose overrides hold session values."""
     try:
+        if as_session_file:
+            return yaml.load(data, Loader=yaml_loader())
         return yaml.safe_load(data)
     except yaml.YAMLError as error:
         problems.add(f"{source} is not valid YAML ({error})")
         return None
+
+
+def repository_problem(repository: RepositoryReader, profile: Profile) -> str | None:
+    """Why a mission cannot run the repository as it is now: uncommitted
+    changes, unless the host runs from the working tree."""
+    if profile.worktree == "snapshot" or repository.is_clean():
+        return None
+    return ("the repository has uncommitted changes or untracked files; "
+            "commit or ignore them (missions run an exact commit), or set "
+            "run_code_from: working_tree on the host (hosts.yaml)")
 
 
 def compile_plan(
@@ -216,6 +231,7 @@ def compile_plan(
         code_facts: CodeFactsPort | None = None,
         selection: Selection | None = None,
         checkpoint_facts: CheckpointFactsPort | None = None,
+        preview: bool = False,
 ) -> Compiled:
     """`manifest_data`: a manifest given as data rather than read from the
     repository (`naavik run` builds one); `manifest_path` then only names
@@ -224,7 +240,9 @@ def compile_plan(
     reports stop the compile there); None: not asked. `selection`: only
     these groups and experiments become tasks (None: all).
     `checkpoint_facts`: lists the checkpoints of the missions recipes take
-    theirs from (`from_mission`); needed only when one does."""
+    theirs from (`from_mission`); needed only when one does. `preview`:
+    what only a launch needs is not checked (`repository_problem`; the
+    caller says it, as `actions.missions.preview_mission` does)."""
     problems = Problems()
 
     # The batch runs one exact tree: HEAD (worktree: commit, which must then
@@ -238,18 +256,14 @@ def compile_plan(
             problems.raise_if_any()
         head = snapshot.sha
     else:
-        if not repository.is_clean():
-            problems.add(
-                "the repository has uncommitted changes or untracked files; "
-                "commit or ignore them (missions run an exact commit), or set "
-                "run_code_from: working_tree on the host (hosts.yaml)"
-            )
+        if not preview and (problem := repository_problem(repository, profile)):
+            problems.add(problem)
         head = repository.resolve("HEAD")
     head_bytes = manifest_data if manifest_data is not None else repository.read(head, manifest_path)
     if head_bytes is None:
         problems.add(f"{manifest_path} is not committed")
         problems.raise_if_any()
-    raw_manifest = _load_yaml(head_bytes, manifest_path, problems)
+    raw_manifest = _load_yaml(head_bytes, manifest_path, problems, as_session_file=True)
     problems.raise_if_any()
     # Earlier names become current ones first: the project file is named by
     # `project_file` (earlier: `project`).
@@ -793,23 +807,13 @@ def _with_sessions_dir(session: dict, path: str) -> dict:
     return {**session, "session_config": session_config}
 
 
-def _parse_entries(entries, field, where, base, problems):
-    parsed = []
-    seen = set()
-    for index, entry in enumerate(entries):
-        target, target_problems = addresses.parse_address(entry, f"{where}[{index}]")
-        for problem in target_problems:
-            problems.add(problem)
-        if target is None:
-            continue
-        if problem := addresses.check_target(target, base):
-            problems.add(f"{where}[{index}]: {problem}")
-            continue
-        if target in seen:
-            problems.add(f"{where}[{index}]: {target.describe()} is addressed twice")
-            continue
-        seen.add(target)
-        parsed.append((target, entry[field]))
+def _parse_entries(entries, field, where, base, problems, at: Location | None = None):
+    """Parse and check recipe entries; each problem located at its entry
+    under `at` (the list's place in the mission file), when given."""
+    parsed, found = addresses.parse_entries(entries, field, where, base)
+    for problem in found:
+        problems.add(str(problem), kind=ProblemKind.INVALID_VALUE if at is not None else ProblemKind.OTHER,
+                     at=None if at is None else at / Item(problem.index))
     return parsed
 
 
@@ -819,20 +823,31 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
     by iteration. Each mission is asked for once."""
     import fnmatch
 
-    wanted = [(group, experiment) for group in manifest.groups
-              for experiment in group.experiments if experiment.from_mission is not None]
+    wanted = [(group, index, experiment) for group in manifest.groups
+              for index, experiment in enumerate(group.experiments) if experiment.from_mission is not None]
     if not wanted:
         return {}
     if checkpoint_facts is None:
-        for group, experiment in wanted:
+        for group, _, experiment in wanted:
             problems.add(f"jobs.{group.name}.recipes[{experiment.name}].from_mission: this "
                          "command cannot list another mission's checkpoints")
         return {}
     missions: dict[str, SourceMission] = {}
     chosen = {}
-    for group, experiment in wanted:
+    for group, recipe_index, experiment in wanted:
         origin = experiment.from_mission
         where = f"jobs.{group.name}.recipes[{experiment.name}].from_mission"
+        if origin.id in manifest.after:
+            # Its checkpoints' paths (under the session directory the engine
+            # names when it starts) do not exist before it has run.
+            problems.add(
+                f"{where}.id: {origin.id} is a mission this one runs after (`after`): its "
+                "checkpoints are written only once it has run, so they cannot be chosen now; "
+                "launch this analysis once it has ended",
+                kind=ProblemKind.CONFLICT,
+                at=Location(path=("jobs", group.name, "recipes", Item(recipe_index, experiment.name),
+                                  "from_mission", "id"), file_in_text=False))
+            continue
         if origin.id not in missions:
             missions[origin.id] = found = checkpoint_facts(origin.id)
             for problem in found.problems:
@@ -851,17 +866,34 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
         selected = [name for name in names if not origin.experiments
                     or any(fnmatch.fnmatchcase(name, p) for p in origin.experiments)]
         picked, left_out = [], []
+        listed = origin.checkpoint if isinstance(origin.checkpoint, tuple) else None
         for name in selected:
             checkpoints = sorted(source.experiments[name], key=lambda c: (c.iteration, c.path))
-            if not checkpoints:
+            if listed is not None:
+                # Each iteration asked for, exactly: one an experiment lacks is
+                # a problem, never left out.
+                at = {checkpoint.iteration: checkpoint for checkpoint in checkpoints}
+                if missing := [iteration for iteration in listed if iteration not in at]:
+                    problems.add(
+                        f"{where}.checkpoint: {name} of {origin.id} has no complete checkpoint at "
+                        f"iteration {', '.join(map(str, missing))} (it has: "
+                        f"{', '.join(str(c.iteration) for c in checkpoints) or 'none'})",
+                        kind=ProblemKind.MISSING_REFERENCE,
+                        at=Location(path=("jobs", group.name, "recipes", Item(recipe_index, experiment.name),
+                                          "from_mission", "checkpoint"), file_in_text=False))
+                    continue
+                chosen_here = [at[iteration] for iteration in listed]
+            elif not checkpoints:
                 left_out.append(name)
                 continue
-            for checkpoint in (checkpoints[-1:] if origin.checkpoint == "latest" else checkpoints):
+            else:
+                chosen_here = checkpoints[-1:] if origin.checkpoint == "latest" else checkpoints
+            for checkpoint in chosen_here:
                 picked.append((name, checkpoint, tuple(source.variants.get(name, ()))))
         if left_out:
             notes.append(f"{group.name}/{experiment.name}: {', '.join(left_out)} of {origin.id} "
                          "has no complete checkpoint; left out")
-        if selected and not picked:
+        if selected and not picked and listed is None:     # listed: each missing one said above
             problems.add(f"{where}: no experiment of {origin.id} it chooses has a complete "
                          "checkpoint, so it makes no experiment")
         chosen[(group.name, experiment.name)] = picked
@@ -914,7 +946,7 @@ def _expand(manifest, session_of, dialect, problems, chosen=None, files_of=None)
         for problem in dialect.check_resources(group.resources, f"{where}.resources"):
             problems.add(problem)
         array_index = 0
-        for experiment in group.experiments:
+        for recipe_index, experiment in enumerate(group.experiments):
             e_where = f"{where}.recipes[{experiment.name}]"
             origin = experiment.from_mission
             paths = files_of(experiment)
@@ -924,13 +956,16 @@ def _expand(manifest, session_of, dialect, problems, chosen=None, files_of=None)
             for path in paths:
                 found = Problems() if len(paths) > 1 else problems
                 base_session = session_of(path)
+                recipe_at = Location(path=("jobs", group.name, "recipes",
+                                           Item(recipe_index, experiment.name)), file_in_text=False)
                 overrides = _parse_entries(experiment.overrides, "value", f"{e_where}.overrides",
-                                           base_session, found)
-                matrix = _parse_entries(experiment.matrix, "values", f"{e_where}.vary", base_session, found)
+                                           base_session, found, recipe_at / "overrides")
+                matrix = _parse_entries(experiment.matrix, "values", f"{e_where}.vary", base_session,
+                                        found, recipe_at / "vary")
                 session = base_session
                 for target, value in overrides:
                     try:
-                        session = addresses.write(session, target, value)
+                        session = addresses.apply(session, target, value)
                     except ValueError as error:
                         found.add(f"{e_where}: {error}")
                 into = None

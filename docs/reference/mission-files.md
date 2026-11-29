@@ -44,6 +44,7 @@ A YAML file committed in your repository; its path is the argument of
 | `base` | yes | | The session config the experiments start from, and engine options; see [base](#base). |
 | `data_sources` | no | | Config values that are datasets; see [data_sources](#data_sources). |
 | `jobs` | yes | | Experiments grouped by what each needs; see [jobs](#jobs). |
+| `after` | no | | Missions (ids, each once) this one runs after: its jobs wait for theirs, on the same host, and run only once they succeeded (`naavik launch --session --after`); see [Running after another mission](../guide/08-missions.md#running-after-another-mission-after). |
 
 `code` is required in the mission file or its project file.
 
@@ -189,7 +190,7 @@ them; a mission file that leaves them out runs on builtin hosts only.
 | `name` | yes | Unique within the job; experiments are `<job>/<name>/000`, `001`, ... |
 | `config_file` | no | Its own session config (a repository path; default `base.config_file`), for a change of structure. Its overrides and `vary` are checked against it. When any recipe sets it, every experiment records its file (`config_file`), compared as `config` by `summarize`. Not with `config_files`. |
 | `config_files` | no | Two or more session configs, distinct: one more axis, each file with every `vary` combination. Every override and `vary` address is checked against each file (a problem ends with `(in <file>)`). Each experiment records its own file, and `status` shows it (`config=<file>`). Not with `config_file`. |
-| `overrides` | no | List of `{component?, path, value}`: values set for every experiment of the recipe. |
+| `overrides` | no | List of `{component?, path, value}`: values set for every experiment of the recipe. `{component?, path, remove: true}` removes the key (or a list item) instead, and `{component, remove: true}` the component's whole entry; removing what is not there is an error. `vary` cannot remove. |
 | `vary` | no | List of `{component?, path, values}`: one experiment per combination of the values; the last entry varies fastest. Without it the recipe is one experiment. |
 | `from_mission` | no | Take the recipe's experiments from another mission's checkpoints: one experiment per chosen checkpoint (below). Its session must be an analysis session. |
 
@@ -207,14 +208,17 @@ itself.
 |---|---|---|---|
 | `id` | yes | | The mission whose checkpoints are analysed, as `naavik missions` lists it. Its receipt must be on this machine. |
 | `experiments` | no | all | Names or globs of its experiments (`short/*`). A glob that matches none is an error. |
-| `checkpoint` | no | `latest` | `latest`: each experiment's newest complete checkpoint; `all`: every complete one. |
+| `checkpoint` | no | `latest` | `latest`: each experiment's newest complete checkpoint; `all`: every complete one; a list of iterations (`[1000, 2000]`): each experiment's complete checkpoint at each of them (`naavik checkpoints` lists them). |
 | `into` | no | `{component: trained_model, path: model_checkpoint_path}` | The address the checkpoint's path is written at. It must not also be set by `overrides` or `vary`. |
 
 The checkpoints are chosen when the mission is compiled (`validate`,
 `render`, `launch`), so the plan names each experiment's exact checkpoint
 and a resume reuses it. The checkpoint is the slowest axis: each checkpoint
 with every combination of `vary` values. An experiment without a complete
-checkpoint is left out with a note; if none is left, it is an error.
+checkpoint is left out with a note; if none is left, it is an error. With
+a list of iterations, an experiment without a complete checkpoint at one of
+them is an error, naming the iterations it has (located at the recipe's
+`from_mission.checkpoint`).
 
 The source is read where the analysis runs: on the same host (read-only;
 `validate` connects for it and says so), or, for a mission on this
@@ -233,10 +237,28 @@ session config.
 
 - With `component`, `path` is inside that component's entry, wherever it is
   listed (top level, or inside a `resources`, `hooks`, or `steps` group).
-- Without it, `path` starts at the session (`session_config.rng_seed`).
+- Without it, `path` starts at the session (`session_config.rng_seed`). A
+  path does not go into a `resources`, `hooks` or `steps` group, except to
+  a whole entry: `hooks.NAME` adds a component the session does not list
+  yet, in that group, or sets the whole entry of the one listed there.
+  A path that would list a component a second time (its name at the top
+  level, or under another group, while it is listed in one) is an error;
+  an override removing the component whole (`{component: NAME, remove:
+  true}`) lets the same overrides list it again.
 - `path` is a dotted string (`optimizer.kwargs.lr`) or a list of keys
   (`["optimizer", "kwargs", "lr"]`); use the list form when a key contains a
   dot.
+- An item of a list is picked by its key: `param_groups[match=backbone.*].kwargs.lr`,
+  or in the list form `[param_groups, {match: backbone.*}, kwargs, lr]` (the
+  list form also takes a value that is not a string, such as
+  `{match: [head.*, "*.bias"]}`). It picks the one item whose key has that
+  value, so it still finds it when the session file reorders the list; none
+  or several is an error. A position also works (`param_groups.0.kwargs.lr`)
+  but follows the order. A list's key, where it has one, is in its schema
+  (`naavik components schema optimizer`: `x-naavik-item-key`).
+- A path is followed through the session as it is: a key not there yet, or
+  a `null`, is filled in; a position past a list's end, or a key under a
+  plain value (`optimizer.name.module`), is an error naming the path.
 - `session_config.sessions_dir` is owned by naavik (each experiment gets its
   own, `<mission dir>/tasks/<experiment>/sessions`) and cannot be addressed;
   the session file's value is not used, and `launch` says so in a note.

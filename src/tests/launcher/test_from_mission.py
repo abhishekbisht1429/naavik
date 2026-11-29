@@ -476,3 +476,59 @@ def test_each_experiment_carries_its_sources_varied_values(tmp_path):
 
     tasks = compile_with(tmp_path, mission(), WithVariants()).plan.tasks
     assert [task.source["variant"][0]["value"] for task in tasks] == [0, 1, 3]
+
+
+# Particular checkpoints: `checkpoint: [iterations]` ----------------------------------------------
+
+
+def test_listed_iterations_take_exactly_those_checkpoints(tmp_path):
+    manifest = mission()
+    manifest["jobs"]["eval"]["recipes"][0]["from_mission"].update(
+        experiments=["short/base/000"], checkpoint=[2000, 1000])
+    tasks = compile_with(tmp_path, manifest).plan.tasks
+    assert [(task.source["experiment"], task.source["iteration"]) for task in tasks] == [
+        ("short/base/000", 1000), ("short/base/000", 2000)]
+    (job,) = parse_mission_file(manifest, "m.yaml").groups
+    assert job.experiments[0].from_mission.as_json()["checkpoint"] == [1000, 2000]
+
+
+def test_an_iteration_an_experiment_lacks_is_a_problem_at_the_recipe_not_left_out(tmp_path):
+    from naavik.launcher.errors import Item, ProblemKind
+
+    manifest = mission()
+    manifest["jobs"]["eval"]["recipes"][0]["from_mission"].update(experiments=["short/*"], checkpoint=[1000])
+    with pytest.raises(PlanError) as refused:
+        compile_with(tmp_path, manifest)
+    (problem,) = [item for item in refused.value.located if "checkpoint" in item.message]
+    assert "short/base/002 of " in problem.message and "no complete checkpoint at iteration 1000" in problem.message
+    assert "(it has: none)" in problem.message
+    assert problem.kind is ProblemKind.MISSING_REFERENCE
+    assert problem.location.path == ("jobs", "eval", "recipes", Item(0, "test-set"), "from_mission", "checkpoint")
+    assert not any("it chooses has a complete" in item.message for item in refused.value.located)
+
+
+@pytest.mark.parametrize("checkpoint, message", [
+    ([], "must be latest, all, or a non-empty list of iterations"),
+    ([1000, "2000"], "must be latest, all, or a non-empty list of iterations"),
+    ([1000, True], "must be latest, all, or a non-empty list of iterations"),
+    ([-1], "must be latest, all, or a non-empty list of iterations"),
+    ([1000, 1000], "names an iteration twice"),
+])
+def test_listed_iterations_are_read_strictly(checkpoint, message):
+    manifest = mission()
+    manifest["jobs"]["eval"]["recipes"][0]["from_mission"]["checkpoint"] = checkpoint
+    with pytest.raises(PlanError, match=rf"from_mission.checkpoint {message}"):
+        parse_mission_file(manifest, "m.yaml")
+
+
+def test_the_checkpoints_of_a_mission_it_runs_after_cannot_be_chosen(tmp_path):
+    manifest = dict(mission(), after=[SOURCE])
+    port = Port()
+    with pytest.raises(PlanError) as raised:
+        compile_with(tmp_path, manifest, port)
+    (problem,) = [item for item in raised.value.located if "runs after" in item.message]
+    assert problem.message.startswith(f"jobs.eval.recipes[test-set].from_mission.id: {SOURCE} is a mission "
+                                      "this one runs after")
+    assert "launch this analysis once it has ended" in problem.message
+    assert (problem.kind.value, str(problem.location)) == ("conflict", "jobs.eval.recipes[test-set].from_mission.id")
+    assert port.calls == []                               # its checkpoints are not asked for

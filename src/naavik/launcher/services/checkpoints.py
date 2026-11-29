@@ -24,12 +24,25 @@ class FoundCheckpoint(NamedTuple):
     #: The iterations the run was resolved to; None for a checkpoint written
     #: before manifests recorded it.
     total_iterations: int | None = None
+    #: When it was written (the manifest's `created_at`, ISO 8601); None when
+    #: it was not read.
+    created_at: str | None = None
+
+
+class FoundConfigs(dict):
+    """Each task's session config (`tasks/<task>/config.yaml`), parsed, by
+    task; and `texts`: each one's text exactly as the file has it (comments,
+    and how each value is written, kept), for showing it as it is."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.texts: dict[str, str] = {}
 
 
 # For each task: every complete checkpoint directory (one with manifest.json;
 # directories still being written end in `.tmp`) with its iteration and the
-# run's total iterations, and the task's config. Lines:
-# `K <task> <relative dir> <iteration> <total iterations>`,
+# run's total iterations and when it was written, and the task's config. Lines:
+# `K <task> <relative dir> <iteration> <total iterations> <created_at>`,
 # `C <task> <base64 config.yaml>`.
 _FIND = r'''
 cd "$1" || exit 3
@@ -41,7 +54,8 @@ for t in "$@"; do
     [ -f "$d/manifest.json" ] || continue
     it=$(grep -o '"iteration": *[0-9]*' "$d/manifest.json" | head -1 | grep -o '[0-9]*$')
     total=$(grep -o '"total_iterations": *[0-9]*' "$d/manifest.json" | head -1 | grep -o '[0-9]*$')
-    printf 'K\t%s\t%s\t%s\t%s\n' "$t" "$d" "$it" "$total"
+    at=$(grep -o '"created_at": *"[^"]*"' "$d/manifest.json" | head -1 | sed 's/.*: *"//; s/"$//')
+    printf 'K\t%s\t%s\t%s\t%s\t%s\n' "$t" "$d" "$it" "$total" "$at"
   done
   [ -f "tasks/$t/config.yaml" ] && printf 'C\t%s\t%s\n' "$t" "$(base64 < "tasks/$t/config.yaml" | tr -d '\n')"
 done
@@ -50,9 +64,10 @@ true
 
 
 def find_checkpoints(executor, batch_dir: str, tasks: list[str]):
-    """{task: [FoundCheckpoint]} and {task: config}, in one command."""
+    """{task: [FoundCheckpoint]} and the tasks' configs (`FoundConfigs`:
+    parsed, and their texts), in one command."""
     checkpoints: dict[str, list[FoundCheckpoint]] = {task: [] for task in tasks}
-    configs: dict[str, dict] = {}
+    configs = FoundConfigs()
     if not tasks:
         return checkpoints, configs
     result = executor.run(["sh", "-c", _FIND, "sh", batch_dir, *tasks])
@@ -60,15 +75,17 @@ def find_checkpoints(executor, batch_dir: str, tasks: list[str]):
         raise HpcError(f"cannot list checkpoints in {batch_dir}: {result.stderr.strip()}")
     for line in result.stdout.splitlines():
         parts = line.split("\t")
-        if parts[0] == "K" and len(parts) == 5 and parts[1] in checkpoints:
+        if parts[0] == "K" and len(parts) == 6 and parts[1] in checkpoints:
             checkpoints[parts[1]].append(FoundCheckpoint(
-                f"{batch_dir}/{parts[2]}", _count(parts[3]), _count(parts[4]),
+                f"{batch_dir}/{parts[2]}", _count(parts[3]), _count(parts[4]), parts[5] or None,
             ))
         elif parts[0] == "C" and len(parts) == 3:
             try:
-                configs[parts[1]] = yaml.safe_load(base64.b64decode(parts[2]))
-            except (ValueError, yaml.YAMLError):
+                text = base64.b64decode(parts[2]).decode("utf-8")
+                configs[parts[1]] = yaml.safe_load(text)
+            except (ValueError, yaml.YAMLError):   # UnicodeDecodeError is a ValueError
                 continue
+            configs.texts[parts[1]] = text
     return checkpoints, configs
 
 

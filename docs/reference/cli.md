@@ -20,13 +20,24 @@ You can also use `navik` or `python -m naavik.cli`:
 | `naavik validate / render / launch MISSION_FILE` | check, preview, or launch a mission | [Running missions](../guide/08-missions.md) |
 | `naavik run CONFIG [--override PATH=VALUE] [--note TEXT] [--debug]` | run the session of CONFIG here, in this process: one run, no mission | [Running a config](../guide/04-configuration.md#running-a-config) |
 | `naavik run --resume-session SESSION_DIR` / `--resume-session-from-checkpoint CHECKPOINT` | continue a session from its latest checkpoint (said in the log), or from the checkpoint given | [Resume](../guide/05-checkpoints-and-resume.md#resume) |
-| `naavik launch --session CONFIG [--override PATH=VALUE] [--note TEXT] [--gpus N] [--walltime T] [--detach]` | CONFIG as a mission of one experiment on a host, followed to its end | [`naavik launch --session`](../guide/08-missions.md#one-session-file-followed-naavik-launch---session) |
+| `naavik launch --session CONFIG [--override PATH=VALUE] [--note TEXT] [--gpus N] [--walltime T] [--detach] [--after MISSION]` | CONFIG as a mission of one experiment on a host, followed to its end | [`naavik launch --session`](../guide/08-missions.md#one-session-file-followed-naavik-launch---session) |
 | `naavik validate / render / launch MISSION_FILE --job J --recipe J/R` | only part of a mission file | [Running missions](../guide/08-missions.md#5-checking-a-mission-validate-and-render) |
 | `naavik missions / status / logs / cancel / resume / fetch` | follow, stop, continue, and collect missions | [Running missions](../guide/08-missions.md#7-keeping-track-of-your-missions) |
+| `naavik extend MISSION --override PATH=VALUE ... [--experiment NAME] [--checkpoint NAME=PATH] [--walltime T]` | continue finished experiments from their latest checkpoints with changed settings (the engine's extension rules), as a new attempt | [Extending finished experiments](../guide/08-missions.md#extending-finished-experiments-extend) |
 | `naavik missions --all-hosts` | the missions on every host | [Every host at once](../guide/08-missions.md#every-host-at-once---all-hosts) |
+| `naavik events MISSION EXPERIMENT` / `SESSION_DIR [--type PATTERN] [--follow]` | a session's events, one JSON line each, read on its host or here | [Events](../guide/08-missions.md#events) |
+| `naavik hosts [HOST] [--hosts-file PATH] [--json]` | the hosts of the hosts file; with HOST, what it is doing now for you: its GPUs (memory, which of your experiments holds each, or busy outside naavik; a Slurm host lists none) and your queued and running jobs, with why those waiting wait | [Hosts](../guide/08-missions.md#hosts-this-machine-an-ssh-machine-or-a-cluster) |
+| `naavik checkpoints MISSION [--experiment GLOB] [--fetched-copy [DIR]] [--json]` | every complete checkpoint of a mission's experiments (its iteration, the run's iterations, when it was written; from its manifest, no tensor read), with what each experiment varied; read on the mission's host, read-only, or from its copy fetched into DIR (default `hpc-results`) | [Choosing checkpoints](../guide/08-missions.md#analysing-another-missions-checkpoints-from_mission) |
+| `naavik failures MISSION [--json]` | a mission's failed experiments, grouped by the last line of each one's recorded error with numbers, paths and hex ids masked, or by state when it has none (killed, no record); read with its status, no log read | [What failed](../guide/08-missions.md#what-failed-and-how-failures) |
+| `naavik gpu-hours MISSION [--json]` | a mission's GPU time from the runs of its experiments (every attempt) in this machine's run registry: per run, the distinct GPUs its workers used x its hours (a run still going: to now; one without its end: to its last event, each marked); how many experiments have a run here (`naavik runs sync` brings a host's) |
+| `naavik disk-use MISSION [--json]` | how much disk a mission takes on its host: its directory and each experiment's, the largest first, from one read-only `du -sk` there (exit 1 when its directory is gone) |
+| `naavik annotate TARGET [EXPERIMENT] (--star \| --unstar \| --tag TAG \| --untag TAG \| --note TEXT \| --clear-note) [--json]` | change one annotation of a mission (TARGET its id), one of its experiments, or a run (TARGET its run id): a star, a tag, or its one note; kept on this machine, records unchanged | [Stars, tags and notes](../guide/08-missions.md#stars-tags-and-notes-annotate) |
+| `naavik annotations [--starred] [--tag TAG] [--json]` | every mission, experiment and run annotated here, with its star, tags and note | [Stars, tags and notes](../guide/08-missions.md#stars-tags-and-notes-annotate) |
 | `naavik show-site-interpreter` | print a site interpreter's identity | [Running missions](../guide/08-missions.md#1-the-hosts-file-your-machines-on-your-machine) |
 | `naavik summarize ROOT... [--runs RUN] [--mission MISSION]` | compare sessions | [Comparing sessions](../guide/12-comparing-sessions.md) |
 | `naavik runs list / show / diff / sync` | every recorded run | [Every run is recorded](../guide/13-run-registry.md) |
+| `naavik components list / schema NAME / roles / events` | the registered components and the configuration each accepts, the declared roles, the event types | [`naavik components`](#naavik-components) |
+| `naavik bridge [--port PORT] [--no-browser]` | the control room's local server for this repository (in progress: its API so far) | [`naavik bridge`](#naavik-bridge) |
 
 `naavik <command> --help` lists every option. The earlier entry points run
 the same code: `python -m naavik.hpc <command>` and
@@ -67,6 +78,236 @@ record. Also `python -m naavik.runs`.
 on standard error when a run is not found, is ambiguous, or the registry is
 turned off. Environment variables: `NAAVIK_RUNS=PATH|off`,
 `NAAVIK_RUNS_SNAPSHOT=0`.
+
+## `naavik components`
+
+The component catalog: every component registered for a session type (the
+built-ins and those of a `components_package`), read from the code each
+time it is asked, so it never falls behind it. Also `python -m
+naavik.components`.
+
+| Command | Does |
+|---|---|
+| `naavik components list [--session-type training\|analysis] [--components-package PKG] [--json]` | each registered name, its kind (`resource`, `stateful_resource`, `hook`, `step`) and summary; `--json`: every entry |
+| `naavik components schema NAME [--session-type T] [--components-package PKG]` | one component's entry as JSON: kind, the group a session may list it under besides the top level (`resources`, `hooks`, `steps`), class, session types, dependencies, context keys read and written, `singleton` / `rank_zero_only`, deprecation, and the JSON Schema (2020-12) of its configuration |
+| `naavik components roles [--session-type T] [--components-package PKG] [--json]` | the roles declared for a session type, with their kind and description |
+| `naavik components events [--components-package PKG] [--json]` | every event type: name, version, delivery, summary; `--json` adds the JSON Schema of its data |
+
+`--components-package PKG` imports that package first, as a session naming
+it does. A schema is read from the `config_schema` annotations, the same
+ones the parser checks values against ([declaring a configuration
+schema](../concepts/component-model.md#declaring-a-configuration-schema)).
+A field whose annotation leaves the value open (`Any`) is marked
+`"x-naavik-untyped": true`; a string naming code the framework imports
+(`compute.function`, a dataset's dotted `transform`,
+`layer_inspector.module_types`) is marked `"x-naavik-code": true`. A list
+whose items are named by a key says which: `"x-naavik-item-key": "match"` on
+`optimizer.param_groups` ([picking an item](mission-files.md#addresses)). Exit
+status `2` with the reason on standard error for an unknown component or a
+package that cannot be imported.
+
+The same catalog from Python, in `naavik.components.catalog`:
+`component_catalog(session_type)` (every entry), `component_entry(name,
+session_type)` (one, `KeyError` if unregistered), `role_catalog(session_type)`
+(the declared roles) and `event_catalog()` (every event type: name, version,
+delivery, and the JSON Schema of its data).
+
+## `naavik bridge`
+
+The control room's server, for the repository it is started in: the
+control room's UI at its address, and its API under `/api/v1`. It needs
+`pip install 'naavik[bridge]'` (FastAPI and uvicorn); without them it exits
+with status `2` naming the extra. Also `python -m naavik.bridge`.
+
+The UI is built when naavik is installed with `NAAVIK_BUILD_UI=1 pip install
+'.[bridge]'` from a clone (it needs Node.js 22 or later; any other value
+than `0` or `1` is refused), or with `cd bridge-ui && npm ci && npm run
+build`. Without it the bridge still starts, says so, and its address shows
+how to build it; the API is served either way. Every address of the UI
+(`/missions/...`) can be opened or reloaded. Each page has its own nonce in
+its `Content-Security-Policy`: no script but the UI's, no style element
+without the nonce.
+
+So far the API reads (`GET`; the OpenAPI description is
+`/api/v1/openapi.json`):
+
+| Route | Gives |
+|---|---|
+| `/meta` | the naavik and API versions, the repository |
+| `/missions?since&name&live&active&all_hosts&cursor&limit` | the missions, newest first, a page at a time, as `naavik missions` lists them |
+| `/missions/MISSION` | its experiments and setup steps, read on its host and queue |
+| `/missions/MISSION/experiments/NAME` | one experiment: state, record, session config (`config_text`: its file exactly as on the host; `config`: parsed), attempts, checkpoints |
+| `/missions/MISSION/events`, `/missions/MISSION/experiments/NAME/events` (and `.../snapshot`) | the mission's own events (launch, resume, cancel); an experiment's session events, read on its host (`404` until its session starts) |
+| `/missions/MISSION/experiments/NAME/output?attempt&tail` | an experiment's raw output as `output.text` events, terminal codes kept; with `tail=BYTES`, from a line's start in about its last `BYTES` |
+| `/missions/MISSION/checkpoints?fetched_copy` | every complete checkpoint of its experiments (iteration, the run's iterations, when written; from the manifests), with what each varied, read where it ran or (`fetched_copy`) from its copy in `hpc-results/`, as `naavik checkpoints` |
+| `/missions/MISSION/failures` | its failed experiments grouped by how they failed (`signature`, each experiment's state, detail and whole `error`), the largest group first, as `naavik failures` |
+| `/missions/MISSION/gpu-hours` | its GPU time from this machine's run registry (each run: `gpus`, `gpu_hours`, `open_ended`; `experiments_with_runs` of `experiment_count`), as `naavik gpu-hours` (`404` `registry_off` when the registry is turned off) |
+| `/missions/MISSION/chain` | the missions it runs after (`after`: each `mission` and the `jobs` of it it waited for when launched) and those launched from here that run after it (`runs_after_it`, newest first), from the receipts here |
+| `/missions/MISSION/disk-use` | its disk use on its host (`kib`, each experiment's, the largest first; `problem` when its directory is gone), as `naavik disk-use` |
+| `/hosts`, `/hosts/HOST/usage` | the hosts of the hosts file, and what one is doing now for you, as `naavik hosts [HOST] --json` (a host not in the hosts file `422 invalid`) |
+| `/runs?cursor&limit`, `/runs/RUN`, `/runs/A/diff/B?all_keys` | the run registry, as `naavik runs list / show / diff` (a run by the start of its id) |
+| `/annotations?starred&tag`, `POST /annotations` | every annotated mission, experiment and run (`target`, `starred`, `tags`, `note`, `changed`), only the starred or one tag's when asked; a change (`{target, kind: star\|tag\|note, value, present}`) answers what the target has now, as `naavik annotate` |
+| `/comparisons/summary?mission&run&metric&tag&last_n&seed_groups&seed_key&ignore_key&include&exclude&sort` | the sessions of missions and recorded runs compared as `summarize` compares them (a mission read where it ran when that is this machine, else from the repository's `hpc-results/` copy, never downloaded; never a path): columns, each session's hyperparameters and metrics (its scalars left out), seed groups with their stats, `shared`, problems, and `sources`: where each mission is read (`fetched`: from a copy, with its `host` and `fetched_at`, the last fetch); a mission that ran elsewhere with no copy `409 not_fetched`, a problem per such mission located at its place in the request (`["mission", i]`); what cannot be compared `422 invalid`; `tensorboard_command`: the command showing the sessions compared in TensorBoard, each under its session id |
+| `/comparisons/curves?curve&max_points&...` (the same sources and options) | the metric curves of `curve` tags: each session's points, each seed group's band (per step: mean, std, min, max, `n`, `missing`), a curve over `max_points` reduced keeping its extremes (`reduced_from`) |
+| `/catalog/components[/NAME]`, `/catalog/roles`, `/catalog/events` (`?session_type&components_package`) | the repository's component catalog, read in a separate process, so the project's code never runs in the bridge |
+
+It reads and edits the repository's session files (every `.yaml` / `.yml`
+file of its working tree with `session_config` or `includes` at its top):
+
+| Route | Gives |
+|---|---|
+| `/configs` | the session files, each with why it does not load (`problem`) |
+| `/configs/PATH` | one (and `POST /configs/resolve` too: `components`, each the session's component as its instance name, the registered component it is, and the keys to its entry): its text as written, its content's `sha256`, the files it is built from, and the session they make as a tree: mappings, lists, and scalars as written (`text` and `tag`, never a bare number: `3e-4` stays `3e-4`), each with its origin (the file setting it, an override, or the framework) |
+| `POST /configs/resolve` | an edit (`base_file`, the `sources` as read, `overrides`: each a `value` as `{text, tag}`, a `value_yaml` for a mapping or list, or `remove`; a `path` through a component group, `hooks.NAME.KEY`, is that component's; `hooks.NAME` adds a component in that group, or sets the whole entry of the one listed there) as the session it makes now; `conflict` when a file it started from changed since; a value that does not read as its tag is refused (`422 invalid_request`), its problem located at the path it sets |
+| `POST /configs/overrides` | a whole session as YAML text over an edit's base (`{edit, yaml}`; the edit's own overrides not used): the fewest overrides that make it, each at its path in the session, a scalar as written in the text (`1.0e-3` stays `1.0e-3`); text that is not YAML or not a mapping `422`, a base that changed `409 conflict` |
+| `POST /configs` | an edit saved as a session file (`target`), the base's comments and text kept (`201`) |
+| `/session-addresses/PATH` | each place of the session a session file makes (`at`: the keys and list positions of its tree), with the address a mission file's `overrides` / `vary` writes for it (`{component, path}` inside a component listed in a group, else the path from the session's top; a list item as `{key: value}` by a plain key unique among its items, `name` first; a list item no key names is left out) |
+| `/mission-files` | the mission files: every `.yaml` / `.yml` file of the working tree whose top lists `jobs` |
+| `/mission-files/PATH` | one: its text as written, its content's `sha256` and the mapping its YAML says (what a draft edits) |
+| `POST /mission-files/preview` | a draft (`{path, mission, host, jobs, recipes}`: the mapping as it would be saved at `path`) compiled for the host with every check a launch makes, nothing written or staged: the `experiments` it would launch (`name`, `group`: its job, `experiment`: its recipe, `variant` as `{address, value}`, `config_file`) and every problem, located (a refused `overrides` / `vary` entry at its row); `launch_only` problems (not committed as it is, uncommitted changes) leave the experiments listed, any other leaves none |
+| `/mission-draft/PATH` | a new mission file's mapping that runs the session file `PATH` as it is (the mission `naavik launch --session` makes of it: the project's `quick_run_defaults`), for the builder to start from; a repository without a project file `400 failed` |
+| `POST /mission-draft/analysis` | a new mission file's mapping analysing picked checkpoints (`{session_file, mission, picks}`, picks: experiment -> iterations): a recipe per set of iterations, each with its `from_mission` |
+| `POST /mission-files` | a draft saved as a mission file (`{path, mission, expected_sha256}`, `201`): a new file (its folder made), or the existing mission file changed only where it differs, its comments and the text of the rest kept; saved with problems (preview says them), never committed; one without `jobs` `422`; an existing file that is not a mission file `409 conflict` |
+| `POST /configs/check` | an edit checked as `naavik launch --session` would (`{edit, host, note, gpus, walltime, fresh_env}`; every compiler check, the configs checked with the repository's code in their own process; no data fetched): its problems, each where it is (a conflict among them), or what launching would do |
+
+Every path is the repository's: one leading out of it, through `..`, a
+link or an include, is refused (`403` `path_outside`; an include, `422`
+`invalid_config`). A save writes only a `.yaml` / `.yml` session file there:
+never the project file, `.git/`, or a file that is not a session file (`403`
+`not_writable`); over an existing one only with `expected_sha256`, its hash
+as read (`409` `conflict` otherwise, or when it changed since). A mission
+file is saved under the same rules, over an existing mission file only.
+
+It also runs what `naavik resume`, `cancel`, `fetch` and `runs sync` do, as
+operations, and launches an edit (`launch`, as `naavik launch --session`
+with the edit's overrides; the body as `/configs/check`'s) or a committed
+mission file (`launch` with `{mission_file, jobs, recipes, host,
+fresh_env}`, as `naavik launch MISSION_FILE --job --recipe`; one not
+committed is refused, the bridge never commits; exactly one of `edit` and
+`mission_file`, and `note` / `gpus` / `walltime` only with an edit; the
+summary names the `session_file` or the `mission_file`, and its
+`experiments`), in two steps:
+`POST /operations/KIND/prepare` (KIND: `launch`, `resume`, `extend`,
+`cancel`, `fetch`, `sync`; the body as the command's options; `extend`'s
+`overrides` as `naavik extend --override` takes them, at least one) answers what
+it would do (`summary`) and a `prepared` id, kept 10 minutes in the bridge's
+memory; `POST /operations/KIND` with `{prepared}` runs it (`202`) and
+answers the operation. A fetch copies into the repository's `hpc-results/`.
+
+| Route | Gives |
+|---|---|
+| `/operations?mission&cursor&limit`, `/operations/OPERATION` | the operations, newest first: kind, mission, state (`running`, `succeeded`, `failed`, `cancelled`, `interrupted`), what it was confirmed as doing, its result or error |
+| `/operations/OPERATION/events` (and `.../snapshot`) | the operation's log, which is all there is of it: `operation.started` (its kind, mission and summary), what it reports as it runs (`operation.progress`, `.info`, `.note`, `.warning`), `operation.cancel_requested`, ended by `operation.finished` (its state, result, error); a log a stopped bridge left open is `interrupted`, and nothing is written into it |
+| `POST /operations/OPERATION/cancel` | asks it to stop before its next step (`409` `operation_ended` once it has ended) |
+
+An operation does only what was shown: run, the action prepares itself
+again and, when the mission changed meanwhile (a launch: its code, a
+config, the host's settings), fails with `plan_changed` and does nothing;
+a launch is answered its uploads in its events, and is not submitted over
+the host's `confirm_uploads_over`; while another operation (or the CLI) changes the mission,
+it fails with `mission_locked`. A `prepared` id confirmed already, expired,
+or of another kind is `410` `prepared_gone`. Operations are kept in
+`$XDG_STATE_HOME/naavik/bridge/operations/` for 14 days; one running when
+the bridge stopped is `interrupted` when it starts again.
+
+A listing's `next_cursor` asks for its next page (none on the last); a
+cursor that names nothing is refused (`invalid_cursor`). Something that
+does not exist is `404` `not_found`; a run id's start shared by several runs
+`409` `ambiguous`; a host out of reach `502` `host_unreachable`.
+
+The `events` and `output` routes are server-sent events
+(`text/event-stream`): each message is `events` (`{events, reset}`; `reset`
+when the place asked for is beyond what is kept), its `id` a cursor. A
+client resumes after the last `id` it got with the `Last-Event-ID` header
+(or `?cursor=`) and gets no event twice. `?types=a,b` keeps the events of
+those types (patterns, as `naavik events --type`); `?follow=false` ends with
+an `end` message once caught up, otherwise the stream goes on until the
+client leaves. `.../snapshot` is where the events stand: the last event of
+each type, whether the writer closed them (and how), and the cursor to
+stream on from.
+
+Every error is in one shape, `{code, message, problems}` (`ErrorBody` in
+the contract). The contract is `python -m naavik.bridge.api openapi`,
+committed as `bridge-ui/openapi.json`; the UI's client is generated from it
+(`cd bridge-ui && npm run api`), and both are checked current in CI. To work
+on the UI: `naavik bridge --no-browser`, then `cd bridge-ui && npm ci && npm
+run dev` and open the dev server's address with the bridge's `#token=...`
+(`NAAVIK_BRIDGE_PORT` when the bridge is not on 8790). The end-to-end
+flows (`bridge-ui/e2e/`, in a browser against a real bridge: a mission followed to
+its experiment; a session file edited, checked and launched on a local host,
+then cancelled and run again; a mission file built from a session file,
+previewed, saved, committed and launched; a local mission's sessions compared, with their
+curves drawn) run with the
+bridge's tests once the UI is built and its browser installed (`cd
+bridge-ui && npx playwright install --with-deps chromium`;
+`src/tests/bridge/test_bridge_e2e.py` skips otherwise). The UI's pages:
+the missions (filters in the address: `/missions?active=1&since=7d`), a
+mission (its experiments, steps, its own events, live, and its operations;
+what it runs after and what runs after it; Resume, Resume or restart
+(those without a checkpoint run again from their config), Extend (the
+overrides, one PATH=VALUE a line, and which finished experiments), Fetch
+and Cancel), an experiment (its live progress and metrics,
+raw output from its last 256 KiB, record, its config file as written on
+its host, attempts, checkpoints), the runs (Sync), a run, two runs
+compared, sessions compared (`/comparisons?mission=..&run=..&metric=loss:min`: seed groups
+with each metric's mean ± std, the sessions with the hyperparameters that differ, a
+metric column ordered best first by its direction, the config they share, problems; the curves of
+the tags picked, a line per session and each seed group's mean with its ±std and min-max
+bands, refreshed while sessions run; a mission's and the picked runs' **Compare sessions**), the session files and the editor of one (`/configs/PATH`: an
+outline of the session, marking what the edit changed, values from an
+include and problems; a form of the selected part, each value typed from
+its component's schema with its base value, default and reset, a field
+the schema has and the session does not offered with its default; the
+changes: the overrides as recorded, problems, each opening its place,
+the check as `launch` would run it as typing settles, Launch, and Save as
+a session file; wiring as selects, a component's dependencies offering
+the session's instances of the component each names, the roles offering
+the components of their kind; Add component from the catalog, under its
+group when the session has that group (else at the top level), under a name the session does not have; and a YAML view of the
+whole session, applied as the fewest overrides over the base), the
+mission files and the sweep builder (`/mission-files`, a new one from a
+session file at `/mission-files/new?from=PATH`, one opened at
+`/mission-files/PATH`: each job's resources and each recipe's overrides
+and vary rows as forms, a row's address picked from the session's places,
+the experiments it would launch and its problems previewed as typing
+settles, each problem on its row; the missions it runs after (After);
+Save / Save as, the file's comments
+kept; Launch once it is committed), the
+operations, and an operation (what it was to do, its log as
+it runs, how it ended; Cancel while it runs). An action's button prepares
+it and shows what it would do; Confirm runs that, and only that (it is
+checked again as it starts), and a drawer follows it. A field the API
+always answers is required in the contract, and one with a default may be
+left out of a request (`ApiModel`; the client is generated with
+`--default-non-nullable false`).
+
+| Option | Does |
+|---|---|
+| `--port PORT` | the port (default `8790`; `0` picks a free one) |
+| `--no-browser` | print the address without opening a browser |
+
+- **Where it listens.** `127.0.0.1` only; there is no option for another
+  address. From another machine, tunnel the port:
+  `ssh -L 8790:127.0.0.1:8790 HOST`, then open the same address.
+- **The token.** Each start makes a new one. The address it prints and
+  opens carries it after `#token=`, a part the browser never sends to a
+  server. Every `/api/` request needs it as `Authorization: Bearer TOKEN`;
+  a query string or cookie is never read.
+- **Other pages.** A request whose `Host` is not `127.0.0.1:PORT` or
+  `localhost:PORT` is refused, and so is a change (`POST`, `PUT`, `PATCH`,
+  `DELETE`) whose `Origin` is not the bridge's own.
+- **One per user.** The running bridge holds
+  `$XDG_STATE_HOME/naavik/bridge/bridge.lock` (mode `0600`: its pid, port
+  and token). A second start prints the running one's address and exits
+  with status `1`; so does a port in use. Outside a Git repository it exits
+  with status `2`.
+
+A number that is not finite (NaN, infinity) is `null`. Every error has one shape: `{"code", "message", "problems": [{"kind",
+"message", "location"}]}`; a client branches on `code`. A refusal's `message` says what could not be
+done and its `problems` say why, one each (nothing can be resumed: each experiment and its reason); the
+command line prints the same reasons listed under its `error:` line. A message names an option by its
+flag, as the command line spells it; the API's field is that name with `_` for `-`, plural when the
+option repeats (`--restart` is `restart`, `--experiment` is `experiments`).
 
 ## Session summaries
 

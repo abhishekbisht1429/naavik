@@ -1,0 +1,371 @@
+"""Missions and their experiments, read-only (`naavik missions`, `naavik
+status`): `launcher.actions.listing` and `launcher.actions.experiments`."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import Field
+
+from naavik.bridge.api.paging import page
+from naavik.bridge.api.v1.routing import (
+    FromDomain,
+    Page,
+    Reading,
+    Reported,
+    domain_route,
+    run_registry,
+    StreamFrom,
+    domain_stream,
+)
+
+router = APIRouter(tags=["missions"])
+
+
+class Host(FromDomain):
+    """A machine missions run on (`launcher.ports.targets.Target`)."""
+
+    #: "ssh" or "local".
+    transport: str
+    name: str = Field(validation_alias="host")
+
+
+class Mission(FromDomain):
+    """A launched mission (`services.batches.BatchView`)."""
+
+    mission: str = Field(validation_alias="batch_id")
+    created: datetime | None
+    #: Where it went; None for a receipt from before receipts recorded it.
+    host: Host | None
+    #: The hosts file's host it was launched with (as `--host` names it);
+    #: None when its receipt does not say.
+    launched_with_host: str | None
+    batch_dir: str | None
+    description: str | None
+    experiment_count: int | None
+    status: str
+    error: str | None
+    #: "local" (a receipt here) or "cluster" (found only on its host).
+    origin: str
+    submitted_from: str | None
+    #: What it is doing now (a live listing), or why that is unknown.
+    now: str | None
+    problem: str | None
+    #: Every `resume` of it: attempt, status, and its experiments.
+    attempts: list[dict[str, Any]]
+
+
+class UnreachableHost(FromDomain):
+    name: str
+    reason: str
+
+
+class MissionList(Page[Mission], Reported):
+    #: Hosts of the hosts file that could not be listed (`all_hosts`).
+    unreachable_hosts: list[UnreachableHost]
+
+
+class ExperimentState(FromDomain):
+    """How one experiment, or setup step, stands (`services.status.Row`)."""
+
+    name: str
+    #: Its overrides as text, and as its table records them (`{address,
+    #: value}` each; None for a step).
+    values: str
+    variant: list[dict[str, Any]] | None
+    state: str
+    detail: str
+    #: The attempt the state is about (None for a step).
+    attempt: int | None
+    #: The state is the scheduler's (the job is in its queue).
+    live: bool
+    in_queue: bool
+    waiting: str | None
+    config_file: str | None
+
+
+class MissionStatus(Reported):
+    mission: Mission
+    host: Host
+    #: Why its experiments could not be read (then both lists are empty).
+    problem: str | None
+    experiments: list[ExperimentState]
+    steps: list[ExperimentState]
+
+
+class Attempt(FromDomain):
+    """One job that ran an experiment (`services.control.TaskJob`)."""
+
+    attempt: int
+    #: The scheduler's reference of the job.
+    job_ref: str
+    #: Its log, relative to the mission's directory.
+    log: str
+
+
+class ExperimentCheckpoint(FromDomain):
+    """A complete checkpoint on the host (`services.checkpoints.FoundCheckpoint`)."""
+
+    path: str
+    iteration: int | None
+    total_iterations: int | None
+
+
+class ExperimentDetail(Reported):
+    host: Host
+    experiment: ExperimentState = Field(validation_alias="row")
+    #: The record its state was read from, when there is one.
+    record: dict[str, Any] | None
+    #: The session config it ran; None when its host does not have it.
+    config: dict[str, Any] | None
+    #: That config file's text, exactly as it is on its host (as the
+    #: launcher compiled it for this experiment).
+    config_text: str | None
+    attempts: list[Attempt]
+    checkpoints: list[ExperimentCheckpoint]
+
+
+@domain_route(router, "/missions", MissionList)
+def list_missions(since: str | None = None, name: str | None = None, live: bool = False,
+                  active: bool = False, all_hosts: bool = False, cursor: str | None = None,
+                  limit: int = Query(50), reading: Reading = Depends()):
+    """Every mission launched from here, newest first (`all_hosts`: and
+    those found on every host); `live` adds what each is doing now."""
+    from naavik.launcher.actions.listing import list_missions as listed
+
+    found = listed(**reading.arguments, since=since, name=name, live=live, active=active,
+                   all_hosts=all_hosts)
+    items, next_cursor = page(found.views, lambda view: view.batch_id, cursor=cursor, limit=limit)
+    return {"items": items, "next_cursor": next_cursor,
+            "unreachable_hosts": found.unreachable_hosts}
+
+
+@domain_route(router, "/missions/{mission}", MissionStatus)
+def mission_status(mission: str, reading: Reading = Depends()):
+    """A mission's experiments and setup steps, read on its host and queue."""
+    from naavik.launcher.actions.listing import mission_status as status
+
+    return status(mission, **reading.arguments)
+
+
+#: An experiment's routes: `/missions/MISSION/experiments/JOB/RECIPE/NNN`.
+#: Its streams are registered before the experiment itself, so that
+#: `.../events` and `.../output` are never read as part of its name (an
+#: experiment's name ends with its number).
+EXPERIMENT = "/missions/{mission}/experiments/{experiment:path}"
+
+
+@domain_stream(router, "/missions/{mission}/events")
+def mission_events(mission: str):
+    """The mission's own events, as launch, resume and cancel write them."""
+    from naavik.launcher.actions.listing import mission_events as events
+
+    return events(mission, receipts_dir=None)
+
+
+@domain_stream(router, f"{EXPERIMENT}/events")
+def experiment_events(mission: str, experiment: str, reading: Reading = Depends()):
+    """The events of an experiment's session, read on its host; 404 until
+    its session has started."""
+    from naavik.launcher.actions.experiments import experiment_events as events
+
+    return events(mission, experiment, **reading.arguments).store
+
+
+@domain_stream(router, f"{EXPERIMENT}/output", snapshot=False)
+def experiment_output(mission: str, experiment: str, attempt: int | None = None,
+                      tail: Annotated[int | None, Query(ge=0)] = None,
+                      reading: Reading = Depends()):
+    """An experiment's raw output (its latest attempt's, or `attempt`'s) as
+    `output.text` events, its terminal codes and carriage returns kept;
+    with `tail`, from a line's start in about its last `tail` bytes."""
+    from naavik.launcher.actions.experiments import experiment_log
+
+    output = experiment_log(mission, experiment, attempt=attempt, **reading.arguments).output
+    return StreamFrom(output, output.tail_cursor(tail) if tail is not None else None)
+
+
+@domain_route(router, EXPERIMENT, ExperimentDetail)
+def experiment_detail(mission: str, experiment: str, reading: Reading = Depends()):
+    """One experiment: its state, record, config, attempts and checkpoints."""
+    from naavik.launcher.actions.experiments import experiment_detail as detail
+
+    return detail(mission, experiment, **reading.arguments)
+
+
+class CheckpointView(FromDomain):
+    """A complete checkpoint (`services.checkpoints.FoundCheckpoint`), from
+    its manifest."""
+
+    path: str
+    iteration: int | None
+    total_iterations: int | None
+    #: When it was written (ISO 8601); None when its manifest does not say.
+    created_at: str | None
+
+
+class ExperimentCheckpointsView(FromDomain):
+    """An experiment, what it varied, and its complete checkpoints by iteration."""
+
+    experiment: str
+    #: [{address, value}], as its plan has them.
+    variant: list[dict[str, Any]]
+    checkpoints: list[CheckpointView]
+
+
+class MissionCheckpointsView(Reported):
+    """A mission's checkpoints (`actions.experiments.MissionCheckpoints`)."""
+
+    mission: str
+    where: str
+    experiments: list[ExperimentCheckpointsView]
+
+
+@domain_route(router, "/missions/{mission}/checkpoints", MissionCheckpointsView)
+def mission_checkpoints(mission: str, request: Request, reading: Reading = Depends(),
+                        fetched_copy: bool = False):
+    """Every complete checkpoint of the mission's experiments, read where it
+    ran (read-only), or (`fetched_copy`) from its copy in the repository's
+    `hpc-results/`, as `naavik checkpoints` does."""
+    from naavik.launcher.actions.experiments import fetch_destination, mission_checkpoints as listed
+
+    repository = Path(request.app.state.settings.repository).resolve()
+    found = listed(mission, **reading.arguments,
+                   fetched=fetch_destination(repository) if fetched_copy else None)
+    return MissionCheckpointsView(mission=found.mission, where=found.where, experiments=[
+        ExperimentCheckpointsView(experiment=item.experiment, variant=[dict(entry) for entry in item.variant],
+                                  checkpoints=[CheckpointView.model_validate(checkpoint._asdict())
+                                               for checkpoint in item.checkpoints])
+        for item in found.experiments])
+
+
+class FailedExperimentView(FromDomain):
+    """A failed experiment (`actions.experiments.FailedExperiment`)."""
+
+    experiment: str
+    attempt: int | None
+    state: str
+    detail: str
+    #: Its recorded error, whole; None when it has none.
+    error: str | None
+
+
+class FailureGroupView(FromDomain):
+    """Experiments that failed the same way (`FailureGroup`)."""
+
+    signature: str
+    experiments: list[FailedExperimentView]
+
+
+class MissionFailuresView(Reported):
+    """A mission's failed experiments grouped, the largest group first
+    (`actions.experiments.MissionFailures`)."""
+
+    mission: str
+    groups: list[FailureGroupView]
+    #: Why its experiments could not be read; then no group.
+    problem: str | None
+
+
+@domain_route(router, "/missions/{mission}/failures", MissionFailuresView)
+def mission_failures(mission: str, reading: Reading = Depends()):
+    """The mission's failed experiments grouped by how they failed, as
+    `naavik failures` prints them (read with its status; no log read)."""
+    from naavik.launcher.actions.experiments import mission_failures as grouped
+
+    return grouped(mission, **reading.arguments)
+
+
+class RunGpuHoursView(FromDomain):
+    """One run (an attempt) of a mission and its GPU time (`RunGpuHours`)."""
+
+    run_id: str
+    experiment: str | None
+    attempt: int
+    #: The distinct GPUs its workers used (0: on CPUs).
+    gpus: int
+    state: str
+    #: None when its record has no time to end it at.
+    gpu_hours: float | None
+    #: Counted to now (running) or to its last event (ended without its end).
+    open_ended: bool
+
+
+class MissionGpuHoursView(FromDomain):
+    """A mission's GPU time from this machine's run registry
+    (`actions.experiments.MissionGpuHours`)."""
+
+    mission: str
+    gpu_hours: float
+    runs: list[RunGpuHoursView]
+    #: Its experiments with a run here (a host's arrive with `naavik runs sync`).
+    experiments_with_runs: int
+    #: How many experiments it has; None without its receipt here.
+    experiment_count: int | None
+    registry: str
+
+
+@domain_route(router, "/missions/{mission}/gpu-hours", MissionGpuHoursView)
+def mission_gpu_hours(mission: str, registry: Path = Depends(run_registry)):
+    """The GPU time of every run of the mission in this machine's run
+    registry, as `naavik gpu-hours` prints it."""
+    from naavik.launcher.actions.experiments import mission_gpu_hours as counted
+
+    return counted(mission, receipts_dir=None, registry=registry)
+
+
+class ExperimentDiskUseView(FromDomain):
+    experiment: str
+    kib: int
+
+
+class MissionDiskUseView(Reported):
+    """How much disk a mission takes on its host
+    (`actions.experiments.MissionDiskUse`), the largest experiment first."""
+
+    mission: str
+    host: str
+    batch_dir: str
+    #: The whole mission directory, in KiB; None when it is not there.
+    kib: int | None
+    experiments: list[ExperimentDiskUseView]
+    #: Why it could not be read (its directory gone).
+    problem: str | None
+
+
+@domain_route(router, "/missions/{mission}/disk-use", MissionDiskUseView)
+def mission_disk_use(mission: str, reading: Reading = Depends()):
+    """The mission's disk use, read on its host with one `du -sk`, as
+    `naavik disk-use` prints it."""
+    from naavik.launcher.actions.experiments import mission_disk_use as measured
+
+    return measured(mission, **reading.arguments)
+
+
+class AfterMissionView(FromDomain):
+    """A mission another runs after, and the jobs of it that one waited for
+    when it was launched (none: it had ended)."""
+
+    mission: str
+    jobs: list[str]
+
+
+class MissionChainView(FromDomain):
+    """What a mission runs after and what runs after it
+    (`actions.missions.MissionChain`), from the receipts here."""
+
+    mission: str
+    after: list[AfterMissionView]
+    #: Missions launched from here that run after it, newest first.
+    runs_after_it: list[str]
+
+
+@domain_route(router, "/missions/{mission}/chain", MissionChainView)
+def mission_chain(mission: str):
+    """The missions it runs after (`after`) and those that run after it."""
+    from naavik.launcher.actions.missions import mission_chain as chained
+
+    return chained(mission, receipts_dir=None)

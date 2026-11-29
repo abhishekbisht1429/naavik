@@ -282,13 +282,16 @@ position is converted to the topology-independent form.
 ## Extend
 
 To continue a training session from its latest checkpoint with changed,
-extension-safe hyperparameters, extend it. naavik has no `extend` yet: run
-the engine yourself (see [Running the engine from Python](../reference/engine.md)),
+extension-safe hyperparameters, extend it. For a mission's finished
+experiments, `naavik extend MISSION --override PATH=VALUE ...` does it as a
+new attempt of the mission ([Extending finished
+experiments](08-missions.md#extending-finished-experiments-extend)).
+Otherwise, run the engine yourself (see [Running the engine from Python](../reference/engine.md)),
 naming the session directory (`--extend-session`, from its latest
 checkpoint, said in the log) or a checkpoint
 (`--extend-session-from-checkpoint`), with overrides relative to the
 session. A mission's experiment's session is under its mission directory,
-`tasks/<experiment>/sessions/session_<time>/`; the extension runs outside the
+`tasks/<experiment>/sessions/session_<time>/`; an extension run this way is outside the
 mission, so `naavik status` does not show it (the
 [run registry](13-run-registry.md) records it):
 

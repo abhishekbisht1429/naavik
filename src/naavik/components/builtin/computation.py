@@ -14,7 +14,7 @@ import contextlib
 import copy
 from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Annotated, Any, override
 
 import torch
 from torch import nn
@@ -28,6 +28,7 @@ from naavik.components import (
     step,
 )
 from naavik.components.importing import import_object
+from naavik.components.json_schema import ChoosesCode
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -136,7 +137,7 @@ class LoadBatchConfig:
     would be ignored."""
 
     key: str | None = None
-    fields: Any = None
+    fields: list[str] | dict[str, str | int] | None = None
     non_blocking: bool = False
 
     def __post_init__(self):
@@ -252,10 +253,10 @@ class CallConfig:
     """How a call takes its inputs from, and puts its result into, the
     iteration context."""
 
-    outputs: Any
-    args: Any = ()
-    kwargs: Any = field(default_factory=dict)
-    constants: Any = field(default_factory=dict)
+    outputs: str | list[str] | dict[str, str | int]
+    args: list[str | list[str]] = ()
+    kwargs: dict[str, str] = field(default_factory=dict)
+    constants: dict[str, Any] = field(default_factory=dict)
     no_grad: bool = False
 
     def __post_init__(self):
@@ -562,8 +563,8 @@ def _resolve_function(name: Any, init: Mapping[str, Any]):
 
 @dataclass(kw_only=True)
 class ComputeConfig(CallConfig):
-    function: str
-    init: Any = None
+    function: Annotated[str, ChoosesCode()]
+    init: dict[str, Any] | None = None
     """Constructor arguments; present (even `{}`) means "construct once"."""
     training: bool | None = None
     """The module's train/eval mode; None: eval in an analysis session,

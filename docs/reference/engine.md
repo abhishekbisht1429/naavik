@@ -114,9 +114,9 @@ relative to the session: `metrics_recorder.call_every=25`,
 form also takes `sessions[0].metrics_recorder.call_every=25`; on a session file that
 form is refused with the path to write.
 
-Values are read by OmegaConf, not as YAML as `naavik run --override` reads
-them: `3e-4` is the number 0.0003 here but the string `"3e-4"` for
-`naavik run`. Write `3.0e-4`, a number in both.
+Values are read by OmegaConf, as session files, mission files and `naavik
+run --override` are: `3e-4` is the number 0.0003 in all of them; quote it
+(`'3e-4'`) for the string.
 
 A mission passes some of these options to every experiment through
 `base.engine_options` (`--heartbeat-timeout`, `--stop-sync-grace-period`,

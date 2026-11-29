@@ -1,0 +1,110 @@
+"""A mission file's text previewed before it is saved or committed: the
+experiments it would launch on a host, every problem located, and what
+only blocks launching it (not committed as it is, uncommitted changes)."""
+
+from __future__ import annotations
+
+import copy
+
+import pytest
+import torch
+import yaml
+
+from tests.launcher.test_host_end_to_end import here, repo  # noqa: F401 (fixture)
+from tests.hpc.test_end_to_end import environment, session  # noqa: F401 (fixture)
+from naavik.launcher.actions.hosts import HostSelection
+from naavik.launcher.actions.missions import preview_mission
+from naavik.launcher.actions.reporting import RecordingReporter
+from naavik.launcher.errors import Item, ProblemKind
+from naavik.launcher.__main__ import WorkstationFacts
+
+pytestmark = pytest.mark.skipif(
+    not torch.distributed.is_available() or not torch.distributed.is_gloo_available(),
+    reason="the code check runs the session's components",
+)
+
+
+def preview(root, targets, mission):
+    return preview_mission(mission, "batch.yaml", repository_root=root,
+                           selection=HostSelection(hosts_file=targets, host="cluster"),
+                           facts_for=WorkstationFacts, report=RecordingReporter())
+
+
+def committed(root) -> dict:
+    return yaml.safe_load((root / "batch.yaml").read_text())
+
+
+def in_current_names(mission: dict) -> dict:
+    """The fixture's mission file (earlier key names) as the builder writes it."""
+    mission = copy.deepcopy(mission)
+    jobs = mission.pop("groups")
+    for job in jobs.values():
+        job["recipes"] = job.pop("experiments")
+        for recipe in job["recipes"]:
+            recipe["vary"] = recipe.pop("matrix")
+    mission["jobs"] = jobs
+    return mission
+
+
+def test_the_committed_mission_previews_its_experiments_with_no_problem(tmp_path, here):
+    root = repo(tmp_path, session(tmp_path / "progress"), [1, 2])
+    result = preview(root, here, committed(root))
+    assert [task.name for task in result.experiments] == ["cpu/seeds/000", "cpu/seeds/001"]
+    assert result.problems == ()
+
+
+def test_an_unsaved_change_is_previewed_and_only_its_launch_is_blocked(tmp_path, here):
+    root = repo(tmp_path, session(tmp_path / "progress"), [1, 2])
+    mission = committed(root)
+    mission["groups"]["cpu"]["experiments"][0]["matrix"][0]["values"] = [1, 2, 3]
+    (root / "notes.txt").write_text("not committed")
+    result = preview(root, here, mission)
+    assert len(result.experiments) == 3
+    assert {problem.kind for problem in result.problems} == {ProblemKind.LAUNCH_ONLY}
+    texts = " ".join(problem.message for problem in result.problems)
+    assert "differs from its committed version" in texts and "uncommitted changes" in texts
+
+
+def test_a_mission_file_not_committed_yet_is_previewed(tmp_path, here):
+    root = repo(tmp_path, session(tmp_path / "progress"), [1])
+    mission = copy.deepcopy(committed(root))
+    result = preview_mission(mission, "missions/new.yaml", repository_root=root,
+                             selection=HostSelection(hosts_file=here, host="cluster"),
+                             facts_for=WorkstationFacts, report=RecordingReporter())
+    assert len(result.experiments) == 1
+    (problem,) = result.problems
+    assert problem.kind is ProblemKind.LAUNCH_ONLY and "not committed" in problem.message
+
+
+def test_a_vary_row_naming_a_component_the_session_lacks_is_located_at_its_row(tmp_path, here):
+    root = repo(tmp_path, session(tmp_path / "progress"), [1])
+    mission = in_current_names(committed(root))
+    mission["jobs"]["cpu"]["recipes"][0]["vary"].append({"component": "no_such_component", "path": "every", "values": [1]})
+    result = preview(root, here, mission)
+    assert result.experiments == ()
+    located = [problem for problem in result.problems if problem.location is not None]
+    (problem,) = located
+    assert problem.kind is ProblemKind.INVALID_VALUE
+    assert problem.location.path == ("jobs", "cpu", "recipes", Item(0, "seeds"), "vary", Item(1))
+
+
+def test_an_analysis_draft_has_a_recipe_per_set_of_picked_iterations(tmp_path):
+    from tests.launcher.test_from_mission import SOURCE
+    from tests.launcher.test_launch_session import project
+    from naavik.launcher.actions.missions import analysis_draft
+    from naavik.launcher.errors import HpcError
+
+    root = project(tmp_path)
+    draft = analysis_draft(root / "configs/model/base.yaml", SOURCE,
+                           {"cpu/seeds/000": [4, 2], "cpu/seeds/001": [2, 4], "cpu/seeds/002": [4]})
+    (job,) = draft["jobs"].values()
+    assert job["recipes"] == [
+        {"name": "at-2-4", "from_mission": {"id": SOURCE, "experiments": ["cpu/seeds/000", "cpu/seeds/001"],
+                                            "checkpoint": [2, 4]}},
+        {"name": "at-4", "from_mission": {"id": SOURCE, "experiments": ["cpu/seeds/002"], "checkpoint": [4]}}]
+    assert draft["base"] == {"config_file": "configs/model/base.yaml"}
+    for mission_id, picks, message in ((SOURCE, {}, "no checkpoint was picked"),
+                                       ("arch", {"a": [1]}, "must be a mission id"),
+                                       (SOURCE, {"a": [1.5]}, "whole numbers")):
+        with pytest.raises(HpcError, match=message):
+            analysis_draft(root / "configs/model/base.yaml", mission_id, picks)

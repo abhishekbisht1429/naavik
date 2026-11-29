@@ -31,6 +31,10 @@ class SchedulerBundle:
     #: RemoteExecutor -> {job or array element id: state} of all the user's
     #: queued and running jobs, in one call.
     user_job_states: Callable[[Any], dict] | None = None
+    #: (RemoteExecutor, settings) -> `ports.SchedulerUsage`: the host's GPUs as the
+    #: scheduler sees them and this user's queued and running jobs (None:
+    #: the scheduler cannot say).
+    usage: Callable[[Any], Any] | None = None
     #: File name suffix of the rendered job scripts (Slurm: `.sbatch`).
     script_suffix: str = ".sh"
     #: Job name -> how to look for a job whose submission had an uncertain
@@ -72,6 +76,7 @@ def _slurm() -> SchedulerBundle:
         owner_probe=slurm_submitter.RemoteOwnerProbe,
         job_states=slurm_submitter.job_states,
         user_job_states=slurm_submitter.user_job_states,
+        usage=slurm_submitter.usage,
         script_suffix=".sbatch",
         reconcile_hint=slurm_submitter.reconcile_hint,
     )
@@ -120,6 +125,7 @@ def _host() -> SchedulerBundle:
         owner_probe=host_submitter.owner_probe,
         job_states=host_submitter.job_states,
         user_job_states=host_submitter.user_job_states,
+        usage=host_submitter.usage,
         reconcile_hint=host_submitter.reconcile_hint,
         target_check=host_submitter.target_check,
         extra_files=host_submitter.extra_files,
