@@ -399,6 +399,15 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     listed.add_argument("--json", action="store_true", help="print JSON instead of a table")
     receipts(listed)
     host_options(listed)
+    failures = add("failures", help="a mission's failed experiments, grouped by how they failed",
+                   description="Group a mission's failed experiments by their error: the last line of "
+                               "the exception each one's record holds, with numbers, paths and hex ids "
+                               "masked; those without one (killed, or ended without a record) by their "
+                               "state. Read from the mission's status (no log is read).")
+    failures.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+    failures.add_argument("--json", action="store_true", help="print JSON instead of groups")
+    receipts(failures)
+    host_options(failures)
     annotate = add("annotate", help="star, tag or note a mission, an experiment or a run",
                    description="Change one annotation on a mission, one of its experiments, or a run: "
                                "a star, a tag, or its note (one per target; a new one replaces it). "
@@ -937,6 +946,38 @@ def _checkpoints(args) -> int:
     return 0
 
 
+def failures_json(found) -> dict:
+    """A `MissionFailures` as `naavik failures --json` prints it."""
+    return {"mission": found.mission, "problem": found.problem, "groups": [
+        {"signature": group.signature, "experiments": [
+            {"experiment": item.experiment, "attempt": item.attempt, "state": item.state,
+             "detail": item.detail, "error": item.error} for item in group.experiments]}
+        for group in found.groups]}
+
+
+def _failures(args) -> int:
+    from naavik.launcher.actions.experiments import mission_failures
+
+    found = mission_failures(args.batch_id, receipts_dir=args.receipts, selection=_selection(args),
+                             report=_REPORT)
+    if args.json:
+        print(json.dumps(failures_json(found), indent=2))
+        return 0
+    if found.problem:
+        raise HpcError(found.problem)
+    if not found.groups:
+        print(f"{found.mission}: no experiment failed")
+        return 0
+    for group in found.groups:
+        count = len(group.experiments)
+        print(f"{count} experiment{'' if count == 1 else 's'}: {group.signature}")
+        for item in group.experiments:
+            # The detail of one with an error is that error's line, the signature already.
+            detail = f"  {item.detail}" if item.detail and not item.error else ""
+            print(f"  {item.experiment}  {item.state}{detail}")
+    return 0
+
+
 def annotations_json(item) -> dict:
     """An `Annotations` as `naavik annotations --json` prints it."""
     return {"target": item.target, "starred": item.starred, "tags": list(item.tags),
@@ -1135,6 +1176,8 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
             return _events(args)
         if args.command == "checkpoints":
             return _checkpoints(args)
+        if args.command == "failures":
+            return _failures(args)
         if args.command == "annotate":
             return _annotate(args)
         if args.command == "annotations":

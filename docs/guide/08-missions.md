@@ -939,6 +939,27 @@ experiment's exit status. Environment build and data preparation logs show
 each step, whom they are waiting for when another job holds the lease, and,
 on failure, a single `FAILED:` line.
 
+### What failed, and how: `failures`
+
+```text
+$ naavik failures arch-20261118T090000Z-9e04101571a2
+3 experiments: RuntimeError: CUDA out of memory. Tried to allocate <n> GiB on device <n>
+  short/base/001  failed (exit 1)
+  short/base/004  failed (exit 1)
+  long/full/002  failed (exit 1)
+1 experiment: failed (exit 137)
+  long/full/000  failed (exit 137)
+```
+
+Groups a mission's failed experiments by how they failed: the last line of
+the exception each one's record holds, with numbers, paths and hex ids
+masked (`<n>`, `<path>`, `<hex>`), so the same failure with different
+values is one group. One without a recorded error (killed from outside,
+such as by the kernel when out of memory, or a job that ended without a
+record) is grouped by its state. It reads what `status` reads, so it
+connects once and reads no log; `--json` gives each experiment's whole
+error.
+
 ### Stars, tags and notes: `annotate`
 
 ```bash

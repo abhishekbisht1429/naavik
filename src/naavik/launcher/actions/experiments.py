@@ -14,6 +14,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import re
 import socket
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -596,3 +597,84 @@ def mission_checkpoints(mission: str, *, receipts_dir: Path | None, selection: H
         ExperimentCheckpoints(name, tuple(variants.get(name, ())), tuple(sorted(
             found_checkpoints.get(name, []), key=lambda item: (item.iteration is None, item.iteration or 0, item.path))))
         for name in names))
+
+
+# Failure triage ---------------------------------------------------------------------------------
+
+
+_PATH = re.compile(r"""(?:~|\.{1,2})?/[^\s'"(),:]+""")
+_HEX = re.compile(r"\b(?:0x)?(?=[0-9a-f]*\d)[0-9a-f]{8,}\b", re.IGNORECASE)
+_NUMBER = re.compile(r"\b\d+(?:\.\d+)?\b")
+
+
+def error_signature(error: str) -> str:
+    """What an experiment's recorded `error` (a formatted exception) says,
+    with what differs between experiments failing the same way masked: its
+    last line (`Type: message`), with paths as `<path>`, hex ids as `<hex>`
+    and numbers as `<n>`."""
+    lines = [line.strip() for line in error.strip().splitlines() if line.strip()]
+    last = lines[-1] if lines else ""
+    return _NUMBER.sub("<n>", _HEX.sub("<hex>", _PATH.sub("<path>", last)))
+
+
+@dataclass(frozen=True)
+class FailedExperiment:
+    experiment: str
+    #: The attempt its state is about (None when its row does not say).
+    attempt: int | None
+    #: Its status row's state and detail (such as where its log is).
+    state: str
+    detail: str
+    #: Its recorded error, whole; None when it has none.
+    error: str | None
+
+
+@dataclass(frozen=True)
+class FailureGroup:
+    """Experiments that failed the same way: the same error signature, or,
+    without a recorded error, the same state."""
+
+    signature: str
+    experiments: list[FailedExperiment]
+
+
+@dataclass(frozen=True)
+class MissionFailures:
+    mission: str
+    #: The groups, the largest first (then in the order of their first experiment).
+    groups: list[FailureGroup]
+    #: Why the mission's experiments could not be read; then no group.
+    problem: str | None = None
+
+
+def _failed(state: str) -> bool:
+    from naavik.launcher.services.status import TERMINAL_STATES
+
+    return (state.startswith("failed") or state == "ended without a record"
+            or state in TERMINAL_STATES - {"completed", "cancelled"})
+
+
+def mission_failures(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
+                     report: Reporter) -> MissionFailures:
+    """A mission's failed experiments grouped by how they failed, from the
+    same status `mission_status` reads (each one's record and state; no log
+    is read)."""
+    from naavik.launcher.actions.listing import mission_status
+    from naavik.launcher.services.status import is_task
+
+    status = mission_status(mission, receipts_dir=receipts_dir, selection=selection, report=report)
+    if status.rows is None:
+        return MissionFailures(status.receipt.get("batch_id", mission), [], status.problem)
+    groups: dict[str, list[FailedExperiment]] = {}
+    for row in status.rows:
+        if not is_task(row, status.receipt) or not _failed(row.state):
+            continue
+        error = (row.record or {}).get("error") or None
+        # Without an error (killed, or no record), the state says how: its exit
+        # status, or the scheduler's ("timeout", "ended without a record").
+        signature = (error_signature(error) if error else "") or row.state
+        groups.setdefault(signature, []).append(
+            FailedExperiment(row.name, row.attempt, row.state, row.detail, error))
+    ordered = sorted(groups.items(), key=lambda item: -len(item[1]))      # stable: first seen first
+    return MissionFailures(status.receipt.get("batch_id", mission),
+                           [FailureGroup(signature, items) for signature, items in ordered])
