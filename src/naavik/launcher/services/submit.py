@@ -139,11 +139,14 @@ def submit(
         progress: Callable[[str], None] = lambda message: None,
         receipt_info: dict | None = None,
         cancellation: Cancellation | None = None,
+        after: tuple[str, ...] = (),
 ) -> Receipt:
     """`review` sees the summary (uploads, sizes) and may decline; by default
     it declines an upload above `upload_limit`. `confirm` is a plain yes/no.
     `cancellation` is checked at the review and before each upload: the
-    receipt records where it stopped (OperationCancelled)."""
+    receipt records where it stopped (OperationCancelled). `after`: job
+    references (of missions this one runs after) every job waits for, on
+    top of its own (`actions.missions.jobs_to_wait_for`)."""
     environment = EnvironmentCache(plan, filesystem, executor)
     preparer = DataPreparer(plan, filesystem, executor)
     uploader = DataUploader(plan, filesystem, transfer, probe, owner or {})
@@ -152,7 +155,7 @@ def submit(
         with MissionLock(receipt.path, operation="launch") as lock:
             _submit(plan, manifest_raw, receipt, environment, preparer, uploader,
                     stager, filesystem, executor, submitter, transfer, probe,
-                    upload_limit, confirm, review, progress, cancellation)
+                    upload_limit, confirm, review, progress, cancellation, after)
             if receipt.status == receipts.SUBMITTED:
                 lock.emit(MissionSubmitted(
                     tuple(task.name for task in plan.tasks),
@@ -194,7 +197,7 @@ def _record_interrupt(receipt: Receipt, submitter: SchedulerSubmitter) -> None:
 
 def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager,
             filesystem, executor, submitter, transfer, probe, upload_limit, confirm,
-            review, progress, cancellation=None) -> Receipt:
+            review, progress, cancellation=None, after: tuple[str, ...] = ()) -> Receipt:
     skipped: set[str] = set()       # nodes whose work is already done
     try:
         if environment.managed and plan.preflight["interpreter"].get("identity"):
@@ -297,8 +300,10 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
         script = f"{plan.batch_dir}/{script_path(get_scheduler(plan.scheduler), node)}"
         receipt.node_submitting(node.id)
         try:
+            # Every job waits for those it runs after: a job whose own
+            # dependency was done already (setup skipped) would start first.
             job_ref = submitter.submit(
-                node, script, [refs[dep] for dep in node.depends_on if dep in refs])
+                node, script, [*after, *(refs[dep] for dep in node.depends_on if dep in refs)])
         except SubmissionUncertain as error:
             receipt.node_unknown(node.id)
             _cancel_recorded(receipt, submitter)

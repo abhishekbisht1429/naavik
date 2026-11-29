@@ -519,3 +519,16 @@ def test_listed_iterations_are_read_strictly(checkpoint, message):
     manifest["jobs"]["eval"]["recipes"][0]["from_mission"]["checkpoint"] = checkpoint
     with pytest.raises(PlanError, match=rf"from_mission.checkpoint {message}"):
         parse_mission_file(manifest, "m.yaml")
+
+
+def test_the_checkpoints_of_a_mission_it_runs_after_cannot_be_chosen(tmp_path):
+    manifest = dict(mission(), after=[SOURCE])
+    port = Port()
+    with pytest.raises(PlanError) as raised:
+        compile_with(tmp_path, manifest, port)
+    (problem,) = [item for item in raised.value.located if "runs after" in item.message]
+    assert problem.message.startswith(f"jobs.eval.recipes[test-set].from_mission.id: {SOURCE} is a mission "
+                                      "this one runs after")
+    assert "launch this analysis once it has ended" in problem.message
+    assert (problem.kind.value, str(problem.location)) == ("conflict", "jobs.eval.recipes[test-set].from_mission.id")
+    assert port.calls == []                               # its checkpoints are not asked for

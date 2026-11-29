@@ -183,6 +183,10 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                                  help="with --session: set PATH (in the session) or "
                                       "component:PATH to VALUE, read as YAML; repeatable")
             command.add_argument("--note", help="with --session: why this mission runs")
+            command.add_argument("--after", action="append", default=[], metavar="MISSION",
+                                 help="with --session: start only after this mission's jobs "
+                                      "succeeded, on the same host (repeatable; a mission file "
+                                      "says it as `after:`)")
             command.add_argument("--gpus", type=int,
                                  help="with --session: GPUs for the experiment "
                                       "(default: quick_run_defaults)")
@@ -786,7 +790,7 @@ def _launch_session(args) -> int:
     mission, profile = compile_session_mission(
         Path(args.session), _selection(args), facts_for=WorkstationFacts, report=_REPORT,
         overrides=args.override, note=args.note, gpus=args.gpus, walltime=args.walltime,
-        fresh_env=args.fresh_env)
+        fresh_env=args.fresh_env, after=args.after)
     status, receipt = _launch(profile, mission, review=_review(args.yes, only_over_limit=True))
     task = mission.plan.tasks[0].name
     if status != 0 or receipt is None or args.detach:
@@ -1299,6 +1303,9 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
             return _launch_session(args)
         if args.command == "launch" and args.batch is None:
             raise HpcError("naavik launch needs MISSION_FILE or --session CONFIG")
+        if args.command == "launch" and args.after:
+            raise HpcError("--after is for --session; a mission file says what it runs after "
+                           "as its top-level `after:` list")
         if args.command == "init":
             return _init(args)
         profile = _profile(args)

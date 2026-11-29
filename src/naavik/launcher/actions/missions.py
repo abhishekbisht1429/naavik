@@ -289,12 +289,14 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
                             overrides: Sequence[str] = (), note: str | None = None,
                             gpus: int | None = None, walltime: str | None = None,
                             fresh_env: bool = False, cancellation: Cancellation | None = None,
-                            override_entries: Sequence[Mapping] = (), fetch_here: bool = True):
+                            override_entries: Sequence[Mapping] = (), fetch_here: bool = True,
+                            after: Sequence[str] = ()):
     """A session file as a mission of one experiment, built from its
     repository's project file: (CompiledMission, host profile).
     `override_entries`: overrides as a recipe holds them, after
     `overrides` (the command line's). `fetch_here`: data the host uploads
-    is fetched on this machine when it is missing (False: only checked)."""
+    is fetched on this machine when it is missing (False: only checked).
+    `after`: the missions it runs after (a mission file's `after`)."""
     from naavik.launcher.compile.compiler import compile_plan
     from naavik.launcher.config.schema import PROJECT_FILE
     from naavik.launcher.ports.targets import target_of_profile
@@ -311,7 +313,7 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     manifest = quick_run.run_manifest(
         config=relative, project=PROJECT_FILE, run_defaults=project.run_defaults,
         overrides=list(overrides), note=note, gpus=gpus, walltime=walltime,
-        override_entries=list(override_entries))
+        override_entries=list(override_entries), after=list(after))
     label = f"naavik launch --session {relative}"
     compiled = compile_plan(
         manifest_path=label, repository=repository, profile=profile,
@@ -497,6 +499,63 @@ def _told(review, report: Reporter):
     return reviewed
 
 
+@dataclass(frozen=True)
+class AfterMission:
+    """A mission another runs after, and its jobs still queued or running
+    (those the new one's jobs wait for; none: it ended)."""
+
+    mission: str
+    jobs: tuple[str, ...]
+
+
+def jobs_to_wait_for(profile, after: Sequence[str], *, receipts_dir: Path | None = None,
+                     report: Reporter) -> list[AfterMission]:
+    """For a mission that runs after `after` (mission ids) on `profile`'s
+    host: each one's jobs not yet ended, which the new mission's jobs wait
+    for (the scheduler's "after these succeeded"). HpcError when one has no
+    receipt here, was launched elsewhere (job references mean nothing on
+    another host), or has an experiment that ended other than done
+    (failed, interrupted, cancelled...): it did not succeed, so the new one
+    must not run after it."""
+    from naavik.launcher.actions.listing import mission_status
+    from naavik.launcher.actions.receipts import load_receipt, queued_states
+    from naavik.launcher.errors import NotFound
+    from naavik.launcher.ports.targets import target_of_profile
+    from naavik.launcher.scheduler import get_scheduler
+    from naavik.launcher.services.status import TERMINAL_STATES
+
+    found = []
+    here = target_of_profile(profile).receipt_fields()
+    executor = host_ports(profile, report)["executor"] if after else None
+    for mission in after:
+        try:
+            _, receipt = load_receipt(mission, receipts_dir)
+        except NotFound:
+            raise HpcError(f"after: {mission} has no receipt on this machine; a mission runs after "
+                           "missions launched from here") from None
+        if receipt.get("status") != "submitted":
+            raise HpcError(f"after: {mission} was not submitted ({receipt.get('status')})")
+        if any(receipt.get(key) != value for key, value in here.items()) or (
+                receipt.get("scheduler", profile.scheduler) != profile.scheduler):
+            raise HpcError(f"after: {mission} was launched on another host; a mission runs after "
+                           f"missions on its own host ({profile.name})")
+        status = mission_status(mission, receipts_dir=receipts_dir, selection=HostSelection(), report=report)
+        if status.rows is None:
+            raise HpcError(f"after: {mission}: {status.problem}")
+        if ended := [row for row in status.experiments if not row.in_queue and row.state != "done"]:
+            raise HpcError(f"after: {len(ended)} experiment(s) of {mission} ended without succeeding ("
+                           + ", ".join(f"{row.name}: {row.state}" for row in ended[:5])
+                           + (" ..." if len(ended) > 5 else "")
+                           + "), so a mission after it must not run; resume or fix it first")
+        live = queued_states(get_scheduler(profile.scheduler), executor, receipt)
+        refs = [node["job_ref"] for node in receipt["nodes"].values() if node.get("job_ref")]
+        waiting = tuple(ref for ref in refs if any(
+            state not in TERMINAL_STATES and (element == ref or element.startswith(f"{ref}_"))
+            for element, state in live.items()))
+        found.append(AfterMission(mission, waiting))
+    return found
+
+
 def launch_mission(profile, mission: CompiledMission, *, review=None, report: Reporter,
                    cancellation: Cancellation | None = None) -> LaunchResult:
     """Stage and submit a compiled mission. The summary (experiments, jobs,
@@ -525,6 +584,10 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
         if problems:
             raise HpcError("the host cannot run this mission:\n  " + "\n  ".join(problems))
     manifest = mission.compiled.manifest
+    after = jobs_to_wait_for(profile, manifest.after, report=report) if manifest.after else []
+    for item in after:
+        report.info(f"after {item.mission}: " + (f"waits for job(s) {', '.join(item.jobs)}" if item.jobs
+                                                 else "it has ended; nothing to wait for"))
     repository = mission.repository
     snapshot_info = {}
     if plan.base_sha:
@@ -540,7 +603,7 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
         executor=ports["executor"], submitter=ports["submitter"],
         transfer=ports["transfer"], probe=ports["probe"], owner=current_process_owner(),
         upload_limit=profile.upload_limit, review=_told(review, report), progress=report.progress,
-        cancellation=cancellation,
+        cancellation=cancellation, after=tuple(ref for item in after for ref in item.jobs),
         receipt_info={
             **target_of_profile(profile).receipt_fields(),
             **snapshot_info,
@@ -549,6 +612,8 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
             "manifest": mission.label,
             **({"description": plan.description} if plan.description else {}),
             **({"selection": plan.selection} if plan.selection else {}),
+            **({"after": [{"mission": item.mission, "jobs": list(item.jobs)} for item in after]}
+               if after else {}),
             "submitted_from": socket.gethostname(),
         },
     )

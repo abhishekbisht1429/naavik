@@ -693,6 +693,40 @@ With `run_code_from: working_tree` on the host, `naavik launch --session` runs y
 working tree as it is: no commit is needed for a quick try, and the snapshot
 keeps exactly what ran.
 
+### Running after another mission: `after`
+
+```yaml
+after:
+  - arch-20261118T090000Z-9e04101571a2
+```
+
+A mission file's `after` lists missions this one runs after (a quick run
+says it as `naavik launch --session CONFIG --after MISSION`). Its jobs are
+submitted at once and wait in the queue for every job of those missions not
+yet ended; they run only once those succeeded, the scheduler's own "after
+these succeeded" (Slurm's `afterok`; the `host` scheduler's runner waits
+the same way). If one of them does not complete -- an experiment fails, is
+cancelled or stopped at its time limit -- the jobs waiting for it are
+cancelled (Slurm) or end without running (`host`), and `status` shows it.
+
+`launch` checks first: each mission named was launched from this machine
+(it has its receipt), on the same host (job references mean nothing on
+another), and none of its experiments ended without succeeding (one
+`failed`, `interrupted`, `cancelled`, or `ended without a record` would
+never let it run: resume or fix it first). A mission that has ended
+successfully is waited for by nothing. The receipt records what it waited
+for (`after`: each mission and its jobs).
+
+Every job of the mission waits, its setup job included. What runs on the
+login node (an environment built there, `prepare` steps at `location:
+login`) runs when it is launched, not after the other.
+
+A recipe cannot take its checkpoints (`from_mission`) from a mission it runs
+after: each checkpoint's path is written into the analysis config when the
+mission is compiled, and that mission's checkpoints do not exist until it
+has run. `validate` says so; launch the analysis once that mission has
+ended.
+
 ## 7. Keeping track of your missions
 
 Every `launch` leaves a **receipt**: a small JSON file describing the

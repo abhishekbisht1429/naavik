@@ -837,6 +837,17 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
     for group, recipe_index, experiment in wanted:
         origin = experiment.from_mission
         where = f"jobs.{group.name}.recipes[{experiment.name}].from_mission"
+        if origin.id in manifest.after:
+            # Its checkpoints' paths (under the session directory the engine
+            # names when it starts) do not exist before it has run.
+            problems.add(
+                f"{where}.id: {origin.id} is a mission this one runs after (`after`): its "
+                "checkpoints are written only once it has run, so they cannot be chosen now; "
+                "launch this analysis once it has ended",
+                kind=ProblemKind.CONFLICT,
+                at=Location(path=("jobs", group.name, "recipes", Item(recipe_index, experiment.name),
+                                  "from_mission", "id"), file_in_text=False))
+            continue
         if origin.id not in missions:
             missions[origin.id] = found = checkpoint_facts(origin.id)
             for problem in found.problems:

@@ -44,6 +44,7 @@ A YAML file committed in your repository; its path is the argument of
 | `base` | yes | | The session config the experiments start from, and engine options; see [base](#base). |
 | `data_sources` | no | | Config values that are datasets; see [data_sources](#data_sources). |
 | `jobs` | yes | | Experiments grouped by what each needs; see [jobs](#jobs). |
+| `after` | no | | Missions (ids, each once) this one runs after: its jobs wait for theirs, on the same host, and run only once they succeeded (`naavik launch --session --after`); see [Running after another mission](../guide/08-missions.md#running-after-another-mission-after). |
 
 `code` is required in the mission file or its project file.
 

@@ -58,7 +58,7 @@ DEFAULT_SETUP_RESOURCES = {"walltime": "01:00:00", "cpus": 4, "memory": "16G"}
 #: The keys of a mission file (`missions/*.yaml`).
 MISSION_FILE_KEYS = frozenset({
     "format_version", "name", "note", "project_file", "code_transfer", "code",
-    "python_packages", "base", "data_sources", "jobs",
+    "python_packages", "base", "data_sources", "jobs", "after",
 })
 #: The project file (`naavik-project.yaml`): what a project's batches share.
 PROJECT_FILE = "naavik-project.yaml"
@@ -621,6 +621,9 @@ class MissionFile:
     description: str | None = None
     #: Earlier names it was written with (`old -> new`), for one warning.
     renamed: tuple[str, ...] = ()
+    #: `after`: the missions (ids) whose jobs this one's wait for, on the
+    #: same host; () = none.
+    after: tuple[str, ...] = ()
 
 
 _PROFILE_KEY_MESSAGE = (
@@ -849,6 +852,8 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
                 if group is not None:
                     groups.append(group)
 
+    after = _parse_after(reader.get("after"), _child(at, "after"), f"{source}.after", problems)
+
     problems.raise_if_any()
     return MissionFile(
         version=version,
@@ -868,7 +873,31 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
         raw=dict(raw),
         description=reader.string("note"),
         renamed=tuple(renamed),
+        after=after,
     )
+
+
+def _parse_after(raw, at, where: str, problems) -> tuple[str, ...]:
+    """`after`: a list of mission ids, each once."""
+    from naavik.launcher.names import check_mission_id
+
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or not raw:
+        problems.add(f"{where} must be a non-empty list of mission ids (the missions this one runs after)",
+                     kind=_INVALID, at=_location(at))
+        return ()
+    found = []
+    for index, item in enumerate(raw):
+        problem = check_mission_id(item, f"{where}[{index}]") if isinstance(item, str) else (
+            f"{where}[{index}] must be a mission id; got {item!r}")
+        if problem:
+            problems.add(problem, kind=_INVALID, at=_location(at, Item(index)))
+        elif item in found:
+            problems.add(f"{where} names {item} twice", kind=_INVALID, at=_location(at, Item(index)))
+        else:
+            found.append(item)
+    return tuple(found)
 
 
 def _parse_group(name, raw, where, problems) -> Group | None:
