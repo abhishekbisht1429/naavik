@@ -6,7 +6,7 @@
  * metrics (the Fetch operation, without checkpoints or logs), and to fetch
  * them again. */
 
-import { Accordion, Alert, Code, Group, List, MultiSelect, Stack, Switch, TagsInput, Text, Title } from "@mantine/core";
+import { Accordion, Alert, Button, Code, CopyButton, Group, List, MultiSelect, Stack, Switch, TagsInput, Text, Title } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
@@ -177,6 +177,32 @@ function ReadFrom({ summary }: { summary: Summary }) {
   );
 }
 
+/** The command that shows the sessions compared in TensorBoard, each under
+ * its session id, to copy and run (the bridge serves no TensorBoard: it has
+ * no sign-in, so whoever runs it chooses where it listens). */
+function TensorBoardCommand({ command }: { command: string | null }) {
+  if (!command) return null;
+  return (
+    <Stack gap={4}>
+      <Group gap="xs">
+        <Text size="sm" fw={600}>
+          In TensorBoard
+        </Text>
+        <CopyButton value={command}>
+          {({ copied, copy }) => (
+            <Button size="compact-xs" variant="light" onClick={copy}>
+              {copied ? "Copied" : "Copy the command"}
+            </Button>
+          )}
+        </CopyButton>
+      </Group>
+      <Code block aria-label="The TensorBoard command">
+        {command}
+      </Code>
+    </Stack>
+  );
+}
+
 /** The missions that ran elsewhere and are not fetched here yet. */
 function NotFetched({ missions }: { missions: string[] }) {
   return (
@@ -219,6 +245,7 @@ function Comparison({ summary, search, onSearch }: { summary: Summary } & Search
       <Title order={5}>Sessions</Title>
       <DataTable rows={summary.sessions} columns={sessionColumns(summary)} rowKey={(row) => row.session_id} label="Sessions" />
       <CurvesSection summary={summary} search={search} onSearch={onSearch} />
+      <TensorBoardCommand command={summary.tensorboard_command} />
       <Accordion variant="contained">
         <Accordion.Item value="shared">
           <Accordion.Control>Shared by every session ({shared.length} keys)</Accordion.Control>

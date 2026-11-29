@@ -52,6 +52,7 @@ const SUMMARY: Model<"SummaryView"> = {
   sort: null,
   problems: ["lr0.3/s1: loss is not written by this session"],
   sources: [],
+  tensorboard_command: null,
 };
 
 function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | undefined) {
@@ -210,4 +211,19 @@ test("a mission read from a fetched copy says from where and when, and can be fe
   expect(within(copies).getByText(/is read from a copy fetched from cluster at/)).toBeTruthy();
   expect(within(copies).getByRole("button", { name: "Fetch sweep-2 again" })).toBeTruthy();
   expect(within(copies).queryByText("sweep-1")).toBeNull();                      // read where it ran
+});
+
+test("a comparison gives the command that shows its sessions in TensorBoard, and none without one", async () => {
+  const command = "tensorboard --logdir_spec 'lr0.1/s1:/a,lr0.1/s2:/b'";
+  renderAt("/comparisons?mission=sweep-1", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json({ ...SUMMARY, tensorboard_command: command }) : undefined,
+  );
+  expect((await screen.findByLabelText("The TensorBoard command")).textContent).toBe(command);
+  expect(screen.getByRole("button", { name: "Copy the command" })).toBeTruthy();
+  cleanup();
+  renderAt("/comparisons?mission=sweep-1", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json({ ...SUMMARY, tensorboard_command: null }) : undefined,
+  );
+  await screen.findByRole("table", { name: "Sessions" });
+  expect(screen.queryByLabelText("The TensorBoard command")).toBeNull();
 });

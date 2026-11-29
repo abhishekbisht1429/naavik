@@ -5,6 +5,7 @@ import { AppShell, Group, Stack, Text, Title } from "@mantine/core";
 import { Link, Outlet } from "@tanstack/react-router";
 
 import { useDomain } from "../api/hooks";
+import { MissionWatches } from "../features/missions/notifications";
 import { ErrorPanel } from "../ui/ErrorPanel";
 import { NavLinkLink } from "../ui/links";
 
@@ -50,6 +51,7 @@ export function Shell() {
       </AppShell.Header>
       <AppShell.Main>
         {meta.error ? <ErrorPanel error={meta.error} title="The bridge cannot be read" /> : <Outlet />}
+        {!meta.error && <MissionWatches />}
       </AppShell.Main>
     </AppShell>
   );

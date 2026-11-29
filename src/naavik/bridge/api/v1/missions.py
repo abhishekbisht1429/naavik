@@ -17,6 +17,7 @@ from naavik.bridge.api.v1.routing import (
     Reading,
     Reported,
     domain_route,
+    run_registry,
     StreamFrom,
     domain_stream,
 )
@@ -276,3 +277,69 @@ def mission_failures(mission: str, reading: Reading = Depends()):
     from naavik.launcher.actions.experiments import mission_failures as grouped
 
     return grouped(mission, **reading.arguments)
+
+
+class RunGpuHoursView(FromDomain):
+    """One run (an attempt) of a mission and its GPU time (`RunGpuHours`)."""
+
+    run_id: str
+    experiment: str | None
+    attempt: int
+    #: The distinct GPUs its workers used (0: on CPUs).
+    gpus: int
+    state: str
+    #: None when its record has no time to end it at.
+    gpu_hours: float | None
+    #: Counted to now (running) or to its last event (ended without its end).
+    open_ended: bool
+
+
+class MissionGpuHoursView(FromDomain):
+    """A mission's GPU time from this machine's run registry
+    (`actions.experiments.MissionGpuHours`)."""
+
+    mission: str
+    gpu_hours: float
+    runs: list[RunGpuHoursView]
+    #: Its experiments with a run here (a host's arrive with `naavik runs sync`).
+    experiments_with_runs: int
+    #: How many experiments it has; None without its receipt here.
+    experiment_count: int | None
+    registry: str
+
+
+@domain_route(router, "/missions/{mission}/gpu-hours", MissionGpuHoursView)
+def mission_gpu_hours(mission: str, registry: Path = Depends(run_registry)):
+    """The GPU time of every run of the mission in this machine's run
+    registry, as `naavik gpu-hours` prints it."""
+    from naavik.launcher.actions.experiments import mission_gpu_hours as counted
+
+    return counted(mission, receipts_dir=None, registry=registry)
+
+
+class ExperimentDiskUseView(FromDomain):
+    experiment: str
+    kib: int
+
+
+class MissionDiskUseView(Reported):
+    """How much disk a mission takes on its host
+    (`actions.experiments.MissionDiskUse`), the largest experiment first."""
+
+    mission: str
+    host: str
+    batch_dir: str
+    #: The whole mission directory, in KiB; None when it is not there.
+    kib: int | None
+    experiments: list[ExperimentDiskUseView]
+    #: Why it could not be read (its directory gone).
+    problem: str | None
+
+
+@domain_route(router, "/missions/{mission}/disk-use", MissionDiskUseView)
+def mission_disk_use(mission: str, reading: Reading = Depends()):
+    """The mission's disk use, read on its host with one `du -sk`, as
+    `naavik disk-use` prints it."""
+    from naavik.launcher.actions.experiments import mission_disk_use as measured
+
+    return measured(mission, **reading.arguments)

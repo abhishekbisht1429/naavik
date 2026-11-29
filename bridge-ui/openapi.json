@@ -786,6 +786,92 @@
         }
       }
     },
+    "/api/v1/missions/{mission}/gpu-hours": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Mission Gpu Hours",
+        "description": "The GPU time of every run of the mission in this machine's run\nregistry, as `naavik gpu-hours` prints it.",
+        "operationId": "mission_gpu_hours_api_v1_missions__mission__gpu_hours_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionGpuHoursView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/missions/{mission}/disk-use": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Mission Disk Use",
+        "description": "The mission's disk use, read on its host with one `du -sk`, as\n`naavik disk-use` prints it.",
+        "operationId": "mission_disk_use_api_v1_missions__mission__disk_use_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionDiskUseView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/runs": {
       "get": {
         "tags": [
@@ -4371,6 +4457,24 @@
         ],
         "title": "ExperimentDetail"
       },
+      "ExperimentDiskUseView": {
+        "properties": {
+          "experiment": {
+            "type": "string",
+            "title": "Experiment"
+          },
+          "kib": {
+            "type": "integer",
+            "title": "Kib"
+          }
+        },
+        "type": "object",
+        "required": [
+          "experiment",
+          "kib"
+        ],
+        "title": "ExperimentDiskUseView"
+      },
       "ExperimentState": {
         "properties": {
           "name": {
@@ -5916,6 +6020,71 @@
         "title": "MissionCheckpointsView",
         "description": "A mission's checkpoints (`actions.experiments.MissionCheckpoints`)."
       },
+      "MissionDiskUseView": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "batch_dir": {
+            "type": "string",
+            "title": "Batch Dir"
+          },
+          "kib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kib"
+          },
+          "experiments": {
+            "items": {
+              "$ref": "#/components/schemas/ExperimentDiskUseView"
+            },
+            "type": "array",
+            "title": "Experiments"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "mission",
+          "host",
+          "batch_dir",
+          "kib",
+          "experiments",
+          "problem"
+        ],
+        "title": "MissionDiskUseView",
+        "description": "How much disk a mission takes on its host\n(`actions.experiments.MissionDiskUse`), the largest experiment first."
+      },
       "MissionFailuresView": {
         "properties": {
           "warnings": {
@@ -6004,6 +6173,55 @@
         ],
         "title": "MissionFileView",
         "description": "A mission file: its text as written, its content's hash (what a save\nover it expects) and the mapping its YAML says (what a draft edits)."
+      },
+      "MissionGpuHoursView": {
+        "properties": {
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "gpu_hours": {
+            "type": "number",
+            "title": "Gpu Hours"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RunGpuHoursView"
+            },
+            "type": "array",
+            "title": "Runs"
+          },
+          "experiments_with_runs": {
+            "type": "integer",
+            "title": "Experiments With Runs"
+          },
+          "experiment_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiment Count"
+          },
+          "registry": {
+            "type": "string",
+            "title": "Registry"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission",
+          "gpu_hours",
+          "runs",
+          "experiments_with_runs",
+          "experiment_count",
+          "registry"
+        ],
+        "title": "MissionGpuHoursView",
+        "description": "A mission's GPU time from this machine's run registry\n(`actions.experiments.MissionGpuHours`)."
       },
       "MissionList": {
         "properties": {
@@ -7314,6 +7532,64 @@
         "title": "RunDifferences",
         "description": "What differs between two runs (`compare.Differences`)."
       },
+      "RunGpuHoursView": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "experiment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiment"
+          },
+          "attempt": {
+            "type": "integer",
+            "title": "Attempt"
+          },
+          "gpus": {
+            "type": "integer",
+            "title": "Gpus"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "gpu_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Hours"
+          },
+          "open_ended": {
+            "type": "boolean",
+            "title": "Open Ended"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "experiment",
+          "attempt",
+          "gpus",
+          "state",
+          "gpu_hours",
+          "open_ended"
+        ],
+        "title": "RunGpuHoursView",
+        "description": "One run (an attempt) of a mission and its GPU time (`RunGpuHours`)."
+      },
       "RunList": {
         "properties": {
           "items": {
@@ -8172,6 +8448,17 @@
             },
             "type": "array",
             "title": "Sources"
+          },
+          "tensorboard_command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tensorboard Command"
           }
         },
         "type": "object",
@@ -8188,7 +8475,8 @@
           "ignored_keys",
           "sort",
           "problems",
-          "sources"
+          "sources",
+          "tensorboard_command"
         ],
         "title": "SummaryView",
         "description": "Sessions compared (`reporting.Summary`), and where each mission is\nread (`sources`, in the order asked)."

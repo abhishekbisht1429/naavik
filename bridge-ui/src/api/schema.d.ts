@@ -229,6 +229,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/missions/{mission}/gpu-hours": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission Gpu Hours
+         * @description The GPU time of every run of the mission in this machine's run
+         *     registry, as `naavik gpu-hours` prints it.
+         */
+        get: operations["mission_gpu_hours_api_v1_missions__mission__gpu_hours_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/missions/{mission}/disk-use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission Disk Use
+         * @description The mission's disk use, read on its host with one `du -sk`, as
+         *     `naavik disk-use` prints it.
+         */
+        get: operations["mission_disk_use_api_v1_missions__mission__disk_use_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -1531,6 +1573,13 @@ export interface components {
             /** Checkpoints */
             checkpoints: components["schemas"]["ExperimentCheckpoint"][];
         };
+        /** ExperimentDiskUseView */
+        ExperimentDiskUseView: {
+            /** Experiment */
+            experiment: string;
+            /** Kib */
+            kib: number;
+        };
         /**
          * ExperimentState
          * @description How one experiment, or setup step, stands (`services.status.Row`).
@@ -2063,6 +2112,30 @@ export interface components {
             experiments: components["schemas"]["ExperimentCheckpointsView"][];
         };
         /**
+         * MissionDiskUseView
+         * @description How much disk a mission takes on its host
+         *     (`actions.experiments.MissionDiskUse`), the largest experiment first.
+         */
+        MissionDiskUseView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Mission */
+            mission: string;
+            /** Host */
+            host: string;
+            /** Batch Dir */
+            batch_dir: string;
+            /** Kib */
+            kib: number | null;
+            /** Experiments */
+            experiments: components["schemas"]["ExperimentDiskUseView"][];
+            /** Problem */
+            problem: string | null;
+        };
+        /**
          * MissionFailuresView
          * @description A mission's failed experiments grouped, the largest group first
          *     (`actions.experiments.MissionFailures`).
@@ -2101,6 +2174,25 @@ export interface components {
             mission: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * MissionGpuHoursView
+         * @description A mission's GPU time from this machine's run registry
+         *     (`actions.experiments.MissionGpuHours`).
+         */
+        MissionGpuHoursView: {
+            /** Mission */
+            mission: string;
+            /** Gpu Hours */
+            gpu_hours: number;
+            /** Runs */
+            runs: components["schemas"]["RunGpuHoursView"][];
+            /** Experiments With Runs */
+            experiments_with_runs: number;
+            /** Experiment Count */
+            experiment_count: number | null;
+            /** Registry */
+            registry: string;
         };
         /** MissionList */
         MissionList: {
@@ -2561,6 +2653,26 @@ export interface components {
             /** Not Compared */
             not_compared: string[];
         };
+        /**
+         * RunGpuHoursView
+         * @description One run (an attempt) of a mission and its GPU time (`RunGpuHours`).
+         */
+        RunGpuHoursView: {
+            /** Run Id */
+            run_id: string;
+            /** Experiment */
+            experiment: string | null;
+            /** Attempt */
+            attempt: number;
+            /** Gpus */
+            gpus: number;
+            /** State */
+            state: string;
+            /** Gpu Hours */
+            gpu_hours: number | null;
+            /** Open Ended */
+            open_ended: boolean;
+        };
         /** RunList */
         RunList: {
             /** Items */
@@ -2894,6 +3006,8 @@ export interface components {
             problems: string[];
             /** Sources */
             sources: components["schemas"]["MissionSourceView"][];
+            /** Tensorboard Command */
+            tensorboard_command: string | null;
         };
         /** SyncDone */
         SyncDone: {
@@ -3351,6 +3465,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MissionFailuresView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mission_gpu_hours_api_v1_missions__mission__gpu_hours_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mission: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionGpuHoursView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mission_disk_use_api_v1_missions__mission__disk_use_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mission: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionDiskUseView"];
                 };
             };
             /** @description an error, in the one shape */

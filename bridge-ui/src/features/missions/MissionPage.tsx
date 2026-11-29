@@ -3,7 +3,7 @@
 
 import { Alert, Group, Stack, Text, Timeline, Title, Tooltip } from "@mantine/core";
 
-import { useDomain, useStream } from "../../api/hooks";
+import { useStream } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { streamUrl } from "../../api/stream";
 import { DataTable, columnsOf } from "../../ui/DataTable";
@@ -15,20 +15,15 @@ import { Loading } from "../../ui/Loading";
 import { AnnotationBar, StarToggle, TagBadges } from "../annotations/Annotations";
 import { MissionCheckpoints } from "./Checkpoints";
 import { MissionFailures } from "./Failures";
+import { NotifyToggle } from "./notifications";
+import { MissionUsage } from "./Usage";
 import { OperationAction } from "../operations/OperationAction";
 import { OperationsTable } from "../operations/OperationsPage";
 import { StateBadge } from "../../ui/StateBadge";
-import { REFRESH_MS } from "./MissionsPage";
+import { useMissionStatus } from "./status";
 import { describe, foldTimeline, TIMELINE_TYPES } from "./timeline";
 
 type Experiment = Model<"ExperimentState">;
-
-const ACTIVE_STATES = new Set(["running", "pending", "queued", "submitted", "staged"]);
-
-/** Whether an experiment (or step) may still change: refresh while one may. */
-export function isActive(row: Experiment): boolean {
-  return row.in_queue || ACTIVE_STATES.has(row.state);
-}
 
 function experimentColumns(mission: string) {
   const column = columnsOf<Experiment>();
@@ -97,16 +92,7 @@ function MissionTimeline({ mission }: { mission: string }) {
 }
 
 export function MissionPage({ mission }: { mission: string }) {
-  const status = useDomain(
-    "/api/v1/missions/{mission}",
-    { params: { path: { mission } } },
-    {
-      refetchInterval: (query) => {
-        const data = query.state.data;
-        return data && [...data.experiments, ...data.steps].some(isActive) ? REFRESH_MS : false;
-      },
-    },
-  );
+  const status = useMissionStatus(mission);
   return (
     <Loading query={status}>
       {(data) => (
@@ -124,6 +110,7 @@ export function MissionPage({ mission }: { mission: string }) {
               <ButtonLink to="/comparisons" search={comparisonSearch({ mission })} variant="light" size="sm">
                 Compare sessions
               </ButtonLink>
+              <NotifyToggle mission={mission} />
               <StateBadge state={data.mission.status} />
             </Group>
           </Group>
@@ -145,6 +132,8 @@ export function MissionPage({ mission }: { mission: string }) {
           ))}
           <Title order={4}>Experiments</Title>
           <DataTable rows={data.experiments} columns={experimentColumns(mission)} rowKey={(row) => row.name} label="Experiments" />
+          <Title order={4}>Usage</Title>
+          <MissionUsage mission={mission} />
           <Title order={4}>Failures</Title>
           <MissionFailures mission={mission} />
           <Title order={4}>Checkpoints</Title>

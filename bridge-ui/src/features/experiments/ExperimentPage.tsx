@@ -16,7 +16,7 @@ import { foldOutput, NO_OUTPUT } from "../../ui/output";
 import { StateBadge } from "../../ui/StateBadge";
 import { Terminal } from "../../ui/Terminal";
 import { TextBlock } from "../../ui/TextBlock";
-import { isActive } from "../missions/MissionPage";
+import { isActive } from "../missions/status";
 import { REFRESH_MS } from "../missions/MissionsPage";
 import { foldLive, LIVE_TYPES, type Metrics, NOT_LIVE, valueNames } from "./live";
 import { LivePanel } from "./LivePanel";

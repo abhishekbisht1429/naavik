@@ -982,6 +982,16 @@ and one that ended without its end recorded counts to its last event, each
 marked `so far`. A host's runs arrive with `naavik runs sync`, so it says
 how many of the mission's experiments have a run here: one not synced is
 never counted as none. `--json` gives each run.
+In the control room, a mission's page has a **Usage** section: its GPU
+time by run (each linking to the run), what is not synced yet, and its disk
+use when you click **Measure its disk use** (read on its host, so only when
+asked).
+
+**Notify me**, on a mission's page, has this browser tell you of each
+change of the mission's status while a tab of the control room is open, on
+whatever page it shows. It is kept in the browser, not by the bridge, and
+asks the browser's permission the first time; a browser that blocks the
+control room's notifications leaves it off.
 
 ### Disk: `disk-use`
 

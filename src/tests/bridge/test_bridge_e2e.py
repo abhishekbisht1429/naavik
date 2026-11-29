@@ -195,3 +195,25 @@ def test_a_failed_mission_is_annotated_and_its_failures_grouped_in_a_browser(tmp
     (item,) = _json.loads(capsys.readouterr().out)
     assert (item["target"], item["starred"], item["tags"], item["note"]) == (
         {"mission": receipt["batch_id"]}, True, ["bad-dataset"], "dataset_size must be a number")
+
+
+def test_a_missions_usage_in_a_browser(tmp_path, here, monkeypatch, capsys):  # noqa: F811
+    from tests.launcher.test_host_end_to_end import launch, record, repo, wait_for
+
+    monkeypatch.setenv("TRAINING_FRAMEWORK_CODE_CHECK", "1")
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("TRAINING_FRAMEWORK_RUNS", str(tmp_path / "runs"))     # its runs, and only them
+    root = repo(tmp_path, session(), [1, 2])
+    batch_dir, receipt = launch(root, here, capsys)
+    wait_for(lambda: all((record(batch_dir, f"cpu/seeds/00{index}") or {}).get("finished") for index in (0, 1)),
+             "both records")
+
+    run_flows(root, "usage.spec.ts", MISSION=receipt["batch_id"])
+
+
+def test_a_comparisons_tensorboard_command_in_a_browser(tmp_path, receipts, bridge_repository):  # noqa: F811
+    batch_dir = batch(tmp_path / "here", "sweep-1")
+    receipt(receipts, "sweep-1", batch_dir, this_machine())
+    run_flows(bridge_repository, "tensorboard.spec.ts", MISSION="sweep-1")
