@@ -40,6 +40,7 @@ EVENT_TYPE_MODULES = (
     "naavik.components.builtin.observability",
     "naavik.engine.session_events",
     "naavik.launcher.actions.reporting",
+    "naavik.launcher.actions.annotations",
     "naavik.bridge.operations",
     "naavik.launcher.services.mission_events",
     "naavik.runs.registry",
