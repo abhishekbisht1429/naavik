@@ -13,15 +13,13 @@ holds only receipts.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
-import socket
-from datetime import datetime, timezone
 from pathlib import Path
 
 from naavik import events
 from naavik.launcher.errors import HpcError
+from naavik.launcher.services.file_lock import FileLock
 
 LOCK_FILE = "lock"
 MISSION_EVENTS_FILE = "events.jsonl"
@@ -54,7 +52,7 @@ class MissionLock:
         self.receipt_path = Path(receipt_path)
         self.operation = operation
         self.holder = holder
-        self._handle = None
+        self._lock = FileLock(self.path)
         self._writer: events.EventWriter | None = None
 
     @property
@@ -62,29 +60,16 @@ class MissionLock:
         return mission_files_dir(self.receipt_path) / LOCK_FILE
 
     def __enter__(self) -> "MissionLock":
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        handle = open(self.path, "a+")
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            handle.seek(0)
-            held_by = handle.read().strip()
-            handle.close()
+        held_by = self._lock.acquire({"operation": self.operation, "holder": self.holder}, wait=False)
+        if held_by is not None:
             raise MissionLocked(
                 f"mission {self.receipt_path.stem} is being changed by "
-                f"{_describe(held_by)}; try again once it has finished") from None
-        handle.seek(0)
-        handle.truncate()
-        handle.write(json.dumps({
-            "operation": self.operation, "holder": self.holder, "pid": os.getpid(),
-            "host": socket.gethostname(), "since": datetime.now(timezone.utc).isoformat()}))
-        handle.flush()
-        self._handle = handle
+                f"{_describe(held_by)}; try again once it has finished")
         return self
 
     def emit(self, data) -> None:
         """Record a mission event (its writer opens on the first)."""
-        if self._handle is None:
+        if not self._lock.held:
             raise RuntimeError("a mission's events are written only while holding its lock")
         if self._writer is None:
             self._writer = events.EventWriter(mission_event_store(self.receipt_path))
@@ -96,11 +81,7 @@ class MissionLock:
                 self._writer.close("succeeded" if kind is None else "failed")
                 self._writer = None
         finally:
-            handle, self._handle = self._handle, None
-            handle.seek(0)
-            handle.truncate()
-            fcntl.flock(handle, fcntl.LOCK_UN)
-            handle.close()
+            self._lock.release()
 
 
 def _describe(held_by: str) -> str:

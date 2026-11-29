@@ -399,6 +399,28 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     listed.add_argument("--json", action="store_true", help="print JSON instead of a table")
     receipts(listed)
     host_options(listed)
+    annotate = add("annotate", help="star, tag or note a mission, an experiment or a run",
+                   description="Change one annotation on a mission, one of its experiments, or a run: "
+                               "a star, a tag, or its note (one per target; a new one replaces it). "
+                               "Kept on this machine, apart from the records, which stay as written.")
+    annotate.add_argument("target", metavar="TARGET", help="a mission id, or a run id")
+    annotate.add_argument("experiment", metavar="EXPERIMENT", nargs="?", default=None,
+                          help="one of the mission's experiments (such as run/seeds/000)")
+    change = annotate.add_mutually_exclusive_group(required=True)
+    change.add_argument("--star", dest="change", action="store_const", const=("star", None, True))
+    change.add_argument("--unstar", dest="change", action="store_const", const=("star", None, False))
+    change.add_argument("--tag", dest="change", type=lambda text: ("tag", text, True), metavar="TAG")
+    change.add_argument("--untag", dest="change", type=lambda text: ("tag", text, False), metavar="TAG")
+    change.add_argument("--note", dest="change", type=lambda text: ("note", text, True), metavar="TEXT",
+                        help="set its note (replacing any it has)")
+    change.add_argument("--clear-note", dest="change", action="store_const", const=("note", None, False))
+    annotate.add_argument("--json", action="store_true", help="print what it has now as JSON")
+    listing = add("annotations", help="list what is starred, tagged or noted",
+                  description="List every mission, experiment and run annotated on this machine, "
+                              "with its star, tags and note.")
+    listing.add_argument("--starred", action="store_true", help="only those starred")
+    listing.add_argument("--tag", default=None, metavar="TAG", help="only those tagged TAG")
+    listing.add_argument("--json", action="store_true", help="print JSON instead of lines")
     probe = add("show-site-interpreter",
                 help="print the site interpreter's identity on the host, for "
                      "python_environment.site_interpreter")
@@ -915,6 +937,46 @@ def _checkpoints(args) -> int:
     return 0
 
 
+def annotations_json(item) -> dict:
+    """An `Annotations` as `naavik annotations --json` prints it."""
+    return {"target": item.target, "starred": item.starred, "tags": list(item.tags),
+            "note": item.note, "changed": item.changed}
+
+
+def _annotation_line(item) -> str:
+    target = item.target.get("run") or " ".join(filter(None, (item.target.get("mission"),
+                                                              item.target.get("experiment"))))
+    marks = (["*"] if item.starred else []) + [f"#{tag}" for tag in item.tags]
+    note = f"  {item.note!r}" if item.note else ""
+    return f"{target}  {' '.join(marks) or '-'}{note}"
+
+
+def _annotate(args) -> int:
+    from naavik.launcher.actions.annotations import annotate, target_of
+    from naavik.runs.ids import is_run_id
+
+    if is_run_id(args.target) and args.experiment is None:
+        target = target_of(run=args.target)
+    else:
+        target = target_of(mission=args.target, experiment=args.experiment)
+    kind, value, present = args.change
+    now = annotate(target, kind, value, present=present)
+    print(json.dumps(annotations_json(now), indent=2) if args.json else _annotation_line(now))
+    return 0
+
+
+def _annotations(args) -> int:
+    from naavik.launcher.actions.annotations import annotated
+
+    listed = annotated(starred=args.starred, tag=args.tag)
+    if args.json:
+        print(json.dumps([annotations_json(item) for item in listed], indent=2))
+    else:
+        for item in listed:
+            print(_annotation_line(item))
+    return 0
+
+
 def _address_text(address) -> str:
     from naavik.launcher.config import address as addresses
 
@@ -1073,6 +1135,10 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
             return _events(args)
         if args.command == "checkpoints":
             return _checkpoints(args)
+        if args.command == "annotate":
+            return _annotate(args)
+        if args.command == "annotations":
+            return _annotations(args)
         if args.command == "hosts":
             return _hosts(args)
         if args.command == "run":

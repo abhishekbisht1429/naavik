@@ -939,6 +939,22 @@ experiment's exit status. Environment build and data preparation logs show
 each step, whom they are waiting for when another job holds the lease, and,
 on failure, a single `FAILED:` line.
 
+### Stars, tags and notes: `annotate`
+
+```bash
+naavik annotate arch-20261118T090000Z-9e04101571a2 --star
+naavik annotate arch-20261118T090000Z-9e04101571a2 short/base/001 --tag diverged
+naavik annotate arch-20261118T090000Z-9e04101571a2 --note "lr too high after 2k"
+naavik annotations --starred          # or --tag diverged; --json
+```
+
+A mission, one of its experiments, or a run (by its run id) can be
+starred, tagged, and given a note; `--unstar`, `--untag TAG` and
+`--clear-note` take them back, and a new note replaces the old one. They are
+kept on this machine (`$XDG_STATE_HOME/naavik/annotations/`), apart from
+what they are about: a record stays as it was written. The command line and
+the control room write them alike.
+
 ### Cancelling: `cancel`
 
 ```bash
