@@ -694,18 +694,25 @@ class Project:
 
 @dataclass(frozen=True)
 class Layout:
-    """Where new files of the project go (folders from the repository's
-    root): the project file's `layout: {sessions, missions}`."""
+    """Where the project's files go (folders from the repository's root):
+    the project file's `layout: {sessions, missions, campaigns,
+    shared_components}`. `campaigns` holds the campaigns (one folder each);
+    `shared_components` is the name of the folder of shared component
+    configurations, the repository's (at its root) and each campaign's (in
+    the campaign's folder). `sessions` and `missions` are where files
+    outside campaigns are."""
 
     sessions: str = "configs"
     missions: str = "missions"
+    campaigns: str = "campaigns"
+    shared_components: str = "shared-components"
 
 
 def parse_project(raw: Any, source: str) -> Project:
     """A project file: `code_transfer`, `code`, `python_packages`,
     `data_sources` (as in a mission file), `quick_run_defaults:
     {per_experiment, max_parallel_experiments, host}` and `layout:
-    {sessions, missions}` (`Layout`). Earlier names are read too
+    {sessions, missions, campaigns, shared_components}` (`Layout`). Earlier names are read too
     (`config/names.py`)."""
     from naavik.launcher.config.names import project_file_from_earlier
 
@@ -731,7 +738,8 @@ def parse_project(raw: Any, source: str) -> Project:
                      "integer")
     host = defaults.string("host")
     layout = _layout(_Reader(reader.get("layout", {}), _child(at, "layout"), problems,
-                             {"sessions", "missions"}), source, problems)
+                             {"sessions", "missions", "campaigns", "shared_components"}),
+                     source, problems)
     problems.raise_if_any()
     return Project(
         mission_file_keys={key: reader.raw[key] for key in PROJECT_MISSION_FILE_KEYS
@@ -742,9 +750,13 @@ def parse_project(raw: Any, source: str) -> Project:
     )
 
 
+#: The names a campaign's own folders take, which `shared_components` may not.
+CAMPAIGN_FOLDERS = ("sessions", "missions")
+
+
 def _layout(reader: _Reader, source: str, problems: Problems) -> Layout:
     folders = {}
-    for key in ("sessions", "missions"):
+    for key in ("sessions", "missions", "campaigns"):
         value = reader.get(key)
         if value is None:
             continue
@@ -755,7 +767,22 @@ def _layout(reader: _Reader, source: str, problems: Problems) -> Layout:
                          f".git), written from its root with '/' (such as 'configs'); got {value!r}")
             continue
         folders[key] = "/".join(part for part in parts if part != ".") or "."
-    return Layout(**folders)
+    # One folder name, used at the repository's root and in each campaign.
+    name = reader.get("shared_components")
+    if name is not None:
+        if (not isinstance(name, str) or not name or "/" in name or name in (".", "..", ".git")
+                or name in CAMPAIGN_FOLDERS):
+            problems.add(f"{source}.layout.shared_components must be one folder name (no '/'; not "
+                         f"{', '.join(CAMPAIGN_FOLDERS)}, which a campaign's own folders take); "
+                         f"got {name!r}")
+        else:
+            folders["shared_components"] = name
+    layout = Layout(**folders)
+    if layout.shared_components == layout.campaigns:
+        problems.add(f"{source}.layout.shared_components and layout.campaigns are both "
+                     f"{layout.campaigns!r}: the repository's shared components and its "
+                     "campaigns need folders of their own")
+    return layout
 
 
 def with_project(raw_mission: Any, project: Project, mission_source: str,

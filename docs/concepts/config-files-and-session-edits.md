@@ -120,8 +120,10 @@ where new files go:
 
 ```yaml
 layout:
-  sessions: configs   # the default
-  missions: missions  # the default
+  campaigns: campaigns                  # the default: one folder per campaign
+  shared_components: shared-components  # the default: at the root and in each campaign
+  sessions: configs                     # the default: sessions outside campaigns
+  missions: missions                    # the default: missions outside campaigns
 ```
 
 `naavik.config_files.new_files.new_session_file(root, name, session_config,

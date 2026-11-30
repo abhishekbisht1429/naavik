@@ -61,7 +61,9 @@ both the mission file and the project file is an error.
 | `quick_run_defaults.per_experiment` | [Resources](#per_experiment) of a `naavik launch --session` experiment (`--gpus`, `--walltime` override). |
 | `quick_run_defaults.max_parallel_experiments` | For `naavik launch --session` (a positive integer). |
 | `quick_run_defaults.host` | The host `naavik launch --session` uses when no `--host` is given. |
-| `layout.sessions`, `layout.missions` | Where new session and mission files go: a folder inside the repository, written from its root with `/` (defaults `configs` and `missions`). |
+| `layout.campaigns` | Where the campaigns are: a folder inside the repository, written from its root with `/` (default `campaigns`), one folder per campaign. |
+| `layout.shared_components` | The name of the folder of shared component configurations: the repository's, at its root, and each campaign's, in the campaign's folder (default `shared-components`). One folder name, without `/`; not `sessions` or `missions` (a campaign's own folders), and not the campaigns folder. |
+| `layout.sessions`, `layout.missions` | Where session and mission files outside campaigns are: a folder inside the repository, written from its root with `/` (defaults `configs` and `missions`). |
 
 ### code_transfer
 
