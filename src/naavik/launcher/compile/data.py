@@ -11,9 +11,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from naavik.launcher.config import address as addresses
+from naavik.config_files import address as addresses
 from naavik.launcher import framework
-from naavik.launcher.config.address import Address
+from naavik.config_files.address import Address
 from naavik.launcher.names import check_name, hash_value
 from naavik.launcher.compile.plan import Artifact
 from naavik.launcher.config.schema import Profile, Resources, parse_resources

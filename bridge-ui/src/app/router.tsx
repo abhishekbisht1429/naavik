@@ -19,6 +19,7 @@ import { OperationPage, OperationsPage } from "../features/operations/Operations
 import { RunDiffPage } from "../features/runs/RunDiffPage";
 import { RunPage } from "../features/runs/RunPage";
 import { RunsPage } from "../features/runs/RunsPage";
+import { SessionPage } from "../features/sessions/SessionPage";
 import { NotFound, Shell } from "./Shell";
 
 const root = createRootRoute({ component: Shell, notFoundComponent: NotFound });
@@ -144,6 +145,16 @@ const config = createRoute({
   },
 });
 
+// A session, opened as its canvas (/configs/$ edits it as fields).
+const session = createRoute({
+  getParentRoute: () => root,
+  path: "/sessions/$",
+  component: function Session() {
+    const file = session.useParams()._splat ?? "";
+    return <SessionPage key={file} file={file} />;
+  },
+});
+
 // As /configs: the list is the index, so a splat is always a file.
 const missionFiles = createRoute({ getParentRoute: () => root, path: "/mission-files" });
 
@@ -191,6 +202,7 @@ export const routeTree = root.addChildren([
   operations,
   operation,
   configs.addChildren([configList, config]),
+  session,
   missionFiles.addChildren([missionFileList, newMissionFile, missionFile]),
 ]);
 

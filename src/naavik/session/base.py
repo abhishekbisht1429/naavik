@@ -16,8 +16,9 @@ from naavik.components import (
     Resource,
     Stateful,
     Step,
-    format_execution_graph,
+    describe_execution_graph,
 )
+from naavik.components.execution_graph import ExecutionGraph
 from naavik.session.imports import IMPORTS_STATE_KEY, stored_bindings
 from naavik.session.components import (
     SessionComponents,
@@ -463,8 +464,10 @@ class Session(Stateful, metaclass=CaptureInitMeta):
     def get_all_steps(self):
         return list(self._components.steps.values())
 
-    def execution_graph(self) -> str:
-        return format_execution_graph(
+    def describe_execution_graph(self) -> ExecutionGraph:
+        """The session's execution graph as data: its components in the
+        order they run, and the calls of each phase of a run."""
+        return describe_execution_graph(
             resources=self.get_all_resources(),
             hooks=self.get_all_hooks(),
             steps=self.get_all_steps(),
@@ -474,6 +477,11 @@ class Session(Stateful, metaclass=CaptureInitMeta):
             session_type=self._session_type,
             imported=self._components.imported,
         )
+
+    def execution_graph(self) -> str:
+        """The session's execution graph as text (what it prints when it
+        starts)."""
+        return self.describe_execution_graph().text()
 
     def print_execution_graph(self, *, file=None) -> None:
         print(self.execution_graph(), file=file)

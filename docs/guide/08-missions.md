@@ -257,19 +257,29 @@ jobs:
 
 ### Building a mission file in the control room
 
-`naavik bridge`'s **Mission files** page lists the repository's mission
-files and its session files. Start one from a session file and it begins as
+`naavik bridge`'s **Missions** window (on the left edge) lists the missions
+launched and, under **Mission files**, the repository's mission files and
+its session files. **New mission** asks for the session to start from, by
+name; so does a session's **New mission from it**. A new mission file begins as
 the mission `naavik launch --session` makes of it: one job with the project's
 `quick_run_defaults` resources, one recipe running the session as it is.
 Then, as forms:
 
-- each job's `per_experiment` resources;
+- the mission's `name` and `note`;
+- jobs, added, renamed and removed, each with its `per_experiment` resources
+  (one added or taken away), `max_parallel_experiments` and
+  `stop_grace_period`;
+- each recipe's sessions: none runs the mission's base, one is written as
+  its `config_file`, two or more as its `config_files`;
 - recipes, added and removed, each with its `overrides` (set in each of its
   experiments) and `vary` rows (an experiment per combination of their
   values). A row's address is picked from the session's places, written as
   the mission file needs it (`{component, path}` inside a component listed
   in a group); a value is typed as JSON (`2`, `0.1`, `[1, 2]`), a plain word
   as a string (`relu`), and a vary row's values separated by commas.
+- under **Advanced**: the project file, `base.engine_options` (one a line),
+  and `code`, `code_transfer`, `python_packages` and `data_sources`, each
+  written as YAML (said when it does not read as YAML yet).
 
 As typing settles, the page shows the experiments the mission would launch
 on the host picked and every problem, each on the row it is about (an

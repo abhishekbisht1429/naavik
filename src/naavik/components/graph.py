@@ -22,6 +22,18 @@ from naavik.components.edges import (
     iteration_cadence,
     resolve_component_name,
 )
+from naavik.components.execution_graph import (
+    ConsumerBinding,
+    ContextKey,
+    DataflowKey,
+    Dependency,
+    ExecutionCall,
+    ExecutionEdge,
+    ExecutionGraph,
+    ExecutionNode,
+    ImportedComponent,
+    SessionRoleBinding,
+)
 from naavik.components.naming import implementation_of
 
 if TYPE_CHECKING:
@@ -119,7 +131,16 @@ def topological_sort_components(
         components: Iterable[Component | type[Component]] | None,
         roles: "Mapping[str, RoleDeclaration] | None" = None,
         session_type: str | None = None,
+        planned: bool = False,
 ) -> dict[str, int]:
+    """Each component's place in the run (component id -> index).
+
+    `planned`: the components are planned, not built
+    (`PlannedComponent.unconstructed_instance`): what a constructor would
+    set is not there, so a component whose context keys need it reads and
+    writes nothing here (`unknown_context_keys`), a cadence it would set is
+    not checked, and a read no known component writes is no error while any
+    component's keys are unknown."""
     # Imported lazily: diagnostics imports the registry, which imports graph.
     from naavik.components.diagnostics import (
         explain_missing_component,
@@ -154,7 +175,10 @@ def topological_sort_components(
 
     # Keys are what the session's instances declare; the registry-wide sort
     # has no instances, and unrelated classes may well share key names.
-    context_keys = context_keys_of(selected_components) if session_scoped else {}
+    unknown = unknown_context_keys(selected_components) if planned else {}
+    context_keys = context_keys_of(
+        [component for component in selected_components if component.name not in unknown]
+    ) if session_scoped else {}
     writers = _checked_writers(nodes_by_name, context_keys)
 
     for component in selected_components:
@@ -164,7 +188,7 @@ def topological_sort_components(
             if edge.kind is EdgeKind.READS:
                 _add_read_edge(
                     component, edge, writes, writers, nodes_by_name,
-                    prerequisites_graph, edge_reasons,
+                    prerequisites_graph, edge_reasons, planned=planned, unknown=unknown,
                 )
                 continue
 
@@ -274,10 +298,12 @@ def topological_sort_components(
         # iteration, wrapping or reading or neither; validate them all.
         for component in selected_components:
             if isinstance(component, IterationHook):
+                if planned and not hasattr(component, "call_every"):
+                    continue        # set by its constructor
                 iteration_cadence(component)
             elif isinstance(component, Step):
                 _reject_step_cadence(component)
-        _reject_unplaced_steps(selected_components, prerequisites_graph)
+        _reject_unplaced_steps(selected_components, prerequisites_graph, unknown)
 
     dependents_graph: dict[str, list[str]] = {
         component_id: [] for component_id in prerequisites_graph
@@ -383,7 +409,7 @@ def _reject_step_cadence(step: Step) -> None:
     )
 
 
-def _reject_unplaced_steps(components, prerequisites_graph) -> None:
+def _reject_unplaced_steps(components, prerequisites_graph, unknown=()) -> None:
     """Refuse a step with no ordering edge to any other step when others have
     one: the sort would run it first -- before `backward` and the optimizer,
     whatever its place in the configuration -- with nothing saying so."""
@@ -394,7 +420,9 @@ def _reject_unplaced_steps(components, prerequisites_graph) -> None:
         for prerequisite in prerequisites:
             if dependent in steps and prerequisite in steps:
                 placed.update((dependent, prerequisite))
-    unplaced = [steps[step_id].name for step_id in steps if step_id not in placed]
+    # A step whose keys are unknown may well be placed by them.
+    unplaced = [steps[step_id].name for step_id in steps
+                if step_id not in placed and steps[step_id].name not in unknown]
     if not placed or not unplaced:
         return
     raise RuntimeError(
@@ -453,6 +481,9 @@ def _add_read_edge(
         nodes_by_name,
         prerequisites_graph,
         edge_reasons,
+        *,
+        planned: bool = False,
+        unknown: Mapping[str, str] | None = None,
 ) -> None:
     """Order a step after the writer of a key it reads, after checking the
     key is there on every iteration the reader runs.
@@ -470,6 +501,8 @@ def _add_read_edge(
             f"'{key}_updated') and read that instead."
         )
     writer_name = writers.get(key)
+    if writer_name is None and unknown:
+        return      # planned: a component whose keys are unknown may write it
     if writer_name is None:
         available = ", ".join(sorted(writers)) or "none"
         raise RuntimeError(
@@ -482,9 +515,12 @@ def _add_read_edge(
     # The context is cleared after every iteration, so a reader may only run
     # on iterations its writer runs on too -- whichever of the two is a step
     # or a hook.
-    writer_cadence = iteration_cadence(writer)
-    reader_cadence = iteration_cadence(reader)
-    if reader_cadence % writer_cadence != 0:
+    if planned and not (_has_cadence(writer) and _has_cadence(reader)):
+        cadences = None     # a constructor sets one of them
+    else:
+        cadences = (iteration_cadence(writer), iteration_cadence(reader))
+    if cadences is not None and cadences[1] % cadences[0] != 0:
+        writer_cadence, reader_cadence = cadences
         raise RuntimeError(
             f"{reader.id} reads iteration_context key '{key}', which "
             f"{writer.id} writes only every {writer_cadence} iterations, but "
@@ -569,7 +605,7 @@ def _describe_cycle(
     return " -> ".join(parts)
 
 
-def render_execution_graph(
+def execution_graph_of(
         *,
         resources: Iterable[Resource],
         hooks: Iterable[Hook],
@@ -580,207 +616,118 @@ def render_execution_graph(
         session_type,
         order: Mapping[str, int],
         imported: Mapping[str, str] | None = None,
-) -> str:
-    ordered_resources = sorted(
-        resources,
-        key=lambda component: order[component.id],
-    )
-    ordered_hooks = sorted(
-        hooks,
-        key=lambda component: order[component.id],
-    )
-    ordered_steps = sorted(
-        steps,
-        key=lambda component: order[component.id],
-    )
-
+        planned: bool = False,
+) -> ExecutionGraph:
+    """The session's execution graph as data, in the run order `order`
+    (`topological_sort_components`), each dependency resolved for the
+    component that declared it, as the sort resolves it. `planned`: the
+    components are planned, not built (as for the sort); a node says what is
+    not known without its constructor."""
+    ordered = sorted([*resources, *hooks, *steps], key=lambda component: order[component.id])
+    ordered_resources = [component for component in ordered if isinstance(component, Resource)]
+    ordered_hooks = [component for component in ordered if isinstance(component, Hook)]
+    ordered_steps = [component for component in ordered if isinstance(component, Step)]
     # Annotations resolve each dependency for the component that declared it,
     # to the instance it is actually given -- the same way the sort does --
     # so per-consumer wiring is shown as wired.
-    nodes_by_name = {
-        component.name: component
-        for component in [*ordered_resources, *ordered_hooks, *ordered_steps]
-    }
+    nodes_by_name = {component.name: component for component in ordered}
+    session_hooks = [component for component in ordered_hooks if isinstance(component, SessionHook)]
+    iteration_hooks = [component for component in ordered_hooks if isinstance(component, IterationHook)]
 
-    session_hooks = [
-        component
-        for component in ordered_hooks
-        if isinstance(component, SessionHook)
-    ]
-    iteration_hooks = [
-        component
-        for component in ordered_hooks
-        if isinstance(component, IterationHook)
-    ]
-
-    title = f"{session_type.upper()} SESSION EXECUTION GRAPH"
-    lines = [
-        title,
-        "================================",
-        f"Max iterations: {max_iterations}"
-        + (
-            "" if epochs is None
-            else f" (from {epochs} epoch{'' if epochs == 1 else 's'})"
-        ),
-    ]
+    role_bindings: tuple[SessionRoleBinding, ...] = ()
+    consumer_bindings: tuple[ConsumerBinding, ...] = ()
     if binding_resolver:
         # A session-wide binding that reaches local dependencies is marked
         # as the session's check warns about it, from the same findings.
         reaches_local = {
-            finding.role: finding.consumers
+            finding.role: tuple(finding.consumers)
             for finding in binding_resolver.scope_findings(nodes_by_name)
         }
-        lines.extend(["", "ROLE BINDINGS"])
-        lines.extend(
-            f"  {role_name} -> {implementation_name}"
-            + (
-                f" (deprecated: local to {', '.join(reaches_local[role_name])})"
-                if role_name in reaches_local else ""
-            )
-            for role_name, implementation_name
-            in binding_resolver.bindings.items()
-        )
-        lines.extend(
-            f"  {consumer}: {role_name} -> {target}"
-            for consumer, wiring
-            in binding_resolver.instance_bindings.items()
-            for role_name, target in wiring.items()
-        )
-    if imported:
-        lines.extend(["", "IMPORTED"])
-        lines.extend(
-            f"  {instance} <- {key}"
-            for instance, key in sorted(imported.items())
-        )
-    dataflow = _dataflow_lines([*ordered_hooks, *ordered_steps])
-    if dataflow:
-        lines.extend(["", "DATAFLOW", *dataflow])
-    lines.extend([
-        "",
-        "START",
-        "  |",
-        "  +-- SETUP",
-    ])
-    _append_execution_calls(
-        lines,
-        "  |   ",
-        [(component, "setup") for component in ordered_resources]
-        + [(component, "pre_session") for component in session_hooks],
-        binding_resolver,
-        nodes_by_name,
+        role_bindings = tuple(
+            SessionRoleBinding(role, target, reaches_local.get(role, ()))
+            for role, target in binding_resolver.bindings.items())
+        consumer_bindings = tuple(
+            ConsumerBinding(consumer, role, target)
+            for consumer, wiring in binding_resolver.instance_bindings.items()
+            for role, target in wiring.items())
+
+    def calls(pairs) -> tuple[ExecutionCall, ...]:
+        return tuple(ExecutionCall(component.name, method) for component, method in pairs)
+
+    unknown = unknown_context_keys(ordered) if planned else {}
+    dataflow = _dataflow([component for component in [*ordered_hooks, *ordered_steps]
+                          if component.name not in unknown])
+    return ExecutionGraph(
+        session_type=session_type,
+        max_iterations=max_iterations,
+        epochs=epochs,
+        nodes=tuple(_node(component, binding_resolver, nodes_by_name, unknown.get(component.name))
+                    for component in ordered),
+        edges=_edges(ordered, binding_resolver, nodes_by_name, dataflow, unknown),
+        role_bindings=role_bindings,
+        consumer_bindings=consumer_bindings,
+        imported=tuple(ImportedComponent(instance, entry)
+                       for instance, entry in sorted((imported or {}).items())),
+        dataflow=dataflow,
+        setup=calls([(component, "setup") for component in ordered_resources]
+                    + [(component, "pre_session") for component in session_hooks]),
+        pre_iteration=calls((component, "pre_iteration_callback") for component in iteration_hooks),
+        steps=calls((component, "run") for component in ordered_steps),
+        post_iteration=calls((component, "post_iteration_callback") for component in reversed(iteration_hooks)),
+        teardown=calls([(component, "post_session") for component in reversed(session_hooks)]
+                       + [(component, "teardown") for component in reversed(ordered_resources)]),
+        planned=planned,
     )
 
-    lines.extend([
-        "  |",
-        f"  +-- ITERATION (repeats 1..{max_iterations})",
-        "  |   |",
-        "  |   +-- PRE-ITERATION",
-    ])
-    _append_execution_calls(
-        lines,
-        "  |   |   ",
-        [
-            (component, "pre_iteration_callback")
-            for component in iteration_hooks
-        ],
-        binding_resolver,
-        nodes_by_name,
+
+def _node(component, binding_resolver, nodes_by_name, keys_unknown: str | None) -> ExecutionNode:
+    def keys(side: str) -> tuple[ContextKey, ...]:
+        if keys_unknown is not None:
+            return ()
+        return tuple(ContextKey(name, key) for name, key in context_mapping(component, side).items())
+
+    iteration_hook = isinstance(component, IterationHook)
+
+    return ExecutionNode(
+        name=component.name,
+        id=component.id,
+        component=component.implementation_name,
+        category=type(component).category_name,
+        requires=tuple(
+            Dependency(edge.expected_type.category_name,
+                       _dependency_display_name(binding_resolver, nodes_by_name, component, edge.asked))
+            for edge in declared_edges(component) if edge.kind is EdgeKind.REQUIRES),
+        wraps=tuple(
+            _dependency_display_name(binding_resolver, nodes_by_name, component, edge.asked)
+            for edge in declared_edges(component) if edge.kind is EdgeKind.WRAPS),
+        activates=tuple(_component_companions(component, binding_resolver, nodes_by_name)),
+        reads=keys("reads"),
+        writes=keys("writes"),
+        cadence=getattr(component, "call_every", None) if iteration_hook else None,
+        keys_unknown=keys_unknown,
+        cadence_unknown=iteration_hook and not hasattr(component, "call_every"),
     )
 
-    lines.extend([
-        "  |   |",
-        "  |   +-- STEPS",
-    ])
-    _append_execution_calls(
-        lines,
-        "  |   |   ",
-        [(component, "run") for component in ordered_steps],
-        binding_resolver,
-        nodes_by_name,
-    )
 
-    lines.extend([
-        "  |   |",
-        "  |   +-- POST-ITERATION",
-    ])
-    _append_execution_calls(
-        lines,
-        "  |       ",
-        [
-            (component, "post_iteration_callback")
-            for component in reversed(iteration_hooks)
-        ],
-        binding_resolver,
-        nodes_by_name,
-    )
-
-    lines.extend([
-        "  |",
-        "  +-- TEARDOWN",
-    ])
-    _append_execution_calls(
-        lines,
-        "      ",
-        [(component, "post_session") for component in reversed(session_hooks)]
-        + [(component, "teardown") for component in reversed(ordered_resources)],
-        binding_resolver,
-        nodes_by_name,
-    )
-    lines.extend([
-        "  |",
-        "END",
-    ])
-    return "\n".join(lines)
-
-
-def _append_execution_calls(
-        lines,
-        prefix,
-        calls,
-        binding_resolver,
-        nodes_by_name,
-) -> None:
-    if not calls:
-        lines.append(f"{prefix}(none)")
-        return
-
-    for index, (component, method_name) in enumerate(calls, start=1):
-        annotations = []
-        requirements = _component_requirements(
-            component, binding_resolver, nodes_by_name,
-        )
-        if requirements:
-            annotations.append(f"requires: {', '.join(requirements)}")
-        wrapped_hooks = _component_wrapped_hooks(
-            component, binding_resolver, nodes_by_name,
-        )
-        if wrapped_hooks:
-            annotations.append(f"wraps: {', '.join(wrapped_hooks)}")
-        companions = _component_companions(
-            component, binding_resolver, nodes_by_name,
-        )
-        if companions:
-            annotations.append(f"activates: {', '.join(companions)}")
-        if method_name in {"run", "pre_iteration_callback"}:
-            written = _key_labels(context_mapping(component, "writes"))
-            if written:
-                annotations.append(f"writes: {', '.join(written)}")
-        if method_name in {"run", "post_iteration_callback"}:
-            read = _key_labels(context_mapping(component, "reads"))
-            if read:
-                annotations.append(f"reads: {', '.join(read)}")
-        if method_name in {
-            "pre_iteration_callback",
-            "post_iteration_callback",
-        }:
-            annotations.append(
-                f"cadence: {_hook_cadence(component.call_every)}"
-            )
-
-        annotation = f" [{'; '.join(annotations)}]" if annotations else ""
-        lines.append(
-            f"{prefix}{index:02d}. {component.id}.{method_name}(){annotation}"
-        )
+def _edges(components, binding_resolver, nodes_by_name, dataflow, unknown) -> tuple[ExecutionEdge, ...]:
+    """Every relation between the session's components, by instance name: a
+    dependency to the instance its consumer is given, a read to the key's
+    writer (planned: a key whose writer is not known has none)."""
+    writers = {item.key: item.writer for item in dataflow}
+    names_by_id = {component.id: component.name for component in components}
+    edges = []
+    for component in components:
+        reads = () if component.name in unknown else context_keys(component)[0]
+        for edge in declared_edges(component, reads):
+            if edge.kind is EdgeKind.READS:
+                # The sort refused a key nothing writes, unless some keys are unknown.
+                if writers.get(edge.asked) is not None:
+                    writer = names_by_id[writers[edge.asked]]
+                    edges.append(ExecutionEdge(component.name, writer, edge.kind.value, edge.asked))
+                continue
+            target = _dependency_display_name(binding_resolver, nodes_by_name, component, edge.asked)
+            edges.append(ExecutionEdge(component.name, target, edge.kind.value, edge.asked))
+    return tuple(edges)
 
 
 def _dependency_display_name(binding_resolver, nodes_by_name, consumer, name):
@@ -792,62 +739,6 @@ def _dependency_display_name(binding_resolver, nodes_by_name, consumer, name):
         name,
     )
     return resolved_name if node is None else node.name
-
-
-def _component_requirements(
-        component,
-        binding_resolver,
-        nodes_by_name,
-) -> list[str]:
-    return [
-        f"{edge.expected_type.__name__}."
-        + _dependency_display_name(
-            binding_resolver, nodes_by_name, component, edge.asked,
-        )
-        for edge in declared_edges(component)
-        if edge.kind is EdgeKind.REQUIRES
-    ]
-
-
-def _component_wrapped_hooks(
-        component,
-        binding_resolver,
-        nodes_by_name,
-) -> list[str]:
-    return [
-        "Hook."
-        + _dependency_display_name(
-            binding_resolver, nodes_by_name, component, edge.asked,
-        )
-        for edge in declared_edges(component)
-        if edge.kind is EdgeKind.WRAPS
-    ]
-
-
-def _key_labels(mapping: Mapping[str, str]) -> list[str]:
-    """Each key, followed by the name the component knows it by when the
-    two differ."""
-    return [
-        key if name == key else f"{key} (as {name})"
-        for name, key in mapping.items()
-    ]
-
-
-def _dataflow_lines(components) -> list[str]:
-    """`key: writer -> readers` for every declared iteration_context key."""
-    writers: dict[str, str] = {}
-    readers: dict[str, list[str]] = {}
-    for component in components:
-        reads, writes = context_keys(component)
-        for key in writes:
-            writers[key] = component.id
-        for key in reads:
-            readers.setdefault(key, []).append(component.id)
-    return [
-        f"  {key}: {writers.get(key, '(no writer)')} -> "
-        f"{', '.join(readers.get(key, [])) or '(not read)'}"
-        for key in sorted(set(writers) | set(readers))
-    ]
 
 
 def _component_companions(
@@ -866,7 +757,36 @@ def _component_companions(
     return names
 
 
-def _hook_cadence(call_every: int) -> str:
-    if call_every == 1:
-        return "every iteration"
-    return f"first, every {call_every}, final"
+def _dataflow(components) -> tuple[DataflowKey, ...]:
+    """Every declared iteration_context key, its writer and its readers."""
+    writers: dict[str, str] = {}
+    readers: dict[str, list[str]] = {}
+    for component in components:
+        reads, writes = context_keys(component)
+        for key in writes:
+            writers[key] = component.id
+        for key in reads:
+            readers.setdefault(key, []).append(component.id)
+    return tuple(DataflowKey(key, writers.get(key), tuple(readers.get(key, ())))
+                 for key in sorted(set(writers) | set(readers)))
+
+
+def unknown_context_keys(components) -> dict[str, str]:
+    """Of planned components (constructor not run), those whose context keys
+    are not known without it, and why: instance name -> the error asking
+    for them raised (an attribute only a constructor sets)."""
+    unknown = {}
+    for component in components:
+        try:
+            context_mapping(component, "reads")
+            context_mapping(component, "writes")
+        except AttributeError as error:
+            unknown[component.name] = f"{type(error).__name__}: {error}"
+    return unknown
+
+
+def _has_cadence(component) -> bool:
+    """Whether a component's cadence is known: a step's always is; an
+    iteration hook's once something set `call_every` (its class, or a
+    constructor); a planned one may have none yet."""
+    return isinstance(component, Step) or hasattr(component, "call_every")

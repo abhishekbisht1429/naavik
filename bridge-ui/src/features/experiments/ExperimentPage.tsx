@@ -15,6 +15,8 @@ import { Loading } from "../../ui/Loading";
 import { foldOutput, NO_OUTPUT } from "../../ui/output";
 import { StateBadge } from "../../ui/StateBadge";
 import { Terminal } from "../../ui/Terminal";
+import { useToolWindowContent } from "../../ui/ToolWindowFrame";
+import { LOGS } from "../../app/windows";
 import { TextBlock } from "../../ui/TextBlock";
 import { isActive } from "../missions/status";
 import { REFRESH_MS } from "../missions/MissionsPage";
@@ -98,6 +100,27 @@ function Output({ mission, experiment, attempts }: { mission: string; experiment
   );
 }
 
+/** The experiment's output, shown in the Logs window (the full height on
+ * the right) while its page is open. */
+function ExperimentLogs({ mission, experiment, attempts }: { mission: string; experiment: string; attempts: Model<"Attempt">[] }) {
+  useToolWindowContent(
+    LOGS,
+    <Stack gap="xs">
+      <Text size="xs" c="dimmed" ff="monospace">
+        {mission} / {experiment}
+      </Text>
+      {attempts.length > 0 ? (
+        <Output mission={mission} experiment={experiment} attempts={attempts} />
+      ) : (
+        <Text size="sm" c="dimmed">
+          not submitted yet: no output
+        </Text>
+      )}
+    </Stack>,
+  );
+  return null;
+}
+
 export function ExperimentPage({ mission, experiment }: { mission: string; experiment: string }) {
   const detail = useDomain(
     "/api/v1/missions/{mission}/experiments/{experiment}",
@@ -138,9 +161,9 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
             </Text>
           ))}
           <LivePanel live={live} retrySeconds={NOT_FOUND_RETRY_MS / 1000} />
-          <Tabs defaultValue="output" keepMounted={false}>
+          <ExperimentLogs mission={mission} experiment={experiment} attempts={data.attempts} />
+          <Tabs defaultValue="metrics" keepMounted={false}>
             <Tabs.List>
-              <Tabs.Tab value="output">Output</Tabs.Tab>
               <Tabs.Tab value="metrics">Metrics ({live.state.metrics.length})</Tabs.Tab>
               <Tabs.Tab value="record">Record</Tabs.Tab>
               <Tabs.Tab value="config">Config</Tabs.Tab>
@@ -148,15 +171,6 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                 Attempts and checkpoints ({data.attempts.length}, {data.checkpoints.length})
               </Tabs.Tab>
             </Tabs.List>
-            <Tabs.Panel value="output" pt="sm">
-              {data.attempts.length > 0 ? (
-                <Output mission={mission} experiment={experiment} attempts={data.attempts} />
-              ) : (
-                <Text size="sm" c="dimmed">
-                  not submitted yet: no output
-                </Text>
-              )}
-            </Tabs.Panel>
             <Tabs.Panel value="metrics" pt="sm">
               <DataTable
                 rows={[...live.state.metrics].reverse()}

@@ -1,0 +1,115 @@
+import { MantineProvider } from "@mantine/core";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeEach, expect, test } from "vitest";
+
+import { type ToolWindow, ToolWindowFrame, useToolWindowContent } from "./ToolWindowFrame";
+
+const WINDOWS: ToolWindow[] = [
+  { id: "sessions", title: "Sessions", edge: "left", render: () => <p>the sessions</p> },
+  { id: "logs", title: "Logs", edge: "right", contextual: true },
+  { id: "runs", title: "Runs", edge: "bottom", render: () => <p>the runs</p> },
+];
+
+function Page({ logs }: { logs?: string }) {
+  useToolWindowContent("logs", logs === undefined ? undefined : <pre>{logs}</pre>);
+  return <p>the page</p>;
+}
+
+function Switcher() {
+  const [logs, setLogs] = useState<string | undefined>(undefined);
+  return (
+    <>
+      <Page logs={logs} />
+      <button type="button" onClick={() => setLogs("hello")}>
+        open an experiment
+      </button>
+      <button type="button" onClick={() => setLogs(undefined)}>
+        leave it
+      </button>
+    </>
+  );
+}
+
+function renderFrame() {
+  return render(
+    <MantineProvider>
+      <ToolWindowFrame windows={WINDOWS} header={<header>top</header>}>
+        <Switcher />
+      </ToolWindowFrame>
+    </MantineProvider>,
+  );
+}
+
+const stripeButton = (title: string) => screen.getByRole("button", { name: title });
+
+beforeEach(() => localStorage.clear());
+afterEach(cleanup);
+
+test("nothing is open at first, and a stripe shows only what can show something", () => {
+  renderFrame();
+  expect(screen.getByText("the page")).toBeTruthy();
+  expect(screen.queryByRole("region")).toBeNull();
+  expect(within(screen.getByRole("navigation", { name: "left tool windows" })).getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "Sessions",
+    "Runs",
+  ]);
+  expect(screen.queryByRole("button", { name: "Logs" })).toBeNull();
+});
+
+test("a window opens from its stripe and closes again, by its button, Hide, or Esc", () => {
+  renderFrame();
+  fireEvent.click(stripeButton("Sessions"));
+  const sessions = screen.getByRole("region", { name: "Sessions" });
+  expect(within(sessions).getByText("the sessions")).toBeTruthy();
+  expect(stripeButton("Sessions").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(stripeButton("Sessions"));
+  expect(screen.queryByRole("region", { name: "Sessions" })).toBeNull();
+  fireEvent.click(stripeButton("Runs"));
+  fireEvent.click(screen.getByRole("button", { name: "Hide Runs" }));
+  expect(screen.queryByRole("region", { name: "Runs" })).toBeNull();
+  fireEvent.click(stripeButton("Runs"));
+  fireEvent.keyDown(within(screen.getByRole("region", { name: "Runs" })).getByText("the runs"), { key: "Escape" });
+  expect(screen.queryByRole("region", { name: "Runs" })).toBeNull();
+});
+
+test("a window a page gives something opens by itself, once, and goes with the page", () => {
+  renderFrame();
+  fireEvent.click(screen.getByRole("button", { name: "open an experiment" }));
+  expect(within(screen.getByRole("region", { name: "Logs" })).getByText("hello")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "leave it" }));
+  expect(screen.queryByRole("region", { name: "Logs" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Logs" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "open an experiment" }));
+  fireEvent.click(stripeButton("Logs"));            // closed by the user ...
+  fireEvent.click(screen.getByRole("button", { name: "leave it" }));
+  fireEvent.click(screen.getByRole("button", { name: "open an experiment" }));
+  expect(screen.queryByRole("region", { name: "Logs" })).toBeNull();      // ... stays closed
+});
+
+test("Alt and a window's number opens it", () => {
+  renderFrame();
+  act(() => void fireEvent.keyDown(document, { key: "3", altKey: true }));
+  expect(screen.getByRole("region", { name: "Runs" })).toBeTruthy();
+  act(() => void fireEvent.keyDown(document, { key: "2", altKey: true }));      // Logs: nothing to show
+  expect(screen.queryByRole("region", { name: "Logs" })).toBeNull();
+  act(() => void fireEvent.keyDown(document, { key: "3", ctrlKey: true, altKey: true }));
+  expect(screen.getByRole("region", { name: "Runs" })).toBeTruthy();
+});
+
+test("a window moved to another edge stays there, as does what is open, in this browser", async () => {
+  renderFrame();
+  fireEvent.click(stripeButton("Runs"));
+  fireEvent.click(screen.getByRole("button", { name: "Runs options" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Move to the right" }));
+  expect(within(screen.getByRole("navigation", { name: "right tool windows" })).getByRole("button", { name: "Runs" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Runs" })).toBeTruthy();
+  cleanup();
+  renderFrame();
+  expect(screen.getByRole("region", { name: "Runs" })).toBeTruthy();
+  expect(within(screen.getByRole("navigation", { name: "right tool windows" })).getByRole("button", { name: "Runs" })).toBeTruthy();
+});
+
+test("a tool window used outside a frame says so", () => {
+  expect(() => render(<Page logs="x" />)).toThrow("outside the ToolWindowFrame");
+});

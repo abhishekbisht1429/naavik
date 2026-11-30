@@ -651,6 +651,154 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config-graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Config Graph
+         * @description The repository's config file graph (`graph.read_config_file_graph`
+         *     with the repository's kinds: missions and the project file too).
+         */
+        get: operations["config_graph_api_v1_config_graph_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{path}/execution-graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Execution Graph
+         * @description The execution graph the session file would build, worked out from
+         *     it with the repository's code in its own process
+         *     (`isolated_project.plan_execution_graph`); nothing is built.
+         */
+        get: operations["execution_graph_api_v1_sessions__path__execution_graph_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session-edits/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Session Edit
+         * @description Where each change of the edit goes, whom it reaches, and what every
+         *     affected session's check says with the edit applied (their code in its
+         *     own process); nothing is written.
+         */
+        post: operations["plan_session_edit_api_v1_session_edits_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session-edits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Session Edit
+         * @description Save the edit: every file of its plan, or none (refused unless the
+         *     plan is saveable, or when a file is one the editor never writes).
+         */
+        post: operations["save_session_edit_api_v1_session_edits_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/project-layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Layout
+         * @description The project's layout (`new_files.project_layout`).
+         */
+        get: operations["project_layout_api_v1_project_layout_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Types
+         * @description The session types a new session may have (`registered_session_types`).
+         */
+        get: operations["session_types_api_v1_session_types_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New Session
+         * @description Write a new session file where the project's layout says
+         *     (`new_files.new_session_file`; never over an existing file, never one
+         *     the editor may not write).
+         */
+        post: operations["new_session_api_v1_sessions_new_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mission-files": {
         parameters: {
             query?: never;
@@ -1418,6 +1566,34 @@ export interface components {
             };
         };
         /**
+         * ConfigFileGraphView
+         * @description Every config file of the repository and how they refer to each other.
+         */
+        ConfigFileGraphView: {
+            /** Files */
+            files: components["schemas"]["ConfigFileView"][];
+            /** References */
+            references: components["schemas"]["ReferenceView"][];
+            /** Problems */
+            problems: components["schemas"]["ErrorProblem"][];
+        };
+        /**
+         * ConfigFileView
+         * @description A config file of the repository (`graph.ConfigFile`): its `kind`
+         *     (session, fragment, mission, project, requirements, other, missing), why
+         *     it cannot be used (`problem`), and a session's `session_type`.
+         */
+        ConfigFileView: {
+            /** Path */
+            path: string;
+            /** Kind */
+            kind: string;
+            /** Problem */
+            problem: string | null;
+            /** Session Type */
+            session_type: string | null;
+        };
+        /**
          * ConfigSourceView
          * @description A file a config is built from: its path, its content's hash, and the
          *     file that includes it (None: the file itself).
@@ -1460,6 +1636,28 @@ export interface components {
             /** Prepared */
             prepared: string;
         };
+        /** ConsumerBindingView */
+        ConsumerBindingView: {
+            /** Consumer */
+            consumer: string;
+            /** Role */
+            role: string;
+            /** Target */
+            target: string;
+        };
+        /**
+         * ContextKeyView
+         * @description A context key and the name its component knows it by; `label` as
+         *     the domain's (`ContextKey.label`), from either a key or its JSON.
+         */
+        ContextKeyView: {
+            /** Name */
+            name: string;
+            /** Key */
+            key: string;
+            /** Label */
+            readonly label: string;
+        };
         /**
          * CurvesView
          * @description Metric curves of compared sessions (`reporting.curves.Curves`).
@@ -1474,6 +1672,15 @@ export interface components {
             /** Problems */
             problems: string[];
         };
+        /** DataflowKeyView */
+        DataflowKeyView: {
+            /** Key */
+            key: string;
+            /** Writer */
+            writer: string | null;
+            /** Readers */
+            readers: string[];
+        };
         /**
          * Dependency
          * @description A component another requires (`catalog.Dependency`).
@@ -1487,6 +1694,13 @@ export interface components {
             local: boolean;
             /** Description */
             description: string | null;
+        };
+        /** DependencyView */
+        DependencyView: {
+            /** Category */
+            category: string;
+            /** Target */
+            target: string;
         };
         /**
          * Draft
@@ -1593,6 +1807,95 @@ export interface components {
             data_schema: {
                 [key: string]: unknown;
             };
+        };
+        /** ExecutionCallView */
+        ExecutionCallView: {
+            /** Node */
+            node: string;
+            /** Method */
+            method: string;
+        };
+        /** ExecutionEdgeView */
+        ExecutionEdgeView: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Kind */
+            kind: string;
+            /** Asked */
+            asked: string;
+        };
+        /**
+         * ExecutionGraphView
+         * @description A session's execution graph (`execution_graph.ExecutionGraph`),
+         *     planned from its config (`planned`): its components in run order, the
+         *     calls of each phase, the bindings and the dataflow; `text` as a session
+         *     prints it.
+         */
+        ExecutionGraphView: {
+            /** Session Type */
+            session_type: string;
+            /** Max Iterations */
+            max_iterations: number | null;
+            /** Epochs */
+            epochs: number | null;
+            /** Planned */
+            planned: boolean;
+            /** Nodes */
+            nodes: components["schemas"]["ExecutionNodeView"][];
+            /** Edges */
+            edges: components["schemas"]["ExecutionEdgeView"][];
+            /** Role Bindings */
+            role_bindings: components["schemas"]["SessionRoleBindingView"][];
+            /** Consumer Bindings */
+            consumer_bindings: components["schemas"]["ConsumerBindingView"][];
+            /** Imported */
+            imported: components["schemas"]["ImportedComponentView"][];
+            /** Dataflow */
+            dataflow: components["schemas"]["DataflowKeyView"][];
+            /** Setup */
+            setup: components["schemas"]["ExecutionCallView"][];
+            /** Pre Iteration */
+            pre_iteration: components["schemas"]["ExecutionCallView"][];
+            /** Steps */
+            steps: components["schemas"]["ExecutionCallView"][];
+            /** Post Iteration */
+            post_iteration: components["schemas"]["ExecutionCallView"][];
+            /** Teardown */
+            teardown: components["schemas"]["ExecutionCallView"][];
+            /** Text */
+            text: string;
+        };
+        /**
+         * ExecutionNodeView
+         * @description A component of the session (`execution_graph.ExecutionNode`).
+         */
+        ExecutionNodeView: {
+            /** Name */
+            name: string;
+            /** Id */
+            id: string;
+            /** Component */
+            component: string;
+            /** Category */
+            category: string;
+            /** Requires */
+            requires: components["schemas"]["DependencyView"][];
+            /** Wraps */
+            wraps: string[];
+            /** Activates */
+            activates: string[];
+            /** Reads */
+            reads: components["schemas"]["ContextKeyView"][];
+            /** Writes */
+            writes: components["schemas"]["ContextKeyView"][];
+            /** Cadence */
+            cadence: number | null;
+            /** Keys Unknown */
+            keys_unknown: string | null;
+            /** Cadence Unknown */
+            cadence_unknown: boolean;
         };
         /**
          * ExperimentCheckpoint
@@ -1854,6 +2157,13 @@ export interface components {
             /** Present Bytes */
             present_bytes: number;
         };
+        /** FileText */
+        FileText: {
+            /** Path */
+            path: string;
+            /** Text */
+            text: string;
+        };
         /**
          * GpuUsageView
          * @description One GPU (`actions.hosts.GpuUsage`): `held_by` is a job of `jobs` (or
@@ -1978,6 +2288,13 @@ export interface components {
             /** Jobs */
             jobs: components["schemas"]["JobUsageView"][];
         };
+        /** ImportedComponentView */
+        ImportedComponentView: {
+            /** Instance */
+            instance: string;
+            /** Entry */
+            entry: string;
+        };
         /**
          * JobToCancel
          * @description A job a cancel stops (`services.control.Cancel`).
@@ -2100,6 +2417,17 @@ export interface components {
             would_do: string[];
             /** Notes */
             notes: string[];
+        };
+        /**
+         * LayoutView
+         * @description Where new files of the project go (folders from the repository's
+         *     root): the project file's `layout`, or its defaults.
+         */
+        LayoutView: {
+            /** Sessions */
+            sessions: string;
+            /** Missions */
+            missions: string;
         };
         /** ListNode */
         ListNode: {
@@ -2387,6 +2715,24 @@ export interface components {
             steps: components["schemas"]["ExperimentState"][];
         };
         /**
+         * NewSession
+         * @description A new session file: `<layout.sessions>/<name>.yaml` (`name` may hold
+         *     folders), with its `session_type` and `session_config`.
+         */
+        NewSession: {
+            /** Name */
+            name: string;
+            /**
+             * Session Type
+             * @default training
+             */
+            session_type?: string;
+            /** Session Config */
+            session_config: {
+                [key: string]: unknown;
+            };
+        };
+        /**
          * OperationView
          * @description An operation (`naavik.bridge.operations.Operation`).
          */
@@ -2472,6 +2818,19 @@ export interface components {
             /** At */
             at: (string | number)[];
             address: components["schemas"]["MissionAddress"];
+        };
+        /**
+         * PlacedChangeView
+         * @description Where change number `change` is written, and the other sessions and
+         *     missions that file reaches (`shared_with`).
+         */
+        PlacedChangeView: {
+            /** Change */
+            change: number;
+            /** File */
+            file: string;
+            /** Shared With */
+            shared_with: string[];
         };
         /** PointView */
         PointView: {
@@ -2638,6 +2997,21 @@ export interface components {
             source: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * ReferenceView
+         * @description `source` names `target` by `relation` (includes, runs, uses_project,
+         *     installs), written at `at` in `source` (None: not where it is written).
+         */
+        ReferenceView: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Relation */
+            relation: string;
+            /** At */
+            at: (string | number)[] | null;
         };
         /**
          * ResolvedView
@@ -2960,6 +3334,31 @@ export interface components {
             places: components["schemas"]["PlaceAddress"][];
         };
         /**
+         * SessionChangeView
+         * @description One change (`session_edit.SessionChange`): an override, and where it
+         *     applies -- `this_session` (the session's own file) or `shared` (the file
+         *     that sets the value now, so every session including it).
+         */
+        SessionChangeView: {
+            override: components["schemas"]["Override-Input"];
+            /**
+             * Scope
+             * @default this_session
+             * @enum {string}
+             */
+            scope?: "this_session" | "shared";
+        };
+        /**
+         * SessionCheckView
+         * @description An affected session and its check's problems with the plan applied.
+         */
+        SessionCheckView: {
+            /** Session */
+            session: string;
+            /** Problems */
+            problems: string[];
+        };
+        /**
          * SessionComponentView
          * @description A component the session lists (`edits.SessionComponent`): its
          *     instance name (its key), the registered component that implements it
@@ -2988,6 +3387,40 @@ export interface components {
             nonfinite: number;
             /** Reduced From */
             reduced_from: number | null;
+        };
+        /**
+         * SessionEditPlanView
+         * @description What saving the edit would do (`session_edit.SessionEditPlan`): each
+         *     change's file, each file's new text, why it cannot be saved, and every
+         *     affected session's check (the edited one first); `saveable`.
+         */
+        SessionEditPlanView: {
+            /** Placed */
+            placed: components["schemas"]["PlacedChangeView"][];
+            /** Would Write */
+            would_write: components["schemas"]["FileText"][];
+            /** Problems */
+            problems: components["schemas"]["ErrorProblem"][];
+            /** Checks */
+            checks: components["schemas"]["SessionCheckView"][];
+            /** Saveable */
+            saveable: boolean;
+        };
+        /**
+         * SessionEditRequest
+         * @description A session file, the files it was built from when the edit started
+         *     (as `GET /configs/{path}` gave them), and the changes.
+         */
+        SessionEditRequest: {
+            /** Session File */
+            session_file: string;
+            /** Sources */
+            sources: components["schemas"]["EditSource"][];
+            /**
+             * Changes
+             * @default []
+             */
+            changes?: components["schemas"]["SessionChangeView"][];
         };
         /**
          * SessionFileView
@@ -3035,6 +3468,15 @@ export interface components {
             source: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** SessionRoleBindingView */
+        SessionRoleBindingView: {
+            /** Role */
+            role: string;
+            /** Target */
+            target: string;
+            /** Local To */
+            local_to: string[];
         };
         /**
          * SessionSummaryView
@@ -4342,6 +4784,223 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Checked"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    config_graph_api_v1_config_graph_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigFileGraphView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    execution_graph_api_v1_sessions__path__execution_graph_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecutionGraphView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plan_session_edit_api_v1_session_edits_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionEditRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionEditPlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    save_session_edit_api_v1_session_edits_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionEditRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    project_layout_api_v1_project_layout_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LayoutView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    session_types_api_v1_session_types_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    new_session_api_v1_sessions_new_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSession"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
                 };
             };
             /** @description an error, in the one shape */

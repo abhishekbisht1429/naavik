@@ -116,8 +116,8 @@ def repository_catalog(request: Request,
                        components_package: str | None = None):
     """The catalog of the bridge's repository for `session_type`, with a
     project's `components_package` imported first (a route's dependency),
-    read in a separate process: `isolated_catalog.read_catalog`."""
-    from naavik.components.isolated_catalog import read_catalog
+    read in a separate process: `isolated_project.read_catalog`."""
+    from naavik.components.isolated_project import read_catalog
 
     return read_catalog(request.app.state.settings.repository, session_type=session_type,
                         components_package=components_package)

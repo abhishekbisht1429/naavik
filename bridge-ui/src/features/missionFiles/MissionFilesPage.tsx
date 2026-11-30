@@ -16,6 +16,7 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { OperationAction } from "../operations/OperationAction";
+import { AdvancedFields, JobFields, MissionFields, RecipeSessions, RemoveResource } from "./MissionParts";
 import {
   addressKey,
   addressLabel,
@@ -46,6 +47,7 @@ import {
   withRowValue,
   type Picks,
   withAfter,
+  withJobAdded,
 } from "./draft";
 
 /** How long typing settles before the draft is previewed again. */
@@ -53,6 +55,9 @@ export const PREVIEW_AFTER_MS = 400;
 
 type Experiment = Model<"PreviewedExperiment">;
 type Change = (change: (mission: Mission) => Mission) => void;
+
+/** The keys of the Advanced part, whose problems are shown under it. */
+const YAML_PROBLEM_KEYS = ["project_file", "base", "code", "code_transfer", "python_packages", "data_sources"];
 
 function Problems({ problems }: { problems: Problem[] }) {
   return problems.map((problem) => (
@@ -194,10 +199,7 @@ function JobForm({ name, mission, places, problems, change }: {
   return (
     <Paper withBorder p="sm" aria-label={`Job ${name}`}>
       <Stack gap="sm">
-        <Group gap="xs">
-          <Text fw={600}>job</Text>
-          <Code>{name}</Code>
-        </Group>
+        <JobFields name={name} job={job} change={change} />
         <Group gap="xs" aria-label={`Each experiment of ${name} gets`}>
           {Object.entries(resources).map(([key, value]) => (
             <TextInput
@@ -205,6 +207,7 @@ function JobForm({ name, mission, places, problems, change }: {
               size="xs"
               w={110}
               label={key}
+              rightSection={<RemoveResource job={name} resource={key} change={change} />}
               defaultValue={valueText(value)}
               onChange={(event) => {
                 const text = event.currentTarget.value;
@@ -238,6 +241,7 @@ function JobForm({ name, mission, places, problems, change }: {
                 />
               )}
               <Problems problems={problemsAt(problems, ["jobs", name, "recipes", index, "from_mission"], true)} />
+              <RecipeSessions job={name} index={index} recipe={recipe} baseFile={baseFileOf(mission)} change={change} />
               <Text size="xs" c="dimmed">
                 overrides: set in each of its experiments
               </Text>
@@ -369,10 +373,19 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
         </Alert>
       )}
       {preview.error && <ErrorPanel error={preview.error} title="It cannot be previewed" />}
+      <MissionFields mission={mission} change={change} />
+      <Problems problems={[...problemsAt(problems, ["name"], true), ...problemsAt(problems, ["note"], true)]} />
       <AfterField mission={mission} problems={problems} change={change} />
       {jobsOf(mission).map(([name]) => (
         <JobForm key={name} name={name} mission={mission} places={places} problems={problems} change={change} />
       ))}
+      <Group>
+        <Button size="xs" variant="light" onClick={() => change((current) => withJobAdded(current))}>
+          Add a job
+        </Button>
+      </Group>
+      <AdvancedFields mission={mission} change={change} />
+      <Problems problems={YAML_PROBLEM_KEYS.flatMap((key) => problemsAt(problems, [key], true))} />
       <Title order={5}>
         It would launch{" "}
         <Badge variant="light" tt="none">

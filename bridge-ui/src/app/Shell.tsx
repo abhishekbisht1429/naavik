@@ -1,59 +1,71 @@
-/** The frame every page is in: the header (which repository, which naavik,
- * the pages) and the page itself. */
+/** The frame every page is in: a thin top bar (which repository, which
+ * naavik, the pages used least), the page in the main area, and the tool
+ * windows on the edges (`ToolWindowFrame`, `windows`). */
 
-import { AppShell, Group, Stack, Text, Title } from "@mantine/core";
+import { Group, Stack, Text, Title } from "@mantine/core";
 import { Link, Outlet } from "@tanstack/react-router";
 
 import { useDomain } from "../api/hooks";
 import { MissionWatches } from "../features/missions/notifications";
 import { ErrorPanel } from "../ui/ErrorPanel";
-import { NavLinkLink } from "../ui/links";
+import { AnchorLink } from "../ui/links";
+import { ToolWindowFrame } from "../ui/ToolWindowFrame";
+import { TOOL_WINDOWS } from "./windows";
 
+/** Pages opened from the top bar: those used least (the others are tool
+ * windows, or opened from them). */
 const PAGES = [
-  { to: "/missions", label: "Missions" },
-  { to: "/runs", label: "Runs" },
   { to: "/annotations", label: "Starred & tagged" },
   { to: "/comparisons", label: "Comparisons" },
   { to: "/hosts", label: "Hosts" },
-  { to: "/configs", label: "Configs" },
-  { to: "/mission-files", label: "Mission files" },
-  { to: "/operations", label: "Operations" },
 ] as const;
+
+function TopBar({ repository, version }: { repository?: string; version?: string }) {
+  return (
+    <Group
+      component="header"
+      h={40}
+      px="md"
+      justify="space-between"
+      wrap="nowrap"
+      style={{ borderBottom: "1px solid var(--mantine-color-default-border)", flexShrink: 0 }}
+    >
+      <Group gap="lg" wrap="nowrap">
+        <AnchorLink to="/missions" c="inherit" underline="never">
+          <Title order={5}>naavik control room</Title>
+        </AnchorLink>
+        <Group gap="md" wrap="nowrap" component="nav" aria-label="Pages">
+          {PAGES.map((page) => (
+            <AnchorLink key={page.to} to={page.to} size="sm" c="dimmed" activeProps={{ c: "var(--mantine-color-text)" }}>
+              {page.label}
+            </AnchorLink>
+          ))}
+        </Group>
+      </Group>
+      {repository && (
+        <Text size="xs" c="dimmed" truncate>
+          {repository} · naavik {version}
+        </Text>
+      )}
+    </Group>
+  );
+}
 
 export function Shell() {
   const meta = useDomain("/api/v1/meta", {}, { staleTime: Infinity });
+  if (meta.error) {
+    return (
+      <Stack p="md">
+        <TopBar />
+        <ErrorPanel error={meta.error} title="The bridge cannot be read" />
+      </Stack>
+    );
+  }
   return (
-    <AppShell header={{ height: 52 }} padding="md">
-      <AppShell.Header>
-        <Group h="100%" px="md" justify="space-between" wrap="nowrap">
-          <Group gap="lg" wrap="nowrap">
-            <Title order={4}>naavik control room</Title>
-            <Group gap={4} wrap="nowrap">
-              {PAGES.map((page) => (
-                <NavLinkLink
-                  key={page.to}
-                  to={page.to}
-                  label={page.label}
-                  activeProps={{ "data-active": true }}
-                  w="auto"
-                  py={4}
-                  px="sm"
-                />
-              ))}
-            </Group>
-          </Group>
-          {meta.data && (
-            <Text size="sm" c="dimmed" truncate>
-              {meta.data.repository} · naavik {meta.data.naavik_version}
-            </Text>
-          )}
-        </Group>
-      </AppShell.Header>
-      <AppShell.Main>
-        {meta.error ? <ErrorPanel error={meta.error} title="The bridge cannot be read" /> : <Outlet />}
-        {!meta.error && <MissionWatches />}
-      </AppShell.Main>
-    </AppShell>
+    <ToolWindowFrame windows={TOOL_WINDOWS} header={<TopBar repository={meta.data?.repository} version={meta.data?.naavik_version} />}>
+      <Outlet />
+      <MissionWatches />
+    </ToolWindowFrame>
   );
 }
 
@@ -63,7 +75,8 @@ export function NotFound() {
       <Title order={3}>No such page</Title>
       <Text size="sm">
         The control room has <Link to="/missions">missions</Link>, <Link to="/runs">runs</Link>,{" "}
-        <Link to="/configs">session files</Link> and <Link to="/operations">operations</Link>.
+        <Link to="/configs">session files</Link> and <Link to="/operations">operations</Link>; the tool windows on the
+        edges open them too.
       </Text>
     </Stack>
   );

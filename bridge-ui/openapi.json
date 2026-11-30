@@ -2166,6 +2166,279 @@
         }
       }
     },
+    "/api/v1/config-graph": {
+      "get": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Config Graph",
+        "description": "The repository's config file graph (`graph.read_config_file_graph`\nwith the repository's kinds: missions and the project file too).",
+        "operationId": "config_graph_api_v1_config_graph_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigFileGraphView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/{path}/execution-graph": {
+      "get": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Execution Graph",
+        "description": "The execution graph the session file would build, worked out from\nit with the repository's code in its own process\n(`isolated_project.plan_execution_graph`); nothing is built.",
+        "operationId": "execution_graph_api_v1_sessions__path__execution_graph_get",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionGraphView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session-edits/plan": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Plan Session Edit",
+        "description": "Where each change of the edit goes, whom it reaches, and what every\naffected session's check says with the edit applied (their code in its\nown process); nothing is written.",
+        "operationId": "plan_session_edit_api_v1_session_edits_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionEditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionEditPlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session-edits": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Save Session Edit",
+        "description": "Save the edit: every file of its plan, or none (refused unless the\nplan is saveable, or when a file is one the editor never writes).",
+        "operationId": "save_session_edit_api_v1_session_edits_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionEditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Saved"
+                  },
+                  "type": "array",
+                  "title": "Response Save Session Edit Api V1 Session Edits Post"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/project-layout": {
+      "get": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Project Layout",
+        "description": "The project's layout (`new_files.project_layout`).",
+        "operationId": "project_layout_api_v1_project_layout_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayoutView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session-types": {
+      "get": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Session Types",
+        "description": "The session types a new session may have (`registered_session_types`).",
+        "operationId": "session_types_api_v1_session_types_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "title": "Response Session Types Api V1 Session Types Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/new": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "New Session",
+        "description": "Write a new session file where the project's layout says\n(`new_files.new_session_file`; never over an existing file, never one\nthe editor may not write).",
+        "operationId": "new_session_api_v1_sessions_new_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSession"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mission-files": {
       "get": {
         "tags": [
@@ -4029,6 +4302,82 @@
         "title": "Component",
         "description": "A registered component (`catalog.ComponentEntry`)."
       },
+      "ConfigFileGraphView": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigFileView"
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceView"
+            },
+            "type": "array",
+            "title": "References"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "files",
+          "references",
+          "problems"
+        ],
+        "title": "ConfigFileGraphView",
+        "description": "Every config file of the repository and how they refer to each other."
+      },
+      "ConfigFileView": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "session_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "kind",
+          "problem",
+          "session_type"
+        ],
+        "title": "ConfigFileView",
+        "description": "A config file of the repository (`graph.ConfigFile`): its `kind`\n(session, fragment, mission, project, requirements, other, missing), why\nit cannot be used (`problem`), and a session's `session_type`."
+      },
       "ConfigSourceView": {
         "properties": {
           "path": {
@@ -4145,6 +4494,54 @@
         "title": "Confirmation",
         "description": "Run the prepared operation `prepared`."
       },
+      "ConsumerBindingView": {
+        "properties": {
+          "consumer": {
+            "type": "string",
+            "title": "Consumer"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          }
+        },
+        "type": "object",
+        "required": [
+          "consumer",
+          "role",
+          "target"
+        ],
+        "title": "ConsumerBindingView"
+      },
+      "ContextKeyView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "readOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "key",
+          "label"
+        ],
+        "title": "ContextKeyView",
+        "description": "A context key and the name its component knows it by; `label` as\nthe domain's (`ContextKey.label`), from either a key or its JSON."
+      },
       "CurvesView": {
         "properties": {
           "tags": {
@@ -4186,6 +4583,39 @@
         "title": "CurvesView",
         "description": "Metric curves of compared sessions (`reporting.curves.Curves`)."
       },
+      "DataflowKeyView": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "writer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Writer"
+          },
+          "readers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Readers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "writer",
+          "readers"
+        ],
+        "title": "DataflowKeyView"
+      },
       "Dependency": {
         "properties": {
           "name": {
@@ -4221,6 +4651,24 @@
         ],
         "title": "Dependency",
         "description": "A component another requires (`catalog.Dependency`)."
+      },
+      "DependencyView": {
+        "properties": {
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category",
+          "target"
+        ],
+        "title": "DependencyView"
       },
       "Draft": {
         "properties": {
@@ -4457,6 +4905,286 @@
         ],
         "title": "EventType",
         "description": "A registered event type (`catalog.EventTypeEntry`)."
+      },
+      "ExecutionCallView": {
+        "properties": {
+          "node": {
+            "type": "string",
+            "title": "Node"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node",
+          "method"
+        ],
+        "title": "ExecutionCallView"
+      },
+      "ExecutionEdgeView": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "asked": {
+            "type": "string",
+            "title": "Asked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "target",
+          "kind",
+          "asked"
+        ],
+        "title": "ExecutionEdgeView"
+      },
+      "ExecutionGraphView": {
+        "properties": {
+          "session_type": {
+            "type": "string",
+            "title": "Session Type"
+          },
+          "max_iterations": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Iterations"
+          },
+          "epochs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epochs"
+          },
+          "planned": {
+            "type": "boolean",
+            "title": "Planned"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionNodeView"
+            },
+            "type": "array",
+            "title": "Nodes"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionEdgeView"
+            },
+            "type": "array",
+            "title": "Edges"
+          },
+          "role_bindings": {
+            "items": {
+              "$ref": "#/components/schemas/SessionRoleBindingView"
+            },
+            "type": "array",
+            "title": "Role Bindings"
+          },
+          "consumer_bindings": {
+            "items": {
+              "$ref": "#/components/schemas/ConsumerBindingView"
+            },
+            "type": "array",
+            "title": "Consumer Bindings"
+          },
+          "imported": {
+            "items": {
+              "$ref": "#/components/schemas/ImportedComponentView"
+            },
+            "type": "array",
+            "title": "Imported"
+          },
+          "dataflow": {
+            "items": {
+              "$ref": "#/components/schemas/DataflowKeyView"
+            },
+            "type": "array",
+            "title": "Dataflow"
+          },
+          "setup": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionCallView"
+            },
+            "type": "array",
+            "title": "Setup"
+          },
+          "pre_iteration": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionCallView"
+            },
+            "type": "array",
+            "title": "Pre Iteration"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionCallView"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "post_iteration": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionCallView"
+            },
+            "type": "array",
+            "title": "Post Iteration"
+          },
+          "teardown": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionCallView"
+            },
+            "type": "array",
+            "title": "Teardown"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_type",
+          "max_iterations",
+          "epochs",
+          "planned",
+          "nodes",
+          "edges",
+          "role_bindings",
+          "consumer_bindings",
+          "imported",
+          "dataflow",
+          "setup",
+          "pre_iteration",
+          "steps",
+          "post_iteration",
+          "teardown",
+          "text"
+        ],
+        "title": "ExecutionGraphView",
+        "description": "A session's execution graph (`execution_graph.ExecutionGraph`),\nplanned from its config (`planned`): its components in run order, the\ncalls of each phase, the bindings and the dataflow; `text` as a session\nprints it."
+      },
+      "ExecutionNodeView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "component": {
+            "type": "string",
+            "title": "Component"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "requires": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyView"
+            },
+            "type": "array",
+            "title": "Requires"
+          },
+          "wraps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Wraps"
+          },
+          "activates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Activates"
+          },
+          "reads": {
+            "items": {
+              "$ref": "#/components/schemas/ContextKeyView"
+            },
+            "type": "array",
+            "title": "Reads"
+          },
+          "writes": {
+            "items": {
+              "$ref": "#/components/schemas/ContextKeyView"
+            },
+            "type": "array",
+            "title": "Writes"
+          },
+          "cadence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cadence"
+          },
+          "keys_unknown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Unknown"
+          },
+          "cadence_unknown": {
+            "type": "boolean",
+            "title": "Cadence Unknown"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "id",
+          "component",
+          "category",
+          "requires",
+          "wraps",
+          "activates",
+          "reads",
+          "writes",
+          "cadence",
+          "keys_unknown",
+          "cadence_unknown"
+        ],
+        "title": "ExecutionNodeView",
+        "description": "A component of the session (`execution_graph.ExecutionNode`)."
       },
       "ExperimentCheckpoint": {
         "properties": {
@@ -5152,6 +5880,24 @@
         "title": "FetchSummary",
         "description": "What a fetch would copy (`actions.experiments.FetchPlan`)."
       },
+      "FileText": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "text"
+        ],
+        "title": "FileText"
+      },
       "GpuUsageView": {
         "properties": {
           "index": {
@@ -5530,6 +6276,24 @@
         "title": "HostUsageView",
         "description": "What a host is doing now for this user (`actions.hosts.HostUsage`)."
       },
+      "ImportedComponentView": {
+        "properties": {
+          "instance": {
+            "type": "string",
+            "title": "Instance"
+          },
+          "entry": {
+            "type": "string",
+            "title": "Entry"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instance",
+          "entry"
+        ],
+        "title": "ImportedComponentView"
+      },
       "JobToCancel": {
         "properties": {
           "label": {
@@ -5881,6 +6645,25 @@
         ],
         "title": "LaunchSummary",
         "description": "What a launch would do (`actions.missions.LaunchPlan`): what is\nlaunched (an edit's `session_file`, or a `mission_file`), the host, its\nexperiments, and every check's notes."
+      },
+      "LayoutView": {
+        "properties": {
+          "sessions": {
+            "type": "string",
+            "title": "Sessions"
+          },
+          "missions": {
+            "type": "string",
+            "title": "Missions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sessions",
+          "missions"
+        ],
+        "title": "LayoutView",
+        "description": "Where new files of the project go (folders from the repository's\nroot): the project file's `layout`, or its defaults."
       },
       "ListNode": {
         "properties": {
@@ -6724,6 +7507,31 @@
         ],
         "title": "MissionStatus"
       },
+      "NewSession": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "session_type": {
+            "type": "string",
+            "title": "Session Type",
+            "default": "training"
+          },
+          "session_config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Session Config"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "session_config"
+        ],
+        "title": "NewSession",
+        "description": "A new session file: `<layout.sessions>/<name>.yaml` (`name` may hold\nfolders), with its `session_type` and `session_config`."
+      },
       "OperationView": {
         "properties": {
           "operation": {
@@ -7049,6 +7857,33 @@
           "address"
         ],
         "title": "PlaceAddress"
+      },
+      "PlacedChangeView": {
+        "properties": {
+          "change": {
+            "type": "integer",
+            "title": "Change"
+          },
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "shared_with": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Shared With"
+          }
+        },
+        "type": "object",
+        "required": [
+          "change",
+          "file",
+          "shared_with"
+        ],
+        "title": "PlacedChangeView",
+        "description": "Where change number `change` is written, and the other sessions and\nmissions that file reaches (`shared_with`)."
       },
       "PointView": {
         "properties": {
@@ -7457,6 +8292,52 @@
         ],
         "title": "PreviewedExperiment",
         "description": "An experiment the draft would launch (the plan's `Task`)."
+      },
+      "ReferenceView": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "relation": {
+            "type": "string",
+            "title": "Relation"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "target",
+          "relation",
+          "at"
+        ],
+        "title": "ReferenceView",
+        "description": "`source` names `target` by `relation` (includes, runs, uses_project,\ninstalls), written at `at` in `source` (None: not where it is written)."
       },
       "ResolvedView": {
         "properties": {
@@ -8280,6 +9161,50 @@
         "title": "SessionAddresses",
         "description": "Every place of a session file a mission file can name, with its\naddress (a list item with no key naming it is left out)."
       },
+      "SessionChangeView": {
+        "properties": {
+          "override": {
+            "$ref": "#/components/schemas/Override-Input"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "this_session",
+              "shared"
+            ],
+            "title": "Scope",
+            "default": "this_session"
+          }
+        },
+        "type": "object",
+        "required": [
+          "override"
+        ],
+        "title": "SessionChangeView",
+        "description": "One change (`session_edit.SessionChange`): an override, and where it\napplies -- `this_session` (the session's own file) or `shared` (the file\nthat sets the value now, so every session including it)."
+      },
+      "SessionCheckView": {
+        "properties": {
+          "session": {
+            "type": "string",
+            "title": "Session"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session",
+          "problems"
+        ],
+        "title": "SessionCheckView",
+        "description": "An affected session and its check's problems with the plan applied."
+      },
       "SessionComponentView": {
         "properties": {
           "instance": {
@@ -8350,6 +9275,82 @@
         ],
         "title": "SessionCurveView",
         "description": "A session's points of `tag` (`reporting.curves.SessionCurve`)."
+      },
+      "SessionEditPlanView": {
+        "properties": {
+          "placed": {
+            "items": {
+              "$ref": "#/components/schemas/PlacedChangeView"
+            },
+            "type": "array",
+            "title": "Placed"
+          },
+          "would_write": {
+            "items": {
+              "$ref": "#/components/schemas/FileText"
+            },
+            "type": "array",
+            "title": "Would Write"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/SessionCheckView"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
+          "saveable": {
+            "type": "boolean",
+            "title": "Saveable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "placed",
+          "would_write",
+          "problems",
+          "checks",
+          "saveable"
+        ],
+        "title": "SessionEditPlanView",
+        "description": "What saving the edit would do (`session_edit.SessionEditPlan`): each\nchange's file, each file's new text, why it cannot be saved, and every\naffected session's check (the edited one first); `saveable`."
+      },
+      "SessionEditRequest": {
+        "properties": {
+          "session_file": {
+            "type": "string",
+            "title": "Session File"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/EditSource"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/SessionChangeView"
+            },
+            "type": "array",
+            "title": "Changes",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_file",
+          "sources"
+        ],
+        "title": "SessionEditRequest",
+        "description": "A session file, the files it was built from when the edit started\n(as `GET /configs/{path}` gave them), and the changes."
       },
       "SessionFileView": {
         "properties": {
@@ -8494,6 +9495,32 @@
         ],
         "title": "SessionRecordView",
         "description": "What a compared session is (`reporting.SessionRecord`, its scalars\nleft out: `/comparisons/curves` gives them)."
+      },
+      "SessionRoleBindingView": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "local_to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Local To"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "target",
+          "local_to"
+        ],
+        "title": "SessionRoleBindingView"
       },
       "SessionSummaryView": {
         "properties": {

@@ -80,3 +80,23 @@ test("a session file is edited, checked, launched and its mission followed", asy
   await expect(drawer.getByText("succeeded", { exact: true })).toBeVisible({ timeout: 45_000 });
   await expect(drawer.getByRole("alert").filter({ hasText: "It did" })).toContainText(/attempt 2: 1 experiments resubmitted/);
 });
+
+test("a session opens as its canvas, drawn under the bridge's policy, and a component opens from it", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  await open(page, `/sessions/${sessionFile}`);
+  const canvas = page.getByRole("figure", { name: "Session canvas" });
+  const settings = canvas.getByRole("button", { name: "Open Session settings" });
+  await expect(settings).toBeVisible({ timeout: 30_000 });
+  // At least one step in the lane, seen (React Flow measured it).
+  await expect(canvas.locator(".react-flow__node").filter({ has: page.getByRole("button") }).nth(1)).toBeVisible();
+  await settings.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Form")).toBeVisible();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await expect(dialog).toBeHidden();
+  expect(errors).toEqual([]);
+});

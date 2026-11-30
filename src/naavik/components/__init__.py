@@ -27,6 +27,7 @@ from naavik.components.dependencies import (
 )
 from naavik.components.epochs import EpochSource
 from naavik.components.module import ModuleResource
+from naavik.components.execution_graph import ExecutionGraph
 from naavik.components.registry import (
     ANALYSIS_SESSION_TYPE,
     TRAINING_SESSION_TYPE,
@@ -36,6 +37,7 @@ from naavik.components.registry import (
     RoleRegistry,
     activates,
     component_registry,
+    describe_execution_graph,
     format_execution_graph,
     hook,
     rank_zero_only,
@@ -84,6 +86,8 @@ __all__ = [
     "activates",
     "component_registry",
     "dependency_declaration",
+    "ExecutionGraph",
+    "describe_execution_graph",
     "format_execution_graph",
     "hook",
     "local_dependencies",

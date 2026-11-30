@@ -21,7 +21,7 @@ from naavik.bridge.api.errors import ApiError, ErrorProblem
 from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.paths import ConfinedFiles, confined
 from naavik.bridge.api.v1.routing import FromDomain, domain_route
-from naavik.launcher.config import edits
+from naavik.config_files import edits
 
 router = APIRouter(tags=["configs"])
 
@@ -228,7 +228,7 @@ class SessionAddresses(ApiModel):
 def session_addresses(path: str, request: Request):
     """The address a mission file writes for each place of the session a
     session file makes (its includes merged)."""
-    from naavik.launcher.config import address as addresses
+    from naavik.config_files import address as addresses
 
     root = _root(request)
     reader = ConfinedFiles([root])

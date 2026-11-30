@@ -151,7 +151,8 @@ test("a mission's page stars, tags and notes it, and groups its failures when as
   const groups = await screen.findByLabelText("Failures");
   expect(within(groups).getByText("RuntimeError: CUDA out of memory. Tried to allocate <n> GiB")).toBeTruthy();
   expect(within(groups).getByText("failed (exit 137)")).toBeTruthy();
-  expect(within(groups).getByLabelText("An example error: RuntimeError: CUDA out of memory. Tried to allocate <n> GiB", { selector: "pre" }).textContent).toBe(error);
+  // A closed panel is rendered as React's hidden Activity, at idle priority: waited for.
+  expect((await within(groups).findByLabelText("An example error: RuntimeError: CUDA out of memory. Tried to allocate <n> GiB", { selector: "pre" })).textContent).toBe(error);
 });
 
 test("a mission without failures says so", async () => {

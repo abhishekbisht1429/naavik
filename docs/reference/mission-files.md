@@ -61,6 +61,7 @@ both the mission file and the project file is an error.
 | `quick_run_defaults.per_experiment` | [Resources](#per_experiment) of a `naavik launch --session` experiment (`--gpus`, `--walltime` override). |
 | `quick_run_defaults.max_parallel_experiments` | For `naavik launch --session` (a positive integer). |
 | `quick_run_defaults.host` | The host `naavik launch --session` uses when no `--host` is given. |
+| `layout.sessions`, `layout.missions` | Where new session and mission files go: a folder inside the repository, written from its root with `/` (defaults `configs` and `missions`). |
 
 ### code_transfer
 

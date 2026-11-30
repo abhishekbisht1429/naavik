@@ -19,7 +19,11 @@ from naavik.components.config import (
     reserved_config_names,
     with_component_entry,
 )
-from naavik.session.config import device_spelling_problem
+from naavik.session.config import (
+    TRAINING_SESSION_TYPE,
+    device_spelling_problem,
+    normalize_session_type,
+)
 
 __all__ = [
     "COMPONENT_GROUPS",
@@ -30,6 +34,7 @@ __all__ = [
     "device_spelling_problem",
     "is_listed_component",
     "reserved_names",
+    "session_type_of",
     "with_entry",
     "without_entry",
 ]
@@ -98,3 +103,11 @@ def find_entry_path(session: Mapping, name: str) -> tuple[str, ...] | None:
     """The keys to `name`'s entry: `(name,)` at the top level, or
     `(group, name)`; None when it is not listed."""
     return find_component_entry(session, name)
+
+
+def session_type_of(session: Mapping) -> str:
+    """The type of the session `session` (its `session_type`; training when
+    it has none). Raises TypeError / ValueError for one that is not a
+    non-empty string."""
+    given = session.get("session_type")
+    return TRAINING_SESSION_TYPE if given is None else normalize_session_type(given)

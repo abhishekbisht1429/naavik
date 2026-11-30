@@ -817,7 +817,7 @@ def _run(args) -> int:
         unescape,
     )
     from naavik.engine import Configurator, TrainingEngine
-    from naavik.launcher.config import address as addresses
+    from naavik.config_files import address as addresses
     from naavik.launcher.services import quick_run
 
     given = [f"--{name.replace('_', '-')}" for name in _MISSION_ONLY
@@ -1123,7 +1123,7 @@ def _annotations(args) -> int:
 
 
 def _address_text(address) -> str:
-    from naavik.launcher.config import address as addresses
+    from naavik.config_files import address as addresses
 
     if not isinstance(address, dict):
         return str(address)
