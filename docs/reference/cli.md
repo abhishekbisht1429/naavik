@@ -269,14 +269,17 @@ A session opens as its canvas (`/sessions/PATH`): at the top a **Session
 settings** node and the hooks that run only around the session; below them
 a panel per group (**This session** first, above the steps; **Shared**: from
 a fragment, with the number of sessions sharing it; **Framework defaults**:
-activated, not written), its components laid out by what needs what; below
+activated, not written), its components laid out by what needs what (what
+is needed above); below
 those the steps down a lane in the order they run, inside a frame per
 iteration hook (outermost: the one called first), each tier's frames in a
 band naming the tier. The keys a step reads from the step before are on the
 arrow between them; reads from further away run on their own tracks right
 of the steps. Edges are coloured by kind (a legend says which); what each
 step needs is drawn on request, a hook's reads from the steps while you
-point at it, and pointing at a node or an edge brings out what it joins.
+point at it, and pointing at a node or an edge makes its edges glow. No two
+edges run along one line, and crossings are kept to as few as the layout
+allows.
 Nodes can be dragged within the frame or panel they are in (kept per
 session in the browser; **Reset layout**). A node opens its
 form in a dialog; a shared component's asks whether a change is for this
