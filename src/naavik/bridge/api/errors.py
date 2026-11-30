@@ -80,7 +80,7 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
     from naavik.bridge.operations import OperationEnded, PreparedGone
     from naavik.config_files import ConfigFileError
     from naavik.launcher.actions.cancellation import OperationCancelled
-    from naavik.launcher.config.edits import UnreadableEdit
+    from naavik.config_files.edits import UnreadableEdit
     from naavik.launcher.ports.ssh import TransportError
     from naavik.launcher.services.mission_lock import MissionLocked
     from naavik.reporting.sessions import ReportError
@@ -148,7 +148,7 @@ def install(app: FastAPI) -> None:
         return error_response(*domain_error(error))
 
     from naavik.config_files import ConfigFileError
-    from naavik.launcher.config.edits import UnreadableEdit
+    from naavik.config_files.edits import UnreadableEdit
     from naavik.reporting.sessions import ReportError
     from naavik.runs.__main__ import RunsError
 

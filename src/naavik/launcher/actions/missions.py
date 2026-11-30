@@ -89,7 +89,7 @@ def _fetch_uploads_here(sha, manifest, tasks, facts, repository, profile, report
     """Fetch, on this machine, every missing requirement the host uploads
     (once per location), unless a hand-written data source covers it."""
     from naavik.launcher import framework
-    from naavik.launcher.config import address as addresses
+    from naavik.config_files import address as addresses
     from naavik.launcher.services.evaluation import fetch_here
 
     covered = set()
@@ -252,7 +252,7 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
     saved at `path` (relative to the repository at `repository_root`) for
     the selected host, every check of a launch made: its experiments and its
     problems, nothing written or staged."""
-    from naavik import yaml_edit
+    from naavik.config_files import writing
     from naavik.config_files import read_yaml
     from naavik.launcher.compile.compiler import Selection, compile_plan, repository_problem
     from naavik.launcher.errors import PlanError, Problem, ProblemKind
@@ -260,7 +260,7 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
     check(cancellation, "checking the mission")
     profile = load_host(selection, report)
     repository = GitRepository(Path(repository_root))
-    data = yaml_edit.mapping_text(mission)
+    data = writing.mapping_text(mission)
     blocked = []
     committed = repository.read(repository.resolve("HEAD"), path)
     if committed is None:
@@ -364,7 +364,7 @@ def _own_config_hash(config: dict) -> str:
     import copy
 
     from naavik.config_files import SESSIONS_KEY
-    from naavik.launcher.config.address import FRAMEWORK_OWNED
+    from naavik.config_files.address import FRAMEWORK_OWNED
     from naavik.launcher.names import hash_value
 
     own = copy.deepcopy(config)
@@ -432,28 +432,15 @@ launch_session = launch_prepared
 
 
 def mission_files(repository_root: Path) -> list[str]:
-    """The mission files of the repository at `repository_root`: every
-    `.yaml` / `.yml` file of its working tree (tracked, or untracked and not
-    ignored) whose top lists `jobs` (earlier: `groups`), relative to its root."""
-    from naavik.config_files import read_yaml
-    from naavik.launcher.config.schema import PROJECT_FILE
+    """The mission files of the repository at `repository_root`, as its
+    config file graph has them: every working-tree `.yaml` / `.yml` file
+    (tracked, or untracked and not ignored) whose top lists `jobs`
+    (earlier: `groups`), relative to its root."""
+    from naavik.config_files.graph import MISSION, read_config_file_graph
+    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
 
-    repository = GitRepository(Path(repository_root))
-    found = []
-    for name in repository.working_files("*.yaml", "*.yml"):
-        if name == PROJECT_FILE:
-            continue
-        try:
-            top = read_yaml(Path(repository.root, name).read_bytes())
-        except (OSError, yaml.YAMLError, UnicodeDecodeError):
-            continue
-        if _is_mission_mapping(top):
-            found.append(name)
-    return found
-
-
-def _is_mission_mapping(top: Any) -> bool:
-    return isinstance(top, Mapping) and isinstance(top.get("jobs", top.get("groups")), Mapping)
+    graph = read_config_file_graph(repository_root, REPOSITORY_KINDS)
+    return [item.path for item in graph.of_kind(MISSION)]
 
 
 def save_mission_file(repository_root: Path, path: str, mission: Mapping, *,
@@ -462,14 +449,15 @@ def save_mission_file(repository_root: Path, path: str, mission: Mapping, *,
     the repository at `repository_root`): a new file, or the existing
     mission file whose content's hash is `expected_sha256` (as read),
     changed only where it differs, its comments kept
-    (`yaml_edit.write_mapping`). A draft may have problems (preview says
+    (`writing.write_mapping`). A draft may have problems (preview says
     them); it must list `jobs`. Never commits. Returns the content's sha256."""
-    from naavik import yaml_edit
+    from naavik.config_files import writing
     from naavik.config_files import read_yaml
+    from naavik.launcher.config.config_file_kinds import is_mission_mapping
     from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
 
     target = Path(repository_root, path)
-    if not _is_mission_mapping(mission):
+    if not is_mission_mapping(mission):
         raise PlanError([Problem("a mission file lists its jobs under 'jobs'", ProblemKind.MISSING_KEY,
                                  Location(path=("jobs",)))])
     if target.exists():
@@ -477,11 +465,11 @@ def save_mission_file(repository_root: Path, path: str, mission: Mapping, *,
             top = read_yaml(target.read_bytes())
         except yaml.YAMLError:
             top = None
-        if not _is_mission_mapping(top):
+        if not is_mission_mapping(top):
             raise PlanError([Problem(f"{path} exists and is not a mission file; only a mission "
                                      "file is written over", ProblemKind.CONFLICT, Location(file=path))])
     target.parent.mkdir(parents=True, exist_ok=True)
-    return yaml_edit.write_mapping(target, mission, expected_sha256=expected_sha256)
+    return writing.write_mapping(target, mission, expected_sha256=expected_sha256)
 
 
 def _told(review, report: Reporter):

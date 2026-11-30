@@ -14,6 +14,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from naavik.components.execution_graph import ExecutionGraph
 
 #: What a check never covers, said once with the result.
 NOT_CHECKED = (
@@ -46,41 +50,19 @@ def check_session_config(config: Mapping, session_type: str | None = None) -> Co
     `session_type` defaults to the entry's own, else training. Imports the
     session's components package, as building it would."""
     from naavik.components.config_schema import parse_component_config
-    from naavik.session.components import (
-        ImportsNotPlanned,
-        SessionComponents,
-        read_session_config,
-    )
-    from naavik.session.config import (
-        TRAINING_SESSION_TYPE,
-        device_spelling_problem,
-        normalize_session_config,
-        normalize_session_type,
-    )
-    from naavik.session.registry import session_class_for_type
-    from naavik.util import import_all_modules
+    from naavik.session.components import ImportsNotPlanned
+    from naavik.session.config import device_spelling_problem
 
     result = ConfigCheck()
-    if not isinstance(config, Mapping) or not isinstance(config.get("session_config"), Mapping):
-        result.problems.append("a session config must be a mapping with a 'session_config' mapping")
+    if not _is_session_entry(config):
+        result.problems.append(_NOT_A_SESSION)
         return result
     try:
-        kind = normalize_session_type(session_type or config.get("session_type") or TRAINING_SESSION_TYPE)
-        session_class = session_class_for_type(kind)
-        settings = normalize_session_config(config["session_config"])
+        kind, session_class, settings = _settings(config, session_type)
         device_problem = device_spelling_problem(settings["device"])
         if device_problem is not None:
             result.problems.append(device_problem)
-        import_all_modules(settings["components_package"])
-        body = {key: value for key, value in config.items()
-                if key not in ("session_type", "session_kwargs")}
-        view = read_session_config(body, session_type=kind)
-        components = SessionComponents(role_bindings=view.role_bindings,
-                                       dependency_bindings=view.dependency_bindings,
-                                       session_type=kind)
-        plan = components.plan_from_config(
-            body, default_configs=session_class.default_component_configs_for(view.components),
-            view=view)
+        _, plan = _plan(config, kind, session_class, settings)
     except ImportsNotPlanned as reason:
         result.notes.append(f"not checked: {reason}")
         return result
@@ -97,6 +79,77 @@ def check_session_config(config: Mapping, session_type: str | None = None) -> Co
             result.problems.append(f"{planned.name}: {_message(error)}")
     result.problems += _batch_split_problems(plan.components)
     return result
+
+
+def plan_execution_graph(config: Mapping, session_type: str | None = None) -> "ExecutionGraph":
+    """The execution graph building the session would print, worked out from
+    its config without building it (`ExecutionGraph`, `planned`): the
+    components it would construct, each an unconstructed instance
+    (`PlannedComponent.unconstructed_instance`), sorted as the session sorts
+    them. What only a constructor sets is marked unknown on its node (its
+    context keys; an iteration hook's cadence) instead of being guessed.
+    `session_type` defaults to the entry's own, else training. Imports the
+    session's components package, as building it would.
+
+    Raises what building would raise before any constructor runs (the first
+    problem), `ImportsNotPlanned` for a config that imports components, and
+    ValueError for a config that is not a session's."""
+    from naavik.components import Hook, Resource, Step, describe_execution_graph
+
+    if not _is_session_entry(config):
+        raise ValueError(_NOT_A_SESSION)
+    kind, session_class, settings = _settings(config, session_type)
+    components, plan = _plan(config, kind, session_class, settings)
+    instances = [planned.unconstructed_instance() for planned in plan.components]
+    return describe_execution_graph(
+        resources=[item for item in instances if isinstance(item, Resource)],
+        hooks=[item for item in instances if isinstance(item, Hook)],
+        steps=[item for item in instances if isinstance(item, Step)],
+        max_iterations=settings.get("max_iterations"),
+        epochs=settings.get("epochs"),
+        role_bindings=components.role_bindings,
+        session_type=kind,
+        planned=True,
+    )
+
+
+_NOT_A_SESSION = "a session config must be a mapping with a 'session_config' mapping"
+
+
+def _is_session_entry(config: Any) -> bool:
+    return isinstance(config, Mapping) and isinstance(config.get("session_config"), Mapping)
+
+
+def _settings(config: Mapping, session_type: str | None):
+    """(the session's type, its class, its normalized `session_config`)."""
+    from naavik.session.config import (
+        TRAINING_SESSION_TYPE,
+        normalize_session_config,
+        normalize_session_type,
+    )
+    from naavik.session.registry import session_class_for_type
+
+    kind = normalize_session_type(session_type or config.get("session_type") or TRAINING_SESSION_TYPE)
+    return kind, session_class_for_type(kind), normalize_session_config(config["session_config"])
+
+
+def _plan(config: Mapping, kind: str, session_class, settings):
+    """(the session's components, before any is built; what building it
+    would construct), its components package imported."""
+    from naavik.session.components import SessionComponents, read_session_config
+    from naavik.util import import_all_modules
+
+    import_all_modules(settings["components_package"])
+    body = {key: value for key, value in config.items()
+            if key not in ("session_type", "session_kwargs")}
+    view = read_session_config(body, session_type=kind)
+    components = SessionComponents(role_bindings=view.role_bindings,
+                                   dependency_bindings=view.dependency_bindings,
+                                   session_type=kind)
+    plan = components.plan_from_config(
+        body, default_configs=session_class.default_component_configs_for(view.components),
+        view=view)
+    return components, plan
 
 
 def _batch_split_problems(components) -> list[str]:

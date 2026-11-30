@@ -1,0 +1,231 @@
+"""A session's execution graph worked out from its config, nothing built:
+the components it would construct, in the order it would run them, with
+what only a constructor sets marked unknown rather than guessed."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pytest
+
+from naavik.components import (
+    IterationHook,
+    Resource,
+    Step,
+    hook,
+    reads,
+    requires_resource,
+    requires_step,
+    resource,
+    step,
+    writes,
+)
+from naavik.session import TrainingSession, plan_execution_graph
+from naavik.session.components import ImportsNotPlanned
+
+
+@dataclass
+class _Keys:
+    key: str = "value"
+
+
+@dataclass
+class _Cadence:
+    call_every: int = 1
+
+
+constructed: list[str] = []
+
+
+@pytest.fixture(autouse=True)
+def _components():
+    """The components these tests plan with (the registry is reset per test)."""
+    constructed.clear()
+
+    @resource("pg_store")
+    class _Store(Resource):
+        def __init__(self, config=None):
+            super().__init__(config)
+            constructed.append("pg_store")
+
+        def setup(self, session):
+            pass
+
+        def teardown(self, session):
+            pass
+
+
+    @step("pg_produce")
+    @requires_resource("pg_store")
+    class _Produce(Step):
+        """Writes the key its config names."""
+
+        config_schema = _Keys
+
+        def context_writes(self):
+            return {self._cfg.key: self._cfg.key}
+
+        def run(self, session):
+            return 1
+
+
+    @step("pg_consume")
+    class _Consume(Step):
+        """Reads the key its config names."""
+
+        config_schema = _Keys
+
+        def context_reads(self):
+            return {"value": self._cfg.key}
+
+        def run(self, session, value):
+            pass
+
+
+    @step("pg_opaque")
+    class _Opaque(Step):
+        """Its keys come from what its constructor sets."""
+
+        def __init__(self, config=None):
+            super().__init__(config)
+            self._source = "value"
+
+        def context_reads(self):
+            return {"value": self._source}
+
+        def run(self, session, value):
+            pass
+
+
+    @hook("pg_watch")
+    @reads("tick")
+    class _Watch(IterationHook):
+        """Its cadence is set by its constructor, from its config."""
+
+        config_schema = _Cadence
+
+        def __init__(self, config=None):
+            super().__init__(config)
+            self.call_every = self._cfg.call_every
+
+        def pre_iteration_callback(self, session):
+            pass
+
+        def post_iteration_callback(self, session, tick):
+            pass
+
+
+    @hook("pg_tick")
+    @writes("tick")
+    class _Tick(IterationHook):
+        call_every = 3
+
+        def pre_iteration_callback(self, session):
+            return 1
+
+        def post_iteration_callback(self, session):
+            pass
+
+
+    @step("pg_broken")
+    @requires_step("pg_produce")
+    class _Broken(Step):
+        def __init__(self, config=None):
+            raise AssertionError("planning never runs a constructor")
+
+        def run(self, session):
+            pass
+
+
+def _config(tmp_path, **components):
+    return {"session_config": {
+        "rng_seed": 1, "sessions_dir": str(tmp_path), "max_iterations": 6, "device": "cpu",
+        "components_package": "naavik.components.builtin", "show_execution_graph": False},
+        "pg_store": {},     # it has its own constructor, so it needs an entry
+        **components}
+
+
+def _shape(graph):
+    """What a run is: the components, the order of the calls, the edges,
+    the dataflow."""
+    return ([node.name for node in graph.nodes], [(call.node, call.method) for call in graph.steps],
+            set(graph.edges), graph.dataflow)
+
+
+def test_the_planned_graph_is_the_built_one_where_the_config_decides(tmp_path):
+    config = _config(tmp_path, **{"pg_consume": {"key": "total"}, "pg_produce": {"key": "total"},
+                                  "pg_tick": {}})
+
+    planned = plan_execution_graph(config)
+    built = TrainingSession(config).describe_execution_graph()
+
+    assert planned.planned and not built.planned
+    assert _shape(planned) == _shape(built)
+    assert [(call.node) for call in planned.steps] == ["pg_produce", "pg_consume"]
+    assert [(key.name, key.key) for key in planned.node("pg_consume").reads] == [("value", "total")]
+    assert planned.node("pg_tick").cadence == 3 and not planned.node("pg_tick").cadence_unknown
+    assert planned.max_iterations == 6
+
+
+def test_planning_runs_no_constructor(tmp_path):
+    graph = plan_execution_graph(_config(tmp_path, pg_produce={}, pg_broken={}, pg_consume={}))
+
+    assert constructed == []
+    assert {node.name for node in graph.nodes} >= {"pg_store", "pg_produce", "pg_broken"}
+
+
+def test_keys_a_constructor_sets_are_unknown_and_no_problem(tmp_path):
+    graph = plan_execution_graph(_config(tmp_path, pg_produce={}, pg_opaque={}))
+
+    opaque = graph.node("pg_opaque")
+    assert opaque.keys_unknown is not None and "_source" in opaque.keys_unknown
+    assert opaque.reads == () and opaque.writes == ()
+    assert graph.node("pg_produce").keys_unknown is None
+    assert "keys: set when it is built" in graph.text()
+
+
+def test_a_read_no_known_component_writes_is_no_problem_while_some_keys_are_unknown(tmp_path):
+    graph = plan_execution_graph(_config(tmp_path, pg_consume={"key": "elsewhere"}, pg_opaque={}))
+
+    assert [item.key for item in graph.dataflow if item.writer is None] == ["elsewhere"]
+    assert not [edge for edge in graph.edges if edge.kind == "reads"]
+
+
+def test_a_read_nothing_writes_is_refused_when_every_key_is_known(tmp_path):
+    with pytest.raises(RuntimeError, match="no step or hook writes"):
+        plan_execution_graph(_config(tmp_path, pg_consume={"key": "elsewhere"}))
+
+
+def test_a_cadence_a_constructor_sets_is_unknown_and_not_checked(tmp_path):
+    # pg_tick writes every 3 iterations; built, a reader every 4 is refused.
+    config = _config(tmp_path, pg_watch={"call_every": 4}, pg_tick={})
+    with pytest.raises(RuntimeError, match="multiple of 3"):
+        TrainingSession(config)
+
+    graph = plan_execution_graph(config)
+
+    watch = graph.node("pg_watch")
+    assert watch.cadence is None and watch.cadence_unknown
+    assert [(item.key, item.writer, item.readers) for item in graph.dataflow] == [
+        ("tick", "Hook.pg_tick", ("Hook.pg_watch",))]
+    assert "Hook.pg_watch.pre_iteration_callback() [cadence: set when it is built]" in graph.text()
+
+
+def test_a_run_length_in_epochs_leaves_the_iterations_to_the_built_session(tmp_path):
+    config = _config(tmp_path, pg_produce={})
+    del config["session_config"]["max_iterations"]
+    config["session_config"]["epochs"] = 2
+
+    graph = plan_execution_graph(config)
+
+    assert graph.max_iterations is None and graph.epochs == 2
+    assert "Max iterations: set when the session is built (from 2 epochs)" in graph.text()
+
+
+def test_what_planning_cannot_do_is_raised(tmp_path):
+    with pytest.raises(ValueError, match="session_config"):
+        plan_execution_graph({"model": {}})
+    with pytest.raises(ImportsNotPlanned):
+        plan_execution_graph(_config(tmp_path, import_components={"model": {"checkpoint": "x.pt"}}))
+    with pytest.raises(ValueError, match="no_such_field"):
+        plan_execution_graph(_config(tmp_path, pg_produce={"no_such_field": 1}))

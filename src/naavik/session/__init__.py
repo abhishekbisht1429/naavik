@@ -6,7 +6,7 @@ from naavik.session.registry import (
     session_class_for_type,
 )
 from naavik.session.analysis import AnalysisSession
-from naavik.session.check import ConfigCheck, check_session_config
+from naavik.session.check import ConfigCheck, check_session_config, plan_execution_graph
 from naavik.session.components import (
     ActivationPlan,
     PlannedComponent,
@@ -35,6 +35,7 @@ __all__ = [
     "SessionPhase",
     "TrainingSession",
     "check_session_config",
+    "plan_execution_graph",
     "normalize_session_config",
     "normalize_session_type",
     "register_session_type",

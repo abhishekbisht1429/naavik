@@ -1,0 +1,220 @@
+"""A session's execution graph as data: its components in the order they
+run, what each needs, wraps, brings along, reads and writes, the calls of
+each phase of a run, and the session's bindings.
+
+`components.graph.execution_graph_of` builds it from the same resolution and
+order the session uses; `ExecutionGraph.text()` is the text a session prints
+when it starts (`show_execution_graph`), so the two can never disagree.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class ContextKey:
+    """An `iteration_context` key a component reads or writes, and the name
+    it knows the key by (its `run` argument, or its output)."""
+
+    name: str
+    key: str
+
+    @property
+    def label(self) -> str:
+        return self.key if self.name == self.key else f"{self.key} (as {self.name})"
+
+
+@dataclass(frozen=True)
+class Dependency:
+    """A component another requires: its category (`resource`, `hook`,
+    `step`) and the instance it is given."""
+
+    category: str
+    target: str
+
+
+@dataclass(frozen=True)
+class ExecutionNode:
+    """One component of the session. `name` is its instance name, `id` its
+    category and name (`Resource.data_manager#train`), `component` the
+    registered component it is, `category` `resource`, `hook` or `step`.
+    `activates` names what it brings along as the session shows it (an
+    active one by its id); `cadence` is an iteration hook's `call_every`
+    (None for anything else).
+
+    In a planned graph (`ExecutionGraph.planned`), `keys_unknown` says why a
+    component's context keys are not known without its constructor (its
+    `reads` and `writes` are then empty), and `cadence_unknown` that its
+    constructor sets its cadence."""
+
+    name: str
+    id: str
+    component: str
+    category: str
+    requires: tuple[Dependency, ...]
+    wraps: tuple[str, ...]
+    activates: tuple[str, ...]
+    reads: tuple[ContextKey, ...]
+    writes: tuple[ContextKey, ...]
+    cadence: int | None
+    keys_unknown: str | None = None
+    cadence_unknown: bool = False
+
+
+@dataclass(frozen=True)
+class ExecutionEdge:
+    """A relation between two components (`kind`: requires, wraps,
+    companion, reads -- `edges.EdgeKind`'s values), by instance name; for
+    `reads`, `asked` is the key."""
+
+    source: str
+    target: str
+    kind: str
+    asked: str
+
+
+@dataclass(frozen=True)
+class ExecutionCall:
+    """One call of a phase: the component (by instance name) and its method."""
+
+    node: str
+    method: str
+
+
+@dataclass(frozen=True)
+class SessionRoleBinding:
+    """A session-wide binding (`role_bindings`): the role, what it is bound
+    to, and the consumers whose local dependencies it reaches (a deprecated
+    use, which the session's check warns about)."""
+
+    role: str
+    target: str
+    local_to: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ConsumerBinding:
+    """One consumer's own wiring (`dependency_bindings`)."""
+
+    consumer: str
+    role: str
+    target: str
+
+
+@dataclass(frozen=True)
+class DataflowKey:
+    """An `iteration_context` key, its writer and its readers (by id)."""
+
+    key: str
+    writer: str | None
+    readers: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ImportedComponent:
+    """A component `import_components` brought in, and that entry's key."""
+
+    instance: str
+    entry: str
+
+
+@dataclass(frozen=True)
+class ExecutionGraph:
+    """The session's components and the calls of a run, in order."""
+
+    session_type: str
+    #: None: decided when the session is built (from `epochs`).
+    max_iterations: int | None
+    epochs: int | None
+    #: Every component, in the order the session runs them.
+    nodes: tuple[ExecutionNode, ...]
+    edges: tuple[ExecutionEdge, ...]
+    role_bindings: tuple[SessionRoleBinding, ...]
+    consumer_bindings: tuple[ConsumerBinding, ...]
+    imported: tuple[ImportedComponent, ...]
+    dataflow: tuple[DataflowKey, ...]
+    #: Resources' `setup`, then session hooks' `pre_session`.
+    setup: tuple[ExecutionCall, ...]
+    pre_iteration: tuple[ExecutionCall, ...]
+    steps: tuple[ExecutionCall, ...]
+    post_iteration: tuple[ExecutionCall, ...]
+    #: Session hooks' `post_session`, then resources' `teardown`.
+    teardown: tuple[ExecutionCall, ...]
+    #: Worked out from a config, nothing built (`plan_execution_graph`):
+    #: what only a constructor sets is not known (see `ExecutionNode`).
+    planned: bool = False
+
+    def node(self, name: str) -> ExecutionNode:
+        return next(node for node in self.nodes if node.name == name)
+
+    def text(self) -> str:
+        """The execution graph as a session prints it."""
+        lines = [
+            f"{self.session_type.upper()} SESSION EXECUTION GRAPH",
+            "================================",
+            f"Max iterations: {'set when the session is built' if self.max_iterations is None else self.max_iterations}"
+            + ("" if self.epochs is None
+               else f" (from {self.epochs} epoch{'' if self.epochs == 1 else 's'})"),
+        ]
+        if self.role_bindings or self.consumer_bindings:
+            lines.extend(["", "ROLE BINDINGS"])
+            lines.extend(
+                f"  {binding.role} -> {binding.target}"
+                + (f" (deprecated: local to {', '.join(binding.local_to)})" if binding.local_to else "")
+                for binding in self.role_bindings)
+            lines.extend(f"  {binding.consumer}: {binding.role} -> {binding.target}"
+                         for binding in self.consumer_bindings)
+        if self.imported:
+            lines.extend(["", "IMPORTED"])
+            lines.extend(f"  {item.instance} <- {item.entry}" for item in self.imported)
+        if self.dataflow:
+            lines.extend(["", "DATAFLOW"])
+            lines.extend(f"  {item.key}: {item.writer or '(no writer)'} -> "
+                         f"{', '.join(item.readers) or '(not read)'}" for item in self.dataflow)
+        lines.extend(["", "START", "  |", "  +-- SETUP"])
+        self._calls(lines, "  |   ", self.setup)
+        lines.extend(["  |", f"  +-- ITERATION (repeats 1..{self.max_iterations})", "  |   |",
+                      "  |   +-- PRE-ITERATION"])
+        self._calls(lines, "  |   |   ", self.pre_iteration)
+        lines.extend(["  |   |", "  |   +-- STEPS"])
+        self._calls(lines, "  |   |   ", self.steps)
+        lines.extend(["  |   |", "  |   +-- POST-ITERATION"])
+        self._calls(lines, "  |       ", self.post_iteration)
+        lines.extend(["  |", "  +-- TEARDOWN"])
+        self._calls(lines, "      ", self.teardown)
+        lines.extend(["  |", "END"])
+        return "\n".join(lines)
+
+    def _calls(self, lines: list[str], prefix: str, calls: tuple[ExecutionCall, ...]) -> None:
+        if not calls:
+            lines.append(f"{prefix}(none)")
+            return
+        for index, call in enumerate(calls, start=1):
+            node = self.node(call.node)
+            annotations = []
+            if node.requires:
+                annotations.append("requires: " + ", ".join(
+                    f"{dependency.category.capitalize()}.{dependency.target}" for dependency in node.requires))
+            if node.wraps:
+                annotations.append("wraps: " + ", ".join(f"Hook.{target}" for target in node.wraps))
+            if node.activates:
+                annotations.append(f"activates: {', '.join(node.activates)}")
+            if call.method in {"run", "pre_iteration_callback"} and node.writes:
+                annotations.append(f"writes: {', '.join(key.label for key in node.writes)}")
+            if call.method in {"run", "post_iteration_callback"} and node.reads:
+                annotations.append(f"reads: {', '.join(key.label for key in node.reads)}")
+            if call.method in {"pre_iteration_callback", "post_iteration_callback"}:
+                annotations.append(f"cadence: {_cadence(node.cadence)}")
+            if node.keys_unknown is not None:
+                annotations.append("keys: set when it is built")
+            annotation = f" [{'; '.join(annotations)}]" if annotations else ""
+            lines.append(f"{prefix}{index:02d}. {node.id}.{call.method}(){annotation}")
+
+
+def _cadence(call_every: int | None) -> str:
+    if call_every is None:
+        return "set when it is built"
+    if call_every == 1:
+        return "every iteration"
+    return f"first, every {call_every}, final"

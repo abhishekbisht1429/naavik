@@ -1,0 +1,58 @@
+"""The repository's config files as documents.
+
+- `loading`: reading a session file and the fragments it includes (merged,
+  each value's source recorded); the names below are re-exported from it,
+  as `naavik.config_files` has always offered them.
+- `writing`: changing a YAML file the way a person would (comments and text
+  kept), never over a file changed since it was read.
+- `address`: one value of a session config, named as mission files name it.
+- `edits`: a session config edited as a base file plus overrides.
+
+`loading` imports nothing else of naavik. `writing`, `address` and `edits`
+are imported by their own names (`from naavik.config_files import edits`):
+they use the launcher's located problems (`launcher.errors`), and `address`
+and `edits` the component layout (through `launcher.framework`), which
+importing this package must not pull in.
+"""
+
+from naavik.config_files.loading import (
+    INCLUDES_KEY,
+    SESSIONS_KEY,
+    SOURCES_FILE,
+    ConfigFileError,
+    ConfigReader,
+    ConfigSource,
+    LoadedConfig,
+    LoadedSession,
+    LocalFiles,
+    RepositoryFiles,
+    SessionsListWarning,
+    check_no_interpolation,
+    load_config,
+    load_session,
+    read_yaml,
+    sources_document,
+    unescape,
+    write_config_sources,
+)
+
+__all__ = [
+    "INCLUDES_KEY",
+    "SESSIONS_KEY",
+    "SOURCES_FILE",
+    "ConfigFileError",
+    "ConfigReader",
+    "ConfigSource",
+    "LoadedConfig",
+    "LoadedSession",
+    "LocalFiles",
+    "RepositoryFiles",
+    "SessionsListWarning",
+    "check_no_interpolation",
+    "load_config",
+    "load_session",
+    "read_yaml",
+    "sources_document",
+    "unescape",
+    "write_config_sources",
+]

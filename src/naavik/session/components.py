@@ -141,6 +141,18 @@ class PlannedComponent:
     component_class: type[Component]
     config: Mapping | None
 
+    def unconstructed_instance(self) -> Component:
+        """An instance of the component as planned with its constructor not
+        run: its name stamped and its config parsed (`config_schema`), as
+        construction would, so what it works out from its parsed config --
+        its context keys -- can be asked without building anything. What a
+        constructor sets is not there (its prerequisites, a `call_every`
+        set from config). Raises what parsing the config raises."""
+        instance = self.component_class.__new__(self.component_class)
+        instance._stamp_identity(self.name)
+        instance._parse_config_schema(self.config)
+        return instance
+
 
 @dataclass(frozen=True)
 class ActivationPlan:

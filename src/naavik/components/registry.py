@@ -18,8 +18,9 @@ from naavik.components.dependencies import (
     local_dependencies,
 )
 from naavik.components.edges import takes_part_in_iterations
+from naavik.components.execution_graph import ExecutionGraph
 from naavik.components.graph import (
-    render_execution_graph,
+    execution_graph_of,
     topological_sort_components,
 )
 from naavik.components.naming import (
@@ -1026,6 +1027,7 @@ def topological_sort_of_components(
         session_type: str | None = None,
         component_bindings: RoleBindings | Mapping[str, str] | None = None,
         aliases: RoleBindings | Mapping[str, str] | None = None,
+        planned: bool = False,
 ) -> dict[str, int]:
     role_bindings = _coalesce_role_bindings(
         role_bindings,
@@ -1045,10 +1047,11 @@ def topological_sort_of_components(
         components=components,
         roles=roles,
         session_type=normalized,
+        planned=planned,
     )
 
 
-def format_execution_graph(
+def describe_execution_graph(
         *,
         resources: Iterable[Resource],
         hooks: Iterable[Hook],
@@ -1060,8 +1063,12 @@ def format_execution_graph(
         component_bindings: RoleBindings | Mapping[str, str] | None = None,
         aliases: RoleBindings | Mapping[str, str] | None = None,
         imported: Mapping[str, str] | None = None,
-) -> str:
-    """Return the session's component lifecycle as a readable execution graph.
+        planned: bool = False,
+) -> ExecutionGraph:
+    """The session's execution graph as data (`ExecutionGraph`): its
+    components in the order they run, sorted as the session sorts them.
+    `planned`: the components are planned, not built
+    (`PlannedComponent.unconstructed_instance`).
 
     `imported` (instance -> the `import_components` entry that brought it
     in) is listed in its own section. `epochs`, when the run length was
@@ -1084,8 +1091,9 @@ def format_execution_graph(
         binding_resolver,
         components=resources + hooks + steps,
         session_type=normalized,
+        planned=planned,
     )
-    return render_execution_graph(
+    return execution_graph_of(
         resources=resources,
         hooks=hooks,
         steps=steps,
@@ -1095,4 +1103,11 @@ def format_execution_graph(
         session_type=normalized,
         order=order,
         imported=imported,
+        planned=planned,
     )
+
+
+def format_execution_graph(**arguments) -> str:
+    """Return the session's component lifecycle as a readable execution
+    graph: `describe_execution_graph(...)` (same arguments) as text."""
+    return describe_execution_graph(**arguments).text()

@@ -28,7 +28,7 @@ from naavik.config_files import (
     read_yaml,
 )
 from naavik.launcher import EXECUTION_PROTOCOL_VERSION, task_module
-from naavik.launcher.config import address as addresses
+from naavik.config_files import address as addresses
 from naavik.launcher.compile import data as data_module
 from naavik.launcher.compile.data import LocalFacts
 from naavik.launcher.errors import HpcError, Item, Location, Problem, ProblemKind, Problems
