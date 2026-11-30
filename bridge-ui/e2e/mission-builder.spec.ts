@@ -24,10 +24,11 @@ test("a mission file is built from a session file, previewed and saved", async (
   test.setTimeout(120_000);
   await page.goto(address);
   await expect(page).toHaveURL(/\/missions$/);
-  await page.getByRole("link", { name: "Mission files" }).click();
+  await page.getByRole("button", { name: "Missions" }).click();
+  await page.getByRole("region", { name: "Missions" }).getByText("Mission files").click();
   await page.getByLabel("Start from a session file").getByRole("link", { name: sessionFile }).click();
   await expect(page.getByText("New mission file")).toBeVisible();
-  await expect(page.getByLabel("Mission file")).toHaveValue("missions/base.yaml");
+  await expect(page.getByLabel("Mission file", { exact: true })).toHaveValue("missions/base.yaml");
 
   await page.getByRole("button", { name: "Add an override to recipe 1 in run" }).click();
   await pick(page, "Override 1 of recipe 1 in run: address", "max_iter", "session_config.max_iterations");

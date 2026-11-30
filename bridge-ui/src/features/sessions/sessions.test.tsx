@@ -1,0 +1,155 @@
+import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
+
+import { bridgeClient } from "../../api/client";
+import { BridgeProvider } from "../../api/hooks";
+import { fakeBridge, json, type Sent } from "../../api/testing";
+import { routeTree } from "../../app/router";
+import { type ConfigFile, countsByType, folderOf, nameOf, sessionFolders, typeLabel } from "./sessions";
+
+const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
+
+function file(path: string, extra: Partial<ConfigFile> = {}): ConfigFile {
+  return { path, kind: "session", problem: null, session_type: "training", ...extra };
+}
+
+const FILES: ConfigFile[] = [
+  file("configs/vit/small.yaml"),
+  file("configs/vit/base.yml"),
+  file("configs/probe.yaml", { session_type: "analysis" }),
+  file("configs/broken.yaml", { session_type: null, problem: "includes missing.yaml, which does not exist" }),
+  file("configs/common/model.yaml", { kind: "fragment", session_type: null }),
+  file("top.yaml"),
+];
+
+describe("the sessions as the window lists them", () => {
+  it("are by type, then by folder, each folder's by name", () => {
+    expect(sessionFolders(FILES, "training", "")).toEqual([
+      { folder: "", sessions: [FILES[5]] },
+      { folder: "configs", sessions: [FILES[3]] },
+      { folder: "configs/vit", sessions: [FILES[1], FILES[0]] },
+    ]);
+    expect(sessionFolders(FILES, "analysis", "").map((folder) => folder.sessions.map((item) => item.path))).toEqual([
+      ["configs/broken.yaml", "configs/probe.yaml"],
+    ]);
+  });
+
+  it("are filtered by any part of their path, in any case", () => {
+    expect(sessionFolders(FILES, "training", " VIT/S ").flatMap((folder) => folder.sessions.map((item) => item.path))).toEqual([
+      "configs/vit/small.yaml",
+    ]);
+  });
+
+  it("are counted by type, and named without their folder and suffix", () => {
+    expect([...countsByType(FILES)]).toEqual([
+      ["training", 3],
+      ["analysis", 1],
+    ]);
+    expect([nameOf("configs/vit/base.yml"), nameOf("top.yaml"), folderOf("top.yaml"), typeLabel("analysis")]).toEqual([
+      "base",
+      "top",
+      "",
+      "Analysis",
+    ]);
+  });
+});
+
+function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | undefined) {
+  const bridge = fakeBridge((url, sent) => (url.pathname === "/api/v1/meta" ? json(META) : answer(url, sent)));
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={queries}>
+        <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
+          <RouterProvider router={router} />
+        </BridgeProvider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  return { router, sent: bridge.sent };
+}
+
+function repository(files: ConfigFile[]) {
+  const known = [...files];
+  return (url: URL, sent: Sent): Response | undefined => {
+    if (url.pathname === "/api/v1/missions") return json({ items: [], next_cursor: null, warnings: [], unreachable_hosts: [] });
+    if (url.pathname === "/api/v1/config-graph") return json({ files: known, references: [], problems: [] });
+    if (url.pathname === "/api/v1/session-types") return json(["analysis", "training"]);
+    if (url.pathname === "/api/v1/project-layout") return json({ sessions: "experiments", missions: "missions" });
+    if (url.pathname === "/api/v1/configs/experiments/vit/tiny.yaml")
+      return json({ path: "experiments/vit/tiny.yaml", sha256: "a", text: "", sources: [], session: { kind: "mapping", entries: [] }, components: [], problems: [] });
+    if (url.pathname === "/api/v1/sessions/new" && sent.method === "POST") {
+      const body = sent.body as { name: string; session_type: string };
+      if (body.name === "taken")
+        return json({ code: "invalid", message: "experiments/taken.yaml already exists", problems: [{ message: "experiments/taken.yaml already exists", kind: "other", location: null }] }, 422);
+      known.push(file(`experiments/${body.name}.yaml`, { session_type: body.session_type }));
+      return json({ path: `experiments/${body.name}.yaml`, sha256: "a" }, 201);
+    }
+    return undefined;
+  };
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(cleanup);
+
+async function openSessions() {
+  fireEvent.click(await screen.findByRole("button", { name: "Sessions" }));
+  return screen.findByRole("region", { name: "Sessions" });
+}
+
+test("the Sessions window lists each type's sessions, opens one, or starts a mission from it", async () => {
+  const { router } = renderAt("/missions", repository(FILES));
+  const window = await openSessions();
+  const list = await within(window).findByLabelText("Sessions");
+  expect(within(list).getByRole("link", { name: "small" })).toBeTruthy();
+  expect(within(window).getByRole("tab", { name: "Training (3)" })).toBeTruthy();
+  expect(within(list).getByText("problem")).toBeTruthy();       // the unreadable one, under every type
+  fireEvent.click(within(window).getByRole("tab", { name: "Analysis (1)" }));
+  expect(within(list).getByRole("link", { name: "probe" })).toBeTruthy();
+  expect(within(list).queryByRole("link", { name: "small" })).toBeNull();
+  fireEvent.change(within(window).getByLabelText("Filter sessions"), { target: { value: "nothing" } });
+  expect(within(list).getByText("no session matches")).toBeTruthy();
+  fireEvent.change(within(window).getByLabelText("Filter sessions"), { target: { value: "" } });
+  fireEvent.click(within(list).getByRole("link", { name: "New mission from configs/probe.yaml" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/mission-files/new"));
+  expect(router.state.location.search).toEqual({ from: "configs/probe.yaml" });
+});
+
+test("New session writes one where the layout says, and opens it", async () => {
+  const { router, sent } = renderAt("/missions", repository(FILES));
+  const window = await openSessions();
+  fireEvent.click(within(window).getByRole("button", { name: "New session" }));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  const create = within(dialog).getByRole("button", { name: "Create" });
+  expect(create.hasAttribute("disabled")).toBe(true);
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "taken" } });
+  fireEvent.change(within(dialog).getByLabelText("Components package"), { target: { value: "project.components" } });
+  expect(await within(dialog).findByText("written as experiments/taken.yaml")).toBeTruthy();
+  fireEvent.click(create);
+  expect(await within(dialog).findByText("The session was not written")).toBeTruthy();
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "vit/tiny" } });
+  fireEvent.change(within(dialog).getByLabelText("Iterations"), { target: { value: "50" } });
+  fireEvent.click(create);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/experiments/vit/tiny.yaml"));
+  const posted = sent.filter((item) => item.url.pathname === "/api/v1/sessions/new").at(-1)!;
+  expect(posted.body).toEqual({
+    name: "vit/tiny",
+    session_type: "training",
+    session_config: { rng_seed: 0, sessions_dir: "runs", components_package: "project.components", max_iterations: 50 },
+  });
+  expect(await within(await screen.findByRole("region", { name: "Sessions" })).findByRole("link", { name: "tiny" })).toBeTruthy();
+});
+
+test("a repository that cannot be read says so", async () => {
+  renderAt("/missions", (url) =>
+    url.pathname === "/api/v1/config-graph"
+      ? json({ code: "failed", message: "not a git repository", problems: [] }, 400)
+      : repository(FILES)(url, { method: "GET", body: undefined }),
+  );
+  const window = await openSessions();
+  expect(await within(window).findByText("not a git repository")).toBeTruthy();
+});

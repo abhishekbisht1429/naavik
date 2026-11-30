@@ -223,6 +223,16 @@ A Python program can load a file the same way:
 `naavik.config_files.load_session(path).session`. A session given a
 mapping that still lists `includes` refuses it.
 
+**Changing a shared value.** In the control room, a session opens as its
+canvas, and a value that comes from a fragment asks, as you change it,
+whether the change is for **this session only** (the default: written in
+the session's own file, on top of the fragment) or for **all the sessions
+sharing it** (written in the fragment). Before saving you see every
+session and mission it reaches and what each one's check says; saving
+writes every file at once or none. The same edit from Python, and the
+rules it follows, are in
+[Config files, the execution graph, and session edits](../concepts/config-files-and-session-edits.md#the-session-edit).
+
 ### No `${...}` interpolation
 
 OmegaConf interpolation (`${common.lr}`, `${oc.env:USER}`) is refused when

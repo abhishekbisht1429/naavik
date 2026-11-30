@@ -228,3 +228,71 @@ export function withAfter(mission: Mission, missions: string[]): Mission {
   const { after: _dropped, ...rest } = mission;
   return missions.length ? { ...rest, after: missions } : rest;
 }
+
+// -- the whole mission ------------------------------------------------------------------
+
+/** The mission with `key` set to `value` (undefined: left out), in its place. */
+export function withMissionKey(mission: Mission, key: string, value: unknown): Mission {
+  if (value === undefined) {
+    const { [key]: _dropped, ...rest } = mission;
+    return rest;
+  }
+  return { ...mission, [key]: value };
+}
+
+/** `base` with `key` set to `value` (undefined: left out). */
+export function withBaseKey(mission: Mission, key: string, value: unknown): Mission {
+  const base = isRecord(mission.base) ? mission.base : {};
+  return { ...mission, base: withMissionKey(base, key, value) };
+}
+
+/** `base.engine_options`, as a list of strings. */
+export function engineOptionsOf(mission: Mission): string[] {
+  const base = mission.base;
+  return isRecord(base) && Array.isArray(base.engine_options) ? base.engine_options.map(String) : [];
+}
+
+/** A new job, named `job` (or the next free name), each experiment given a GPU. */
+export function withJobAdded(mission: Mission): Mission {
+  const name = freeName(jobsOf(mission).map(([found]) => found), "job");
+  return withJob(mission, name, () => ({ per_experiment: { gpus: 1 }, recipes: [{ name: "default" }] }));
+}
+
+export function withJobRemoved(mission: Mission, name: string): Mission {
+  return { ...mission, jobs: Object.fromEntries(jobsOf(mission).filter(([found]) => found !== name)) };
+}
+
+/** Job `from` named `to`, in its place; unchanged when `to` is empty or taken. */
+export function withJobRenamed(mission: Mission, from: string, to: string): Mission {
+  const jobs = jobsOf(mission);
+  if (to === "" || to === from || jobs.some(([found]) => found === to)) return mission;
+  return { ...mission, jobs: Object.fromEntries(jobs.map(([found, job]) => [found === from ? to : found, job])) };
+}
+
+/** Job `name` with `key` set to `value` (undefined: left out). */
+export function withJobKey(mission: Mission, name: string, key: string, value: unknown): Mission {
+  return withJob(mission, name, (job) => withMissionKey(job, key, value) as Job);
+}
+
+/** The resources an experiment may be given (`per_experiment`). */
+export const RESOURCE_KEYS = ["walltime", "memory", "cpus", "gpus"] as const;
+
+/** The session files a recipe runs: its `config_file`, or its `config_files`. */
+export function recipeSessionsOf(recipe: Recipe): string[] {
+  if (Array.isArray(recipe.config_files)) return recipe.config_files.map(String);
+  return typeof recipe.config_file === "string" ? [recipe.config_file] : [];
+}
+
+/** A recipe running `files`: one is its `config_file`, more its
+ * `config_files`, none neither (the mission's base). */
+export function withRecipeSessions(mission: Mission, job: string, index: number, files: string[]): Mission {
+  return withRecipes(mission, job, (recipes) =>
+    recipes.map((recipe, at) => {
+      if (at !== index) return recipe;
+      const { config_file: _file, config_files: _files, ...rest } = recipe;
+      if (files.length === 1) return { ...rest, config_file: files[0] };
+      if (files.length > 1) return { ...rest, config_files: files };
+      return rest;
+    }),
+  );
+}

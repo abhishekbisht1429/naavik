@@ -1647,7 +1647,8 @@ export interface components {
         };
         /**
          * ContextKeyView
-         * @description A context key and the name its component knows it by.
+         * @description A context key and the name its component knows it by; `label` as
+         *     the domain's (`ContextKey.label`), from either a key or its JSON.
          */
         ContextKeyView: {
             /** Name */
@@ -1655,7 +1656,7 @@ export interface components {
             /** Key */
             key: string;
             /** Label */
-            label: string;
+            readonly label: string;
         };
         /**
          * CurvesView

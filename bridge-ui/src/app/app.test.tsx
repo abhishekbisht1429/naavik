@@ -199,12 +199,14 @@ test("an experiment's session events show its progress, metrics and output", asy
   });
   expect(await screen.findByText("iteration 12 of 100")).toBeTruthy();
   expect(screen.getByText("· training")).toBeTruthy();
-  expect(screen.getByText("0.25")).toBeTruthy();
+  // The live figures, and the same loss in the metrics table (the tab shown first).
+  expect(screen.getAllByText("0.25")).toHaveLength(2);
   expect(screen.getByRole("progressbar", { name: "progress" })).toBeTruthy();
   await waitFor(() => expect(asked.some((url) => url.pathname.endsWith("/output"))).toBe(true));
   const output = asked.find((url) => url.pathname.endsWith("/output"))!;
   expect([output.searchParams.get("attempt"), output.searchParams.get("tail")]).toEqual(["1", String(256 * 1024)]);
-  expect(screen.getByTestId("terminal")).toBeTruthy();
+  // Its output is in the Logs window, which opened by itself on the right.
+  expect(within(screen.getByRole("region", { name: "Logs" })).getByTestId("terminal")).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: /Metrics/ }));
   const metrics = await screen.findByRole("table", { name: "Metrics" });
   expect(within(metrics).getByText("acc")).toBeTruthy();

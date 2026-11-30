@@ -249,8 +249,36 @@ previewed, saved, committed and launched; a local mission's sessions compared, w
 curves drawn) run with the
 bridge's tests once the UI is built and its browser installed (`cd
 bridge-ui && npx playwright install --with-deps chromium`;
-`src/tests/bridge/test_bridge_e2e.py` skips otherwise). The UI's pages:
-the missions (filters in the address: `/missions?active=1&since=7d`), a
+`src/tests/bridge/test_bridge_e2e.py` skips otherwise).
+
+The UI is a page in the middle and **tool windows** on its edges, opened
+as they are needed: nothing is open at first, and a strip on each edge
+shows the windows that can show something now (a button each, also
+**Alt+1..9**; **Esc** or the button again closes it; its menu moves it to
+another edge). On the left **Sessions** (the repository's sessions by type
+and folder, filtered by name; **New session**, written where the project's
+`layout.sessions` says) and **Missions** (**Launched** | **Mission files**;
+**New mission** from a session picked by name); on the right, the full
+height, **Logs** (an open experiment's output: it opens by itself) and
+**Changes** (a session edit's review: it opens by itself) and
+**Operations**; at the bottom **Runs**. Where each is, and which are open,
+is kept in this browser. **Starred & tagged**, **Comparisons** and **Hosts**
+are links in the top bar.
+
+A session opens as its canvas (`/sessions/PATH`): the steps in a lane in
+the order they run, the other components above them in three groups
+(**Shared**: from a fragment, with the number of sessions sharing it;
+**This session**; **Framework defaults**: activated, not written), a
+**Session settings** node, and on request what each needs. A node opens its
+form in a dialog; a shared component's asks whether a change is for this
+session only (the default) or for every session sharing it. The **Changes**
+window lists the edit, each affected session's check, and **Save** writes
+every file it changes or none (**Show source**: those files as they would
+be written); see
+[session edits](../concepts/config-files-and-session-edits.md#the-session-edit).
+**Edit as fields** opens the editor below.
+
+The UI's pages: the missions (filters in the address: `/missions?active=1&since=7d`), a
 mission (its experiments, steps, its own events, live, and its operations;
 what it runs after and what runs after it; Resume, Resume or restart
 (those without a checkpoint run again from their config), Extend (the
@@ -276,8 +304,13 @@ group when the session has that group (else at the top level), under a name the 
 whole session, applied as the fewest overrides over the base), the
 mission files and the sweep builder (`/mission-files`, a new one from a
 session file at `/mission-files/new?from=PATH`, one opened at
-`/mission-files/PATH`: each job's resources and each recipe's overrides
-and vary rows as forms, a row's address picked from the session's places,
+`/mission-files/PATH`: the mission's name and note; jobs added, renamed and
+removed, each with its resources (one added or taken away), the most at
+once (`max_parallel_experiments`) and its `stop_grace_period`; each recipe's
+sessions (one written as `config_file`, more as `config_files`), overrides
+and vary rows as forms; under **Advanced** the project file, the engine
+options (one a line) and `code`, `code_transfer`, `python_packages` and
+`data_sources` as YAML; a row's address picked from the session's places,
 the experiments it would launch and its problems previewed as typing
 settles, each problem on its row; the missions it runs after (After);
 Save / Save as, the file's comments

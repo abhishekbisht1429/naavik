@@ -3,6 +3,7 @@ import "@mantine/core/styles.css";
 import { createTheme, MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
+import { setNonce } from "get-nonce";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -11,6 +12,10 @@ import { BridgeProvider } from "./api/hooks";
 import { bridgeToken } from "./api/token";
 import { router } from "./app/router";
 import { styleNonce } from "./ui/nonce";
+
+// The style element a modal makes to stop the page scrolling under it
+// (react-remove-scroll, through Mantine) is given the page's nonce too.
+setNonce(styleNonce());
 
 const token = bridgeToken();
 const queries = new QueryClient({

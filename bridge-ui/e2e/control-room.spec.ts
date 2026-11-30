@@ -29,7 +29,8 @@ test("the bridge's address opens the missions, the token out of the address", as
   await expect(page.getByRole("link", { name: mission })).toBeVisible();
   // Mantine's styles applied (their style element has the page's nonce).
   const header = page.getByRole("banner");
-  expect(await header.evaluate((element) => getComputedStyle(element).position)).toBe("fixed");
+  // (The top bar is a Mantine Group: `display: flex` only from Mantine's styles.)
+  expect(await header.evaluate((element) => getComputedStyle(element).display)).toBe("flex");
   expect(errors).toEqual([]);
 });
 

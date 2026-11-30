@@ -167,3 +167,26 @@ def test_new_sessions_go_where_the_project_layout_says(api, repository):
     (repository / "naavik-project.yaml").write_text("code: {}\nlayout: {missions: plans}\n")
     assert api.get("/api/v1/project-layout").json() == {"sessions": "configs", "missions": "plans"}
 
+
+
+def test_a_graph_whose_components_read_and_write_keys_is_served_with_their_labels(tmp_path):
+    """Each key a component reads or writes is served with its label, as the
+    domain says it (a project whose steps read and write keys)."""
+    from fastapi.testclient import TestClient
+
+    from naavik.bridge.api import BridgeSettings, create_app
+    from naavik.bridge.api.auth import new_token
+    from naavik.components.execution_graph import ContextKey
+    from tests.launcher.test_launch_session import project
+
+    root = project(tmp_path)
+    token = new_token()
+    client = TestClient(create_app(BridgeSettings(repository=root), token=token, port=PORT),
+                        base_url=f"http://127.0.0.1:{PORT}", headers={"Authorization": f"Bearer {token}"})
+
+    response = client.get("/api/v1/sessions/configs/model/base.yaml/execution-graph")
+
+    assert response.status_code == 200, response.text
+    keys = [key for node in response.json()["nodes"] for key in node["reads"] + node["writes"]]
+    assert keys, "the project's steps read and write keys"
+    assert all(key["label"] == ContextKey(key["name"], key["key"]).label for key in keys)

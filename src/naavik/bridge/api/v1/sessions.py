@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, Request
+from pydantic import computed_field
 
 from naavik.bridge.api.errors import ErrorProblem
 from naavik.bridge.api.model import ApiModel
@@ -88,11 +89,18 @@ def config_graph(request: Request) -> Any:
 
 
 class ContextKeyView(FromDomain):
-    """A context key and the name its component knows it by."""
+    """A context key and the name its component knows it by; `label` as
+    the domain's (`ContextKey.label`), from either a key or its JSON."""
 
     name: str
     key: str
-    label: str
+
+    @computed_field
+    @property
+    def label(self) -> str:
+        from naavik.components.execution_graph import ContextKey
+
+        return ContextKey(self.name, self.key).label
 
 
 class DependencyView(FromDomain):

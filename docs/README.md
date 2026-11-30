@@ -121,6 +121,9 @@ task you need.
 - [Missions, experiments, sessions, and runs](concepts/missions-sessions-runs.md)
   — every naavik term, how they nest, where each lives, and which command
   shows it.
+- [Config files, the execution graph, and session edits](concepts/config-files-and-session-edits.md)
+  — the repository's YAML as one graph, what a session runs as data, and
+  changing a session for itself or for every session sharing a value
 - [Architecture and process model](concepts/architecture.md) — parent and
   worker responsibilities, spawning, supervision, heartbeats.
 - [Session lifecycle](concepts/session-lifecycle.md) — exact phase ordering,

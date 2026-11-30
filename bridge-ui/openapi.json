@@ -4529,7 +4529,8 @@
           },
           "label": {
             "type": "string",
-            "title": "Label"
+            "title": "Label",
+            "readOnly": true
           }
         },
         "type": "object",
@@ -4539,7 +4540,7 @@
           "label"
         ],
         "title": "ContextKeyView",
-        "description": "A context key and the name its component knows it by."
+        "description": "A context key and the name its component knows it by; `label` as\nthe domain's (`ContextKey.label`), from either a key or its JSON."
       },
       "CurvesView": {
         "properties": {
