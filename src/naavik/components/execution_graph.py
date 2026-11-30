@@ -47,7 +47,9 @@ class ExecutionNode:
     In a planned graph (`ExecutionGraph.planned`), `keys_unknown` says why a
     component's context keys are not known without its constructor (its
     `reads` and `writes` are then empty), and `cadence_unknown` that its
-    constructor sets its cadence."""
+    constructor sets its cadence. `tier` is a hook's `HookTier`, lower
+    case (`outermost`, `default`; None for anything else): the iteration
+    hooks are called tier by tier, outermost first."""
 
     name: str
     id: str
@@ -61,6 +63,7 @@ class ExecutionNode:
     cadence: int | None
     keys_unknown: str | None = None
     cadence_unknown: bool = False
+    tier: str | None = None
 
 
 @dataclass(frozen=True)

@@ -253,8 +253,8 @@ bridge-ui && npx playwright install --with-deps chromium`;
 
 The UI is a page in the middle and **tool windows** on its edges, opened
 as they are needed: nothing is open at first, and a strip on each edge
-shows the windows that can show something now (a button each, also
-**Alt+1..9**; **Esc** or the button again closes it; its menu moves it to
+shows the windows that can show something now (an icon each, named on
+hover, also **Alt+1..9**; **Esc** or the button again closes it; its menu moves it to
 another edge). On the left **Sessions** (the repository's sessions by type
 and folder, filtered by name; **New session**, written where the project's
 `layout.sessions` says) and **Missions** (**Launched** | **Mission files**;
@@ -265,11 +265,15 @@ height, **Logs** (an open experiment's output: it opens by itself) and
 is kept in this browser. **Starred & tagged**, **Comparisons** and **Hosts**
 are links in the top bar.
 
-A session opens as its canvas (`/sessions/PATH`): the steps in a lane in
-the order they run, the other components above them in three groups
-(**Shared**: from a fragment, with the number of sessions sharing it;
-**This session**; **Framework defaults**: activated, not written), a
-**Session settings** node, and on request what each needs. A node opens its
+A session opens as its canvas (`/sessions/PATH`): the steps down a lane
+in the order they run, inside a frame per iteration hook (outermost: the one
+called first), each tier's frames in a band naming the tier; above them the
+hooks that run only around the session and a **Session settings** node; to
+the right a panel per group (**Shared**: from a fragment, with the number of
+sessions sharing it; **This session**; **Framework defaults**: activated,
+not written), its components laid out by what needs what; edges coloured
+by kind (a legend says which), what each step needs on request. Nodes can be
+dragged (kept per session in the browser; **Reset layout**). A node opens its
 form in a dialog; a shared component's asks whether a change is for this
 session only (the default) or for every session sharing it. The **Changes**
 window lists the edit, each affected session's check, and **Save** writes

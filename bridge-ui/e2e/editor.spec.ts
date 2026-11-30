@@ -93,6 +93,23 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   await expect(settings).toBeVisible({ timeout: 30_000 });
   // At least one step in the lane, seen (React Flow measured it).
   await expect(canvas.locator(".react-flow__node").filter({ has: page.getByRole("button") }).nth(1)).toBeVisible();
+  // The hooks' tiers as bands around the steps.
+  await expect(canvas.getByRole("group", { name: "Outermost tier" })).toBeVisible();
+  // A node dragged stays where it was put, in this browser, until the layout is reset.
+  const node = canvas.locator('.react-flow__node[data-id="session-settings"]');
+  const before = (await node.boundingBox())!;
+  await page.mouse.move(before.x + 10, before.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(before.x + 130, before.y + 90, { steps: 8 });
+  await page.mouse.up();
+  const dragged = (await node.boundingBox())!;
+  expect(dragged.x - before.x).toBeGreaterThan(50);
+  await page.reload();
+  await expect(settings).toBeVisible({ timeout: 30_000 });
+  const reset = page.getByRole("button", { name: "Reset layout" });
+  await expect(reset).toBeEnabled();
+  await reset.click();
+  await expect(reset).toBeDisabled();
   await settings.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Form")).toBeVisible();

@@ -124,6 +124,8 @@ class ExecutionNodeView(FromDomain):
     #: Why its context keys are not known without its constructor.
     keys_unknown: str | None
     cadence_unknown: bool
+    #: A hook's tier (`outermost`, `default`): None for anything else.
+    tier: str | None
 
 
 class ExecutionEdgeView(FromDomain):

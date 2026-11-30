@@ -8,8 +8,9 @@
  * (`useToolWindowContent`); such a window opens by itself the first time it
  * has something, if its edge is free and the user has not closed it. */
 
-import { ActionIcon, Box, Group, Menu, Text, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Box, Group, Menu, Text, Tooltip } from "@mantine/core";
 import {
+  type ComponentType,
   createContext,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
@@ -38,6 +39,8 @@ import {
 export interface ToolWindow {
   id: string;
   title: string;
+  /** What its stripe shows (its title is its name, and its tooltip). */
+  icon: ComponentType<{ size?: number | string; stroke?: number | string }>;
   /** Where it docks until the user moves it. */
   edge: Edge;
   /** Shown only while a page gives it something to show; else always. */
@@ -167,7 +170,7 @@ function Stripe({ edges, side }: { edges: Edge[]; side: "left" | "right" }) {
     <Box
       component="nav"
       aria-label={`${side} tool windows`}
-      w={28}
+      w={40}
       py="xs"
       style={{
         display: "flex",
@@ -183,23 +186,18 @@ function Stripe({ edges, side }: { edges: Edge[]; side: "left" | "right" }) {
             const open = layout.open[edge] === window.id;
             const number = windows.indexOf(window) + 1;
             return (
-              <UnstyledButton
-                key={window.id}
-                aria-pressed={open}
-                title={`${window.title} (Alt+${number})`}
-                onClick={() => toggle(window.id)}
-                px={4}
-                py={6}
-                style={{
-                  writingMode: "vertical-rl",
-                  transform: side === "left" ? "rotate(180deg)" : undefined,
-                  fontSize: "var(--mantine-font-size-xs)",
-                  borderRadius: "var(--mantine-radius-sm)",
-                  background: open ? "var(--mantine-color-default-hover)" : undefined,
-                }}
-              >
-                {window.title}
-              </UnstyledButton>
+              <Tooltip key={window.id} label={`${window.title} (Alt+${number})`} position={side === "left" ? "right" : "left"} openDelay={300}>
+                <ActionIcon
+                  aria-label={window.title}
+                  aria-pressed={open}
+                  variant={open ? "light" : "subtle"}
+                  color={open ? undefined : "gray"}
+                  size="lg"
+                  onClick={() => toggle(window.id)}
+                >
+                  <window.icon size={20} stroke={1.6} />
+                </ActionIcon>
+              </Tooltip>
             );
           })}
         </Box>

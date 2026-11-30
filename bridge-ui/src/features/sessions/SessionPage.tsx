@@ -356,7 +356,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             </Center>
           }
         >
-          <SessionCanvas nodes={layout.nodes} edges={layout.edges} onOpen={setOpen} />
+          <SessionCanvas session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={setOpen} />
         </Suspense>
       )}
       {open && (

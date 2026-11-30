@@ -705,6 +705,7 @@ def _node(component, binding_resolver, nodes_by_name, keys_unknown: str | None) 
         writes=keys("writes"),
         cadence=getattr(component, "call_every", None) if iteration_hook else None,
         keys_unknown=keys_unknown,
+        tier=tier.name.lower() if (tier := _hook_tier_of(component)) is not None else None,
         cadence_unknown=iteration_hook and not hasattr(component, "call_every"),
     )
 

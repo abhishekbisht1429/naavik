@@ -3,12 +3,14 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
+import { IconFileSettings, IconListDetails, IconTerminal2 } from "@tabler/icons-react";
+
 import { type ToolWindow, ToolWindowFrame, useToolWindowContent } from "./ToolWindowFrame";
 
 const WINDOWS: ToolWindow[] = [
-  { id: "sessions", title: "Sessions", edge: "left", render: () => <p>the sessions</p> },
-  { id: "logs", title: "Logs", edge: "right", contextual: true },
-  { id: "runs", title: "Runs", edge: "bottom", render: () => <p>the runs</p> },
+  { id: "sessions", title: "Sessions", icon: IconFileSettings, edge: "left", render: () => <p>the sessions</p> },
+  { id: "logs", title: "Logs", icon: IconTerminal2, edge: "right", contextual: true },
+  { id: "runs", title: "Runs", icon: IconListDetails, edge: "bottom", render: () => <p>the runs</p> },
 ];
 
 function Page({ logs }: { logs?: string }) {
@@ -50,7 +52,7 @@ test("nothing is open at first, and a stripe shows only what can show something"
   renderFrame();
   expect(screen.getByText("the page")).toBeTruthy();
   expect(screen.queryByRole("region")).toBeNull();
-  expect(within(screen.getByRole("navigation", { name: "left tool windows" })).getAllByRole("button").map((b) => b.textContent)).toEqual([
+  expect(within(screen.getByRole("navigation", { name: "left tool windows" })).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
     "Sessions",
     "Runs",
   ]);
