@@ -9,7 +9,8 @@ when it starts (`show_execution_graph`), so the two can never disagree.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -147,6 +148,40 @@ class ExecutionGraph:
 
     def node(self, name: str) -> ExecutionNode:
         return next(node for node in self.nodes if node.name == name)
+
+    def as_json(self) -> dict[str, Any]:
+        """The graph as JSON-able data (`from_json` reads it back)."""
+        return asdict(self)
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> ExecutionGraph:
+        """The graph `as_json` wrote."""
+        def calls(name: str) -> tuple[ExecutionCall, ...]:
+            return tuple(ExecutionCall(**item) for item in data[name])
+
+        def node(item: dict) -> ExecutionNode:
+            return ExecutionNode(**{
+                **item,
+                "requires": tuple(Dependency(**dependency) for dependency in item["requires"]),
+                "wraps": tuple(item["wraps"]), "activates": tuple(item["activates"]),
+                "reads": tuple(ContextKey(**key) for key in item["reads"]),
+                "writes": tuple(ContextKey(**key) for key in item["writes"]),
+            })
+
+        return cls(
+            session_type=data["session_type"], max_iterations=data["max_iterations"],
+            epochs=data["epochs"], planned=data["planned"],
+            nodes=tuple(node(item) for item in data["nodes"]),
+            edges=tuple(ExecutionEdge(**item) for item in data["edges"]),
+            role_bindings=tuple(SessionRoleBinding(**{**item, "local_to": tuple(item["local_to"])})
+                                for item in data["role_bindings"]),
+            consumer_bindings=tuple(ConsumerBinding(**item) for item in data["consumer_bindings"]),
+            imported=tuple(ImportedComponent(**item) for item in data["imported"]),
+            dataflow=tuple(DataflowKey(**{**item, "readers": tuple(item["readers"])})
+                           for item in data["dataflow"]),
+            setup=calls("setup"), pre_iteration=calls("pre_iteration"), steps=calls("steps"),
+            post_iteration=calls("post_iteration"), teardown=calls("teardown"),
+        )
 
     def text(self) -> str:
         """The execution graph as a session prints it."""

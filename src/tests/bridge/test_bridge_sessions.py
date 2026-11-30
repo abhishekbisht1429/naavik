@@ -1,0 +1,169 @@
+"""The repository's config files as one graph, a session's planned
+execution graph, editing a session without its files (each change placed,
+whom it reaches, every affected session checked with the repository's code
+elsewhere), and new sessions where the project says -- through the API."""
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from tests.bridge.conftest import PORT  # noqa: E402
+
+SETTINGS = ("session_config: {rng_seed: 0, sessions_dir: runs, max_iterations: 2, device: cpu, "
+            "components_package: naavik.components.builtin}\n")
+FRAGMENT = "# kept\ncheckpointer:\n  checkpoint_every: 10  # often\n"
+
+
+@pytest.fixture
+def api(api):
+    """The bridge's client, its changes coming from the bridge's own page."""
+    api.headers["Origin"] = f"http://127.0.0.1:{PORT}"
+    return api
+
+
+@pytest.fixture
+def repository(bridge_repository):
+    root = bridge_repository
+    (root / "configs" / "common").mkdir(parents=True)
+    (root / "configs" / "common" / "checkpoints.yaml").write_text(FRAGMENT)
+    for name in ("a", "b"):
+        (root / "configs" / f"{name}.yaml").write_text("includes: [common/checkpoints.yaml]\n" + SETTINGS)
+    (root / "missions").mkdir()
+    (root / "missions" / "sweep.yaml").write_text(
+        "project_file: naavik-project.yaml\njobs:\n  short:\n    recipes:\n      - {config_file: configs/a.yaml}\n")
+    (root / "naavik-project.yaml").write_text("code: {}\n")
+    return root
+
+
+def edit(api, session="configs/a.yaml", changes=()):
+    started = api.get(f"/api/v1/configs/{session}").json()
+    return {"session_file": session, "changes": list(changes),
+            "sources": [{"path": source["path"], "sha256": source["sha256"]} for source in started["sources"]]}
+
+
+def change(value, scope="this_session", path="checkpoint_every", component="checkpointer"):
+    return {"override": {"component": component, "path": path,
+                         "value": {"text": str(value), "tag": "int"}}, "scope": scope}
+
+
+def test_the_config_files_are_one_graph(api, repository):
+    response = api.get("/api/v1/config-graph")
+
+    assert response.status_code == 200, response.text
+    graph = response.json()
+    kinds = {item["path"]: item["kind"] for item in graph["files"]}
+    assert kinds["configs/a.yaml"] == "session" and kinds["configs/common/checkpoints.yaml"] == "fragment"
+    assert kinds["missions/sweep.yaml"] == "mission" and kinds["naavik-project.yaml"] == "project"
+    assert {"source": "configs/b.yaml", "target": "configs/common/checkpoints.yaml", "relation": "includes",
+            "at": ["includes", 0]} in graph["references"]
+    assert {(item["source"], item["relation"]) for item in graph["references"]} >= {
+        ("missions/sweep.yaml", "runs"), ("missions/sweep.yaml", "uses_project")}
+
+
+def test_a_sessions_execution_graph_is_planned_from_its_file(api, repository):
+    response = api.get("/api/v1/sessions/configs/a.yaml/execution-graph")
+
+    assert response.status_code == 200, response.text
+    graph = response.json()
+    assert graph["planned"] and graph["session_type"] == "training" and graph["max_iterations"] == 2
+    checkpointer = next(node for node in graph["nodes"] if node["name"] == "checkpointer")
+    assert checkpointer["category"] == "hook" and checkpointer["cadence_unknown"]
+    assert graph["text"].startswith("TRAINING SESSION EXECUTION GRAPH")
+
+
+@pytest.mark.parametrize("text, status, code", [
+    ("includes: [missing.yaml]\n" + SETTINGS, 422, "invalid_config"),
+    ("backward: {}\n" + SETTINGS, 422, "invalid"),
+    (SETTINGS.replace("naavik.components.builtin", "no_such_package_anywhere"), 422, "project_code_failed"),
+])
+def test_a_session_whose_graph_cannot_be_planned_says_why(api, repository, text, status, code):
+    (repository / "configs" / "odd.yaml").write_text(text)
+
+    response = api.get("/api/v1/sessions/configs/odd.yaml/execution-graph")
+
+    assert (response.status_code, response.json()["code"]) == (status, code), response.text
+
+
+def test_a_shared_change_is_planned_where_the_value_is_set(api, repository):
+    response = api.post("/api/v1/session-edits/plan", json=edit(api, changes=[change(20, "shared")]))
+
+    assert response.status_code == 200, response.text
+    plan = response.json()
+    assert plan["placed"] == [{"change": 0, "file": "configs/common/checkpoints.yaml",
+                               "shared_with": ["configs/b.yaml", "missions/sweep.yaml"]}]
+    assert plan["would_write"] == [{"path": "configs/common/checkpoints.yaml",
+                                    "text": FRAGMENT.replace("10", "20")}]
+    assert plan["checks"] == [{"session": "configs/a.yaml", "problems": []},
+                              {"session": "configs/b.yaml", "problems": []}]
+    assert plan["saveable"] and plan["problems"] == []
+
+
+def test_a_change_for_this_session_only_goes_to_its_own_file_and_checks_only_it(api, repository):
+    plan = api.post("/api/v1/session-edits/plan", json=edit(api, changes=[change(5)])).json()
+
+    assert plan["placed"] == [{"change": 0, "file": "configs/a.yaml", "shared_with": []}]
+    assert [check["session"] for check in plan["checks"]] == ["configs/a.yaml"]
+
+
+def test_an_edit_is_saved_whole_and_a_stale_one_is_refused(api, repository):
+    body = edit(api, changes=[change(20, "shared"), change(7, path="session_config.max_iterations", component=None)])
+
+    response = api.post("/api/v1/session-edits", json=body)
+
+    assert response.status_code == 201, response.text
+    assert [saved["path"] for saved in response.json()] == ["configs/common/checkpoints.yaml", "configs/a.yaml"]
+    assert "checkpoint_every: 20  # often" in (repository / "configs/common/checkpoints.yaml").read_text()
+    assert "max_iterations: 7" in (repository / "configs/a.yaml").read_text()
+    stale = api.post("/api/v1/session-edits", json=body)
+    assert (stale.status_code, stale.json()["code"]) == (409, "conflict")
+
+
+def test_an_edit_that_breaks_another_session_is_not_saved(api, repository):
+    removal = {"override": {"component": "checkpointer", "path": "checkpoint_every", "remove": True},
+               "scope": "shared"}
+    body = edit(api, changes=[removal])
+
+    plan = api.post("/api/v1/session-edits/plan", json=body).json()
+    response = api.post("/api/v1/session-edits", json=body)
+
+    assert not plan["saveable"] and all(check["problems"] for check in plan["checks"])
+    assert (response.status_code, response.json()["code"]) == (422, "invalid")
+    assert (repository / "configs/common/checkpoints.yaml").read_text() == FRAGMENT
+
+
+def test_an_edit_never_writes_a_file_the_editor_may_not(api, repository):
+    (repository / "naavik-project.yaml").write_text("code: {}\ncheckpointer: {checkpoint_every: 10}\n")
+    (repository / "configs" / "odd.yaml").write_text("includes: [../naavik-project.yaml]\n" + SETTINGS)
+
+    response = api.post("/api/v1/session-edits", json=edit(api, "configs/odd.yaml", [change(3, "shared")]))
+
+    assert (response.status_code, response.json()["code"]) == (403, "not_writable")
+    assert "10" in (repository / "naavik-project.yaml").read_text()
+
+
+def test_an_edit_outside_the_repository_is_refused(api, repository):
+    body = edit(api)
+    body["session_file"] = "../elsewhere.yaml"
+
+    response = api.post("/api/v1/session-edits/plan", json=body)
+
+    assert (response.status_code, response.json()["code"]) == (403, "path_outside")
+
+
+def test_new_sessions_go_where_the_project_layout_says(api, repository):
+    assert api.get("/api/v1/project-layout").json() == {"sessions": "configs", "missions": "missions"}
+    assert {"training", "analysis"} <= set(api.get("/api/v1/session-types").json())
+    settings = {"rng_seed": 0, "sessions_dir": "runs", "max_iterations": 2, "device": "cpu",
+                "components_package": "naavik.components.builtin"}
+
+    response = api.post("/api/v1/sessions/new", json={"name": "vit/small", "session_type": "analysis",
+                                                       "session_config": settings})
+
+    assert response.status_code == 201, response.text
+    assert response.json()["path"] == "configs/vit/small.yaml"
+    assert (repository / "configs/vit/small.yaml").read_text().startswith("session_type: analysis\n")
+    again = api.post("/api/v1/sessions/new", json={"name": "vit/small", "session_config": settings})
+    assert (again.status_code, again.json()["code"]) == (422, "invalid")
+    (repository / "naavik-project.yaml").write_text("code: {}\nlayout: {missions: plans}\n")
+    assert api.get("/api/v1/project-layout").json() == {"sessions": "configs", "missions": "plans"}
+

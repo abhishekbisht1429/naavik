@@ -42,3 +42,10 @@ def session_class_for_type(session_type: str) -> type:
             f"No Session subclass registered for session_type "
             f"'{normalized}'. Import the module that registers it first."
         ) from error
+
+
+def registered_session_types() -> tuple[str, ...]:
+    """The session types a session class is registered for, sorted."""
+    import naavik.session  # noqa: F401  (registers the built-in session types)
+
+    return tuple(sorted(_SESSION_TYPE_REGISTRY))

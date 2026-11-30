@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from naavik.bridge.api.model import ApiModel
-from naavik.components.isolated_catalog import CatalogError, CatalogTimeout
+from naavik.components.isolated_project import CatalogError, CatalogTimeout, ProjectCodeError, ProjectCodeTimeout
 from naavik.launcher.errors import (
     Ambiguous,
     HpcError,
@@ -164,6 +164,13 @@ def install(app: FastAPI) -> None:
         if isinstance(error, CatalogTimeout):
             return error_response(504, "catalog_timeout", str(error), [Problem(str(error))])
         return error_response(422, "catalog_failed", str(error), [Problem(str(error))])
+
+    @app.exception_handler(ProjectCodeError)
+    async def _no_project_code(request: Request, error: ProjectCodeError) -> JSONResponse:
+        """The repository's code could not answer (`isolated_project`)."""
+        if isinstance(error, ProjectCodeTimeout):
+            return error_response(504, "project_code_timeout", str(error), [Problem(str(error))])
+        return error_response(422, "project_code_failed", str(error), [Problem(str(error))])
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, error: StarletteHTTPException) -> JSONResponse:

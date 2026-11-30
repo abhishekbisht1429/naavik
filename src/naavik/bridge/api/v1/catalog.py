@@ -1,5 +1,5 @@
 """The component catalog of the repository's code: components, roles,
-event types (`naavik.components.isolated_catalog.read_catalog`, which
+event types (`naavik.components.isolated_project.read_catalog`, which
 reads it in a separate process: project code never runs in the bridge)."""
 
 from __future__ import annotations

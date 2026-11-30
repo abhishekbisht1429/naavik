@@ -81,6 +81,32 @@ def replace_file(path: str, data: bytes, expected_sha256: str | None) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def replace_files(writes: Mapping[str, tuple[bytes, str | None]]) -> dict[str, str]:
+    """Write every file of `writes` (path -> its new text and the content
+    hash it is expected to have now, `check_target_file`), or none: each is
+    checked, written to a temporary file beside it and checked again, and
+    only when all are does each temporary replace its file. Anything that
+    fails first writes nothing. The new contents' sha256 by path."""
+    for path, (_, expected) in writes.items():
+        check_target_file(path, expected)
+    temporaries: dict[str, str] = {}
+    try:
+        for path, (data, _) in writes.items():
+            temporaries[path] = f"{path}.{os.getpid()}.tmp"
+            with open(temporaries[path], "wb") as handle:
+                handle.write(data)
+        for path, (_, expected) in writes.items():
+            check_target_file(path, expected)
+    except BaseException:
+        for temporary in temporaries.values():
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        raise
+    for path, temporary in temporaries.items():
+        os.replace(temporary, path)
+    return {path: hashlib.sha256(data).hexdigest() for path, (data, _) in writes.items()}
+
+
 def written(value: Any) -> Any:
     """`value` for ruamel to write so `read_yaml` reads it back the
     same: a string it would read as something else is quoted."""

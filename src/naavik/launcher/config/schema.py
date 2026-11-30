@@ -65,7 +65,7 @@ PROJECT_FILE = "naavik-project.yaml"
 #: Keys a project file shares with mission files (a mission file naming the
 #: project file may not repeat them: one setting has one place).
 PROJECT_MISSION_FILE_KEYS = ("code_transfer", "code", "python_packages", "data_sources")
-PROJECT_KEYS = frozenset(PROJECT_MISSION_FILE_KEYS) | {"quick_run_defaults"}
+PROJECT_KEYS = frozenset(PROJECT_MISSION_FILE_KEYS) | {"quick_run_defaults", "layout"}
 HOOK_PHASES = ("common", "setup", "prepare", "task")
 LOCATIONS = ("job", "login")
 
@@ -689,13 +689,24 @@ class Project:
     run_defaults: RunDefaults
     #: Earlier names it was written with (`old -> new`), for one warning.
     renamed: tuple[str, ...] = ()
+    layout: Layout = field(default_factory=lambda: Layout())
+
+
+@dataclass(frozen=True)
+class Layout:
+    """Where new files of the project go (folders from the repository's
+    root): the project file's `layout: {sessions, missions}`."""
+
+    sessions: str = "configs"
+    missions: str = "missions"
 
 
 def parse_project(raw: Any, source: str) -> Project:
     """A project file: `code_transfer`, `code`, `python_packages`,
-    `data_sources` (as in a mission file) and `quick_run_defaults:
-    {per_experiment, max_parallel_experiments, host}`. Earlier names are
-    read too (`config/names.py`)."""
+    `data_sources` (as in a mission file), `quick_run_defaults:
+    {per_experiment, max_parallel_experiments, host}` and `layout:
+    {sessions, missions}` (`Layout`). Earlier names are read too
+    (`config/names.py`)."""
     from naavik.launcher.config.names import project_file_from_earlier
 
     problems = Problems()
@@ -719,13 +730,32 @@ def parse_project(raw: Any, source: str) -> Project:
         problems.add(f"{source}.quick_run_defaults.max_parallel_experiments must be a positive "
                      "integer")
     host = defaults.string("host")
+    layout = _layout(_Reader(reader.get("layout", {}), _child(at, "layout"), problems,
+                             {"sessions", "missions"}), source, problems)
     problems.raise_if_any()
     return Project(
         mission_file_keys={key: reader.raw[key] for key in PROJECT_MISSION_FILE_KEYS
                            if key in reader.raw},
         run_defaults=RunDefaults(dict(resources), max_parallel, host),
         renamed=tuple(renamed),
+        layout=layout,
     )
+
+
+def _layout(reader: _Reader, source: str, problems: Problems) -> Layout:
+    folders = {}
+    for key in ("sessions", "missions"):
+        value = reader.get(key)
+        if value is None:
+            continue
+        parts = value.split("/") if isinstance(value, str) else []
+        if (not isinstance(value, str) or not value or value.startswith("/")
+                or any(part in ("", "..") for part in parts) or parts[0] == ".git"):
+            problems.add(f"{source}.layout.{key} must be a folder inside the repository (not "
+                         f".git), written from its root with '/' (such as 'configs'); got {value!r}")
+            continue
+        folders[key] = "/".join(part for part in parts if part != ".") or "."
+    return Layout(**folders)
 
 
 def with_project(raw_mission: Any, project: Project, mission_source: str,

@@ -11,7 +11,7 @@ Nothing is stored. Each call reads every fact from the place that defines
 it -- the registries, the decorators' class attributes, the class and its
 `config_schema` -- so the catalog cannot fall behind the code. To read it
 without importing a project's code into this process, see
-`naavik.components.isolated_catalog`.
+`naavik.components.isolated_project`.
 """
 
 from __future__ import annotations

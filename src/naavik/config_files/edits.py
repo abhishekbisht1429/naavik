@@ -671,14 +671,28 @@ def save_session_file(edit: ConfigEdit, target: str | os.PathLike, *,
     changed since it was read). Returns what was written."""
     from naavik.config_files import writing
 
-    reader = LocalFiles()
+    target_path = os.path.realpath(os.fspath(target))
+    writing.check_target_file(target_path, expected_sha256)
+    data = edited_file_text(edit, target_path)
+    return ConfigSource(target_path, writing.replace_file(target_path, data, expected_sha256), None)
+
+
+def edited_file_text(edit: ConfigEdit, target: str, *, reader: ConfigReader | None = None) -> bytes:
+    """The text of the file at `target` that is `edit`'s base file with the
+    edit's changes: its comments, order and untouched text kept, its
+    `includes` pointing at the same files from `target`'s folder. `edit`'s
+    base may be any file a session is built from (a session file, or a
+    fragment it includes). Refused (`PlanError`) as `save_session_file`
+    says; nothing is written."""
+    from naavik.config_files import writing
+
+    reader = reader or LocalFiles()
+    target_path = os.fspath(target)
     result = resolve(edit, reader=reader, owned=())
     if result.problems:
         raise PlanError(list(result.problems))
     loaded = load_session(edit.base_file, reader=reader)
     base_path = loaded.sources[0].path
-    target_path = os.path.realpath(os.fspath(target))
-    writing.check_target_file(target_path, expected_sha256)
 
     text = (reader.read(base_path) or b"").decode("utf-8")
     yaml_rt, document = writing.round_trip(text)
@@ -702,19 +716,29 @@ def save_session_file(edit: ConfigEdit, target: str | os.PathLike, *,
                 includes[index] = relative
 
     data = writing.dumped(yaml_rt, own)
-    _check_written(data, target_path, result.session)
-    return ConfigSource(target_path, writing.replace_file(target_path, data, expected_sha256), None)
+    _check_written(data, target_path, result.session, reader)
+    return data
 
 
-def _check_written(data: bytes, target_path: str, session: dict) -> None:
+class PendingFiles:
+    """A reader that reads `pending` (path -> the text about to be written
+    there) in place of those files, and everything else through `reader`."""
+
+    def __init__(self, reader: ConfigReader, pending: Mapping[str, bytes]):
+        self._reader = reader
+        self._pending = dict(pending)
+
+    def read(self, path: str) -> bytes | None:
+        return self._pending[path] if path in self._pending else self._reader.read(path)
+
+    def resolve(self, path: str, relative_to: str | None) -> str:
+        return self._reader.resolve(path, relative_to)
+
+
+def _check_written(data: bytes, target_path: str, session: dict, reader: ConfigReader) -> None:
     """The file to write loads back as `session`, includes and all."""
-
-    class _Pending(LocalFiles):
-        def read(self, path: str) -> bytes | None:
-            return data if path == target_path else super().read(path)
-
     try:
-        reloaded = load_session(target_path, reader=_Pending()).session
+        reloaded = load_session(target_path, reader=PendingFiles(reader, {target_path: data})).session
     except ConfigFileError as error:
         raise PlanError([Problem(f"the file to write would not load: {error}")]) from None
     if reloaded != session:

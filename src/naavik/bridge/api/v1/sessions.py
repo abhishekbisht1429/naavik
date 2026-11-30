@@ -1,0 +1,345 @@
+"""The repository's config files as one graph, its sessions' execution
+graphs, editing a session without its files (`config_files.session_edit`),
+and new sessions where the project says (`config_files.new_files`).
+
+Every path is the repository's (relative to its root) and checked inside it
+(security rule 7). What needs the repository's code -- a planned execution
+graph, the check of every session an edit affects -- is answered in a
+separate process (`components.isolated_project`): project code never runs
+in the bridge. A session edit writes only files the editor may write
+(`configs.writable_path`: never inside `.git/`, never the project file).
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from fastapi import APIRouter, Request
+
+from naavik.bridge.api.errors import ErrorProblem
+from naavik.bridge.api.model import ApiModel
+from naavik.bridge.api.paths import ConfinedFiles, confined
+from naavik.bridge.api.v1.configs import (
+    EditSource,
+    Override,
+    Saved,
+    _config_file,
+    _existing,
+    _problems,
+    _root,
+    _shown,
+    writable_path,
+)
+from naavik.bridge.api.v1.routing import FromDomain, domain_route
+from naavik.config_files import edits, session_edit
+
+router = APIRouter(tags=["sessions"])
+
+
+# -- the config file graph -------------------------------------------------------------------
+
+
+class ConfigFileView(FromDomain):
+    """A config file of the repository (`graph.ConfigFile`): its `kind`
+    (session, fragment, mission, project, requirements, other, missing), why
+    it cannot be used (`problem`), and a session's `session_type`."""
+
+    path: str
+    kind: str
+    problem: str | None
+    session_type: str | None
+
+
+class ReferenceView(ApiModel):
+    """`source` names `target` by `relation` (includes, runs, uses_project,
+    installs), written at `at` in `source` (None: not where it is written)."""
+
+    source: str
+    target: str
+    relation: str
+    at: list[str | int] | None
+
+
+class ConfigFileGraphView(ApiModel):
+    """Every config file of the repository and how they refer to each other."""
+
+    files: list[ConfigFileView]
+    references: list[ReferenceView]
+    problems: list[ErrorProblem]
+
+
+@router.get("/config-graph", response_model=ConfigFileGraphView)
+def config_graph(request: Request) -> Any:
+    """The repository's config file graph (`graph.read_config_file_graph`
+    with the repository's kinds: missions and the project file too)."""
+    from naavik.config_files.graph import read_config_file_graph
+    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
+
+    root = _root(request)
+    graph = read_config_file_graph(root, REPOSITORY_KINDS, reader=ConfinedFiles([root]))
+    return ConfigFileGraphView(
+        files=[ConfigFileView.model_validate(item) for item in graph.files],
+        references=[ReferenceView(source=item.source, target=item.target, relation=item.relation.name,
+                                  at=None if item.at is None else list(item.at)) for item in graph.references],
+        problems=_problems(graph.problems, root))
+
+
+# -- the execution graph ---------------------------------------------------------------------
+
+
+class ContextKeyView(FromDomain):
+    """A context key and the name its component knows it by."""
+
+    name: str
+    key: str
+    label: str
+
+
+class DependencyView(FromDomain):
+    category: str
+    target: str
+
+
+class ExecutionNodeView(FromDomain):
+    """A component of the session (`execution_graph.ExecutionNode`)."""
+
+    name: str
+    id: str
+    component: str
+    category: str
+    requires: list[DependencyView]
+    wraps: list[str]
+    activates: list[str]
+    reads: list[ContextKeyView]
+    writes: list[ContextKeyView]
+    cadence: int | None
+    #: Why its context keys are not known without its constructor.
+    keys_unknown: str | None
+    cadence_unknown: bool
+
+
+class ExecutionEdgeView(FromDomain):
+    source: str
+    target: str
+    #: requires, wraps, companion or reads (`asked`: the key).
+    kind: str
+    asked: str
+
+
+class ExecutionCallView(FromDomain):
+    node: str
+    method: str
+
+
+class SessionRoleBindingView(FromDomain):
+    role: str
+    target: str
+    local_to: list[str]
+
+
+class ConsumerBindingView(FromDomain):
+    consumer: str
+    role: str
+    target: str
+
+
+class DataflowKeyView(FromDomain):
+    key: str
+    writer: str | None
+    readers: list[str]
+
+
+class ImportedComponentView(FromDomain):
+    instance: str
+    entry: str
+
+
+class ExecutionGraphView(FromDomain):
+    """A session's execution graph (`execution_graph.ExecutionGraph`),
+    planned from its config (`planned`): its components in run order, the
+    calls of each phase, the bindings and the dataflow; `text` as a session
+    prints it."""
+
+    session_type: str
+    max_iterations: int | None
+    epochs: int | None
+    planned: bool
+    nodes: list[ExecutionNodeView]
+    edges: list[ExecutionEdgeView]
+    role_bindings: list[SessionRoleBindingView]
+    consumer_bindings: list[ConsumerBindingView]
+    imported: list[ImportedComponentView]
+    dataflow: list[DataflowKeyView]
+    setup: list[ExecutionCallView]
+    pre_iteration: list[ExecutionCallView]
+    steps: list[ExecutionCallView]
+    post_iteration: list[ExecutionCallView]
+    teardown: list[ExecutionCallView]
+    text: str
+
+
+@domain_route(router, "/sessions/{path:path}/execution-graph", ExecutionGraphView)
+def execution_graph(path: str, request: Request):
+    """The execution graph the session file would build, worked out from
+    it with the repository's code in its own process
+    (`isolated_project.plan_execution_graph`); nothing is built."""
+    from naavik.components.isolated_project import plan_execution_graph
+    from naavik.config_files import load_session
+
+    root = _root(request)
+    file = _existing(_config_file(path, root), path)
+    session = load_session(file, reader=ConfinedFiles([root])).session
+    graph = plan_execution_graph(root, session)
+    return ExecutionGraphView.model_validate({**graph.as_json(), "text": graph.text()})
+
+
+# -- the session edit ------------------------------------------------------------------------
+
+
+class SessionChangeView(ApiModel):
+    """One change (`session_edit.SessionChange`): an override, and where it
+    applies -- `this_session` (the session's own file) or `shared` (the file
+    that sets the value now, so every session including it)."""
+
+    override: Override
+    scope: Literal["this_session", "shared"] = "this_session"
+
+
+class SessionEditRequest(ApiModel):
+    """A session file, the files it was built from when the edit started
+    (as `GET /configs/{path}` gave them), and the changes."""
+
+    session_file: str
+    sources: list[EditSource]
+    changes: list[SessionChangeView] = []
+
+    def domain(self, root) -> session_edit.SessionEdit:
+        from naavik.config_files import ConfigSource
+
+        file = _existing(_config_file(self.session_file, root), self.session_file)
+        sources = tuple(ConfigSource(str(confined(source.path, [root], what="config")), source.sha256, None)
+                        for source in self.sources)
+        overrides = edits.override_entries(change.override.domain() for change in self.changes)
+        return session_edit.SessionEdit(str(file), sources, tuple(
+            session_edit.SessionChange(override, change.scope)
+            for override, change in zip(overrides, self.changes, strict=True)))
+
+
+class PlacedChangeView(ApiModel):
+    """Where change number `change` is written, and the other sessions and
+    missions that file reaches (`shared_with`)."""
+
+    change: int
+    file: str
+    shared_with: list[str]
+
+
+class FileText(ApiModel):
+    path: str
+    text: str
+
+
+class SessionCheckView(ApiModel):
+    """An affected session and its check's problems with the plan applied."""
+
+    session: str
+    problems: list[str]
+
+
+class SessionEditPlanView(ApiModel):
+    """What saving the edit would do (`session_edit.SessionEditPlan`): each
+    change's file, each file's new text, why it cannot be saved, and every
+    affected session's check (the edited one first); `saveable`."""
+
+    placed: list[PlacedChangeView]
+    would_write: list[FileText]
+    problems: list[ErrorProblem]
+    checks: list[SessionCheckView]
+    saveable: bool
+
+
+def _check_sessions(root):
+    from naavik.components.isolated_project import check_sessions
+
+    return lambda sessions: check_sessions(root, sessions)
+
+
+@router.post("/session-edits/plan", response_model=SessionEditPlanView)
+def plan_session_edit(edit: SessionEditRequest, request: Request) -> Any:
+    """Where each change of the edit goes, whom it reaches, and what every
+    affected session's check says with the edit applied (their code in its
+    own process); nothing is written."""
+    root = _root(request)
+    domain = edit.domain(root)
+    plan = session_edit.plan_session_edit(domain, root=root, reader=ConfinedFiles([root]),
+                                          check_sessions=_check_sessions(root))
+    return SessionEditPlanView(
+        placed=[PlacedChangeView(change=item.index, file=_shown(item.file, root),
+                                 shared_with=[_shown(path, root) for path in item.shared_with])
+                for item in plan.placed],
+        would_write=[FileText(path=_shown(path, root), text=data.decode("utf-8"))
+                     for path, data in plan.would_write.items()],
+        problems=_problems(plan.problems, root),
+        checks=[SessionCheckView(session=_shown(path, root), problems=list(problems))
+                for path, problems in plan.checks.items()],
+        saveable=plan.saveable)
+
+
+@router.post("/session-edits", response_model=list[Saved], status_code=201)
+def save_session_edit(edit: SessionEditRequest, request: Request) -> Any:
+    """Save the edit: every file of its plan, or none (refused unless the
+    plan is saveable, or when a file is one the editor never writes)."""
+    root = _root(request)
+    written = session_edit.save_session_edit(
+        edit.domain(root), root=root, reader=ConfinedFiles([root]), check_sessions=_check_sessions(root),
+        may_write=lambda file: writable_path(file, root))
+    return [Saved(path=_shown(source.path, root), sha256=source.sha256) for source in written]
+
+
+# -- new sessions and where they go ----------------------------------------------------------
+
+
+class LayoutView(FromDomain):
+    """Where new files of the project go (folders from the repository's
+    root): the project file's `layout`, or its defaults."""
+
+    sessions: str
+    missions: str
+
+
+@domain_route(router, "/project-layout", LayoutView)
+def project_layout(request: Request):
+    """The project's layout (`new_files.project_layout`)."""
+    from naavik.config_files.new_files import project_layout as layout
+
+    return layout(_root(request))
+
+
+@domain_route(router, "/session-types", list[str])
+def session_types():
+    """The session types a new session may have (`registered_session_types`)."""
+    from naavik.session.registry import registered_session_types
+
+    return list(registered_session_types())
+
+
+class NewSession(ApiModel):
+    """A new session file: `<layout.sessions>/<name>.yaml` (`name` may hold
+    folders), with its `session_type` and `session_config`."""
+
+    name: str
+    session_type: str = "training"
+    session_config: dict[str, Any]
+
+
+@router.post("/sessions/new", response_model=Saved, status_code=201)
+def new_session(body: NewSession, request: Request) -> Any:
+    """Write a new session file where the project's layout says
+    (`new_files.new_session_file`; never over an existing file, never one
+    the editor may not write)."""
+    from naavik.config_files.new_files import new_session_file
+
+    root = _root(request)
+    written = new_session_file(root, body.name, body.session_config, session_type=body.session_type,
+                               may_write=lambda file: writable_path(file, root))
+    return Saved(path=_shown(written.path, root), sha256=written.sha256)
