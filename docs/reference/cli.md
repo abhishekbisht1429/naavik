@@ -265,15 +265,20 @@ height, **Logs** (an open experiment's output: it opens by itself) and
 is kept in this browser. **Starred & tagged**, **Comparisons** and **Hosts**
 are links in the top bar.
 
-A session opens as its canvas (`/sessions/PATH`): the steps down a lane
-in the order they run, inside a frame per iteration hook (outermost: the one
-called first), each tier's frames in a band naming the tier; above them the
-hooks that run only around the session and a **Session settings** node; to
-the right a panel per group (**Shared**: from a fragment, with the number of
-sessions sharing it; **This session**; **Framework defaults**: activated,
-not written), its components laid out by what needs what; edges coloured
-by kind (a legend says which), what each step needs on request. Nodes can be
-dragged (kept per session in the browser; **Reset layout**). A node opens its
+A session opens as its canvas (`/sessions/PATH`): at the top a **Session
+settings** node and the hooks that run only around the session; below them
+a panel per group (**This session** first, above the steps; **Shared**: from
+a fragment, with the number of sessions sharing it; **Framework defaults**:
+activated, not written), its components laid out by what needs what; below
+those the steps down a lane in the order they run, inside a frame per
+iteration hook (outermost: the one called first), each tier's frames in a
+band naming the tier. The keys a step reads from the step before are on the
+arrow between them; reads from further away run on their own tracks right
+of the steps. Edges are coloured by kind (a legend says which); what each
+step needs is drawn on request, a hook's reads from the steps while you
+point at it, and pointing at a node or an edge brings out what it joins.
+Nodes can be dragged within the frame or panel they are in (kept per
+session in the browser; **Reset layout**). A node opens its
 form in a dialog; a shared component's asks whether a change is for this
 session only (the default) or for every session sharing it. The **Changes**
 window lists the edit, each affected session's check, and **Save** writes

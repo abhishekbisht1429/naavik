@@ -13,7 +13,7 @@ import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
-import { boxWidth, canvasLayout, type ExecutionGraph, sessionsSharing, SETTINGS, tierTitle } from "./canvas";
+import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, sessionsSharing, SETTINGS, tierTitle } from "./canvas";
 import { scopeOf } from "./SessionPage";
 
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
@@ -59,6 +59,8 @@ const GRAPH = {
     { source: "optimizer", target: "model", kind: "requires", asked: "model" },
     { source: "evaluate", target: "train", kind: "reads", asked: "loss" },
     { source: "ema", target: "logger", kind: "wraps", asked: "logger" },
+    { source: "logger", target: "train", kind: "reads", asked: "loss" },
+    { source: "logger", target: "train", kind: "reads", asked: "lr" },
   ],
   role_bindings: [], consumer_bindings: [], imported: [], dataflow: [],
   setup: [
@@ -119,7 +121,7 @@ describe("the canvas laid out", () => {
     expect(steps[0]!.x).toBe(steps[1]!.x);
     expect(steps[0]!.y + steps[0]!.height).toBeLessThan(steps[1]!.y);
     expect(layout.edges.filter((edge) => edge.kind === "order")).toEqual([
-      { id: "order-train-evaluate", source: "train", target: "evaluate", kind: "order", from: "bottom", to: "top", onRequest: false },
+      { id: "order-train-evaluate", source: "train", target: "evaluate", kind: "order", from: "bottom", to: "top", label: "loss", onRequest: false },
     ]);
   });
 
@@ -147,25 +149,130 @@ describe("the canvas laid out", () => {
     expect(byId.get(SETTINGS)).toMatchObject({ kind: "settings", entry: ["session_config"], y: 0 });
   });
 
-  it("puts the other components in a panel per group, what is needed below what needs it", () => {
+  it("puts the other components in a panel per group above the iteration, what is needed below what needs it", () => {
     expect(layout.nodes.filter((item) => item.kind === "panel").map((item) => item.label)).toEqual(["Shared", "Framework defaults"]);
     expect(byId.get("optimizer")).toMatchObject({ kind: "resource", parent: "panel-shared", group: "shared", origin: SHARED, sharedWith: 1, changed: 1 });
     expect(byId.get("model")).toMatchObject({ parent: "panel-defaults", group: "defaults" });
     expect(inside("optimizer", "panel-shared") && inside("model", "panel-defaults")).toBe(true);
-    expect(byId.get("panel-shared")!.x).toBeGreaterThan(byId.get("tier-outermost")!.x + byId.get("tier-outermost")!.width);
+    for (const panel of ["panel-shared", "panel-defaults"]) {
+      expect(byId.get(panel)!.y + byId.get(panel)!.height).toBeLessThan(byId.get("tier-outermost")!.y);
+    }
+    expect(byId.get("panel-shared")!.x + byId.get("panel-shared")!.width).toBeLessThan(byId.get("panel-defaults")!.x);
     const own = canvasLayout({ ...input, components: [...COMPONENTS, { instance: "model", component: "vit", path: ["model"] }],
       base: { kind: "mapping", entries: [...(SESSION as { entries: unknown[] }).entries, { key: "model", node: mapping([["depth", scalar("12", "int", SHARED)]]) }] } as never });
     const placed = new Map(own.nodes.map((item) => [item.id, item]));
     expect(placed.get("optimizer")!.parent).toBe(placed.get("model")!.parent);
+    // This session's own panel first: right above the steps.
+    const mine = canvasLayout({ ...input, components: [...COMPONENTS, { instance: "model", component: "vit", path: ["model"] }],
+      base: { kind: "mapping", entries: [...(SESSION as { entries: unknown[] }).entries, { key: "model", node: mapping([["depth", scalar("12", "int")]]) }] } as never });
+    const mineAt = new Map(mine.nodes.map((item) => [item.id, item]));
+    expect(mineAt.get("model")!.parent).toBe("panel-own");
+    expect(mineAt.get("panel-own")!.x).toBe(mineAt.get("tier-outermost")!.x);
+    expect(mineAt.get("panel-own")!.x).toBeLessThan(mineAt.get("panel-shared")!.x);
     expect(placed.get("model")!.y).toBeGreaterThan(placed.get("optimizer")!.y + placed.get("optimizer")!.height);
     expect(byId.get("train")).toMatchObject({ group: "own", changed: 1 });
   });
 
-  it("draws a read from the key's writer to its reader; what a step needs only when asked", () => {
-    expect(layout.edges.find((edge) => edge.kind === "reads")).toMatchObject({ source: "train", target: "evaluate", label: "loss", from: "bottom", to: "top" });
-    expect(layout.edges.find((edge) => edge.id.startsWith("requires-train"))).toMatchObject({ target: "optimizer", from: "right", to: "left", onRequest: true });
+  it("says a read from the step just before on the arrow between them; what a step needs, up, only when asked", () => {
+    expect(layout.edges.some((edge) => edge.kind === "reads" && edge.target === "evaluate")).toBe(false);
+    expect(layout.edges.find((edge) => edge.id.startsWith("requires-train"))).toMatchObject({ target: "optimizer", from: "top", to: "bottom", onRequest: true });
     expect(layout.edges.find((edge) => edge.id.startsWith("requires-optimizer"))).toMatchObject({ target: "model", onRequest: false });
-    expect(layout.edges.find((edge) => edge.kind === "wraps")).toMatchObject({ source: "ema", target: "logger", onRequest: false });
+    expect(layout.edges.find((edge) => edge.kind === "wraps")).toMatchObject({ source: "ema", target: "logger", onRequest: false, whenPointed: true });
+    expect(layout.edges.find((edge) => edge.kind === "order")!.whenPointed).toBeUndefined();
+  });
+
+  it("draws a hook's reads from the steps it wraps level with the step, keys together, while pointed at", () => {
+    expect(layout.edges.filter((edge) => edge.target === "logger" && edge.kind === "reads")).toEqual([
+      {
+        id: "reads-train-logger", source: "train", target: "logger", kind: "reads", from: "right", to: "right",
+        label: "loss, lr", across: { at: "source", offset: 0 }, onRequest: false, whenPointed: true,
+      },
+    ]);
+  });
+
+  describe("reads between steps further apart", () => {
+    const names = ["load", "embed", "attend", "loss", "backward", "update"];
+    const read = (reader: string, writer: string, key: string) => ({ source: reader, target: writer, kind: "reads", asked: key });
+    const lane = {
+      ...GRAPH,
+      nodes: names.map((name) => node(name, "step")),
+      edges: [
+        read("embed", "load", "image_batch"),
+        read("attend", "load", "image_batch"),
+        read("attend", "load", "mask"),
+        read("loss", "load", "labels"),
+        read("loss", "embed", "patches"),
+        read("update", "loss", "grads"),
+        read("backward", "load", "scale"),
+        read("update", "embed", "lr_scale"),
+      ],
+      setup: [], pre_iteration: [], post_iteration: [],
+      steps: names.map((name) => ({ node: name, method: "step" })),
+    } as unknown as ExecutionGraph;
+    const drawn = canvasLayout({ ...input, graph: lane, components: [] });
+    const at = new Map(drawn.nodes.map((item) => [item.id, item]));
+    const tracked = drawn.edges.filter((edge) => edge.kind === "reads");
+    const edge = (source: string, target: string) => tracked.find((item) => item.source === source && item.target === target)!;
+
+    it("runs each on a track, once per pair with its keys together, apart wherever two meet", () => {
+      expect(tracked.map((item) => [item.source, item.target, item.label]).sort()).toEqual([
+        ["embed", "loss", "patches"],
+        ["embed", "update", "lr_scale"],
+        ["load", "attend", "image_batch, mask"],
+        ["load", "backward", "scale"],
+        ["load", "loss", "labels"],
+        ["loss", "update", "grads"],
+      ]);
+      expect(drawn.edges.find((item) => item.id === "order-load-embed")!.label).toBe("image_batch");
+      const span = (item: CanvasEdge) => [names.indexOf(item.source), names.indexOf(item.target)].sort();
+      for (const a of tracked) {
+        for (const b of tracked) {
+          const [[a0, a1], [b0, b1]] = [span(a), span(b)];
+          if (a !== b && a0! <= b1! && b0! <= a1!) expect(a.track!.track, `${a.id} and ${b.id}`).not.toBe(b.track!.track);
+        }
+      }
+      // The shorter nearer the steps; a track used again where nothing meets it.
+      expect(edge("load", "loss").track!.track).toBeGreaterThan(edge("load", "attend").track!.track);
+      expect(new Set(tracked.map((item) => item.track!.track)).size).toBeLessThan(tracked.length);
+      expect(tracked.every((item) => item.from === "right" && item.to === "right")).toBe(true);
+    });
+
+    it("puts each label in a gap of its span, none on another, the gaps as tall as their labels need", () => {
+      const steps = names.map((name) => at.get(name)!);
+      const placedAt = tracked.map((item) => {
+        const [source, target] = [at.get(item.source)!, at.get(item.target)!];
+        const start = source.y + source.height / 2 + item.track!.sourceOffset;
+        const end = target.y + target.height / 2 + item.track!.targetOffset;
+        return { item, y: start + (end - start) * item.track!.labelAt };
+      });
+      for (const { item, y } of placedAt) {
+        const [first, last] = [names.indexOf(item.source), names.indexOf(item.target)].sort();
+        const gap = steps.findIndex((step, index) => index < steps.length - 1 && y > step.y + step.height && y < steps[index + 1]!.y);
+        expect(gap, item.id).toBeGreaterThanOrEqual(first!);
+        expect(gap, item.id).toBeLessThan(last!);
+      }
+      const ys = placedAt.map(({ y }) => y).sort((a, b) => a - b);
+      ys.slice(1).forEach((y, index) => expect(y - ys[index]!).toBeGreaterThanOrEqual(18));
+      const gaps = steps.slice(1).map((step, index) => step.y - steps[index]!.y - steps[index]!.height);
+      expect(Math.max(...gaps)).toBeGreaterThan(Math.min(...gaps));
+    });
+
+    it("spreads the tracks' ends at one step apart, and makes room for them right of the steps", () => {
+      const ends = tracked.flatMap((item) => [
+        [item.source, item.track!.sourceOffset],
+        [item.target, item.track!.targetOffset],
+      ] as [string, number][]);
+      for (const name of names) {
+        const offsets = ends.filter(([step]) => step === name).map(([, offset]) => offset);
+        expect(new Set(offsets).size, name).toBe(offsets.length);
+      }
+      const step = at.get("load")!;
+      const tracks = Math.max(...tracked.map((item) => item.track!.track));
+      expect(lane.nodes.length).toBe(6);
+      expect(at.get("load")!.parent).toBeUndefined();
+      expect(Math.max(...drawn.nodes.filter((item) => item.kind === "step").map((item) => item.width))).toBe(step.width);
+      expect(tracks).toBeGreaterThan(0);
+    });
   });
 
   it("sizes a box for its whole name", () => {

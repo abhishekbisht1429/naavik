@@ -1,15 +1,21 @@
 /** The session canvas drawn (React Flow): the nodes and edges
- * `canvasLayout` placed, each node draggable (where it was moved to is kept
- * per session in this browser; **Reset layout** forgets it). Its own
- * chunk, loaded with the session page. */
+ * `canvasLayout` placed. Each node can be dragged, but not out of the
+ * frame or panel it is in (where it was moved to is kept per session in
+ * this browser; **Reset layout** forgets it). Pointing at an edge, or at a
+ * node, brings out its edges and the nodes they join (pointing at a hook's
+ * frame, also what it reads from the steps). Its own chunk, loaded with
+ * the session page. */
 
 import "@xyflow/react/dist/style.css";
 
 import { Badge, Button, Group, Paper, Stack, Switch, Text, UnstyledButton } from "@mantine/core";
 import {
   Background,
+  BaseEdge,
   Controls,
   type Edge,
+  EdgeLabelRenderer,
+  type EdgeProps,
   Handle,
   MarkerType,
   type Node,
@@ -20,9 +26,9 @@ import {
   type ReactFlowInstance,
   useNodesState,
 } from "@xyflow/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useState } from "react";
 
-import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, type Side } from "./canvas";
+import { type Across, type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, type Side, type Track, TRACK_GAP, TRACK_START } from "./canvas";
 
 type Data = { node: CanvasNode; onOpen: (node: CanvasNode) => void };
 
@@ -50,8 +56,10 @@ const EDGE_COLOURS: Record<EdgeKind, string> = {
   companion: "var(--mantine-color-teal-4)",
 };
 
+const DASHES: Partial<Record<EdgeKind, string>> = { reads: "6 4", wraps: "2 4" };
+
 const LEGEND: [EdgeKind, string][] = [
-  ["order", "runs next"],
+  ["order", "runs next (with the keys it passes on)"],
   ["reads", "reads a key from"],
   ["requires", "needs"],
   ["wraps", "wraps"],
@@ -199,26 +207,96 @@ function typeOf(node: CanvasNode): keyof typeof NODE_TYPES {
   return "box";
 }
 
-function edgeOf(edge: CanvasEdge): Edge {
+type Style = { colour: string; faded: boolean };
+type TrackData = Style & { track: Track };
+type AcrossData = Style & { across: Across };
+
+/** An edge's label, drawn above the canvas at (x, y), from its left. */
+function Label({ x, y, text, colour, faded }: Style & { x: number; y: number; text: unknown }) {
+  return (
+    <EdgeLabelRenderer>
+      <div
+        className="nodrag nopan"
+        style={{
+          position: "absolute",
+          transform: `translate(${x}px, ${y}px) translateY(-50%)`,
+          background: "var(--mantine-color-body)",
+          color: colour,
+          fontSize: 11,
+          fontWeight: 600,
+          padding: "1px 4px",
+          borderRadius: 3,
+          whiteSpace: "nowrap",
+          opacity: faded ? 0.25 : 1,
+          pointerEvents: "none",
+        }}
+      >
+        {text as string}
+      </div>
+    </EdgeLabelRenderer>
+  );
+}
+
+/** A read between steps not next to each other: out of its source's right
+ * side, down (or up) its track, into its target's right side; its label on
+ * the track. */
+function TrackEdge({ id, sourceX, sourceY, targetX, targetY, data, label, markerEnd, style }: EdgeProps<Edge<TrackData>>) {
+  const { track, colour, faded } = data!;
+  const start = sourceY + track.sourceOffset;
+  const end = targetY + track.targetOffset;
+  const x = Math.max(sourceX, targetX) + TRACK_START + track.track * TRACK_GAP;
+  const labelY = start + (end - start) * track.labelAt;
+  return (
+    <>
+      <BaseEdge id={id} path={`M ${sourceX} ${start} H ${x} V ${end} H ${targetX}`} markerEnd={markerEnd} style={style} interactionWidth={12} />
+      <Label x={x - 4} y={labelY} text={label} colour={colour} faded={faded} />
+    </>
+  );
+}
+
+/** A read between a step and a hook around it, level with the step: from
+ * the step's right side to the frame's, or back; its label by the step. */
+function AcrossEdge({ id, sourceX, sourceY, targetX, targetY, data, label, markerEnd, style }: EdgeProps<Edge<AcrossData>>) {
+  const { across, colour, faded } = data!;
+  const y = (across.at === "source" ? sourceY : targetY) + across.offset;
+  const step = across.at === "source" ? sourceX : targetX;
+  return (
+    <>
+      <BaseEdge id={id} path={`M ${sourceX} ${y} H ${targetX}`} markerEnd={markerEnd} style={style} interactionWidth={10} />
+      <Label x={step + 6} y={y - 9} text={label} colour={colour} faded={faded} />
+    </>
+  );
+}
+
+const EDGE_TYPES = { track: TrackEdge, across: AcrossEdge };
+
+/** What is pointed at: an edge, or a node and its edges. */
+type Focus = { edge: string } | { node: string } | null;
+
+function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean): Edge {
   const colour = EDGE_COLOURS[edge.kind];
+  const width = edge.kind === "order" ? 2.5 : 2;
   return {
     id: edge.id,
     source: edge.source,
     target: edge.target,
     sourceHandle: `s-${edge.from}`,
     targetHandle: `t-${edge.to}`,
-    type: "smoothstep",
-    zIndex: 1000,
+    type: edge.track ? "track" : edge.across ? "across" : "smoothstep",
+    data: edge.track ? { track: edge.track, colour, faded } : edge.across ? { across: edge.across, colour, faded } : undefined,
+    zIndex: lit ? 2000 : 1000,
     label: edge.label,
     labelShowBg: true,
     labelBgPadding: [4, 2],
-    labelBgStyle: { fill: "var(--mantine-color-body)" },
-    labelStyle: { fill: colour, fontSize: 11, fontWeight: 600 },
+    labelBgStyle: { fill: "var(--mantine-color-body)", opacity: faded ? 0.25 : 1 },
+    // The keys on a run-order arrow are reads, as the reads' colour says.
+    labelStyle: { fill: edge.kind === "order" ? EDGE_COLOURS.reads : colour, fontSize: 11, fontWeight: 600, opacity: faded ? 0.25 : 1 },
     markerEnd: { type: MarkerType.ArrowClosed, color: colour, width: 18, height: 18 },
     style: {
       stroke: colour,
-      strokeWidth: edge.kind === "order" ? 2.5 : 2,
-      strokeDasharray: edge.kind === "reads" ? "6 4" : edge.kind === "wraps" ? "2 4" : undefined,
+      strokeWidth: lit ? width + 2 : width,
+      strokeDasharray: DASHES[edge.kind],
+      opacity: faded ? 0.2 : 1,
     },
   };
 }
@@ -237,7 +315,7 @@ function readMoved(session: string): Moved {
 }
 
 /** The nodes React Flow draws: positions relative to their parent, or
- * where they were moved to. */
+ * where they were moved to; never dragged out of their parent. */
 function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => void): Node<Data>[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   return nodes.map((node) => {
@@ -247,6 +325,7 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       id: node.id,
       type: typeOf(node),
       parentId: parent?.id,
+      extent: parent ? "parent" : undefined,
       position: moved[node.id] ?? { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) },
       data: { node, onOpen },
       width: node.width,
@@ -256,6 +335,8 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
     };
   });
 }
+
+const LIT: CSSProperties = { outline: "3px solid var(--mantine-color-yellow-5)", outlineOffset: 2, borderRadius: "var(--mantine-radius-sm)" };
 
 export default function SessionCanvas({
   session,
@@ -270,6 +351,7 @@ export default function SessionCanvas({
   onOpen: (node: CanvasNode) => void;
 }) {
   const [needs, setNeeds] = useState(false);
+  const [focus, setFocus] = useState<Focus>(null);
   const [moved, setMoved] = useState<Moved>(() => readMoved(session));
   const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen));
   useEffect(() => setShown(drawn(nodes, moved, onOpen)), [nodes, moved, onOpen, setShown]);
@@ -289,7 +371,30 @@ export default function SessionCanvas({
     // Back where the layout put them, all in view.
     requestAnimationFrame(() => void flow?.fitView());
   };
-  const lines = useMemo(() => edges.filter((edge) => needs || !edge.onRequest).map(edgeOf), [edges, needs]);
+  const pointed = focus && "node" in focus ? focus.node : null;
+  const visible = useMemo(
+    () =>
+      edges.filter(
+        (edge) => (needs || !edge.onRequest) && (!edge.whenPointed || edge.source === pointed || edge.target === pointed),
+      ),
+    [edges, needs, pointed],
+  );
+  // What is pointed at: its edges, and the nodes at their ends.
+  const lit = useMemo(() => {
+    if (!focus) return null;
+    const chosen = visible.filter((edge) => ("edge" in focus ? edge.id === focus.edge : edge.source === focus.node || edge.target === focus.node));
+    const ends = new Set(chosen.flatMap((edge) => [edge.source, edge.target]));
+    if ("node" in focus) ends.add(focus.node);
+    return { edges: new Set(chosen.map((edge) => edge.id)), nodes: ends };
+  }, [focus, visible]);
+  const lines = useMemo(
+    () => visible.map((edge) => edgeOf(edge, lit?.edges.has(edge.id) ?? false, lit !== null && !lit.edges.has(edge.id))),
+    [visible, lit],
+  );
+  const marked = useMemo(
+    () => (lit ? shown.map((node) => (lit.nodes.has(node.id) && node.type === "box" ? { ...node, style: LIT } : node)) : shown),
+    [shown, lit],
+  );
   return (
     <Stack gap="xs" h="100%">
       <Group gap="md">
@@ -300,11 +405,16 @@ export default function SessionCanvas({
       </Group>
       <div style={{ flex: 1, minHeight: 420 }} aria-label="Session canvas" role="figure">
         <ReactFlow
-          nodes={shown}
+          nodes={marked}
           edges={lines}
           nodeTypes={NODE_TYPES}
+          edgeTypes={EDGE_TYPES}
           onNodesChange={onNodesChange}
           onNodeDragStop={onNodeDragStop}
+          onEdgeMouseEnter={(_event, edge) => setFocus({ edge: edge.id })}
+          onEdgeMouseLeave={() => setFocus(null)}
+          onNodeMouseEnter={(_event, node) => node.type !== "area" && setFocus({ node: node.id })}
+          onNodeMouseLeave={() => setFocus(null)}
           onInit={setFlow}
           nodesConnectable={false}
           fitView
@@ -313,14 +423,13 @@ export default function SessionCanvas({
         >
           <Background gap={24} />
           <Controls showInteractive={false} />
-          <Panel position="bottom-right">
-            <Paper withBorder p={6} aria-label="Legend">
+          <Panel position="top-right">
+            <Paper withBorder p={6} w={250} aria-label="Legend">
               <Stack gap={2}>
                 {LEGEND.map(([kind, label]) => (
                   <Group key={kind} gap={6} wrap="nowrap">
-                    <svg width={28} height={8} aria-hidden>
-                      <line x1={0} y1={4} x2={28} y2={4} stroke={EDGE_COLOURS[kind]} strokeWidth={2.5}
-                        strokeDasharray={kind === "reads" ? "6 4" : kind === "wraps" ? "2 4" : undefined} />
+                    <svg width={28} height={8} aria-hidden style={{ flex: "none" }}>
+                      <line x1={0} y1={4} x2={28} y2={4} stroke={EDGE_COLOURS[kind]} strokeWidth={2.5} strokeDasharray={DASHES[kind]} />
                     </svg>
                     <Text size="xs">{label}</Text>
                   </Group>
