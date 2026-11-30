@@ -14,6 +14,7 @@ import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
 import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, sessionsSharing, SETTINGS, tierTitle } from "./canvas";
+import { crossings, overlaps, type Point } from "./routes";
 import { scopeOf } from "./SessionPage";
 
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
@@ -135,6 +136,23 @@ describe("the canvas laid out", () => {
     expect(byId.get("logger")).toMatchObject({ kind: "hook", group: "defaults", tier: "default", keysUnknown: "its keys are set in its constructor" });
   });
 
+  it("puts each frame in the middle of the one around it, and the steps in the middle of the innermost", () => {
+    const middle = (id: string) => byId.get(id)!.x + byId.get(id)!.width / 2;
+    for (const [inner, outer] of [
+      ["train", "ema"],
+      ["evaluate", "ema"],
+      ["ema", "logger"],
+      ["logger", "tier-default"],
+      ["tier-default", "checkpointer"],
+      ["checkpointer", "tier-outermost"],
+    ] as const) {
+      expect(middle(inner), `${inner} in the middle of ${outer}`).toBeCloseTo(
+        middle(outer),
+        5,
+      );
+    }
+  });
+
   it("draws no bands when the tiers are not known", () => {
     const untiered = { ...GRAPH, nodes: GRAPH.nodes.map((item) => ({ ...item, tier: null })) } as ExecutionGraph;
     const plain = canvasLayout({ ...input, graph: untiered });
@@ -149,7 +167,7 @@ describe("the canvas laid out", () => {
     expect(byId.get(SETTINGS)).toMatchObject({ kind: "settings", entry: ["session_config"], y: 0 });
   });
 
-  it("puts the other components in a panel per group above the iteration, what is needed below what needs it", () => {
+  it("puts the other components in a panel per group above the iteration, what is needed above what needs it", () => {
     expect(layout.nodes.filter((item) => item.kind === "panel").map((item) => item.label)).toEqual(["Shared", "Framework defaults"]);
     expect(byId.get("optimizer")).toMatchObject({ kind: "resource", parent: "panel-shared", group: "shared", origin: SHARED, sharedWith: 1, changed: 1 });
     expect(byId.get("model")).toMatchObject({ parent: "panel-defaults", group: "defaults" });
@@ -169,7 +187,8 @@ describe("the canvas laid out", () => {
     expect(mineAt.get("model")!.parent).toBe("panel-own");
     expect(mineAt.get("panel-own")!.x).toBe(mineAt.get("tier-outermost")!.x);
     expect(mineAt.get("panel-own")!.x).toBeLessThan(mineAt.get("panel-shared")!.x);
-    expect(placed.get("model")!.y).toBeGreaterThan(placed.get("optimizer")!.y + placed.get("optimizer")!.height);
+    expect(placed.get("model")!.y + placed.get("model")!.height).toBeLessThan(placed.get("optimizer")!.y);
+    expect(own.edges.find((edge) => edge.id.startsWith("requires-optimizer"))).toMatchObject({ target: "model", from: "top", to: "bottom" });
     expect(byId.get("train")).toMatchObject({ group: "own", changed: 1 });
   });
 
@@ -177,6 +196,8 @@ describe("the canvas laid out", () => {
     expect(layout.edges.some((edge) => edge.kind === "reads" && edge.target === "evaluate")).toBe(false);
     expect(layout.edges.find((edge) => edge.id.startsWith("requires-train"))).toMatchObject({ target: "optimizer", from: "top", to: "bottom", onRequest: true });
     expect(layout.edges.find((edge) => edge.id.startsWith("requires-optimizer"))).toMatchObject({ target: "model", onRequest: false });
+    const frames = ["tier-outermost", "checkpointer"].map((id) => byId.get(id)!);
+    expect(frames[1]!.x - frames[0]!.x).toBeGreaterThanOrEqual(28);
     expect(layout.edges.find((edge) => edge.kind === "wraps")).toMatchObject({ source: "ema", target: "logger", onRequest: false, whenPointed: true });
     expect(layout.edges.find((edge) => edge.kind === "order")!.whenPointed).toBeUndefined();
   });
@@ -272,6 +293,82 @@ describe("the canvas laid out", () => {
       expect(at.get("load")!.parent).toBeUndefined();
       expect(Math.max(...drawn.nodes.filter((item) => item.kind === "step").map((item) => item.width))).toBe(step.width);
       expect(tracks).toBeGreaterThan(0);
+    });
+  });
+
+  describe("edges routed apart", () => {
+    const needs = (source: string, target: string) => ({ source, target, kind: "requires", asked: target });
+    const routedIn = (graph: ExecutionGraph) => {
+      const drawn = canvasLayout({ ...input, graph, components: [] });
+      return { drawn, routed: drawn.edges.filter((edge) => edge.route), at: new Map(drawn.nodes.map((item) => [item.id, item])) };
+    };
+    const lane = (steps: string[], hooks: string[], resources: string[], edges: object[]) =>
+      ({
+        ...GRAPH,
+        nodes: [...steps.map((name) => node(name, "step")), ...hooks.map((name) => node(name, "hook", name, { tier: null })), ...resources.map((name) => node(name, "resource"))],
+        edges,
+        setup: [], post_iteration: [],
+        pre_iteration: hooks.map((name) => ({ node: name, method: "pre_iteration_callback" })),
+        steps: steps.map((name) => ({ node: name, method: "step" })),
+      }) as unknown as ExecutionGraph;
+    const busy = lane(["s0", "s1", "s2", "s3"], ["h"], ["r0", "r1", "r2", "r3", "r4"], [
+      needs("r0", "r1"), needs("r1", "r2"), needs("r3", "r2"), needs("r0", "r4"), needs("r3", "r4"),
+      needs("s0", "r0"), needs("s0", "r3"), needs("s1", "r1"), needs("s2", "r2"), needs("s3", "r4"), needs("h", "r1"),
+      { source: "s3", target: "r2", kind: "reads", asked: "stats" },
+    ]);
+    const inside = (point: Point, box: { x: number; y: number; width: number; height: number }) =>
+      point.x > box.x + 0.5 && point.x < box.x + box.width - 0.5 && point.y > box.y + 0.5 && point.y < box.y + box.height - 0.5;
+
+    it("gives every edge in a panel, and from the iteration up to one, a route of its own", () => {
+      const { routed } = routedIn(busy);
+      expect(routed.map((edge) => edge.id).sort()).toEqual([
+        "reads-s3-r2-stats", "requires-h-r1-r1", "requires-r0-r1-r1", "requires-r0-r4-r4", "requires-r1-r2-r2",
+        "requires-r3-r2-r2", "requires-r3-r4-r4", "requires-s0-r0-r0", "requires-s0-r3-r3", "requires-s1-r1-r1",
+        "requires-s2-r2-r2", "requires-s3-r4-r4",
+      ]);
+      expect(overlaps(routed.map((edge) => edge.route!))).toBe(0);
+    });
+
+    it("starts each route on its source's side and ends it on its target's, through no other box", () => {
+      const { routed, at } = routedIn(busy);
+      const boxes = [...at.values()].filter((item) => item.kind === "step" || item.kind === "resource");
+      for (const edge of routed) {
+        const [first, last] = [edge.route![0]!, edge.route!.at(-1)!];
+        const onSide = (point: Point, id: string) => {
+          const box = at.get(id)!;
+          const x = point.x >= box.x - 0.5 && point.x <= box.x + box.width + 0.5;
+          const y = point.y >= box.y - 0.5 && point.y <= box.y + box.height + 0.5;
+          return x && y && !inside(point, box);
+        };
+        expect(onSide(first, edge.source) && onSide(last, edge.target), edge.id).toBe(true);
+        // Along each segment, sampled: never inside a box other than its ends.
+        edge.route!.slice(1).forEach((point, index) => {
+          const from = edge.route![index]!;
+          for (let t = 0.05; t < 1; t += 0.05) {
+            const sample = { x: from.x + (point.x - from.x) * t, y: from.y + (point.y - from.y) * t };
+            for (const box of boxes) {
+              if (box.id !== edge.source && box.id !== edge.target) expect(inside(sample, box), `${edge.id} through ${box.id}`).toBe(false);
+            }
+          }
+        });
+      }
+    });
+
+    it("draws no crossing where none is needed: one step needing several, or a chain", () => {
+      const fan = routedIn(lane(["s"], [], ["a", "b", "c"], [needs("s", "a"), needs("s", "b"), needs("s", "c")]));
+      expect(crossings(fan.routed.map((edge) => edge.route!))).toBe(0);
+      const chain = routedIn(lane(["s"], [], ["a", "b", "c", "d"], [needs("a", "b"), needs("b", "c"), needs("c", "d")]));
+      expect(chain.routed).toHaveLength(3);
+      expect(crossings(chain.routed.map((edge) => edge.route!))).toBe(0);
+      expect(chain.at.get("d")!.y + chain.at.get("d")!.height).toBeLessThan(chain.at.get("a")!.y);
+    });
+
+    it("reaches a component with a box under it up the panel's margin", () => {
+      const { routed, at } = routedIn(lane(["s"], [], ["a", "b"], [needs("a", "b"), needs("s", "b")]));
+      const route = routed.find((edge) => edge.id === "requires-s-b-b")!.route!;
+      const panel = at.get("panel-defaults")!;
+      expect(route.some((point) => point.x > panel.x && point.x < at.get("b")!.x && point.y > at.get("b")!.y)).toBe(true);
+      expect(overlaps(routed.map((edge) => edge.route!))).toBe(0);
     });
   });
 
@@ -404,6 +501,23 @@ test("a change is this session's unless asked, and undone or discarded from the 
   fireEvent.click(within(await screen.findByRole("region", { name: "Changes" })).getByRole("button", { name: "Discard" }));
   await waitFor(() => expect(screen.queryByRole("region", { name: "Changes" })).toBeNull());
   expect(posted(sent, "/api/v1/session-edits")).toHaveLength(0);
+}, 15_000);
+
+test("one bar says which session it is and launches it; the legend shows when asked", async () => {
+  renderAt(`/sessions/${FILE}`, bridge());
+  const bar = await screen.findByLabelText("Session bar");
+  expect(within(bar).getByText(FILE)).toBeTruthy();
+  expect(within(bar).getByRole("button", { name: "Launch" })).toBeTruthy();
+  expect(
+    within(bar).getByRole("link", { name: "Edit as fields" }),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("Legend")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Legend" }));
+  expect(await screen.findByLabelText("Legend")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Hide legend" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Hide legend" })).toBeNull(),
+  );
 }, 15_000);
 
 test("a framework default says it is not written; a graph that cannot be planned says why", async () => {

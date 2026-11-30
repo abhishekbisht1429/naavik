@@ -100,8 +100,8 @@ function Sources({ search, onSearch }: { search: ComparisonSearch; onSearch: (se
         miw={280}
       />
       <MultiSelect
-        label="Runs"
-        placeholder={search.run.length ? undefined : "pick runs"}
+        label="Run records"
+        placeholder={search.run.length ? undefined : "pick run records"}
         data={runIds}
         value={search.run}
         onChange={(run) => onSearch({ ...search, run })}

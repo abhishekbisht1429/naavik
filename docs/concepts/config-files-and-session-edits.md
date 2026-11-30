@@ -136,7 +136,8 @@ At the top, a **Session settings** node and the hooks that run only around
 the session. Below them, a panel per group of the other components (**This
 session** first, right above the steps; **Shared**: their entry comes from a
 fragment, with how many sessions share it; **Framework defaults**:
-activated, not written), each laid out by what needs what. Below the
+activated, not written), each laid out by what needs what (what is needed
+above what needs it). Below the
 panels, the iteration runs top to bottom: the steps in the order they run,
 inside a frame per iteration hook (its name where its callback runs before
 the steps, again where it runs after them), the outermost frame the hook
@@ -145,8 +146,11 @@ reads from the step just before it is named on the arrow between them; a
 read from further away runs on its own track right of the steps, its label
 in a gap between steps, the gaps as tall as their labels need. A hook's
 reads from the steps, and which hook wraps which, are drawn while you point
-at the hook; pointing at any node or edge brings out its edges and the
-nodes they join. Every node can be dragged, but not out of the frame or
+at the hook; pointing at any node or edge makes its edges glow and fades the
+rest. Every edge inside a panel, and from the iteration up to a panel, has a
+route of its own (its own point on each box, its own track and lane), so no
+two run along one line; of the orderings tried, the canvas keeps the one
+with the fewest crossings. Every node can be dragged, but not out of the frame or
 panel it is in (kept per session in the browser; **Reset layout** forgets
 it). Clicking a node opens its form; a
 value of a shared component asks whether the change is for this session only

@@ -67,7 +67,7 @@ export function RunsPage() {
   return (
     <Stack>
       <Group justify="space-between">
-        <Title order={3}>Runs</Title>
+        <Title order={3}>Run records</Title>
         <Group>
           <OperationAction kind="sync" request={{}} label="Sync" />
           <Text size="sm" c="dimmed">

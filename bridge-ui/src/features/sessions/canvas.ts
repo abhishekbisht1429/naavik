@@ -6,7 +6,7 @@
  * session** first, above the steps, then **Shared** (their entry comes
  * from a file this session includes) and **Framework defaults**
  * (activated, not written) -- each laid out in layers by what needs what
- * (what is needed below what needs it); then the iteration: the steps in
+ * (what is needed above what needs it); then the iteration: the steps in
  * the order they run, inside a frame per iteration hook -- the outermost
  * is the hook whose `pre_iteration_callback` runs first and
  * `post_iteration_callback` last (the engine calls them in one order, then
@@ -21,6 +21,7 @@
 import dagre from "@dagrejs/dagre";
 
 import type { Model } from "../../api/models";
+import { gapFor, LANE_GAP, type LaneLink, type Link, type PanelShape, type Point, routeEdges } from "./routes";
 import { addressOf, type ConfigNode, leaves, type Path, type SessionComponent } from "../configs/session";
 
 export type ExecutionGraph = Model<"ExecutionGraphView">;
@@ -102,6 +103,8 @@ export interface CanvasEdge {
   track?: Track;
   /** A read between a step and a hook around it (see `Across`). */
   across?: Across;
+  /** Its own path, apart from every other routed edge (see `routes`). */
+  route?: Point[];
   /** Drawn only when asked for (what each step and hook needs). */
   onRequest: boolean;
   /** Drawn only while one of its ends is pointed at: a hook's reads from
@@ -124,6 +127,8 @@ const MAX_WIDTH = 340;
 export const HEAD = 30;
 export const FOOT = 24;
 const PAD = 14;
+/** Each frame's sides beyond the one inside it. */
+const FRAME_SIDE = 28;
 const STEP_GAP = 52;
 /** A label's row in a gap between steps. */
 const LABEL_ROW = 20;
@@ -308,33 +313,99 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   const others = graph.nodes.filter(
     (node) => node.category !== "step" && !iterationHooks.includes(node.name) && !sessionHooks.includes(node.name),
   );
+  const groupOf = new Map(others.map((node) => [node.name, placed(node.name).group!]));
+  const framedNames = new Set([...steps, ...iterationHooks]);
+  const oriented = (edge: ExecutionGraph["edges"][number]) =>
+    edge.kind === "reads" ? [edge.target, edge.source] as const : [edge.source, edge.target] as const;
+  const idOf = (edge: ExecutionGraph["edges"][number]) => `${edge.kind}-${edge.source}-${edge.target}-${edge.asked}`;
+  // Inside a panel: what needs, what is needed, and what activates or wraps another.
+  const links: (Link & { group: Group })[] = graph.edges.flatMap((edge) => {
+    const group = groupOf.get(edge.source);
+    if (edge.kind === "reads" || edge.source === edge.target || !group || groupOf.get(edge.target) !== group) return [];
+    return [{ id: idOf(edge), source: edge.source, target: edge.target, group }];
+  });
+  // Between the iteration and a panel.
+  const lanes: LaneLink[] = graph.edges.flatMap((edge): LaneLink[] => {
+    const [source, target] = oriented(edge);
+    if (framedNames.has(source) && groupOf.has(target)) return [{ id: idOf(edge), framed: source, member: target, reversed: false }];
+    if (groupOf.has(source) && framedNames.has(target)) return [{ id: idOf(edge), framed: target, member: source, reversed: true }];
+    return [];
+  });
+  const shapes: PanelShape[] = [];
+  const panelOf = new Map<string, string>();
   let panelX = 0;
   let panelsHeight = 0;
   for (const group of ["own", "shared", "defaults"] as Group[]) {
-    const members = others.filter((node) => placed(node.name).group === group);
+    const members = others.filter((node) => groupOf.get(node.name) === group);
     if (members.length === 0) continue;
-    const layered = new dagre.graphlib.Graph();
-    layered.setGraph({ rankdir: "TB", nodesep: 28, ranksep: 56, marginx: PAD, marginy: PAD });
-    layered.setDefaultEdgeLabel(() => ({}));
-    const inside = new Map(members.map((node) => [node.name, component(node.name, node.category === "hook" ? "hook" : "resource")]));
-    for (const [name, node] of inside) layered.setNode(name, { width: boxWidth(node.label, node.component), height: boxHeight(node) });
-    for (const edge of graph.edges) {
-      if (edge.kind === "requires" && inside.has(edge.source) && inside.has(edge.target)) layered.setEdge(edge.source, edge.target);
-    }
-    dagre.layout(layered);
-    const size = layered.graph();
     const panel = `panel-${group}`;
+    const inside = new Map(members.map((node) => [node.name, component(node.name, node.category === "hook" ? "hook" : "resource")]));
+    const own = links.filter((link) => link.group === group);
+    const layered = (ranksep: number, columns: number) => {
+      const graph = new dagre.graphlib.Graph({ multigraph: true });
+      graph.setGraph({ rankdir: "TB", nodesep: 28, ranksep, marginx: PAD + columns * 7, marginy: PAD });
+      graph.setDefaultEdgeLabel(() => ({}));
+      for (const [name, node] of inside) graph.setNode(name, { width: boxWidth(node.label, node.component), height: boxHeight(node) });
+      // What is needed a layer above what needs it.
+      for (const link of own) graph.setEdge(link.target, link.source, {}, link.id);
+      dagre.layout(graph);
+      const centres = [...new Set([...inside.keys()].map((name) => Math.round(graph.node(name).y)))].sort((a, b) => a - b);
+      const rankOf = new Map([...inside.keys()].map((name) => [name, centres.indexOf(Math.round(graph.node(name).y))]));
+      return { graph, centres, rankOf };
+    };
+    // Once to see how many channels each gap needs, and how many columns the margin.
+    const first = layered(56, 0);
+    const demand = Array.from({ length: Math.max(0, first.centres.length - 1) }, () => 0);
+    for (const link of own) {
+      const [a, b] = [first.rankOf.get(link.source)!, first.rankOf.get(link.target)!];
+      for (let gap = Math.min(a, b); gap < Math.max(a, b); gap += 1) demand[gap]! += 1;
+    }
+    const spans = (name: string) => {
+      const at = first.graph.node(name);
+      return [at.x - at.width / 2, at.x + at.width / 2] as const;
+    };
+    let columns = 0;
+    for (const lane of lanes.filter((item) => groupOf.get(item.member) === group)) {
+      const rank = first.rankOf.get(lane.member)!;
+      const [left, right] = spans(lane.member);
+      const under = [...first.rankOf].some(([other, below]) => below > rank && spans(other)[0] < right && left < spans(other)[1]);
+      if (under) {
+        columns += 1;
+        demand[rank]! += 1;
+      }
+    }
+    const { graph: final, centres, rankOf } = layered(Math.max(56, gapFor(Math.max(0, ...demand))), columns);
+    const size = final.graph();
     const panelWidth = Math.max(MIN_WIDTH + 2 * PAD, size.width ?? 0, boxWidth(GROUP_TITLES[group]) + 2 * PAD);
     const panelHeight = (size.height ?? 0) + HEAD;
+    const [offsetX, offsetY] = [panelX, top + HEAD];
     nodes.push({ id: panel, kind: "panel", label: GROUP_TITLES[group], group, changed: 0, x: panelX, y: top, width: panelWidth, height: panelHeight });
+    const ranks = centres.map(() => ({ top: Infinity, bottom: -Infinity }));
     for (const [name, node] of inside) {
-      const at = layered.node(name);
-      nodes.push({ ...node, parent: panel, x: panelX + at.x - at.width / 2, y: top + HEAD + at.y - at.height / 2, width: at.width, height: at.height });
+      const at = final.node(name);
+      const box = { x: offsetX + at.x - at.width / 2, y: offsetY + at.y - at.height / 2, width: at.width, height: at.height };
+      nodes.push({ ...node, parent: panel, ...box });
+      const rank = ranks[rankOf.get(name)!]!;
+      rank.top = Math.min(rank.top, box.y);
+      rank.bottom = Math.max(rank.bottom, box.y + box.height);
+      panelOf.set(name, panel);
     }
+    const passes = new Map(own.map((link) => {
+      const points: { x: number; y: number }[] = final.edge(link.target, link.source, link.id)?.points ?? [];
+      const at = new Map<number, number>();
+      centres.forEach((centre, rank) => {
+        const point = points.find((item) => Math.abs(item.y - centre) < 2);
+        if (point) at.set(rank, offsetX + point.x);
+      });
+      return [link.id, at];
+    }));
+    shapes.push({ id: panel, box: { id: panel, x: panelX, y: top, width: panelWidth, height: panelHeight }, rankOf, ranks, passes });
     panelX += panelWidth + PANEL_GAP;
     panelsHeight = Math.max(panelsHeight, panelHeight);
   }
-  if (panelsHeight) top += panelsHeight + ROW_GAP;
+  // The gap under the panels has a lane for each edge from the iteration up to one.
+  const laneTop = top + panelsHeight + 16;
+  if (panelsHeight) top += panelsHeight + Math.max(ROW_GAP, 32 + lanes.length * LANE_GAP);
 
   // The reads between steps, each pair once with its keys together: from
   // the step just before, on the arrow between them; else on a track.
@@ -372,22 +443,27 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   const trackRoom = Math.max(0, ...farReads.map((read) => TRACK_START + tracks.get(read)!.track * TRACK_GAP + labelWidth(read.keys.join(", ")) + 8));
   const stepsHeight = stepNodes.reduce((sum, node) => sum + boxHeight(node), 0) + gapHeights.reduce((sum, gap) => sum + gap, 0);
   const sizes: { width: number; height: number }[] = [];
-  let width = stepWidth + trackRoom;
+  // The tracks' room on both sides, so that the steps are in the middle.
+  let width = stepWidth + 2 * trackRoom;
   let height = stepsHeight;
   for (const wrapper of [...wrappers].reverse()) {
-    width = Math.max(width + 2 * PAD, boxWidth(wrapper.label) + 2 * PAD);
+    width = Math.max(width + 2 * FRAME_SIDE, boxWidth(wrapper.label) + 2 * FRAME_SIDE);
     height += HEAD + (wrapper.kind === "hook" ? FOOT : PAD);
     sizes.unshift({ width, height });
   }
-  let x = 0;
+  // Each frame in the middle of the one around it, the steps in the middle of the innermost.
   let y = top;
   let parent: string | undefined;
+  let around: { x: number; width: number } | undefined;
   wrappers.forEach((wrapper, at) => {
-    nodes.push({ ...wrapper, parent, x, y, ...sizes[at]! });
+    const size = sizes[at]!;
+    const left = around ? around.x + (around.width - size.width) / 2 : 0;
+    nodes.push({ ...wrapper, parent, x: left, y, ...size });
+    around = { x: left, width: size.width };
     parent = wrapper.id;
-    x += PAD;
     y += HEAD;
   });
+  const x = around ? around.x + (around.width - stepWidth) / 2 : 0;
   const middles = new Map<string, number>();
   const gapTops: number[] = [];
   stepNodes.forEach((node, at) => {
@@ -448,6 +524,20 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     });
   }
 
+  // The edges in a panel, and between the iteration and a panel: each on a route of its own.
+  const routes = routeEdges({
+    boxes: new Map(nodes.map((node) => [node.id, node])),
+    frames: new Set(iterationHooks),
+    panels: shapes,
+    panelOf,
+    links,
+    lanes,
+    laneTop,
+    iterationLeft: 0,
+    iteration: wrappers[0]?.id,
+    head: HEAD,
+  });
+
   // The graph's own edges.
   const inLane = (id: string) => shown.get(id)?.kind === "step";
   const inPanel = (id: string) => shown.get(id)?.parent?.startsWith("panel-") ?? false;
@@ -468,21 +558,22 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     }
     const bothPanels = inPanel(source) && inPanel(target);
     // What the iteration needs is above it; reads and wraps inside it go round its right.
-    const [from, to]: [Side, Side] = bothPanels
-      ? ["bottom", "top"]
-      : framed(source) && inPanel(target)
-        ? ["top", "bottom"]
-        : framed(source) && framed(target)
-          ? ["right", "right"]
-          : ["right", "left"];
+    // What is needed is above what needs it, in a panel as from the iteration.
+    const [from, to]: [Side, Side] = bothPanels || (framed(source) && inPanel(target))
+      ? ["top", "bottom"]
+      : framed(source) && framed(target)
+        ? ["right", "right"]
+        : ["right", "left"];
+    const route = routes.get(idOf(edge));
     edges.push({
-      id: `${kind}-${edge.source}-${edge.target}-${edge.asked}`,
+      id: idOf(edge),
       source,
       target,
       kind,
       label: kind === "reads" ? edge.asked : undefined,
       from,
       to,
+      ...(route ? { route } : {}),
       // What a step or a hook needs is many lines: drawn when asked for.
       onRequest: (kind === "requires" || kind === "companion") && !bothPanels,
       ...(framed(source) && framed(target) ? { whenPointed: true } : {}),

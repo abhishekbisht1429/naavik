@@ -19,6 +19,8 @@ import { useToolWindowContent } from "../../ui/ToolWindowFrame";
 import { useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
 import { addressOf, changeText, type Override, type Path, withOverride, withoutOverride } from "../configs/session";
+import { useUnsavedChanges } from "../../ui/unsaved";
+import { OperationAction } from "../operations/OperationAction";
 import { type CanvasNode, canvasLayout, GROUP_TITLES, sessionsSharing } from "./canvas";
 
 const SessionCanvas = lazy(() => import("./SessionCanvas"));
@@ -318,32 +320,42 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     ),
   );
   const problems = [...(planned.data?.problems ?? []), ...(planned.error?.problems ?? [])];
+  // An edit not saved yet: leaving the page, or closing its tab, asks first.
+  const leaving = useUnsavedChanges(overrides.length > 0);
+
+  // One thin bar: which session, launching it, and where else it opens.
+  const bar = (
+    <>
+      <Title order={5} style={{ whiteSpace: "nowrap" }}>
+        {view.path.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}
+      </Title>
+      <Text size="xs" c="dimmed" ff="monospace" truncate>
+        {view.path}
+      </Text>
+      {graph.data && (
+        <Badge size="sm" variant="light" tt="none">
+          {graph.data.session_type}
+        </Badge>
+      )}
+      <OperationAction kind="launch" request={{ edit }} label="Launch" variant="filled" size="compact-xs"
+        disabled={problems.length > 0 || Boolean(graph.error)} />
+      <AnchorLink to="/mission-files/new" search={{ from: view.path }} size="xs" style={{ whiteSpace: "nowrap" }}>
+        New mission from it
+      </AnchorLink>
+      <AnchorLink to="/configs/$" params={{ _splat: view.path }} size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
+        Edit as fields
+      </AnchorLink>
+    </>
+  );
 
   return (
-    <Stack h="100%">
-      <Group justify="space-between">
-        <Group gap="xs">
-          <Title order={3}>{view.path.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}</Title>
-          <Text size="xs" c="dimmed" ff="monospace">
-            {view.path}
-          </Text>
-          {graph.data && (
-            <Badge variant="light" tt="none">
-              {graph.data.session_type}
-            </Badge>
-          )}
-        </Group>
-        <Group gap="md">
-          <AnchorLink to="/mission-files/new" search={{ from: view.path }} size="sm">
-            New mission from it
-          </AnchorLink>
-          <AnchorLink to="/configs/$" params={{ _splat: view.path }} size="sm" c="dimmed">
-            Edit as fields
-          </AnchorLink>
-        </Group>
-      </Group>
+    <Stack h="100%" gap={4}>
+      {leaving}
       {graph.error ? (
-        <ErrorPanel error={graph.error} title="What this session runs cannot be worked out" />
+        <>
+          <Group gap="sm">{bar}</Group>
+          <ErrorPanel error={graph.error} title="What this session runs cannot be worked out" />
+        </>
       ) : layout === null ? (
         <Center p="xl">
           <Loader size="sm" />
@@ -356,7 +368,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             </Center>
           }
         >
-          <SessionCanvas session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={setOpen} />
+          <SessionCanvas session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={setOpen} bar={bar} />
         </Suspense>
       )}
       {open && (

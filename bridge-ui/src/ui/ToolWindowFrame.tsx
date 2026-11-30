@@ -280,7 +280,8 @@ export function ToolWindowFrame({ windows, header, children }: { windows: ToolWi
             <Panel id="centre" minSize="30%">
               <PanelGroup orientation="vertical" id="naavik-centre">
                 <Panel id="main">
-                  <Box component="main" p="md" h="100%" style={{ overflow: "auto" }}>
+                  {/* What is in it scrolls on its own (each page tab does). */}
+                  <Box component="main" h="100%" style={{ display: "flex", flexDirection: "column", overflow: "hidden" }}>
                     {children}
                   </Box>
                 </Panel>

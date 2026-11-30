@@ -259,24 +259,42 @@ another edge). On the left **Sessions** (the repository's sessions by type
 and folder, filtered by name; **New session**, written where the project's
 `layout.sessions` says) and **Missions** (**Launched** | **Mission files**;
 **New mission** from a session picked by name); on the right, the full
-height, **Logs** (an open experiment's output: it opens by itself) and
-**Changes** (a session edit's review: it opens by itself) and
-**Operations**; at the bottom **Runs**. Where each is, and which are open,
+height, **Changes** (a session edit's review: it opens by itself) and
+**Operations**; at the bottom **Run records** (the runs the
+[run registry](../guide/13-run-registry.md) recorded; a mission's
+experiments running now are on its page). Where each is, and which are open,
 is kept in this browser. **Starred & tagged**, **Comparisons** and **Hosts**
 are links in the top bar.
 
-A session opens as its canvas (`/sessions/PATH`): at the top a **Session
+Pages open in **tabs** across the middle. A link opens its page in the tab
+showing; with **Cmd** or **Ctrl** held, or with the middle button, in a tab
+of its own (or the tab already at that page). Each tab keeps its own back
+and forward, and a tab left keeps what it had: unsaved changes, scroll, the
+canvas's view. The address bar is the tab showing. A tab with unsaved
+changes has a dot, and leaving its page or closing it asks first; a tab's
+menu (right click) closes the others or all. The open tabs are kept in
+this browser.
+
+A session opens as its canvas (`/sessions/PATH`), under one bar with its
+name, its type, **Launch** (it as it is now, with any edit), **New mission
+from it** and **Edit as fields**: at the top a **Session
 settings** node and the hooks that run only around the session; below them
 a panel per group (**This session** first, above the steps; **Shared**: from
 a fragment, with the number of sessions sharing it; **Framework defaults**:
-activated, not written), its components laid out by what needs what; below
+activated, not written), its components laid out by what needs what (what
+is needed above); below
 those the steps down a lane in the order they run, inside a frame per
-iteration hook (outermost: the one called first), each tier's frames in a
+iteration hook (outermost: the one called first; each frame, and the
+steps, in the middle of the one around it), each tier's frames in a
 band naming the tier. The keys a step reads from the step before are on the
 arrow between them; reads from further away run on their own tracks right
-of the steps. Edges are coloured by kind (a legend says which); what each
-step needs is drawn on request, a hook's reads from the steps while you
-point at it, and pointing at a node or an edge brings out what it joins.
+of the steps. Edges are coloured by kind (**Legend** says which); what each
+step needs is drawn on request or while you point at the step, a hook's
+reads from the steps while you point at it, and pointing at a node or an
+edge makes its edges glow. The view, and what is dragged, stay within the
+drawing and a margin around it. No two
+edges run along one line, and crossings are kept to as few as the layout
+allows.
 Nodes can be dragged within the frame or panel they are in (kept per
 session in the browser; **Reset layout**). A node opens its
 form in a dialog; a shared component's asks whether a change is for this
@@ -293,8 +311,8 @@ what it runs after and what runs after it; Resume, Resume or restart
 (those without a checkpoint run again from their config), Extend (the
 overrides, one PATH=VALUE a line, and which finished experiments), Fetch
 and Cancel), an experiment (its live progress and metrics,
-raw output from its last 256 KiB, record, its config file as written on
-its host, attempts, checkpoints), the runs (Sync), a run, two runs
+raw output from its last 256 KiB in its **Logs** tab, record, its config file as written on
+its host, attempts, checkpoints), the run records (Sync), a run record, two run records
 compared, sessions compared (`/comparisons?mission=..&run=..&metric=loss:min`: seed groups
 with each metric's mean ± std, the sessions with the hyperparameters that differ, a
 metric column ordered best first by its direction, the config they share, problems; the curves of

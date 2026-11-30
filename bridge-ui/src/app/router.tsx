@@ -2,7 +2,8 @@
  * (params, search) and hands it to its page, which knows nothing of the
  * router beyond its links. */
 
-import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, Outlet, redirect } from "@tanstack/react-router";
+import { useContext } from "react";
 
 import { ComparisonsPage } from "../features/comparisons/ComparisonsPage";
 import { comparisonSearch } from "../features/comparisons/search";
@@ -20,13 +21,19 @@ import { RunDiffPage } from "../features/runs/RunDiffPage";
 import { RunPage } from "../features/runs/RunPage";
 import { RunsPage } from "../features/runs/RunsPage";
 import { SessionPage } from "../features/sessions/SessionPage";
+import { InPageTab } from "./PageTabs";
 import { NotFound, Shell } from "./Shell";
 
-const root = createRootRoute({ component: Shell, notFoundComponent: NotFound });
+/** The control room's frame; in a page tab, the page alone. */
+function Root() {
+  return useContext(InPageTab) ? <Outlet /> : <Shell />;
+}
+
+const root = createRootRoute({ component: Root, notFoundComponent: NotFound, staticData: { title: () => "No such page" } });
 
 const home = createRoute({
   getParentRoute: () => root,
-  path: "/",
+  path: "/", staticData: { title: () => "Missions" },
   beforeLoad: () => {
     throw redirect({ to: "/missions" });
   },
@@ -34,7 +41,7 @@ const home = createRoute({
 
 const missions = createRoute({
   getParentRoute: () => root,
-  path: "/missions",
+  path: "/missions", staticData: { title: () => "Missions" },
   validateSearch: missionFilters,
   component: function Missions() {
     const navigate = missions.useNavigate();
@@ -44,7 +51,7 @@ const missions = createRoute({
 
 const annotated = createRoute({
   getParentRoute: () => root,
-  path: "/annotations",
+  path: "/annotations", staticData: { title: () => "Starred & tagged" },
   validateSearch: annotationFilters,
   component: function Annotated() {
     const navigate = annotated.useNavigate();
@@ -54,7 +61,7 @@ const annotated = createRoute({
 
 const mission = createRoute({
   getParentRoute: () => root,
-  path: "/missions/$mission",
+  path: "/missions/$mission", staticData: { title: ({ params }) => `Mission · ${params.mission}` },
   component: function Mission() {
     return <MissionPage mission={mission.useParams().mission} />;
   },
@@ -62,18 +69,18 @@ const mission = createRoute({
 
 const experiment = createRoute({
   getParentRoute: () => root,
-  path: "/missions/$mission/experiments/$",
+  path: "/missions/$mission/experiments/$", staticData: { title: ({ params }) => `Experiment · ${params._splat}` },
   component: function Experiment() {
     const params = experiment.useParams();
     return <ExperimentPage key={`${params.mission}/${params._splat}`} mission={params.mission} experiment={params._splat ?? ""} />;
   },
 });
 
-const runs = createRoute({ getParentRoute: () => root, path: "/runs", component: RunsPage });
+const runs = createRoute({ getParentRoute: () => root, path: "/runs", staticData: { title: () => "Run records" }, component: RunsPage });
 
 const run = createRoute({
   getParentRoute: () => root,
-  path: "/runs/$run",
+  path: "/runs/$run", staticData: { title: ({ params }) => `Run record · ${params.run}` },
   component: function Run() {
     return <RunPage run={run.useParams().run} />;
   },
@@ -81,7 +88,7 @@ const run = createRoute({
 
 const diff = createRoute({
   getParentRoute: () => root,
-  path: "/runs/$left/diff/$right",
+  path: "/runs/$left/diff/$right", staticData: { title: ({ params }) => `Diff · ${params.left} ↔ ${params.right}` },
   validateSearch: (search: Record<string, unknown>): { all_keys?: true } =>
     search.all_keys === true || search.all_keys === "1" || search.all_keys === "true" ? { all_keys: true } : {},
   component: function Diff() {
@@ -100,7 +107,7 @@ const diff = createRoute({
 
 const compare = createRoute({
   getParentRoute: () => root,
-  path: "/comparisons",
+  path: "/comparisons", staticData: { title: () => "Comparisons" },
   validateSearch: comparisonSearch,
   component: function Compare() {
     const navigate = compare.useNavigate();
@@ -108,22 +115,22 @@ const compare = createRoute({
   },
 });
 
-const hosts = createRoute({ getParentRoute: () => root, path: "/hosts", component: HostsPage });
+const hosts = createRoute({ getParentRoute: () => root, path: "/hosts", staticData: { title: () => "Hosts" }, component: HostsPage });
 
 const host = createRoute({
   getParentRoute: () => root,
-  path: "/hosts/$host",
+  path: "/hosts/$host", staticData: { title: ({ params }) => `Host · ${params.host}` },
   component: function Host() {
     const { host: name } = host.useParams();
     return <HostPage key={name} host={name} />;
   },
 });
 
-const operations = createRoute({ getParentRoute: () => root, path: "/operations", component: OperationsPage });
+const operations = createRoute({ getParentRoute: () => root, path: "/operations", staticData: { title: () => "Operations" }, component: OperationsPage });
 
 const operation = createRoute({
   getParentRoute: () => root,
-  path: "/operations/$operation",
+  path: "/operations/$operation", staticData: { title: ({ params }) => `Operation · ${params.operation}` },
   component: function Operation() {
     const { operation: id } = operation.useParams();
     return <OperationPage key={id} operation={id} />;
@@ -132,13 +139,13 @@ const operation = createRoute({
 
 // A splat may be empty: the list is the index of /configs, so that
 // `/configs` is the list and not the editor of no file.
-const configs = createRoute({ getParentRoute: () => root, path: "/configs" });
+const configs = createRoute({ getParentRoute: () => root, path: "/configs", staticData: { title: () => "Session files" } });
 
-const configList = createRoute({ getParentRoute: () => configs, path: "/", component: ConfigsPage });
+const configList = createRoute({ getParentRoute: () => configs, path: "/", staticData: { title: () => "Session files" }, component: ConfigsPage });
 
 const config = createRoute({
   getParentRoute: () => configs,
-  path: "$",
+  path: "$", staticData: { title: ({ params }) => `Config · ${params._splat}` },
   component: function Config() {
     const file = config.useParams()._splat ?? "";
     return <EditorPage key={file} file={file} />;
@@ -148,7 +155,7 @@ const config = createRoute({
 // A session, opened as its canvas (/configs/$ edits it as fields).
 const session = createRoute({
   getParentRoute: () => root,
-  path: "/sessions/$",
+  path: "/sessions/$", staticData: { title: ({ params }) => `Session · ${params._splat}` },
   component: function Session() {
     const file = session.useParams()._splat ?? "";
     return <SessionPage key={file} file={file} />;
@@ -156,13 +163,13 @@ const session = createRoute({
 });
 
 // As /configs: the list is the index, so a splat is always a file.
-const missionFiles = createRoute({ getParentRoute: () => root, path: "/mission-files" });
+const missionFiles = createRoute({ getParentRoute: () => root, path: "/mission-files", staticData: { title: () => "Mission files" } });
 
-const missionFileList = createRoute({ getParentRoute: () => missionFiles, path: "/", component: MissionFilesPage });
+const missionFileList = createRoute({ getParentRoute: () => missionFiles, path: "/", staticData: { title: () => "Mission files" }, component: MissionFilesPage });
 
 const newMissionFile = createRoute({
   getParentRoute: () => missionFiles,
-  path: "new",
+  path: "new", staticData: { title: () => "New mission" },
   // `analyse` and `picks` (experiment -> iterations): a new analysis
   // mission over another mission's checkpoints, previewed first for `host`
   // (the one it was launched with). Picks of any other shape are kept as
@@ -180,7 +187,7 @@ const newMissionFile = createRoute({
 
 const missionFile = createRoute({
   getParentRoute: () => missionFiles,
-  path: "$",
+  path: "$", staticData: { title: ({ params }) => `Mission file · ${params._splat}` },
   component: function MissionFile() {
     const path = missionFile.useParams()._splat ?? "";
     return <MissionFilePage key={path} path={path} />;

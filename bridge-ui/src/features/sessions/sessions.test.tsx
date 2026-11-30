@@ -129,10 +129,12 @@ test("New session writes one where the layout says, and opens it", async () => {
   fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "taken" } });
   fireEvent.change(within(dialog).getByLabelText("Components package"), { target: { value: "project.components" } });
   expect(await within(dialog).findByText("written as experiments/taken.yaml")).toBeTruthy();
+  // How long it runs is required: in iterations (or epochs).
+  expect(create.hasAttribute("disabled")).toBe(true);
+  fireEvent.change(within(dialog).getByLabelText("Iterations"), { target: { value: "50" } });
   fireEvent.click(create);
   expect(await within(dialog).findByText("The session was not written")).toBeTruthy();
   fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "vit/tiny" } });
-  fireEvent.change(within(dialog).getByLabelText("Iterations"), { target: { value: "50" } });
   fireEvent.click(create);
   await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/experiments/vit/tiny.yaml"));
   const posted = sent.filter((item) => item.url.pathname === "/api/v1/sessions/new").at(-1)!;
@@ -142,6 +144,25 @@ test("New session writes one where the layout says, and opens it", async () => {
     session_config: { rng_seed: 0, sessions_dir: "runs", components_package: "project.components", max_iterations: 50 },
   });
   expect(await within(await screen.findByRole("region", { name: "Sessions" })).findByRole("link", { name: "tiny" })).toBeTruthy();
+});
+
+test("New session runs for a number of epochs instead, when asked", async () => {
+  const { router, sent } = renderAt("/missions", repository(FILES));
+  const window = await openSessions();
+  fireEvent.click(within(window).getByRole("button", { name: "New session" }));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "vit/tiny" } });
+  fireEvent.change(within(dialog).getByLabelText("Components package"), { target: { value: "project.components" } });
+  fireEvent.click(within(dialog).getByRole("radio", { name: "by epochs" }));
+  fireEvent.change(within(dialog).getByLabelText("Epochs"), { target: { value: "3" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/experiments/vit/tiny.yaml"));
+  const posted = sent.filter((item) => item.url.pathname === "/api/v1/sessions/new").at(-1)!;
+  expect(posted.body).toEqual({
+    name: "vit/tiny",
+    session_type: "training",
+    session_config: { rng_seed: 0, sessions_dir: "runs", components_package: "project.components", epochs: 3 },
+  });
 });
 
 test("a repository that cannot be read says so", async () => {

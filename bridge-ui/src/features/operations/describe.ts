@@ -8,6 +8,39 @@ import { size } from "../../ui/format";
 export type Summary = Model<"OperationView">["summary"];
 export type Result = NonNullable<Model<"OperationView">["result"]>;
 
+/** A page where what an operation acted on is followed. */
+export type FollowedAt =
+  | { page: "experiment"; mission: string; experiment: string }
+  | { page: "mission"; mission: string }
+  | { page: "run-records" };
+
+/** Where what an operation acted on is followed, the closest first: the
+ * experiment when it acted on one, its mission, or the run records a sync
+ * recorded. None for a launch not (yet) submitted. */
+export function followedAt(
+  operation: Pick<Model<"OperationView">, "mission" | "summary" | "result">,
+): FollowedAt[] {
+  const { result, summary } = operation;
+  if (result?.kind === "sync") return [{ page: "run-records" }];
+  const mission =
+    result?.kind === "launch"
+      ? result.submitted
+        ? result.mission
+        : null
+      : operation.mission;
+  if (!mission) return [];
+  const experiments =
+    result?.kind === "launch" && summary.kind === "launch"
+      ? summary.experiments
+      : result?.kind === "resume" || result?.kind === "extend"
+        ? result.experiments
+        : [];
+  const at: FollowedAt[] = [{ page: "mission", mission }];
+  return experiments.length === 1
+    ? [{ page: "experiment", mission, experiment: experiments[0]! }, ...at]
+    : at;
+}
+
 /** What the action says it would do, one line each (as it is checked
  * again when it runs: a change between is refused). */
 export function summaryLines(summary: Summary): string[] {

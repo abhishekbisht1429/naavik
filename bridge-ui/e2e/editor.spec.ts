@@ -123,8 +123,12 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   expect(kept.y + kept.height).toBeLessThanOrEqual(frame.y + frame.height + 1);
   // Pointing at a step brings out the steps it is linked to.
   const linked = canvas.locator('.react-flow__node[data-id="integration_data"]');
+  const edges = canvas.locator(".react-flow__edge");
+  const unpointed = await edges.count();
   await step.hover();
   await expect(linked).toHaveCSS("outline-style", "solid");
+  // What it needs, and its hooks' reads, are drawn while it is pointed at.
+  expect(await edges.count()).toBeGreaterThan(unpointed);
   await page.mouse.move(5, 5);
   await expect(linked).toHaveCSS("outline-style", "none");
   await reset.click();
@@ -133,5 +137,41 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   await expect(dialog.getByLabel("Form")).toBeVisible();
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toBeHidden();
+
+  // An edit not saved: its tab says so, and keeps it while another tab shows.
+  await settings.click();
+  await dialog
+    .getByLabel("session_config.max_iterations", { exact: true })
+    .fill("7");
+  await dialog.getByRole("button", { name: "Done" }).click();
+  const tabs = page.getByRole("tablist", { name: "Pages" });
+  const sessionTab = tabs.getByRole("tab", { name: /^Session · / });
+  await expect(tabs.getByTitle("unsaved changes")).toBeVisible();
+  const openBefore = await tabs.getByRole("tab").count();
+  await page
+    .getByRole("navigation", { name: "Pages" })
+    .getByRole("link", { name: "Hosts" })
+    .click({ modifiers: ["ControlOrMeta"] });
+  await expect(
+    tabs.getByRole("tab", { name: "Hosts", selected: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/hosts$/);
+  await expect(tabs.getByRole("tab")).toHaveCount(openBefore + 1);
+  await sessionTab.click();
+  await expect(page).toHaveURL(/\/sessions\//);
+  await settings.click();
+  await expect(
+    dialog.getByLabel("session_config.max_iterations", { exact: true }),
+  ).toHaveValue("7");
+  await dialog.getByRole("button", { name: "Done" }).click();
+  // Closing it asks first.
+  await tabs.getByRole("button", { name: /^Close Session · / }).click();
+  const leave = page.getByRole("dialog", { name: "Unsaved changes" });
+  await leave.getByRole("button", { name: "Stay" }).click();
+  await expect(tabs.getByRole("tab")).toHaveCount(openBefore + 1);
+  await tabs.getByRole("button", { name: /^Close Session · / }).click();
+  await leave.getByRole("button", { name: "Leave" }).click();
+  await expect(tabs.getByRole("tab")).toHaveCount(openBefore);
+  await expect(sessionTab).toHaveCount(0);
   expect(errors).toEqual([]);
 });

@@ -2,7 +2,7 @@
  * by folder, filtered by name; each opens in the main area, or starts a
  * mission. **New session** writes one where the project's layout says. */
 
-import { Badge, Button, Group, Modal, NumberInput, Select, Stack, Tabs, Text, TextInput, Tooltip } from "@mantine/core";
+import { Badge, Button, Group, Input, Modal, NumberInput, SegmentedControl, Select, Stack, Tabs, Text, TextInput, Tooltip } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -22,8 +22,10 @@ function NewSession({ types, sessionType, onClose }: { types: string[]; sessionT
   const [componentsPackage, setComponentsPackage] = useState("");
   const [sessionsDir, setSessionsDir] = useState("runs");
   const [seed, setSeed] = useState<number | string>(0);
-  const [iterations, setIterations] = useState<number | string>("");
-  const ready = name.trim() !== "" && componentsPackage.trim() !== "" && sessionsDir.trim() !== "";
+  // How long it runs: exactly one of the two is given (the framework's rule).
+  const [unit, setUnit] = useState<"max_iterations" | "epochs">("max_iterations");
+  const [length, setLength] = useState<number | string>("");
+  const ready = name.trim() !== "" && componentsPackage.trim() !== "" && sessionsDir.trim() !== "" && Number(length) >= 1;
   const submit = () =>
     create.mutate(
       {
@@ -33,7 +35,7 @@ function NewSession({ types, sessionType, onClose }: { types: string[]; sessionT
           rng_seed: Number(seed),
           sessions_dir: sessionsDir.trim(),
           components_package: componentsPackage.trim(),
-          ...(iterations === "" ? {} : { max_iterations: Number(iterations) }),
+          [unit]: Number(length),
         },
       },
       {
@@ -61,8 +63,15 @@ function NewSession({ types, sessionType, onClose }: { types: string[]; sessionT
       <Group grow>
         <TextInput label="Sessions directory" value={sessionsDir} onChange={(event) => setSessionsDir(event.currentTarget.value)} />
         <NumberInput label="Random seed" value={seed} onChange={setSeed} allowDecimal={false} />
-        <NumberInput label="Iterations" placeholder="optional" value={iterations} onChange={setIterations} min={1} allowDecimal={false} />
       </Group>
+      <Input.Wrapper label="Length" description="how long it runs: in iterations, or in epochs of its data" required>
+        <Group gap="sm" mt={4} wrap="nowrap" align="flex-end">
+          <SegmentedControl size="xs" aria-label="Length in" value={unit} onChange={(value) => setUnit(value as typeof unit)}
+            data={[{ value: "max_iterations", label: "by iterations" }, { value: "epochs", label: "by epochs" }]} />
+          <NumberInput aria-label={unit === "epochs" ? "Epochs" : "Iterations"} value={length} onChange={setLength} min={1}
+            allowDecimal={false} w={140} />
+        </Group>
+      </Input.Wrapper>
       {create.error && <ErrorPanel error={create.error} title="The session was not written" />}
       <Group justify="flex-end">
         <Button variant="default" onClick={onClose}>

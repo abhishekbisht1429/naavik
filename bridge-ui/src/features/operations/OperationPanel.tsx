@@ -8,10 +8,54 @@ import { useCancelOperation, useDomain, useStream } from "../../api/hooks";
 import { streamUrl } from "../../api/stream";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago } from "../../ui/format";
-import { AnchorLink } from "../../ui/links";
+import { AnchorLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { StateBadge } from "../../ui/StateBadge";
-import { foldLog, type LogLine, resultLines, summaryLines } from "./describe";
+import {
+  followedAt, foldLog,
+  type FollowedAt, type LogLine, resultLines, summaryLines, } from "./describe";
+
+/** A button to the page where what an operation acted on is followed. */
+export function FollowLink({
+  at,
+  variant = "light",
+  size = "sm",
+}: {
+  at: FollowedAt;
+  variant?: string;
+  size?: string;
+}) {
+  switch (at.page) {
+    case "experiment":
+      return (
+        <ButtonLink
+          to="/missions/$mission/experiments/$"
+          params={{ mission: at.mission, _splat: at.experiment }}
+          variant={variant}
+          size={size}
+        >
+          Open experiment {at.experiment}
+        </ButtonLink>
+      );
+    case "mission":
+      return (
+        <ButtonLink
+          to="/missions/$mission"
+          params={{ mission: at.mission }}
+          variant={variant}
+          size={size}
+        >
+          Open mission
+        </ButtonLink>
+      );
+    case "run-records":
+      return (
+        <ButtonLink to="/runs" variant={variant} size={size}>
+          Open run records
+        </ButtonLink>
+      );
+  }
+}
 
 /** How often a running operation's record is read again. */
 export const RUNNING_REFRESH_MS = 1_000;
@@ -113,6 +157,17 @@ export function OperationPanel({ operation, onSucceeded }: {
           )}
           {data.error && (
             <ErrorPanel error={data.error} title={data.state === "cancelled" ? "It was cancelled" : "It failed"} />
+          )}
+          {followedAt(data).length > 0 && (
+            <Group gap="xs" aria-label="Follow it">
+              {followedAt(data).map((at, index) => (
+                <FollowLink
+                  key={at.page}
+                  at={at}
+                  variant={index === 0 ? "filled" : "light"}
+                />
+              ))}
+            </Group>
           )}
           {data.state === "running" && (
             <Group>

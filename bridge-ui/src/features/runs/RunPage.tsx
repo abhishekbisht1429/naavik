@@ -26,7 +26,7 @@ export function RunPage({ run }: { run: string }) {
       {(data) => (
         <Stack>
           <AnchorLink to="/runs" size="sm">
-            ← Runs
+            ← Run records
           </AnchorLink>
           <Group justify="space-between">
             <Title order={3} ff="monospace">

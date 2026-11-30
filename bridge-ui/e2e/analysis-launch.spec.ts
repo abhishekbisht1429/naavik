@@ -14,7 +14,7 @@ test.beforeAll(() => {
 test("a committed analysis mission is launched over the picked checkpoint", async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto(address);
-  await page.getByRole("button", { name: "Missions" }).click();
+  await page.getByRole("button", { name: "Missions", exact: true }).click();
   await page.getByRole("region", { name: "Missions" }).getByText("Mission files").click();
   await page.getByLabel("Mission files").getByRole("link", { name: missionFile }).click();
   await expect(page.getByRole("table", { name: "Experiments" })).toContainText("cpu/seeds/000 @ 2", { timeout: 60_000 });

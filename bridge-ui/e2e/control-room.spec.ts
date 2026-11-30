@@ -42,6 +42,8 @@ test("a mission leads to its experiment: progress, output and config", async ({ 
   await page.getByRole("link", { name: experiment }).click();
   await expect(page.getByRole("heading", { name: experiment })).toBeVisible();
   await expect(page.getByText("iteration 12 of 100")).toBeVisible();
+  // Its output is in its Logs tab.
+  await page.getByRole("tab", { name: "Logs" }).click();
   await expect(page.locator(".xterm-rows")).toContainText("hello from the experiment");
   await page.getByRole("tab", { name: "Config" }).click();
   await expect(page.locator("pre")).toContainText("# written by the end-to-end test");

@@ -1,5 +1,5 @@
 /** One experiment of a mission: its state, what its session says now, its
- * raw output, metrics, record, config, attempts and checkpoints. */
+ * metrics, raw output (Logs), record, config, attempts and checkpoints. */
 
 import { Group, Select, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
 import { useState } from "react";
@@ -15,8 +15,6 @@ import { Loading } from "../../ui/Loading";
 import { foldOutput, NO_OUTPUT } from "../../ui/output";
 import { StateBadge } from "../../ui/StateBadge";
 import { Terminal } from "../../ui/Terminal";
-import { useToolWindowContent } from "../../ui/ToolWindowFrame";
-import { LOGS } from "../../app/windows";
 import { TextBlock } from "../../ui/TextBlock";
 import { isActive } from "../missions/status";
 import { REFRESH_MS } from "../missions/MissionsPage";
@@ -100,27 +98,6 @@ function Output({ mission, experiment, attempts }: { mission: string; experiment
   );
 }
 
-/** The experiment's output, shown in the Logs window (the full height on
- * the right) while its page is open. */
-function ExperimentLogs({ mission, experiment, attempts }: { mission: string; experiment: string; attempts: Model<"Attempt">[] }) {
-  useToolWindowContent(
-    LOGS,
-    <Stack gap="xs">
-      <Text size="xs" c="dimmed" ff="monospace">
-        {mission} / {experiment}
-      </Text>
-      {attempts.length > 0 ? (
-        <Output mission={mission} experiment={experiment} attempts={attempts} />
-      ) : (
-        <Text size="sm" c="dimmed">
-          not submitted yet: no output
-        </Text>
-      )}
-    </Stack>,
-  );
-  return null;
-}
-
 export function ExperimentPage({ mission, experiment }: { mission: string; experiment: string }) {
   const detail = useDomain(
     "/api/v1/missions/{mission}/experiments/{experiment}",
@@ -161,10 +138,11 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
             </Text>
           ))}
           <LivePanel live={live} retrySeconds={NOT_FOUND_RETRY_MS / 1000} />
-          <ExperimentLogs mission={mission} experiment={experiment} attempts={data.attempts} />
           <Tabs defaultValue="metrics" keepMounted={false}>
             <Tabs.List>
-              <Tabs.Tab value="metrics">Metrics ({live.state.metrics.length})</Tabs.Tab>
+              <Tabs.Tab value="metrics">Metrics ({live.state.metrics.length})
+              </Tabs.Tab>
+              <Tabs.Tab value="logs">Logs</Tabs.Tab>
               <Tabs.Tab value="record">Record</Tabs.Tab>
               <Tabs.Tab value="config">Config</Tabs.Tab>
               <Tabs.Tab value="attempts">
@@ -179,6 +157,20 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                 label="Metrics"
                 empty="no metrics recorded yet"
               />
+            </Tabs.Panel>
+            <Tabs.Panel value="logs" pt="sm">
+              {/* Its output: read only while this tab shows. */}
+              {data.attempts.length > 0 ? (
+                <Output
+                  mission={mission}
+                  experiment={experiment}
+                  attempts={data.attempts}
+                />
+              ) : (
+                <Text size="sm" c="dimmed">
+                  not submitted yet: no output
+                </Text>
+              )}
             </Tabs.Panel>
             <Tabs.Panel value="record" pt="sm">
               <TextBlock value={data.record} empty="no record yet: its run has not finished" />

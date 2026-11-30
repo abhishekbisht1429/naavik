@@ -9,7 +9,9 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago, at } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
-import { OperationPanel, RUNNING_REFRESH_MS } from "./OperationPanel";
+import { followedAt } from "./describe";
+import {
+  FollowLink, OperationPanel, RUNNING_REFRESH_MS, } from "./OperationPanel";
 
 const column = columnsOf<Operation>();
 const columns = [
@@ -34,7 +36,16 @@ const columns = [
         ""
       ),
   }),
-  column.accessor("state", { header: "State", cell: (cell) => <StateBadge state={cell.getValue()} /> }),
+  column.accessor("state", { header: "State", cell: (cell) => <StateBadge state={cell.getValue()} />,
+  }),
+  column.display({
+    id: "open",
+    header: "Open",
+    // Where what it acted on is followed: its experiment, else its mission.
+    cell: (cell) => {
+      const [at] = followedAt(cell.row.original);
+      return at ? <FollowLink at={at} size="compact-xs" /> : "";
+    } }),
   column.accessor("created", {
     header: "Started",
     sortFn: "datetime",

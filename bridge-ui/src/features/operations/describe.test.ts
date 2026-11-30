@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import { event } from "../../api/testing";
-import { foldLog, KEPT_LINES, resultLines, type Summary, summaryLines } from "./describe";
+import { followedAt, foldLog, KEPT_LINES, type Result, resultLines, type Summary, summaryLines } from "./describe";
 
 test("a summary says what it would do; a fetch adds how much, a sync each host", () => {
   const resume = { kind: "resume", mission: "m", attempt: 2, would_do: ["attempt 2", "a from its checkpoint"], chosen: [], skipped: [] };
@@ -57,4 +57,108 @@ test("a log keeps what the action reported and how it ended, the latest lines on
   expect(foldLog(first, { events: [event("operation.note", 9, { text: "again" })], reset: true })).toEqual([
     { key: "1:9", level: "note", text: "again" },
   ]);
+});
+
+test("an operation is followed where what it acted on is: its one experiment, its mission, or the run records", () => {
+  const launch = {
+    kind: "launch",
+    mission: null,
+    session_file: "s.yaml",
+    mission_file: null,
+    host: "local",
+    experiment: "base",
+    experiments: ["base"],
+    would_do: [],
+    notes: [],
+  } as unknown as Summary;
+  const launched: Result = {
+    kind: "launch" as const,
+    mission: "m-1",
+    submitted: true,
+    status: "ok",
+    error: null,
+    notes: [],
+  };
+  expect(
+    followedAt({ mission: null, summary: launch, result: launched }),
+  ).toEqual([
+    { page: "experiment", mission: "m-1", experiment: "base" },
+    { page: "mission", mission: "m-1" },
+  ]);
+  const many = {
+    ...launch,
+    experiment: null,
+    experiments: ["a", "b"],
+  } as unknown as Summary;
+  expect(
+    followedAt({ mission: null, summary: many, result: launched }),
+  ).toEqual([{ page: "mission", mission: "m-1" }]);
+  expect(
+    followedAt({
+      mission: null,
+      summary: launch,
+      result: { ...launched, submitted: false },
+    }),
+  ).toEqual([]);
+  expect(followedAt({ mission: null, summary: launch, result: null })).toEqual(
+    [],
+  );
+
+  const resume = {
+    kind: "resume",
+    mission: "m",
+    attempt: 2,
+    would_do: [],
+    chosen: [],
+    skipped: [],
+  } as unknown as Summary;
+  expect(
+    followedAt({
+      mission: "m",
+      summary: resume,
+      result: { kind: "resume", attempt: 2, experiments: ["x"] },
+    })[0],
+  ).toEqual({
+    page: "experiment",
+    mission: "m",
+    experiment: "x",
+  });
+  expect(
+    followedAt({
+      mission: "m",
+      summary: resume,
+      result: {
+        kind: "extend",
+        attempt: 2,
+        experiments: ["x", "y"],
+        overrides: [],
+      },
+    }),
+  ).toEqual([{ page: "mission", mission: "m" }]);
+  // Running, or a cancel: its mission.
+  expect(followedAt({ mission: "m", summary: resume, result: null })).toEqual([
+    { page: "mission", mission: "m" },
+  ]);
+  expect(
+    followedAt({
+      mission: "m",
+      summary: resume,
+      result: { kind: "cancel", jobs: [] },
+    }),
+  ).toEqual([{ page: "mission", mission: "m" }]);
+  const sync = {
+    kind: "sync",
+    mission: null,
+    hosts: ["a"],
+  } as unknown as Summary;
+  expect(
+    followedAt({
+      mission: null,
+      summary: sync,
+      result: { kind: "sync", hosts: [] },
+    }),
+  ).toEqual([{ page: "run-records" }]);
+  expect(followedAt({ mission: null, summary: sync, result: null })).toEqual(
+    [],
+  );
 });

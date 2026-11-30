@@ -17,6 +17,7 @@ export function OperationAction<K extends OperationKind>({
   label,
   color,
   variant = "light",
+  size,
   disabled = false,
   onSucceeded,
 }: {
@@ -25,6 +26,7 @@ export function OperationAction<K extends OperationKind>({
   label: string;
   color?: ButtonProps["color"];
   variant?: ButtonProps["variant"];
+  size?: ButtonProps["size"];
   /** Not offered now (what it would act on has problems). */
   disabled?: boolean;
   /** Called when the operation it started has succeeded. */
@@ -44,7 +46,8 @@ export function OperationAction<K extends OperationKind>({
   };
   return (
     <>
-      <Button color={color} variant={variant} onClick={ask} loading={prepare.isPending && !prepare.data} disabled={disabled}>
+      <Button color={color} variant={variant}
+        size={size} onClick={ask} loading={prepare.isPending && !prepare.data} disabled={disabled}>
         {label}
       </Button>
       <Modal opened={prepare.isSuccess || prepare.isError} onClose={close} title={label} size="lg">

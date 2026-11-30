@@ -26,8 +26,10 @@ import {
   type ReactFlowInstance,
   useNodesState,
 } from "@xyflow/react";
-import { type CSSProperties, useCallback, useEffect, useMemo, useState } from "react";
+import { type CSSProperties,
+  type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
+import type { Point } from "./routes";
 import { type Across, type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, type Side, type Track, TRACK_GAP, TRACK_START } from "./canvas";
 
 type Data = { node: CanvasNode; onOpen: (node: CanvasNode) => void };
@@ -268,22 +270,59 @@ function AcrossEdge({ id, sourceX, sourceY, targetX, targetY, data, label, marke
   );
 }
 
-const EDGE_TYPES = { track: TrackEdge, across: AcrossEdge };
+type RouteData = Style & { points: Point[] };
+
+/** A path through its points, its corners rounded. */
+function rounded(points: Point[], radius = 6): string {
+  const kept = points.filter((point, at) => at === 0 || Math.hypot(point.x - points[at - 1]!.x, point.y - points[at - 1]!.y) > 0.5);
+  let path = `M ${kept[0]!.x} ${kept[0]!.y}`;
+  for (let at = 1; at < kept.length - 1; at += 1) {
+    const [before, corner, after] = [kept[at - 1]!, kept[at]!, kept[at + 1]!];
+    const [first, second] = [Math.hypot(corner.x - before.x, corner.y - before.y), Math.hypot(after.x - corner.x, after.y - corner.y)];
+    const r = Math.min(radius, first / 2, second / 2);
+    const into = { x: corner.x - ((corner.x - before.x) / first) * r, y: corner.y - ((corner.y - before.y) / first) * r };
+    const out = { x: corner.x + ((after.x - corner.x) / second) * r, y: corner.y + ((after.y - corner.y) / second) * r };
+    path += ` L ${into.x} ${into.y} Q ${corner.x} ${corner.y} ${out.x} ${out.y}`;
+  }
+  const last = kept.at(-1)!;
+  return `${path} L ${last.x} ${last.y}`;
+}
+
+/** An edge on a route of its own (`routes`); its label over its longest run across. */
+function RouteEdge({ id, data, label, markerEnd, style }: EdgeProps<Edge<RouteData>>) {
+  const { points, colour, faded } = data!;
+  const across = points.slice(1).map((point, at) => [points[at]!, point] as const).filter(([a, b]) => Math.abs(a.y - b.y) < 0.5);
+  const longest = across.sort(([a, b], [c, d]) => Math.abs(d.x - c.x) - Math.abs(b.x - a.x))[0];
+  return (
+    <>
+      <BaseEdge id={id} path={rounded(points)} markerEnd={markerEnd} style={style} interactionWidth={10} />
+      {label && longest && (
+        <Label x={Math.min(longest[0].x, longest[1].x) + 6} y={longest[0].y - 9} text={label} colour={colour} faded={faded} />
+      )}
+    </>
+  );
+}
+
+const EDGE_TYPES = { track: TrackEdge, across: AcrossEdge, route: RouteEdge };
+
+/** The glow an edge pointed at is drawn with: a halo in its own colour. */
+const GLOW = "naavik-canvas-glow";
 
 /** What is pointed at: an edge, or a node and its edges. */
 type Focus = { edge: string } | { node: string } | null;
 
-function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean): Edge {
+function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: Point) => Point): Edge {
   const colour = EDGE_COLOURS[edge.kind];
   const width = edge.kind === "order" ? 2.5 : 2;
+  const route = edge.route ? { points: edge.route.map(follow), colour, faded } : undefined;
   return {
     id: edge.id,
     source: edge.source,
     target: edge.target,
     sourceHandle: `s-${edge.from}`,
     targetHandle: `t-${edge.to}`,
-    type: edge.track ? "track" : edge.across ? "across" : "smoothstep",
-    data: edge.track ? { track: edge.track, colour, faded } : edge.across ? { across: edge.across, colour, faded } : undefined,
+    type: edge.track ? "track" : edge.across ? "across" : route ? "route" : "smoothstep",
+    data: edge.track ? { track: edge.track, colour, faded } : edge.across ? { across: edge.across, colour, faded } : route,
     zIndex: lit ? 2000 : 1000,
     label: edge.label,
     labelShowBg: true,
@@ -294,9 +333,10 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean): Edge {
     markerEnd: { type: MarkerType.ArrowClosed, color: colour, width: 18, height: 18 },
     style: {
       stroke: colour,
-      strokeWidth: lit ? width + 2 : width,
+      strokeWidth: width,
       strokeDasharray: DASHES[edge.kind],
       opacity: faded ? 0.2 : 1,
+      filter: lit ? `url(#${GLOW})` : undefined,
     },
   };
 }
@@ -338,19 +378,42 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
 
 const LIT: CSSProperties = { outline: "3px solid var(--mantine-color-yellow-5)", outlineOffset: 2, borderRadius: "var(--mantine-radius-sm)" };
 
+/** How far past the drawing the view may go, and what is dragged. */
+const MARGIN = 400;
+
+function extentOf(nodes: CanvasNode[]): [[number, number], [number, number]] {
+  if (nodes.length === 0)
+    return [
+      [-MARGIN, -MARGIN],
+      [MARGIN, MARGIN],
+    ];
+  const left = Math.min(...nodes.map((node) => node.x));
+  const top = Math.min(...nodes.map((node) => node.y));
+  const right = Math.max(...nodes.map((node) => node.x + node.width));
+  const bottom = Math.max(...nodes.map((node) => node.y + node.height));
+  return [
+    [left - MARGIN, top - MARGIN],
+    [right + MARGIN, bottom + MARGIN],
+  ];
+}
+
 export default function SessionCanvas({
   session,
   nodes,
   edges,
   onOpen,
+  bar,
 }: {
   /** The session file: where its nodes were moved to is kept by it. */
   session: string;
+  /** What the page puts in the canvas's bar, left of its own controls. */
+  bar?: ReactNode;
   nodes: CanvasNode[];
   edges: CanvasEdge[];
   onOpen: (node: CanvasNode) => void;
 }) {
   const [needs, setNeeds] = useState(false);
+  const [legend, setLegend] = useState(false);
   const [focus, setFocus] = useState<Focus>(null);
   const [moved, setMoved] = useState<Moved>(() => readMoved(session));
   const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen));
@@ -375,7 +438,9 @@ export default function SessionCanvas({
   const visible = useMemo(
     () =>
       edges.filter(
-        (edge) => (needs || !edge.onRequest) && (!edge.whenPointed || edge.source === pointed || edge.target === pointed),
+        // What a node pointed at needs shows too, with the switch off.
+        (edge) => edge.source === pointed || edge.target === pointed ||
+          ((needs || !edge.onRequest) && !edge.whenPointed),
       ),
     [edges, needs, pointed],
   );
@@ -387,21 +452,53 @@ export default function SessionCanvas({
     if ("node" in focus) ends.add(focus.node);
     return { edges: new Set(chosen.map((edge) => edge.id)), nodes: ends };
   }, [focus, visible]);
+  // Where each node is now against where the layout put it: a route's points move with theirs.
+  const follow = useMemo(() => {
+    const laid = new Map(nodes.map((node) => [node.id, node]));
+    const byId = new Map(shown.map((node) => [node.id, node]));
+    const now = new Map<string, { x: number; y: number }>();
+    const at = (id: string): { x: number; y: number } => {
+      const known = now.get(id);
+      if (known) return known;
+      const node = byId.get(id)!;
+      const parent = node.parentId ? at(node.parentId) : { x: 0, y: 0 };
+      const found = { x: parent.x + node.position.x, y: parent.y + node.position.y };
+      now.set(id, found);
+      return found;
+    };
+    return (point: Point): Point => {
+      const anchor = point.anchor ? laid.get(point.anchor) : undefined;
+      if (!anchor || !byId.has(anchor.id)) return point;
+      const here = at(anchor.id);
+      return { x: point.x + here.x - anchor.x, y: point.y + here.y - anchor.y };
+    };
+  }, [nodes, shown]);
   const lines = useMemo(
-    () => visible.map((edge) => edgeOf(edge, lit?.edges.has(edge.id) ?? false, lit !== null && !lit.edges.has(edge.id))),
-    [visible, lit],
+    () => visible.map((edge) => edgeOf(edge, lit?.edges.has(edge.id) ?? false, lit !== null && !lit.edges.has(edge.id), follow)),
+    [visible, lit, follow],
   );
   const marked = useMemo(
     () => (lit ? shown.map((node) => (lit.nodes.has(node.id) && node.type === "box" ? { ...node, style: LIT } : node)) : shown),
     [shown, lit],
   );
+  // The drawing and a margin around it: the view, and what is dragged, stay in it.
+  const bounds = useMemo(() => extentOf(nodes), [nodes]);
   return (
-    <Stack gap="xs" h="100%">
-      <Group gap="md">
+    <Stack gap={4} h="100%">
+      <Group gap="md"
+        wrap="nowrap"
+        justify="space-between"
+        aria-label="Session bar"
+      >
+        <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+          {bar}
+        </Group>
+        <Group gap="sm" wrap="nowrap" style={{ flexShrink: 0 }}>
         <Switch size="xs" label="Show what each step needs" checked={needs} onChange={(event) => setNeeds(event.currentTarget.checked)} />
         <Button size="compact-xs" variant="subtle" onClick={reset} disabled={Object.keys(moved).length === 0}>
           Reset layout
         </Button>
+        </Group>
       </Group>
       <div style={{ flex: 1, minHeight: 420 }} aria-label="Session canvas" role="figure">
         <ReactFlow
@@ -419,12 +516,39 @@ export default function SessionCanvas({
           nodesConnectable={false}
           fitView
           minZoom={0.2}
+          translateExtent={bounds}
+          nodeExtent={bounds}
           proOptions={{ hideAttribution: true }}
         >
           <Background gap={24} />
+          <svg width={0} height={0} style={{ position: "absolute" }} aria-hidden>
+            <defs>
+              {/* A halo in the edge's own colour behind it: brightening a colour
+                  washes the pale ones (the run order's grey) out on a light page.
+                  Its region is in the canvas's units: one sized by a straight
+                  line's bounds (none across it) would draw nothing. */}
+              <filter id={GLOW} filterUnits="userSpaceOnUse" x={-100000} y={-100000} width={200000} height={200000}>
+                <feGaussianBlur in="SourceGraphic" stdDeviation={3} result="glow" />
+                <feMerge>
+                  <feMergeNode in="glow" />
+                  <feMergeNode in="glow" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+          </svg>
           <Controls showInteractive={false} />
           <Panel position="top-right">
-            <Paper withBorder p={6} w={250} aria-label="Legend">
+            <Button
+              size="compact-xs"
+              variant="default"
+              onClick={() => setLegend((open) => !open)}
+              aria-expanded={legend}
+            >
+              {legend ? "Hide legend" : "Legend"}
+            </Button>
+            {legend && (
+              <Paper withBorder p={6} w={250} mt={4} aria-label="Legend">
               <Stack gap={2}>
                 {LEGEND.map(([kind, label]) => (
                   <Group key={kind} gap={6} wrap="nowrap">
@@ -436,6 +560,7 @@ export default function SessionCanvas({
                 ))}
               </Stack>
             </Paper>
+            )}
           </Panel>
         </ReactFlow>
       </div>

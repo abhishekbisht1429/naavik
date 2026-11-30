@@ -211,6 +211,63 @@ test("the operations are listed, each linked to its page and its mission", async
   expect(within(table).getByText("sync")).toBeTruthy();
 });
 
+test("an operation opens where what it acted on is followed, from its page and from the list", async () => {
+  const done = record({
+    state: "succeeded",
+    finished: "2026-11-27T10:01:00Z",
+    result: { kind: "resume", attempt: 2, experiments: ["probes/frozen/001"] },
+  });
+  renderAt("/operations/op-1", (url) =>
+    url.pathname === "/api/v1/operations/op-1"
+      ? json(done)
+      : url.pathname === "/api/v1/operations/op-1/events"
+        ? followed(message("events", "e1", { events: [], reset: false }))
+        : undefined,
+  );
+  const follow = await screen.findByLabelText("Follow it");
+  expect(
+    within(follow)
+      .getByRole("link", { name: "Open experiment probes/frozen/001" })
+      .getAttribute("href"),
+  ).toBe("/missions/sweep-1/experiments/probes/frozen/001");
+  expect(
+    within(follow)
+      .getByRole("link", { name: "Open mission" })
+      .getAttribute("href"),
+  ).toBe("/missions/sweep-1");
+  cleanup();
+
+  renderAt("/operations", (url) =>
+    url.pathname === "/api/v1/operations"
+      ? json({
+          items: [
+            done,
+            record({
+              operation: "op-2",
+              kind: "sync",
+              mission: null,
+              state: "succeeded",
+              summary: { kind: "sync", mission: null, hosts: ["a"] },
+              result: { kind: "sync", hosts: [] },
+            }),
+          ],
+          next_cursor: null,
+        })
+      : undefined,
+  );
+  const table = await screen.findByRole("table", { name: "Operations" });
+  expect(
+    within(table)
+      .getByRole("link", { name: "Open experiment probes/frozen/001" })
+      .getAttribute("href"),
+  ).toBe("/missions/sweep-1/experiments/probes/frozen/001");
+  expect(
+    within(table)
+      .getByRole("link", { name: "Open run records" })
+      .getAttribute("href"),
+  ).toBe("/runs");
+});
+
 test("a mission's page lists its own operations", async () => {
   renderAt("/missions/sweep-1", (url) =>
     url.pathname === "/api/v1/operations" && url.searchParams.get("mission") === "sweep-1"
