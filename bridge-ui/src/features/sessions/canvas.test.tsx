@@ -136,6 +136,23 @@ describe("the canvas laid out", () => {
     expect(byId.get("logger")).toMatchObject({ kind: "hook", group: "defaults", tier: "default", keysUnknown: "its keys are set in its constructor" });
   });
 
+  it("puts each frame in the middle of the one around it, and the steps in the middle of the innermost", () => {
+    const middle = (id: string) => byId.get(id)!.x + byId.get(id)!.width / 2;
+    for (const [inner, outer] of [
+      ["train", "ema"],
+      ["evaluate", "ema"],
+      ["ema", "logger"],
+      ["logger", "tier-default"],
+      ["tier-default", "checkpointer"],
+      ["checkpointer", "tier-outermost"],
+    ] as const) {
+      expect(middle(inner), `${inner} in the middle of ${outer}`).toBeCloseTo(
+        middle(outer),
+        5,
+      );
+    }
+  });
+
   it("draws no bands when the tiers are not known", () => {
     const untiered = { ...GRAPH, nodes: GRAPH.nodes.map((item) => ({ ...item, tier: null })) } as ExecutionGraph;
     const plain = canvasLayout({ ...input, graph: untiered });
@@ -484,6 +501,23 @@ test("a change is this session's unless asked, and undone or discarded from the 
   fireEvent.click(within(await screen.findByRole("region", { name: "Changes" })).getByRole("button", { name: "Discard" }));
   await waitFor(() => expect(screen.queryByRole("region", { name: "Changes" })).toBeNull());
   expect(posted(sent, "/api/v1/session-edits")).toHaveLength(0);
+}, 15_000);
+
+test("one bar says which session it is and launches it; the legend shows when asked", async () => {
+  renderAt(`/sessions/${FILE}`, bridge());
+  const bar = await screen.findByLabelText("Session bar");
+  expect(within(bar).getByText(FILE)).toBeTruthy();
+  expect(within(bar).getByRole("button", { name: "Launch" })).toBeTruthy();
+  expect(
+    within(bar).getByRole("link", { name: "Edit as fields" }),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("Legend")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Legend" }));
+  expect(await screen.findByLabelText("Legend")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Hide legend" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Hide legend" })).toBeNull(),
+  );
 }, 15_000);
 
 test("a framework default says it is not written; a graph that cannot be planned says why", async () => {

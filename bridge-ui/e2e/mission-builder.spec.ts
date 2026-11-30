@@ -24,7 +24,7 @@ test("a mission file is built from a session file, previewed and saved", async (
   test.setTimeout(120_000);
   await page.goto(address);
   await expect(page).toHaveURL(/\/missions$/);
-  await page.getByRole("button", { name: "Missions" }).click();
+  await page.getByRole("button", { name: "Missions", exact: true }).click();
   await page.getByRole("region", { name: "Missions" }).getByText("Mission files").click();
   await page.getByLabel("Start from a session file").getByRole("link", { name: sessionFile }).click();
   await expect(page.getByText("New mission file")).toBeVisible();

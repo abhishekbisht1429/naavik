@@ -26,7 +26,8 @@ import {
   type ReactFlowInstance,
   useNodesState,
 } from "@xyflow/react";
-import { type CSSProperties, useCallback, useEffect, useMemo, useState } from "react";
+import { type CSSProperties,
+  type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
 import type { Point } from "./routes";
 import { type Across, type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, type Side, type Track, TRACK_GAP, TRACK_START } from "./canvas";
@@ -377,19 +378,42 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
 
 const LIT: CSSProperties = { outline: "3px solid var(--mantine-color-yellow-5)", outlineOffset: 2, borderRadius: "var(--mantine-radius-sm)" };
 
+/** How far past the drawing the view may go, and what is dragged. */
+const MARGIN = 400;
+
+function extentOf(nodes: CanvasNode[]): [[number, number], [number, number]] {
+  if (nodes.length === 0)
+    return [
+      [-MARGIN, -MARGIN],
+      [MARGIN, MARGIN],
+    ];
+  const left = Math.min(...nodes.map((node) => node.x));
+  const top = Math.min(...nodes.map((node) => node.y));
+  const right = Math.max(...nodes.map((node) => node.x + node.width));
+  const bottom = Math.max(...nodes.map((node) => node.y + node.height));
+  return [
+    [left - MARGIN, top - MARGIN],
+    [right + MARGIN, bottom + MARGIN],
+  ];
+}
+
 export default function SessionCanvas({
   session,
   nodes,
   edges,
   onOpen,
+  bar,
 }: {
   /** The session file: where its nodes were moved to is kept by it. */
   session: string;
+  /** What the page puts in the canvas's bar, left of its own controls. */
+  bar?: ReactNode;
   nodes: CanvasNode[];
   edges: CanvasEdge[];
   onOpen: (node: CanvasNode) => void;
 }) {
   const [needs, setNeeds] = useState(false);
+  const [legend, setLegend] = useState(false);
   const [focus, setFocus] = useState<Focus>(null);
   const [moved, setMoved] = useState<Moved>(() => readMoved(session));
   const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen));
@@ -414,7 +438,9 @@ export default function SessionCanvas({
   const visible = useMemo(
     () =>
       edges.filter(
-        (edge) => (needs || !edge.onRequest) && (!edge.whenPointed || edge.source === pointed || edge.target === pointed),
+        // What a node pointed at needs shows too, with the switch off.
+        (edge) => edge.source === pointed || edge.target === pointed ||
+          ((needs || !edge.onRequest) && !edge.whenPointed),
       ),
     [edges, needs, pointed],
   );
@@ -455,13 +481,24 @@ export default function SessionCanvas({
     () => (lit ? shown.map((node) => (lit.nodes.has(node.id) && node.type === "box" ? { ...node, style: LIT } : node)) : shown),
     [shown, lit],
   );
+  // The drawing and a margin around it: the view, and what is dragged, stay in it.
+  const bounds = useMemo(() => extentOf(nodes), [nodes]);
   return (
-    <Stack gap="xs" h="100%">
-      <Group gap="md">
+    <Stack gap={4} h="100%">
+      <Group gap="md"
+        wrap="nowrap"
+        justify="space-between"
+        aria-label="Session bar"
+      >
+        <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+          {bar}
+        </Group>
+        <Group gap="sm" wrap="nowrap" style={{ flexShrink: 0 }}>
         <Switch size="xs" label="Show what each step needs" checked={needs} onChange={(event) => setNeeds(event.currentTarget.checked)} />
         <Button size="compact-xs" variant="subtle" onClick={reset} disabled={Object.keys(moved).length === 0}>
           Reset layout
         </Button>
+        </Group>
       </Group>
       <div style={{ flex: 1, minHeight: 420 }} aria-label="Session canvas" role="figure">
         <ReactFlow
@@ -479,6 +516,8 @@ export default function SessionCanvas({
           nodesConnectable={false}
           fitView
           minZoom={0.2}
+          translateExtent={bounds}
+          nodeExtent={bounds}
           proOptions={{ hideAttribution: true }}
         >
           <Background gap={24} />
@@ -500,7 +539,16 @@ export default function SessionCanvas({
           </svg>
           <Controls showInteractive={false} />
           <Panel position="top-right">
-            <Paper withBorder p={6} w={250} aria-label="Legend">
+            <Button
+              size="compact-xs"
+              variant="default"
+              onClick={() => setLegend((open) => !open)}
+              aria-expanded={legend}
+            >
+              {legend ? "Hide legend" : "Legend"}
+            </Button>
+            {legend && (
+              <Paper withBorder p={6} w={250} mt={4} aria-label="Legend">
               <Stack gap={2}>
                 {LEGEND.map(([kind, label]) => (
                   <Group key={kind} gap={6} wrap="nowrap">
@@ -512,6 +560,7 @@ export default function SessionCanvas({
                 ))}
               </Stack>
             </Paper>
+            )}
           </Panel>
         </ReactFlow>
       </div>

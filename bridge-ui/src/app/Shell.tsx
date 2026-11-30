@@ -1,15 +1,17 @@
 /** The frame every page is in: a thin top bar (which repository, which
- * naavik, the pages used least), the page in the main area, and the tool
- * windows on the edges (`ToolWindowFrame`, `windows`). */
+ * naavik, the pages used least), the pages in tabs in the main area
+ * (`PageTabs`), and the tool windows on the edges (`ToolWindowFrame`,
+ * `windows`). */
 
 import { Group, Stack, Text, Title } from "@mantine/core";
-import { Link, Outlet } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 
 import { useDomain } from "../api/hooks";
 import { MissionWatches } from "../features/missions/notifications";
 import { ErrorPanel } from "../ui/ErrorPanel";
 import { AnchorLink } from "../ui/links";
 import { ToolWindowFrame } from "../ui/ToolWindowFrame";
+import { PageTabs } from "./PageTabs";
 import { TOOL_WINDOWS } from "./windows";
 
 /** Pages opened from the top bar: those used least (the others are tool
@@ -63,7 +65,7 @@ export function Shell() {
   }
   return (
     <ToolWindowFrame windows={TOOL_WINDOWS} header={<TopBar repository={meta.data?.repository} version={meta.data?.naavik_version} />}>
-      <Outlet />
+      <PageTabs />
       <MissionWatches />
     </ToolWindowFrame>
   );
@@ -74,7 +76,7 @@ export function NotFound() {
     <Stack>
       <Title order={3}>No such page</Title>
       <Text size="sm">
-        The control room has <Link to="/missions">missions</Link>, <Link to="/runs">runs</Link>,{" "}
+        The control room has <Link to="/missions">missions</Link>, <Link to="/runs">run records</Link>,{" "}{" "}
         <Link to="/configs">session files</Link> and <Link to="/operations">operations</Link>; the tool windows on the
         edges open them too.
       </Text>

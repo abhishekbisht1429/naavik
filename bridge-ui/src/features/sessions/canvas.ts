@@ -443,22 +443,27 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   const trackRoom = Math.max(0, ...farReads.map((read) => TRACK_START + tracks.get(read)!.track * TRACK_GAP + labelWidth(read.keys.join(", ")) + 8));
   const stepsHeight = stepNodes.reduce((sum, node) => sum + boxHeight(node), 0) + gapHeights.reduce((sum, gap) => sum + gap, 0);
   const sizes: { width: number; height: number }[] = [];
-  let width = stepWidth + trackRoom;
+  // The tracks' room on both sides, so that the steps are in the middle.
+  let width = stepWidth + 2 * trackRoom;
   let height = stepsHeight;
   for (const wrapper of [...wrappers].reverse()) {
     width = Math.max(width + 2 * FRAME_SIDE, boxWidth(wrapper.label) + 2 * FRAME_SIDE);
     height += HEAD + (wrapper.kind === "hook" ? FOOT : PAD);
     sizes.unshift({ width, height });
   }
-  let x = 0;
+  // Each frame in the middle of the one around it, the steps in the middle of the innermost.
   let y = top;
   let parent: string | undefined;
+  let around: { x: number; width: number } | undefined;
   wrappers.forEach((wrapper, at) => {
-    nodes.push({ ...wrapper, parent, x, y, ...sizes[at]! });
+    const size = sizes[at]!;
+    const left = around ? around.x + (around.width - size.width) / 2 : 0;
+    nodes.push({ ...wrapper, parent, x: left, y, ...size });
+    around = { x: left, width: size.width };
     parent = wrapper.id;
-    x += FRAME_SIDE;
     y += HEAD;
   });
+  const x = around ? around.x + (around.width - stepWidth) / 2 : 0;
   const middles = new Map<string, number>();
   const gapTops: number[] = [];
   stepNodes.forEach((node, at) => {
