@@ -5166,6 +5166,17 @@
           "cadence_unknown": {
             "type": "boolean",
             "title": "Cadence Unknown"
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
           }
         },
         "type": "object",
@@ -5181,7 +5192,8 @@
           "writes",
           "cadence",
           "keys_unknown",
-          "cadence_unknown"
+          "cadence_unknown",
+          "tier"
         ],
         "title": "ExecutionNodeView",
         "description": "A component of the session (`execution_graph.ExecutionNode`)."

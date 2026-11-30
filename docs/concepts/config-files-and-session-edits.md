@@ -49,7 +49,11 @@ and project kinds, recognized by the same parser `naavik launch` uses.
 runs: its components as nodes (`resource`, `hook`, `step`; each with what it
 requires, wraps, activates, reads and writes), edges between them
 (`requires`, `wraps`, `companion`, `reads`), and the order of every phase
-(`setup`, `steps`, `teardown`, ...). It is made by the same code that orders
+(`setup`, `steps`, `teardown`, ...). A hook's node says its tier
+(`outermost`, `default`): the iteration hooks are called tier by tier,
+outermost first, before the steps (`pre_iteration`), and in exactly the
+reverse order after them (`post_iteration`), so each wraps the ones called
+after it. It is made by the same code that orders
 a built session, and its `text()` is the execution graph a session prints at
 startup, so the text and any drawing of it cannot disagree.
 
@@ -127,13 +131,19 @@ refused. The control room's **New session** uses it.
 
 ## In the control room
 
-The control room shows the three as a **session canvas** (`/sessions/PATH`):
-the steps in a lane in the order they run, the other components above them
-grouped as **Shared** (their entry comes from a fragment, with how many
-sessions share it), **This session**, and **Framework defaults** (activated,
-not written), and a **Session settings** node. Clicking a node opens its
-form; a value of a shared component asks whether the change is for this
-session only (the default) or for every session sharing it. The **Changes**
-window lists the edit, each affected session's check, and saves it, every
-file at once or none; **Show source** shows the files it would write. See
+The control room shows the three as a **session canvas** (`/sessions/PATH`).
+On the left, the iteration runs top to bottom: the steps in the order they
+run, inside a frame per iteration hook (its name where its callback runs
+before the steps, again where it runs after them), the outermost frame the
+hook called first, the frames of each tier inside a band naming it. Above
+it, the hooks that run only around the session and a **Session settings**
+node. On the right, a panel per group of the other components (**Shared**:
+their entry comes from a fragment, with how many sessions share it; **This
+session**; **Framework defaults**: activated, not written), each laid out by
+what needs what. Every node can be dragged (kept per session in the
+browser; **Reset layout** forgets it). Clicking a node opens its form; a
+value of a shared component asks whether the change is for this session only
+(the default) or for every session sharing it. The **Changes** window lists
+the edit, each affected session's check, and saves it, every file at once or
+none; **Show source** shows the files it would write. See
 [`naavik bridge`](../reference/cli.md#naavik-bridge).

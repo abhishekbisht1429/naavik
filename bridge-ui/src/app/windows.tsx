@@ -4,6 +4,7 @@
  * lists to watch at the bottom. A feature adds a window by one entry. */
 
 import { Button, Group, Modal, SegmentedControl, Select, Stack, Text } from "@mantine/core";
+import { IconActivity, IconFileSettings, IconGitCompare, IconListDetails, IconRocket, IconTerminal2 } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -109,10 +110,10 @@ function MissionsWindow() {
 }
 
 export const TOOL_WINDOWS: ToolWindow[] = [
-  { id: "sessions", title: "Sessions", edge: "left", render: () => <SessionsWindow /> },
-  { id: "missions", title: "Missions", edge: "left", render: () => <MissionsWindow /> },
-  { id: LOGS, title: "Logs", edge: "right", contextual: true },
-  { id: CHANGES, title: "Changes", edge: "right", contextual: true },
-  { id: "operations", title: "Operations", edge: "right", render: () => <OperationsTable /> },
-  { id: "runs", title: "Runs", edge: "bottom", render: () => <RunsPage /> },
+  { id: "sessions", title: "Sessions", icon: IconFileSettings, edge: "left", render: () => <SessionsWindow /> },
+  { id: "missions", title: "Missions", icon: IconRocket, edge: "left", render: () => <MissionsWindow /> },
+  { id: LOGS, title: "Logs", icon: IconTerminal2, edge: "right", contextual: true },
+  { id: CHANGES, title: "Changes", icon: IconGitCompare, edge: "right", contextual: true },
+  { id: "operations", title: "Operations", icon: IconActivity, edge: "right", render: () => <OperationsTable /> },
+  { id: "runs", title: "Runs", icon: IconListDetails, edge: "bottom", render: () => <RunsPage /> },
 ];

@@ -190,3 +190,19 @@ def test_the_text_is_the_graph_as_a_session_prints_it(tmp_path):
         max_iterations=4).text()
     assert "  total: Step.eg_produce -> Hook.eg_watch, Step.eg_consume" in graph.text()
     assert "Step.eg_consume.run() [reads: total (as loss)]" in graph.text()
+
+
+def test_each_hook_says_its_tier_built_or_planned_and_the_outermost_are_called_first(tmp_path):
+    from naavik.session import plan_execution_graph
+
+    graph = _built(tmp_path).describe_execution_graph()
+    planned = plan_execution_graph({"session_config": {
+        "rng_seed": 1, "sessions_dir": str(tmp_path), "max_iterations": 4, "device": "cpu",
+        "components_package": "naavik.components.builtin"}})
+
+    for described in (graph, planned, ExecutionGraph.from_json(graph.as_json())):
+        assert described.node("checkpointer").tier == "outermost"
+        assert all(node.tier is None for node in described.nodes if node.category != "hook")
+        tiers = [described.node(call.node).tier for call in described.pre_iteration]
+        assert tiers == sorted(tiers, key=["outermost", "default"].index), tiers
+    assert graph.node("eg_watch").tier == "default" and graph.node("eg_timer").tier == "default"

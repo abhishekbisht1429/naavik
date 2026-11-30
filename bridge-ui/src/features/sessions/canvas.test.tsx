@@ -13,7 +13,7 @@ import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
-import { canvasLayout, type ExecutionGraph, sessionsSharing, SETTINGS } from "./canvas";
+import { boxWidth, canvasLayout, type ExecutionGraph, sessionsSharing, SETTINGS, tierTitle } from "./canvas";
 import { scopeOf } from "./SessionPage";
 
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
@@ -46,21 +46,43 @@ const GRAPH = {
   session_type: "training", max_iterations: 10, epochs: null, planned: true,
   nodes: [
     node("optimizer", "resource", "adam"),
-    node("logger", "hook", "console_logger", { keys_unknown: "its keys are set in its constructor" }),
+    node("model", "resource", "vit", { tier: null }),
+    node("checkpointer", "hook", "checkpointer", { tier: "outermost" }),
+    node("logger", "hook", "console_logger", { keys_unknown: "its keys are set in its constructor", tier: "default" }),
+    node("ema", "hook", "ema", { tier: "default" }),
+    node("timer", "hook", "timer", { tier: "default" }),
     node("train", "step", "train_step"),
     node("evaluate", "step", "eval_step"),
   ],
   edges: [
     { source: "train", target: "optimizer", kind: "requires", asked: "optimizer" },
+    { source: "optimizer", target: "model", kind: "requires", asked: "model" },
     { source: "evaluate", target: "train", kind: "reads", asked: "loss" },
+    { source: "ema", target: "logger", kind: "wraps", asked: "logger" },
   ],
-  role_bindings: [], consumer_bindings: [], imported: [], dataflow: [], setup: [], pre_iteration: [],
+  role_bindings: [], consumer_bindings: [], imported: [], dataflow: [],
+  setup: [
+    { node: "timer", method: "pre_session" },
+    { node: "checkpointer", method: "pre_session" },
+    { node: "model", method: "setup" },
+  ],
+  // The engine's one order of the iteration hooks, outermost first; after the steps, its reverse.
+  pre_iteration: [
+    { node: "checkpointer", method: "pre_iteration_callback" },
+    { node: "logger", method: "pre_iteration_callback" },
+    { node: "ema", method: "pre_iteration_callback" },
+  ],
   steps: [
     { node: "train", method: "step" },
     { node: "train", method: "after" },
     { node: "evaluate", method: "step" },
   ],
-  post_iteration: [], teardown: [], text: "",
+  post_iteration: [
+    { node: "ema", method: "post_iteration_callback" },
+    { node: "logger", method: "post_iteration_callback" },
+    { node: "checkpointer", method: "post_iteration_callback" },
+  ],
+  teardown: [], text: "",
 } as unknown as ExecutionGraph;
 
 const FILES = {
@@ -79,29 +101,78 @@ const FILES = {
 } as never;
 
 describe("the canvas laid out", () => {
-  const layout = canvasLayout({ graph: GRAPH, base: SESSION, sessionFile: FILE, components: COMPONENTS, files: FILES, changed: ["optimizer.lr", "train"] });
+  const input = { graph: GRAPH, base: SESSION, sessionFile: FILE, components: COMPONENTS, files: FILES, changed: ["optimizer.lr", "train"] };
+  const layout = canvasLayout(input);
   const byId = new Map(layout.nodes.map((item) => [item.id, item]));
+  const parentsOf = (id: string): string[] => {
+    const parent = byId.get(id)?.parent;
+    return parent ? [parent, ...parentsOf(parent)] : [];
+  };
+  const inside = (inner: string, outer: string) => {
+    const [a, b] = [byId.get(inner)!, byId.get(outer)!];
+    return a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width && a.y + a.height <= b.y + b.height;
+  };
 
-  it("puts the steps in a lane in the order they run, once each", () => {
+  it("puts the steps down a lane in the order they run, once each", () => {
     const steps = layout.nodes.filter((item) => item.kind === "step");
     expect(steps.map((item) => item.id)).toEqual(["train", "evaluate"]);
-    expect(new Set(steps.map((item) => item.y)).size).toBe(1);
-    expect(steps[0]!.x).toBeLessThan(steps[1]!.x);
-    expect(layout.edges.filter((edge) => edge.kind === "order").map((edge) => [edge.source, edge.target])).toEqual([["train", "evaluate"]]);
+    expect(steps[0]!.x).toBe(steps[1]!.x);
+    expect(steps[0]!.y + steps[0]!.height).toBeLessThan(steps[1]!.y);
+    expect(layout.edges.filter((edge) => edge.kind === "order")).toEqual([
+      { id: "order-train-evaluate", source: "train", target: "evaluate", kind: "order", from: "bottom", to: "top", onRequest: false },
+    ]);
   });
 
-  it("groups the others by where their entry comes from, above the lane", () => {
-    expect(byId.get("optimizer")).toMatchObject({ group: "shared", origin: SHARED, sharedWith: 1, changed: 1 });
-    expect(byId.get("logger")).toMatchObject({ group: "defaults", kind: "hook", keysUnknown: "its keys are set in its constructor" });
+  it("wraps the steps in a frame per iteration hook, the first called outermost, each tier in its band", () => {
+    expect(parentsOf("train")).toEqual(["ema", "logger", "tier-default", "checkpointer", "tier-outermost"]);
+    expect(layout.nodes.filter((item) => item.kind === "tier").map((item) => item.label)).toEqual(["Outermost tier", "Default tier"]);
+    for (const [inner, outer] of [["train", "ema"], ["evaluate", "ema"], ["ema", "logger"], ["logger", "tier-default"],
+      ["tier-default", "checkpointer"], ["checkpointer", "tier-outermost"]] as const) {
+      expect(inside(inner, outer), `${inner} inside ${outer}`).toBe(true);
+    }
+    expect(byId.get("logger")).toMatchObject({ kind: "hook", group: "defaults", tier: "default", keysUnknown: "its keys are set in its constructor" });
+  });
+
+  it("draws no bands when the tiers are not known", () => {
+    const untiered = { ...GRAPH, nodes: GRAPH.nodes.map((item) => ({ ...item, tier: null })) } as ExecutionGraph;
+    const plain = canvasLayout({ ...input, graph: untiered });
+    expect(plain.nodes.some((item) => item.kind === "tier")).toBe(false);
+    expect(plain.nodes.find((item) => item.id === "train")!.parent).toBe("ema");
+  });
+
+  it("puts a hook that runs only around the session above the iteration, and the settings first", () => {
+    expect(byId.get("timer")).toMatchObject({ kind: "session-hook" });
+    expect(byId.get("timer")!.parent).toBeUndefined();
+    expect(byId.get("timer")!.y + byId.get("timer")!.height).toBeLessThan(byId.get("tier-outermost")!.y);
+    expect(byId.get(SETTINGS)).toMatchObject({ kind: "settings", entry: ["session_config"], y: 0 });
+  });
+
+  it("puts the other components in a panel per group, what is needed below what needs it", () => {
+    expect(layout.nodes.filter((item) => item.kind === "panel").map((item) => item.label)).toEqual(["Shared", "Framework defaults"]);
+    expect(byId.get("optimizer")).toMatchObject({ kind: "resource", parent: "panel-shared", group: "shared", origin: SHARED, sharedWith: 1, changed: 1 });
+    expect(byId.get("model")).toMatchObject({ parent: "panel-defaults", group: "defaults" });
+    expect(inside("optimizer", "panel-shared") && inside("model", "panel-defaults")).toBe(true);
+    expect(byId.get("panel-shared")!.x).toBeGreaterThan(byId.get("tier-outermost")!.x + byId.get("tier-outermost")!.width);
+    const own = canvasLayout({ ...input, components: [...COMPONENTS, { instance: "model", component: "vit", path: ["model"] }],
+      base: { kind: "mapping", entries: [...(SESSION as { entries: unknown[] }).entries, { key: "model", node: mapping([["depth", scalar("12", "int", SHARED)]]) }] } as never });
+    const placed = new Map(own.nodes.map((item) => [item.id, item]));
+    expect(placed.get("optimizer")!.parent).toBe(placed.get("model")!.parent);
+    expect(placed.get("model")!.y).toBeGreaterThan(placed.get("optimizer")!.y + placed.get("optimizer")!.height);
     expect(byId.get("train")).toMatchObject({ group: "own", changed: 1 });
-    expect(layout.nodes.filter((item) => item.kind === "group").map((item) => item.label)).toEqual(["Shared", "Framework defaults"]);
-    expect(byId.get(SETTINGS)).toMatchObject({ kind: "settings", entry: ["session_config"] });
-    expect(byId.get("optimizer")!.y).toBeLessThan(byId.get("train")!.y);
   });
 
-  it("draws a read from the key's writer to its reader", () => {
-    expect(layout.edges.find((edge) => edge.kind === "reads")).toMatchObject({ source: "train", target: "evaluate", label: "loss" });
-    expect(layout.edges.find((edge) => edge.kind === "requires")).toMatchObject({ source: "train", target: "optimizer" });
+  it("draws a read from the key's writer to its reader; what a step needs only when asked", () => {
+    expect(layout.edges.find((edge) => edge.kind === "reads")).toMatchObject({ source: "train", target: "evaluate", label: "loss", from: "bottom", to: "top" });
+    expect(layout.edges.find((edge) => edge.id.startsWith("requires-train"))).toMatchObject({ target: "optimizer", from: "right", to: "left", onRequest: true });
+    expect(layout.edges.find((edge) => edge.id.startsWith("requires-optimizer"))).toMatchObject({ target: "model", onRequest: false });
+    expect(layout.edges.find((edge) => edge.kind === "wraps")).toMatchObject({ source: "ema", target: "logger", onRequest: false });
+  });
+
+  it("sizes a box for its whole name", () => {
+    expect(boxWidth("a")).toBe(170);
+    expect(boxWidth("gmm_object_patch_generator")).toBeGreaterThan("gmm_object_patch_generator".length * 7);
+    expect(boxWidth("x".repeat(200))).toBe(340);
+    expect(tierTitle("outermost")).toBe("Outermost tier");
   });
 
   it("knows the other sessions a shared file reaches, and a change's scope", () => {

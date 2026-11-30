@@ -1896,6 +1896,8 @@ export interface components {
             keys_unknown: string | null;
             /** Cadence Unknown */
             cadence_unknown: boolean;
+            /** Tier */
+            tier: string | null;
         };
         /**
          * ExperimentCheckpoint
