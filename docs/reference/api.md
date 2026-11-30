@@ -89,7 +89,10 @@ form, with `rest`, that form's other top-level keys, and
 in the earlier shape, `LoadedConfig` (`config` = `{"sessions": [session]}`,
 `sources` = `[sources]`). `LocalFiles` (default) and `RepositoryFiles(read)`
 are the readers; problems, including a file with several sessions, raise
-`ConfigFileError`. `check_no_interpolation` and
+`ConfigFileError`. `read_yaml(text)` gives the value any YAML text reads
+as in a session file (OmegaConf's reading: `3e-4` a float, a date a string,
+a key written twice refused; one scalar or an empty text too), raising
+`yaml.YAMLError`. `check_no_interpolation` and
 `unescape` are the `${` rules; see
 [Sharing configuration between files](../guide/04-configuration.md#sharing-configuration-between-files).
 
@@ -208,7 +211,7 @@ The engine monitors workers while leaving the context.
 | `naavik.launcher.actions.missions.mission_draft(session_file)` | A mission file's mapping that runs the session file as it is, as `naavik launch --session` makes it (its project's `quick_run_defaults`) |
 | `naavik.launcher.actions.missions.mission_files(repository_root)`, `save_mission_file(repository_root, path, mission, *, expected_sha256)` | The repository's mission files (top lists `jobs`); a mapping written as one, the file's comments and unchanged text kept, an existing one only when it is a mission file whose hash is `expected_sha256` (`PlanError`, a conflict, otherwise); never committed |
 | `naavik.launcher.config.address.address_of(session, path)` | The address a mission file's `overrides` / `vary` writes for a place of `session` (keys and list positions from its top): `Address(component, path)` inside a component listed in a group, else the top-level path, a list item by a plain key unique among its items (`name` first); None when the place is not there or no key names an item |
-| `naavik.yaml_edit.write_mapping(path, new, *, expected_sha256, check=None)` | A mapping written as a YAML file, by its differences from what the file holds: comments, order and the text of what is unchanged kept, a string the session loader would read as something else quoted; an existing file only with `expected_sha256`, its hash as read (`PlanError`, a conflict); `check(data)` may refuse the bytes first. Returns the content's sha256 |
+| `naavik.yaml_edit.write_mapping(path, new, *, expected_sha256, check=None)` | A mapping written as a YAML file, by its differences from what the file holds: comments, order and the text of what is unchanged kept, a string `read_yaml` would read as something else quoted; an existing file only with `expected_sha256`, its hash as read (`PlanError`, a conflict); `check(data)` may refuse the bytes first. Returns the content's sha256 |
 | `naavik.launcher.actions.experiments.fetch_destination(here)` | Where `naavik fetch` run in `here` puts the missions it fetches (`here/hpc-results`) |
 | `naavik.launcher.actions.experiments.mission_failures(mission, *, receipts_dir, selection, report)`, `error_signature(error)` | A mission's failed experiments grouped by how they failed, from `mission_status` (no log read): `MissionFailures(mission, groups, problem)`, the largest group first, each `FailureGroup(signature, experiments)` of `FailedExperiment(experiment, attempt, state, detail, error)`; the signature is the last line of the recorded error with paths, hex ids and numbers masked, or, without one, the state |
 | `naavik.launcher.actions.experiments.mission_gpu_hours(mission, *, receipts_dir, registry=None)` | A mission's GPU time from this machine's run registry: `MissionGpuHours(mission, gpu_hours, runs, experiments_with_runs, experiment_count, registry)`, each run a `RunGpuHours(run_id, experiment, attempt, gpus, state, gpu_hours, open_ended)`. HpcError for a malformed id or a registry turned off. |

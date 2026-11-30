@@ -17,7 +17,7 @@ from pathlib import Path
 
 import yaml
 
-from naavik.config_files import yaml_loader
+from naavik.config_files import read_yaml
 from naavik.launcher.errors import HpcError
 
 GROUP = "run"
@@ -45,7 +45,7 @@ def parse_override(text: str) -> dict:
     if not item["path"] or (colon and not component):
         raise HpcError(f"--override {text!r} must be PATH=VALUE or component:PATH=VALUE")
     try:
-        item["value"] = yaml.load(value, Loader=yaml_loader())     # as a session file reads it
+        item["value"] = read_yaml(value)     # as a session file reads it
     except yaml.YAMLError as error:
         raise HpcError(f"--override {text!r}: the value is not valid YAML ({error})") from None
     return item

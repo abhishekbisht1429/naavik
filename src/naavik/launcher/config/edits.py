@@ -35,7 +35,7 @@ from naavik.config_files import (
     LocalFiles,
     check_no_interpolation,
     load_session,
-    yaml_loader,
+    read_yaml,
 )
 from naavik.launcher import framework
 from naavik.launcher.config import address as addresses
@@ -85,7 +85,7 @@ def scalar_value(scalar: ScalarText) -> Any:
     if scalar.tag == "str":
         return scalar.text
     try:
-        value = yaml.load(scalar.text, Loader=yaml_loader())
+        value = read_yaml(scalar.text)
     except yaml.YAMLError as error:
         raise ValueError(f"{scalar.text!r} is not a YAML scalar ({error})") from None
     if _tag_of(value) != scalar.tag:
@@ -98,31 +98,43 @@ def scalar_texts(data: bytes) -> dict[Path, ScalarText]:
     """Every scalar of a session (or fragment) file, as written, by its path
     in the session (the earlier `sessions: [entry]` form read as its entry;
     `includes` left out)."""
-    root = yaml.compose(data.decode("utf-8"), Loader=yaml_loader())
+    text = data.decode("utf-8")
+    # The text as written from untyped nodes; what each reads as from the
+    # session read of the same text, at the same place.
+    root = yaml.compose(text, Loader=yaml.BaseLoader)
     found: dict[Path, ScalarText] = {}
     if root is None:
         return found
-    if isinstance(root, yaml.MappingNode):
-        for key, value in root.value:
-            if key.value == SESSIONS_KEY and isinstance(value, yaml.SequenceNode) and value.value:
-                root = value.value[0]
+    value = read_yaml(text)
+    if isinstance(root, yaml.MappingNode) and isinstance(value, dict):
+        for key, item in root.value:
+            if (key.value == SESSIONS_KEY and isinstance(item, yaml.SequenceNode) and item.value
+                    and isinstance(value.get(SESSIONS_KEY), list)):
+                root, value = item.value[0], value[SESSIONS_KEY][0]
                 break
-    _collect(root, (), found)
+    _collect(root, value, (), found)
     found = {path: text for path, text in found.items() if not path or path[0] != INCLUDES_KEY}
     return found
 
 
-def _collect(node, path: Path, found: dict) -> None:
-    if isinstance(node, yaml.MappingNode):
-        for key, value in node.value:
-            _collect(value, (*path, key.value), found)
-    elif isinstance(node, yaml.SequenceNode):
-        for index, value in enumerate(node.value):
-            _collect(value, (*path, index), found)
-    elif isinstance(node, yaml.ScalarNode):
-        tag = node.tag.rsplit(":", 1)[-1]
-        if tag in SCALAR_TAGS:
-            found[path] = ScalarText(node.value, tag)
+def _collect(node, value: Any, path: Path, found: dict) -> None:
+    """The scalars under `node`, each tagged as `value` (the read of the
+    same text) holds it there. Keys are kept as written; a `<<` merge key
+    is passed over, its values found where they are written."""
+    if isinstance(node, yaml.MappingNode) and isinstance(value, dict):
+        # Every key read as a string: each is its text. Otherwise a key is read as written.
+        as_written = all(isinstance(read, str) for read in value)
+        for key, item in node.value:
+            if key.value == "<<" and key.style is None:
+                continue
+            read_key = key.value if as_written else read_yaml(yaml.serialize(key, Dumper=yaml.BaseDumper))
+            if read_key in value:
+                _collect(item, value[read_key], (*path, key.value), found)
+    elif isinstance(node, yaml.SequenceNode) and isinstance(value, list):
+        for index, (item, read) in enumerate(zip(node.value, value)):
+            _collect(item, read, (*path, index), found)
+    elif isinstance(node, yaml.ScalarNode) and (tag := _tag_of(value)) is not None:
+        found[path] = ScalarText(node.value, tag)
 
 
 def _tag_of(value: Any) -> str | None:
@@ -154,7 +166,7 @@ def is_session_file(path: str | os.PathLike, *, reader: ConfigReader | None = No
     is not YAML, or cannot be read, is not."""
     reader = reader or LocalFiles()
     try:
-        top = yaml.load((reader.read(os.fspath(path)) or b"").decode("utf-8"), Loader=yaml_loader())
+        top = read_yaml(reader.read(os.fspath(path)) or b"")
     except (yaml.YAMLError, UnicodeDecodeError, ConfigFileError):
         return False
     if isinstance(top, dict) and isinstance(top.get(SESSIONS_KEY), list) and top[SESSIONS_KEY]:
@@ -340,7 +352,7 @@ def _conflicts(started: tuple[ConfigSource, ...], now: list[ConfigSource]):
 
 
 def _session_part(data: bytes) -> Any:
-    loaded = yaml.load(data.decode("utf-8"), Loader=yaml_loader()) or {}
+    loaded = read_yaml(data.decode("utf-8")) or {}
     if isinstance(loaded, dict) and isinstance(loaded.get(SESSIONS_KEY), list) and loaded[SESSIONS_KEY]:
         loaded = loaded[SESSIONS_KEY][0]
     if isinstance(loaded, dict):
@@ -560,7 +572,7 @@ class OverrideText:
             if self.scalar is not None:
                 entry["value"] = scalar_value(self.scalar)
             else:
-                entry["value"] = yaml.load(self.value_yaml, Loader=yaml_loader())
+                entry["value"] = read_yaml(self.value_yaml)
         except (ValueError, yaml.YAMLError) as error:
             message = f"overrides[{index}]: {error}"
             raise UnreadableEdit(message, (Problem(message, ProblemKind.INVALID_VALUE,
@@ -617,7 +629,7 @@ def overrides_from_text(edit: ConfigEdit, text: str, *,
     UnreadableEdit when `text` is no session."""
     base = resolve_or_refuse(edit.with_overrides(()), reader=reader, owned=()).session
     try:
-        edited = yaml.load(text, Loader=yaml_loader())
+        edited = read_yaml(text)
         texts = scalar_texts(text.encode("utf-8"))
     except yaml.YAMLError as error:
         raise UnreadableEdit(f"the session is not YAML: {error}") from None

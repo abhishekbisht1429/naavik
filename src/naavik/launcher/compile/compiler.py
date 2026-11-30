@@ -25,7 +25,7 @@ from naavik.config_files import (
     RepositoryFiles,
     check_no_interpolation,
     load_session,
-    yaml_loader,
+    read_yaml,
 )
 from naavik.launcher import EXECUTION_PROTOCOL_VERSION, task_module
 from naavik.launcher.config import address as addresses
@@ -202,7 +202,7 @@ def _load_yaml(data: bytes, source: str, problems: Problems, *, as_session_file:
     the mission file, whose overrides hold session values."""
     try:
         if as_session_file:
-            return yaml.load(data, Loader=yaml_loader())
+            return read_yaml(data)
         return yaml.safe_load(data)
     except yaml.YAMLError as error:
         problems.add(f"{source} is not valid YAML ({error})")
