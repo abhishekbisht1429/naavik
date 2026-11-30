@@ -83,12 +83,12 @@ def analysis_draft(body: AnalysisPicks, request: Request) -> Any:
 @domain_route(router, "/mission-files/{path:path}", MissionFileView)
 def mission_file(path: str, request: Request):
     """A mission file of the repository, as written and as its mapping."""
-    from naavik.config_files import yaml_loader
+    from naavik.config_files import read_yaml
 
     root = _root(request)
     file = _existing(writable_path(path, root), path)
     data = ConfinedFiles([root]).read(str(file)) or b""
-    mission = yaml.load(data, Loader=yaml_loader())
+    mission = read_yaml(data)
     return MissionFileView(path=_shown(str(file), root), sha256=hashlib.sha256(data).hexdigest(),
                            text=data.decode("utf-8"), mission=mission if isinstance(mission, dict) else {})
 

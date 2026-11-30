@@ -6,7 +6,7 @@ import hashlib
 import pytest
 import yaml
 
-from naavik.config_files import yaml_loader
+from naavik.config_files import read_yaml
 from naavik.launcher.errors import PlanError, ProblemKind
 from naavik.yaml_edit import write_mapping
 
@@ -29,7 +29,7 @@ def sha(text: str) -> str:
 
 
 def read(path):
-    return yaml.load(path.read_text(), Loader=yaml_loader())
+    return read_yaml(path.read_text())
 
 
 def test_only_what_differs_is_rewritten_and_every_comment_is_kept(tmp_path):

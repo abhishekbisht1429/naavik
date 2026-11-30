@@ -39,6 +39,7 @@ from typing import Any, Protocol
 
 import yaml
 from omegaconf import OmegaConf
+from omegaconf.errors import OmegaConfBaseException
 
 INCLUDES_KEY = "includes"
 #: The earlier form's top-level key: `sessions: [entry]`.
@@ -172,13 +173,28 @@ class RepositoryFiles:
         return resolved
 
 
-def yaml_loader():
-    """The YAML loader session files are read with (OmegaConf's: `3e-4` and
-    `1e3` are floats, unlike `yaml.safe_load`), for reading a config's text
-    exactly as `load_session` does."""
-    from omegaconf._utils import get_yaml_loader
-
-    return get_yaml_loader()
+def read_yaml(text: str | bytes) -> Any:
+    """The value the YAML `text` reads as in a session file: read by
+    OmegaConf, as `load_session` reads (`3e-4` is a float, unlike
+    `yaml.safe_load`; a date stays a string; a key written twice is
+    refused). Any top: a mapping, a list, one scalar (its quoting kept:
+    `'3e-4'` is a string), or None for an empty text. Raises
+    `yaml.YAMLError` for text that is not one YAML document."""
+    if isinstance(text, bytes):
+        text = text.decode("utf-8")
+    root = yaml.compose(text, Loader=yaml.BaseLoader)    # untyped: only its shape is used
+    if root is None:
+        return None
+    if isinstance(root, yaml.ScalarNode):
+        # OmegaConf reads only a mapping or a list: the scalar, as written,
+        # under one key (BaseDumper adds no tags, so its style is kept).
+        holder = yaml.MappingNode("tag:yaml.org,2002:map",
+                                  [(yaml.ScalarNode("tag:yaml.org,2002:str", "value"), root)])
+        return read_yaml(yaml.serialize(holder, Dumper=yaml.BaseDumper))["value"]
+    try:
+        return OmegaConf.to_container(OmegaConf.create(text), resolve=False)
+    except OmegaConfBaseException as error:     # YAML OmegaConf refuses (a `null` key, a set)
+        raise yaml.YAMLError(f"not readable as a config: {error}") from None
 
 
 def load_session(path: str | os.PathLike, *, reader: ConfigReader | None = None) -> LoadedSession:

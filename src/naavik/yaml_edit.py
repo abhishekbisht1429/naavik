@@ -1,8 +1,8 @@
 """Changing a YAML file the way a person would: only what changes is
 rewritten; the comments, order, quoting and text of everything else are
 kept (ruamel's round trip). Session files and mission files are written
-with it; both are read back with the session loader (`yaml_loader`), so a
-string that loader would read as something else is quoted.
+with it; both are read back as session files are (`read_yaml`), so a
+string that would read as something else is quoted.
 
 A file is never overwritten blindly: an existing one is replaced only when
 the caller gives the hash of the content it read (`check_target_file`)."""
@@ -17,7 +17,7 @@ from typing import Any
 
 import yaml
 
-from naavik.config_files import yaml_loader
+from naavik.config_files import read_yaml
 from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
 
 #: A place in a document: mapping keys and list indices.
@@ -82,7 +82,7 @@ def replace_file(path: str, data: bytes, expected_sha256: str | None) -> str:
 
 
 def written(value: Any) -> Any:
-    """`value` for ruamel to write so the session loader reads it back the
+    """`value` for ruamel to write so `read_yaml` reads it back the
     same: a string it would read as something else is quoted."""
     from ruamel.yaml.scalarstring import SingleQuotedScalarString
 
@@ -92,7 +92,7 @@ def written(value: Any) -> Any:
         return [written(item) for item in value]
     if isinstance(value, str):
         try:
-            reads = yaml.load(value, Loader=yaml_loader())
+            reads = read_yaml(value)
         except yaml.YAMLError:
             reads = None
         if reads != value or not value or value != value.strip():
@@ -202,7 +202,7 @@ def write_mapping(path: str | os.PathLike, new: Mapping, *, expected_sha256: str
                                  ProblemKind.INVALID_VALUE, Location(file=target))])
     _write_differences(document, _plain(document), dict(new), ())
     data = dumped(writer, document)
-    if yaml.load(data, Loader=yaml_loader()) != _plain(dict(new)):
+    if read_yaml(data) != _plain(dict(new)):
         raise PlanError([Problem(f"{target}: the file to write would not read back as given; "
                                  "nothing was written", ProblemKind.OTHER, Location(file=target))])
     if check is not None:

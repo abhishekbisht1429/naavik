@@ -253,7 +253,7 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
     the selected host, every check of a launch made: its experiments and its
     problems, nothing written or staged."""
     from naavik import yaml_edit
-    from naavik.config_files import yaml_loader
+    from naavik.config_files import read_yaml
     from naavik.launcher.compile.compiler import Selection, compile_plan, repository_problem
     from naavik.launcher.errors import PlanError, Problem, ProblemKind
 
@@ -265,7 +265,7 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
     committed = repository.read(repository.resolve("HEAD"), path)
     if committed is None:
         blocked.append(f"{path} is not committed; save and commit it to launch it")
-    elif yaml.load(committed, Loader=yaml_loader()) != yaml.load(data, Loader=yaml_loader()):
+    elif read_yaml(committed) != read_yaml(data):
         blocked.append(f"{path} differs from its committed version; save and commit it to launch it")
     if problem := repository_problem(repository, profile):
         blocked.append(problem)
@@ -435,7 +435,7 @@ def mission_files(repository_root: Path) -> list[str]:
     """The mission files of the repository at `repository_root`: every
     `.yaml` / `.yml` file of its working tree (tracked, or untracked and not
     ignored) whose top lists `jobs` (earlier: `groups`), relative to its root."""
-    from naavik.config_files import yaml_loader
+    from naavik.config_files import read_yaml
     from naavik.launcher.config.schema import PROJECT_FILE
 
     repository = GitRepository(Path(repository_root))
@@ -444,7 +444,7 @@ def mission_files(repository_root: Path) -> list[str]:
         if name == PROJECT_FILE:
             continue
         try:
-            top = yaml.load(Path(repository.root, name).read_bytes(), Loader=yaml_loader())
+            top = read_yaml(Path(repository.root, name).read_bytes())
         except (OSError, yaml.YAMLError, UnicodeDecodeError):
             continue
         if _is_mission_mapping(top):
@@ -465,7 +465,7 @@ def save_mission_file(repository_root: Path, path: str, mission: Mapping, *,
     (`yaml_edit.write_mapping`). A draft may have problems (preview says
     them); it must list `jobs`. Never commits. Returns the content's sha256."""
     from naavik import yaml_edit
-    from naavik.config_files import yaml_loader
+    from naavik.config_files import read_yaml
     from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
 
     target = Path(repository_root, path)
@@ -474,7 +474,7 @@ def save_mission_file(repository_root: Path, path: str, mission: Mapping, *,
                                  Location(path=("jobs",)))])
     if target.exists():
         try:
-            top = yaml.load(target.read_bytes(), Loader=yaml_loader())
+            top = read_yaml(target.read_bytes())
         except yaml.YAMLError:
             top = None
         if not _is_mission_mapping(top):
