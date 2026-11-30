@@ -132,16 +132,23 @@ refused. The control room's **New session** uses it.
 ## In the control room
 
 The control room shows the three as a **session canvas** (`/sessions/PATH`).
-On the left, the iteration runs top to bottom: the steps in the order they
-run, inside a frame per iteration hook (its name where its callback runs
-before the steps, again where it runs after them), the outermost frame the
-hook called first, the frames of each tier inside a band naming it. Above
-it, the hooks that run only around the session and a **Session settings**
-node. On the right, a panel per group of the other components (**Shared**:
-their entry comes from a fragment, with how many sessions share it; **This
-session**; **Framework defaults**: activated, not written), each laid out by
-what needs what. Every node can be dragged (kept per session in the
-browser; **Reset layout** forgets it). Clicking a node opens its form; a
+At the top, a **Session settings** node and the hooks that run only around
+the session. Below them, a panel per group of the other components (**This
+session** first, right above the steps; **Shared**: their entry comes from a
+fragment, with how many sessions share it; **Framework defaults**:
+activated, not written), each laid out by what needs what. Below the
+panels, the iteration runs top to bottom: the steps in the order they run,
+inside a frame per iteration hook (its name where its callback runs before
+the steps, again where it runs after them), the outermost frame the hook
+called first, the frames of each tier inside a band naming it. A key a step
+reads from the step just before it is named on the arrow between them; a
+read from further away runs on its own track right of the steps, its label
+in a gap between steps, the gaps as tall as their labels need. A hook's
+reads from the steps, and which hook wraps which, are drawn while you point
+at the hook; pointing at any node or edge brings out its edges and the
+nodes they join. Every node can be dragged, but not out of the frame or
+panel it is in (kept per session in the browser; **Reset layout** forgets
+it). Clicking a node opens its form; a
 value of a shared component asks whether the change is for this session only
 (the default) or for every session sharing it. The **Changes** window lists
 the edit, each affected session's check, and saves it, every file at once or

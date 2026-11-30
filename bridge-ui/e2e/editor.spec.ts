@@ -110,6 +110,24 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   await expect(reset).toBeEnabled();
   await reset.click();
   await expect(reset).toBeDisabled();
+  // A step cannot be dragged out of the hook around it.
+  const step = canvas.locator('.react-flow__node[data-id="integration_train"]');
+  const frame = (await canvas.locator('.react-flow__node[data-id="forward_context"]').boundingBox())!;
+  const at = (await step.boundingBox())!;
+  await page.mouse.move(at.x + 8, at.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 900, at.y + 700, { steps: 10 });
+  await page.mouse.up();
+  const kept = (await step.boundingBox())!;
+  expect(kept.x + kept.width).toBeLessThanOrEqual(frame.x + frame.width + 1);
+  expect(kept.y + kept.height).toBeLessThanOrEqual(frame.y + frame.height + 1);
+  // Pointing at a step brings out the steps it is linked to.
+  const linked = canvas.locator('.react-flow__node[data-id="integration_data"]');
+  await step.hover();
+  await expect(linked).toHaveCSS("outline-style", "solid");
+  await page.mouse.move(5, 5);
+  await expect(linked).toHaveCSS("outline-style", "none");
+  await reset.click();
   await settings.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Form")).toBeVisible();
