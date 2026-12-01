@@ -129,6 +129,8 @@ class ExecutionNodeView(FromDomain):
     cadence_unknown: bool
     #: A hook's tier (`outermost`, `default`): None for anything else.
     tier: str | None
+    #: Why its values are refused (an edit's graph places it anyway); None: they parse.
+    config_problem: str | None = None
 
 
 class ExecutionEdgeView(FromDomain):
@@ -210,12 +212,18 @@ def execution_graph(path: str, request: Request):
 def edited_execution_graph(edit: Edit, request: Request) -> Any:
     """The execution graph the session an edit makes would build (its
     overrides over its base, as `/configs/resolve` makes it), worked out as
-    a saved file's is; refused (PlanError) while the edit does not apply."""
+    a saved file's is, with what of it applies (`/configs/resolve` says what
+    does not). A component whose values its schema refuses is still placed,
+    its node's `config_problem` saying why; refused (PlanError) when a file
+    it started from changed since, or the session cannot be planned."""
     from naavik.components.isolated_project import plan_execution_graph
+    from naavik.launcher.errors import PlanError
 
     root = _root(request)
-    session = edits.resolve_or_refuse(edit.domain(root), reader=ConfinedFiles([root]), owned=()).session
-    graph = plan_execution_graph(root, session)
+    resolved = edits.resolve(edit.domain(root), reader=ConfinedFiles([root]), owned=())
+    if resolved.conflict:
+        raise PlanError(list(resolved.problems))
+    graph = plan_execution_graph(root, resolved.session, keep_invalid_components=True)
     return ExecutionGraphView.model_validate({**graph.as_json(), "text": graph.text()})
 
 

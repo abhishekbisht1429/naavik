@@ -2279,7 +2279,7 @@
           "sessions"
         ],
         "summary": "Edited Execution Graph",
-        "description": "The execution graph the session an edit makes would build (its\noverrides over its base, as `/configs/resolve` makes it), worked out as\na saved file's is; refused (PlanError) while the edit does not apply.",
+        "description": "The execution graph the session an edit makes would build (its\noverrides over its base, as `/configs/resolve` makes it), worked out as\na saved file's is, with what of it applies (`/configs/resolve` says what\ndoes not). A component whose values its schema refuses is still placed,\nits node's `config_problem` saying why; refused (PlanError) when a file\nit started from changed since, or the session cannot be planned.",
         "operationId": "edited_execution_graph_api_v1_session_edits_execution_graph_post",
         "requestBody": {
           "content": {
@@ -5767,6 +5767,17 @@
               }
             ],
             "title": "Tier"
+          },
+          "config_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Problem"
           }
         },
         "type": "object",
@@ -5783,7 +5794,8 @@
           "cadence",
           "keys_unknown",
           "cadence_unknown",
-          "tier"
+          "tier",
+          "config_problem"
         ],
         "title": "ExecutionNodeView",
         "description": "A component of the session (`execution_graph.ExecutionNode`)."

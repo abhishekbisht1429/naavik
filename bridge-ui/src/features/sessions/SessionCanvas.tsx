@@ -35,7 +35,7 @@ import { type CSSProperties,
 
 import type { Point } from "./routes";
 import { styleNonce } from "../../ui/nonce";
-import { type Across, type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, PIN_GAP, type Side, type Track, TRACK_GAP, TRACK_START } from "./canvas";
+import { type Across, type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, type Side, type Track, TRACK_GAP, TRACK_START } from "./canvas";
 import { type Category, describePin, type Pin, type PinState, type Wiring } from "./wiring";
 
 type Data = { node: CanvasNode; onOpen: (node: CanvasNode) => void; editing?: boolean };
@@ -78,10 +78,10 @@ const ROLE_COLOUR = "var(--mantine-color-cyan-6)";
 
 const PIN_SIZE = 10;
 
-/** The input pins on a node's left side and its output pin on its right
+/** The input pins along a node's top edge and its output pin at its bottom
  * (edit mode): filled when wired, hollow when filled as the session says
  * (grey: by a component of its name; cyan: by a role) or by nothing (red). */
-function Pins({ node, top = 0 }: { node: CanvasNode; top?: number }) {
+function Pins({ node }: { node: CanvasNode }) {
   const context = useContext(WiringContext);
   if (!context?.editing || node.kind === "role") return null;
   const pins = context.wiring.pins.get(node.id) ?? [];
@@ -89,7 +89,7 @@ function Pins({ node, top = 0 }: { node: CanvasNode; top?: number }) {
   return (
     <>
       {pins.map((pin, at) => (
-        <Handle key={pin.name} id={pinHandle(pin.name)} type="target" position={Position.Left}
+        <Handle key={pin.name} id={pinHandle(pin.name)} type="target" position={Position.Top}
           title={`${pin.name} (${pin.category}${pin.local ? ", local" : ""}): ${describePin(pin)}`}
           aria-label={`Pin ${node.id}.${pin.name}`}
           onClick={(event) => {
@@ -97,13 +97,13 @@ function Pins({ node, top = 0 }: { node: CanvasNode; top?: number }) {
             context.onPin(node.id, pin);
           }}
           style={{
-            top: top + PIN_GAP * (at + 1), width: PIN_SIZE, height: PIN_SIZE, cursor: "pointer",
+            left: `${(100 * (at + 1)) / (pins.length + 1)}%`, width: PIN_SIZE, height: PIN_SIZE, cursor: "pointer",
             background: pin.state === "wired" ? PIN_COLOURS.wired : "var(--mantine-color-body)",
             border: `2px ${pin.local ? "dotted" : "solid"} ${PIN_COLOURS[pin.state]}`,
           }} />
       ))}
       {output && (
-        <Handle id={OUT} type="source" position={Position.Right} title={`${node.id}: drag onto a pin it fits`}
+        <Handle id={OUT} type="source" position={Position.Bottom} title={`${node.id}: drag onto a pin it fits`}
           aria-label={`Output ${node.id}`}
           style={{ width: PIN_SIZE, height: PIN_SIZE, background: "var(--mantine-color-blue-6)", border: "2px solid var(--mantine-color-body)" }} />
       )}
@@ -208,8 +208,13 @@ function Chips({ node }: { node: CanvasNode }) {
         </Badge>
       )}
       {node.draft && (
-        <Badge size="xs" variant="outline" color="orange" title="Added by the edit; drawn in its place once the session plans">
-          not planned yet
+        <Badge size="xs" variant="outline" color="red" title="Added by the edit; drawn in its place once the edit plans">
+          not placed
+        </Badge>
+      )}
+      {node.problems && (
+        <Badge size="xs" variant="filled" color="red" title={node.problems.join("\n")}>
+          needs fixing
         </Badge>
       )}
       {node.changed > 0 && (
@@ -242,8 +247,9 @@ function Box({ data }: NodeProps<Node<Data>>) {
         py={6}
         style={{
           background: unfilledRole ? undefined : FILL[node.kind],
-          border: node.role ? `3px double ${unfilledRole ? "var(--mantine-color-red-6)" : ROLE_COLOUR}`
-            : `1px ${node.draft ? "dashed" : "solid"} var(--mantine-color-default-border)`,
+          border: node.problems ? `2px ${node.draft ? "dashed" : "solid"} var(--mantine-color-red-6)`
+            : node.role ? `3px double ${unfilledRole ? "var(--mantine-color-red-6)" : ROLE_COLOUR}`
+              : `1px solid var(--mantine-color-default-border)`,
           borderRadius: "var(--mantine-radius-sm)",
         }}
       >
@@ -286,13 +292,14 @@ function Frame({ data }: NodeProps<Node<Data>>) {
       style={{
         width: node.width,
         height: node.height,
-        border: node.role ? `4px double ${ROLE_COLOUR}` : "2px solid var(--mantine-color-grape-5)",
+        border: node.problems ? "2px solid var(--mantine-color-red-6)"
+          : node.role ? `4px double ${ROLE_COLOUR}` : "2px solid var(--mantine-color-grape-5)",
         borderRadius: "var(--mantine-radius-md)",
         position: "relative",
       }}
     >
       <Handles />
-      <Pins node={node} top={FRAME_HEAD} />
+      <Pins node={node} />
       <Group gap={6} px={8} h={FRAME_HEAD} wrap="nowrap" align="center">
         <UnstyledButton aria-label={`Open ${node.label}`} onClick={() => onOpen(node)}>
           <Text size="xs" fw={700} c="grape" style={{ whiteSpace: "nowrap" }}>

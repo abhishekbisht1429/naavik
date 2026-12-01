@@ -143,12 +143,21 @@ def test_an_override_removing_a_value_leaves_it_out(repository, api):
 @pytest.mark.parametrize("override", [
     {"path": "session_config.max_iterations"},
     {"path": "session_config.max_iterations", "value": {"text": "5", "tag": "int"}, "remove": True},
-    {"path": "session_config.max_iterations", "value": {"text": "yes", "tag": "int"}},
-    {"path": "model", "value_yaml": "{depth: [unclosed"},
 ])
 def test_an_override_that_is_not_one_value_is_refused(repository, api, override):
     response = api.post("/api/v1/configs/resolve", json=edit_of(config(api), override))
     assert (response.status_code, response.json()["code"]) == (422, "invalid_request")
+
+
+@pytest.mark.parametrize("override", [
+    {"path": "session_config.max_iterations", "value": {"text": "yes", "tag": "int"}},
+    {"path": "model", "value_yaml": "{depth: [unclosed"},
+])
+def test_a_value_that_does_not_read_is_reported_and_the_edit_still_resolves(repository, api, override):
+    response = api.post("/api/v1/configs/resolve", json=edit_of(config(api), override))
+    assert response.status_code == 200, response.text
+    (problem,) = response.json()["problems"]
+    assert problem["kind"] == "invalid_value" and problem["message"].startswith("overrides[0]: ")
 
 
 def test_an_edit_whose_include_changed_since_it_started_is_a_conflict(repository, api):
@@ -233,13 +242,13 @@ def test_a_sessions_components_are_listed_with_what_implements_them(api, reposit
         ["optimizer", "data_manager", "logger#2"]
 
 
-def test_a_value_that_does_not_read_as_its_tag_is_refused_where_it_goes(api, repository):
+def test_a_value_that_does_not_read_as_its_tag_is_reported_where_it_goes(api, repository):
     read = api.get("/api/v1/configs/configs/base.yaml").json()
     edit = {"base_file": "configs/base.yaml",
             "sources": [{"path": s["path"], "sha256": s["sha256"]} for s in read["sources"]],
             "overrides": [{"path": "optimizer.optimizer.kwargs.lr", "value": {"text": "fast", "tag": "float"}}]}
     response = api.post("/api/v1/configs/resolve", json=edit)
-    assert (response.status_code, response.json()["code"]) == (422, "invalid_request")
+    assert response.status_code == 200, response.text
     (problem,) = response.json()["problems"]
     assert problem["kind"] == "invalid_value" and "not float" in problem["message"]
     assert problem["location"] == {"file": None, "path": ["optimizer", "optimizer", "kwargs", "lr"]}

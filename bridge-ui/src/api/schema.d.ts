@@ -709,7 +709,10 @@ export interface paths {
          * Edited Execution Graph
          * @description The execution graph the session an edit makes would build (its
          *     overrides over its base, as `/configs/resolve` makes it), worked out as
-         *     a saved file's is; refused (PlanError) while the edit does not apply.
+         *     a saved file's is, with what of it applies (`/configs/resolve` says what
+         *     does not). A component whose values its schema refuses is still placed,
+         *     its node's `config_problem` saying why; refused (PlanError) when a file
+         *     it started from changed since, or the session cannot be planned.
          */
         post: operations["edited_execution_graph_api_v1_session_edits_execution_graph_post"];
         delete?: never;
@@ -2153,6 +2156,8 @@ export interface components {
             cadence_unknown: boolean;
             /** Tier */
             tier: string | null;
+            /** Config Problem */
+            config_problem: string | null;
         };
         /**
          * ExperimentCheckpoint

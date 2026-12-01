@@ -272,10 +272,15 @@ a change does not apply yet, a value still to be filled in, say):
 
 - **Insert** lists the catalog by category (steps, hooks, resources), the
   project's components apart from the framework's, and adds the one picked
-  as an empty entry. Until the session plans with it (a value it requires
-  still to be filled in, say), it is drawn apart as *added, not planned yet*.
-- Each dependency a component declares is an **input pin** on its left,
-  every component has an **output pin** on its right. A pin says how it is
+  as an empty entry, drawn at once where it goes: a step in the iteration
+  among the hooks around it, a hook around the steps, a resource outside.
+- A component with something wrong (a value it requires still to be filled
+  in, a value that does not read) is drawn **red**, *needs fixing* saying
+  what; the rest of the edit still applies. Saving, **Launch** and **New
+  mission** wait until none is red, naming the components to fix. Only an
+  edit that cannot be planned at all leaves what it adds apart, *not placed*.
+- Each dependency a component declares is an **input pin** along its top,
+  every component has an **output pin** at its bottom. A pin says how it is
   filled: wired here, by a role, automatically by a component of its name,
   or not at all (the session then refuses to build). There are no optional
   dependencies: every pin must be filled.

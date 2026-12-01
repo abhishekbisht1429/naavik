@@ -25,7 +25,7 @@ import { Form } from "../configs/Form";
 import { addressOf, changeText, type Override, type Path, withOverride, withoutOverride } from "../configs/session";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { OperationAction } from "../operations/OperationAction";
-import { type CanvasNode, canvasLayout, GROUP_TITLES, sessionsSharing } from "./canvas";
+import { type CanvasNode, canvasLayout, componentProblems, GROUP_TITLES, sessionsSharing } from "./canvas";
 import { InsertPicker } from "./InsertPicker";
 import { PinDialog } from "./PinDialog";
 import type { CanvasWiring, FillerChoice } from "./SessionCanvas";
@@ -230,6 +230,7 @@ function Review({
   saving,
   saveError,
   onSave,
+  fixFirst = [],
   onDiscard,
   onReset,
   onUndoMove,
@@ -243,6 +244,8 @@ function Review({
   saving: boolean;
   saveError: Parameters<typeof ErrorPanel>[0]["error"] | null;
   onSave: () => void;
+  /** Components marked red: saving waits until they are fixed. */
+  fixFirst?: string[];
   onDiscard: () => void;
   onReset: (address: string) => void;
   onUndoMove: (entry: string) => void;
@@ -312,13 +315,18 @@ function Review({
         </Stack>
       )}
       {saveError && <ErrorPanel error={saveError} title="Nothing was saved" />}
+      {fixFirst.length > 0 && (
+        <Text size="sm" c="red" aria-label="Fix before saving">
+          Fix the components marked red first: {fixFirst.join(", ")}
+        </Text>
+      )}
       <Group justify="space-between">
         <Switch size="xs" label="Show source" checked={source} onChange={(event) => setSource(event.currentTarget.checked)} />
         <Group gap="xs">
           <Button size="xs" variant="default" onClick={onDiscard}>
             Discard
           </Button>
-          <Button size="xs" onClick={onSave} loading={saving} disabled={waiting || !plan?.saveable}>
+          <Button size="xs" onClick={onSave} loading={saving} disabled={waiting || !plan?.saveable || fixFirst.length > 0}>
             Save
           </Button>
         </Group>
@@ -346,6 +354,8 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const [picker, setPicker] = useState<{ only?: Category; into?: { consumer: string; pin: string } } | null>(null);
   const [pinOpen, setPinOpen] = useState<{ consumer: string; pin: Pin } | null>(null);
   const [open, setOpen] = useState<CanvasNode | null>(null);
+  // Launch or New mission asked while components need fixing: say which.
+  const [fixFirst, setFixFirst] = useState(false);
   const graph = useDomain("/api/v1/sessions/{path}/execution-graph", { params: { path: { path: view.path } } });
   const files = useDomain("/api/v1/config-graph", {});
   const { catalog } = useCatalog(view.session);
@@ -433,6 +443,21 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
       },
     });
 
+  // What the edit adds that is not drawn in its place (the edit does not plan at all).
+  const unplaced = useMemo(
+    () => (editMode && drawnGraph ? current.components.filter((item) => !drawnGraph.nodes.some((node) => node.name === item.instance)) : []),
+    [editMode, drawnGraph, current],
+  );
+  // What is wrong with each component of the edit: drawn red; using or launching the session waits for it.
+  const faulty = useMemo(
+    () => editing && resolved.data
+      ? componentProblems(current.components, drawnGraph === edited.data ? drawnGraph?.nodes ?? [] : [], resolved.data.problems, {
+          instances: unplaced.map((item) => item.instance),
+          why: `not placed: the edit does not plan (${String((edited.error as { message?: string } | null)?.message ?? "")})`,
+        })
+      : new Map<string, string[]>(),
+    [editing, resolved.data, current, drawnGraph, edited.data, edited.error, unplaced],
+  );
   const layout = useMemo(
     () =>
       drawnGraph
@@ -443,15 +468,16 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             components: drawnFrom.components,
             files: files.data,
             changed: overrides.map((override) => override.path),
-            // What the edit adds, drawn apart until it plans; the unfilled roles; the pins.
-            drafts: editMode ? current.components.filter((item) => !drawnGraph.nodes.some((node) => node.name === item.instance)) : [],
+            // What the edit adds, drawn apart while the edit does not plan; the unfilled roles; the pins.
+            drafts: unplaced,
+            problemsOf: faulty,
             kindOf: (component) => categoryOf(catalog.components.get(component)?.kind),
             roleOf: wiring.roleOf,
             unfilledRoles: wiring.roles.filter((role) => !role.filler && role.used).map(({ name, category }) => ({ name, category })),
             pinsOf: editMode ? new Map([...wiring.pins].map(([instance, pins]) => [instance, pins.length])) : undefined,
           })
         : null,
-    [drawnGraph, drawnFrom, view.path, files.data, overrides, editMode, current, catalog, wiring],
+    [drawnGraph, drawnFrom, view.path, files.data, overrides, editMode, unplaced, faulty, catalog, wiring],
   );
   const waiting = request !== settledRequest || planned.isFetching;
   useToolWindowContent(
@@ -467,6 +493,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         saving={save.isPending}
         saveError={save.error}
         onSave={onSave}
+        fixFirst={[...faulty.keys()]}
         onDiscard={discard}
         onReset={onReset}
         onUndoMove={onUndoMove}
@@ -493,8 +520,12 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
           {graph.data.session_type}
         </Badge>
       )}
-      <OperationAction kind="launch" request={{ edit }} label="Launch" variant="filled" size="compact-xs"
-        disabled={problems.length > 0 || Boolean(graph.error)} />
+      {faulty.size > 0 ? (
+        <Button variant="filled" size="compact-xs" onClick={() => setFixFirst(true)}>Launch</Button>
+      ) : (
+        <OperationAction kind="launch" request={{ edit }} label="Launch" variant="filled" size="compact-xs"
+          disabled={problems.length > 0 || Boolean(graph.error)} />
+      )}
       <Tooltip label={editMode ? "Stop editing the canvas" : "Edit the canvas: add, wire and remove components"}>
         <ActionIcon size="sm" variant={editMode ? "filled" : "subtle"} aria-label="Edit the canvas" aria-pressed={editMode}
           onClick={() => setEditMode((on) => !on)}>
@@ -507,9 +538,15 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         </Button>
       )}
       <Tooltip label="New mission from it">
-        <ActionIconLink to="/mission-files/new" search={{ from: view.path }} variant="subtle" size="sm" aria-label="New mission from it">
-          <IconRocket size={16} />
-        </ActionIconLink>
+        {faulty.size > 0 ? (
+          <ActionIcon variant="subtle" size="sm" aria-label="New mission from it" onClick={() => setFixFirst(true)}>
+            <IconRocket size={16} />
+          </ActionIcon>
+        ) : (
+          <ActionIconLink to="/mission-files/new" search={{ from: view.path }} variant="subtle" size="sm" aria-label="New mission from it">
+            <IconRocket size={16} />
+          </ActionIconLink>
+        )}
       </Tooltip>
       <Tooltip label="Edit as fields">
         <ActionIconLink to="/configs/$" params={{ _splat: view.path }} variant="subtle" size="sm" aria-label="Edit as fields">
@@ -527,6 +564,22 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
           Drawn as last planned (what the edit adds, apart): the edit does not plan yet:{" "}
           {String((edited.error as { message?: string }).message ?? edited.error)}
         </Text>
+      )}
+      {fixFirst && faulty.size > 0 && (
+        <Alert color="red" withCloseButton onClose={() => setFixFirst(false)} title="Fix the components marked red first"
+          aria-label="Fix the components marked red first">
+          <Group gap={6}>
+            {[...faulty.keys()].map((instance) => (
+              <Button key={instance} size="compact-xs" variant="light" color="red" ff="monospace"
+                onClick={() => {
+                  const node = layout?.nodes.find((item) => item.id === instance);
+                  if (node) setOpen(node);
+                }}>
+                {instance}
+              </Button>
+            ))}
+          </Group>
+        </Alert>
       )}
       {graph.error ? (
         <>

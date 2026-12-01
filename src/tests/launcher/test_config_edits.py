@@ -570,6 +570,22 @@ def test_a_value_that_does_not_read_is_refused_where_it_goes_in_the_session():
     assert refused.value.problems[0].location is None
 
 
+def test_a_value_that_does_not_read_is_reported_by_resolve_and_the_others_still_apply(base):
+    from naavik.config_files.edits import OverrideText, override_entries_keeping_unreadable, resolve_or_refuse
+
+    overrides = override_entries_keeping_unreadable([
+        OverrideText("optimizer.lr", scalar=ScalarText("", "float")),
+        OverrideText("session_config.rng_seed", scalar=ScalarText("7", "int"))])
+    edit = start_edit(base, overrides=overrides)
+    result = resolve(edit)
+    (problem,) = result.problems
+    assert problem.message.startswith("overrides[0]: ") and problem.location.path == ("optimizer", "lr")
+    assert result.session["session_config"]["rng_seed"] == 7
+    assert result.origins[("session_config", "rng_seed")].override == 1
+    with pytest.raises(PlanError):
+        resolve_or_refuse(edit)
+
+
 def test_a_session_written_as_text_is_the_overrides_from_its_base(base):
     from naavik.launcher.config.edits import OverrideText, overrides_from_text
 

@@ -13,7 +13,7 @@ import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
-import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, sessionsSharing, SETTINGS, tierTitle } from "./canvas";
+import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, sessionsSharing, SETTINGS, tierTitle, componentProblems } from "./canvas";
 import { crossings, overlaps, type Point } from "./routes";
 import { scopeOf } from "./SessionPage";
 import { sessionConfigSchema } from "../configs/catalog";
@@ -626,7 +626,13 @@ test("in edit mode components are inserted, wired by their pins and removed; a r
       catalogEntry("timer", "hook", "framework", [], "Times each iteration"),
     ]);
     if (url.pathname === "/api/v1/catalog/roles") return json([{ name: "optimizer", kind: "resource", description: null, deprecated: null }]);
-    if (url.pathname === "/api/v1/session-edits/execution-graph") return json(GRAPH);
+    if (url.pathname === "/api/v1/session-edits/execution-graph") {
+      // Planned with what the edit adds, in its place; adam's values still to fill in.
+      const adds = (request.body as { overrides: { path: string; value_yaml?: string }[] }).overrides.some((item) => item.path === "adam");
+      const resource = GRAPH.nodes.find((node) => node.category === "resource")!;
+      return json(adds ? { ...GRAPH, nodes: [...GRAPH.nodes, { ...resource, name: "adam", id: "Resource.adam", component: "adam",
+        config_problem: "Invalid adam config: missing required keys ['lr']" }] } : GRAPH);
+    }
     if (url.pathname === "/api/v1/configs/resolve") {
       // The session the edit makes: with the components it adds.
       const added = (request.body as { overrides: { path: string; value_yaml?: string }[] }).overrides
@@ -646,8 +652,14 @@ test("in edit mode components are inserted, wired by their pins and removed; a r
   expect(within(picker).getByLabelText("Hooks: Framework components")).toBeTruthy();
   expect(within(picker).getByLabelText("Steps: Project components")).toBeTruthy();
   fireEvent.click(within(picker).getByRole("button", { name: "Insert adam" }));
-  // Drawn at once, apart, until the edit plans.
-  expect(await screen.findByText("not planned yet", {}, { timeout: 4000 })).toBeTruthy();
+  // Drawn in its place, red while its values are still to fill in.
+  expect(await screen.findByText("needs fixing", {}, { timeout: 4000 })).toBeTruthy();
+  expect(await canvasNode("adam")).toBeTruthy();
+  expect(screen.queryByText("not placed")).toBeNull();
+  // Launching waits: it says what to fix first.
+  fireEvent.click(screen.getByRole("button", { name: "Launch" }));
+  const fix = await screen.findByLabelText("Fix the components marked red first");
+  expect(within(fix).getByRole("button", { name: "adam" })).toBeTruthy();
   await waitFor(() => expect(posted(sent, "/api/v1/session-edits/execution-graph").length).toBeGreaterThan(0));
   expect((posted(sent, "/api/v1/session-edits/execution-graph").at(-1)?.body as { overrides: unknown[] }).overrides).toContainEqual(
     { path: "adam", value_yaml: "{}" });
@@ -665,3 +677,14 @@ test("in edit mode components are inserted, wired by their pins and removed; a r
   fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove from the session" }));
   expect(await within(changes).findByText("evaluate")).toBeTruthy();
 }, 20_000);
+
+describe("what is wrong with an edit's components", () => {
+  it("gathers each one's refused values, the edit's problems inside its entry, and why it is not placed", () => {
+    const components = [{ instance: "adam", component: "adam", path: ["adam"] }, { instance: "timer", component: "timer", path: ["hooks", "timer"] }];
+    const found = componentProblems(components, [{ name: "adam", config_problem: "missing lr" }, { name: "timer", config_problem: null }], [
+      { message: "overrides[1]: '' reads as null, not int", kind: "invalid_value", location: { path: ["hooks", "timer", "call_every"] } as never },
+      { message: "elsewhere", kind: "invalid_value", location: { path: ["session_config", "rng_seed"] } as never },
+    ], { instances: ["adam"], why: "not placed" });
+    expect(Object.fromEntries(found)).toEqual({ adam: ["missing lr", "not placed"], timer: ["overrides[1]: '' reads as null, not int"] });
+  });
+});

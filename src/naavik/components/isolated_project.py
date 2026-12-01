@@ -97,8 +97,10 @@ def read_catalog(repository: str | os.PathLike, *, session_type: str = TRAINING_
 
 
 def plan_execution_graph(repository: str | os.PathLike, config: Mapping, *,
-                         session_type: str | None = None, timeout: float = DEFAULT_TIMEOUT):
-    """`naavik.session.plan_execution_graph(config, session_type)` with
+                         session_type: str | None = None, keep_invalid_components: bool = False,
+                         timeout: float = DEFAULT_TIMEOUT):
+    """`naavik.session.plan_execution_graph(config, session_type,
+    keep_invalid_components=...)` with
     `repository`'s code, in a separate process (or kept, while the code is
     unchanged). PlanError when it refuses the config (its message: what
     building would raise, or why the config cannot be planned);
@@ -106,7 +108,9 @@ def plan_execution_graph(repository: str | os.PathLike, config: Mapping, *,
     ProjectCodeTimeout when it took over `timeout` s."""
     from naavik.components.execution_graph import ExecutionGraph
 
-    return _asked(repository, "execution_graph", {"config": config, "session_type": session_type},
+    return _asked(repository, "execution_graph",
+                  {"config": config, "session_type": session_type,
+                   "keep_invalid_components": keep_invalid_components},
                   timeout, "the execution graph", ProjectCodeError, ProjectCodeTimeout,
                   ExecutionGraph.from_json)
 
@@ -235,12 +239,13 @@ def _catalog(session_type: str, components_package: str | None) -> dict:
     }}
 
 
-def _execution_graph(config: Mapping, session_type: str | None) -> dict:
+def _execution_graph(config: Mapping, session_type: str | None,
+                     keep_invalid_components: bool = False) -> dict:
     from naavik.session import plan_execution_graph as plan
     from naavik.session.components import ImportsNotPlanned
 
     try:
-        graph = plan(config, session_type)
+        graph = plan(config, session_type, keep_invalid_components=keep_invalid_components)
     except ImportError as error:
         return {"error": f"cannot import the session's components package: {error}"}
     except ImportsNotPlanned as reason:

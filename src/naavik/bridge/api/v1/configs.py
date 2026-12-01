@@ -304,7 +304,8 @@ class Edit(ApiModel):
         sources = tuple(ConfigSource(str(confined(source.path, [root], what="config")),
                                      source.sha256, None) for source in self.sources)
         return edits.ConfigEdit(str(base), sources,
-                                edits.override_entries(override.domain() for override in self.overrides))
+                                edits.override_entries_keeping_unreadable(
+                                    override.domain() for override in self.overrides))
 
 
 class ResolvedView(ApiModel):

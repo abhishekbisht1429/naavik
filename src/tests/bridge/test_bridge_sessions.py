@@ -103,9 +103,31 @@ def test_the_execution_graph_of_an_edit_not_saved_is_planned_from_it(api, reposi
     names = {node["name"] for node in response.json()["nodes"]}
     saved = {node["name"] for node in api.get("/api/v1/sessions/configs/a.yaml/execution-graph").json()["nodes"]}
     assert "timer" not in saved and names == saved | {"timer"}
-    refused = api.post("/api/v1/session-edits/execution-graph", json={
-        **body, "overrides": [{"path": "checkpointer.checkpoint_every", "value": {"text": "often", "tag": "int"}}]})
-    assert refused.status_code == 422, refused.text
+    # A value that does not read is reported by /configs/resolve; the rest of the edit is still planned.
+    unreadable = {**body, "overrides": [*body["overrides"],
+                                        {"path": "checkpointer.checkpoint_every", "value": {"text": "often", "tag": "int"}}]}
+    planned = api.post("/api/v1/session-edits/execution-graph", json=unreadable)
+    assert planned.status_code == 200, planned.text
+    assert "timer" in {node["name"] for node in planned.json()["nodes"]}
+    (problem,) = api.post("/api/v1/configs/resolve", json=unreadable).json()["problems"]
+    assert problem["message"].startswith("overrides[1]: ") and "not int" in problem["message"]
+
+
+def test_an_edit_with_a_component_still_to_fill_in_is_planned_with_it_in_place(api, repository):
+    started = edit(api)
+    body = {"base_file": "configs/a.yaml", "sources": started["sources"],
+            "overrides": [{"path": "timer", "value_yaml": "{}"},
+                          {"path": "checkpointer.checkpoint_every", "value": {"text": "", "tag": "int"}}]}
+
+    response = api.post("/api/v1/session-edits/execution-graph", json=body)
+
+    assert response.status_code == 200, response.text
+    timer = next(node for node in response.json()["nodes"] if node["name"] == "timer")
+    assert "call_every" in timer["config_problem"]
+    resolved = api.post("/api/v1/configs/resolve", json=body).json()
+    assert "timer" in {item["instance"] for item in resolved["components"]}
+    (problem,) = resolved["problems"]
+    assert problem["message"].startswith("overrides[1]: ")
 
 
 def test_a_shared_change_is_planned_where_the_value_is_set(api, repository):
