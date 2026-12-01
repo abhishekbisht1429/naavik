@@ -6,9 +6,9 @@
  * it -- every file it writes at once, or none. */
 
 import { ActionIcon, Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Paper, Radio, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
-import { IconForms, IconPlus, IconRocket } from "@tabler/icons-react";
+import { IconArrowBackUp, IconArrowForwardUp, IconForms, IconPlus, IconRocket } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { useDomain, useDomainChange, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
@@ -48,6 +48,15 @@ function issueSummary(message: string): string {
 export type Scope = "this_session" | "shared";
 /** A component's entry moved: into a shared fragment, or back into the session's own file. */
 export type Move = Model<"ShareComponentView"> | Model<"KeepInThisSessionView">;
+
+type EditSnapshot = {
+  overrides: Override[];
+  scopes: Record<string, Scope>;
+  moves: Move[];
+  includes: string[];
+  addedFor: Record<string, string>;
+  layout: string | null;
+};
 
 /** What `move` does, in words. */
 export function moveText(move: Move): string {
@@ -385,6 +394,58 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const [moves, setMoves] = useState<Move[]>([]);
   // Shared component files the session is about to include (paths from the repository's root).
   const [includes, setIncludes] = useState<string[]>([]);
+  const [addedFor, setAddedFor] = useState<Record<string, string>>({});
+  const [history, setHistory] = useState<{ past: EditSnapshot[]; future: EditSnapshot[] }>({ past: [], future: [] });
+  const [canvasRevision, setCanvasRevision] = useState(0);
+  const checkpointQueued = useRef(false);
+  const layoutKey = `naavik.canvas.v1:${view.path}`;
+  const snapshot = (layout = localStorage.getItem(layoutKey)): EditSnapshot =>
+    ({ overrides, scopes, moves, includes, addedFor, layout });
+  /** A click can change several fields; record its prior state only once. */
+  const checkpoint = (layout?: string | null) => {
+    if (checkpointQueued.current) return;
+    checkpointQueued.current = true;
+    queueMicrotask(() => { checkpointQueued.current = false; });
+    const before = snapshot(layout);
+    setHistory((items) => ({ past: [...items.past, before], future: [] }));
+  };
+  const restore = (saved: EditSnapshot) => {
+    setOverrides(saved.overrides);
+    setScopes(saved.scopes);
+    setMoves(saved.moves);
+    setIncludes(saved.includes);
+    setAddedFor(saved.addedFor);
+    if (saved.layout === null) localStorage.removeItem(layoutKey);
+    else localStorage.setItem(layoutKey, saved.layout);
+    setCanvasRevision((value) => value + 1);
+  };
+  const undo = () => {
+    const previous = history.past.at(-1);
+    if (!previous) return;
+    const current = snapshot();
+    setHistory({ past: history.past.slice(0, -1), future: [current, ...history.future] });
+    restore(previous);
+  };
+  const redo = () => {
+    const next = history.future[0];
+    if (!next) return;
+    const current = snapshot();
+    setHistory({ past: [...history.past, current], future: history.future.slice(1) });
+    restore(next);
+  };
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.isContentEditable || target?.closest("input, textarea, [role='textbox']")) return;
+      const back = event.key.toLowerCase() === "z" && !event.shiftKey;
+      const forward = (event.key.toLowerCase() === "z" && event.shiftKey) || event.key.toLowerCase() === "y";
+      if (back && history.past.length) { event.preventDefault(); undo(); }
+      else if (forward && history.future.length) { event.preventDefault(); redo(); }
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  });
   // Edit mode: components added, wired, removed, roles bound, on the canvas.
   // One mode: the canvas is always editable; what is changed waits in Changes until saved.
   const editMode = true;
@@ -433,9 +494,9 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const drawnGraph = editing && edited.data && resolved.data ? edited.data : graph.data;
   const drawnFrom = drawnGraph === graph.data ? view : current;
 
-  const onOverride = useCallback((override: Override) => setOverrides((items) => withOverride(items, override)), []);
-  const onReset = useCallback((address: string) => setOverrides((items) => withoutOverride(items, address)), []);
-  const onMove = useCallback((move: Move) => setMoves((items) => [...items.filter((item) => item.entry !== move.entry), move]), []);
+  const onOverride = (override: Override) => { checkpoint(); setOverrides((items) => withOverride(items, override)); };
+  const onReset = (address: string) => { checkpoint(); setOverrides((items) => withoutOverride(items, address)); };
+  const onMove = (move: Move) => { checkpoint(); setMoves((items) => [...items.filter((item) => item.entry !== move.entry), move]); };
   const apply = (changes: Changes) => {
     for (const override of changes.overrides) onOverride(override);
     for (const address of changes.resets) onReset(address);
@@ -460,7 +521,6 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     return wiringOf([...current.components, ...unwritten], current.session, catalog, present);
   }, [current, drawnGraph, catalog, unwritten]);
   // Dependencies added from a pin, each for its consumer (the canvas draws them above it).
-  const [addedFor, setAddedFor] = useState<Record<string, string>>({});
   const componentOf = (instance: string) => current.components.find((item) => item.instance === instance);
   /** The component a change is made to, its entry written first when it is not yet (from the values
    * it has); the same entry written again stays where it is, before what is changed under it. */
@@ -497,9 +557,10 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
       }
     },
   };
-  const onUndoMove = useCallback((entry: string) => setMoves((items) => items.filter((item) => item.entry !== entry)), []);
+  const onUndoMove = (entry: string) => { checkpoint(); setMoves((items) => items.filter((item) => item.entry !== entry)); };
   const pending = overrides.length + moves.length + includes.length;
   const discard = () => {
+    checkpoint();
     setOverrides([]);
     setScopes({});
     setMoves([]);
@@ -510,6 +571,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     save.mutate({ ...request, allow_invalid_sessions: true }, {
       onSuccess: () => {
         discard();
+        setHistory({ past: [], future: [] });
         for (const key of FILE_QUERIES) void queries.invalidateQueries({ queryKey: [key] });
         void queries.invalidateQueries({ queryKey: ["/api/v1/sessions/{path}/execution-graph"] });
         onSaved();
@@ -594,7 +656,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         onReset={onReset}
         onUndoMove={onUndoMove}
         includes={includes}
-        onUndoInclude={(file) => setIncludes((items) => items.filter((item) => item !== file))}
+        onUndoInclude={(file) => { checkpoint(); setIncludes((items) => items.filter((item) => item !== file)); }}
       />
   );
   const problems = [...(planned.data?.problems ?? []), ...(planned.error?.problems ?? [])];
@@ -630,6 +692,12 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         aria-expanded={pending > 0 && changesOpen}>
         {pending ? `Changes · ${pending}` : "No changes"}
       </Button>
+      <Tooltip label="Undo">
+        <ActionIcon size="sm" variant="subtle" aria-label="Undo" onClick={undo} disabled={!history.past.length}><IconArrowBackUp size={16} /></ActionIcon>
+      </Tooltip>
+      <Tooltip label="Redo">
+        <ActionIcon size="sm" variant="subtle" aria-label="Redo" onClick={redo} disabled={!history.future.length}><IconArrowForwardUp size={16} /></ActionIcon>
+      </Tooltip>
       <Tooltip label="New mission from it">
         {faulty.size > 0 ? (
           <ActionIcon variant="subtle" size="sm" aria-label="New mission from it" onClick={() => setFixFirst(true)}>
@@ -699,10 +767,11 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
           }
         >
           <Group align="stretch" wrap="nowrap" style={{ flex: 1, minHeight: 0 }}>
-          <div style={{ flex: 1, minWidth: 0 }}><SessionCanvas session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={(node) => (node.kind === "role" && node.role ? setRoleOpen(node.role) : setOpen(node))} bar={bar}
+          <div style={{ flex: 1, minWidth: 0 }}><SessionCanvas key={canvasRevision} session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={(node) => (node.kind === "role" && node.role ? setRoleOpen(node.role) : setOpen(node))} bar={bar}
             editing={editMode}
             wiring={canvasWiring}
             addedFor={addedFor}
+            onLayoutAction={(before) => checkpoint(before)}
             onWire={(filler, consumer, pin) => {
               const into = writing(consumer);
               if (into) apply(wire(into, pin, filler));
@@ -741,7 +810,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             apply(removal(view.session, current.session, current.components, componentOf(open.id)!));
             setOpen(null);
           } : undefined}
-          onScope={(entry, scope) => setScopes((items) => ({ ...items, [entry]: scope }))}
+          onScope={(entry, scope) => { checkpoint(); setScopes((items) => ({ ...items, [entry]: scope })); }}
           onClose={() => setOpen(null)}
         />
       )}
@@ -752,6 +821,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         shared={sharedFiles}
         included={new Set([...view.sources.map((source) => source.path), ...includes])}
         onPickShared={(file, instance) => {
+          checkpoint();
           setIncludes((items) => (items.includes(file) ? items : [...items, file]));
           const into = picker?.into && instance ? writing(picker.into.consumer) : undefined;
           if (into && instance) {

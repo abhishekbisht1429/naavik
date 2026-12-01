@@ -708,6 +708,7 @@ export default function SessionCanvas({
   onWire,
   onRemove,
   addedFor = {},
+  onLayoutAction,
 }: {
   /** The session file: where its nodes were moved to is kept by it. */
   session: string;
@@ -726,6 +727,8 @@ export default function SessionCanvas({
   onRemove?: (ids: string[]) => void;
   /** Dependencies just added, each for its consumer: drawn above it (once, as if moved there). */
   addedFor?: Record<string, string>;
+  /** A user move, resize, or reset begins; the previous layout joins edit history. */
+  onLayoutAction?: (before: string | null) => void;
 }) {
   const [legend, setLegend] = useState(false);
   const [focus, setFocus] = useState<Focus>(null);
@@ -834,12 +837,15 @@ export default function SessionCanvas({
     }
     return next;
   }, [nodes, onOpen]);
-  const onResized = useCallback((id: string, placed: Placed) => keep((items) => {
+  const onResized = useCallback((id: string, placed: Placed) => {
+    onLayoutAction?.(localStorage.getItem(storageKey(session)));
+    keep((items) => {
     const node = nodes.find((item) => item.id === id);
     const before = { width: Math.max(node?.width ?? 0, items[id]?.width ?? 0), height: Math.max(node?.height ?? 0, items[id]?.height ?? 0) };
     const smaller = (placed.width ?? before.width) < before.width - 0.5 || (placed.height ?? before.height) < before.height - 0.5;
     return withGrown({ ...items, [id]: placed }, smaller ? id : undefined);
-  }), [keep, withGrown, nodes]);
+    });
+  }, [keep, withGrown, nodes, onLayoutAction, session]);
   const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen, editing, onResized));
   useEffect(() => setShown(drawn(nodes, moved, onOpen, editing, onResized)), [nodes, moved, onOpen, editing, onResized, setShown]);
   // Only while dragged: a parent cannot be made smaller than a child that grows it.
@@ -848,16 +854,20 @@ export default function SessionCanvas({
     setShown((items) => items.map((item) => (ids.has(item.id) && item.parentId ? { ...item, expandParent: true } : item)));
   }, [setShown]);
   const onNodeDragStop = useCallback(
-    (_event: unknown, node: Node<Data>, dragged: Node<Data>[]) => keep((items) => {
+    (_event: unknown, node: Node<Data>, dragged: Node<Data>[]) => {
+      onLayoutAction?.(localStorage.getItem(storageKey(session)));
+      keep((items) => {
       const next = { ...items };
       // Moved, a frame or area keeps the size it was made.
       for (const each of dragged.length ? dragged : [node]) next[each.id] = { ...next[each.id], ...each.position };
       return withGrown(next);
-    }),
-    [keep, withGrown],
+      });
+    },
+    [keep, withGrown, onLayoutAction, session],
   );
   const [flow, setFlow] = useState<ReactFlowInstance<Node<Data>> | null>(null);
   const reset = () => {
+    onLayoutAction?.(localStorage.getItem(storageKey(session)));
     localStorage.removeItem(storageKey(session));
     setMoved({});
     // Back where the layout put them, all in view.
