@@ -8,6 +8,7 @@ import { useContext } from "react";
 import { CampaignPage } from "../features/campaigns/CampaignPage";
 import { CampaignsPage } from "../features/campaigns/CampaignsPage";
 import { ComparisonsPage } from "../features/comparisons/ComparisonsPage";
+import { ComponentsPage } from "../features/components/ComponentsPage";
 import { comparisonSearch } from "../features/comparisons/search";
 import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
 import { ExperimentPage } from "../features/experiments/ExperimentPage";
@@ -92,6 +93,10 @@ const experiment = createRoute({
     const params = experiment.useParams();
     return <ExperimentPage key={`${params.mission}/${params._splat}`} mission={params.mission} experiment={params._splat ?? ""} />;
   },
+});
+
+const components = createRoute({
+  getParentRoute: () => root, path: "/components", staticData: { title: () => "Components" }, component: ComponentsPage,
 });
 
 const runs = createRoute({ getParentRoute: () => root, path: "/runs", staticData: { title: () => "Run records" }, component: RunsPage });
@@ -216,6 +221,7 @@ export const routeTree = root.addChildren([
   home,
   campaigns,
   campaign,
+  components,
   missions,
   annotated,
   mission,

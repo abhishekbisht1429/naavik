@@ -3,84 +3,23 @@
  * left, logs and what is long-running on the right (the full height), the
  * lists to watch at the bottom. A feature adds a window by one entry. */
 
-import { Button, Group, Modal, SegmentedControl, Select, Stack, Text } from "@mantine/core";
-import { IconActivity, IconFlag, IconGitCompare, IconListDetails, IconRocket } from "@tabler/icons-react";
-import { useNavigate } from "@tanstack/react-router";
+import { Button, Group, Modal, Stack, Text } from "@mantine/core";
+import { IconActivity, IconFlag, IconGitCompare, IconListDetails, IconPuzzle } from "@tabler/icons-react";
 import { useState } from "react";
 
-import { useDomain, usePaged } from "../api/hooks";
-import { NewCampaign } from "../features/campaigns/CampaignsPage";
-import { MissionFilesPage } from "../features/missionFiles/MissionFilesPage";
-import { REFRESH_MS } from "../features/missions/MissionsPage";
+import { useDomain } from "../api/hooks";
+import { usedBy } from "../features/campaigns/campaigns";
+import { NewCampaign, SharedComponents } from "../features/campaigns/CampaignsPage";
+import { NewComponent } from "../features/components/ComponentsPage";
+import { useComponentsPackage, useProjectCatalog } from "../features/components/projectCatalog";
 import { OperationsTable } from "../features/operations/OperationsPage";
 import { RunsPage } from "../features/runs/RunsPage";
-import { nameOf } from "../features/sessions/sessions";
 import { ErrorPanel } from "../ui/ErrorPanel";
 import { AnchorLink } from "../ui/links";
-import { StateBadge } from "../ui/StateBadge";
 import type { ToolWindow } from "../ui/ToolWindowFrame";
 
 /** The ids of the windows a page gives something to show. */
 export const CHANGES = "changes";
-
-function LaunchedMissions() {
-  const missions = usePaged("/api/v1/missions", { params: { query: {} } }, { refetchInterval: REFRESH_MS });
-  if (missions.error) return <ErrorPanel error={missions.error} />;
-  const rows = missions.pages.flatMap((page) => page.items);
-  return (
-    <Stack gap={4} aria-label="Launched missions">
-      {rows.length === 0 && (
-        <Text size="sm" c="dimmed">
-          no missions launched
-        </Text>
-      )}
-      {rows.map((row) => (
-        <Stack key={row.mission} gap={0}>
-          <AnchorLink to="/missions/$mission" params={{ mission: row.mission }} size="sm" ff="monospace" truncate>
-            {row.mission}
-          </AnchorLink>
-          <StateBadge state={row.status} />
-        </Stack>
-      ))}
-    </Stack>
-  );
-}
-
-/** A new mission: the session it starts from, picked by name; then the builder. */
-function NewMission({ onClose }: { onClose: () => void }) {
-  const graph = useDomain("/api/v1/config-graph", {});
-  const navigate = useNavigate();
-  const [session, setSession] = useState<string | null>(null);
-  const sessions = (graph.data?.files ?? []).filter((file) => file.kind === "session");
-  return (
-    <Stack>
-      {graph.error && <ErrorPanel error={graph.error} />}
-      <Select
-        label="Session"
-        description="what its experiments start from"
-        searchable
-        data-autofocus
-        data={sessions.map((file) => ({ value: file.path, label: `${nameOf(file.path)} · ${file.path}` }))}
-        value={session}
-        onChange={setSession}
-      />
-      <Group justify="flex-end">
-        <Button variant="default" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button
-          disabled={session === null}
-          onClick={() => {
-            onClose();
-            void navigate({ to: "/mission-files/new", search: { from: session! } });
-          }}
-        >
-          Build it
-        </Button>
-      </Group>
-    </Stack>
-  );
-}
 
 /** The campaigns, each opening its page; New campaign. */
 function CampaignsWindow() {
@@ -119,35 +58,35 @@ function CampaignsWindow() {
   );
 }
 
-function MissionsWindow() {
-  const [shown, setShown] = useState<"launched" | "files">("launched");
+/** The components window: the repository's shared components (each with
+ * what it defines and what uses it), New component, and the Components page. */
+function ComponentsWindow() {
+  const outside = useDomain("/api/v1/outside-campaigns", {});
+  const graph = useDomain("/api/v1/config-graph", {});
+  const [componentsPackage] = useComponentsPackage();
+  const { components } = useProjectCatalog(componentsPackage);
   const [creating, setCreating] = useState(false);
+  const shared = outside.data?.shared_components ?? [];
   return (
-    <Stack gap="sm">
-      <Button size="xs" variant="light" onClick={() => setCreating(true)}>
-        New mission
-      </Button>
-      <Modal opened={creating} onClose={() => setCreating(false)} title="New mission" overlayProps={{ blur: 2 }}>
-        <NewMission onClose={() => setCreating(false)} />
+    <Stack gap="xs">
+      <Group gap="xs">
+        <Button size="compact-xs" variant="light" onClick={() => setCreating(true)}>New component</Button>
+        <AnchorLink to="/components" size="xs">All components, by campaign and session</AnchorLink>
+      </Group>
+      <Text size="xs" fw={700} c="dimmed" tt="uppercase">Shared by every campaign</Text>
+      {outside.error && <ErrorPanel error={outside.error} />}
+      {outside.data && shared.length === 0 && <Text size="sm" c="dimmed">none yet</Text>}
+      <SharedComponents paths={shared} users={(path) => usedBy(graph.data?.files ?? [], graph.data?.references ?? [], path)} />
+      <Modal opened={creating} onClose={() => setCreating(false)} title="New component" size="xl">
+        <NewComponent catalog={components} onClose={() => setCreating(false)} />
       </Modal>
-      <SegmentedControl
-        size="xs"
-        aria-label="Missions shown"
-        data={[
-          { value: "launched", label: "Launched" },
-          { value: "files", label: "Mission files" },
-        ]}
-        value={shown}
-        onChange={(value) => setShown(value as "launched" | "files")}
-      />
-      {shown === "launched" ? <LaunchedMissions /> : <MissionFilesPage />}
     </Stack>
   );
 }
 
 export const TOOL_WINDOWS: ToolWindow[] = [
   { id: "campaigns", title: "Campaigns", icon: IconFlag, edge: "left", render: () => <CampaignsWindow /> },
-  { id: "missions", title: "Missions", icon: IconRocket, edge: "left", render: () => <MissionsWindow /> },
+  { id: "components", title: "Components", icon: IconPuzzle, edge: "left", render: () => <ComponentsWindow /> },
   { id: CHANGES, title: "Changes", icon: IconGitCompare, edge: "right", contextual: true },
   { id: "operations", title: "Operations", icon: IconActivity, edge: "right", render: () => <OperationsTable /> },
   { id: "runs", title: "Run records", icon: IconListDetails, edge: "bottom", render: () => <RunsPage /> },

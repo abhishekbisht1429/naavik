@@ -168,7 +168,7 @@ export function CampaignPage({ name }: { name: string }) {
                 Sessions <Badge size="xs" variant="default">{data.sessions.length}</Badge>
               </Tabs.Tab>
               <Tabs.Tab value="shared">
-                Shared <Badge size="xs" variant="default">{data.shared_components.length}</Badge>
+                Shared components <Badge size="xs" variant="default">{data.shared_components.length}</Badge>
               </Tabs.Tab>
               <Tabs.Tab value="launches">Launches</Tabs.Tab>
             </Tabs.List>

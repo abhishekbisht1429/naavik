@@ -1,0 +1,282 @@
+/** Components: every registered component (Catalog: by category, the
+ * project's apart from the framework's), the configured ones by scope (the
+ * repository's shared components, a campaign's, or one session's, each
+ * with its level and the file it is in), and New component: a registered
+ * component's values, filled in a form, saved as a shared component file. */
+
+import { Badge, Button, Divider, Group, Modal, Select, Stack, Switch, Table, Tabs, Text, TextInput, Title } from "@mantine/core";
+import { IconPlus } from "@tabler/icons-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { useDomain, useDomainChange } from "../../api/hooks";
+import { ErrorPanel } from "../../ui/ErrorPanel";
+import { AnchorLink } from "../../ui/links";
+import { usedBy } from "../campaigns/campaigns";
+import { SharedComponents } from "../campaigns/CampaignsPage";
+import type { CatalogComponent } from "../configs/catalog";
+import { originFiles } from "../sessions/canvas";
+import { FILE_QUERIES } from "../sessions/SessionList";
+import { type Category, categoryOf } from "../sessions/wiring";
+import { useComponentsPackage, useProjectCatalog } from "./projectCatalog";
+import { fieldsOf, type SchemaField, valuesOf } from "./schemaForm";
+
+const SECTIONS: [Category, string, string][] = [
+  ["step", "Steps", "blue"],
+  ["hook", "Hooks", "grape"],
+  ["resource", "Resources", "teal"],
+];
+
+function CatalogList({ components }: { components: Map<string, CatalogComponent> }) {
+  const all = [...components.values()].filter((component) => !component.deprecated);
+  return (
+    <Stack gap="md" aria-label="Registered components">
+      {SECTIONS.map(([category, title, colour]) => {
+        const inSection = all.filter((component) => categoryOf(component.kind) === category);
+        return (
+          <Stack key={category} gap={4}>
+            <Group gap={6}>
+              <Badge color={colour} variant="filled" size="sm">{title}</Badge>
+              <Text size="xs" c="dimmed">{inSection.length}</Text>
+            </Group>
+            {(["project", "framework"] as const).map((origin) => {
+              const ofOrigin = inSection.filter((component) => component.origin === origin);
+              return (
+                <Stack key={origin} gap={2} pl="sm" aria-label={`${title}: ${origin === "project" ? "Project" : "Framework"} components`}>
+                  <Divider label={origin === "project" ? "Project components" : "Framework components"} labelPosition="left" />
+                  {ofOrigin.length === 0 && <Text size="xs" c="dimmed">none</Text>}
+                  {ofOrigin.map((component) => (
+                    <Group key={component.name} gap="xs" wrap="nowrap" align="baseline">
+                      <Text size="sm" ff="monospace" fw={600} style={{ whiteSpace: "nowrap" }}>{component.name}</Text>
+                      <Text size="xs" c="dimmed" style={{ flex: 1 }}>{component.summary}</Text>
+                      {component.dependencies.map((dependency) => (
+                        <Badge key={dependency.name} size="xs" variant="outline" title={dependency.description ?? undefined}>
+                          needs {dependency.name}
+                        </Badge>
+                      ))}
+                    </Group>
+                  ))}
+                </Stack>
+              );
+            })}
+          </Stack>
+        );
+      })}
+    </Stack>
+  );
+}
+
+/** One session's components: each with its level (this session, shared in
+ * its campaign, shared across campaigns, from another file) and its file;
+ * the framework defaults it activates, not written. */
+function SessionComponents({ session, campaignShared, repositoryShared, catalog }: {
+  session: string;
+  campaignShared: Set<string>;
+  repositoryShared: Set<string>;
+  catalog: Map<string, CatalogComponent>;
+}) {
+  const view = useDomain("/api/v1/configs/{path}", { params: { path: { path: session } } });
+  const graph = useDomain("/api/v1/sessions/{path}/execution-graph", { params: { path: { path: session } } });
+  if (view.error) return <ErrorPanel error={view.error} />;
+  if (!view.data) return null;
+  const written = new Set(view.data.components.map((item) => item.instance));
+  const levelOf = (file: string | undefined) =>
+    !file || file === session ? "this session"
+      : campaignShared.has(file) ? "shared in campaign"
+        : repositoryShared.has(file) ? "shared across campaigns" : "included";
+  const rows = [
+    ...view.data.components.map((item) => {
+      const file = [...originFiles(view.data!.session, item.path)].find((origin) => origin !== session) ?? session;
+      return { instance: item.instance, component: item.component, level: levelOf(file), file };
+    }),
+    ...(graph.data?.nodes ?? []).filter((node) => !written.has(node.name))
+      .map((node) => ({ instance: node.name, component: node.component, level: "framework default", file: null })),
+  ];
+  return (
+    <Table aria-label="The session's components" verticalSpacing={4}>
+      <Table.Thead>
+        <Table.Tr><Table.Th>Component</Table.Th><Table.Th>Category</Table.Th><Table.Th>Level</Table.Th><Table.Th>File</Table.Th></Table.Tr>
+      </Table.Thead>
+      <Table.Tbody>
+        {rows.map((row) => (
+          <Table.Tr key={row.instance}>
+            <Table.Td>
+              <Text size="sm" ff="monospace">{row.instance}</Text>
+              {row.component !== row.instance && <Text size="xs" c="dimmed" ff="monospace">{row.component}</Text>}
+            </Table.Td>
+            <Table.Td><Text size="xs">{categoryOf(catalog.get(row.component)?.kind) ?? ""}</Text></Table.Td>
+            <Table.Td><Badge size="xs" variant="light" color={row.level === "this session" ? "blue" : row.level === "framework default" ? "gray" : "violet"}>{row.level}</Badge></Table.Td>
+            <Table.Td>
+              {row.file && <AnchorLink to="/configs/$" params={{ _splat: row.file }} size="xs" ff="monospace">{row.file}</AnchorLink>}
+            </Table.Td>
+          </Table.Tr>
+        ))}
+      </Table.Tbody>
+    </Table>
+  );
+}
+
+const REPOSITORY = "";
+
+/** The configured components of a scope: the repository's shared ones, a campaign's, or one session's. */
+function Configured({ catalog }: { catalog: Map<string, CatalogComponent> }) {
+  const campaigns = useDomain("/api/v1/campaigns", {});
+  const outside = useDomain("/api/v1/outside-campaigns", {});
+  const graph = useDomain("/api/v1/config-graph", {});
+  const [campaign, setCampaign] = useState<string>(REPOSITORY);
+  const [session, setSession] = useState<string | null>(null);
+  const chosen = campaigns.data?.find((item) => item.name === campaign);
+  const files = graph.data?.files ?? [];
+  const references = graph.data?.references ?? [];
+  const repositoryShared = outside.data?.shared_components ?? [];
+  return (
+    <Stack gap="sm">
+      <Group gap="sm" align="end">
+        <Select label="Where" w={260} allowDeselect={false} value={campaign}
+          data={[{ value: REPOSITORY, label: "Every campaign (the repository's)" },
+            ...(campaigns.data ?? []).map((item) => ({ value: item.name, label: `Campaign ${item.name}` }))]}
+          onChange={(value) => {
+            setCampaign(value ?? REPOSITORY);
+            setSession(null);
+          }} />
+        {chosen && (
+          <Select label="Session" w={360} clearable searchable placeholder="the campaign's shared components" value={session}
+            data={chosen.sessions} onChange={setSession} />
+        )}
+      </Group>
+      {chosen && session ? (
+        <SessionComponents session={session} catalog={catalog} campaignShared={new Set(chosen.shared_components)}
+          repositoryShared={new Set(repositoryShared)} />
+      ) : (
+        <Stack gap={6} aria-label="Shared components">
+          {(chosen ? chosen.shared_components : repositoryShared).length === 0 && (
+            <Text size="sm" c="dimmed">no shared components here yet: New component makes one</Text>
+          )}
+          <SharedComponents paths={chosen ? chosen.shared_components : repositoryShared} users={(path) => usedBy(files, references, path)} />
+        </Stack>
+      )}
+    </Stack>
+  );
+}
+
+function FieldInput({ field, value, onChange }: { field: SchemaField; value: string | boolean | undefined; onChange: (value: string | boolean) => void }) {
+  const label = `${field.name}${field.required ? " *" : ""}`;
+  const description = [field.description, field.default !== null ? `default: ${field.default}` : null].filter(Boolean).join(" · ");
+  if (field.type === "boolean")
+    return <Switch label={label} description={description} checked={Boolean(value ?? field.default === "true")} onChange={(event) => onChange(event.currentTarget.checked)} />;
+  if (field.type === "choice")
+    return <Select label={label} description={description} data={field.choices} value={(value as string) || null} clearable onChange={(next) => onChange(next ?? "")} />;
+  return (
+    <TextInput label={label} description={description || (field.type === "yaml" ? "YAML (a list or mapping)" : undefined)}
+      placeholder={field.default ?? undefined} value={(value as string) ?? ""} onChange={(event) => onChange(event.currentTarget.value)}
+      ff={field.type === "yaml" ? "monospace" : undefined} />
+  );
+}
+
+/** A new shared component: a registered component, its values, where it is shared, and its file's name. */
+export function NewComponent({ catalog, onClose }: { catalog: Map<string, CatalogComponent>; onClose: () => void }) {
+  const campaigns = useDomain("/api/v1/campaigns", {});
+  const save = useDomainChange("/api/v1/shared-components");
+  const queries = useQueryClient();
+  const [componentsPackage] = useComponentsPackage();
+  const [name, setName] = useState<string | null>(null);
+  const [entry, setEntry] = useState("");
+  const [level, setLevel] = useState<string>(REPOSITORY);
+  const [fragment, setFragment] = useState("");
+  const [inputs, setInputs] = useState<Record<string, string | boolean>>({});
+  const [saved, setSaved] = useState<string | null>(null);
+  const component = name ? catalog.get(name) : undefined;
+  const fields = fieldsOf(component?.config_schema as never);
+  const { values, problems } = valuesOf(fields, inputs);
+  const options = SECTIONS.map(([category, title]) => ({
+    group: title,
+    items: [...catalog.values()].filter((item) => categoryOf(item.kind) === category && !item.deprecated)
+      .map((item) => ({ value: item.name, label: `${item.name}${item.origin === "project" ? "  (project)" : ""}` })),
+  }));
+  return (
+    <Stack>
+      <Select label="Component" description="what it configures: a registered component" searchable data={options} value={name}
+        onChange={(next) => {
+          setName(next);
+          setEntry(next ?? "");
+          setInputs({});
+        }} />
+      {component && (
+        <>
+          {component.summary && <Text size="sm" c="dimmed">{component.summary}</Text>}
+          <Group grow align="start">
+            <TextInput label="Name" description="its entry: the component's name, or name#instance" value={entry} onChange={(event) => setEntry(event.currentTarget.value)} />
+            <Select label="Shared" allowDeselect={false} value={level}
+              data={[{ value: REPOSITORY, label: "across campaigns (the repository's)" },
+                ...(campaigns.data ?? []).map((item) => ({ value: item.name, label: `in campaign ${item.name}` }))]}
+              onChange={(next) => setLevel(next ?? REPOSITORY)} />
+            <TextInput label="File" description="in shared-components/ (default: its name)" placeholder={`${entry.replace("#", "-")}.yaml`}
+              value={fragment} onChange={(event) => setFragment(event.currentTarget.value)} />
+          </Group>
+          <Stack gap="xs" aria-label="Its values">
+            {fields.length === 0 && <Text size="sm" c="dimmed">it takes no values</Text>}
+            {fields.map((field) => (
+              <FieldInput key={field.name} field={field} value={inputs[field.name]} onChange={(value) => setInputs((all) => ({ ...all, [field.name]: value }))} />
+            ))}
+          </Stack>
+        </>
+      )}
+      {problems.length > 0 && component && <Text size="xs" c="orange">{problems.join("; ")}</Text>}
+      {save.error && <ErrorPanel error={save.error} />}
+      {saved && <Text size="sm" c="green">Saved to {saved}</Text>}
+      <Group justify="flex-end">
+        <Button variant="default" onClick={onClose}>Close</Button>
+        <Button disabled={!component || !entry.trim() || problems.length > 0} loading={save.isPending}
+          onClick={() => save.mutate({
+            entry: entry.trim(), values, campaign: level || null, fragment: fragment.trim() || null,
+            components_package: componentsPackage.trim() || null,
+          }, {
+            onSuccess: (written) => {
+              setSaved(written.path);
+              for (const key of [...FILE_QUERIES, "/api/v1/campaigns", "/api/v1/outside-campaigns"]) void queries.invalidateQueries({ queryKey: [key] });
+            },
+          })}>
+          Save
+        </Button>
+      </Group>
+    </Stack>
+  );
+}
+
+export function ComponentsPage() {
+  const [componentsPackage, setComponentsPackage] = useComponentsPackage();
+  const [typed, setTyped] = useState(componentsPackage);
+  const { components, error } = useProjectCatalog(componentsPackage);
+  const [creating, setCreating] = useState(false);
+  return (
+    <Stack>
+      <Group justify="space-between" align="end">
+        <Title order={3}>Components</Title>
+        <Group gap="sm" align="end">
+          <TextInput size="xs" w={280} label="Project components package" placeholder="as a session's components_package"
+            value={typed} onChange={(event) => setTyped(event.currentTarget.value)}
+            onBlur={() => setComponentsPackage(typed)} onKeyDown={(event) => event.key === "Enter" && setComponentsPackage(typed)} />
+          <Button size="xs" leftSection={<IconPlus size={14} />} onClick={() => setCreating(true)}>
+            New component
+          </Button>
+        </Group>
+      </Group>
+      {error && <ErrorPanel error={error} title="The catalog cannot be read" />}
+      <Tabs defaultValue="configured" keepMounted={false}>
+        <Tabs.List>
+          <Tabs.Tab value="configured">Configured</Tabs.Tab>
+          <Tabs.Tab value="catalog">Catalog</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="configured" pt="sm">
+          <Configured catalog={components} />
+        </Tabs.Panel>
+        <Tabs.Panel value="catalog" pt="sm">
+          <CatalogList components={components} />
+        </Tabs.Panel>
+      </Tabs>
+      <Modal opened={creating} onClose={() => setCreating(false)} title="New component" size="xl">
+        <NewComponent catalog={components} onClose={() => setCreating(false)} />
+      </Modal>
+    </Stack>
+  );
+}
