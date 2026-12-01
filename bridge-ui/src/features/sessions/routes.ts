@@ -319,3 +319,20 @@ export function routeEdges(input: RouteInput): Map<string, Point[]> {
   }
   return best?.routes ?? new Map();
 }
+
+/** A route whose points moved with their nodes (`moved`, from `laid`), at
+ * right angles still: a run no longer straight becomes a Z, leaving and
+ * arriving the way it was laid out (down stays down, across stays across). */
+export function squared(laid: Point[], moved: Point[]): Point[] {
+  const out: Point[] = moved.length ? [moved[0]!] : [];
+  for (let at = 1; at < moved.length; at += 1) {
+    const [a, b] = [moved[at - 1]!, moved[at]!];
+    if (Math.abs(a.x - b.x) > 0.5 && Math.abs(a.y - b.y) > 0.5) {
+      const down = Math.abs(laid[at - 1]!.x - laid[at]!.x) <= Math.abs(laid[at - 1]!.y - laid[at]!.y);
+      const middle = down ? (a.y + b.y) / 2 : (a.x + b.x) / 2;
+      out.push(...(down ? [{ x: a.x, y: middle }, { x: b.x, y: middle }] : [{ x: middle, y: a.y }, { x: middle, y: b.y }]));
+    }
+    out.push(b);
+  }
+  return out;
+}

@@ -35,7 +35,7 @@ import {
 import { type CSSProperties,
   createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
-import type { Point } from "./routes";
+import { type Point, squared } from "./routes";
 import { styleNonce } from "../../ui/nonce";
 import { type Across, type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, type Side, type Track, TRACK_GAP, TRACK_START } from "./canvas";
 import { type Category, describePin, type Pin, type PinState, type Wiring } from "./wiring";
@@ -521,7 +521,7 @@ type Focus = { edge: string } | { node: string } | null;
 function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: Point) => Point): Edge {
   const colour = EDGE_COLOURS[edge.kind];
   const width = edge.kind === "order" ? 2.5 : 2;
-  const route = edge.route ? { points: edge.route.map(follow), colour, faded, lit } : undefined;
+  const route = edge.route ? { points: squared(edge.route, edge.route.map(follow)), colour, faded, lit } : undefined;
   return {
     id: edge.id,
     source: edge.source,
