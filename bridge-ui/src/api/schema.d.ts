@@ -821,6 +821,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shared-components": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New Shared Component
+         * @description Write a new shared component file (`new_files.new_shared_component`;
+         *     refused for values its component refuses, never over an existing file,
+         *     never one the editor may not write).
+         */
+        post: operations["new_shared_component_api_v1_shared_components_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/new": {
         parameters: {
             query?: never;
@@ -1788,6 +1810,8 @@ export interface components {
             config_schema: {
                 [key: string]: unknown;
             };
+            /** Origin */
+            origin: string;
         };
         /**
          * ConfigFileGraphView
@@ -3015,6 +3039,37 @@ export interface components {
             };
             /** Campaign */
             campaign?: string | null;
+        };
+        /**
+         * NewSharedComponent
+         * @description A new shared component configuration: the entry `entry` (a
+         *     registered component's name, or `<name>#<instance>`) set to `values`,
+         *     in the `shared-components/` of `campaign` (None: the repository's),
+         *     named `fragment` (default `<entry>.yaml`); checked by the component's
+         *     own code for `session_type` (`components_package` imported first).
+         */
+        NewSharedComponent: {
+            /** Entry */
+            entry: string;
+            /**
+             * Values
+             * @default {}
+             */
+            values?: {
+                [key: string]: unknown;
+            };
+            /** Campaign */
+            campaign?: string | null;
+            /** Fragment */
+            fragment?: string | null;
+            /**
+             * Session Type
+             * @default training
+             * @enum {string}
+             */
+            session_type?: "training" | "analysis";
+            /** Components Package */
+            components_package?: string | null;
         };
         /**
          * OperationView
@@ -5387,6 +5442,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionConfigDescriptionView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    new_shared_component_api_v1_shared_components_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSharedComponent"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
                 };
             };
             /** @description an error, in the one shape */

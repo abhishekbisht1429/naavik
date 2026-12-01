@@ -2503,6 +2503,48 @@
         }
       }
     },
+    "/api/v1/shared-components": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "New Shared Component",
+        "description": "Write a new shared component file (`new_files.new_shared_component`;\nrefused for values its component refuses, never over an existing file,\nnever one the editor may not write).",
+        "operationId": "new_shared_component_api_v1_shared_components_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSharedComponent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sessions/new": {
       "post": {
         "tags": [
@@ -4795,6 +4837,10 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Config Schema"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
           }
         },
         "type": "object",
@@ -4813,7 +4859,8 @@
           "singleton",
           "rank_zero_only",
           "deprecated",
-          "config_schema"
+          "config_schema",
+          "origin"
         ],
         "title": "Component",
         "description": "A registered component (`catalog.ComponentEntry`)."
@@ -8182,6 +8229,68 @@
         ],
         "title": "NewSession",
         "description": "A new session file: `<campaign>/sessions/<name>.yaml` (`name` may\nhold folders), with its `session_type` and `session_config`; `campaign`\nNone: the default campaign (made when first used)."
+      },
+      "NewSharedComponent": {
+        "properties": {
+          "entry": {
+            "type": "string",
+            "title": "Entry"
+          },
+          "values": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Values",
+            "default": {}
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign"
+          },
+          "fragment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fragment"
+          },
+          "session_type": {
+            "type": "string",
+            "enum": [
+              "training",
+              "analysis"
+            ],
+            "title": "Session Type",
+            "default": "training"
+          },
+          "components_package": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Components Package"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entry"
+        ],
+        "title": "NewSharedComponent",
+        "description": "A new shared component configuration: the entry `entry` (a\nregistered component's name, or `<name>#<instance>`) set to `values`,\nin the `shared-components/` of `campaign` (None: the repository's),\nnamed `fragment` (default `<entry>.yaml`); checked by the component's\nown code for `session_type` (`components_package` imported first)."
       },
       "OperationView": {
         "properties": {

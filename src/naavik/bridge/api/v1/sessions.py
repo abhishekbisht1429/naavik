@@ -420,6 +420,38 @@ def session_config_description():
     return describe_session_config()
 
 
+class NewSharedComponent(ApiModel):
+    """A new shared component configuration: the entry `entry` (a
+    registered component's name, or `<name>#<instance>`) set to `values`,
+    in the `shared-components/` of `campaign` (None: the repository's),
+    named `fragment` (default `<entry>.yaml`); checked by the component's
+    own code for `session_type` (`components_package` imported first)."""
+
+    entry: str
+    values: dict[str, Any] = {}
+    campaign: str | None = None
+    fragment: str | None = None
+    session_type: Literal["training", "analysis"] = "training"
+    components_package: str | None = None
+
+
+@router.post("/shared-components", response_model=Saved, status_code=201)
+def new_shared_component(body: NewSharedComponent, request: Request) -> Any:
+    """Write a new shared component file (`new_files.new_shared_component`;
+    refused for values its component refuses, never over an existing file,
+    never one the editor may not write)."""
+    from naavik.components.isolated_project import check_component
+    from naavik.config_files.new_files import new_shared_component as write
+
+    root = _root(request)
+    written = write(root, body.entry, body.values, campaign=body.campaign, fragment=body.fragment,
+                    check=lambda component, values: check_component(
+                        root, component, values, session_type=body.session_type,
+                        components_package=body.components_package),
+                    may_write=lambda file: writable_path(file, root))
+    return Saved(path=_shown(written.path, root), sha256=written.sha256)
+
+
 @router.post("/sessions/new", response_model=Saved, status_code=201)
 def new_session(body: NewSession, request: Request) -> Any:
     """Write a new session file in its campaign
