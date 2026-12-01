@@ -76,6 +76,21 @@ def test_a_mission_file_not_committed_yet_is_previewed(tmp_path, here):
     assert problem.kind is ProblemKind.LAUNCH_ONLY and "not committed" in problem.message
 
 
+def test_a_snapshot_launch_previews_unsaved_and_uncommitted_work_with_no_problem(tmp_path, here):
+    root = repo(tmp_path, session(tmp_path / "progress"), [1, 2])
+    mission = committed(root)
+    mission["groups"]["cpu"]["experiments"][0]["matrix"][0]["values"] = [1, 2, 3]
+    (root / "notes.txt").write_text("not committed")
+    result = preview_mission(mission, "missions/new.yaml", repository_root=root,
+                             selection=HostSelection(hosts_file=here, host="cluster", code_from="working_tree"),
+                             facts_for=WorkstationFacts, report=RecordingReporter())
+    assert len(result.experiments) == 3
+    assert result.problems == ()
+    assert result.code_from == "working_tree"
+    assert "snapshot of the working tree" in result.snapshot and "1 untracked" in result.snapshot
+    assert preview(root, here, committed(root)).code_from == "commit"
+
+
 def test_a_vary_row_naming_a_component_the_session_lacks_is_located_at_its_row(tmp_path, here):
     root = repo(tmp_path, session(tmp_path / "progress"), [1])
     mission = in_current_names(committed(root))

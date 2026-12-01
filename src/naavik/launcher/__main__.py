@@ -58,7 +58,7 @@ TARGETS_FILE, LEGACY_TARGETS_FILE = EARLIER_HOSTS_FILES
 
 
 def _selection(args) -> HostSelection:
-    return HostSelection(args.profiles, args.profile)
+    return HostSelection(args.profiles, args.profile, getattr(args, "code_from", None))
 
 
 def default_profiles_path() -> Path:
@@ -199,6 +199,10 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
             command.add_argument("batch", metavar="MISSION_FILE",
                                  help="path to the committed mission file")
         host_options(command)
+        command.add_argument("--code-from", choices=("commit", "working_tree"), default=None,
+                             help="run the commit you made (a clean tree), or the working tree as "
+                                  "it is, taken as a snapshot commit on HEAD (default: the host's "
+                                  "run_code_from)")
         command.add_argument("--job", action="append", default=[], metavar="JOB",
                              help="only this job's experiments (repeatable)")
         command.add_argument("--recipe", action="append", default=[], metavar="JOB/RECIPE",

@@ -44,7 +44,7 @@ from naavik.launcher.config.python_rules import (
     interpreter_expectation,
     parse_requires_python,
 )
-from naavik.launcher.ports.repository import RepositoryReader
+from naavik.launcher.ports.repository import RepositoryReader, Snapshot
 from naavik.launcher.config.requirements import (
     Requirements,
     RequirementsError,
@@ -79,6 +79,8 @@ class Compiled:
     #: Earlier names the mission and project files were written with
     #: (`file: old -> new`), for one warning.
     renamed: tuple[str, ...] = ()
+    #: The working tree taken as a commit (`run_code_from: working_tree`); None: HEAD runs.
+    snapshot: Snapshot | None = None
 
 
 @dataclass(frozen=True)
@@ -580,7 +582,7 @@ def compile_plan(
         description=manifest.description,
         selection=selection.as_json() if selection else None,
     )
-    return Compiled(plan, manifest, suggestions, facts_found, tuple(renamed))
+    return Compiled(plan, manifest, suggestions, facts_found, tuple(renamed), snapshot)
 
 
 # Helpers -----------------------------------------------------------------------

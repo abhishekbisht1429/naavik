@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import socket
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -246,6 +246,12 @@ class MissionPreview:
 
     experiments: tuple
     problems: tuple
+    #: How a launch would take the code: `commit` or `working_tree` (the
+    #: host's `run_code_from`, or the selection's `code_from`).
+    code_from: str = "commit"
+    #: What the working tree's snapshot would take, when it would run one
+    #: and differs from HEAD (`Snapshot.note`); None otherwise.
+    snapshot: str | None = None
 
 
 def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
@@ -265,12 +271,17 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
     profile = load_host(selection, report)
     repository = GitRepository(Path(repository_root))
     data = writing.mapping_text(mission)
+    code_from = "working_tree" if profile.worktree == "snapshot" else "commit"
     blocked = []
-    committed = repository.read(repository.resolve("HEAD"), path)
-    if committed is None:
-        blocked.append(f"{path} is not committed; save and commit it to launch it")
-    elif read_yaml(committed) != read_yaml(data):
-        blocked.append(f"{path} differs from its committed version; save and commit it to launch it")
+    # A commit runs the mission file as committed; a snapshot, as saved.
+    if code_from == "commit":
+        committed = repository.read(repository.resolve("HEAD"), path)
+        if committed is None:
+            blocked.append(f"{path} is not committed; save and commit it to launch it, or launch a "
+                           "snapshot of the working tree")
+        elif read_yaml(committed) != read_yaml(data):
+            blocked.append(f"{path} differs from its committed version; save and commit it to launch "
+                           "it, or launch a snapshot of the working tree")
     if problem := repository_problem(repository, profile):
         blocked.append(problem)
     launch_only = tuple(Problem(message, ProblemKind.LAUNCH_ONLY) for message in blocked)
@@ -286,10 +297,11 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
             checkpoint_facts=checkpoint_lookup(profile, report),
         )
     except PlanError as error:
-        return MissionPreview((), crossing + tuple(error.located) + launch_only)
+        return MissionPreview((), crossing + tuple(error.located) + launch_only, code_from)
+    snapshot = compiled.snapshot.note() if compiled.snapshot is not None and compiled.snapshot.snapshot else None
     if crossing:
-        return MissionPreview((), crossing + launch_only)
-    return MissionPreview(tuple(compiled.plan.tasks), launch_only)
+        return MissionPreview((), crossing + launch_only, code_from, snapshot)
+    return MissionPreview(tuple(compiled.plan.tasks), launch_only, code_from, snapshot)
 
 
 def compile_session_mission(session_file: Path, selection: HostSelection, *,
@@ -318,7 +330,7 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     # campaign's and the repository's shared components.
     refuse_crossing_campaigns(root, config.relative_to(root).as_posix())
     if selection.host is None and project.run_defaults.target:
-        selection = HostSelection(selection.hosts_file, project.run_defaults.target)
+        selection = replace(selection, host=project.run_defaults.target)
     profile = load_host(selection, report)
     require_tools(*target_of_profile(profile).tools(transfer=True))
     relative = config.relative_to(root).as_posix()
