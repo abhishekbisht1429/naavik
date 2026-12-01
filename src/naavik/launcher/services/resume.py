@@ -60,6 +60,8 @@ class Candidate:
     #: True when the reason is only that there is no checkpoint to resume
     #: from (`--restart` then runs the task again from its config).
     no_checkpoint: bool = False
+    #: What its state says more, as status read it (empty when nothing).
+    detail: str = ""
 
     @property
     def restarts(self) -> bool:
@@ -115,6 +117,7 @@ def select_tasks(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int
     """The tasks to resume: the named ones, or every task in DEFAULT_STATES
     (and failed ones with `include_failed`). A finished task is never resumed."""
     states = {row.name: row.state for row in rows if is_task(row, receipt) and row.name in index}
+    details = {row.name: row.detail for row in rows if row.name in states}
     if names:
         problems = []
         for name in names:
@@ -128,7 +131,7 @@ def select_tasks(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int
     else:
         chosen = [name for name, state in states.items()
                   if state in DEFAULT_STATES or (include_failed and state.startswith("failed"))]
-    return [Candidate(name, *index[name], states[name]) for name in chosen]
+    return [Candidate(name, *index[name], states[name], detail=details[name]) for name in chosen]
 
 
 def select_finished(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int]],
@@ -136,6 +139,7 @@ def select_finished(receipt: dict, rows: list[Row], index: dict[str, tuple[str, 
     """The tasks to extend: the named ones, each finished (done), or every
     finished task."""
     states = {row.name: row.state for row in rows if is_task(row, receipt) and row.name in index}
+    details = {row.name: row.detail for row in rows if row.name in states}
     if names:
         problems = [f"'{name}' is not an experiment of this mission" if name not in states else
                     f"'{name}' has not finished ({states[name]}); only a finished experiment is "
@@ -146,7 +150,18 @@ def select_finished(receipt: dict, rows: list[Row], index: dict[str, tuple[str, 
         chosen = list(dict.fromkeys(names))
     else:
         chosen = [name for name, state in states.items() if state == "done"]
-    return [Candidate(name, *index[name], states[name]) for name in chosen]
+    return [Candidate(name, *index[name], states[name], detail=details[name]) for name in chosen]
+
+
+def last_attempts(receipt: dict, tasks) -> dict[str, int]:
+    """Each of `tasks`'s last attempt in the receipt: the latest that
+    submitted it again, else 1 (the launch)."""
+    last = {task: 1 for task in tasks}
+    for attempt in receipt.get("attempts", []):
+        for task in attempt.get("tasks", {}):
+            if task in last:
+                last[task] = max(last[task], int(attempt["attempt"]))
+    return last
 
 
 def parse_extension(overrides) -> tuple[str, ...]:
