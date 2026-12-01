@@ -31,6 +31,25 @@ _SESSION_CONFIG_FIELDS = (
 
 
 @dataclass(frozen=True)
+class SessionConfigDescription:
+    """What a `session_config` holds, as `normalize_session_config` reads
+    it: the fields it must give (`required`), those it may give with the
+    default used otherwise (`optional`), and the fields of which it gives
+    exactly one (`run_length`, how long the session runs)."""
+
+    required: tuple[str, ...]
+    optional: dict[str, Any]
+    run_length: tuple[str, ...]
+
+
+def describe_session_config() -> SessionConfigDescription:
+    """What a `session_config` holds (`SessionConfigDescription`), for a
+    client building one."""
+    return SessionConfigDescription(tuple(sorted(_REQUIRED_SESSION_CONFIG_FIELDS)),
+                                    dict(_OPTIONAL_SESSION_CONFIG_DEFAULTS), RUN_LENGTH_FIELDS)
+
+
+@dataclass(frozen=True)
 class SessionConfig:
     rng_seed: int
     session_dir: str

@@ -1,11 +1,12 @@
 /** The catalog of the repository's code, for the session an editor has
- * open: its components (each with its config schema) and its roles. */
+ * open: its components (each with its config schema) and its roles; and
+ * what its `session_config` may hold, as a schema. */
 
 import { useMemo } from "react";
 
 import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { type ConfigNode, nodeAt, type Path, type Schema } from "./session";
+import { type ConfigNode, nodeAt, type Path, scalarOf, type Schema } from "./session";
 
 export type CatalogComponent = Model<"Component">;
 export type Role = Model<"Role">;
@@ -15,6 +16,31 @@ export interface Catalog {
   components: Map<string, CatalogComponent>;
   roles: Role[];
   schemaOf: (component: string) => Schema | undefined;
+  /** The fields of the session's `session_config` (undefined: not known yet). */
+  sessionConfig: Schema | undefined;
+}
+
+const TYPES = { str: "string", int: "integer", float: "number", bool: "boolean", null: "null" } as const;
+
+/** `described` (`/session-config`) as the schema of a session_config whose
+ * fields are `written`: its optional fields with their defaults; the fields
+ * saying how long it runs, integers, while none of them is written (it
+ * gives exactly one). A required field is not offered: none has a default,
+ * and a missing one is the session's check to name. */
+export function sessionConfigSchema(described: Model<"SessionConfigDescriptionView">, written: Set<string>): Schema {
+  const properties: Record<string, Schema> = {};
+  for (const [key, value] of Object.entries(described.optional)) {
+    const scalar = scalarOf(value);
+    properties[key] = scalar ? { type: TYPES[scalar.tag], default: value } : { default: value };
+  }
+  if (!described.run_length.some((key) => written.has(key)))
+    for (const key of described.run_length) properties[key] = { type: "integer", description: "how long it runs: give exactly one of " + described.run_length.join(", ") };
+  return { type: "object", properties };
+}
+
+function keysAt(session: ConfigNode, path: Path): Set<string> {
+  const node = nodeAt(session, path);
+  return new Set(node?.kind === "mapping" ? node.entries.map((entry) => entry.key) : []);
 }
 
 function stringAt(session: ConfigNode, path: Path): string | undefined {
@@ -38,13 +64,16 @@ export function useCatalog(session: ConfigNode) {
   };
   const components = useDomain("/api/v1/catalog/components", init, { staleTime: 60_000 });
   const roles = useDomain("/api/v1/catalog/roles", init, { staleTime: 60_000 });
+  const described = useDomain("/api/v1/session-config", {}, { staleTime: Infinity });
+  const configKeys = [...keysAt(session, ["session_config"])].sort().join("\n");
   const catalog = useMemo<Catalog>(() => {
     const byName = new Map((components.data ?? []).map((component) => [component.name, component]));
     return {
       components: byName,
       roles: roles.data ?? [],
       schemaOf: (component) => byName.get(component)?.config_schema as Schema | undefined,
+      sessionConfig: described.data ? sessionConfigSchema(described.data, new Set(configKeys.split("\n"))) : undefined,
     };
-  }, [components.data, roles.data]);
+  }, [components.data, roles.data, described.data, configKeys]);
   return { catalog, error: components.error ?? roles.error };
 }

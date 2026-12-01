@@ -36,6 +36,7 @@ You can also use `navik` or `python -m naavik.cli`:
 | `naavik show-site-interpreter` | print a site interpreter's identity | [Running missions](../guide/08-missions.md#1-the-hosts-file-your-machines-on-your-machine) |
 | `naavik summarize ROOT... [--runs RUN] [--mission MISSION]` | compare sessions | [Comparing sessions](../guide/12-comparing-sessions.md) |
 | `naavik runs list / show / diff / sync` | every recorded run | [Every run is recorded](../guide/13-run-registry.md) |
+| `naavik campaigns list / show / new / move / new-session / new-mission` | a repository's campaigns, and the files made and moved into them | [`naavik campaigns`](#naavik-campaigns) |
 | `naavik components list / schema NAME / roles / events` | the registered components and the configuration each accepts, the declared roles, the event types | [`naavik components`](#naavik-components) |
 | `naavik bridge [--port PORT] [--no-browser]` | the control room's local server for this repository (in progress: its API so far) | [`naavik bridge`](#naavik-bridge) |
 
@@ -78,6 +79,28 @@ record. Also `python -m naavik.runs`.
 on standard error when a run is not found, is ambiguous, or the registry is
 turned off. Environment variables: `NAAVIK_RUNS=PATH|off`,
 `NAAVIK_RUNS_SNAPSHOT=0`.
+
+## `naavik campaigns`
+
+A repository's [campaigns](../concepts/config-files-and-session-edits.md#campaigns):
+the missions of one purpose, with the session files and shared components
+they are made from. Every command takes `--repository PATH` (default: the
+current folder); nothing is ever committed.
+
+| Command | Does |
+|---|---|
+| `naavik campaigns list [--json]` | every campaign: its sessions, missions and launches (from this machine's receipts), and its description or why it cannot be used |
+| `naavik campaigns show NAME [--json]` | one campaign: its session and mission files, and its launches with their status |
+| `naavik campaigns new NAME [--description TEXT]` | make a campaign: `<layout.campaigns>/NAME/campaign.yaml` |
+| `naavik campaigns move PATH... --to NAME [--dry-run]` | move files that are in no campaign into one (sessions to its `sessions/`, missions to its `missions/`, fragments to its `shared-components/`), every reference to and from them rewritten; the moves and rewritten names are printed first (`--dry-run`: only printed) |
+| `naavik campaigns new-session NAME --components-package P (--iterations N \| --epochs N) --seed S --sessions-dir D [--campaign C] [--type T] [--device D]` | a new session file in the campaign's `sessions/` |
+| `naavik campaigns new-mission NAME --session PATH... [--campaign C]` | a new mission file in the campaign's `missions/`, running those sessions of the campaign (as `naavik launch --session` would run the first; one recipe more per further session) |
+
+`--campaign` defaults to `scratch`, the default campaign, made when first
+used; any other campaign must exist. Exit status `2` with every reason on
+standard error for what is refused: a name that is not one folder name, a
+campaign that does not exist, an existing file, a mission naming another
+campaign's session, a move breaking what a campaign's files may name.
 
 ## `naavik components`
 
@@ -134,7 +157,7 @@ So far the API reads (`GET`; the OpenAPI description is
 | Route | Gives |
 |---|---|
 | `/meta` | the naavik and API versions, the repository |
-| `/missions?since&name&live&active&all_hosts&cursor&limit` | the missions, newest first, a page at a time, as `naavik missions` lists them |
+| `/missions?since&name&live&active&all_hosts&campaign&cursor&limit` | the missions, newest first, a page at a time, as `naavik missions` lists them; each with its `campaign` (of the file it was launched from; null outside campaigns or when unknown); `campaign=NAME`: only that campaign's |
 | `/missions/MISSION` | its experiments and setup steps, read on its host and queue |
 | `/missions/MISSION/experiments/NAME` | one experiment: state, record, session config (`config_text`: its file exactly as on the host; `config`: parsed), attempts, checkpoints |
 | `/missions/MISSION/events`, `/missions/MISSION/experiments/NAME/events` (and `.../snapshot`) | the mission's own events (launch, resume, cancel); an experiment's session events, read on its host (`404` until its session starts) |
@@ -145,7 +168,7 @@ So far the API reads (`GET`; the OpenAPI description is
 | `/missions/MISSION/chain` | the missions it runs after (`after`: each `mission` and the `jobs` of it it waited for when launched) and those launched from here that run after it (`runs_after_it`, newest first), from the receipts here |
 | `/missions/MISSION/disk-use` | its disk use on its host (`kib`, each experiment's, the largest first; `problem` when its directory is gone), as `naavik disk-use` |
 | `/hosts`, `/hosts/HOST/usage` | the hosts of the hosts file, and what one is doing now for you, as `naavik hosts [HOST] --json` (a host not in the hosts file `422 invalid`) |
-| `/runs?cursor&limit`, `/runs/RUN`, `/runs/A/diff/B?all_keys` | the run registry, as `naavik runs list / show / diff` (a run by the start of its id) |
+| `/runs?cursor&limit&state`, `/runs/RUN`, `/runs/A/diff/B?all_keys` | the run registry, as `naavik runs list / show / diff` (a run by the start of its id; `state=running`: only the runs going now) |
 | `/annotations?starred&tag`, `POST /annotations` | every annotated mission, experiment and run (`target`, `starred`, `tags`, `note`, `changed`), only the starred or one tag's when asked; a change (`{target, kind: star\|tag\|note, value, present}`) answers what the target has now, as `naavik annotate` |
 | `/comparisons/summary?mission&run&metric&tag&last_n&seed_groups&seed_key&ignore_key&include&exclude&sort` | the sessions of missions and recorded runs compared as `summarize` compares them (a mission read where it ran when that is this machine, else from the repository's `hpc-results/` copy, never downloaded; never a path): columns, each session's hyperparameters and metrics (its scalars left out), seed groups with their stats, `shared`, problems, and `sources`: where each mission is read (`fetched`: from a copy, with its `host` and `fetched_at`, the last fetch); a mission that ran elsewhere with no copy `409 not_fetched`, a problem per such mission located at its place in the request (`["mission", i]`); what cannot be compared `422 invalid`; `tensorboard_command`: the command showing the sessions compared in TensorBoard, each under its session id |
 | `/comparisons/curves?curve&max_points&...` (the same sources and options) | the metric curves of `curve` tags: each session's points, each seed group's band (per step: mean, std, min, max, `n`, `missing`), a curve over `max_points` reduced keeping its extremes (`reduced_from`) |
@@ -169,12 +192,18 @@ file of its working tree with `session_config` or `includes` at its top):
 | `POST /mission-draft/analysis` | a new mission file's mapping analysing picked checkpoints (`{session_file, mission, picks}`, picks: experiment -> iterations): a recipe per set of iterations, each with its `from_mission` |
 | `POST /mission-files` | a draft saved as a mission file (`{path, mission, expected_sha256}`, `201`): a new file (its folder made), or the existing mission file changed only where it differs, its comments and the text of the rest kept; saved with problems (preview says them), never committed; one without `jobs` `422`; an existing file that is not a mission file `409 conflict` |
 | `POST /configs/check` | an edit checked as `naavik launch --session` would (`{edit, host, note, gpus, walltime, fresh_env}`; every compiler check, the configs checked with the repository's code in their own process; no data fetched): its problems, each where it is (a conflict among them), or what launching would do |
-| `/config-graph` | every config file of the repository as one graph: `files` (each `path`, `kind`: session, fragment, mission, project, requirements, other or missing, why it cannot be used `problem`, a session's `session_type`), `references` (`source` names `target` by `relation`: includes, runs, uses_project, installs, written `at`), `problems` |
+| `/config-graph` | every config file of the repository as one graph: `files` (each `path`, `kind`: session, fragment, mission, project, requirements, other or missing, why it cannot be used `problem`, a session's `session_type`, when it was last changed on disk `modified`), `references` (`source` names `target` by `relation`: includes, runs, uses_project, installs, written `at`), `problems` |
 | `/sessions/PATH/execution-graph` | the execution graph a session file would build, planned from it with the repository's code in its own process (nothing built): `nodes` in run order (each with `requires`, `wraps`, `activates`, `reads`, `writes`, `cadence`; `keys_unknown` / `cadence_unknown` for what only its constructor sets), `edges`, the calls of each phase (`setup`, `pre_iteration`, `steps`, `post_iteration`, `teardown`), `role_bindings`, `consumer_bindings`, `dataflow`, and `text` as a session prints it. A config building would refuse: `422 invalid`; code that cannot be imported: `422 project_code_failed` (`504 project_code_timeout`) |
-| `POST /session-edits/plan` | a session edit (`{session_file, sources, changes}`, each change an `override` as `POST /configs/resolve` takes them and a `scope`: `this_session`, the session's own file, or `shared`, the file that sets the value now) planned, nothing written: each change's `file` and the other sessions and missions it reaches (`shared_with`), `would_write` (each file's new text), `problems`, every affected session's `checks` (with the repository's code in its own process), `saveable` |
+| `POST /session-edits/plan` | a session edit (`{session_file, sources, changes}`, each change an `override` as `POST /configs/resolve` takes them and a `scope`: `this_session`, the session's own file, or `shared`, the file that sets the value now; or, by its `kind`, `{kind: share_component, entry, level: campaign|repository, fragment}` moving a component's entry into a new shared fragment the session includes, or `{kind: keep_in_this_session, entry}` writing it back into the session's file) planned, nothing written: each change's `file` and the other sessions and missions it reaches (`shared_with`), `would_write` (each file's new text), `problems`, every affected session's `checks` (with the repository's code in its own process), `saveable` |
 | `POST /session-edits` | the edit saved: every file of its plan or none (`201`, each `path` and `sha256`); refused unless saveable (`422 invalid`, or `409 conflict` when a file changed since the edit started), and for a file the editor never writes (`403 not_writable`) |
+| `/campaigns`, `/campaigns/NAME` | every campaign (one: `404` when there is none), each with its `description`, `folder`, why it cannot be used (`problem`), and its `sessions`, `missions` and `shared_components` |
+| `/outside-campaigns` | the repository's config files in no campaign: its `shared_components` (at its root, shared by every campaign) and the sessions, missions and fragments to move into one (`in_no_campaign`) |
+| `POST /campaigns` | a new campaign (`{name, description}`, `201`); refused (`422 invalid`) for a name that is not one folder name, or an existing campaign |
+| `POST /campaign-moves/plan`, `POST /campaign-moves` | files that are in no campaign (`{paths, campaign}`) moved into one: the plan (`moves` each `{source, destination}`, `rewritten` names each `{file, old, new}`, `would_write`, `problems`, `movable`; nothing written), then the move (`201`: every file or none, the moved files removed, never committed; `422 invalid` when not movable) |
+| `/session-config` | what a `session_config` holds: the fields it must give (`required`), those it may give with their defaults (`optional`), and those of which it gives exactly one (`run_length`) |
 | `/project-layout`, `/session-types` | where new session and mission files go (the project file's `layout`, else `configs` and `missions`); the session types a new session may have |
-| `POST /sessions/new` | a new session file (`{name, session_type, session_config}`) at `<layout.sessions>/<name>.yaml` (`201`); refused (`422 invalid`) for a name leaving the folder, an unregistered type, a `session_config` the session refuses, an existing file |
+| `POST /sessions/new` | a new session file (`{name, session_type, session_config, campaign}`) at `<campaign>/sessions/<name>.yaml` (`campaign` null: `scratch`, the default campaign, made on first use; `201`); refused (`422 invalid`) for a name leaving the folder, a campaign that does not exist, an unregistered type, a `session_config` the session refuses, an existing file |
+| `POST /mission-files/new` | a new mission file (`{name, mission, campaign}`) at `<campaign>/missions/<name>.yaml` (`201`; default campaign as above); refused (`422 invalid`) for one without `jobs`, one running another campaign's session, a campaign that does not exist, an existing file |
 
 Every path is the repository's: one leading out of it, through `..`, a
 link or an include, is refused (`403` `path_outside`; an include, `422`
@@ -251,13 +280,26 @@ bridge's tests once the UI is built and its browser installed (`cd
 bridge-ui && npx playwright install --with-deps chromium`;
 `src/tests/bridge/test_bridge_e2e.py` skips otherwise).
 
+It opens on **Campaigns** (`/campaigns`): a card per campaign (its
+description, how many missions, sessions and shared components), **New
+campaign**, the repository's shared components (shared by every campaign;
+what uses each), and the files in no campaign, picked and moved into one
+(**Plan the move** shows every move and rewritten name; **Move** writes
+them). A campaign's page (`/campaigns/NAME`) has **Missions** (its mission
+files; **New mission** from one of its sessions, saved in its `missions/`),
+**Sessions** (by type and folder, filtered by name; **New session**, its
+length in iterations or epochs as the bridge describes a `session_config`),
+**Shared** (its shared components, what uses each) and **Launches** (its
+launched missions). A list of config files shows those changed in the last
+week; **Load older** shows the rest. The missions list and the run records
+show those in progress apart, above all of them.
+
 The UI is a page in the middle and **tool windows** on its edges, opened
 as they are needed: nothing is open at first, and a strip on each edge
 shows the windows that can show something now (an icon each, named on
 hover, also **Alt+1..9**; **Esc** or the button again closes it; its menu moves it to
-another edge). On the left **Sessions** (the repository's sessions by type
-and folder, filtered by name; **New session**, written where the project's
-`layout.sessions` says) and **Missions** (**Launched** | **Mission files**;
+another edge). On the left **Campaigns** (each campaign, opening its page;
+**New campaign**) and **Missions** (**Launched** | **Mission files**;
 **New mission** from a session picked by name); on the right, the full
 height, **Changes** (a session edit's review: it opens by itself) and
 **Operations**; at the bottom **Run records** (the runs the

@@ -15,7 +15,7 @@ test.beforeAll(() => {
 test("a mission from a cluster is fetched from the page, then its sessions compared", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto(address);
-  await expect(page).toHaveURL(/\/missions$/);
+  await expect(page).toHaveURL(/\/campaigns$/);
   await page.goto(new URL(`/comparisons?mission=${encodeURIComponent(JSON.stringify([mission]))}`, address).toString());
 
   await expect(page.getByText("Not fetched yet")).toBeVisible();

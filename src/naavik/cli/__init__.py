@@ -4,7 +4,8 @@ for launching experiments and reading their results.
 Subcommands are those of the launcher (`launch`, `validate`, `status`,
 `batches`, `resume`, `fetch`, ...), `summarize` (run summaries,
 `naavik.reporting`), `runs` (the run registry,
-`naavik.runs`), `components` (the component catalog,
+`naavik.runs`), `campaigns` (a repository's campaigns,
+`naavik.config_files.campaign_commands`), `components` (the component catalog,
 `naavik.components.catalog`), and `bridge` (the control room's server,
 `naavik.bridge`). The earlier entry points keep working:
 `python -m naavik.hpc ...` and
@@ -23,6 +24,7 @@ PROG = "naavik"
 _OTHER_PROGRAMS = {
     "summarize": ("naavik.reporting.__main__", False),
     "runs": ("naavik.runs.__main__", True),
+    "campaigns": ("naavik.config_files.campaign_commands", True),
     "components": ("naavik.components.__main__", True),
     "bridge": ("naavik.bridge.__main__", True),
 }

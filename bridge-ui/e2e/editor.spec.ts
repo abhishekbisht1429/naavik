@@ -15,7 +15,7 @@ test.beforeAll(() => {
 /** Open `path` of the UI in this tab, the token taken from the address first. */
 async function open(page: Page, path: string): Promise<void> {
   await page.goto(address);
-  await expect(page).toHaveURL(/\/missions$/);
+  await expect(page).toHaveURL(/\/campaigns$/);
   await page.goto(new URL(path, address).toString());
 }
 

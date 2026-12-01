@@ -147,6 +147,7 @@ def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, rep
     """Compile a committed mission file for `profile`'s host (every check;
     nothing is staged). `jobs` / `recipes` select part of it."""
     # Imported here so the command line's `--help` stays fast.
+    from naavik.config_files.campaigns import refuse_crossing_campaigns
     from naavik.launcher.compile.compiler import Selection, compile_plan
 
     check(cancellation, "compiling the mission")
@@ -154,6 +155,9 @@ def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, rep
     mission_file = Path(mission_file).resolve()
     repository = GitRepository(mission_file.parent)
     manifest_path = mission_file.relative_to(repository.root.resolve()).as_posix()
+    # A campaign's mission runs only its own campaign's sessions (and they
+    # include only its own and the repository's shared components).
+    refuse_crossing_campaigns(repository.root, manifest_path)
     compiled = compile_plan(
         manifest_path=manifest_path,
         repository=repository,
@@ -252,8 +256,8 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
     saved at `path` (relative to the repository at `repository_root`) for
     the selected host, every check of a launch made: its experiments and its
     problems, nothing written or staged."""
-    from naavik.config_files import writing
-    from naavik.config_files import read_yaml
+    from naavik.config_files import read_yaml, writing
+    from naavik.config_files.campaigns import mission_draft_problems
     from naavik.launcher.compile.compiler import Selection, compile_plan, repository_problem
     from naavik.launcher.errors import PlanError, Problem, ProblemKind
 
@@ -270,6 +274,8 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
     if problem := repository_problem(repository, profile):
         blocked.append(problem)
     launch_only = tuple(Problem(message, ProblemKind.LAUNCH_ONLY) for message in blocked)
+    # What a launch refuses before compiling (`refuse_crossing_campaigns`).
+    crossing = tuple(mission_draft_problems(repository.root, path, mission))
     try:
         compiled = compile_plan(
             manifest_path=path, repository=repository, profile=profile,
@@ -280,7 +286,9 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
             checkpoint_facts=checkpoint_lookup(profile, report),
         )
     except PlanError as error:
-        return MissionPreview((), tuple(error.located) + launch_only)
+        return MissionPreview((), crossing + tuple(error.located) + launch_only)
+    if crossing:
+        return MissionPreview((), crossing + launch_only)
     return MissionPreview(tuple(compiled.plan.tasks), launch_only)
 
 
@@ -297,6 +305,7 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     `overrides` (the command line's). `fetch_here`: data the host uploads
     is fetched on this machine when it is missing (False: only checked).
     `after`: the missions it runs after (a mission file's `after`)."""
+    from naavik.config_files.campaigns import refuse_crossing_campaigns
     from naavik.launcher.compile.compiler import compile_plan
     from naavik.launcher.config.schema import PROJECT_FILE
     from naavik.launcher.ports.targets import target_of_profile
@@ -305,6 +314,9 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     check(cancellation, "compiling the mission")
     config, repository, project = _session_project(session_file, "naavik launch --session")
     root = repository.root.resolve()
+    # Before any host is asked: a campaign's session reads only its own
+    # campaign's and the repository's shared components.
+    refuse_crossing_campaigns(root, config.relative_to(root).as_posix())
     if selection.host is None and project.run_defaults.target:
         selection = HostSelection(selection.hosts_file, project.run_defaults.target)
     profile = load_host(selection, report)
@@ -314,7 +326,7 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
         config=relative, project=PROJECT_FILE, run_defaults=project.run_defaults,
         overrides=list(overrides), note=note, gpus=gpus, walltime=walltime,
         override_entries=list(override_entries), after=list(after))
-    label = f"naavik launch --session {relative}"
+    label = f"{SESSION_LAUNCH_LABEL}{relative}"
     compiled = compile_plan(
         manifest_path=label, repository=repository, profile=profile,
         facts=facts_for(repository.root), clock=datetime.now(timezone.utc),
@@ -425,6 +437,10 @@ def launch_prepared(plan: LaunchPlan, *, review=None, report: Reporter,
     return launch_mission(plan.profile, plan.mission, review=review, report=report,
                           cancellation=cancellation)
 
+
+#: A session launch's receipt `manifest`: this, then the session file's
+#: path from the repository's root (a mission's is its file's path).
+SESSION_LAUNCH_LABEL = "naavik launch --session "
 
 #: Earlier names (a session file was the only thing the bridge launched).
 SessionLaunchPlan = LaunchPlan

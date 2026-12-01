@@ -16,6 +16,7 @@ test.beforeAll(() => {
 test("a failed mission is annotated and its failures grouped", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto(address);
+  await page.goto(new URL("/missions", address).toString());
   await page.getByRole("link", { name: mission }).click();
   const bar = page.getByLabel(`Annotations of ${mission}`);
   await bar.getByRole("button", { name: `Star ${mission}` }).click();

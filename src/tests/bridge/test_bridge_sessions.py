@@ -60,6 +60,14 @@ def test_the_config_files_are_one_graph(api, repository):
         ("missions/sweep.yaml", "runs"), ("missions/sweep.yaml", "uses_project")}
 
 
+def test_each_config_file_says_when_it_was_last_changed(api, repository):
+    response = api.get("/api/v1/config-graph")
+
+    assert response.status_code == 200, response.text
+    files = response.json()["files"]
+    assert files and all(item["modified"] for item in files if item["kind"] != "missing")
+
+
 def test_a_sessions_execution_graph_is_planned_from_its_file(api, repository):
     response = api.get("/api/v1/sessions/configs/a.yaml/execution-graph")
 
@@ -160,8 +168,8 @@ def test_new_sessions_go_where_the_project_layout_says(api, repository):
                                                        "session_config": settings})
 
     assert response.status_code == 201, response.text
-    assert response.json()["path"] == "configs/vit/small.yaml"
-    assert (repository / "configs/vit/small.yaml").read_text().startswith("session_type: analysis\n")
+    assert response.json()["path"] == "campaigns/scratch/sessions/vit/small.yaml"
+    assert (repository / "campaigns/scratch/sessions/vit/small.yaml").read_text().startswith("session_type: analysis\n")
     again = api.post("/api/v1/sessions/new", json={"name": "vit/small", "session_config": settings})
     assert (again.status_code, again.json()["code"]) == (422, "invalid")
     (repository / "naavik-project.yaml").write_text("code: {}\nlayout: {missions: plans}\n")

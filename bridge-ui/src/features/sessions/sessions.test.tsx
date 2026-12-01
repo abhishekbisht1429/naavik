@@ -13,7 +13,7 @@ import { type ConfigFile, countsByType, folderOf, nameOf, sessionFolders, typeLa
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
 
 function file(path: string, extra: Partial<ConfigFile> = {}): ConfigFile {
-  return { path, kind: "session", problem: null, session_type: "training", ...extra };
+  return { path, kind: "session", problem: null, session_type: "training", modified: null, ...extra };
 }
 
 const FILES: ConfigFile[] = [
@@ -73,21 +73,27 @@ function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | und
   return { router, sent: bridge.sent };
 }
 
+/** A campaign whose folder is `configs`: the sessions of FILES are its. */
+const CAMPAIGN = { name: "vit", description: "how ViTs scale", folder: "configs", problem: null, missions: [], shared_components: [] };
+
 function repository(files: ConfigFile[]) {
   const known = [...files];
   return (url: URL, sent: Sent): Response | undefined => {
     if (url.pathname === "/api/v1/missions") return json({ items: [], next_cursor: null, warnings: [], unreachable_hosts: [] });
     if (url.pathname === "/api/v1/config-graph") return json({ files: known, references: [], problems: [] });
+    if (url.pathname === "/api/v1/campaigns/vit")
+      return json({ ...CAMPAIGN, sessions: known.filter((item) => item.kind === "session").map((item) => item.path) });
     if (url.pathname === "/api/v1/session-types") return json(["analysis", "training"]);
-    if (url.pathname === "/api/v1/project-layout") return json({ sessions: "experiments", missions: "missions" });
-    if (url.pathname === "/api/v1/configs/experiments/vit/tiny.yaml")
-      return json({ path: "experiments/vit/tiny.yaml", sha256: "a", text: "", sources: [], session: { kind: "mapping", entries: [] }, components: [], problems: [] });
+    if (url.pathname === "/api/v1/session-config")
+      return json({ required: ["components_package", "rng_seed", "sessions_dir"], optional: { device: "cpu" }, run_length: ["max_iterations", "epochs"] });
+    if (url.pathname === "/api/v1/configs/configs/sessions/vit/tiny.yaml")
+      return json({ path: "configs/sessions/vit/tiny.yaml", sha256: "a", text: "", sources: [], session: { kind: "mapping", entries: [] }, components: [], problems: [] });
     if (url.pathname === "/api/v1/sessions/new" && sent.method === "POST") {
       const body = sent.body as { name: string; session_type: string };
       if (body.name === "taken")
-        return json({ code: "invalid", message: "experiments/taken.yaml already exists", problems: [{ message: "experiments/taken.yaml already exists", kind: "other", location: null }] }, 422);
-      known.push(file(`experiments/${body.name}.yaml`, { session_type: body.session_type }));
-      return json({ path: `experiments/${body.name}.yaml`, sha256: "a" }, 201);
+        return json({ code: "invalid", message: "configs/sessions/taken.yaml already exists", problems: [{ message: "configs/sessions/taken.yaml already exists", kind: "other", location: null }] }, 422);
+      known.push(file(`configs/sessions/${body.name}.yaml`, { session_type: body.session_type }));
+      return json({ path: `configs/sessions/${body.name}.yaml`, sha256: "a" }, 201);
     }
     return undefined;
   };
@@ -96,13 +102,14 @@ function repository(files: ConfigFile[]) {
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
+/** The campaign's page, its Sessions tab open. */
 async function openSessions() {
-  fireEvent.click(await screen.findByRole("button", { name: "Sessions" }));
-  return screen.findByRole("region", { name: "Sessions" });
+  fireEvent.click(await screen.findByRole("tab", { name: /^Sessions/ }));
+  return screen.findByRole("tabpanel", { name: /^Sessions/ });
 }
 
-test("the Sessions window lists each type's sessions, opens one, or starts a mission from it", async () => {
-  const { router } = renderAt("/missions", repository(FILES));
+test("a campaign's Sessions lists each type's sessions, opens one, or starts a mission from it", async () => {
+  const { router } = renderAt("/campaigns/vit", repository(FILES));
   const window = await openSessions();
   const list = await within(window).findByLabelText("Sessions");
   expect(within(list).getByRole("link", { name: "small" })).toBeTruthy();
@@ -119,8 +126,8 @@ test("the Sessions window lists each type's sessions, opens one, or starts a mis
   expect(router.state.location.search).toEqual({ from: "configs/probe.yaml" });
 });
 
-test("New session writes one where the layout says, and opens it", async () => {
-  const { router, sent } = renderAt("/missions", repository(FILES));
+test("New session writes one in the campaign, and opens it", async () => {
+  const { router, sent } = renderAt("/campaigns/vit", repository(FILES));
   const window = await openSessions();
   fireEvent.click(within(window).getByRole("button", { name: "New session" }));
   const dialog = await screen.findByRole("dialog", { name: "New session" });
@@ -128,49 +135,66 @@ test("New session writes one where the layout says, and opens it", async () => {
   expect(create.hasAttribute("disabled")).toBe(true);
   fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "taken" } });
   fireEvent.change(within(dialog).getByLabelText("Components package"), { target: { value: "project.components" } });
-  expect(await within(dialog).findByText("written as experiments/taken.yaml")).toBeTruthy();
-  // How long it runs is required: in iterations (or epochs).
+  expect(await within(dialog).findByText("written as configs/sessions/taken.yaml")).toBeTruthy();
+  // How long it runs is required: in iterations (or epochs), as the bridge describes it.
   expect(create.hasAttribute("disabled")).toBe(true);
-  fireEvent.change(within(dialog).getByLabelText("Iterations"), { target: { value: "50" } });
+  fireEvent.change(await within(dialog).findByLabelText("Iterations"), { target: { value: "50" } });
   fireEvent.click(create);
   expect(await within(dialog).findByText("The session was not written")).toBeTruthy();
   fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "vit/tiny" } });
   fireEvent.click(create);
-  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/experiments/vit/tiny.yaml"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/configs/sessions/vit/tiny.yaml"));
   const posted = sent.filter((item) => item.url.pathname === "/api/v1/sessions/new").at(-1)!;
   expect(posted.body).toEqual({
     name: "vit/tiny",
     session_type: "training",
+    campaign: "vit",
     session_config: { rng_seed: 0, sessions_dir: "runs", components_package: "project.components", max_iterations: 50 },
   });
-  expect(await within(await screen.findByRole("region", { name: "Sessions" })).findByRole("link", { name: "tiny" })).toBeTruthy();
 });
 
 test("New session runs for a number of epochs instead, when asked", async () => {
-  const { router, sent } = renderAt("/missions", repository(FILES));
+  const { router, sent } = renderAt("/campaigns/vit", repository(FILES));
   const window = await openSessions();
   fireEvent.click(within(window).getByRole("button", { name: "New session" }));
   const dialog = await screen.findByRole("dialog", { name: "New session" });
   fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "vit/tiny" } });
   fireEvent.change(within(dialog).getByLabelText("Components package"), { target: { value: "project.components" } });
-  fireEvent.click(within(dialog).getByRole("radio", { name: "by epochs" }));
+  fireEvent.click(await within(dialog).findByRole("radio", { name: "by epochs" }));
   fireEvent.change(within(dialog).getByLabelText("Epochs"), { target: { value: "3" } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/experiments/vit/tiny.yaml"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/configs/sessions/vit/tiny.yaml"));
   const posted = sent.filter((item) => item.url.pathname === "/api/v1/sessions/new").at(-1)!;
   expect(posted.body).toEqual({
     name: "vit/tiny",
     session_type: "training",
+    campaign: "vit",
     session_config: { rng_seed: 0, sessions_dir: "runs", components_package: "project.components", epochs: 3 },
   });
 });
 
 test("a repository that cannot be read says so", async () => {
-  renderAt("/missions", (url) =>
+  renderAt("/campaigns/vit", (url) =>
     url.pathname === "/api/v1/config-graph"
       ? json({ code: "failed", message: "not a git repository", problems: [] }, 400)
       : repository(FILES)(url, { method: "GET", body: undefined }),
   );
   const window = await openSessions();
   expect(await within(window).findByText("not a git repository")).toBeTruthy();
+});
+
+test("a campaign's sessions are a week's at first; Load older shows the rest, and a name typed finds them all", async () => {
+  const old = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
+  const recent = new Date().toISOString();
+  renderAt("/campaigns/vit", repository([file("configs/new.yaml", { modified: recent }), file("configs/old.yaml", { modified: old })]));
+  const window = await openSessions();
+  const list = await within(window).findByLabelText("Sessions");
+  expect(await within(list).findByRole("link", { name: "new" })).toBeTruthy();
+  expect(within(list).queryByRole("link", { name: "old" })).toBeNull();
+  fireEvent.change(within(window).getByLabelText("Filter sessions"), { target: { value: "old" } });
+  expect(within(list).getByRole("link", { name: "old" })).toBeTruthy();
+  fireEvent.change(within(window).getByLabelText("Filter sessions"), { target: { value: "" } });
+  fireEvent.click(within(list).getByRole("button", { name: "Load older (1)" }));
+  expect(within(list).getByRole("link", { name: "old" })).toBeTruthy();
+  expect(within(list).queryByRole("button", { name: /Load older/ })).toBeNull();
 });

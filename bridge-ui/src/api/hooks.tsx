@@ -76,7 +76,7 @@ type PagedPath = {
 
 /** A paged listing: its pages so far (each the route's whole answer),
  * their items, and `more` for the next page. */
-export function usePaged<P extends PagedPath>(path: P, init: GetInit<P>, options: { refetchInterval?: number } = {}) {
+export function usePaged<P extends PagedPath>(path: P, init: GetInit<P>, options: { refetchInterval?: number; enabled?: boolean } = {}) {
   const { client } = useBridge();
   const query = useInfiniteQuery<GetData<P>, ApiError>({
     queryKey: [path, init, "paged"],

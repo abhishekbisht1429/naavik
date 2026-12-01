@@ -1,10 +1,13 @@
 /** A session, opened: its canvas (what runs, in what order, and from
  * which files), a component's dialog to change it (a shared value for
- * this session only, or for every session sharing it), and the Changes
+ * this session only, or for every session sharing it; its entry shared in
+ * the campaign or across campaigns, or a shared one kept in this session
+ * alone), and the Changes
  * window to review the edit, see each affected session's check, and save
  * it -- every file it writes at once, or none. */
 
-import { Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Radio, Stack, Switch, Text, Title } from "@mantine/core";
+import { Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Radio, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
+import { IconForms, IconRocket } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 
@@ -13,7 +16,7 @@ import type { Model } from "../../api/models";
 import { CHANGES } from "../../app/windows";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { AnchorLink } from "../../ui/links";
+import { ActionIconLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { useToolWindowContent } from "../../ui/ToolWindowFrame";
 import { useCatalog } from "../configs/catalog";
@@ -22,6 +25,7 @@ import { addressOf, changeText, type Override, type Path, withOverride, withoutO
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { OperationAction } from "../operations/OperationAction";
 import { type CanvasNode, canvasLayout, GROUP_TITLES, sessionsSharing } from "./canvas";
+import { FILE_QUERIES } from "./SessionList";
 
 const SessionCanvas = lazy(() => import("./SessionCanvas"));
 
@@ -30,6 +34,55 @@ export const PLAN_AFTER_MS = 400;
 
 type ConfigView = Model<"ConfigView">;
 export type Scope = "this_session" | "shared";
+/** A component's entry moved: into a shared fragment, or back into the session's own file. */
+export type Move = Model<"ShareComponentView"> | Model<"KeepInThisSessionView">;
+
+/** What `move` does, in words. */
+export function moveText(move: Move): string {
+  if (move.kind === "keep_in_this_session") return "kept in this session alone";
+  return move.level === "campaign" ? "shared in its campaign" : "shared across campaigns";
+}
+
+/** A component's entry: shared from this session's file, or kept here when it is shared. */
+function Sharing({ group, entry, move, onMove, onUndo }: {
+  group: CanvasNode["group"];
+  entry: string;
+  move: Move | undefined;
+  onMove: (move: Move) => void;
+  onUndo: () => void;
+}) {
+  if (move)
+    return (
+      <Group gap="xs">
+        <Text size="sm">
+          <Code>{entry}</Code> {moveText(move)} when saved
+        </Text>
+        <Button size="compact-xs" variant="subtle" onClick={onUndo}>
+          undo
+        </Button>
+      </Group>
+    );
+  if (group === "own")
+    return (
+      <Group gap="xs">
+        <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "share_component", entry, level: "campaign" })}>
+          Share in campaign
+        </Button>
+        <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "share_component", entry, level: "repository" })}>
+          Share across campaigns
+        </Button>
+      </Group>
+    );
+  if (group === "shared")
+    return (
+      <Group gap="xs">
+        <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "keep_in_this_session", entry })}>
+          Keep in this session
+        </Button>
+      </Group>
+    );
+  return null;
+}
 
 function under(address: string, entry: string): boolean {
   return address === entry || address.startsWith(`${entry}.`) || address.startsWith(`${entry}[`);
@@ -52,9 +105,12 @@ function ComponentDialog({
   overrides,
   scopes,
   problems,
+  moves,
   onOverride,
   onReset,
   onScope,
+  onMove,
+  onUndoMove,
   onClose,
 }: {
   node: CanvasNode;
@@ -65,9 +121,12 @@ function ComponentDialog({
   overrides: Override[];
   scopes: Record<string, Scope>;
   problems: Model<"ErrorProblem">[];
+  moves: Move[];
   onOverride: (override: Override) => void;
   onReset: (address: string) => void;
   onScope: (entry: string, scope: Scope) => void;
+  onMove: (move: Move) => void;
+  onUndoMove: (entry: string) => void;
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState<Path>(node.entry ?? []);
@@ -93,6 +152,10 @@ function ComponentDialog({
             </Text>
           )}
         </Group>
+        {entry && (
+          <Sharing group={node.group} entry={entry} move={moves.find((move) => move.entry === entry)}
+            onMove={onMove} onUndo={() => onUndoMove(entry)} />
+        )}
         {node.keysUnknown && (
           <Text size="xs" c="dimmed">
             What it reads and writes is known only once it is built: {node.keysUnknown}
@@ -146,6 +209,7 @@ function ComponentDialog({
 
 function Review({
   overrides,
+  moves,
   scopes,
   plan,
   waiting,
@@ -155,8 +219,10 @@ function Review({
   onSave,
   onDiscard,
   onReset,
+  onUndoMove,
 }: {
   overrides: Override[];
+  moves: Move[];
   scopes: Record<string, Scope>;
   plan: Model<"SessionEditPlanView"> | undefined;
   waiting: boolean;
@@ -166,6 +232,7 @@ function Review({
   onSave: () => void;
   onDiscard: () => void;
   onReset: (address: string) => void;
+  onUndoMove: (entry: string) => void;
 }) {
   const [source, setSource] = useState(false);
   return (
@@ -191,6 +258,18 @@ function Review({
             </List.Item>
           );
         })}
+        {moves.map((move) => (
+          <List.Item key={`move ${move.entry}`}>
+            <Group gap={6} wrap="nowrap" justify="space-between">
+              <Text size="sm">
+                <Code>{move.entry}</Code> {moveText(move)}
+              </Text>
+              <Button size="compact-xs" variant="subtle" onClick={() => onUndoMove(move.entry)} aria-label={`Undo moving ${move.entry}`}>
+                undo
+              </Button>
+            </Group>
+          </List.Item>
+        ))}
       </List>
       {refused && (
         <Alert color="red" title="This edit cannot be saved">
@@ -247,6 +326,7 @@ function Review({
 function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const [overrides, setOverrides] = useState<Override[]>([]);
   const [scopes, setScopes] = useState<Record<string, Scope>>({});
+  const [moves, setMoves] = useState<Move[]>([]);
   const [open, setOpen] = useState<CanvasNode | null>(null);
   const graph = useDomain("/api/v1/sessions/{path}/execution-graph", { params: { path: { path: view.path } } });
   const files = useDomain("/api/v1/config-graph", {});
@@ -259,9 +339,10 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     () => ({
       session_file: view.path,
       sources,
-      changes: overrides.map((override) => ({ override, scope: scopeOf(scopes, override.path) })),
+      // The overrides first: a placed change's index is its override's.
+      changes: [...overrides.map((override) => ({ override, scope: scopeOf(scopes, override.path) })), ...moves],
     }),
-    [view, sources, overrides, scopes],
+    [view, sources, overrides, scopes, moves],
   );
   const settledEdit = useDebounced(edit, PLAN_AFTER_MS);
   const settledRequest = useDebounced(request, PLAN_AFTER_MS);
@@ -273,15 +354,19 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
 
   const onOverride = useCallback((override: Override) => setOverrides((items) => withOverride(items, override)), []);
   const onReset = useCallback((address: string) => setOverrides((items) => withoutOverride(items, address)), []);
+  const onMove = useCallback((move: Move) => setMoves((items) => [...items.filter((item) => item.entry !== move.entry), move]), []);
+  const onUndoMove = useCallback((entry: string) => setMoves((items) => items.filter((item) => item.entry !== entry)), []);
+  const pending = overrides.length + moves.length;
   const discard = () => {
     setOverrides([]);
     setScopes({});
+    setMoves([]);
   };
   const onSave = () =>
     save.mutate(request, {
       onSuccess: () => {
         discard();
-        void queries.invalidateQueries({ queryKey: ["/api/v1/config-graph"] });
+        for (const key of FILE_QUERIES) void queries.invalidateQueries({ queryKey: [key] });
         void queries.invalidateQueries({ queryKey: ["/api/v1/sessions/{path}/execution-graph"] });
         onSaved();
       },
@@ -304,9 +389,10 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const waiting = request !== settledRequest || planned.isFetching;
   useToolWindowContent(
     CHANGES,
-    overrides.length === 0 ? undefined : (
+    pending === 0 ? undefined : (
       <Review
         overrides={overrides}
+        moves={moves}
         scopes={scopes}
         plan={planned.error ? undefined : planned.data}
         waiting={waiting}
@@ -316,22 +402,25 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         onSave={onSave}
         onDiscard={discard}
         onReset={onReset}
+        onUndoMove={onUndoMove}
       />
     ),
   );
   const problems = [...(planned.data?.problems ?? []), ...(planned.error?.problems ?? [])];
   // An edit not saved yet: leaving the page, or closing its tab, asks first.
-  const leaving = useUnsavedChanges(overrides.length > 0);
+  const leaving = useUnsavedChanges(pending > 0);
 
-  // One thin bar: which session, launching it, and where else it opens.
+  // One thin bar: which session, launching it, and (icons, named on hover) where else it opens.
   const bar = (
     <>
       <Title order={5} style={{ whiteSpace: "nowrap" }}>
         {view.path.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}
       </Title>
-      <Text size="xs" c="dimmed" ff="monospace" truncate>
-        {view.path}
-      </Text>
+      <Tooltip label={view.path} openDelay={300}>
+        <Text size="xs" c="dimmed" ff="monospace" truncate style={{ minWidth: 40 }}>
+          {view.path}
+        </Text>
+      </Tooltip>
       {graph.data && (
         <Badge size="sm" variant="light" tt="none">
           {graph.data.session_type}
@@ -339,12 +428,16 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
       )}
       <OperationAction kind="launch" request={{ edit }} label="Launch" variant="filled" size="compact-xs"
         disabled={problems.length > 0 || Boolean(graph.error)} />
-      <AnchorLink to="/mission-files/new" search={{ from: view.path }} size="xs" style={{ whiteSpace: "nowrap" }}>
-        New mission from it
-      </AnchorLink>
-      <AnchorLink to="/configs/$" params={{ _splat: view.path }} size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
-        Edit as fields
-      </AnchorLink>
+      <Tooltip label="New mission from it">
+        <ActionIconLink to="/mission-files/new" search={{ from: view.path }} variant="subtle" size="sm" aria-label="New mission from it">
+          <IconRocket size={16} />
+        </ActionIconLink>
+      </Tooltip>
+      <Tooltip label="Edit as fields">
+        <ActionIconLink to="/configs/$" params={{ _splat: view.path }} variant="subtle" size="sm" aria-label="Edit as fields">
+          <IconForms size={16} />
+        </ActionIconLink>
+      </Tooltip>
     </>
   );
 
@@ -381,8 +474,11 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
           overrides={overrides}
           scopes={scopes}
           problems={problems}
+          moves={moves}
           onOverride={onOverride}
           onReset={onReset}
+          onMove={onMove}
+          onUndoMove={onUndoMove}
           onScope={(entry, scope) => setScopes((items) => ({ ...items, [entry]: scope }))}
           onClose={() => setOpen(null)}
         />

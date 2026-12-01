@@ -1,0 +1,182 @@
+import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
+
+import { bridgeClient } from "../../api/client";
+import { BridgeProvider } from "../../api/hooks";
+import { fakeBridge, json, type Sent } from "../../api/testing";
+import { routeTree } from "../../app/router";
+import { type Campaign, campaignOf, type ConfigFile, lengthLabel, newMissionPath, usedBy } from "./campaigns";
+
+const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
+
+function campaign(name: string, extra: Partial<Campaign> = {}): Campaign {
+  return { name, description: "", folder: `campaigns/${name}`, problem: null, sessions: [], missions: [], shared_components: [], ...extra };
+}
+
+function file(path: string, kind: string): ConfigFile {
+  return { path, kind, problem: null, session_type: kind === "session" ? "training" : null, modified: null };
+}
+
+describe("campaigns as the control room shows them", () => {
+  const campaigns = [campaign("vit"), campaign("vit-large")];
+
+  it("place a file in the campaign whose folder holds it", () => {
+    expect(campaignOf(campaigns, "campaigns/vit-large/sessions/a.yaml")?.name).toBe("vit-large");
+    expect(campaignOf(campaigns, "campaigns/vit/sessions/a.yaml")?.name).toBe("vit");
+    expect(campaignOf(campaigns, "configs/a.yaml")).toBeNull();
+  });
+
+  it("put a new mission in its session's campaign", () => {
+    expect(newMissionPath(campaigns, "campaigns/vit/sessions/a.yaml", "sweep")).toBe("campaigns/vit/missions/sweep.yaml");
+    expect(newMissionPath(campaigns, "configs/a.yaml", "sweep")).toBe("missions/sweep.yaml");
+  });
+
+  it("say what uses a shared component: the sessions including it and the missions running those", () => {
+    const files = [file("s.yaml", "session"), file("t.yaml", "session"), file("m.yaml", "mission"), file("f.yaml", "fragment"),
+      file("shared.yaml", "fragment")];
+    const references = [
+      { source: "f.yaml", target: "shared.yaml", relation: "includes", at: null },
+      { source: "s.yaml", target: "f.yaml", relation: "includes", at: null },
+      { source: "m.yaml", target: "s.yaml", relation: "runs", at: null },
+      { source: "t.yaml", target: "other.yaml", relation: "includes", at: null },
+    ];
+    expect(usedBy(files, references, "shared.yaml")).toEqual(["m.yaml", "s.yaml"]);
+    expect(usedBy(files, references, "other.yaml")).toEqual(["t.yaml"]);
+  });
+
+  it("offer each run length by its unit", () => {
+    expect(lengthLabel("max_iterations")).toEqual({ choice: "by iterations", input: "Iterations" });
+    expect(lengthLabel("epochs")).toEqual({ choice: "by epochs", input: "Epochs" });
+  });
+});
+
+function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | undefined) {
+  const bridge = fakeBridge((url, sent) => (url.pathname === "/api/v1/meta" ? json(META) : answer(url, sent)));
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={queries}>
+        <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
+          <RouterProvider router={router} />
+        </BridgeProvider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  return { router, sent: bridge.sent, asked: bridge.asked };
+}
+
+const VIT = campaign("vit", {
+  description: "how ViTs scale",
+  sessions: ["campaigns/vit/sessions/small.yaml"],
+  missions: ["campaigns/vit/missions/sweep.yaml"],
+  shared_components: ["campaigns/vit/shared-components/optimizer.yaml"],
+});
+
+const GRAPH = {
+  files: [file("campaigns/vit/sessions/small.yaml", "session"), file("campaigns/vit/missions/sweep.yaml", "mission"),
+    file("campaigns/vit/shared-components/optimizer.yaml", "fragment"), file("shared-components/data.yaml", "fragment"),
+    file("configs/old.yaml", "session")],
+  references: [
+    { source: "campaigns/vit/sessions/small.yaml", target: "campaigns/vit/shared-components/optimizer.yaml", relation: "includes", at: null },
+    { source: "campaigns/vit/missions/sweep.yaml", target: "campaigns/vit/sessions/small.yaml", relation: "runs", at: null },
+  ],
+  problems: [],
+};
+
+function repository() {
+  const made: string[] = [];
+  return (url: URL, sent: Sent): Response | undefined => {
+    if (url.pathname === "/api/v1/campaigns" && sent.method === "POST") {
+      const body = sent.body as { name: string };
+      if (body.name === "vit") return json({ code: "invalid", message: "the campaign vit exists already", problems: [] }, 422);
+      made.push(body.name);
+      return json({ path: `campaigns/${body.name}/campaign.yaml`, sha256: "a" }, 201);
+    }
+    if (url.pathname === "/api/v1/campaigns") return json([VIT, ...made.map((name) => campaign(name))]);
+    if (url.pathname === "/api/v1/campaigns/vit") return json(VIT);
+    if (url.pathname.startsWith("/api/v1/campaigns/")) return json(campaign(url.pathname.split("/").at(-1)!));
+    if (url.pathname === "/api/v1/outside-campaigns")
+      return json({ shared_components: ["shared-components/data.yaml"], in_no_campaign: ["configs/old.yaml"] });
+    if (url.pathname === "/api/v1/config-graph") return json(GRAPH);
+    if (url.pathname === "/api/v1/missions")
+      return json({ items: url.searchParams.get("campaign") === "vit" ? [{ mission: "vit-1", status: "running" }] : [],
+        next_cursor: null, warnings: [], unreachable_hosts: [] });
+    const move = { campaign: "vit", moves: [{ source: "configs/old.yaml", destination: "campaigns/vit/sessions/old.yaml" }],
+      rewritten: [], would_write: [], problems: [], movable: true };
+    if (url.pathname === "/api/v1/campaign-moves/plan") return json(move);
+    if (url.pathname === "/api/v1/campaign-moves") return json(move, 201);
+    return undefined;
+  };
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(cleanup);
+
+test("the campaigns page shows each campaign, the repository's shared components, and the files in none", async () => {
+  renderAt("/campaigns", repository());
+  const card = await screen.findByLabelText("Campaign vit");
+  expect(within(card).getByText("how ViTs scale")).toBeTruthy();
+  expect(within(card).getByText("1 missions")).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "shared-components/data.yaml" })).toBeTruthy();
+  expect(screen.getByText("used by none")).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: "configs/old.yaml" })).toBeTruthy();
+});
+
+test("New campaign makes one and opens it, or says why not", async () => {
+  const { router, sent } = renderAt("/campaigns", repository());
+  fireEvent.click(await screen.findByRole("button", { name: "New campaign" }));
+  const dialog = await screen.findByRole("dialog", { name: "New campaign" });
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "vit" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+  expect(await within(dialog).findByText("the campaign vit exists already")).toBeTruthy();
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "data" } });
+  fireEvent.change(within(dialog).getByLabelText("Description"), { target: { value: "which data helps" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/campaigns/data"));
+  expect(sent.filter((item) => item.url.pathname === "/api/v1/campaigns" && item.method === "POST").at(-1)!.body).toEqual({ name: "data", description: "which data helps" });
+});
+
+test("files in no campaign are moved into one after their move is planned", async () => {
+  const { sent } = renderAt("/campaigns", repository());
+  fireEvent.click(await screen.findByRole("checkbox", { name: "configs/old.yaml" }));
+  const move = screen.getByRole("button", { name: "Move" });
+  expect(move.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(screen.getByPlaceholderText("pick a campaign"));
+  fireEvent.click(await screen.findByRole("option", { name: "vit", hidden: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Plan the move" }));
+  expect(await screen.findByText("configs/old.yaml → campaigns/vit/sessions/old.yaml")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Move" }));
+  expect(await screen.findByText("moved 1 file(s) into vit; nothing is committed")).toBeTruthy();
+  expect(sent.filter((item) => item.url.pathname === "/api/v1/campaign-moves").at(-1)!.body).toEqual({
+    paths: ["configs/old.yaml"],
+    campaign: "vit",
+  });
+});
+
+test("a campaign's page has its missions, shared components with what uses them, and launches", async () => {
+  const { router } = renderAt("/campaigns/vit", repository());
+  expect(await screen.findByText("how ViTs scale")).toBeTruthy();
+  const missions = await screen.findByLabelText("Mission files");
+  expect(within(missions).getByRole("link", { name: /sweep/ }).getAttribute("href")).toBe("/mission-files/campaigns/vit/missions/sweep.yaml");
+
+  fireEvent.click(screen.getByRole("tab", { name: /^Shared/ }));
+  const shared = await screen.findByLabelText("Shared components");
+  expect(await within(shared).findByText("used by 2")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("tab", { name: "Launches" }));
+  const launches = await screen.findByLabelText("Launched from this campaign");
+  expect(await within(launches).findByRole("link", { name: "vit-1" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("tab", { name: /^Missions/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "New mission" }));
+  const dialog = await screen.findByRole("dialog", { name: "New mission" });
+  fireEvent.click(within(dialog).getByLabelText(/^Session/));
+  fireEvent.click(await screen.findByRole("option", { name: /small/, hidden: true }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Build it" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/mission-files/new"));
+  expect(router.state.location.search).toEqual({ from: "campaigns/vit/sessions/small.yaml" });
+});

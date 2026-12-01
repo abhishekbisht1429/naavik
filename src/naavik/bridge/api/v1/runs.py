@@ -81,11 +81,13 @@ class RunDifferences(FromDomain):
 
 
 @domain_route(router, "/runs", RunList)
-def list_runs(cursor: str | None = None, limit: int = Query(50), registry=Depends(run_registry)):
-    """Every recorded run, newest first."""
+def list_runs(cursor: str | None = None, limit: int = Query(50), state: str | None = None,
+              registry=Depends(run_registry)):
+    """Every recorded run, newest first (`state`: only those in it, such as
+    `running`)."""
     from naavik.runs.registry import list_runs as listed
 
-    runs, problems = listed(registry)
+    runs, problems = listed(registry, state=state)
     items, next_cursor = page(runs, lambda run: run.run_id, cursor=cursor, limit=limit)
     return {"items": items, "next_cursor": next_cursor, "registry": str(registry),
             "problems": problems}

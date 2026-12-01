@@ -23,7 +23,7 @@ async function pick(page: Page, label: string, search: string, option: string): 
 test("a mission file is built from a session file, previewed and saved", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto(address);
-  await expect(page).toHaveURL(/\/missions$/);
+  await expect(page).toHaveURL(/\/campaigns$/);
   await page.getByRole("button", { name: "Missions", exact: true }).click();
   await page.getByRole("region", { name: "Missions" }).getByText("Mission files").click();
   await page.getByLabel("Start from a session file").getByRole("link", { name: sessionFile }).click();

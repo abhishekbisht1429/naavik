@@ -9,14 +9,15 @@ it. The guides use these words only in these senses.
 ## How they nest
 
 ```text
-mission                one `naavik launch`, on one host
- └─ job                experiments that share an allocation (GPUs, time): one scheduler job
-     └─ recipe         makes experiments: overrides, vary, config files, from_mission
-         └─ experiment one session file with its values: <job>/<recipe>/<NNN>
-             └─ session    training or analysis, in its session directory
-                 ├─ runs   one per start or continuation: a run id and a run record
-                 │         (in a mission, attempt 1, then 2, 3, ... with each `naavik resume`)
-                 └─ checkpoints
+campaign                   the missions of one purpose, with their session files
+ └─ mission                one `naavik launch`, on one host
+     └─ job                experiments that share an allocation (GPUs, time): one scheduler job
+         └─ recipe         makes experiments: overrides, vary, config files, from_mission
+             └─ experiment one session file with its values: <job>/<recipe>/<NNN>
+                 └─ session    training or analysis, in its session directory
+                     ├─ runs   one per start or continuation: a run id and a run record
+                     │         (in a mission, attempt 1, then 2, 3, ... with each `naavik resume`)
+                     └─ checkpoints
 ```
 
 **A session and its runs are a program and its processes.** The session is
@@ -35,6 +36,12 @@ process is a program running. Two facts follow:
   own ([Running the engine from Python](../reference/engine.md)).
 
 ## The terms
+
+**Campaign.** The missions of one purpose, with the session files and
+shared component configurations they are made from: a folder of the
+repository (`campaigns/<name>/`). A campaign's files never name another
+campaign's; a session made without one goes in `scratch`. See
+[Campaigns](campaigns.md); `naavik campaigns list` shows them.
 
 **Session.** What the framework runs: a training or analysis workflow built
 from components, with its iteration count, its RNG seed, and its state. A

@@ -229,17 +229,20 @@ def test_naavik_hosts_lists_the_hosts_and_says_what_one_is_doing(tmp_path, here,
     assert capsys.readouterr().out.split() == ["cluster", "local", "host"]
     batch_dir, receipt = launch(repo(tmp_path, session(tmp_path / "progress", max_iterations=1_000_000),
                                      [1]), here, capsys)
-    wait_for(lambda: (batch_dir / "tasks" / "cpu" / "seeds" / "000" / "sessions").exists(),
-             "the experiment to start")
-    assert naavik_cli(["hosts", "cluster", "--hosts-file", str(here), "--json"]) == 0
-    usage = json.loads(capsys.readouterr().out)
-    assert usage["host"] == "cluster" and usage["scheduler"] == "host"
-    (gpu,) = usage["gpus"]
-    assert gpu["memory_used_mib"] == 5000 and gpu["busy_outside"] and gpu["held_by"] is None
-    (job,) = usage["jobs"]
-    ref = receipt["nodes"]["group-cpu"]["job_ref"]
-    assert job["job"] == f"{ref}_0" and job["state"] == "running"
-    assert (job["mission"], job["node"], job["experiment"]) == (batch_dir.name, "group-cpu", "cpu/seeds/000")
-    assert naavik_cli(["hosts", "cluster", "--hosts-file", str(here)]) == 0
-    text = capsys.readouterr().out
-    assert "busy outside naavik" in text and f"{batch_dir.name} cpu/seeds/000" in text
+    try:
+        wait_for(lambda: (batch_dir / "tasks" / "cpu" / "seeds" / "000" / "sessions").exists(),
+                 "the experiment to start")
+        assert naavik_cli(["hosts", "cluster", "--hosts-file", str(here), "--json"]) == 0
+        usage = json.loads(capsys.readouterr().out)
+        assert usage["host"] == "cluster" and usage["scheduler"] == "host"
+        (gpu,) = usage["gpus"]
+        assert gpu["memory_used_mib"] == 5000 and gpu["busy_outside"] and gpu["held_by"] is None
+        (job,) = usage["jobs"]
+        ref = receipt["nodes"]["group-cpu"]["job_ref"]
+        assert job["job"] == f"{ref}_0" and job["state"] == "running"
+        assert (job["mission"], job["node"], job["experiment"]) == (batch_dir.name, "group-cpu", "cpu/seeds/000")
+        assert naavik_cli(["hosts", "cluster", "--hosts-file", str(here)]) == 0
+        text = capsys.readouterr().out
+        assert "busy outside naavik" in text and f"{batch_dir.name} cpu/seeds/000" in text
+    finally:
+        HostSubmitter(LocalExecutor()).cancel(receipt["nodes"]["group-cpu"]["job_ref"])

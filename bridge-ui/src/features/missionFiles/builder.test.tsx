@@ -105,6 +105,7 @@ const GRAPH = {
 
 function repository(url: URL, sent: Sent): Response | undefined {
   if (url.pathname === `/api/v1/mission-draft/${BASE}`) return json(DRAFT);
+  if (url.pathname === "/api/v1/campaigns") return json([]);
   if (url.pathname === `/api/v1/session-addresses/${BASE}`) return json({ path: BASE, places: [] });
   if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
   if (url.pathname === "/api/v1/config-graph") return json(GRAPH);

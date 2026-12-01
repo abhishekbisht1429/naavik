@@ -61,7 +61,10 @@ function runColumns(picked: string[], toggle: (run: string) => void) {
 
 export function RunsPage() {
   const runs = usePaged("/api/v1/runs", {});
+  // The runs going now, again above all of them.
+  const running = usePaged("/api/v1/runs", { params: { query: { state: "running" } } });
   const [picked, setPicked] = useState<string[]>([]);
+  const columns = runColumns(picked, (run) => setPicked((current) => pick(current, run)));
   const first = runs.pages[0];
   const [left, right] = picked;
   return (
@@ -96,12 +99,26 @@ export function RunsPage() {
           {problem}
         </Alert>
       ))}
+      {running.items.length > 0 && (
+        <Stack gap={4}>
+          <Title order={5}>In progress</Title>
+          <DataTable rows={running.items} columns={columns} rowKey={(run) => run.run_id} label="In progress" empty="" />
+          {running.hasNextPage && (
+            <Button variant="light" size="xs" onClick={running.more} loading={running.isFetchingNextPage} w="fit-content">
+              More in progress
+            </Button>
+          )}
+          <Title order={5} mt="sm">
+            All runs
+          </Title>
+        </Stack>
+      )}
       {runs.error ? (
         <ErrorPanel error={runs.error} />
       ) : (
         <DataTable
           rows={runs.items}
-          columns={runColumns(picked, (run) => setPicked((current) => pick(current, run)))}
+          columns={columns}
           rowKey={(run) => run.run_id}
           label="Runs"
           empty={runs.isPending ? "reading the registry…" : "no runs recorded yet"}

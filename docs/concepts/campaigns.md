@@ -1,0 +1,83 @@
+# Campaigns
+
+[← Docs](../README.md) · [Project README](../../README.md)
+
+A **campaign** is the missions of one purpose (say, *how ViTs scale*), with
+the session files and shared component configurations they are made from.
+It sits above the mission: a repository holds campaigns, a campaign holds
+sessions and the missions that run them.
+
+```text
+repository
+ ├─ shared-components/              shared by every campaign
+ └─ campaigns/
+     ├─ vit-scaling/                one campaign: its folder's name is its name
+     │   ├─ campaign.yaml           its description
+     │   ├─ sessions/               its session files
+     │   ├─ missions/               its mission files
+     │   └─ shared-components/      configurations its sessions share
+     └─ scratch/                    the default campaign
+```
+
+(`campaigns/` and `shared-components/` are the project file's
+`layout.campaigns` and `layout.shared_components`.)
+
+## Why campaigns
+
+Without them, every session and mission of a repository sits in one
+folder, and a fragment shared by two sessions is shared by every session
+that includes it, whatever it is for. A campaign keeps one purpose's files
+together and apart from the others':
+
+- **A campaign depends on no other campaign.** Its files name only files of
+  their own campaign and the repository's shared components, so a
+  campaign's mission runs only its own campaign's sessions. A launch,
+  `naavik validate` and `naavik render` refuse a mission or session that
+  reaches into another campaign, before any host is asked; the control
+  room's mission builder says so in its preview. To use another campaign's
+  file, copy it, or move it into the campaign.
+- **Sharing has a level.** A component's configuration is shared in its
+  campaign (`<campaign>/shared-components/`) or across campaigns (the
+  repository's `shared-components/`), and can be brought back into one
+  session alone.
+- **Launches have a campaign**: the campaign of the file they were launched
+  from, so a campaign's launches can be listed apart.
+
+Every new session goes in a campaign: one made without naming a campaign
+goes in the default campaign, `scratch`, made the first time it is needed.
+
+## Working with campaigns
+
+From the command line ([`naavik campaigns`](../reference/cli.md#naavik-campaigns)):
+
+```bash
+naavik campaigns new vit-scaling --description "how ViTs scale"
+naavik campaigns new-session small --campaign vit-scaling \
+    --components-package my_project.components --iterations 10000 \
+    --seed 0 --sessions-dir runs
+naavik campaigns new-mission sweep --campaign vit-scaling \
+    --session campaigns/vit-scaling/sessions/small.yaml
+naavik campaigns show vit-scaling
+```
+
+In the control room ([`naavik bridge`](../reference/cli.md#naavik-bridge)),
+the entry page lists the campaigns; a campaign's page has its missions, its
+sessions, its shared components (with what uses each) and its launches,
+with **New session** and **New mission** there. A component's dialog on
+the session canvas shares it in the campaign or across campaigns, or keeps
+a shared one in this session.
+
+## A repository made before campaigns
+
+Its files are in no campaign, and keep working as before: files outside
+campaigns name each other as they always have. Move them into a campaign
+when you like: `naavik campaigns move PATH... --to NAME` (or **Not in a
+campaign** on the control room's Campaigns page) plans the move first,
+printing where each file goes and every reference rewritten, then writes
+every file or none. Nothing is committed.
+
+## The details
+
+The exact rules (what a file may name, how a move is planned, how a
+launch's campaign is read, the sharing levels) are in
+[Config files, the execution graph, and session edits](config-files-and-session-edits.md#campaigns).

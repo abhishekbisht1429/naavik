@@ -19,7 +19,7 @@ test.beforeAll(() => {
 test("a trained mission's checkpoint is picked and an analysis over it is drafted and saved", async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto(address);
-  await expect(page).toHaveURL(/\/missions$/);
+  await page.goto(new URL("/missions", address).toString());
   await page.getByRole("link", { name: mission }).click();
   await page.getByRole("button", { name: "List its checkpoints" }).click();
   const checkpoints = page.getByRole("table", { name: "Checkpoints" });

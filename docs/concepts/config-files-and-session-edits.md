@@ -21,6 +21,7 @@ anything you write against the Python API below.
   | `fragment` | a file some session or fragment `includes` |
   | `mission` | a [mission file](../reference/mission-files.md#mission-files) |
   | `project` | a [project file](../reference/mission-files.md#the-project-file) |
+  | `campaign` | a campaign file, `campaign.yaml` in a campaign's folder (its `description`) |
   | `requirements` | a requirements file a project file installs |
   | `other` | a mapping nothing recognizes or references |
   | `missing` | named by another file, not there |
@@ -41,7 +42,68 @@ through another fragment) and the missions that run them. That set is what
 
 The kinds are passed explicitly (`kinds=`); the launcher's
 `naavik.launcher.config.config_file_kinds.REPOSITORY_KINDS` are the mission
-and project kinds, recognized by the same parser `naavik launch` uses.
+and project kinds, recognized by the same parser `naavik launch` uses, and
+the campaign kind (`naavik.config_files.campaigns`).
+
+## Campaigns
+
+A **campaign** is the missions of one purpose, with the session files and
+shared component configurations they are made from: a folder
+`<layout.campaigns>/<name>/` (its folder's name is its name) holding
+
+- `campaign.yaml`: its `description` (no other key);
+- `sessions/` and `missions/`: its session and mission files;
+- `<layout.shared_components>/`: component configurations its sessions
+  share.
+
+The repository's own `<layout.shared_components>/`, at its root, is shared
+by every campaign. Which campaign a file is in is decided by its path
+alone: `naavik.config_files.campaigns.campaign_of(path, layout)`.
+`read_campaigns(root, layout)` lists them, each with why it cannot be used
+when its campaign file is missing or malformed (data, never raised).
+
+**What a file may name.** A campaign's files name only files of their own
+campaign and the repository's shared components; the repository's shared
+components name only each other; files outside campaigns name only files
+outside campaigns (and the repository's shared components). Any file may
+name the project file and the requirements it installs. So a campaign's
+mission runs only its own campaign's sessions, and a campaign never
+depends on another's files. `campaign_problems(graph, layout)` lists every
+reference that crosses a campaign's edge, at the path that names the file
+(kind `invalid_value`; `starting_at=PATH`: only what PATH reads).
+`naavik validate`, `render` and `launch`, and `naavik launch --session`,
+refuse a mission or session that reads one, before any host is asked. To
+use another campaign's file, copy it, or move it into the campaign.
+
+**Moving files into a campaign.** A repository made before campaigns has
+its sessions in `layout.sessions`, its missions in `layout.missions`, and
+its fragments where its sessions include them.
+`naavik.config_files.moves.plan_move(root, paths, campaign)` says where
+each goes: a session to the campaign's `sessions/`, a mission to its
+`missions/`, a fragment to its `shared-components/`, each keeping its path
+below `layout.sessions` (missions: `layout.missions`). Every reference
+naming a moved file, and every one a moved file makes, is rewritten
+(`includes` are relative to the file naming them; a mission's
+`config_file(s)` are from the repository's root). The plan says the moves
+(`moves`), each rewritten name (`rewritten`) and each file's new text
+(`would_write`), and writes nothing. It is refused when the result would
+break what a campaign's files may name (move the files together, or copy
+the shared one), for a file in a campaign or the repository's shared
+components, for one that is not a session, mission or fragment, and when
+a destination exists; every session the move touches must load as it
+does now. `move_into_campaign(root, paths, campaign)` writes every file or
+none, then removes the moved files (never commits). The default campaign
+is made by a move into it.
+
+**A launch's campaign** is the campaign of the file it was launched from,
+read from what its receipt already records (`manifest`: the mission file's
+path, or `naavik launch --session PATH`'s; `repository`): so receipts
+written before campaigns existed have one too.
+`campaigns.launch_campaign(receipt)` says it, `BatchView.campaign` shows
+it, and `list_missions(..., campaign=NAME)` lists only that campaign's
+launches. It is None for a file outside campaigns, and when it cannot be
+known (a receipt recording no file or repository, a repository moved or
+deleted, a project file that cannot be read).
 
 ## The execution graph as data
 
@@ -113,6 +175,34 @@ if plan.saveable:
 - Comments and the text of what did not change are kept in every file
   written, as everywhere else naavik writes YAML.
 
+### Sharing a component: its level
+
+A component's entry can move between three levels without any value
+changing: the session's own file, its campaign's `shared-components/`, and
+the repository's `shared-components/`. A move is a change of the same edit,
+planned, checked and saved as above (all files or none).
+
+| Change | What it writes |
+|---|---|
+| `ShareComponent(entry, SHARED_IN_CAMPAIGN)` | a new fragment `<campaign>/shared-components/<entry>.yaml` holding the entry, included by the session; the entry leaves the session's file |
+| `ShareComponent(entry, SHARED_IN_REPOSITORY, fragment="optim/adamw")` | the same, as `shared-components/optim/adamw.yaml` at the repository's root |
+| `KeepInThisSession(entry)` | the entry, as the session gets it, into the session's own file; an included fragment whose every value is in the entry is no longer included, one holding more stays (the session's values on top) |
+
+```python
+edit = session_edit.start_session_edit("campaigns/vit/sessions/small.yaml", changes=[
+    session_edit.ShareComponent("optimizer", session_edit.SHARED_IN_CAMPAIGN)])
+session_edit.save_session_edit(edit, root=".")   # other sessions of the campaign may now include it
+```
+
+Refused, with the reason: an entry set (even in part) by a file the session
+includes (share it where it is set, or keep it in the session first); a
+fragment that exists (never written over; name another); sharing in the
+campaign for a session outside campaigns; a move and another change of the
+same entry in one edit (save one, then the other). Each change has
+`to_mapping()` / `from_mapping()` (`kind: share_component` /
+`keep_in_this_session`), as a client sends it. A fragment that no session
+includes any more is kept: deleting a file is always yours to do.
+
 ## Where new files go
 
 A [project file](../reference/mission-files.md#the-project-file) may say
@@ -120,14 +210,28 @@ where new files go:
 
 ```yaml
 layout:
-  sessions: configs   # the default
-  missions: missions  # the default
+  campaigns: campaigns                  # the default: one folder per campaign
+  shared_components: shared-components  # the default: at the root and in each campaign
+  sessions: configs                     # the default: sessions outside campaigns
+  missions: missions                    # the default: missions outside campaigns
 ```
 
-`naavik.config_files.new_files.new_session_file(root, name, session_config,
-session_type=...)` writes `layout.sessions/<name>.yaml`: a minimal session,
-its `session_config` checked as a session checks it; an existing file is
-refused. The control room's **New session** uses it.
+New files always go in a campaign (`naavik.config_files.new_files`):
+
+- `new_campaign(root, name, description)` makes `<layout.campaigns>/<name>/`
+  with its `campaign.yaml`; an existing campaign is refused.
+- `new_session_file(root, name, session_config, session_type=...,
+  campaign=...)` writes `<campaign>/sessions/<name>.yaml`: a minimal
+  session, its `session_config` checked as a session checks it.
+- `new_mission_file(root, name, mission, campaign=...)` writes
+  `<campaign>/missions/<name>.yaml`; it lists `jobs`, and runs only its own
+  campaign's sessions.
+
+Without `campaign`, a file goes in the default campaign, `scratch`, made
+(with its `campaign.yaml`) when first used; any other campaign must exist.
+An existing file is never replaced, `may_write(file)` is asked for every
+file before any is written, and a refusal writes nothing. The control
+room's **New session** uses `new_session_file`.
 
 ## In the control room
 
@@ -154,7 +258,12 @@ with the fewest crossings. Every node can be dragged, but not out of the frame o
 panel it is in (kept per session in the browser; **Reset layout** forgets
 it). Clicking a node opens its form; a
 value of a shared component asks whether the change is for this session only
-(the default) or for every session sharing it. The **Changes** window lists
+(the default) or for every session sharing it. A component of this session's
+own file can be **Shared in campaign** or **Shared across campaigns**, a shared
+one **Kept in this session** (see [Sharing a component](#sharing-a-component-its-level)); each is a
+change of the edit like any other. **Session settings** offers the
+`session_config` fields not written yet: those with a default, and how long
+it runs (`max_iterations` or `epochs`, while it gives neither), to be filled in. The **Changes** window lists
 the edit, each affected session's check, and saves it, every file at once or
 none; **Show source** shows the files it would write. See
 [`naavik bridge`](../reference/cli.md#naavik-bridge).

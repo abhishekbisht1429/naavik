@@ -166,6 +166,29 @@ class SavedMission(ApiModel):
     sha256: str
 
 
+class NewMission(ApiModel):
+    """A new mission file: `<campaign>/missions/<name>.yaml` (`name` may
+    hold folders) holding `mission`; `campaign` None: the default campaign
+    (made when first used)."""
+
+    name: str
+    mission: dict[str, Any]
+    campaign: str | None = None
+
+
+@router.post("/mission-files/new", response_model=SavedMission, status_code=201)
+def new_mission(body: NewMission, request: Request) -> Any:
+    """Write a new mission file in its campaign (`new_files.new_mission_file`;
+    it runs only its campaign's sessions; never over an existing file,
+    never one the editor may not write). Never committed."""
+    from naavik.config_files.new_files import new_mission_file
+
+    root = _root(request)
+    written = new_mission_file(root, body.name, body.mission, campaign=body.campaign,
+                               may_write=lambda file: writable_path(file, root))
+    return SavedMission(path=_shown(written.path, root), sha256=written.sha256)
+
+
 @router.post("/mission-files", response_model=SavedMission, status_code=201)
 def save(save: SaveMission, request: Request) -> Any:
     """Save a draft as a mission file, the file's comments and the text of

@@ -33,6 +33,7 @@ function mission(id: string, overrides: Partial<Model<"Mission">> = {}): Model<"
     now: null,
     problem: null,
     attempts: [],
+    campaign: null,
     ...overrides,
   };
 }
@@ -69,8 +70,25 @@ function renderAt(path: string, answer: (url: URL) => Response | undefined) {
   return { router, asked: bridge.asked };
 }
 
-test("the address / is the missions list, with what could not be read above it", async () => {
+test("the address / is the campaigns", async () => {
   const { router } = renderAt("/", (url) =>
+    url.pathname === "/api/v1/campaigns"
+      ? json([{ name: "vit", description: "how ViTs scale", folder: "campaigns/vit", problem: null,
+          sessions: ["campaigns/vit/sessions/small.yaml"], missions: [], shared_components: [] }])
+      : url.pathname === "/api/v1/outside-campaigns"
+        ? json({ shared_components: [], in_no_campaign: [] })
+        : url.pathname === "/api/v1/config-graph"
+          ? json({ files: [], references: [], problems: [] })
+          : undefined,
+  );
+  const card = await screen.findByLabelText("Campaign vit");
+  expect(within(card).getByRole("link", { name: "vit" }).getAttribute("href")).toBe("/campaigns/vit");
+  expect(within(card).getByText("1 sessions")).toBeTruthy();
+  expect(router.state.location.pathname).toBe("/campaigns");
+});
+
+test("the missions list says what could not be read above it", async () => {
+  const { router } = renderAt("/missions", (url) =>
     url.pathname === "/api/v1/missions"
       ? json({
           items: [mission("sweep-1"), mission("sweep-2", { status: "completed" })],
@@ -221,10 +239,28 @@ function run(id: string, state = "finished"): Model<"RunSummary"> {
   return { run_id: id, started: "2026-11-27T09:00:00Z", host: "node-1", state, code: null, launch: {} };
 }
 
+/** The runs a listing answers: those in `?state=`, as the bridge filters them. */
+function byState<T extends { state: string }>(url: URL, runs: T[]): T[] {
+  const state = url.searchParams.get("state");
+  return state ? runs.filter((item) => item.state === state) : runs;
+}
+
+test("the runs going now are listed again above all of them", async () => {
+  renderAt("/runs", (url) =>
+    url.pathname === "/api/v1/runs"
+      ? json({ items: byState(url, [run("r1", "running"), run("r2")]), next_cursor: null, registry: "/r", problems: [] })
+      : undefined,
+  );
+  const going = await screen.findByRole("table", { name: "In progress" });
+  expect(within(going).getByText("r1")).toBeTruthy();
+  expect(within(going).queryByText("r2")).toBeNull();
+  expect(within(screen.getByRole("table", { name: "Runs" })).getByText("r2")).toBeTruthy();
+});
+
 test("two runs picked on the runs page are compared", async () => {
   const { router } = renderAt("/runs", (url) => {
     if (url.pathname === "/api/v1/runs") {
-      return json({ items: [run("r1"), run("r2"), run("r3", "failed")], next_cursor: null, registry: "/runs", problems: [] });
+      return json({ items: byState(url, [run("r1"), run("r2"), run("r3", "failed")]), next_cursor: null, registry: "/runs", problems: [] });
     }
     if (url.pathname === "/api/v1/runs/r2/diff/r3") {
       return json({
@@ -295,7 +331,7 @@ test("without the file's text, the config is shown as its parsed value", async (
 
 test("runs picked are compared session by session", async () => {
   const { router } = renderAt("/runs", (url) =>
-    url.pathname === "/api/v1/runs" ? json({ items: [run("r1"), run("r2")], next_cursor: null, registry: "/r", problems: [] }) : undefined,
+    url.pathname === "/api/v1/runs" ? json({ items: byState(url, [run("r1"), run("r2")]), next_cursor: null, registry: "/r", problems: [] }) : undefined,
   );
   const link = await screen.findByRole("link", { name: "Compare sessions" });
   expect(link.getAttribute("data-disabled") ?? link.getAttribute("aria-disabled")).toBeTruthy();
@@ -303,4 +339,28 @@ test("runs picked are compared session by session", async () => {
   fireEvent.click(screen.getByRole("link", { name: "Compare sessions" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/comparisons"));
   expect(router.state.location.search).toMatchObject({ run: ["r2"] });
+});
+
+test("the missions in progress are listed again above all of them, unless only the active ones are asked for", async () => {
+  const { asked } = renderAt("/missions", (url) =>
+    url.pathname === "/api/v1/missions"
+      ? json({
+          items: url.searchParams.get("active") === "true"
+            ? [mission("sweep-2", { status: "running" })]
+            : [mission("sweep-1", { status: "completed" }), mission("sweep-2", { status: "running" })],
+          next_cursor: null,
+          warnings: [],
+          unreachable_hosts: [],
+        })
+      : undefined,
+  );
+  const running = await screen.findByRole("table", { name: "In progress" });
+  expect(within(running).getByRole("link", { name: "sweep-2" })).toBeTruthy();
+  expect(within(running).queryByRole("link", { name: "sweep-1" })).toBeNull();
+  const all = screen.getByRole("table", { name: "Missions" });
+  expect(within(all).getByRole("link", { name: "sweep-1" })).toBeTruthy();
+
+  fireEvent.click(screen.getByLabelText("Only active"));
+  await waitFor(() => expect(screen.queryByRole("table", { name: "In progress" })).toBeNull());
+  expect(asked.some((url) => url.pathname === "/api/v1/missions" && url.searchParams.get("active") === "true")).toBe(true);
 });
