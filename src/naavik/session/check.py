@@ -116,6 +116,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         gaps.problems.append(f"session_config: {error}")
         kind, session_class, settings = _settings_as_written(config, session_type)
     unplaced: dict[str, str] | None = {} if keep_invalid_components else None
+    missing_reads: dict[str, list[str]] | None = {} if keep_invalid_components else None
     components, plan, defaults = _plan(config, kind, session_class, settings, gaps)
     instances, refused = [], dict(gaps.unconfigured) if gaps else {}
     for planned in plan.components:
@@ -138,6 +139,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         unfilled={(name, asked) for name, asked_names in (gaps.unfilled if gaps else {}).items()
                   for asked in asked_names},
         unplaced_steps=unplaced,
+        missing_reads=missing_reads,
     )
     def default(node):
         return None if node.name not in defaults else dict(defaults[node.name])
@@ -148,7 +150,8 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         replace(node, config_problem=refused.get(node.name),
                 keys_unknown=("Keys known once its config is valid."
                               if refused.get(node.name) and node.keys_unknown else node.keys_unknown),
-                unfilled=(*gaps.bindings.get(node.name, ()), *gaps.unfilled.get(node.name, {}).values()),
+                unfilled=(*gaps.bindings.get(node.name, ()), *gaps.unfilled.get(node.name, {}).values(),
+                          *(missing_reads or {}).get(node.name, ())),
                 unplaced=(unplaced or {}).get(node.name), default_config=default(node))
         for node in graph.nodes))
 

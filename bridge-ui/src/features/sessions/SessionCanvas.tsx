@@ -381,11 +381,11 @@ function Frame({ data }: NodeProps<Node<Data>>) {
         <Chips node={node} />
         {node.role && <FrameRole role={node.role} filler={node.id} />}
       </Group>
-      <Text size="xs" c="grape" fw={600} px={8}
+      <Text size="xs" c="dimmed" fw={600} px={8}
         style={{ ...BAR, borderBottom: undefined, borderTop: BAR.borderBottom, borderRadius: "0 0 var(--mantine-radius-md) var(--mantine-radius-md)",
           position: "absolute", bottom: 0, left: 0, right: 0,
           height: FOOT, lineHeight: `${FOOT}px` }}>
-        after
+        {node.label} · after
       </Text>
     </div>
   );

@@ -134,6 +134,7 @@ def topological_sort_components(
         planned: bool = False,
         unfilled: Collection[tuple[str, str]] = frozenset(),
         unplaced_steps: dict[str, str] | None = None,
+        missing_reads: dict[str, list[str]] | None = None,
 ) -> dict[str, int]:
     """Each component's place in the run (component id -> index).
     `unfilled`: (instance, dependency asked) pairs a plan kept going past,
@@ -197,6 +198,7 @@ def topological_sort_components(
                 _add_read_edge(
                     component, edge, writes, writers, nodes_by_name,
                     prerequisites_graph, edge_reasons, planned=planned, unknown=unknown,
+                    missing_reads=missing_reads,
                 )
                 continue
 
@@ -496,6 +498,7 @@ def _add_read_edge(
         *,
         planned: bool = False,
         unknown: Mapping[str, str] | None = None,
+        missing_reads: dict[str, list[str]] | None = None,
 ) -> None:
     """Order a step after the writer of a key it reads, after checking the
     key is there on every iteration the reader runs.
@@ -517,12 +520,16 @@ def _add_read_edge(
         return      # planned: a component whose keys are unknown may write it
     if writer_name is None:
         available = ", ".join(sorted(writers)) or "none"
-        raise RuntimeError(
+        message = (
             f"{reader.id} reads iteration_context key '{key}', which no step "
             f"or hook writes. Declare @writes('{key}') on the step that "
             "produces it, or configure a built-in step that does. Keys "
             f"written in this session: {available}."
         )
+        if missing_reads is not None:
+            missing_reads.setdefault(reader.name, []).append(message)
+            return
+        raise RuntimeError(message)
     writer = nodes_by_name[writer_name]
     # The context is cleared after every iteration, so a reader may only run
     # on iterations its writer runs on too -- whichever of the two is a step

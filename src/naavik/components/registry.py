@@ -1030,6 +1030,7 @@ def topological_sort_of_components(
         planned: bool = False,
         unfilled: Collection[tuple[str, str]] = frozenset(),
         unplaced_steps: dict[str, str] | None = None,
+        missing_reads: dict[str, list[str]] | None = None,
 ) -> dict[str, int]:
     role_bindings = _coalesce_role_bindings(
         role_bindings,
@@ -1052,6 +1053,7 @@ def topological_sort_of_components(
         planned=planned,
         unfilled=unfilled,
         unplaced_steps=unplaced_steps,
+        missing_reads=missing_reads,
     )
 
 
@@ -1070,6 +1072,7 @@ def describe_execution_graph(
         planned: bool = False,
         unfilled: Collection[tuple[str, str]] = frozenset(),
         unplaced_steps: dict[str, str] | None = None,
+        missing_reads: dict[str, list[str]] | None = None,
 ) -> ExecutionGraph:
     """The session's execution graph as data (`ExecutionGraph`): its
     components in the order they run, sorted as the session sorts them.
@@ -1102,6 +1105,7 @@ def describe_execution_graph(
         planned=planned,
         unfilled=unfilled,
         unplaced_steps=unplaced_steps,
+        missing_reads=missing_reads,
     )
     return execution_graph_of(
         resources=resources,
