@@ -36,6 +36,7 @@ You can also use `navik` or `python -m naavik.cli`:
 | `naavik show-site-interpreter` | print a site interpreter's identity | [Running missions](../guide/08-missions.md#1-the-hosts-file-your-machines-on-your-machine) |
 | `naavik summarize ROOT... [--runs RUN] [--mission MISSION]` | compare sessions | [Comparing sessions](../guide/12-comparing-sessions.md) |
 | `naavik runs list / show / diff / sync` | every recorded run | [Every run is recorded](../guide/13-run-registry.md) |
+| `naavik campaigns list / show / new / move / new-session / new-mission` | a repository's campaigns, and the files made and moved into them | [`naavik campaigns`](#naavik-campaigns) |
 | `naavik components list / schema NAME / roles / events` | the registered components and the configuration each accepts, the declared roles, the event types | [`naavik components`](#naavik-components) |
 | `naavik bridge [--port PORT] [--no-browser]` | the control room's local server for this repository (in progress: its API so far) | [`naavik bridge`](#naavik-bridge) |
 
@@ -78,6 +79,28 @@ record. Also `python -m naavik.runs`.
 on standard error when a run is not found, is ambiguous, or the registry is
 turned off. Environment variables: `NAAVIK_RUNS=PATH|off`,
 `NAAVIK_RUNS_SNAPSHOT=0`.
+
+## `naavik campaigns`
+
+A repository's [campaigns](../concepts/config-files-and-session-edits.md#campaigns):
+the missions of one purpose, with the session files and shared components
+they are made from. Every command takes `--repository PATH` (default: the
+current folder); nothing is ever committed.
+
+| Command | Does |
+|---|---|
+| `naavik campaigns list [--json]` | every campaign: its sessions, missions and launches (from this machine's receipts), and its description or why it cannot be used |
+| `naavik campaigns show NAME [--json]` | one campaign: its session and mission files, and its launches with their status |
+| `naavik campaigns new NAME [--description TEXT]` | make a campaign: `<layout.campaigns>/NAME/campaign.yaml` |
+| `naavik campaigns move PATH... --to NAME [--dry-run]` | move files that are in no campaign into one (sessions to its `sessions/`, missions to its `missions/`, fragments to its `shared-components/`), every reference to and from them rewritten; the moves and rewritten names are printed first (`--dry-run`: only printed) |
+| `naavik campaigns new-session NAME --components-package P (--iterations N \| --epochs N) --seed S --sessions-dir D [--campaign C] [--type T] [--device D]` | a new session file in the campaign's `sessions/` |
+| `naavik campaigns new-mission NAME --session PATH... [--campaign C]` | a new mission file in the campaign's `missions/`, running those sessions of the campaign (as `naavik launch --session` would run the first; one recipe more per further session) |
+
+`--campaign` defaults to `scratch`, the default campaign, made when first
+used; any other campaign must exist. Exit status `2` with every reason on
+standard error for what is refused: a name that is not one folder name, a
+campaign that does not exist, an existing file, a mission naming another
+campaign's session, a move breaking what a campaign's files may name.
 
 ## `naavik components`
 

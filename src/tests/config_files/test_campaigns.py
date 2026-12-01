@@ -14,6 +14,7 @@ from naavik.config_files.campaigns import (
     CAMPAIGN,
     Campaign,
     campaign_of,
+    campaign_contents,
     campaign_problems,
     launch_campaign,
     read_campaigns,
@@ -415,4 +416,26 @@ def test_launches_are_listed_by_campaign(tmp_path):
     views = list_missions(receipts_dir=receipts, selection=HostSelection(), report=RecordingReporter()).views
     assert {view.batch_id: view.campaign for view in views} == {
         "vit-1": "vit", "vit-2": "vit", "data-1": "data", "old-1": None}
+
+
+def test_a_campaigns_contents_are_its_sessions_missions_and_shared_components(tmp_path):
+    root = _repository(tmp_path, {
+        "campaigns/vit/campaign.yaml": "description: ViTs\n",
+        "campaigns/vit/sessions/small.yaml": _includes("../shared-components/opt.yaml"),
+        "campaigns/vit/shared-components/opt.yaml": "optimizer: {}\n",
+        "campaigns/vit/shared-components/unused.yaml": "loader: {}\n",
+        "campaigns/vit/missions/m.yaml": _mission("campaigns/vit/sessions/small.yaml"),
+        "campaigns/data/campaign.yaml": "",
+        "configs/outside.yaml": SESSION,
+        "shared-components/everyone.yaml": "dataset: {}\n",
+    })
+
+    contents = {item.campaign.name: item for item in campaign_contents(root)}
+
+    assert sorted(contents) == ["data", "vit"]
+    vit = contents["vit"]
+    assert (vit.campaign.description, vit.sessions, vit.missions, vit.shared_components) == (
+        "ViTs", ("campaigns/vit/sessions/small.yaml",), ("campaigns/vit/missions/m.yaml",),
+        ("campaigns/vit/shared-components/opt.yaml", "campaigns/vit/shared-components/unused.yaml"))
+    assert (contents["data"].sessions, contents["data"].missions, contents["data"].shared_components) == ((), (), ())
 

@@ -183,6 +183,45 @@ def refuse_crossing_campaigns(root: str | os.PathLike, path: str) -> None:
         raise PlanError(problems)
 
 
+@dataclass(frozen=True)
+class CampaignContents:
+    """A campaign and its files (paths from the repository's root): its
+    session files, mission files, and shared components (its own
+    `<layout.shared_components>/`)."""
+
+    campaign: Campaign
+    sessions: tuple[str, ...]
+    missions: tuple[str, ...]
+    shared_components: tuple[str, ...]
+
+
+def campaign_contents(root: str | os.PathLike, *, kinds=None) -> list[CampaignContents]:
+    """Every campaign of the repository at `root` (`read_campaigns`), with
+    its files as the repository's config file graph has them. `kinds`: the
+    repository's kinds of config file (`REPOSITORY_KINDS` by default)."""
+    from naavik.config_files.graph import FRAGMENT, MISSION, OTHER, SESSION, read_config_file_graph
+    from naavik.config_files.new_files import project_layout
+    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
+
+    layout = project_layout(root)
+    graph = read_config_file_graph(root, REPOSITORY_KINDS if kinds is None else kinds)
+    contents = []
+    for campaign in read_campaigns(root, layout):
+        def files(folder: str, *kinds: str) -> tuple[str, ...]:
+            return tuple(item.path for item in graph.files
+                         if item.kind in kinds and _in_campaign_folder(item.path, campaign.folder, folder))
+
+        contents.append(CampaignContents(campaign, files(SESSIONS_FOLDER, SESSION), files(MISSIONS_FOLDER, MISSION),
+                                         files(layout.shared_components, FRAGMENT, SESSION, OTHER)))
+    return contents
+
+
+def _in_campaign_folder(path: str, campaign_folder: str, folder: str) -> bool:
+    """Whether `path` is inside the campaign's `folder` (`sessions`, ...)."""
+    parts, base = PurePosixPath(path).parts, PurePosixPath(campaign_folder).parts
+    return len(parts) > len(base) + 1 and parts[:len(base)] == base and parts[len(base)] == folder
+
+
 def launched_file(receipt: Mapping) -> str | None:
     """The file a launch was made from, from its repository's root: its
     receipt's `manifest` (a mission file's path, or a session file's after
