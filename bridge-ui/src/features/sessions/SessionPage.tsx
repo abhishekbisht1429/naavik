@@ -2,23 +2,20 @@
  * which files), a component's dialog to change it (a shared value for
  * this session only, or for every session sharing it; its entry shared in
  * the campaign or across campaigns, or a shared one kept in this session
- * alone), and the Changes
- * window to review the edit, see each affected session's check, and save
+ * alone), and the Changes panel to review the edit, see each affected session's check, and save
  * it -- every file it writes at once, or none. */
 
-import { ActionIcon, Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Radio, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Paper, Radio, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
 import { IconForms, IconPlus, IconRocket } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 
 import { useDomain, useDomainChange, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { CHANGES } from "../../app/windows";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ActionIconLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
-import { useToolWindowContent } from "../../ui/ToolWindowFrame";
 import { freeInstanceName, placeOf } from "../configs/AddComponent";
 import { type CatalogComponent, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
@@ -39,6 +36,15 @@ const SessionCanvas = lazy(() => import("./SessionCanvas"));
 export const PLAN_AFTER_MS = 400;
 
 type ConfigView = Model<"ConfigView">;
+
+/** A short status, with the full planner text kept under Technical details. */
+function issueSummary(message: string): string {
+  const missingKey = /Step\.([^ ]+) reads iteration_context key '([^']+)', which no step or hook writes/.exec(message);
+  if (missingKey) return `${missingKey[1]} needs ${missingKey[2]}, but nothing writes it.`;
+  const missingMapping = /Component '([^']+)' is required but defines a custom constructor/.exec(message);
+  if (missingMapping) return `${missingMapping[1]} needs a top-level component mapping.`;
+  return message.split(/[.!?](?:\s|$)/)[0]?.slice(0, 140) || "The edit could not be checked.";
+}
 export type Scope = "this_session" | "shared";
 /** A component's entry moved: into a shared fragment, or back into the session's own file. */
 export type Move = Model<"ShareComponentView"> | Model<"KeepInThisSessionView">;
@@ -314,8 +320,9 @@ function Review({
         ))}
       </List>
       {refused && (
-        <Alert color="red" title="This edit cannot be saved">
-          {refused.message}
+        <Alert color="red" title="Could not check this edit">
+          <Text size="sm">{issueSummary(refused.message)}</Text>
+          <details><summary>Technical details</summary><Text size="xs">{refused.message}</Text></details>
         </Alert>
       )}
       {waiting && (
@@ -329,9 +336,10 @@ function Review({
       {plan && !waiting && (
         <Stack gap={4} aria-label="Checks">
           {plan.problems.map((problem, index) => (
-            <Text key={index} size="sm" c="red">
-              {problem.message}
-            </Text>
+            <div key={index}>
+              <Text size="sm" c="red">{issueSummary(problem.message)}</Text>
+              <details><summary>Technical details</summary><Text size="xs">{problem.message}</Text></details>
+            </div>
           ))}
           {plan.checks.map((check) => (
             <Text key={check.session} size="sm" c={check.problems.length ? "red" : "teal"}>
@@ -343,8 +351,7 @@ function Review({
       {saveError && <ErrorPanel error={saveError} title="Nothing was saved" />}
       {plan?.writable && !waiting && (fixFirst.length > 0 || !plan.saveable) && (
         <Text size="sm" c="orange" aria-label="Saved with problems">
-          Saving keeps it as it is, to finish later: the session does not build yet
-          {fixFirst.length > 0 ? ` (fix ${fixFirst.join(", ")})` : ""}; launching it waits until it does.
+          You can save this unfinished session. Fix its issues before launching.
         </Text>
       )}
       <Group justify="space-between">
@@ -372,6 +379,7 @@ function Review({
 }
 
 function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
+  const [changesOpen, setChangesOpen] = useState(true);
   const [overrides, setOverrides] = useState<Override[]>([]);
   const [scopes, setScopes] = useState<Record<string, Scope>>({});
   const [moves, setMoves] = useState<Move[]>([]);
@@ -569,9 +577,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     };
   }, [openNode, unwritten, current]);
   const waiting = request !== settledRequest || planned.isFetching;
-  useToolWindowContent(
-    CHANGES,
-    pending === 0 ? undefined : (
+  const review = pending === 0 ? null : (
       <Review
         overrides={overrides}
         moves={moves}
@@ -589,7 +595,6 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         includes={includes}
         onUndoInclude={(file) => setIncludes((items) => items.filter((item) => item !== file))}
       />
-    ),
   );
   const problems = [...(planned.data?.problems ?? []), ...(planned.error?.problems ?? [])];
   // An edit not saved yet: leaving the page, or closing its tab, asks first.
@@ -620,6 +625,10 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
       <Button size="compact-xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setPicker({})}>
         Insert
       </Button>
+      <Button size="compact-xs" variant="subtle" onClick={() => setChangesOpen((open) => !open)}
+        aria-expanded={pending > 0 && changesOpen}>
+        {pending ? `Changes · ${pending}` : "No changes"}
+      </Button>
       <Tooltip label="New mission from it">
         {faulty.size > 0 ? (
           <ActionIcon variant="subtle" size="sm" aria-label="New mission from it" onClick={() => setFixFirst(true)}>
@@ -643,17 +652,20 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     <Stack h="100%" gap={4}>
       {leaving}
       {editMode && editing && edited.error && (
-        <Group gap={6} aria-label="Why the edit is not drawn yet">
-          <Text size="xs" c="orange">
-            Drawn as last planned: the edit cannot be planned yet:{" "}
-            {String((edited.error as { message?: string }).message ?? edited.error)}
-          </Text>
-          {notDrawn.map((item) => (
-            <Button key={item.instance} size="compact-xs" variant="light" color="red" ff="monospace" onClick={() => openInstance(item.instance)}>
-              {item.instance}
-            </Button>
-          ))}
-        </Group>
+        <Alert color="orange" py={4} title="Couldn’t update the canvas" aria-label="Why the edit is not drawn yet">
+          <Group gap={8}>
+            <Text size="xs">Showing the previous drawing. {issueSummary(String((edited.error as { message?: string }).message ?? edited.error))}</Text>
+            <Button size="compact-xs" variant="subtle" onClick={() => setChangesOpen(true)}>View issues</Button>
+          </Group>
+          <details><summary>Technical details</summary>
+            <Text size="xs">{String((edited.error as { message?: string }).message ?? edited.error)}</Text>
+            {notDrawn.map((item) => (
+              <Button key={item.instance} size="compact-xs" variant="light" color="red" ff="monospace" onClick={() => openInstance(item.instance)}>
+                {item.instance}
+              </Button>
+            ))}
+          </details>
+        </Alert>
       )}
       {fixFirst && faulty.size > 0 && (
         <Alert color="red" withCloseButton onClose={() => setFixFirst(false)} title="Fix the components marked red first"
@@ -685,7 +697,8 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             </Center>
           }
         >
-          <SessionCanvas session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={(node) => (node.kind === "role" && node.role ? setRoleOpen(node.role) : setOpen(node))} bar={bar}
+          <Group align="stretch" wrap="nowrap" style={{ flex: 1, minHeight: 0 }}>
+          <div style={{ flex: 1, minWidth: 0 }}><SessionCanvas session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={(node) => (node.kind === "role" && node.role ? setRoleOpen(node.role) : setOpen(node))} bar={bar}
             editing={editMode}
             wiring={canvasWiring}
             addedFor={addedFor}
@@ -698,7 +711,10 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
                 const removed = componentOf(id);
                 if (removed) apply(removal(view.session, current.session, current.components, removed));
               }
-            }} />
+            }} /></div>
+          {review && changesOpen && <Paper component="section" aria-label="Changes" withBorder p="sm"
+            style={{ width: 340, overflowY: "auto", flexShrink: 0 }}>{review}</Paper>}
+          </Group>
         </Suspense>
       )}
       {open && (
