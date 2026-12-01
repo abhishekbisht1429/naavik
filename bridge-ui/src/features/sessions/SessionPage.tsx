@@ -752,7 +752,15 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
       {graph.error ? (
         <>
           <Group gap="sm">{bar}</Group>
-          <ErrorPanel error={graph.error} title="What this session runs cannot be worked out" />
+          <Alert color="red" title="Could not open the canvas">
+            <Text size="sm">{issueSummary(graph.error.message)}</Text>
+            {(issueSummary(graph.error.message) !== graph.error.message || graph.error.problems.length > 0) && (
+              <details><summary>Technical details</summary>
+                {issueSummary(graph.error.message) !== graph.error.message && <Text size="xs">{graph.error.message}</Text>}
+                {graph.error.problems.map((problem, index) => <Text key={index} size="xs">{problem.message}</Text>)}
+              </details>
+            )}
+          </Alert>
         </>
       ) : layout === null ? (
         <Center p="xl">

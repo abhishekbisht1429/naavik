@@ -577,7 +577,7 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: 
       stroke: colour,
       strokeWidth: width,
       strokeDasharray: edge.uncertain ? "5 4" : needs ? undefined : DASHES[edge.kind],
-      opacity: faded ? 0.2 : 1,
+      opacity: faded ? 0.2 : edge.kind === "reads" && !lit ? 0.6 : 1,
     },
   };
 }

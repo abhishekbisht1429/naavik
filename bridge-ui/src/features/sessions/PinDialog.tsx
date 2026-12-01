@@ -72,7 +72,7 @@ export function PinDialog({ consumer, pin, wiring, onWire, onBindRole, onUnwire,
           </Button>
           {pin.state === "wired" && (
             <Button size="xs" variant="subtle" color="red" onClick={onUnwire}>
-              Unwire (as the session says)
+              Use session default
             </Button>
           )}
         </Group>
