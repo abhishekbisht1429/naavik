@@ -536,7 +536,8 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             // What is wrong with each component; the unfilled roles; the pins.
             problemsOf: faulty,
             roleOf: wiring.roleOf,
-            unfilledRoles: wiring.roles.filter((role) => !role.filler && role.used).map(({ name, category }) => ({ name, category })),
+            unfilledRoles: wiring.roles.filter((role) => !role.filler && role.used).map(({ name, category }) => ({ name, category,
+              neededBy: [...wiring.pins].filter(([, pins]) => pins.some((pin) => pin.role === name)).map(([consumer]) => consumer) })),
             pinsOf: editMode ? new Map([...wiring.pins].map(([instance, pins]) => [instance, pins.length])) : undefined,
           })
         : null,

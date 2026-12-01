@@ -264,7 +264,8 @@ function Box({ data }: NodeProps<Node<Data>>) {
         px="xs"
         py={6}
         style={{
-          background: unfilledRole ? undefined : FILL[node.kind],
+          // A role nothing fills: its category's look (a resource's, a hook's, a step's).
+          background: FILL[unfilledRole ? (node.component as CanvasNode["kind"]) : node.kind],
           border: node.problems ? "2px solid var(--mantine-color-red-6)"
             : node.role ? `3px double ${unfilledRole ? "var(--mantine-color-red-6)" : ROLE_COLOUR}`
               : `1px solid var(--mantine-color-default-border)`,

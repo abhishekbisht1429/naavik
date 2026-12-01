@@ -28,12 +28,11 @@ import { addressOf, componentAt, type ConfigNode, leaves, type Path, type Proble
 export type ExecutionGraph = Model<"ExecutionGraphView">;
 export type ConfigFileGraph = Model<"ConfigFileGraphView">;
 
-export type Group = "shared" | "own" | "roles";
+export type Group = "shared" | "own";
 
 export const GROUP_TITLES: Record<Group, string> = {
   shared: "Shared",
   own: "This session",
-  roles: "Unfilled roles",
 };
 
 export type CanvasKind = "settings" | "step" | "hook" | "session-hook" | "tier" | "panel" | "resource" | "role";
@@ -220,7 +219,7 @@ export interface CanvasInput {
   changed: string[];
   /** The role each instance fills; the roles nothing fills. */
   roleOf?: Map<string, string>;
-  unfilledRoles?: { name: string; category: "resource" | "hook" | "step" }[];
+  unfilledRoles?: { name: string; category: "resource" | "hook" | "step"; neededBy?: string[] }[];
   /** How many input pins each instance has (edit mode). */
   pinsOf?: Map<string, number>;
   /** What is wrong with each instance (drawn red). */
@@ -370,36 +369,18 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   const panelOf = new Map<string, string>();
   let panelX = 0;
   let panelsHeight = 0;
-  // Unfilled roles: a column of boxes in a panel of its own.
-  const columns: [Group, Unplaced[]][] = [
-    ["roles", unfilledRoles.map((role) => ({ id: `role:${role.name}`, kind: "role" as const, label: role.name, role: role.name,
-      component: role.category, group: "roles" as const, changed: 0 }))],
-  ];
-  for (const [group, members] of columns) {
-    if (members.length === 0) continue;
-    const panel = `panel-${group}`;
-    const width = Math.max(MIN_WIDTH, boxWidth(GROUP_TITLES[group]), ...members.map((node) => boxWidth(node.label, node.component))) + 2 * PAD;
-    let y = top + HEAD;
-    const boxes = members.map((node) => {
-      const height = boxHeight(node);
-      const box = { ...node, parent: panel, x: panelX + PAD, y, width: width - 2 * PAD, height };
-      y += height + 16;
-      return box;
-    });
-    const height = y - top + PAD - 16;
-    nodes.push({ id: panel, kind: "panel", label: GROUP_TITLES[group], group, changed: 0, x: panelX, y: top, width, height });
-    nodes.push(...boxes);
-    for (const box of boxes) panelOf.set(box.id, panel);
-    shapes.push({ id: panel, box: { id: panel, x: panelX, y: top, width, height }, rankOf: new Map(), ranks: [], passes: new Map() });
-    panelX += width + PANEL_GAP;
-    panelsHeight = Math.max(panelsHeight, height);
-  }
+  // A role nothing fills: a box of its category's look in this session's panel, above what needs it.
+  const roleBoxes = new Map(unfilledRoles.map((role): [string, Unplaced] => [`role:${role.name}`, {
+    id: `role:${role.name}`, kind: "role", label: role.name, role: role.name, component: role.category, group: "own", changed: 0 }]));
+  const roleLinks = unfilledRoles.flatMap((role) => (role.neededBy ?? []).filter((consumer) => groupOf.get(consumer) === "own")
+    .map((consumer) => ({ id: `role-${role.name}-${consumer}`, source: consumer, target: `role:${role.name}`, group: "own" as Group })));
   for (const group of ["own", "shared"] as Group[]) {
     const members = others.filter((node) => groupOf.get(node.name) === group);
-    if (members.length === 0) continue;
+    if (members.length === 0 && (group !== "own" || roleBoxes.size === 0)) continue;
     const panel = `panel-${group}`;
     const inside = new Map(members.map((node) => [node.name, component(node.name, node.category === "hook" ? "hook" : "resource")]));
-    const own = links.filter((link) => link.group === group);
+    if (group === "own") for (const [id, box] of roleBoxes) inside.set(id, box);
+    const own = [...links.filter((link) => link.group === group), ...(group === "own" ? roleLinks : [])];
     const layered = (ranksep: number, columns: number) => {
       const graph = new dagre.graphlib.Graph({ multigraph: true });
       graph.setGraph({ rankdir: "TB", nodesep: 28, ranksep, marginx: PAD + columns * 7, marginy: PAD });
