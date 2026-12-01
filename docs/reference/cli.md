@@ -172,7 +172,7 @@ So far the API reads (`GET`; the OpenAPI description is
 | `/annotations?starred&tag`, `POST /annotations` | every annotated mission, experiment and run (`target`, `starred`, `tags`, `note`, `changed`), only the starred or one tag's when asked; a change (`{target, kind: star\|tag\|note, value, present}`) answers what the target has now, as `naavik annotate` |
 | `/comparisons/summary?mission&run&metric&tag&last_n&seed_groups&seed_key&ignore_key&include&exclude&sort` | the sessions of missions and recorded runs compared as `summarize` compares them (a mission read where it ran when that is this machine, else from the repository's `hpc-results/` copy, never downloaded; never a path): columns, each session's hyperparameters and metrics (its scalars left out), seed groups with their stats, `shared`, problems, and `sources`: where each mission is read (`fetched`: from a copy, with its `host` and `fetched_at`, the last fetch); a mission that ran elsewhere with no copy `409 not_fetched`, a problem per such mission located at its place in the request (`["mission", i]`); what cannot be compared `422 invalid`; `tensorboard_command`: the command showing the sessions compared in TensorBoard, each under its session id |
 | `/comparisons/curves?curve&max_points&...` (the same sources and options) | the metric curves of `curve` tags: each session's points, each seed group's band (per step: mean, std, min, max, `n`, `missing`), a curve over `max_points` reduced keeping its extremes (`reduced_from`) |
-| `/catalog/components[/NAME]`, `/catalog/roles`, `/catalog/events` (`?session_type&components_package`) | the repository's component catalog, read in a separate process, so the project's code never runs in the bridge |
+| `/catalog/components[/NAME]`, `/catalog/roles`, `/catalog/events` (`?session_type&components_package`) | the repository's component catalog, read in a separate process, so the project's code never runs in the bridge; each component's `origin` says whether the framework or the project provides it |
 
 It reads and edits the repository's session files (every `.yaml` / `.yml`
 file of its working tree with `session_config` or `includes` at its top):
@@ -194,6 +194,7 @@ file of its working tree with `session_config` or `includes` at its top):
 | `POST /configs/check` | an edit checked as `naavik launch --session` would (`{edit, host, note, gpus, walltime, fresh_env}`; every compiler check, the configs checked with the repository's code in their own process; no data fetched): its problems, each where it is (a conflict among them), or what launching would do |
 | `/config-graph` | every config file of the repository as one graph: `files` (each `path`, `kind`: session, fragment, mission, project, requirements, other or missing, why it cannot be used `problem`, a session's `session_type`, when it was last changed on disk `modified`), `references` (`source` names `target` by `relation`: includes, runs, uses_project, installs, written `at`), `problems` |
 | `/sessions/PATH/execution-graph` | the execution graph a session file would build, planned from it with the repository's code in its own process (nothing built): `nodes` in run order (each with `requires`, `wraps`, `activates`, `reads`, `writes`, `cadence`; `keys_unknown` / `cadence_unknown` for what only its constructor sets), `edges`, the calls of each phase (`setup`, `pre_iteration`, `steps`, `post_iteration`, `teardown`), `role_bindings`, `consumer_bindings`, `dataflow`, and `text` as a session prints it. A config building would refuse: `422 invalid`; code that cannot be imported: `422 project_code_failed` (`504 project_code_timeout`) |
+| `POST /shared-components` | a new shared component file (`{entry, values, campaign, fragment, session_type, components_package}`): `{entry: values}` written in the repository's `shared-components/` (or the campaign's), its values checked by the repository's code in its own process; `201` with its `path` and `sha256`; an existing file, a bad entry or values: `422 invalid` |
 | `POST /session-edits/execution-graph` | the execution graph of the session an edit makes (`{base_file, sources, overrides}`, as `POST /configs/resolve` takes it), planned as a saved file's is (the same fields); an edit that does not apply: `422 invalid` (`409 conflict` when a file changed since the edit started) |
 | `POST /session-edits/plan` | a session edit (`{session_file, sources, changes}`, each change an `override` as `POST /configs/resolve` takes them and a `scope`: `this_session`, the session's own file, or `shared`, the file that sets the value now; or, by its `kind`, `{kind: share_component, entry, level: campaign|repository, fragment}` moving a component's entry into a new shared fragment the session includes, or `{kind: keep_in_this_session, entry}` writing it back into the session's file) planned, nothing written: each change's `file` and the other sessions and missions it reaches (`shared_with`), `would_write` (each file's new text), `problems`, every affected session's `checks` (with the repository's code in its own process), `saveable` |
 | `POST /session-edits` | the edit saved: every file of its plan or none (`201`, each `path` and `sha256`); refused unless saveable (`422 invalid`, or `409 conflict` when a file changed since the edit started), and for a file the editor never writes (`403 not_writable`) |
@@ -290,7 +291,8 @@ them). A campaign's page (`/campaigns/NAME`) has **Missions** (its mission
 files; **New mission** from one of its sessions, saved in its `missions/`),
 **Sessions** (by type and folder, filtered by name; **New session**, its
 length in iterations or epochs as the bridge describes a `session_config`),
-**Shared** (its shared components, what uses each) and **Launches** (its
+**Shared components** (each file's components, their values in short,
+and the sessions and missions using it, by name) and **Launches** (its
 launched missions). A list of config files shows those changed in the last
 week; **Load older** shows the rest. The missions list and the run records
 show those in progress apart, above all of them.
@@ -300,14 +302,25 @@ as they are needed: nothing is open at first, and a strip on each edge
 shows the windows that can show something now (an icon each, named on
 hover, also **Alt+1..9**; **Esc** or the button again closes it; its menu moves it to
 another edge). On the left **Campaigns** (each campaign, opening its page;
-**New campaign**) and **Missions** (**Launched** | **Mission files**;
-**New mission** from a session picked by name); on the right, the full
+**New campaign**) and **Components** (the components shared by every
+campaign; **New component**); on the right, the full
 height, **Changes** (a session edit's review: it opens by itself) and
 **Operations**; at the bottom **Run records** (the runs the
 [run registry](../guide/13-run-registry.md) recorded; a mission's
 experiments running now are on its page). Where each is, and which are open,
 is kept in this browser. **Starred & tagged**, **Comparisons** and **Hosts**
 are links in the top bar.
+
+**Components** (`/components`) has **Configured**: the shared components
+of the repository or of a campaign, or a campaign's session with each of
+its components' level (this session, shared in the campaign, shared across
+campaigns, included, a framework default) and file; and **Catalog**: every
+registered component by category, the project's apart from the
+framework's (its `origin`). The project's components are read with the
+**Project components package** given there (a session's
+`components_package`, kept in this browser). **New component** picks a
+registered component, fills its values as a form, and saves it as a shared
+component file of the repository or a campaign.
 
 Pages open in **tabs** across the middle. A link opens its page in the tab
 showing; with **Cmd** or **Ctrl** held, or with the middle button, in a tab
