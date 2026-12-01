@@ -198,12 +198,10 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   await page.setViewportSize({ width: 1280, height: 720 });
   // Pointing at a step brings out the steps it is linked to.
   const linked = canvas.locator('.react-flow__node[data-id="integration_data"]');
-  const edges = canvas.locator(".react-flow__edge");
-  const unpointed = await edges.count();
   await step.hover();
   await expect(linked).toHaveCSS("outline-style", "solid");
-  // What it needs, and its hooks' reads, are drawn while it is pointed at.
-  expect(await edges.count()).toBeGreaterThan(unpointed);
+  // Every line is drawn; those not at it fade while it is pointed at.
+  await expect(canvas.locator('.react-flow__edge path[style*="opacity: 0.2"]').first()).toBeAttached();
   await page.mouse.move(5, 5);
   await expect(linked).toHaveCSS("outline-style", "none");
   await reset.click();

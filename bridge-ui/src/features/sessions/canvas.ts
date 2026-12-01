@@ -22,7 +22,8 @@
 import dagre from "@dagrejs/dagre";
 
 import type { Model } from "../../api/models";
-import { gapFor, LANE_GAP, type LaneLink, type Link, type PanelShape, type Point, routeEdges, type SideLink, type Stub } from "./routes";
+import { endsAt, type KeyLine, keyLines, type KeyPair, type Rows } from "./keylines";
+import { gapFor, LANE_GAP, type LaneLink, type Link, type PanelShape, type Point, routeEdges, type SideLink, spread, type Stub } from "./routes";
 import { addressOf, componentAt, type ConfigNode, leaves, type Path, type Problem, type SessionComponent } from "../configs/session";
 
 export type ExecutionGraph = Model<"ExecutionGraphView">;
@@ -65,6 +66,10 @@ export interface CanvasNode {
   /** Where each of its "needs" pins is, by the dependency's name: on its
    * `side`, `at` from its top (left side) or its left (top side). */
   pinPoints?: { name: string; side: "left" | "top"; at: number }[];
+  /** Its key pins, where they are in it: the keys it writes (`writes`) to one reader (`with`), or reads
+   * from one writer; with no `with`, the keys it writes that nothing reads, or (`missing`) a key it
+   * reads that nothing writes. */
+  keyPins?: { x: number; y: number; writes: boolean; keys: string[]; with?: string; missing?: boolean }[];
   /** A default instance the session does not write: the values it gets
    * (its entry, once written, starts from them). */
   defaultConfig?: Record<string, unknown>;
@@ -79,28 +84,11 @@ export interface CanvasNode {
 export type EdgeKind = "order" | "reads" | "requires" | "wraps" | "companion";
 export type Side = "top" | "bottom" | "left" | "right";
 
-/** Where a read between steps that are not next to each other runs: down
- * its track, `TRACK_START + track * TRACK_GAP` right of the wider step's
- * edge; its label `labelAt` of the way from its source's end to its
- * target's; each end `offset` below its step's middle (above, when
- * negative), so that the reads at one step do not start on one point. */
-export interface Track {
-  track: number;
-  labelAt: number;
-  sourceOffset: number;
-  targetOffset: number;
-}
-
+/** A key line's track beside the steps: `TRACK_START + track * TRACK_GAP` right of them. */
 export const TRACK_START = 22;
 export const TRACK_GAP = 16;
-
-/** A read between a step and a hook wrapping it: level with the step
- * (`at`: which end it is), `offset` below its middle, from the step's
- * right side to the frame's. */
-export interface Across {
-  at: "source" | "target";
-  offset: number;
-}
+/** How far apart the lines leaving (or reaching) one box run across. */
+const KEY_LEVEL = 7;
 
 export interface CanvasEdge {
   id: string;
@@ -111,10 +99,8 @@ export interface CanvasEdge {
   from: Side;
   to: Side;
   label?: string;
-  /** A read on a track of its own (see `Track`). */
-  track?: Track;
-  /** A read between a step and a hook around it (see `Across`). */
-  across?: Across;
+  /** The keys a "reads" line passes on (from its writer to its reader). */
+  keys?: string[];
   /** Its own path, apart from every other routed edge (see `routes`). */
   route?: Point[];
   /** Drawn only when asked for. */
@@ -149,8 +135,6 @@ const FRAME_SIDE = 12;
 /** Room in a frame's title for its chips (default, shared, changed) beside its name. */
 const CHIP_ROOM = 96;
 const STEP_GAP = 52;
-/** A label's row in a gap between steps. */
-const LABEL_ROW = 20;
 const ROW_GAP = 70;
 /** A "needs" pin's room down a step's left side. */
 const PIN_ROW = 16;
@@ -165,11 +149,6 @@ function titleWidth(text: string): number {
 export function boxWidth(label: string, component?: string): number {
   const text = Math.max(label.length * 7.6, (component && component !== label ? component.length : 0) * 6.6);
   return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(text) + 32));
-}
-
-/** About as wide as an edge's label is drawn. */
-function labelWidth(label: string): number {
-  return Math.ceil(label.length * 6.4) + 12;
 }
 
 function boxHeight(node: Pick<CanvasNode, "component" | "label" | "changed" | "keysUnknown" | "group" | "role" | "pins">): number {
@@ -241,44 +220,6 @@ function changedUnder(changed: string[], path: Path): number {
 
 function unique(names: string[]): string[] {
   return [...new Set(names)];
-}
-
-// -- the reads between steps ------------------------------------------------------------------
-
-/** What one step reads from another: every key, once. */
-interface StepRead {
-  source: string;
-  target: string;
-  keys: string[];
-}
-
-/** Each read on a track: the shorter nearer the steps, a track shared only
- * by reads whose spans (first step to last, both counted) do not meet; its
- * label in the gap of its span with the fewest labels so far (`slot`: how
- * many came before it there). */
-function tracked(reads: StepRead[], index: Map<string, number>, gaps: number) {
-  const span = (read: StepRead): [number, number] => {
-    const [a, b] = [index.get(read.source)!, index.get(read.target)!];
-    return [Math.min(a, b), Math.max(a, b)];
-  };
-  const order = [...reads].sort((a, b) => {
-    const [[a0, a1], [b0, b1]] = [span(a), span(b)];
-    return a1 - a0 - (b1 - b0) || a0 - b0;
-  });
-  const taken: [number, number][][] = [];
-  const labels = Array.from({ length: gaps }, () => 0);
-  const placed = new Map<StepRead, { track: number; gap: number; slot: number }>();
-  for (const read of order) {
-    const [first, last] = span(read);
-    let track = 0;
-    while ((taken[track] ?? []).some(([a, b]) => a <= last && first <= b)) track += 1;
-    (taken[track] ??= []).push([first, last]);
-    let gap = first;
-    for (let each = first; each < last; each += 1) if (labels[each]! < labels[gap]!) gap = each;
-    placed.set(read, { track, gap, slot: labels[gap]! });
-    labels[gap]! += 1;
-  }
-  return { placed, labels };
 }
 
 // -- the layout ------------------------------------------------------------------------------
@@ -457,21 +398,36 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   const laneTop = top + panelsHeight + 16;
   if (panelsHeight) top += panelsHeight + Math.max(ROW_GAP, 32 + lanes.length * LANE_GAP);
 
-  // The reads between steps, each pair once with its keys together: from
-  // the step just before, on the arrow between them; else on a track.
-  const index = new Map(steps.map((name, at) => [name, at]));
-  const reads = new Map<string, StepRead>();
+  // The keys passed on in the iteration, each writer -> reader pair once with its keys together
+  // (a read edge runs from its reader to the key's writer).
+  const inIteration = new Set([...steps, ...iterationHooks]);
+  const pairs = new Map<string, KeyPair>();
   for (const edge of graph.edges) {
-    if (edge.kind !== "reads" || !index.has(edge.source) || !index.has(edge.target) || edge.source === edge.target) continue;
-    const [source, target] = [edge.target, edge.source];
-    const read = reads.get(pair(source, target)) ?? { source, target, keys: [] };
-    if (!read.keys.includes(edge.asked)) read.keys.push(edge.asked);
-    reads.set(pair(source, target), read);
+    if (edge.kind !== "reads" || edge.source === edge.target || !inIteration.has(edge.source) || !inIteration.has(edge.target)) continue;
+    const found = pairs.get(pair(edge.target, edge.source)) ?? { writer: edge.target, reader: edge.source, keys: [] };
+    if (!found.keys.includes(edge.asked)) found.keys.push(edge.asked);
+    pairs.set(pair(edge.target, edge.source), found);
   }
-  const nextTo = (read: StepRead) => index.get(read.target)! - index.get(read.source)! === 1;
-  const farReads = [...reads.values()].filter((read) => !nextTo(read));
-  const { placed: tracks, labels } = tracked(farReads, index, Math.max(0, steps.length - 1));
-  const gapHeights = labels.map((count) => Math.max(STEP_GAP, 32 + count * LABEL_ROW));
+  // Rows, top to bottom: the hooks' before bars (outermost first), the steps, their after bars.
+  const hooksCount = iterationHooks.length;
+  const rows: Rows = {
+    write: new Map([...iterationHooks.map((name, at) => [name, at] as const), ...steps.map((name, at) => [name, hooksCount + at] as const)]),
+    read: new Map([...steps.map((name, at) => [name, hooksCount + at] as const),
+      ...iterationHooks.map((name, at) => [name, hooksCount + steps.length + hooksCount - 1 - at] as const)]),
+    steps: new Set(steps),
+  };
+  const lines = keyLines([...pairs.values()], rows);
+  const leaving = endsAt(lines, "writer");
+  const reaching = endsAt(lines, "reader");
+  const tracksCount = Math.max(0, ...lines.map((line) => (line.track ?? -1) + 1));
+  // Each gap between steps holds what leaves the one above and reaches the one below, a level each.
+  const levels = (name: string | undefined) => (name ? (leaving.get(name)?.length ?? 0) : 0);
+  const arriving = (name: string | undefined) => (name ? (reaching.get(name)?.length ?? 0) : 0);
+  const gapHeights = steps.slice(1).map((name, at) => Math.max(STEP_GAP, 24 + KEY_LEVEL * (levels(steps[at]) + arriving(name))));
+  // Room above the first step and under the last for the lines of the innermost hook.
+  const innermost = iterationHooks.at(-1);
+  const roomAbove = levels(innermost) + arriving(steps[0]) ? 10 + KEY_LEVEL * (levels(innermost) + arriving(steps[0])) : 0;
+  const roomBelow = levels(steps.at(-1)) + arriving(innermost) ? 10 + KEY_LEVEL * (levels(steps.at(-1)) + arriving(innermost)) : 0;
 
   // The wrappers, outermost first: a band per tier (when tiers are known)
   // around the frames of its hooks, in the order their callbacks run first.
@@ -490,8 +446,9 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   // From the inside out: the steps and their tracks, then each wrapper.
   const stepNodes = steps.map((name) => component(name, "step"));
   const stepWidth = Math.max(MIN_WIDTH, ...stepNodes.map((node) => boxWidth(node.label, node.component)));
-  const trackRoom = Math.max(0, ...farReads.map((read) => TRACK_START + tracks.get(read)!.track * TRACK_GAP + labelWidth(read.keys.join(", ")) + 8));
-  const stepsHeight = stepNodes.reduce((sum, node) => sum + boxHeight(node), 0) + gapHeights.reduce((sum, gap) => sum + gap, 0);
+  const trackRoom = tracksCount ? TRACK_START + (tracksCount - 1) * TRACK_GAP + 14 : 0;
+  const stepsHeight = stepNodes.reduce((sum, node) => sum + boxHeight(node), 0) + gapHeights.reduce((sum, gap) => sum + gap, 0)
+    + roomAbove + roomBelow;
   const sizes: { width: number; height: number }[] = [];
   // The tracks' room on both sides, so that the steps are in the middle.
   let width = stepWidth + 2 * trackRoom;
@@ -521,65 +478,86 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     y += FRAME_HEAD;
   });
   const x = around ? around.x + (around.width - stepWidth) / 2 : shift;
-  const middles = new Map<string, number>();
-  const gapTops: number[] = [];
+  y += roomAbove;
   stepNodes.forEach((node, at) => {
     const nodeHeight = boxHeight(node);
     nodes.push({ ...node, parent, x, y, width: stepWidth, height: nodeHeight });
-    middles.set(node.id, y + nodeHeight / 2);
-    gapTops.push(y + nodeHeight);
     y += nodeHeight + (gapHeights[at] ?? 0);
   });
 
   // The edges: the run order down the lane (with what the next step reads).
   const shown = new Map(nodes.map((node) => [node.id, node]));
-  const edges: CanvasEdge[] = steps.slice(1).map((name, at) => {
-    const read = reads.get(pair(steps[at]!, name));
-    return {
-      id: `order-${steps[at]}-${name}`,
-      source: steps[at]!,
-      target: name,
-      kind: "order" as const,
-      from: "bottom" as const,
-      to: "top" as const,
-      ...(read ? { label: read.keys.join(", ") } : {}),
-      onRequest: false,
-    };
-  });
+  const edges: CanvasEdge[] = steps.slice(1).map((name, at) => ({
+    id: `order-${steps[at]}-${name}`,
+    source: steps[at]!,
+    target: name,
+    kind: "order" as const,
+    from: "bottom" as const,
+    to: "top" as const,
+    onRequest: false,
+  }));
 
-  // The reads on tracks: at each step, their ends spread out by track.
-  const ends = new Map<string, { key: string; track: number; source: boolean }[]>();
-  for (const read of farReads) {
-    for (const end of ["source", "target"] as const) {
-      const list = ends.get(read[end]) ?? [];
-      list.push({ key: `${end}:${pair(read.source, read.target)}`, track: tracks.get(read)!.track, source: end === "source" });
-      ends.set(read[end], list);
-    }
+  // The keys passed on: a pin per line at each end, right of the middle (the run order's arrow
+  // is in it); a line down from its write pin, across (furthest down from the leftmost pin), down
+  // its track right of the steps (or across the gap, between steps next to each other), across
+  // and down into its read pin.
+  const stepsRight = x + stepWidth;
+  const pinSpan = (count: number): number[] => spread(x + stepWidth / 2 + 14, stepsRight - 8, count);
+  /** Where a box's write pins are (its bottom; a hook's before bar) and its read pins (its top; a hook's after bar). */
+  const writeY = (name: string) => {
+    const box = shown.get(name)!;
+    return box.kind === "hook" ? box.y + FRAME_HEAD : box.y + box.height;
+  };
+  const readY = (name: string) => {
+    const box = shown.get(name)!;
+    return box.kind === "hook" ? box.y + box.height - FOOT : box.y;
+  };
+  const keyPins = new Map<string, NonNullable<CanvasNode["keyPins"]>>();
+  const addPin = (name: string, pin: NonNullable<CanvasNode["keyPins"]>[number]) => keyPins.set(name, [...(keyPins.get(name) ?? []), pin]);
+  // What a component reads that nothing writes, and what it writes that nothing reads: a pin each, no line.
+  const readKeys = (name: string) => [...new Set((byName.get(name)?.reads ?? []).map((item) => item.key))];
+  const writtenKeys = (name: string) => [...new Set((byName.get(name)?.writes ?? []).map((item) => item.key))];
+  const unwritten = (name: string) => readKeys(name).filter((key) => !(reaching.get(name) ?? []).some((line) => line.keys.includes(key)));
+  const unread = (name: string) => writtenKeys(name).filter((key) => !(leaving.get(name) ?? []).some((line) => line.keys.includes(key)));
+  const start = new Map<KeyLine, Point[]>();
+  const finish = new Map<KeyLine, Point[]>();
+  for (const name of inIteration) {
+    if (!shown.has(name)) continue;
+    const box = shown.get(name)!;
+    const out = leaving.get(name) ?? [];
+    const spare = unread(name);
+    const outXs = pinSpan(out.length + (spare.length ? 1 : 0));
+    out.forEach((line, at) => {
+      const pin = { x: outXs[at]!, y: writeY(name), anchor: name };
+      start.set(line, [pin, { x: pin.x, y: pin.y + KEY_LEVEL * (out.length - at), anchor: name }]);
+      addPin(name, { x: pin.x - box.x, y: pin.y - box.y, writes: true, keys: line.keys, with: line.reader });
+    });
+    if (spare.length) addPin(name, { x: outXs.at(-1)! - box.x, y: writeY(name) - box.y, writes: true, keys: spare });
+    const into = reaching.get(name) ?? [];
+    const missing = unwritten(name);
+    const inXs = pinSpan(into.length + missing.length);
+    into.forEach((line, at) => {
+      const pin = { x: inXs[at]!, y: readY(name), anchor: name };
+      finish.set(line, [{ x: pin.x, y: pin.y - KEY_LEVEL * (into.length - at), anchor: name }, pin]);
+      addPin(name, { x: pin.x - box.x, y: pin.y - box.y, writes: false, keys: line.keys, with: line.writer });
+    });
+    missing.forEach((key, at) => addPin(name, { x: inXs[into.length + at]! - box.x, y: readY(name) - box.y, writes: false, keys: [key], missing: true }));
   }
-  const offsets = new Map<string, number>();
-  for (const [step, list] of ends) {
-    const room = (shown.get(step)!.height - 12) / 2;
-    list.sort((a, b) => a.track - b.track || Number(b.source) - Number(a.source));
-    list.forEach((item, at) => offsets.set(item.key, Math.max(-room, Math.min(room, (at - (list.length - 1) / 2) * 8))));
-  }
-  for (const read of farReads) {
-    const { track, gap, slot } = tracks.get(read)!;
-    const sourceOffset = offsets.get(`source:${pair(read.source, read.target)}`)!;
-    const targetOffset = offsets.get(`target:${pair(read.source, read.target)}`)!;
-    const [start, end] = [middles.get(read.source)! + sourceOffset, middles.get(read.target)! + targetOffset];
-    const labelY = gapTops[gap]! + 26 + slot * LABEL_ROW;
+  const iteration = wrappers[0]?.id;
+  for (const line of lines) {
+    const [out, into] = [start.get(line), finish.get(line)];
+    if (!out || !into) continue;
+    const [pin, leave] = out as [Point, Point];
+    const [arrive, end] = into as [Point, Point];
+    const route: Point[] = line.track === null
+      ? [pin, leave, { x: end.x, y: leave.y, anchor: line.reader }, end]
+      : [pin, leave, ...[leave.y, arrive.y].map((y) => ({ x: stepsRight + TRACK_START + line.track! * TRACK_GAP, y, anchor: iteration })), arrive, end];
     edges.push({
-      id: `reads-${read.source}-${read.target}`,
-      source: read.source,
-      target: read.target,
-      kind: "reads",
-      from: "right",
-      to: "right",
-      label: read.keys.join(", "),
-      track: { track, labelAt: (labelY - start) / (end - start), sourceOffset, targetOffset },
-      onRequest: false,
+      id: `reads-${line.writer}-${line.reader}`, source: line.writer, target: line.reader, kind: "reads",
+      from: "bottom", to: "top", keys: line.keys, route, onRequest: false,
     });
   }
+  for (const [at, node] of nodes.entries()) if (keyPins.has(node.id)) nodes[at] = { ...node, keyPins: keyPins.get(node.id) };
 
   // What a step needs of a step or a hook: along the iteration's left, as what it needs of a resource.
   const sideLinks: SideLink[] = allEdges.flatMap((edge) => (edge.kind === "requires" && edge.source !== edge.target
@@ -629,20 +607,11 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   const inLane = (id: string) => shown.get(id)?.kind === "step";
   const inPanel = (id: string) => shown.get(id)?.parent?.startsWith("panel-") ?? false;
   const framed = (id: string) => inLane(id) || (shown.get(id)?.kind === "hook" && !inPanel(id));
-  const frame = (id: string) => shown.get(id)?.kind === "hook" && !inPanel(id);
-  const across = new Map<string, StepRead>();
   for (const edge of allEdges) {
-    if (!shown.has(edge.source) || !shown.has(edge.target)) continue;
+    // The keys passed on are drawn above, a line per pair.
+    if (!shown.has(edge.source) || !shown.has(edge.target) || edge.kind === "reads") continue;
     const kind = edge.kind as EdgeKind;
-    // A read runs from the key's writer to its reader.
-    const [source, target] = kind === "reads" ? [edge.target, edge.source] : [edge.source, edge.target];
-    if (kind === "reads" && inLane(source) && inLane(target)) continue;
-    if (kind === "reads" && ((inLane(source) && frame(target)) || (frame(source) && inLane(target)))) {
-      const read = across.get(pair(source, target)) ?? { source, target, keys: [] };
-      if (!read.keys.includes(edge.asked)) read.keys.push(edge.asked);
-      across.set(pair(source, target), read);
-      continue;
-    }
+    const [source, target] = [edge.source, edge.target];
     const bothPanels = inPanel(source) && inPanel(target);
     // What the iteration needs is above it; reads and wraps inside it go round its right.
     // What is needed is above what needs it, in a panel as from the iteration.
@@ -657,7 +626,6 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
       source,
       target,
       kind,
-      label: kind === "reads" ? edge.asked : undefined,
       from,
       to,
       ...(route ? { route } : {}),
@@ -665,29 +633,6 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
       onRequest: kind === "companion" && !bothPanels,
       ...(kind === "requires" ? { asked: edge.asked } : {}),
       ...(framed(source) && framed(target) && kind !== "requires" ? { whenPointed: true } : {}),
-    });
-  }
-  // Level with their step, a few apart where one step has several.
-  const atStep = new Map<string, StepRead[]>();
-  for (const read of across.values()) {
-    const step = inLane(read.source) ? read.source : read.target;
-    atStep.set(step, [...(atStep.get(step) ?? []), read]);
-  }
-  for (const [step, list] of atStep) {
-    const room = (shown.get(step)!.height - 12) / 2;
-    list.forEach((read, at) => {
-      edges.push({
-        id: `reads-${read.source}-${read.target}`,
-        source: read.source,
-        target: read.target,
-        kind: "reads",
-        from: "right",
-        to: "right",
-        label: read.keys.join(", "),
-        across: { at: read.source === step ? "source" : "target", offset: Math.max(-room, Math.min(room, (at - (list.length - 1) / 2) * 8)) },
-        onRequest: false,
-        whenPointed: true,
-      });
     });
   }
   const problemsOf = input.problemsOf;

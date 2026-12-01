@@ -9,7 +9,7 @@
 import "@xyflow/react/dist/style.css";
 import "./SessionCanvas.css";
 
-import { ActionIcon, Badge, Button, Group, Paper, Select, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Badge, Button, Group, List, Modal, Paper, Select, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { IconPlus, IconRestore } from "@tabler/icons-react";
 import {
   Background,
@@ -37,7 +37,7 @@ import { type CSSProperties,
 
 import { type Point, squared } from "./routes";
 import { styleNonce } from "../../ui/nonce";
-import { type Across, type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, type Side, type Track, TRACK_GAP, TRACK_START } from "./canvas";
+import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, type Side } from "./canvas";
 import { type Category, describePin, type Pin, type PinState, type Wiring } from "./wiring";
 
 type Data = {
@@ -98,6 +98,29 @@ const PIN_COLOURS: Record<PinState, string> = {
 const ROLE_COLOUR = "var(--mantine-color-cyan-6)";
 
 const PIN_SIZE = 10;
+
+/** A node's key pins, where the layout put them: what it writes along its
+ * bottom (a hook's under its before bar), what it reads along its top (a
+ * hook's on its after bar), a pin per component at the other end; a key it
+ * reads that nothing writes, red. Their keys on hover. */
+function KeyPins({ node }: { node: CanvasNode }) {
+  return (
+    <>
+      {(node.keyPins ?? []).map((pin, at) => (
+        <div key={at} aria-label={`${pin.writes ? "Writes" : "Reads"} ${pin.keys.join(", ")}${pin.with ? ` ${pin.writes ? "to" : "from"} ${pin.with}` : ""}`}
+          title={`${pin.writes ? "writes" : "reads"} ${pin.keys.join(", ")}${pin.with ? ` (${pin.writes ? "read by" : "written by"} ${pin.with})`
+            : pin.missing ? " -- nothing writes it" : pin.writes ? " -- nothing reads it" : ""}`}
+          style={{
+            position: "absolute", left: pin.x, top: pin.y, width: KEY_PIN, height: KEY_PIN, transform: "translate(-50%, -50%)",
+            background: pin.missing ? "var(--mantine-color-red-6)" : "var(--mantine-color-body)",
+            border: `2px solid ${pin.missing ? "var(--mantine-color-red-6)" : pin.writes ? EDGE_COLOURS.order : EDGE_COLOURS.reads}`,
+            borderRadius: 2, zIndex: 2,
+          }} />
+      ))}
+    </>
+  );
+}
+const KEY_PIN = 8;
 
 /** A node's "needs" pins, where the layout put them (a step's and a hook's
  * down its left side, a resource's along its top), and the output what it
@@ -278,6 +301,7 @@ function Box({ data }: NodeProps<Node<Data>>) {
     <>
       <Handles />
       <Pins node={node} />
+      <KeyPins node={node} />
       <Stack
         gap={4}
         w={node.width}
@@ -342,6 +366,7 @@ function Frame({ data }: NodeProps<Node<Data>>) {
       <Resizer data={data} />
       <Handles />
       <Pins node={node} />
+      <KeyPins node={node} />
       <Group gap={6} px={8} h={FRAME_HEAD} wrap="nowrap" align="center">
         <UnstyledButton aria-label={`Open ${node.label}`} onClick={() => onOpen(node)}>
           <Text size="xs" fw={700} c="grape" style={{ whiteSpace: "nowrap" }}>
@@ -429,8 +454,6 @@ function Line({ id, path, markerEnd, style, data, interactionWidth = 10 }: {
     </>
   );
 }
-type TrackData = Style & { track: Track };
-type AcrossData = Style & { across: Across };
 
 /** An edge's label, drawn above the canvas at (x, y), from its left. */
 function Label({ x, y, text, colour, faded, centred = false }: Style & { x: number; y: number; text: unknown; centred?: boolean }) {
@@ -455,37 +478,6 @@ function Label({ x, y, text, colour, faded, centred = false }: Style & { x: numb
         {text as string}
       </div>
     </EdgeLabelRenderer>
-  );
-}
-
-/** A read between steps not next to each other: out of its source's right
- * side, down (or up) its track, into its target's right side; its label on
- * the track. */
-function TrackEdge({ id, sourceX, sourceY, targetX, targetY, data, label, markerEnd, style }: EdgeProps<Edge<TrackData>>) {
-  const { track, colour, faded } = data!;
-  const start = sourceY + track.sourceOffset;
-  const end = targetY + track.targetOffset;
-  const x = Math.max(sourceX, targetX) + TRACK_START + track.track * TRACK_GAP;
-  const labelY = start + (end - start) * track.labelAt;
-  return (
-    <>
-      <Line id={id} path={`M ${sourceX} ${start} H ${x} V ${end} H ${targetX}`} markerEnd={markerEnd} style={style} data={data!} interactionWidth={12} />
-      <Label x={x - 4} y={labelY} text={label} colour={colour} faded={faded} />
-    </>
-  );
-}
-
-/** A read between a step and a hook around it, level with the step: from
- * the step's right side to the frame's, or back; its label by the step. */
-function AcrossEdge({ id, sourceX, sourceY, targetX, targetY, data, label, markerEnd, style }: EdgeProps<Edge<AcrossData>>) {
-  const { across, colour, faded } = data!;
-  const y = (across.at === "source" ? sourceY : targetY) + across.offset;
-  const step = across.at === "source" ? sourceX : targetX;
-  return (
-    <>
-      <Line id={id} path={`M ${sourceX} ${y} H ${targetX}`} markerEnd={markerEnd} style={style} data={data!} />
-      <Label x={step + 6} y={y - 9} text={label} colour={colour} faded={faded} />
-    </>
   );
 }
 
@@ -533,10 +525,16 @@ function StepEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
   );
 }
 
-const EDGE_TYPES = { track: TrackEdge, across: AcrossEdge, route: RouteEdge, step: StepEdge };
+const EDGE_TYPES = { route: RouteEdge, step: StepEdge };
 
 /** What is pointed at: an edge, or a node and its edges. */
 type Focus = { edge: string } | { node: string } | null;
+
+/** The keys a line passes on, as its label: a few, and how many more (a click lists them all). */
+export function keysSummary(keys: string[]): string {
+  return keys.length <= KEYS_SHOWN ? keys.join(", ") : `${keys.slice(0, KEYS_SHOWN).join(", ")} +${keys.length - KEYS_SHOWN} more (click)`;
+}
+const KEYS_SHOWN = 3;
 
 /** An edge drawn; `fill`, for a "needs" edge, how its pin is filled: its colour, and it runs from what is
  * needed into the pin of what needs it. */
@@ -553,15 +551,16 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: 
     target,
     sourceHandle: `s-${from}`,
     targetHandle: `t-${to}`,
-    type: edge.track ? "track" : edge.across ? "across" : route ? "route" : "step",
-    data: edge.track ? { track: edge.track, colour, faded, lit } : edge.across ? { across: edge.across, colour, faded, lit } : route ?? { colour, faded, lit, labelColour: edge.kind === "order" ? EDGE_COLOURS.reads : colour },
+    type: route ? "route" : "step",
+    data: route ?? { colour, faded, lit, labelColour: colour },
     zIndex: lit ? 2000 : 1000,
-    label: edge.label,
+    // A key line's keys while pointed at (all of them, on a click, when many).
+    label: edge.keys ? (lit ? keysSummary(edge.keys) : undefined) : edge.label,
+    ...(edge.keys ? { className: "keys-line" } : {}),
     labelShowBg: true,
     labelBgPadding: [4, 2],
     labelBgStyle: { fill: "var(--mantine-color-body)", opacity: faded ? 0.25 : 1 },
-    // The keys on a run-order arrow are reads, as the reads' colour says.
-    labelStyle: { fill: edge.kind === "order" ? EDGE_COLOURS.reads : colour, fontSize: 11, fontWeight: 600, opacity: faded ? 0.25 : 1 },
+    labelStyle: { fill: colour, fontSize: 11, fontWeight: 600, opacity: faded ? 0.25 : 1 },
     markerEnd: { type: MarkerType.ArrowClosed, color: colour, width: 18, height: 18 },
     style: {
       stroke: colour,
@@ -695,6 +694,8 @@ export default function SessionCanvas({
 }) {
   const [legend, setLegend] = useState(false);
   const [focus, setFocus] = useState<Focus>(null);
+  // A key line clicked: every key it passes on.
+  const [keysOf, setKeysOf] = useState<CanvasEdge | null>(null);
   const [moved, setMoved] = useState<Moved>(() => readMoved(session));
   const keep = useCallback((change: (items: Moved) => Moved) => setMoved((items) => {
     const next = change(items);
@@ -908,7 +909,7 @@ export default function SessionCanvas({
         <WiringContext.Provider value={wiring ?? null}>
         {/* While editing, edges (drawn over the nodes, and more of them at the one pointed at) let the
             pointer through to the handles under them; the style takes the page's nonce, as the bridge's policy asks. */}
-        {editing && <style nonce={styleNonce()}>{"[data-editing] .react-flow__edge, [data-editing] .react-flow__edge *, [data-editing] .react-flow__edgelabel-renderer * { pointer-events: none !important; }"}</style>}
+        {editing && <style nonce={styleNonce()}>{"[data-editing] .react-flow__edge:not(.keys-line), [data-editing] .react-flow__edge:not(.keys-line) *, [data-editing] .react-flow__edgelabel-renderer * { pointer-events: none !important; }"}</style>}
         <ReactFlow
           nodes={marked}
           edges={lines}
@@ -918,6 +919,10 @@ export default function SessionCanvas({
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onEdgeMouseEnter={(_event, edge) => setFocus({ edge: edge.id })}
+          onEdgeClick={(_event, edge) => {
+            const line = edges.find((item) => item.id === edge.id);
+            if (line?.keys) setKeysOf(line);
+          }}
           onEdgeMouseLeave={() => setFocus(null)}
           onNodeMouseEnter={(_event, node) => node.type !== "area" && setFocus({ node: node.id })}
           onNodeMouseLeave={() => setFocus(null)}
@@ -981,6 +986,13 @@ export default function SessionCanvas({
         </ReactFlow>
         </WiringContext.Provider>
       </div>
+      {keysOf && (
+        <Modal opened onClose={() => setKeysOf(null)} title={`${keysOf.source} passes on to ${keysOf.target}`}>
+          <List size="sm" ff="monospace" aria-label="Keys passed on">
+            {keysOf.keys!.map((key) => <List.Item key={key}>{key}</List.Item>)}
+          </List>
+        </Modal>
+      )}
     </Stack>
   );
 }
