@@ -121,6 +121,42 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   const kept = (await step.boundingBox())!;
   expect(kept.x + kept.width).toBeLessThanOrEqual(frame.x + frame.width + 1);
   expect(kept.y + kept.height).toBeLessThanOrEqual(frame.y + frame.height + 1);
+  // Nor over the frame's `· after` line.
+  const after = (await canvas.locator('.react-flow__node[data-id="forward_context"]').getByText("forward_context · after").boundingBox())!;
+  expect(kept.y + kept.height).toBeLessThanOrEqual(after.y + 1);
+  // A frame keeps its look; pointed at, a plus at its bottom-right corner makes it larger.
+  const hook = canvas.locator('.react-flow__node[data-id="forward_context"]');
+  const grow = hook.getByLabel("Make forward_context larger").locator("xpath=..");
+  await page.mouse.move(5, 5);
+  await expect(grow).toHaveCSS("opacity", "0");
+  await hook.hover({ position: { x: 20, y: 10 } });
+  await expect(grow).toHaveCSS("opacity", "1");
+  // The frames and bands round it, which grow with it.
+  const boxes = async () => Promise.all((await canvas.locator(".react-flow__node").all()).map(async (item) =>
+    ({ id: await item.getAttribute("data-id"), box: (await item.boundingBox())! })));
+  const contains = (outer: { x: number; y: number; width: number; height: number }, inner: typeof outer) =>
+    outer.x <= inner.x + 1 && outer.y <= inner.y + 1 &&
+    outer.x + outer.width + 1 >= inner.x + inner.width && outer.y + outer.height + 1 >= inner.y + inner.height;
+  const start = (await hook.boundingBox())!;
+  const round = (await boxes()).filter((item) => item.id !== "forward_context" && contains(item.box, start)).map((item) => item.id);
+  const corner = (await grow.boundingBox())!;
+  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(corner.x + 160, corner.y + 120, { steps: 8 });
+  await page.mouse.up();
+  const grown = (await hook.boundingBox())!;
+  expect(grown.width).toBeGreaterThan(start.width + 100);
+  expect(round.length).toBeGreaterThan(0);
+  for (const item of await boxes()) if (round.includes(item.id)) expect(contains(item.box, grown)).toBe(true);
+  // Dragged against its parent's edge, a frame takes the frames round it along.
+  await hook.getByText("forward_context · before").hover();
+  const title = (await hook.getByText("forward_context · before").boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(title.x + 200, title.y + 150, { steps: 10 });
+  await page.mouse.up();
+  const carried = (await hook.boundingBox())!;
+  expect(carried.x).toBeGreaterThan(grown.x + 100);
+  for (const item of await boxes()) if (round.includes(item.id)) expect(contains(item.box, carried)).toBe(true);
   // Pointing at a step brings out the steps it is linked to.
   const linked = canvas.locator('.react-flow__node[data-id="integration_data"]');
   const edges = canvas.locator(".react-flow__edge");

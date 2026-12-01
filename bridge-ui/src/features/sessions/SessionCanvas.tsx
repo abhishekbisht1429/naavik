@@ -7,9 +7,10 @@
  * the session page. */
 
 import "@xyflow/react/dist/style.css";
+import "./SessionCanvas.css";
 
 import { ActionIcon, Badge, Button, Group, Paper, Select, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
-import { IconRestore, IconRoute } from "@tabler/icons-react";
+import { IconPlus, IconRestore, IconRoute } from "@tabler/icons-react";
 import {
   Background,
   BaseEdge,
@@ -22,7 +23,7 @@ import {
   getSmoothStepPath,
   Handle,
   MarkerType,
-  NodeResizer,
+  NodeResizeControl,
   type Node,
   type NodeProps,
   Panel,
@@ -47,14 +48,16 @@ type Data = {
   onResized?: (id: string, placed: Placed) => void;
 };
 
-/** A frame's or an area's handles to make it larger (never smaller than
- * laid out, so what is inside it stays inside), kept when let go. */
+/** A frame's or an area's control to make it larger (never smaller than
+ * laid out, so what is inside it stays inside), kept when let go: a plus
+ * at its bottom-right corner, shown while the pointer is over it. */
 function Resizer({ data }: { data: Data }) {
   const { node, onResized } = data;
   return (
-    <NodeResizer minWidth={node.width} minHeight={node.height} color="var(--mantine-color-gray-5)"
-      lineStyle={{ borderColor: "transparent" }} handleStyle={{ width: 8, height: 8, borderRadius: 2 }}
-      onResizeEnd={(_event, size) => onResized?.(node.id, size)} />
+    <NodeResizeControl position="bottom-right" className="canvas-grow" minWidth={node.width} minHeight={node.height}
+      onResizeEnd={(_event, size) => onResized?.(node.id, size)}>
+      <IconPlus size={14} stroke={2.5} aria-label={`Make ${node.label} larger`} />
+    </NodeResizeControl>
   );
 }
 
@@ -564,6 +567,16 @@ const ABOVE = 40;
 /** How far from its parent's edges (below its title) a node is kept. */
 const INSET = { side: 10, top: 30 };
 
+/** Where in `parent` (sized `width` x `height`) what is in it may be: clear
+ * of a frame's title and its `· after` line, or an area's title. */
+function insideOf(parent: CanvasNode, width: number, height: number): [[number, number], [number, number]] {
+  const frame = typeOf(parent) === "frame";
+  return [
+    [frame ? 4 : 2, frame ? FRAME_HEAD : INSET.top - 4],
+    [width - (frame ? 4 : 2), height - (frame ? FOOT : 2)],
+  ];
+}
+
 /** Where `added`, a dependency just added for `consumer`, is drawn (in its
  * parent, as `Placed`): above the outermost frame or area round the
  * consumer, lined up with it (the `index`th added for it right of those
@@ -611,7 +624,12 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       id: node.id,
       type: typeOf(node),
       parentId: parent?.id,
-      extent: parent ? "parent" : undefined,
+      // A component: never out of its parent, nor over its titles. A frame or
+      // area in another: its parent grows with it (moved or made larger).
+      extent: parent && !area
+        ? insideOf(parent, Math.max(parent.width, moved[parent.id]?.width ?? 0), Math.max(parent.height, moved[parent.id]?.height ?? 0))
+        : undefined,
+      expandParent: parent !== undefined && area,
       position: placed ? { x: placed.x, y: placed.y } : { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) },
       data: { node, onOpen, editing, onResized },
       // A frame or area keeps the size it was made (never below its laid-out one).
@@ -685,7 +703,52 @@ export default function SessionCanvas({
     }
     if (Object.keys(placing).length) keep((items) => ({ ...placing, ...items }));
   }, [addedFor, nodes, keep, moved]);
-  const onResized = useCallback((id: string, placed: Placed) => keep((items) => ({ ...items, [id]: placed })), [keep]);
+  // What React Flow moved or made larger besides what was dragged (a parent grown
+  // round a frame, its members shifted with it): kept too, or a redraw undoes it.
+  const flowRef = useRef<ReactFlowInstance<Node<Data>> | null>(null);
+  const withGrown = useCallback((items: Moved): Moved => {
+    const expected = new Map(drawn(nodes, items, onOpen).map((item) => [item.id, item]));
+    const now = new Map((flowRef.current?.getNodes() ?? []).filter((item) => expected.has(item.id)).map((item) => [item.id, {
+      x: item.position.x, y: item.position.y,
+      width: item.measured?.width ?? item.width ?? 0, height: item.measured?.height ?? item.height ?? 0 }]));
+    // Every frame or area holds what is in it, clear of its titles: grown from the innermost out.
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const depth = (node: CanvasNode): number => (node.parent && byId.has(node.parent) ? 1 + depth(byId.get(node.parent)!) : 0);
+    for (const node of [...nodes].sort((a, b) => depth(b) - depth(a))) {
+      const parent = node.parent ? byId.get(node.parent) : undefined;
+      const inner = now.get(node.id);
+      const outer = parent && now.get(parent.id);
+      if (!parent || !inner || !outer) continue;
+      const [[left, top], [right, bottom]] = insideOf(parent, outer.width, outer.height);
+      // Past its left or top: the parent grows that way, what is in it staying where it is on the canvas.
+      const dx = Math.max(0, left - inner.x);
+      const dy = Math.max(0, top - inner.y);
+      if (dx || dy) {
+        outer.x -= dx;
+        outer.y -= dy;
+        outer.width += dx;
+        outer.height += dy;
+        for (const member of nodes) {
+          const placed = member.parent === parent.id ? now.get(member.id) : undefined;
+          if (placed) {
+            placed.x += dx;
+            placed.y += dy;
+          }
+        }
+      }
+      outer.width += Math.max(0, inner.x + inner.width - (right + dx));
+      outer.height += Math.max(0, inner.y + inner.height - (bottom + dy));
+    }
+    const next = { ...items };
+    for (const [id, item] of now) {
+      const was = expected.get(id)!;
+      const grown = item.width > (was.width ?? 0) + 0.5 || item.height > (was.height ?? 0) + 0.5;
+      const shifted = Math.abs(item.x - was.position.x) > 0.5 || Math.abs(item.y - was.position.y) > 0.5;
+      if (grown || shifted) next[id] = { ...next[id], x: item.x, y: item.y, ...(grown ? { width: item.width, height: item.height } : {}) };
+    }
+    return next;
+  }, [nodes, onOpen]);
+  const onResized = useCallback((id: string, placed: Placed) => keep((items) => withGrown({ ...items, [id]: placed })), [keep, withGrown]);
   const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen, editing, onResized));
   useEffect(() => setShown(drawn(nodes, moved, onOpen, editing, onResized)), [nodes, moved, onOpen, editing, onResized, setShown]);
   const onNodeDragStop = useCallback(
@@ -693,9 +756,9 @@ export default function SessionCanvas({
       const next = { ...items };
       // Moved, a frame or area keeps the size it was made.
       for (const each of dragged.length ? dragged : [node]) next[each.id] = { ...next[each.id], ...each.position };
-      return next;
+      return withGrown(next);
     }),
-    [keep],
+    [keep, withGrown],
   );
   const [flow, setFlow] = useState<ReactFlowInstance<Node<Data>> | null>(null);
   const reset = () => {
@@ -818,7 +881,7 @@ export default function SessionCanvas({
           onEdgeMouseLeave={() => setFocus(null)}
           onNodeMouseEnter={(_event, node) => node.type !== "area" && setFocus({ node: node.id })}
           onNodeMouseLeave={() => setFocus(null)}
-          onInit={setFlow}
+          onInit={(instance) => { flowRef.current = instance; setFlow(instance); }}
           nodesConnectable={editing}
           // Any handle of the target ends a connection (its side's source handle is drawn over its target one).
           connectionMode={ConnectionMode.Loose}

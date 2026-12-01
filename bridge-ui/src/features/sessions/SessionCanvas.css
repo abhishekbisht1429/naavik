@@ -1,0 +1,18 @@
+/* A frame's or panel's resize control: a plus at its bottom-right corner,
+   shown only while the pointer is over it. */
+.react-flow__resize-control.canvas-grow {
+  opacity: 0;
+  transition: opacity 120ms;
+  background: transparent;
+  border: none;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mantine-color-dimmed);
+}
+.react-flow__node:hover .react-flow__resize-control.canvas-grow,
+.react-flow__resize-control.canvas-grow:focus-visible {
+  opacity: 1;
+}
