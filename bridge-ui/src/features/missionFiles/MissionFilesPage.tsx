@@ -15,6 +15,7 @@ import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
+import { newMissionPath } from "../campaigns/campaigns";
 import { OperationAction } from "../operations/OperationAction";
 import { AdvancedFields, JobFields, MissionFields, RecipeSessions, RemoveResource } from "./MissionParts";
 import {
@@ -280,10 +281,12 @@ function experimentColumns() {
   ];
 }
 
-function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null }: {
+function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null, newPath }: {
   initial: Mission;
   /** The file it was read from; null: a new one. */
   path: string | null;
+  /** Where a new one is saved unless changed (default `missions/<name>.yaml`). */
+  newPath?: string;
   sha256: string | null;
   text: string | null;
   /** The host to preview for until one is picked, when the hosts file
@@ -291,7 +294,7 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
   suggestedHost?: string | null;
 }) {
   const [mission, setMission] = useState<Mission>(initial);
-  const [path, setPath] = useState(openedPath ?? `missions/${String(initial.name ?? "mission")}.yaml`);
+  const [path, setPath] = useState(openedPath ?? newPath ?? `missions/${String(initial.name ?? "mission")}.yaml`);
   const [saved, setSaved] = useState<{ path: string; sha256: string; mission: Mission } | null>(
     openedPath && sha256 ? { path: openedPath, sha256, mission: initial } : null,
   );
@@ -411,9 +414,23 @@ export function NewMissionFilePage({ from, analyse, picks, host }: { from: strin
   return <NewDraftPage from={from} />;
 }
 
+/** A new mission file from the session `from`, saved by default in the
+ * missions folder of the session's campaign. */
 function NewDraftPage({ from }: { from: string }) {
   const draft = useDomain("/api/v1/mission-draft/{path}", { params: { path: { path: from } } }, { refetchOnWindowFocus: false });
-  return <Loading query={draft}>{(data) => <Builder initial={data} path={null} sha256={null} text={null} />}</Loading>;
+  const campaigns = useDomain("/api/v1/campaigns", {}, { refetchOnWindowFocus: false });
+  return (
+    <Loading query={draft}>
+      {(data) => (
+        <Loading query={campaigns}>
+          {(known) => (
+            <Builder initial={data} path={null} sha256={null} text={null}
+              newPath={newMissionPath(known, from, String(data.name ?? "mission"))} />
+          )}
+        </Loading>
+      )}
+    </Loading>
+  );
 }
 
 function NewAnalysisPage({ from, mission, picks, host }: { from: string; mission: string; picks: Picks | null; host: string | null }) {

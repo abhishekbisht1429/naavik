@@ -128,6 +128,7 @@ function previewOf(mission: Mission): Model<"Preview"> {
 test("a new mission file from a session file: a vary row picked from its places, previewed, saved", async () => {
   const bridge = renderAt(`/mission-files/new?from=${BASE}`, (url, sent) => {
     if (url.pathname === `/api/v1/mission-draft/${BASE}`) return json(DRAFT);
+    if (url.pathname === "/api/v1/campaigns") return json([]);
     if (url.pathname === `/api/v1/session-addresses/${BASE}`) return json(ADDRESSES);
     if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [{ name: "cluster", transport: "local", scheduler: "host", problem: null }] });
     if (url.pathname === "/api/v1/mission-files/preview") return json(previewOf((sent.body as { mission: Mission }).mission));

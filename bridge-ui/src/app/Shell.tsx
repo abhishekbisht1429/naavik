@@ -33,7 +33,7 @@ function TopBar({ repository, version }: { repository?: string; version?: string
       style={{ borderBottom: "1px solid var(--mantine-color-default-border)", flexShrink: 0 }}
     >
       <Group gap="lg" wrap="nowrap">
-        <AnchorLink to="/missions" c="inherit" underline="never">
+        <AnchorLink to="/campaigns" c="inherit" underline="never">
           <Title order={5}>naavik control room</Title>
         </AnchorLink>
         <Group gap="md" wrap="nowrap" component="nav" aria-label="Pages">
@@ -76,7 +76,8 @@ export function NotFound() {
     <Stack>
       <Title order={3}>No such page</Title>
       <Text size="sm">
-        The control room has <Link to="/missions">missions</Link>, <Link to="/runs">run records</Link>,{" "}{" "}
+        The control room has <Link to="/campaigns">campaigns</Link>, <Link to="/missions">missions</Link>,{" "}
+        <Link to="/runs">run records</Link>,{" "}
         <Link to="/configs">session files</Link> and <Link to="/operations">operations</Link>; the tool windows on the
         edges open them too.
       </Text>

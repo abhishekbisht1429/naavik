@@ -5,6 +5,8 @@
 import { createRootRoute, createRoute, createRouter, Outlet, redirect } from "@tanstack/react-router";
 import { useContext } from "react";
 
+import { CampaignPage } from "../features/campaigns/CampaignPage";
+import { CampaignsPage } from "../features/campaigns/CampaignsPage";
 import { ComparisonsPage } from "../features/comparisons/ComparisonsPage";
 import { comparisonSearch } from "../features/comparisons/search";
 import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
@@ -31,11 +33,27 @@ function Root() {
 
 const root = createRootRoute({ component: Root, notFoundComponent: NotFound, staticData: { title: () => "No such page" } });
 
+// The entry page: the repository's campaigns.
 const home = createRoute({
   getParentRoute: () => root,
-  path: "/", staticData: { title: () => "Missions" },
+  path: "/", staticData: { title: () => "Campaigns" },
   beforeLoad: () => {
-    throw redirect({ to: "/missions" });
+    throw redirect({ to: "/campaigns" });
+  },
+});
+
+const campaigns = createRoute({
+  getParentRoute: () => root,
+  path: "/campaigns", staticData: { title: () => "Campaigns" },
+  component: CampaignsPage,
+});
+
+const campaign = createRoute({
+  getParentRoute: () => root,
+  path: "/campaigns/$campaign", staticData: { title: ({ params }) => `Campaign · ${params.campaign}` },
+  component: function Campaign() {
+    const { campaign: name } = campaign.useParams();
+    return <CampaignPage key={name} name={name} />;
   },
 });
 
@@ -196,6 +214,8 @@ const missionFile = createRoute({
 
 export const routeTree = root.addChildren([
   home,
+  campaigns,
+  campaign,
   missions,
   annotated,
   mission,

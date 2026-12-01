@@ -21,12 +21,12 @@ test.beforeAll(() => {
   expect(address, "BRIDGE_URL: the bridge's address with its #token=").toContain("#token=");
 });
 
-test("the bridge's address opens the missions, the token out of the address", async ({ page }) => {
+test("the bridge's address opens the campaigns, the token out of the address", async ({ page }) => {
   const errors = errorsOf(page);
   await page.goto(address);
-  await expect(page).toHaveURL(/\/missions$/);
+  await expect(page).toHaveURL(/\/campaigns$/);
   expect(page.url()).not.toContain("token");
-  await expect(page.getByRole("link", { name: mission })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Campaigns" })).toBeVisible();
   // Mantine's styles applied (their style element has the page's nonce).
   const header = page.getByRole("banner");
   // (The top bar is a Mantine Group: `display: flex` only from Mantine's styles.)
@@ -37,6 +37,7 @@ test("the bridge's address opens the missions, the token out of the address", as
 test("a mission leads to its experiment: progress, output and config", async ({ page }) => {
   const errors = errorsOf(page);
   await page.goto(address);
+  await page.goto(new URL("/missions", address).toString());
   await page.getByRole("link", { name: mission }).click();
   await expect(page).toHaveURL(new RegExp(`/missions/${mission}$`));
   await page.getByRole("link", { name: experiment }).click();
@@ -52,6 +53,7 @@ test("a mission leads to its experiment: progress, output and config", async ({ 
 
 test("a page of the UI can be reloaded, the token kept for this tab", async ({ page }) => {
   await page.goto(address);
+  await page.goto(new URL("/missions", address).toString());
   await page.getByRole("link", { name: mission }).click();
   await page.reload();
   await expect(page.getByRole("table", { name: "Experiments" })).toBeVisible();

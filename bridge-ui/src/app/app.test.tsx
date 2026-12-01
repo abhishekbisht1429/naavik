@@ -70,8 +70,25 @@ function renderAt(path: string, answer: (url: URL) => Response | undefined) {
   return { router, asked: bridge.asked };
 }
 
-test("the address / is the missions list, with what could not be read above it", async () => {
+test("the address / is the campaigns", async () => {
   const { router } = renderAt("/", (url) =>
+    url.pathname === "/api/v1/campaigns"
+      ? json([{ name: "vit", description: "how ViTs scale", folder: "campaigns/vit", problem: null,
+          sessions: ["campaigns/vit/sessions/small.yaml"], missions: [], shared_components: [] }])
+      : url.pathname === "/api/v1/outside-campaigns"
+        ? json({ shared_components: [], in_no_campaign: [] })
+        : url.pathname === "/api/v1/config-graph"
+          ? json({ files: [], references: [], problems: [] })
+          : undefined,
+  );
+  const card = await screen.findByLabelText("Campaign vit");
+  expect(within(card).getByRole("link", { name: "vit" }).getAttribute("href")).toBe("/campaigns/vit");
+  expect(within(card).getByText("1 sessions")).toBeTruthy();
+  expect(router.state.location.pathname).toBe("/campaigns");
+});
+
+test("the missions list says what could not be read above it", async () => {
+  const { router } = renderAt("/missions", (url) =>
     url.pathname === "/api/v1/missions"
       ? json({
           items: [mission("sweep-1"), mission("sweep-2", { status: "completed" })],

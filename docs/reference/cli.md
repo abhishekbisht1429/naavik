@@ -280,13 +280,24 @@ bridge's tests once the UI is built and its browser installed (`cd
 bridge-ui && npx playwright install --with-deps chromium`;
 `src/tests/bridge/test_bridge_e2e.py` skips otherwise).
 
+It opens on **Campaigns** (`/campaigns`): a card per campaign (its
+description, how many missions, sessions and shared components), **New
+campaign**, the repository's shared components (shared by every campaign;
+what uses each), and the files in no campaign, picked and moved into one
+(**Plan the move** shows every move and rewritten name; **Move** writes
+them). A campaign's page (`/campaigns/NAME`) has **Missions** (its mission
+files; **New mission** from one of its sessions, saved in its `missions/`),
+**Sessions** (by type and folder, filtered by name; **New session**, its
+length in iterations or epochs as the bridge describes a `session_config`),
+**Shared** (its shared components, what uses each) and **Launches** (its
+launched missions).
+
 The UI is a page in the middle and **tool windows** on its edges, opened
 as they are needed: nothing is open at first, and a strip on each edge
 shows the windows that can show something now (an icon each, named on
 hover, also **Alt+1..9**; **Esc** or the button again closes it; its menu moves it to
-another edge). On the left **Sessions** (the repository's sessions by type
-and folder, filtered by name; **New session**, written in the default campaign,
-`scratch`) and **Missions** (**Launched** | **Mission files**;
+another edge). On the left **Campaigns** (each campaign, opening its page;
+**New campaign**) and **Missions** (**Launched** | **Mission files**;
 **New mission** from a session picked by name); on the right, the full
 height, **Changes** (a session edit's review: it opens by itself) and
 **Operations**; at the bottom **Run records** (the runs the
