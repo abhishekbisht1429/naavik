@@ -22,7 +22,7 @@ import dagre from "@dagrejs/dagre";
 
 import type { Model } from "../../api/models";
 import { gapFor, LANE_GAP, type LaneLink, type Link, type PanelShape, type Point, routeEdges } from "./routes";
-import { addressOf, type ConfigNode, leaves, type Path, type SessionComponent } from "../configs/session";
+import { addressOf, componentAt, type ConfigNode, leaves, type Path, type Problem, type SessionComponent } from "../configs/session";
 
 export type ExecutionGraph = Model<"ExecutionGraphView">;
 export type ConfigFileGraph = Model<"ConfigFileGraphView">;
@@ -33,7 +33,7 @@ export const GROUP_TITLES: Record<Group, string> = {
   shared: "Shared",
   own: "This session",
   defaults: "Framework defaults",
-  drafts: "Added, not planned yet",
+  drafts: "Not placed: the edit does not plan",
   roles: "Unfilled roles",
 };
 
@@ -66,6 +66,8 @@ export interface CanvasNode {
   pins?: number;
   /** In the edit, not in the session as last planned (shown before it plans). */
   draft?: boolean;
+  /** What is wrong with it (its values refused, a value that does not apply): drawn red. */
+  problems?: string[];
   x: number;
   y: number;
   width: number;
@@ -167,13 +169,12 @@ function labelWidth(label: string): number {
 function boxHeight(node: Pick<CanvasNode, "component" | "label" | "changed" | "keysUnknown" | "group" | "role" | "pins">): number {
   const subtitle = node.component && node.component !== node.label ? 16 : 0;
   const chips = node.group || node.changed > 0 || node.keysUnknown ? 22 : 0;
-  // A role's title line and its selector; room for each input pin on its side.
+  // A role's title line and its selector; room under the input pins along its top.
   const role = node.role ? 46 : 0;
-  return Math.max(34 + subtitle + chips + role, PIN_GAP * ((node.pins ?? 0) + 1));
+  const pins = node.pins ? 6 : 0;
+  return 34 + subtitle + chips + role + pins;
 }
 
-/** The distance between two input pins on a box's side. */
-export const PIN_GAP = 16;
 
 // -- where each entry comes from -------------------------------------------------------------
 
@@ -226,6 +227,8 @@ export interface CanvasInput {
   unfilledRoles?: { name: string; category: "resource" | "hook" | "step" }[];
   /** How many input pins each instance has (edit mode). */
   pinsOf?: Map<string, number>;
+  /** What is wrong with each instance (drawn red). */
+  problemsOf?: Map<string, string[]>;
 }
 
 function changedUnder(changed: string[], path: Path): number {
@@ -669,5 +672,26 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
       });
     });
   }
-  return { nodes, edges };
+  const problemsOf = input.problemsOf;
+  const marked = problemsOf?.size
+    ? nodes.map((node) => (problemsOf.get(node.id)?.length ? { ...node, problems: problemsOf.get(node.id) } : node))
+    : nodes;
+  return { nodes: marked, edges };
+}
+
+/** What is wrong with each component of an edit, by instance: its values
+ * its schema refuses (`config_problem` of its node in `nodes`), a problem
+ * of the edit located inside its entry, and `unplaced` (the edit does not
+ * plan, so it is not drawn in its place) with why. */
+export function componentProblems(components: SessionComponent[], nodes: { name: string; config_problem?: string | null }[],
+  problems: Problem[], unplaced: { instances: string[]; why: string } = { instances: [], why: "" }): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  const add = (instance: string, problem: string) => found.set(instance, [...(found.get(instance) ?? []), problem]);
+  for (const node of nodes) if (node.config_problem) add(node.name, node.config_problem);
+  for (const problem of problems) {
+    const at = problem.location?.path ? componentAt(components, problem.location.path as Path) : null;
+    if (at) add(at.component.instance, problem.message);
+  }
+  for (const instance of unplaced.instances) add(instance, unplaced.why);
+  return found;
 }
