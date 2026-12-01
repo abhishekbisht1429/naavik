@@ -474,6 +474,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const insert = (component: CatalogComponent) => {
     const added = insertion(component, current.components, current.session, placeOf, freeInstanceName);
     apply(added.changes);
+    setAddedFor((items) => ({ ...items, [added.instance]: "" }));
     return added.instance;
   };
   const canvasWiring: CanvasWiring = {

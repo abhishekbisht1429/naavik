@@ -624,6 +624,30 @@ function above(added: CanvasNode, consumer: CanvasNode, byId: Map<string, Canvas
     y: within(y - origin.y, INSET.top, height - added.height - INSET.side),
   };
 }
+
+/** The first free place in a component's parent, trying across a row before the next row. */
+function freeSpot(added: CanvasNode, nodes: CanvasNode[], moved: Moved, preferred?: Placed): Placed {
+  const parent = nodes.find((node) => node.id === added.parent);
+  const siblings = nodes.filter((node) => node.parent === added.parent && node.id !== added.id).map((node) => ({
+    x: moved[node.id]?.x ?? node.x - (parent?.x ?? 0),
+    y: moved[node.id]?.y ?? node.y - (parent?.y ?? 0),
+    width: Math.max(node.width, moved[node.id]?.width ?? 0),
+    height: Math.max(node.height, moved[node.id]?.height ?? 0),
+  }));
+  const clear = (x: number, y: number) => siblings.every((other) =>
+    x + added.width + 12 <= other.x || other.x + other.width + 12 <= x
+    || y + added.height + 12 <= other.y || other.y + other.height + 12 <= y);
+  if (preferred && clear(preferred.x, preferred.y)) return preferred;
+  const left = parent ? INSET.side : 0;
+  const top = parent ? (typeOf(parent) === "frame" ? FRAME_HEAD + FRAME_INNER_GAP : INSET.top) : 0;
+  const right = parent ? Math.max(parent.width, moved[parent.id]?.width ?? 0) - INSET.side : Infinity;
+  const rows = [top, ...siblings.map((item) => item.y + item.height + 16)].sort((a, b) => a - b);
+  const columns = [left, ...siblings.map((item) => item.x + item.width + 16)].sort((a, b) => a - b);
+  for (const y of rows) for (const x of columns) {
+    if (x + added.width <= right && clear(x, y)) return { x, y };
+  }
+  return { x: Math.max(left, ...siblings.map((item) => item.x + item.width + 16)), y: top };
+}
 type Moved = Record<string, Placed>;
 
 const storageKey = (session: string) => `naavik.canvas.v1:${session}`;
@@ -713,7 +737,7 @@ export default function SessionCanvas({
     localStorage.setItem(storageKey(session), JSON.stringify(next));
     return next;
   }), [session]);
-  // A dependency just added goes above its consumer once it is drawn; then it is where it was moved to.
+  // A new component gets free space once; then its saved position takes over.
   const placedAbove = useRef(new Set<string>());
   useEffect(() => {
     const byId = new Map(nodes.map((node) => [node.id, node]));
@@ -725,11 +749,23 @@ export default function SessionCanvas({
       const index = counts.get(consumer) ?? 0;
       counts.set(consumer, index + 1);
       // Only a box: what has members (a frame) stays where they are.
-      if (!added || !into || placedAbove.current.has(instance) || nodes.some((node) => node.parent === instance)) continue;
+      if (!added || placedAbove.current.has(instance) || nodes.some((node) => node.parent === instance)) continue;
       placedAbove.current.add(instance);
-      placing[instance] = above(added, into, byId, index, moved);
+      const position = freeSpot(added, nodes, moved, into ? above(added, into, byId, index, moved) : undefined);
+      placing[instance] = position;
+      const parent = added.parent ? byId.get(added.parent) : undefined;
+      if (parent) {
+        const outer = parent.parent ? byId.get(parent.parent) : undefined;
+        const old = placing[parent.id] ?? moved[parent.id];
+        const next = {
+          x: old?.x ?? parent.x - (outer?.x ?? 0), y: old?.y ?? parent.y - (outer?.y ?? 0),
+          width: Math.max(parent.width, old?.width ?? 0, position.x + added.width + INSET.side),
+          height: Math.max(parent.height, old?.height ?? 0, position.y + added.height + (typeOf(parent) === "frame" ? FOOT + FRAME_INNER_GAP : INSET.side)),
+        };
+        if (next.width > Math.max(parent.width, old?.width ?? 0) || next.height > Math.max(parent.height, old?.height ?? 0)) placing[parent.id] = next;
+      }
     }
-    if (Object.keys(placing).length) keep((items) => ({ ...placing, ...items }));
+    if (Object.keys(placing).length) keep((items) => ({ ...items, ...placing }));
   }, [addedFor, nodes, keep, moved]);
   // What React Flow moved or made larger besides what was dragged (a parent grown
   // round a frame, its members shifted with it): kept too, or a redraw undoes it.
