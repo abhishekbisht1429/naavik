@@ -260,6 +260,27 @@ function Field({ props, path, node }: { props: FormProps; path: Path; node: Conf
       </Text>
     );
   }
+  const schema = schemaFor(props, path);
+  if (node.kind === "scalar" && schema?.type === "object") {
+    const address = addressOf(path);
+    const empty = node.tag === "null";
+    return (
+      <Paper withBorder p="xs">
+        <Stack gap={4}>
+          <Text size="sm" ff="monospace" fw={600}>{String(path[path.length - 1])}</Text>
+          <Text size="xs" c="dimmed">
+            {empty ? "No settings added yet." : `This value is ${yamlOf(node)}; its settings need named fields.`}
+          </Text>
+          <Group gap="xs">
+            <Button size="compact-xs" onClick={() => props.onOverride({ path: address, value_yaml: "{}" })}>
+              {empty ? "Add fields" : "Replace with fields"}
+            </Button>
+            {!empty && <Text size="xs" c="dimmed">Replaces the current value with an empty mapping.</Text>}
+          </Group>
+        </Stack>
+      </Paper>
+    );
+  }
   if (node.kind === "scalar") return <ScalarField props={props} path={path} scalar={node} />;
   if (node.kind === "list") return <YamlField props={props} path={path} node={node} />;
   return <Section props={props} path={path} node={node} />;
@@ -277,7 +298,9 @@ function UnsetField({ props, path, field, required, focus = false }: {
   const [text, setText] = useState("");
   const address = addressOf(path);
   const name = String(path[path.length - 1]);
-  const tag = tagOf(field);
+  const resolvedField = schemaFor(props, path) ?? field;
+  const tag = tagOf(resolvedField);
+  const object = resolvedField.type === "object";
   const structured = "properties" in field || (field.default !== undefined && scalarOf(field.default) === null);
   const shown = field.default === undefined ? "" : scalarOf(field.default)?.text ?? JSON.stringify(field.default);
   const error = required ? "required" : undefined;
@@ -288,6 +311,16 @@ function UnsetField({ props, path, field, required, focus = false }: {
     </Group>
   );
   const setScalar = (value: string, valueTag: Tag) => props.onOverride({ path: address, value: { text: value, tag: valueTag } });
+  if (object) return (
+    <Stack gap={2}>
+      {label}
+      <Button size="compact-xs" variant="light" aria-label={`Add fields for ${address}`}
+        onClick={() => props.onOverride({ path: address, value_yaml: "{}" })}>
+        Add fields
+      </Button>
+      {field.description && <Text size="xs" c="dimmed">{field.description}</Text>}
+    </Stack>
+  );
   const choices = choicesOf(field)?.map((choice) => scalarOf(choice)).filter((option) => option !== null)
     ?? (tag === "bool" ? [{ text: "true", tag: "bool" as Tag }, { text: "false", tag: "bool" as Tag }] : null);
   if (choices) {
@@ -380,6 +413,53 @@ function Unset({ props, path, node }: { props: FormProps; path: Path; node: Conf
   );
 }
 
+/** Add a named entry to an open mapping, such as optimizer.kwargs. */
+function AdditionalField({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode & { kind: "mapping" } }) {
+  const schema = schemaFor(props, path);
+  if (!schema?.additionalProperties) return null;
+  return <AdditionalFieldControls props={props} path={path} node={node} schema={schema} />;
+}
+
+function AdditionalFieldControls({ props, path, node, schema }: {
+  props: FormProps; path: Path; node: ConfigNode & { kind: "mapping" }; schema: Schema;
+}) {
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const [mode, setMode] = useState<"yaml" | Tag>("yaml");
+  const fixed = typeof schema.additionalProperties === "object" ? tagOf(schema.additionalProperties) : null;
+  const key = name.trim();
+  const target = [...path, key];
+  const valid = key.length > 0 && addressable(target) && !node.entries.some((entry) => entry.key === key) && value.trim().length > 0;
+  const add = () => {
+    if (!valid) return;
+    props.onOverride(fixed || mode !== "yaml"
+      ? { path: addressOf(target), value: { text: value, tag: fixed ?? mode as Tag } }
+      : { path: addressOf(target), value_yaml: value });
+    setName("");
+    setValue("");
+  };
+  return (
+    <Stack gap={4} aria-label={`Add key to ${addressOf(path)}`}>
+      <Text size="xs" fw={600}>Add a key</Text>
+      <Group gap={4} align="flex-end" wrap="nowrap">
+        <TextInput size="xs" label="Key" aria-label={`New key in ${addressOf(path)}`} value={name}
+          onChange={(event) => setName(event.currentTarget.value)} style={{ flex: 1 }} />
+        <TextInput size="xs" label="Value" aria-label={`Value for new key in ${addressOf(path)}`} value={value}
+          placeholder={fixed ? undefined : '0.001 or "text"'}
+          onChange={(event) => setValue(event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && add()}
+          style={{ flex: 1 }} />
+        {!fixed && <Select size="xs" w={92} label="Type" aria-label={`Type for new key in ${addressOf(path)}`}
+          data={["yaml", ...TAGS]} value={mode} allowDeselect={false}
+          onChange={(next) => next && setMode(next as "yaml" | Tag)} />}
+        <Button size="compact-xs" onClick={add} disabled={!valid}>Add</Button>
+      </Group>
+      {!fixed && <Text size="xs" c="dimmed">YAML reads numbers and booleans automatically; quote text.</Text>}
+      {key && !addressable(target) && <Text size="xs" c="red">Keys with dots or brackets need the YAML editor.</Text>}
+      {key && node.entries.some((entry) => entry.key === key) && <Text size="xs" c="red">This key exists already.</Text>}
+    </Stack>
+  );
+}
+
 function Section({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode & { kind: "mapping" } }) {
   const [open, setOpen] = useState(true);
   return (
@@ -409,6 +489,7 @@ function Fields({ props, path, node }: { props: FormProps; path: Path; node: Con
         <Field key={entry.key} props={props} path={[...path, entry.key]} node={entry.node} />
       ))}
       <Unset props={props} path={path} node={node} />
+      <AdditionalField props={props} path={path} node={node} />
     </Stack>
   );
 }
