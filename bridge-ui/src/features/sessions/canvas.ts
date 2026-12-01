@@ -125,15 +125,25 @@ const MIN_WIDTH = 170;
 const MAX_WIDTH = 340;
 /** Room for a frame's or a band's title, and for a frame's "after" line. */
 export const HEAD = 30;
-export const FOOT = 24;
+/** A hook frame's (or tier band's) title band, and a hook frame's "after" band:
+ * roomier than a panel's, so that nested frames do not crowd each other. */
+export const FRAME_HEAD = 40;
+export const FOOT = 34;
 const PAD = 14;
-/** Each frame's sides beyond the one inside it. */
-const FRAME_SIDE = 28;
+/** Each frame's sides beyond the one inside it: thin, the bands carry the names. */
+const FRAME_SIDE = 12;
+/** Room in a frame's title for its chips (default, shared, changed) beside its name. */
+const CHIP_ROOM = 96;
 const STEP_GAP = 52;
 /** A label's row in a gap between steps. */
 const LABEL_ROW = 20;
 const ROW_GAP = 70;
 const PANEL_GAP = 60;
+
+/** A frame title's width (xs, bold): no lower or upper bound, unlike a box's. */
+function titleWidth(text: string): number {
+  return Math.ceil(text.length * 7) + 16;
+}
 
 /** Wide enough for its name (and its component's) without cutting either. */
 export function boxWidth(label: string, component?: string): number {
@@ -447,8 +457,10 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   let width = stepWidth + 2 * trackRoom;
   let height = stepsHeight;
   for (const wrapper of [...wrappers].reverse()) {
-    width = Math.max(width + 2 * FRAME_SIDE, boxWidth(wrapper.label) + 2 * FRAME_SIDE);
-    height += HEAD + (wrapper.kind === "hook" ? FOOT : PAD);
+    // Its title on one line: the name (and "· before" for a hook) and its chips.
+    const title = wrapper.kind === "hook" ? `${wrapper.label} · before` : wrapper.label;
+    width = Math.max(width + 2 * FRAME_SIDE, titleWidth(title) + (wrapper.kind === "hook" ? CHIP_ROOM : 0) + 2 * FRAME_SIDE);
+    height += FRAME_HEAD + (wrapper.kind === "hook" ? FOOT : PAD);
     sizes.unshift({ width, height });
   }
   // The whole iteration in the middle of the panels above it (when they are wider).
@@ -464,7 +476,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     nodes.push({ ...wrapper, parent, x: left, y, ...size });
     around = { x: left, width: size.width };
     parent = wrapper.id;
-    y += HEAD;
+    y += FRAME_HEAD;
   });
   const x = around ? around.x + (around.width - stepWidth) / 2 : shift;
   const middles = new Map<string, number>();
@@ -538,7 +550,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     laneTop,
     iterationLeft: 0,
     iteration: wrappers[0]?.id,
-    head: HEAD,
+    head: FRAME_HEAD,
   });
 
   // The graph's own edges.

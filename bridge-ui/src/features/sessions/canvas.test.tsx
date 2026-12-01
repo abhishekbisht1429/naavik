@@ -202,7 +202,7 @@ describe("the canvas laid out", () => {
     expect(layout.edges.find((edge) => edge.id.startsWith("requires-train"))).toMatchObject({ target: "optimizer", from: "top", to: "bottom", onRequest: true });
     expect(layout.edges.find((edge) => edge.id.startsWith("requires-optimizer"))).toMatchObject({ target: "model", onRequest: false });
     const frames = ["tier-outermost", "checkpointer"].map((id) => byId.get(id)!);
-    expect(frames[1]!.x - frames[0]!.x).toBeGreaterThanOrEqual(28);
+    expect(frames[1]!.x - frames[0]!.x).toBeGreaterThanOrEqual(8);      // nested, with a thin side of its own
     expect(layout.edges.find((edge) => edge.kind === "wraps")).toMatchObject({ source: "ema", target: "logger", onRequest: false, whenPointed: true });
     expect(layout.edges.find((edge) => edge.kind === "order")!.whenPointed).toBeUndefined();
   });

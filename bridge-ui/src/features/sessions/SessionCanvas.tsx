@@ -35,7 +35,7 @@ import { type CSSProperties,
 import type { Point } from "./routes";
 import { styleNonce } from "../../ui/nonce";
 import type { RoleSlot } from "./editing";
-import { type Across, type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, type Side, type Track, TRACK_GAP, TRACK_START } from "./canvas";
+import { type Across, type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, type Side, type Track, TRACK_GAP, TRACK_START } from "./canvas";
 
 type Data = { node: CanvasNode; onOpen: (node: CanvasNode) => void; editing?: boolean };
 
@@ -173,7 +173,7 @@ function Frame({ data }: NodeProps<Node<Data>>) {
       }}
     >
       <Handles />
-      <Group gap={6} px={8} py={4} wrap="nowrap">
+      <Group gap={6} px={8} h={FRAME_HEAD} wrap="nowrap" align="center">
         <UnstyledButton aria-label={`Open ${node.label}`} onClick={() => onOpen(node)}>
           <Text size="xs" fw={700} c="grape">
             {node.label} · before
