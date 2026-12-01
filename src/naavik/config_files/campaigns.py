@@ -118,7 +118,9 @@ def _place(path: str, layout: Layout) -> str:
     return "no campaign"
 
 
-def _allowed(reference: Reference, layout: Layout) -> bool:
+def reference_allowed(reference: Reference, layout: Layout) -> bool:
+    """Whether `reference` keeps to the rule of what a file may name (the
+    module's docstring)."""
     if reference.relation in (USES_PROJECT, INSTALLS):
         return True
     source, target = reference.source, reference.target
@@ -140,7 +142,7 @@ def campaign_problems(graph: ConfigFileGraph, layout: Layout, *,
     problems = []
     for reference in references:
         target = graph.file(reference.target)
-        if (target is not None and target.kind == MISSING) or _allowed(reference, layout):
+        if (target is not None and target.kind == MISSING) or reference_allowed(reference, layout):
             continue
         path = () if reference.at is None else tuple(
             Item(key) if isinstance(key, int) else key for key in reference.at)
@@ -179,6 +181,37 @@ def refuse_crossing_campaigns(root: str | os.PathLike, path: str) -> None:
                                  starting_at=path)
     if problems:
         raise PlanError(problems)
+
+
+def launched_file(receipt: Mapping) -> str | None:
+    """The file a launch was made from, from its repository's root: its
+    receipt's `manifest` (a mission file's path, or a session file's after
+    `SESSION_LAUNCH_LABEL`); None when the receipt does not record one."""
+    from naavik.launcher.actions.missions import SESSION_LAUNCH_LABEL
+
+    manifest = receipt.get("manifest")
+    if not isinstance(manifest, str) or not manifest:
+        return None
+    return manifest.removeprefix(SESSION_LAUNCH_LABEL)
+
+
+def launch_campaign(receipt: Mapping) -> str | None:
+    """The campaign of the file a launch was made from (`launched_file`),
+    by its path and the layout its repository (the receipt's `repository`)
+    has now. None: a file outside campaigns, or a receipt that records no
+    file or repository, or a repository whose layout cannot be read (moved,
+    deleted, its project file broken) -- the launch's campaign is not known."""
+    from naavik.config_files.new_files import project_layout
+    from naavik.launcher.errors import HpcError, PlanError
+
+    path, repository = launched_file(receipt), receipt.get("repository")
+    if path is None or not isinstance(repository, str) or not os.path.isdir(repository):
+        return None
+    try:
+        layout = project_layout(repository)
+    except (HpcError, PlanError, OSError, ValueError):
+        return None
+    return campaign_of(path, layout)
 
 
 def read_campaigns(root: str | os.PathLike, layout: Layout) -> list[Campaign]:

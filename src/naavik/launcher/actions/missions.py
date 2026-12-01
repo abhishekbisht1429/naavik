@@ -322,7 +322,7 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
         config=relative, project=PROJECT_FILE, run_defaults=project.run_defaults,
         overrides=list(overrides), note=note, gpus=gpus, walltime=walltime,
         override_entries=list(override_entries), after=list(after))
-    label = f"naavik launch --session {relative}"
+    label = f"{SESSION_LAUNCH_LABEL}{relative}"
     compiled = compile_plan(
         manifest_path=label, repository=repository, profile=profile,
         facts=facts_for(repository.root), clock=datetime.now(timezone.utc),
@@ -433,6 +433,10 @@ def launch_prepared(plan: LaunchPlan, *, review=None, report: Reporter,
     return launch_mission(plan.profile, plan.mission, review=review, report=report,
                           cancellation=cancellation)
 
+
+#: A session launch's receipt `manifest`: this, then the session file's
+#: path from the repository's root (a mission's is its file's path).
+SESSION_LAUNCH_LABEL = "naavik launch --session "
 
 #: Earlier names (a session file was the only thing the bridge launched).
 SessionLaunchPlan = LaunchPlan

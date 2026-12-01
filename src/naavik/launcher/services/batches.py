@@ -73,6 +73,15 @@ class BatchView:
         return name if isinstance(name, str) and name else None
 
     @property
+    def campaign(self) -> str | None:
+        """The campaign of the file it was launched from
+        (`config_files.campaigns.launch_campaign`; None outside campaigns,
+        or when that is not known)."""
+        from naavik.config_files.campaigns import launch_campaign
+
+        return launch_campaign(self.receipt)
+
+    @property
     def batch_dir(self) -> str | None:
         return self.receipt.get("batch_dir")
 
@@ -156,8 +165,9 @@ def remote_receipts(executor, batches_root: str) -> list[dict]:
 
 def select(views: list[BatchView], *, since: timedelta | None = None, name: str | None = None,
            active: bool = False, limit: int | None = None,
-           now: datetime | None = None) -> list[BatchView]:
-    """Filter: submitted within `since`; batch name containing `name`; only
+           now: datetime | None = None, campaign: str | None = None) -> list[BatchView]:
+    """Filter: submitted within `since`; batch name containing `name`;
+    launched from the campaign `campaign` (`BatchView.campaign`); only
     batches with queued or running tasks (`active`, needs live state);
     the newest `limit`."""
     now = now or datetime.now(timezone.utc)
@@ -166,6 +176,8 @@ def select(views: list[BatchView], *, since: timedelta | None = None, name: str 
         if since is not None and (view.created is None or now - view.created > since):
             continue
         if name and name not in view.batch_id:
+            continue
+        if campaign is not None and view.campaign != campaign:
             continue
         if active and not has_active_jobs(view.rows or []):
             continue

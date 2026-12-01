@@ -75,6 +75,16 @@ reference that crosses a campaign's edge, at the path that names the file
 refuse a mission or session that reads one, before any host is asked. To
 use another campaign's file, copy it, or move it into the campaign.
 
+**A launch's campaign** is the campaign of the file it was launched from,
+read from what its receipt already records (`manifest`: the mission file's
+path, or `naavik launch --session PATH`'s; `repository`): so receipts
+written before campaigns existed have one too.
+`campaigns.launch_campaign(receipt)` says it, `BatchView.campaign` shows
+it, and `list_missions(..., campaign=NAME)` lists only that campaign's
+launches. It is None for a file outside campaigns, and when it cannot be
+known (a receipt recording no file or repository, a repository moved or
+deleted, a project file that cannot be read).
+
 ## The execution graph as data
 
 `ExecutionGraph` (`naavik.components.execution_graph`) is what a session

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -14,11 +15,14 @@ from naavik.config_files.campaigns import (
     Campaign,
     campaign_of,
     campaign_problems,
+    launch_campaign,
     read_campaigns,
 )
 from naavik.config_files.graph import read_config_file_graph
 from naavik.config_files.new_files import new_campaign, new_mission_file, new_session_file, project_layout
 from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
+from naavik.launcher.actions.hosts import HostSelection
+from naavik.launcher.actions.listing import list_missions
 from naavik.launcher.actions.missions import compile_mission, compile_session_mission
 from naavik.launcher.actions.reporting import RecordingReporter
 from naavik.launcher.config.schema import Layout
@@ -345,4 +349,70 @@ def test_a_new_mission_must_list_its_jobs(tmp_path):
         new_mission_file(root, "empty", {"name": "x"})
 
     assert not (root / "campaigns").exists()
+
+
+# -- launches by campaign (step 7) -------------------------------------------------------------
+
+def _receipt(directory: Path, batch_id: str, **recorded) -> dict:
+    receipt = {"batch_id": batch_id, "batch_dir": f"/scratch/{batch_id}", "status": "submitted", "staged": True,
+               "nodes": {}, "profile": "cluster", "created": "2026-12-01T09:00:00+00:00", "task_count": 1,
+               "ssh_host": "cluster", **recorded}
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / f"{batch_id}.json").write_text(json.dumps(receipt))
+    return receipt
+
+
+@pytest.mark.parametrize("manifest, campaign", [
+    ("campaigns/vit/missions/sweep.yaml", "vit"),
+    ("naavik launch --session campaigns/vit/sessions/small.yaml", "vit"),
+    ("missions/old.yaml", None),                              # outside campaigns
+    ("naavik launch --session configs/a.yaml", None),
+])
+def test_a_launchs_campaign_is_the_campaign_of_the_file_it_was_launched_from(tmp_path, manifest, campaign):
+    root = _repository(tmp_path / "repo", {})
+
+    assert launch_campaign({"manifest": manifest, "repository": str(root)}) == campaign
+
+
+def test_a_launchs_campaign_follows_the_repositorys_layout(tmp_path):
+    root = _repository(tmp_path / "repo", {"naavik-project.yaml": "layout: {campaigns: research}\n"})
+
+    assert launch_campaign({"manifest": "research/vit/missions/m.yaml", "repository": str(root)}) == "vit"
+    assert launch_campaign({"manifest": "campaigns/vit/missions/m.yaml", "repository": str(root)}) is None
+
+
+@pytest.mark.parametrize("receipt", [
+    {},                                                        # written before receipts recorded them
+    {"manifest": "campaigns/vit/missions/m.yaml"},
+    {"manifest": "campaigns/vit/missions/m.yaml", "repository": "/nowhere/at/all"},
+])
+def test_a_launch_whose_campaign_cannot_be_known_has_none(receipt):
+    assert launch_campaign(receipt) is None
+
+
+def test_a_broken_project_file_leaves_the_campaign_unknown(tmp_path):
+    root = _repository(tmp_path / "repo", {"naavik-project.yaml": "layout: {campaigns: /abs}\n"})
+
+    assert launch_campaign({"manifest": "campaigns/vit/missions/m.yaml", "repository": str(root)}) is None
+
+
+def test_launches_are_listed_by_campaign(tmp_path):
+    root = _repository(tmp_path / "repo", {})
+    receipts = tmp_path / "receipts"
+    _receipt(receipts, "vit-1", manifest="campaigns/vit/missions/m.yaml", repository=str(root))
+    _receipt(receipts, "vit-2", manifest="naavik launch --session campaigns/vit/sessions/s.yaml",
+             repository=str(root))
+    _receipt(receipts, "data-1", manifest="campaigns/data/missions/m.yaml", repository=str(root))
+    _receipt(receipts, "old-1", manifest="missions/m.yaml", repository=str(root))
+
+    def listed(campaign):
+        return sorted(view.batch_id for view in list_missions(
+            receipts_dir=receipts, selection=HostSelection(), report=RecordingReporter(), campaign=campaign).views)
+
+    assert listed("vit") == ["vit-1", "vit-2"]
+    assert listed("data") == ["data-1"]
+    assert listed(None) == ["data-1", "old-1", "vit-1", "vit-2"]
+    views = list_missions(receipts_dir=receipts, selection=HostSelection(), report=RecordingReporter()).views
+    assert {view.batch_id: view.campaign for view in views} == {
+        "vit-1": "vit", "vit-2": "vit", "data-1": "data", "old-1": None}
 
