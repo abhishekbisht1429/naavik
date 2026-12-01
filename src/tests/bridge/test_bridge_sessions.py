@@ -103,9 +103,14 @@ def test_the_execution_graph_of_an_edit_not_saved_is_planned_from_it(api, reposi
     names = {node["name"] for node in response.json()["nodes"]}
     saved = {node["name"] for node in api.get("/api/v1/sessions/configs/a.yaml/execution-graph").json()["nodes"]}
     assert "timer" not in saved and names == saved | {"timer"}
-    refused = api.post("/api/v1/session-edits/execution-graph", json={
-        **body, "overrides": [{"path": "checkpointer.checkpoint_every", "value": {"text": "often", "tag": "int"}}]})
-    assert refused.status_code == 422, refused.text
+    # A value that does not read is reported by /configs/resolve; the rest of the edit is still planned.
+    unreadable = {**body, "overrides": [*body["overrides"],
+                                        {"path": "checkpointer.checkpoint_every", "value": {"text": "often", "tag": "int"}}]}
+    planned = api.post("/api/v1/session-edits/execution-graph", json=unreadable)
+    assert planned.status_code == 200, planned.text
+    assert "timer" in {node["name"] for node in planned.json()["nodes"]}
+    (problem,) = api.post("/api/v1/configs/resolve", json=unreadable).json()["problems"]
+    assert problem["message"].startswith("overrides[1]: ") and "not int" in problem["message"]
 
 
 def test_an_edit_with_a_component_still_to_fill_in_is_planned_with_it_in_place(api, repository):
