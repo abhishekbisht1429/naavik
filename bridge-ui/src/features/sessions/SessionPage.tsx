@@ -542,7 +542,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             roleOf: wiring.roleOf,
             unfilledRoles: wiring.roles.filter((role) => !role.filler && role.used).map(({ name, category }) => ({ name, category,
               neededBy: [...wiring.pins].filter(([, pins]) => pins.some((pin) => pin.role === name)).map(([consumer]) => consumer) })),
-            pinsOf: editMode ? new Map([...wiring.pins].map(([instance, pins]) => [instance, pins.length])) : undefined,
+            pinsOf: new Map([...wiring.pins].map(([instance, pins]) => [instance, pins.map((pin) => pin.name)])),
           })
         : null,
     [drawnGraph, drawnFrom, view.path, files.data, overrides, editMode, faulty, wiring],

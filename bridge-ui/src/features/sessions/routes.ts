@@ -14,8 +14,14 @@
  *   a column of its own in the panel's margin and along a channel in the
  *   gap under it.
  *
- * Each point says the box it moves with (`anchor`), so a route keeps its
- * shape where a box is dragged. */
+ * - **between two in the iteration** (a step needing a step or a hook):
+ *   out of the one's left side, along a track of its own left of the
+ *   iteration (beyond the lanes'), into the other's left side.
+ *
+ * Every route starts at the box that needs (its pin) and ends at what it
+ * needs. A pin nothing fills (`stubs`) gets its point on its side too, among
+ * the routed ones. Each point says the box it moves with (`anchor`), so a
+ * route keeps its shape where a box is dragged. */
 
 export interface Point {
   x: number;
@@ -60,6 +66,20 @@ export interface LaneLink {
   reversed: boolean;
 }
 
+/** A step needing a step or a hook: both in the iteration. */
+export interface SideLink {
+  id: string;
+  consumer: string;
+  provider: string;
+}
+
+/** A pin nothing fills: its point on `node`'s `side`, no route. */
+export interface Stub {
+  id: string;
+  node: string;
+  side: "left" | "top";
+}
+
 export interface RouteInput {
   boxes: Map<string, Box>;
   /** The iteration hooks drawn as frames (their ports are by their title). */
@@ -68,6 +88,8 @@ export interface RouteInput {
   panelOf: Map<string, string>;
   links: Link[];
   lanes: LaneLink[];
+  sideLinks?: SideLink[];
+  stubs?: Stub[];
   /** The top of the gap the lanes run in; the iteration's left side. */
   laneTop: number;
   iterationLeft: number;
@@ -167,7 +189,7 @@ function blocked(input: RouteInput, member: string): boolean {
 
 /** The routes for one ordering of the lanes (first: the top lane, on the
  * outermost track) and one rule for ordering a gap's channels. */
-function routed(input: RouteInput, lanes: LaneLink[], rule: number, indirect: Set<string>): Map<string, Point[]> {
+function routed(input: RouteInput, lanes: LaneLink[], rule: number, indirect: Set<string>): Routed {
   const { boxes } = input;
   const panels = new Map(input.panels.map((shape) => [shape.id, shape]));
   const lane = new Map(lanes.map((link, at) => [link.id, at]));
@@ -202,6 +224,12 @@ function routed(input: RouteInput, lanes: LaneLink[], rule: number, indirect: Se
     attach(link.framed, "left", `${link.id}\u0000from`, count - 1 - at);
     attach(link.member, "bottom", `${link.id}\u0000to`, (indirect.has(link.id) ? 0 : 1e6) + at);
   }
+  const sideLinks = input.sideLinks ?? [];
+  sideLinks.forEach((link, at) => {
+    attach(link.consumer, "left", `${link.id}\u0000from`, 1e6 + at);
+    attach(link.provider, "left", `${link.id}\u0000to`, 1e6 + at);
+  });
+  for (const stub of input.stubs ?? []) attach(stub.node, stub.side, `${stub.id}\u0000stub`, 3e6);
   const ports = new Map<string, Point>();
   for (const [name, list] of sides) {
     const [node, side] = name.split("\u0000") as [string, Side];
@@ -283,7 +311,20 @@ function routed(input: RouteInput, lanes: LaneLink[], rule: number, indirect: Se
     points.push(end);
     routes.set(link.id, link.reversed ? points.reverse() : points);
   }
-  return routes;
+  sideLinks.forEach((link, at) => {
+    const start = ports.get(`${link.id}\u0000from`)!;
+    const end = ports.get(`${link.id}\u0000to`)!;
+    const track = input.iterationLeft - TRACK_START - (count + at) * LANE_GAP;
+    routes.set(link.id, [start, { x: track, y: start.y, anchor: input.iteration }, { x: track, y: end.y, anchor: input.iteration }, end]);
+  });
+  const stubs = new Map((input.stubs ?? []).map((stub) => [stub.id, ports.get(`${stub.id}\u0000stub`)!]));
+  return { routes, stubs };
+}
+
+/** The routes, and the point of each pin nothing fills. */
+export interface Routed {
+  routes: Map<string, Point[]>;
+  stubs: Map<string, Point>;
 }
 
 /** The orderings of the lanes worth trying: by where they go, by where
@@ -307,17 +348,17 @@ function orderings(input: RouteInput): LaneLink[][] {
 
 /** Every link and lane routed: of the orderings tried, the one with the
  * fewest crossings (the first of those that tie). */
-export function routeEdges(input: RouteInput): Map<string, Point[]> {
+export function routeEdges(input: RouteInput): Routed {
   const indirect = new Set(input.lanes.filter((link) => blocked(input, link.member)).map((link) => link.id));
-  let best: { routes: Map<string, Point[]>; crossing: number } | undefined;
+  let best: { found: Routed; crossing: number } | undefined;
   for (const lanes of orderings(input)) {
     for (const rule of [0, 1, 2, 3]) {
-      const routes = routed(input, lanes, rule, indirect);
-      const crossing = crossings([...routes.values()]);
-      if (!best || crossing < best.crossing) best = { routes, crossing };
+      const found = routed(input, lanes, rule, indirect);
+      const crossing = crossings([...found.routes.values()]);
+      if (!best || crossing < best.crossing) best = { found, crossing };
     }
   }
-  return best?.routes ?? new Map();
+  return best?.found ?? routed(input, input.lanes, 0, indirect);
 }
 
 /** A route whose points moved with their nodes (`moved`, from `laid`), at

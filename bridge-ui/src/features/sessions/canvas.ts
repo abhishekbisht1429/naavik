@@ -22,7 +22,7 @@
 import dagre from "@dagrejs/dagre";
 
 import type { Model } from "../../api/models";
-import { gapFor, LANE_GAP, type LaneLink, type Link, type PanelShape, type Point, routeEdges } from "./routes";
+import { gapFor, LANE_GAP, type LaneLink, type Link, type PanelShape, type Point, routeEdges, type SideLink, type Stub } from "./routes";
 import { addressOf, componentAt, type ConfigNode, leaves, type Path, type Problem, type SessionComponent } from "../configs/session";
 
 export type ExecutionGraph = Model<"ExecutionGraphView">;
@@ -60,8 +60,11 @@ export interface CanvasNode {
   parent?: string;
   /** The role this component fills (or, for an unfilled role's node, is). */
   role?: string;
-  /** How many input pins it has (its declared dependencies), in edit mode. */
+  /** How many input pins it has (its declared dependencies). */
   pins?: number;
+  /** Where each of its "needs" pins is, by the dependency's name: on its
+   * `side`, `at` from its top (left side) or its left (top side). */
+  pinPoints?: { name: string; side: "left" | "top"; at: number }[];
   /** A default instance the session does not write: the values it gets
    * (its entry, once written, starts from them). */
   defaultConfig?: Record<string, unknown>;
@@ -114,8 +117,10 @@ export interface CanvasEdge {
   across?: Across;
   /** Its own path, apart from every other routed edge (see `routes`). */
   route?: Point[];
-  /** Drawn only when asked for (what each step and hook needs). */
+  /** Drawn only when asked for. */
   onRequest: boolean;
+  /** A "needs" edge's dependency, as its consumer declares it (its pin's name). */
+  asked?: string;
   /** Drawn only while one of its ends is pointed at: a hook's reads from
    * the steps it wraps, and a hook wrapping another (the frames show it). */
   whenPointed?: boolean;
@@ -147,6 +152,8 @@ const STEP_GAP = 52;
 /** A label's row in a gap between steps. */
 const LABEL_ROW = 20;
 const ROW_GAP = 70;
+/** A "needs" pin's room down a step's left side. */
+const PIN_ROW = 16;
 const PANEL_GAP = 60;
 
 /** A frame title's width (xs, bold): no lower or upper bound, unlike a box's. */
@@ -168,10 +175,11 @@ function labelWidth(label: string): number {
 function boxHeight(node: Pick<CanvasNode, "component" | "label" | "changed" | "keysUnknown" | "group" | "role" | "pins">): number {
   const subtitle = node.component && node.component !== node.label ? 16 : 0;
   const chips = node.group || node.changed > 0 || node.keysUnknown ? 22 : 0;
-  // A role's title line and its selector; room under the input pins along its top.
+  // A role's title line and its selector; a resource's pins along its top want a little room
+  // under them; a step's, down its left side, a row each.
   const role = node.role ? 46 : 0;
   const pins = node.pins ? 6 : 0;
-  return 34 + subtitle + chips + role + pins;
+  return Math.max(34 + subtitle + chips + role + pins, PIN_ROW * ((node.pins ?? 0) + 1));
 }
 
 
@@ -220,8 +228,8 @@ export interface CanvasInput {
   /** The role each instance fills; the roles nothing fills. */
   roleOf?: Map<string, string>;
   unfilledRoles?: { name: string; category: "resource" | "hook" | "step"; neededBy?: string[] }[];
-  /** How many input pins each instance has (edit mode). */
-  pinsOf?: Map<string, number>;
+  /** Each instance's "needs" pins: its declared dependencies, by name. */
+  pinsOf?: Map<string, string[]>;
   /** What is wrong with each instance (drawn red). */
   problemsOf?: Map<string, string[]>;
 }
@@ -308,7 +316,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
       keysUnknown: node?.keys_unknown,
       tier: node?.tier ?? null,
       role: roleOf?.get(name),
-      pins: pinsOf?.get(name),
+      pins: pinsOf?.get(name)?.length,
       defaultConfig: node?.default_config ?? undefined,
       ...placed(name),
     };
@@ -573,19 +581,49 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     });
   }
 
-  // The edges in a panel, and between the iteration and a panel: each on a route of its own.
-  const routes = routeEdges({
+  // What a step needs of a step or a hook: along the iteration's left, as what it needs of a resource.
+  const sideLinks: SideLink[] = allEdges.flatMap((edge) => (edge.kind === "requires" && edge.source !== edge.target
+    && framedNames.has(edge.source) && framedNames.has(edge.target) && nodes.some((node) => node.id === edge.target)
+    ? [{ id: idOf(edge), consumer: edge.source, provider: edge.target }] : []));
+  // A pin nothing fills: on its side among the others, no line.
+  const filledPins = new Set(allEdges.filter((edge) => edge.kind === "requires").map((edge) => `${edge.source}\u0000${edge.asked}`));
+  const stubs: Stub[] = [...(pinsOf ?? [])].flatMap(([consumer, names]) => names
+    .filter((name) => !filledPins.has(`${consumer}\u0000${name}`))
+    .flatMap((name): Stub[] => framedNames.has(consumer) ? [{ id: `stub-${consumer}-${name}`, node: consumer, side: "left" }]
+      : panelOf.has(consumer) ? [{ id: `stub-${consumer}-${name}`, node: consumer, side: "top" }] : []));
+  // The edges in a panel, between the iteration and a panel, and in the iteration: each on a route of its own.
+  const { routes, stubs: stubPoints } = routeEdges({
     boxes: new Map(nodes.map((node) => [node.id, node])),
     frames: new Set(iterationHooks),
     panels: shapes,
     panelOf,
     links,
     lanes,
+    sideLinks,
+    stubs,
     laneTop,
     iterationLeft: 0,
     iteration: wrappers[0]?.id,
     head: FRAME_HEAD,
   });
+  // Each "needs" pin where its line starts (every route starts at what needs).
+  const pinPoints = new Map<string, NonNullable<CanvasNode["pinPoints"]>>();
+  const pinAt = (consumer: string, name: string, point: Point) => {
+    const node = nodes.find((item) => item.id === consumer);
+    if (!node) return;
+    const left = Math.abs(point.x - node.x) < 1;
+    pinPoints.set(consumer, [...(pinPoints.get(consumer) ?? []),
+      { name, side: left ? "left" : "top", at: left ? point.y - node.y : point.x - node.x }]);
+  };
+  for (const edge of allEdges) {
+    const route = edge.kind === "requires" ? routes.get(idOf(edge)) : undefined;
+    if (route?.[0]) pinAt(edge.source, edge.asked, route[0]);
+  }
+  for (const stub of stubs) {
+    const point = stubPoints.get(stub.id);
+    if (point) pinAt(stub.node, stub.id.slice(`stub-${stub.node}-`.length), point);
+  }
+  for (const [at, node] of nodes.entries()) if (pinPoints.has(node.id)) nodes[at] = { ...node, pinPoints: pinPoints.get(node.id) };
 
   // The graph's own edges.
   const inLane = (id: string) => shown.get(id)?.kind === "step";
@@ -623,9 +661,10 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
       from,
       to,
       ...(route ? { route } : {}),
-      // What a step or a hook needs is many lines: drawn when asked for.
-      onRequest: (kind === "requires" || kind === "companion") && !bothPanels,
-      ...(framed(source) && framed(target) ? { whenPointed: true } : {}),
+      // What each needs is drawn, at its pin; what is brought along, when asked for.
+      onRequest: kind === "companion" && !bothPanels,
+      ...(kind === "requires" ? { asked: edge.asked } : {}),
+      ...(framed(source) && framed(target) && kind !== "requires" ? { whenPointed: true } : {}),
     });
   }
   // Level with their step, a few apart where one step has several.

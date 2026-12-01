@@ -10,7 +10,7 @@ import "@xyflow/react/dist/style.css";
 import "./SessionCanvas.css";
 
 import { ActionIcon, Badge, Button, Group, Paper, Select, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
-import { IconPlus, IconRestore, IconRoute } from "@tabler/icons-react";
+import { IconPlus, IconRestore } from "@tabler/icons-react";
 import {
   Background,
   BaseEdge,
@@ -99,8 +99,10 @@ const ROLE_COLOUR = "var(--mantine-color-cyan-6)";
 
 const PIN_SIZE = 10;
 
-/** The input pins along a node's top edge and its output pin at its bottom
- * (edit mode): filled when wired, hollow when filled as the session says
+/** A node's "needs" pins, where the layout put them (a step's and a hook's
+ * down its left side, a resource's along its top), and the output what it
+ * provides is dragged from (a resource's at its bottom, a step's or a hook's
+ * on its left): filled when wired, hollow when filled as the session says
  * (grey: by a component of its name; cyan: by a role) or by nothing (red). */
 function Pins({ node }: { node: CanvasNode }) {
   const context = useContext(WiringContext);
@@ -108,10 +110,15 @@ function Pins({ node }: { node: CanvasNode }) {
   // A role nothing fills has no pins of its own; its wires start at its output.
   const pins = node.kind === "role" ? [] : context.wiring.pins.get(node.id) ?? [];
   const output = context.wiring.categories.has(node.id) || node.kind === "role";
+  // In the iteration (a step, or a hook drawn as its frame): pins and output on the left.
+  const inIteration = node.kind === "step" || (node.kind === "hook" && !node.parent?.startsWith("panel-"));
   return (
     <>
-      {pins.map((pin, at) => (
-        <Handle key={pin.name} id={pinHandle(pin.name)} type="target" position={Position.Top}
+      {pins.map((pin, at) => {
+        const point = node.pinPoints?.find((item) => item.name === pin.name);
+        const left = point?.side === "left";
+        return (
+        <Handle key={pin.name} id={pinHandle(pin.name)} type="target" position={left ? Position.Left : Position.Top}
           title={`${pin.name} (${pin.category}${pin.local ? ", local" : ""}): ${describePin(pin)}`}
           aria-label={`Pin ${node.id}.${pin.name}`}
           onClick={(event) => {
@@ -119,16 +126,20 @@ function Pins({ node }: { node: CanvasNode }) {
             context.onPin(node.id, pin);
           }}
           style={{
-            left: `${(100 * (at + 1)) / (pins.length + 1)}%`, width: PIN_SIZE, height: PIN_SIZE, cursor: "pointer",
+            ...(left ? { top: point.at } : { left: point ? point.at : `${(100 * (at + 1)) / (pins.length + 1)}%` }),
+            width: PIN_SIZE, height: PIN_SIZE, cursor: "pointer",
             background: pin.state === "wired" ? PIN_COLOURS.wired : "var(--mantine-color-body)",
             border: `2px ${pin.local ? "dotted" : "solid"} ${PIN_COLOURS[pin.state]}`,
           }} />
-      ))}
+        );
+      })}
       {output && (
-        <Handle id={OUT} type="source" position={Position.Bottom} isConnectable={node.kind !== "role"}
+        <Handle id={OUT} type="source" position={inIteration ? Position.Left : Position.Bottom} isConnectable={node.kind !== "role"}
           title={node.kind === "role" ? `${node.label}: nothing fills it yet` : `${node.id}: drag onto a pin it fits`}
           aria-label={`Output ${node.id}`}
-          style={{ width: PIN_SIZE, height: PIN_SIZE, background: "var(--mantine-color-blue-6)", border: "2px solid var(--mantine-color-body)" }} />
+          style={{ width: PIN_SIZE, height: PIN_SIZE, background: "var(--mantine-color-blue-6)", border: "2px solid var(--mantine-color-body)",
+            // A step's or a hook's, low on its left (a hook's in its title band), clear of its pins.
+            ...(inIteration ? { top: node.kind === "hook" ? FRAME_HEAD - 6 : node.height - 6 } : {}) }} />
       )}
     </>
   );
@@ -198,7 +209,7 @@ const EDGE_COLOURS: Record<EdgeKind, string> = {
 
 const DASHES: Partial<Record<EdgeKind, string>> = { reads: "6 4", wraps: "2 4" };
 
-/** A pin's wire, by how the pin is filled (edit mode, where wires replace "needs"). */
+/** A "needs" line, into its pin, by how the pin is filled. */
 const WIRE_LEGEND: [PinState, string][] = [
   ["wired", "wired here (this component's binding)"],
   ["role", "filled by a role"],
@@ -209,7 +220,6 @@ const WIRE_LEGEND: [PinState, string][] = [
 const LEGEND: [EdgeKind, string][] = [
   ["order", "runs next (with the keys it passes on)"],
   ["reads", "reads a key from"],
-  ["requires", "needs"],
   ["wraps", "wraps"],
 ];
 
@@ -528,16 +538,21 @@ const EDGE_TYPES = { track: TrackEdge, across: AcrossEdge, route: RouteEdge, ste
 /** What is pointed at: an edge, or a node and its edges. */
 type Focus = { edge: string } | { node: string } | null;
 
-function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: Point) => Point): Edge {
-  const colour = EDGE_COLOURS[edge.kind];
+/** An edge drawn; `fill`, for a "needs" edge, how its pin is filled: its colour, and it runs from what is
+ * needed into the pin of what needs it. */
+function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: Point) => Point, fill?: PinState): Edge {
+  const needs = edge.kind === "requires";
+  const colour = needs ? PIN_COLOURS[fill ?? "auto"] : EDGE_COLOURS[edge.kind];
   const width = edge.kind === "order" ? 2.5 : 2;
-  const route = edge.route ? { points: squared(edge.route, edge.route.map(follow)), colour, faded, lit } : undefined;
+  const laid = needs && edge.route ? [...edge.route].reverse() : edge.route;
+  const route = laid ? { points: squared(laid, laid.map(follow)), colour, faded, lit } : undefined;
+  const [source, target, from, to] = needs ? [edge.target, edge.source, edge.to, edge.from] : [edge.source, edge.target, edge.from, edge.to];
   return {
     id: edge.id,
-    source: edge.source,
-    target: edge.target,
-    sourceHandle: `s-${edge.from}`,
-    targetHandle: `t-${edge.to}`,
+    source,
+    target,
+    sourceHandle: `s-${from}`,
+    targetHandle: `t-${to}`,
     type: edge.track ? "track" : edge.across ? "across" : route ? "route" : "step",
     data: edge.track ? { track: edge.track, colour, faded, lit } : edge.across ? { across: edge.across, colour, faded, lit } : route ?? { colour, faded, lit, labelColour: edge.kind === "order" ? EDGE_COLOURS.reads : colour },
     zIndex: lit ? 2000 : 1000,
@@ -551,7 +566,7 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: 
     style: {
       stroke: colour,
       strokeWidth: width,
-      strokeDasharray: DASHES[edge.kind],
+      strokeDasharray: needs ? (fill === "wired" ? undefined : "5 4") : DASHES[edge.kind],
       opacity: faded ? 0.2 : 1,
     },
   };
@@ -560,21 +575,6 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: 
 /** The wires into every pin: from what fills it (an unfilled role's node
  * for a role nothing fills), solid when wired here, dashed when filled as
  * the session says. */
-function wiresOf(wiring: Wiring, drawn: Set<string>): Edge[] {
-  return [...wiring.pins].flatMap(([consumer, pins]) => pins.flatMap((pin): Edge[] => {
-    const source = pin.filler ?? (pin.role ? `role:${pin.role}` : null);
-    if (!source || !drawn.has(source) || !drawn.has(consumer)) return [];
-    const colour = PIN_COLOURS[pin.state];
-    return [{
-      id: `wire-${consumer}-${pin.name}`, source, target: consumer, sourceHandle: OUT, targetHandle: pinHandle(pin.name),
-      // Right-angled: down from the output, across, down into the pin (as the run graph's lines are).
-      type: "smoothstep", zIndex: 1500, deletable: false,
-      style: { stroke: colour, strokeWidth: 2, strokeDasharray: pin.state === "wired" ? undefined : "5 4" },
-      markerEnd: { type: MarkerType.ArrowClosed, color: colour, width: 14, height: 14 },
-    }];
-  }));
-}
-
 /** Where a node was moved to (in its parent); a frame or area made larger, its size too. */
 type Placed = { x: number; y: number; width?: number; height?: number };
 
@@ -693,7 +693,6 @@ export default function SessionCanvas({
   /** Dependencies just added, each for its consumer: drawn above it (once, as if moved there). */
   addedFor?: Record<string, string>;
 }) {
-  const [needs, setNeeds] = useState(false);
   const [legend, setLegend] = useState(false);
   const [focus, setFocus] = useState<Focus>(null);
   const [moved, setMoved] = useState<Moved>(() => readMoved(session));
@@ -820,13 +819,10 @@ export default function SessionCanvas({
   const visible = useMemo(
     () =>
       edges.filter(
-        // In edit mode the wires say what each component needs.
-        (edge) => !(editing && (edge.kind === "requires" || edge.kind === "companion")) && (
-          // What a node pointed at needs shows too, with the switch off.
-          edge.source === pointed || edge.target === pointed ||
-          ((needs || !edge.onRequest) && !edge.whenPointed)),
+        // What is asked for, or shown while pointed at, shows with one of its ends pointed at.
+        (edge) => edge.source === pointed || edge.target === pointed || (!edge.onRequest && !edge.whenPointed),
       ),
-    [edges, needs, pointed, editing],
+    [edges, pointed],
   );
   // What is pointed at: its edges, and the nodes at their ends.
   const lit = useMemo(() => {
@@ -857,13 +853,13 @@ export default function SessionCanvas({
       return { x: point.x + here.x - anchor.x, y: point.y + here.y - anchor.y };
     };
   }, [nodes, shown]);
-  const drawnIds = useMemo(() => new Set(nodes.map((node) => node.id)), [nodes]);
   const lines = useMemo(
     () => [
-      ...visible.map((edge) => edgeOf(edge, lit?.edges.has(edge.id) ?? false, lit !== null && !lit.edges.has(edge.id), follow)),
-      ...(editing && wiring ? wiresOf(wiring.wiring, drawnIds) : []),
+      ...visible.map((edge) => edgeOf(edge, lit?.edges.has(edge.id) ?? false, lit !== null && !lit.edges.has(edge.id), follow,
+        // A "needs" edge: how its pin is filled.
+        edge.asked ? wiring?.wiring.pins.get(edge.source)?.find((pin) => pin.name === edge.asked)?.state : undefined)),
     ],
-    [visible, lit, follow, editing, wiring, drawnIds],
+    [visible, lit, follow, wiring],
   );
   // A drop only where it fits: an output onto an input pin of its category, of another component.
   const ends = (connection: Connection | Edge) => {
@@ -896,12 +892,6 @@ export default function SessionCanvas({
           {bar}
         </Group>
         <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
-          <Tooltip label={needs ? "Hide what each step needs" : "Show what each step needs"}>
-            <ActionIcon size="sm" variant={needs ? "filled" : "subtle"} aria-label="Show what each step needs" aria-pressed={needs}
-              onClick={() => setNeeds((shown) => !shown)}>
-              <IconRoute size={16} />
-            </ActionIcon>
-          </Tooltip>
           <Tooltip label="Reset layout">
             <ActionIcon size="sm" variant="subtle" aria-label="Reset layout" onClick={reset} disabled={Object.keys(moved).length === 0}>
               <IconRestore size={16} />
@@ -962,7 +952,7 @@ export default function SessionCanvas({
             {legend && (
               <Paper withBorder p={6} w={250} mt={4} aria-label="Legend">
               <Stack gap={2}>
-                {LEGEND.filter(([kind]) => !(editing && kind === "requires")).map(([kind, label]) => (
+                {LEGEND.map(([kind, label]) => (
                   <Group key={kind} gap={6} wrap="nowrap">
                     <svg width={28} height={8} aria-hidden style={{ flex: "none" }}>
                       <line x1={0} y1={4} x2={28} y2={4} stroke={EDGE_COLOURS[kind]} strokeWidth={2.5} strokeDasharray={DASHES[kind]} />
@@ -970,9 +960,9 @@ export default function SessionCanvas({
                     <Text size="xs">{label}</Text>
                   </Group>
                 ))}
-                {editing && (
+                {(
                   <>
-                    <Text size="xs" fw={700} c="dimmed" mt={4}>A pin&apos;s wire</Text>
+                    <Text size="xs" fw={700} c="dimmed" mt={4}>Needs (into its pin)</Text>
                     {WIRE_LEGEND.map(([state, label]) => (
                       <Group key={state} gap={6} wrap="nowrap">
                         <svg width={28} height={8} aria-hidden style={{ flex: "none" }}>

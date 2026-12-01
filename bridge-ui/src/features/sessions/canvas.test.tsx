@@ -210,14 +210,45 @@ describe("the canvas laid out", () => {
     expect(byId.get("train")).toMatchObject({ group: "own", changed: 1 });
   });
 
-  it("says a read from the step just before on the arrow between them; what a step needs, up, only when asked", () => {
+  it("says a read from the step just before on the arrow between them; what a step needs, always, at its pin", () => {
     expect(layout.edges.some((edge) => edge.kind === "reads" && edge.target === "evaluate")).toBe(false);
-    expect(layout.edges.find((edge) => edge.id.startsWith("requires-train"))).toMatchObject({ target: "optimizer", from: "top", to: "bottom", onRequest: true });
+    const needs = layout.edges.find((edge) => edge.id.startsWith("requires-train"))!;
+    expect(needs).toMatchObject({ target: "optimizer", asked: "optimizer", onRequest: false });
+    // Its pin is where its line starts: down the step's left side.
+    const train = byId.get("train")!;
+    expect(needs.route![0]!.x).toBeCloseTo(train.x);
     expect(layout.edges.find((edge) => edge.id.startsWith("requires-optimizer"))).toMatchObject({ target: "model", onRequest: false });
     const frames = ["tier-outermost", "checkpointer"].map((id) => byId.get(id)!);
     expect(frames[1]!.x - frames[0]!.x).toBeGreaterThanOrEqual(8);      // nested, with a thin side of its own
     expect(layout.edges.find((edge) => edge.kind === "wraps")).toMatchObject({ source: "ema", target: "logger", onRequest: false, whenPointed: true });
     expect(layout.edges.find((edge) => edge.kind === "order")!.whenPointed).toBeUndefined();
+  });
+
+  it("puts a pin nothing fills on its side among the others, with no line", () => {
+    const pinned = canvasLayout({ ...input, pinsOf: new Map([["train", ["optimizer", "scheduler"]], ["optimizer", ["model", "clip"]]]) });
+    const at = new Map(pinned.nodes.map((item) => [item.id, item]));
+    const train = at.get("train")!.pinPoints!;
+    expect(train.map((pin) => pin.name).sort()).toEqual(["optimizer", "scheduler"]);
+    expect(train.every((pin) => pin.side === "left")).toBe(true);
+    expect(new Set(train.map((pin) => pin.at)).size).toBe(2);
+    // A resource's along its top.
+    expect(at.get("optimizer")!.pinPoints!.find((pin) => pin.name === "clip")).toMatchObject({ side: "top" });
+    expect(pinned.edges.some((edge) => edge.asked === "scheduler")).toBe(false);
+  });
+
+  it("runs what a step needs of another step, or of a hook, from left side to left side", () => {
+    const graph = { ...GRAPH, edges: [...GRAPH.edges, { source: "evaluate", target: "train", kind: "requires", asked: "train" },
+      { source: "evaluate", target: "checkpointer", kind: "requires", asked: "checkpointer" }] };
+    const linked = canvasLayout({ ...input, graph, pinsOf: new Map([["evaluate", ["train", "checkpointer"]]]) });
+    const at = new Map(linked.nodes.map((item) => [item.id, item]));
+    for (const provider of ["train", "checkpointer"]) {
+      const route = linked.edges.find((edge) => edge.kind === "requires" && edge.source === "evaluate" && edge.target === provider)!.route!;
+      expect(route[0]!.x).toBeCloseTo(at.get("evaluate")!.x);
+      expect(route.at(-1)!.x).toBeCloseTo(at.get(provider)!.x);
+      // Out to the left of the iteration and back.
+      expect(Math.min(...route.map((point) => point.x))).toBeLessThan(at.get("tier-outermost")!.x);
+    }
+    expect(at.get("evaluate")!.pinPoints!.map((pin) => pin.side)).toEqual(["left", "left"]);
   });
 
   it("draws a hook's reads from the steps it wraps level with the step, keys together, while pointed at", () => {
