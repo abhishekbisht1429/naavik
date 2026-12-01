@@ -12,6 +12,8 @@ import pytest
 pytest.importorskip("fastapi")
 
 from naavik.cli import main as naavik_cli  # noqa: E402
+from naavik.launcher.ports.local import LocalExecutor  # noqa: E402
+from naavik.launcher.scheduler.host_submitter import HostSubmitter  # noqa: E402
 from tests.hpc.test_end_to_end import environment, session  # noqa: F401,E402 (fixture)
 from tests.launcher.test_host_end_to_end import here, launch, repo, wait_for  # noqa: F401,E402 (fixture)
 from tests.launcher.test_host_runner import FAKE_NVIDIA_SMI, with_memory_totals  # noqa: E402
@@ -20,7 +22,8 @@ from tests.launcher.test_host_runner import FAKE_NVIDIA_SMI, with_memory_totals 
 @pytest.fixture
 def busy_host(tmp_path, here, monkeypatch, capsys):  # noqa: F811
     """`here` as the default hosts file, one GPU, and a mission's experiment
-    running on it (CPU only: the GPU is used by something else)."""
+    running on it (CPU only: the GPU is used by something else), cancelled
+    when the test ends."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "nvidia-smi").write_text(f"#!{sys.executable}\n{FAKE_NVIDIA_SMI}")
@@ -36,7 +39,8 @@ def busy_host(tmp_path, here, monkeypatch, capsys):  # noqa: F811
                                 here, capsys)
     wait_for(lambda: (batch_dir / "tasks" / "cpu" / "seeds" / "000" / "sessions").exists(),
              "the experiment to start")
-    return batch_dir, receipt
+    yield batch_dir, receipt
+    assert HostSubmitter(LocalExecutor()).cancel(receipt["nodes"]["group-cpu"]["job_ref"]).ok
 
 
 def test_the_hosts_are_listed_as_the_hosts_file_names_them(api, busy_host):
