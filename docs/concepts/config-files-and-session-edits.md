@@ -333,7 +333,8 @@ a change does not apply yet, a value still to be filled in, say):
   with a double border and a **selector** of the components that may fill
   it. A role nothing fills yet is a box of its category's look (a resource's,
   a hook's, a step's) with the red double border, in this session's panel
-  above what needs it; one the session no longer needs is kept, faded,
+  above what needs it, its lines (and, in edit mode, its wires) drawn to
+  what needs it; one the session no longer needs is kept, faded,
   until unbound.
 - **Delete** on a component, or **Remove from the session** in its form,
   takes its entry out and every binding naming it. A component the session

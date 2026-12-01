@@ -104,9 +104,10 @@ const PIN_SIZE = 10;
  * (grey: by a component of its name; cyan: by a role) or by nothing (red). */
 function Pins({ node }: { node: CanvasNode }) {
   const context = useContext(WiringContext);
-  if (!context?.editing || node.kind === "role") return null;
-  const pins = context.wiring.pins.get(node.id) ?? [];
-  const output = context.wiring.categories.has(node.id);
+  if (!context?.editing) return null;
+  // A role nothing fills has no pins of its own; its wires start at its output.
+  const pins = node.kind === "role" ? [] : context.wiring.pins.get(node.id) ?? [];
+  const output = context.wiring.categories.has(node.id) || node.kind === "role";
   return (
     <>
       {pins.map((pin, at) => (
@@ -124,7 +125,8 @@ function Pins({ node }: { node: CanvasNode }) {
           }} />
       ))}
       {output && (
-        <Handle id={OUT} type="source" position={Position.Bottom} title={`${node.id}: drag onto a pin it fits`}
+        <Handle id={OUT} type="source" position={Position.Bottom} isConnectable={node.kind !== "role"}
+          title={node.kind === "role" ? `${node.label}: nothing fills it yet` : `${node.id}: drag onto a pin it fits`}
           aria-label={`Output ${node.id}`}
           style={{ width: PIN_SIZE, height: PIN_SIZE, background: "var(--mantine-color-blue-6)", border: "2px solid var(--mantine-color-body)" }} />
       )}

@@ -170,12 +170,14 @@ describe("the canvas laid out", () => {
     expect(byId.get(SETTINGS)).toMatchObject({ kind: "settings", entry: ["session_config"], y: 0 });
   });
 
-  it("draws a role nothing fills in this session's panel, above what needs it", () => {
+  it("draws a role nothing fills in this session's panel, above what needs it, with a line from it", () => {
     const roles = canvasLayout({ ...input, unfilledRoles: [{ name: "dataset", category: "resource", neededBy: ["model"] }] });
     const at = new Map(roles.nodes.map((item) => [item.id, item]));
     expect(roles.nodes.filter((item) => item.kind === "panel").map((item) => item.label)).toEqual(["This session", "Shared"]);
     expect(at.get("role:dataset")).toMatchObject({ kind: "role", role: "dataset", component: "resource", parent: "panel-own" });
     expect(at.get("role:dataset")!.y + at.get("role:dataset")!.height).toBeLessThan(at.get("model")!.y);
+    // Needed as a component filling it would be: a line from what needs it, drawn as any other.
+    expect(roles.edges.find((edge) => edge.target === "role:dataset")).toMatchObject({ source: "model", kind: "requires", onRequest: false });
   });
 
   it("puts the other components in a panel per group above the iteration, what is needed above what needs it", () => {

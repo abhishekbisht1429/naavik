@@ -348,18 +348,22 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     (node) => node.category !== "step" && !iterationHooks.includes(node.name) && !sessionHooks.includes(node.name),
   );
   const groupOf = new Map(others.map((node) => [node.name, placed(node.name).group!]));
+  // A role nothing fills: a box in this session's panel, needed as a component filling it would be.
+  for (const role of unfilledRoles) groupOf.set(`role:${role.name}`, "own");
+  const allEdges: ExecutionGraph["edges"] = [...graph.edges, ...unfilledRoles.flatMap((role) => (role.neededBy ?? [])
+    .map((consumer) => ({ source: consumer, target: `role:${role.name}`, kind: "requires", asked: role.name })))];
   const framedNames = new Set([...steps, ...iterationHooks]);
   const oriented = (edge: ExecutionGraph["edges"][number]) =>
     edge.kind === "reads" ? [edge.target, edge.source] as const : [edge.source, edge.target] as const;
   const idOf = (edge: ExecutionGraph["edges"][number]) => `${edge.kind}-${edge.source}-${edge.target}-${edge.asked}`;
   // Inside a panel: what needs, what is needed, and what activates or wraps another.
-  const links: (Link & { group: Group })[] = graph.edges.flatMap((edge) => {
+  const links: (Link & { group: Group })[] = allEdges.flatMap((edge) => {
     const group = groupOf.get(edge.source);
     if (edge.kind === "reads" || edge.source === edge.target || !group || groupOf.get(edge.target) !== group) return [];
     return [{ id: idOf(edge), source: edge.source, target: edge.target, group }];
   });
   // Between the iteration and a panel.
-  const lanes: LaneLink[] = graph.edges.flatMap((edge): LaneLink[] => {
+  const lanes: LaneLink[] = allEdges.flatMap((edge): LaneLink[] => {
     const [source, target] = oriented(edge);
     if (framedNames.has(source) && groupOf.has(target)) return [{ id: idOf(edge), framed: source, member: target, reversed: false }];
     if (groupOf.has(source) && framedNames.has(target)) return [{ id: idOf(edge), framed: target, member: source, reversed: true }];
@@ -372,15 +376,13 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   // A role nothing fills: a box of its category's look in this session's panel, above what needs it.
   const roleBoxes = new Map(unfilledRoles.map((role): [string, Unplaced] => [`role:${role.name}`, {
     id: `role:${role.name}`, kind: "role", label: role.name, role: role.name, component: role.category, group: "own", changed: 0 }]));
-  const roleLinks = unfilledRoles.flatMap((role) => (role.neededBy ?? []).filter((consumer) => groupOf.get(consumer) === "own")
-    .map((consumer) => ({ id: `role-${role.name}-${consumer}`, source: consumer, target: `role:${role.name}`, group: "own" as Group })));
   for (const group of ["own", "shared"] as Group[]) {
     const members = others.filter((node) => groupOf.get(node.name) === group);
     if (members.length === 0 && (group !== "own" || roleBoxes.size === 0)) continue;
     const panel = `panel-${group}`;
     const inside = new Map(members.map((node) => [node.name, component(node.name, node.category === "hook" ? "hook" : "resource")]));
     if (group === "own") for (const [id, box] of roleBoxes) inside.set(id, box);
-    const own = [...links.filter((link) => link.group === group), ...(group === "own" ? roleLinks : [])];
+    const own = links.filter((link) => link.group === group);
     const layered = (ranksep: number, columns: number) => {
       const graph = new dagre.graphlib.Graph({ multigraph: true });
       graph.setGraph({ rankdir: "TB", nodesep: 28, ranksep, marginx: PAD + columns * 7, marginy: PAD });
@@ -591,7 +593,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   const framed = (id: string) => inLane(id) || (shown.get(id)?.kind === "hook" && !inPanel(id));
   const frame = (id: string) => shown.get(id)?.kind === "hook" && !inPanel(id);
   const across = new Map<string, StepRead>();
-  for (const edge of graph.edges) {
+  for (const edge of allEdges) {
     if (!shown.has(edge.source) || !shown.has(edge.target)) continue;
     const kind = edge.kind as EdgeKind;
     // A read runs from the key's writer to its reader.
