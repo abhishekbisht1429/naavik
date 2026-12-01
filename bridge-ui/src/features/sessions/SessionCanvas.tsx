@@ -135,20 +135,29 @@ function Pins({ node }: { node: CanvasNode }) {
 }
 
 /** A role's title and its selector (a read-only line out of edit mode). */
-function RoleSelector({ role, category, filler }: { role: string; category: Category; filler: string | null }) {
+function RoleSelector({ role, category, filler, onOpen }: {
+  role: string; category: Category; filler: string | null;
+  /** A role nothing fills: its title opens it (what it is, what may fill it). */
+  onOpen?: () => void;
+}) {
   const context = useContext(WiringContext);
   if (!context) return null;
   const object = context.wiring.roles.find((item) => item.name === role);
   const current = filler ? `instance:${filler}` : null;
+  const title = (
+    <Text size="xs" fw={700} c="cyan" style={{ whiteSpace: "nowrap" }}>
+      role · {role}{object && !object.used ? " · not used" : ""}{object && !object.bound && filler ? " · by name" : ""}
+    </Text>
+  );
   return (
     <Stack gap={2} className="nodrag" onClick={(event) => event.stopPropagation()}>
-      <Text size="xs" fw={700} c="cyan" style={{ whiteSpace: "nowrap" }}>
-        role · {role}{object && !object.used ? " · not used" : ""}{object && !object.bound && filler ? " · by name" : ""}
-      </Text>
+      {onOpen ? <UnstyledButton aria-label={`Open role ${role}`} onClick={onOpen}>{title}</UnstyledButton> : title}
       {context.editing ? (
         <Select size="xs" aria-label={`Fill the role ${role}`} placeholder="choose what fills it" value={current}
           data={groupedChoices(context.choices(category), current, filler)} searchable comboboxProps={{ withinPortal: true }}
           onChange={(value) => value && value !== current && context.onChoose(role, value)} />
+      ) : onOpen ? (
+        <UnstyledButton onClick={onOpen} tabIndex={-1}><Text size="xs" c="red">nothing fills it</Text></UnstyledButton>
       ) : (
         <Text size="xs" c={filler ? undefined : "red"}>{filler ?? "nothing fills it"}</Text>
       )}
@@ -293,7 +302,8 @@ function Box({ data }: NodeProps<Node<Data>>) {
             </Stack>
           </UnstyledButton>
         )}
-        {node.role && <RoleSelector role={node.role} category={(unfilledRole ? node.component : categoryOfNode(node)) as Category} filler={filler} />}
+        {node.role && <RoleSelector role={node.role} category={(unfilledRole ? node.component : categoryOfNode(node)) as Category} filler={filler}
+          onOpen={unfilledRole ? () => onOpen(node) : undefined} />}
       </Stack>
     </>
   );
@@ -630,10 +640,12 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       id: node.id,
       type: typeOf(node),
       parentId: parent?.id,
-      // A component: never out of its parent, nor over its titles. A frame or
-      // area in another: its parent grows round it once let go (`withGrown`).
+      // A component: never past its parent's left, top or titles. Dragged
+      // (`onNodeDragStart`), what is dragged grows its parent as it goes; let
+      // go, every frame or area round it holds it, every way (`withGrown`).
       extent: parent && !area
-        ? insideOf(parent, Math.max(parent.width, moved[parent.id]?.width ?? 0), Math.max(parent.height, moved[parent.id]?.height ?? 0))
+        ? [insideOf(parent, Math.max(parent.width, moved[parent.id]?.width ?? 0), Math.max(parent.height, moved[parent.id]?.height ?? 0))[0],
+          [Infinity, Infinity]]
         : undefined,
       position: placed ? { x: placed.x, y: placed.y } : { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) },
       data: { node, onOpen, editing, onResized },
@@ -783,6 +795,11 @@ export default function SessionCanvas({
   }), [keep, withGrown, nodes]);
   const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen, editing, onResized));
   useEffect(() => setShown(drawn(nodes, moved, onOpen, editing, onResized)), [nodes, moved, onOpen, editing, onResized, setShown]);
+  // Only while dragged: a parent cannot be made smaller than a child that grows it.
+  const onNodeDragStart = useCallback((_event: unknown, node: Node<Data>, dragged: Node<Data>[]) => {
+    const ids = new Set([node.id, ...dragged.map((item) => item.id)]);
+    setShown((items) => items.map((item) => (ids.has(item.id) && item.parentId ? { ...item, expandParent: true } : item)));
+  }, [setShown]);
   const onNodeDragStop = useCallback(
     (_event: unknown, node: Node<Data>, dragged: Node<Data>[]) => keep((items) => {
       const next = { ...items };
@@ -908,6 +925,7 @@ export default function SessionCanvas({
           nodeTypes={NODE_TYPES}
           edgeTypes={EDGE_TYPES}
           onNodesChange={onNodesChange}
+          onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onEdgeMouseEnter={(_event, edge) => setFocus({ edge: edge.id })}
           onEdgeMouseLeave={() => setFocus(null)}

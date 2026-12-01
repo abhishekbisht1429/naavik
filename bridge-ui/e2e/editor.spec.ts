@@ -110,20 +110,32 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   await expect(reset).toBeEnabled();
   await reset.click();
   await expect(reset).toBeDisabled();
-  // A step cannot be dragged out of the hook around it.
+  // A step never leaves the hook around it: dragged right and down, the hook grows with it.
   const step = canvas.locator('.react-flow__node[data-id="integration_train"]');
-  const frame = (await canvas.locator('.react-flow__node[data-id="forward_context"]').boundingBox())!;
+  const frameNode = canvas.locator('.react-flow__node[data-id="forward_context"]');
+  const frame = (await frameNode.boundingBox())!;
   const at = (await step.boundingBox())!;
   await page.mouse.move(at.x + 8, at.y + 8);
   await page.mouse.down();
-  await page.mouse.move(at.x + 900, at.y + 700, { steps: 10 });
+  await page.mouse.move(at.x + 300, at.y + 200, { steps: 10 });
   await page.mouse.up();
   const kept = (await step.boundingBox())!;
-  expect(kept.x + kept.width).toBeLessThanOrEqual(frame.x + frame.width + 1);
-  expect(kept.y + kept.height).toBeLessThanOrEqual(frame.y + frame.height + 1);
-  // Nor over the frame's `· after` line.
-  const after = (await canvas.locator('.react-flow__node[data-id="forward_context"]').getByText("forward_context · after").boundingBox())!;
+  const grownFrame = (await frameNode.boundingBox())!;
+  expect(grownFrame.width).toBeGreaterThan(frame.width + 50);
+  expect(kept.x + kept.width).toBeLessThanOrEqual(grownFrame.x + grownFrame.width + 1);
+  expect(kept.y + kept.height).toBeLessThanOrEqual(grownFrame.y + grownFrame.height + 1);
+  // Nor over the frame's `· after` line; nor past its left or its title.
+  const after = (await frameNode.getByText("forward_context · after").boundingBox())!;
   expect(kept.y + kept.height).toBeLessThanOrEqual(after.y + 1);
+  await page.mouse.move(kept.x + 8, kept.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(kept.x - 900, kept.y - 700, { steps: 10 });
+  await page.mouse.up();
+  const left = (await step.boundingBox())!;
+  expect(left.x).toBeGreaterThanOrEqual(grownFrame.x - 1);
+  expect(left.y).toBeGreaterThan(grownFrame.y + 20);
+  await reset.click();
+  await expect(reset).toBeDisabled();
   // A frame keeps its look; pointed at, a plus at its bottom-right corner makes it larger.
   const hook = canvas.locator('.react-flow__node[data-id="forward_context"]');
   const grow = hook.getByLabel("Resize forward_context").locator("xpath=..");

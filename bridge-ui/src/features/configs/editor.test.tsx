@@ -60,7 +60,10 @@ const CATALOG = [
         lr: { type: "number", default: 0.001, description: "the step size" },
         mode: { enum: ["fast", "slow"] },
         warmup: { type: "integer", default: 100 },
+        beta: { type: "number" },
+        dampening: { type: "number" },
       },
+      required: ["beta"],
     },
   },
 ];
@@ -169,11 +172,24 @@ test("a value is edited as its schema types it, and the edit is its overrides", 
   expect(await within(changes).findByText("none yet: the base as it is")).toBeTruthy();
 });
 
-test("a field the schema has and the session does not is offered with its default", async () => {
+test("a field the schema has and the session does not is shown with its default greyed out, and set once typed", async () => {
   renderAt(`/configs/${FILE}`, resolving());
   const form = await openOptimizer();
-  fireEvent.click(await within(form).findByRole("button", { name: "+ warmup" }));
-  expect(await within(screen.getByLabelText("Changes")).findByText("optimizer.warmup = 100 (int)")).toBeTruthy();
+  const warmup = await within(form).findByLabelText("optimizer.warmup");
+  expect(warmup.getAttribute("placeholder")).toBe("100");
+  fireEvent.change(warmup, { target: { value: "200" } });
+  fireEvent.blur(warmup);
+  expect(await within(screen.getByLabelText("Changes")).findByText("optimizer.warmup = 200 (int)")).toBeTruthy();
+});
+
+test("a required field not set is marked required; an optional one with no default is offered to add", async () => {
+  renderAt(`/configs/${FILE}`, resolving());
+  const form = await openOptimizer();
+  const beta = await within(form).findByLabelText("optimizer.beta");
+  expect(beta.getAttribute("aria-invalid")).toBe("true");
+  expect(within(form).getByText("required")).toBeTruthy();
+  expect(within(form).getByRole("button", { name: "+ dampening" })).toBeTruthy();
+  expect(within(form).queryByRole("button", { name: "+ warmup" })).toBeNull();
 });
 
 test("a value the bridge cannot read as its type is shown at its field and cannot launch", async () => {
@@ -240,8 +256,11 @@ test("a component written with an empty entry offers its schema's fields", async
   const empty = { ...VIEW, session: { kind: "mapping", entries: [{ key: "optimizer", node: scalar("null", "null") }] } };
   renderAt(`/configs/${FILE}`, (url, sent) => (url.pathname === `/api/v1/configs/${FILE}` ? json(empty) : resolving()(url, sent)));
   const form = await openOptimizer();
-  fireEvent.click(await within(form).findByRole("button", { name: "+ warmup" }));
-  expect(await within(screen.getByLabelText("Changes")).findByText("optimizer.warmup = 100 (int)")).toBeTruthy();
+  const warmup = await within(form).findByLabelText("optimizer.warmup");
+  expect(warmup.getAttribute("placeholder")).toBe("100");
+  fireEvent.change(warmup, { target: { value: "200" } });
+  fireEvent.blur(warmup);
+  expect(await within(screen.getByLabelText("Changes")).findByText("optimizer.warmup = 200 (int)")).toBeTruthy();
 });
 
 const ROLES = [{ name: "data_manager", kind: "resource", description: null, deprecated: null }];

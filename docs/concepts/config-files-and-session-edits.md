@@ -310,7 +310,8 @@ a change does not apply yet, a value still to be filled in, say):
   lets it. Frames and panels are resized by the **+** at their
   bottom-right corner, shown while the pointer is over them (never smaller
   than laid out); a frame made larger, or dragged against the edge of the
-  frame round it, takes the frames round it along; one made smaller takes in
+  frame round it, takes the frames round it along (a component dragged right
+  or down grows its panel or frame too, never passing its left, top or titles); one made smaller takes in
   what is in it, a frame in it made smaller too. Where things were moved
   and how large they were made is kept per session until **Reset layout**.
 - Each dependency a component declares is an **input pin** along its top,
@@ -334,8 +335,9 @@ a change does not apply yet, a value still to be filled in, say):
   it. A role nothing fills yet is a box of its category's look (a resource's,
   a hook's, a step's) with the red double border, in this session's panel
   above what needs it, its lines (and, in edit mode, its wires) drawn to
-  what needs it; one the session no longer needs is kept, faded,
-  until unbound.
+  what needs it; clicked, it says what it is and what needs it, and fills
+  it (`role_bindings`) with a component of the session or a new one
+  inserted. One the session no longer needs is kept, faded, until unbound.
 - **Delete** on a component, or **Remove from the session** in its form,
   takes its entry out and every binding naming it. A component the session
   does not write has no entry to remove.

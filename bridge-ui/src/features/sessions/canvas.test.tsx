@@ -641,7 +641,8 @@ test("the session settings offer what a session_config may hold: how long it run
   fireEvent.click(await canvasNode("Session settings"));
   const settings = await screen.findByRole("dialog");
   expect(await within(settings).findByRole("button", { name: "+ epochs" })).toBeTruthy();
-  expect(within(settings).getByRole("button", { name: "+ device" })).toBeTruthy();
+  // With a default: a field, the default greyed out.
+  expect(within(settings).getByLabelText("session_config.device").getAttribute("placeholder")).toBeTruthy();
   expect(within(settings).queryByRole("button", { name: "+ rng_seed" })).toBeNull();      // required: no default to offer
   fireEvent.click(within(settings).getByRole("button", { name: "+ max_iterations" }));
   fireEvent.click(within(settings).getByRole("button", { name: "Done" }));
@@ -814,3 +815,51 @@ describe("what is wrong with an edit's components", () => {
     });
   });
 });
+
+test("a role nothing fills opens: what it is, what needs it; a new component inserted from there fills it", async () => {
+  const editing = editingBridge();
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => {
+    if (url.pathname === "/api/v1/catalog/components") return json([
+      catalogEntry("train_step", "step", "project", [{ name: "optimizer", kind: "resource" }, { name: "lr_schedule", kind: "resource" }]),
+      catalogEntry("adam", "resource", "project"),
+    ]);
+    if (url.pathname === "/api/v1/catalog/roles") return json([
+      { name: "optimizer", kind: "resource", description: null, deprecated: null },
+      { name: "lr_schedule", kind: "resource", description: "How the step size changes", deprecated: null },
+    ]);
+    return editing(url, request);
+  });
+  await canvasNode("train");
+  fireEvent.click(await screen.findByRole("button", { name: "Open role lr_schedule" }));
+  const dialog = await screen.findByRole("dialog", { name: "Role lr_schedule" });
+  expect(within(dialog).getByText("How the step size changes")).toBeTruthy();
+  expect(within(dialog).getByText(/Needed by: train/)).toBeTruthy();
+  expect(within(dialog).getByText(/nothing fills it/)).toBeTruthy();
+  // A new one inserted fills it.
+  fireEvent.click(within(dialog).getByRole("button", { name: /Insert a new resource/ }));
+  const picker = await screen.findByRole("dialog", { name: "Insert a resource" });
+  fireEvent.click(within(picker).getByRole("button", { name: "adam" }));
+  fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
+  await waitFor(() => expect(JSON.stringify(posted(sent, "/api/v1/session-edits/plan").at(-1)?.body ?? {})).toMatch(/lr_schedule.*adam|adam.*lr_schedule/));
+}, 15_000);
+
+test("a role nothing fills is filled by a component of the session from its dialog", async () => {
+  const editing = editingBridge();
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => {
+    if (url.pathname === "/api/v1/catalog/components") return json([
+      catalogEntry("train_step", "step", "project", [{ name: "optimizer", kind: "resource" }, { name: "lr_schedule", kind: "resource" }]),
+      catalogEntry("adam", "resource", "project"),
+    ]);
+    if (url.pathname === "/api/v1/catalog/roles") return json([
+      { name: "optimizer", kind: "resource", description: null, deprecated: null },
+      { name: "lr_schedule", kind: "resource", description: null, deprecated: null },
+    ]);
+    return editing(url, request);
+  });
+  await canvasNode("train");
+  fireEvent.click(await screen.findByRole("button", { name: "Open role lr_schedule" }));
+  const dialog = await screen.findByRole("dialog", { name: "Role lr_schedule" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Fill lr_schedule with optimizer" }));
+  await waitFor(() => expect(JSON.stringify(posted(sent, "/api/v1/session-edits/plan").at(-1)?.body ?? {})).toMatch(/role_bindings.*lr_schedule|lr_schedule.*role_bindings/));
+  expect(JSON.stringify(posted(sent, "/api/v1/session-edits/plan").at(-1)!.body)).toContain("optimizer");
+}, 15_000);

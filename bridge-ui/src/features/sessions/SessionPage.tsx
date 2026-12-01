@@ -28,6 +28,7 @@ import { OperationAction } from "../operations/OperationAction";
 import { type CanvasNode, canvasLayout, componentProblems, GROUP_TITLES, sessionsSharing, SETTINGS } from "./canvas";
 import { InsertPicker, type SharedFiles } from "./InsertPicker";
 import { PinDialog } from "./PinDialog";
+import { RoleDialog } from "./RoleDialog";
 import type { CanvasWiring, FillerChoice } from "./SessionCanvas";
 import { bindRole, type Category, categoryOf, type Changes, insertion, type Pin, removal, wire, wiringOf, unwire } from "./wiring";
 import { FILE_QUERIES } from "./SessionList";
@@ -379,7 +380,9 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   // Edit mode: components added, wired, removed, roles bound, on the canvas.
   const [editMode, setEditMode] = useState(false);
   // The Insert picker (for a pin: its category, and the pin to wire the new component to).
-  const [picker, setPicker] = useState<{ only?: Category; into?: { consumer: string; pin: string } } | null>(null);
+  // `into`: a pin the inserted component is wired to; `role`: a role it fills.
+  const [picker, setPicker] = useState<{ only?: Category; into?: { consumer: string; pin: string }; role?: string } | null>(null);
+  const [roleOpen, setRoleOpen] = useState<string | null>(null);
   const [pinOpen, setPinOpen] = useState<{ consumer: string; pin: Pin } | null>(null);
   const [open, setOpen] = useState<CanvasNode | null>(null);
   // Launch or New mission asked while components need fixing: say which.
@@ -689,7 +692,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             </Center>
           }
         >
-          <SessionCanvas session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={setOpen} bar={bar}
+          <SessionCanvas session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={(node) => (node.kind === "role" && node.role ? setRoleOpen(node.role) : setOpen(node))} bar={bar}
             editing={editMode}
             wiring={canvasWiring}
             addedFor={addedFor}
@@ -745,6 +748,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             apply(wire(into, picker!.into!.pin, instance));
             setAddedFor((items) => ({ ...items, [instance]: into.instance }));
           }
+          if (picker?.role && instance) apply(bindRole(view.session, picker.role, instance));
           setPicker(null);
         }}
         onClose={() => setPicker(null)}
@@ -756,9 +760,26 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             // Drawn above what it was added for.
             setAddedFor((items) => ({ ...items, [instance]: into.instance }));
           }
+          if (picker?.role) apply(bindRole(view.session, picker.role, instance));
           setPicker(null);
         }}
       />
+      {roleOpen && (
+        <RoleDialog
+          role={roleOpen}
+          wiring={wiring}
+          onClose={() => setRoleOpen(null)}
+          onFill={(filler) => {
+            apply(bindRole(view.session, roleOpen, filler));
+            setRoleOpen(null);
+          }}
+          onInsert={() => {
+            const category = wiring.roles.find((item) => item.name === roleOpen)?.category;
+            setPicker({ only: category, role: roleOpen });
+            setRoleOpen(null);
+          }}
+        />
+      )}
       {pinOpen && (
         <PinDialog
           consumer={pinOpen.consumer}

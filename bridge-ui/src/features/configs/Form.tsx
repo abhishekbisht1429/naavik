@@ -265,43 +265,107 @@ function Field({ props, path, node }: { props: FormProps; path: Path; node: Conf
   return <Section props={props} path={path} node={node} />;
 }
 
-/** The schema's fields not set in `node`: offered with their default. */
+/** A field the schema has and `node` does not set, shown as a field: its
+ * default greyed out (the value it gets as it is), or marked required.
+ * What is typed is set once done (Enter, or leaving it): set, it is a field
+ * like any other. */
+function UnsetField({ props, path, field, required }: { props: FormProps; path: Path; field: Schema; required: boolean }) {
+  const [text, setText] = useState("");
+  const address = addressOf(path);
+  const name = String(path[path.length - 1]);
+  const tag = tagOf(field);
+  const structured = "properties" in field || (field.default !== undefined && scalarOf(field.default) === null);
+  const shown = field.default === undefined ? "" : scalarOf(field.default)?.text ?? JSON.stringify(field.default);
+  const error = required ? "required" : undefined;
+  const label = (
+    <Group gap={6}>
+      <Text size="xs" ff="monospace" fw={600}>{name}</Text>
+      {field.default !== undefined && <Text size="xs" c="dimmed">default</Text>}
+    </Group>
+  );
+  const setScalar = (value: string, valueTag: Tag) => props.onOverride({ path: address, value: { text: value, tag: valueTag } });
+  const choices = choicesOf(field)?.map((choice) => scalarOf(choice)).filter((option) => option !== null)
+    ?? (tag === "bool" ? [{ text: "true", tag: "bool" as Tag }, { text: "false", tag: "bool" as Tag }] : null);
+  if (choices) {
+    return (
+      <Stack gap={2}>
+        {label}
+        <Select size="xs" aria-label={address} data={choices.map((option) => option.text)} value={null} placeholder={shown} error={error}
+          onChange={(value) => {
+            const chosen = choices.find((option) => option.text === value);
+            if (chosen) setScalar(chosen.text, chosen.tag as Tag);
+          }} />
+        {field.description && <Text size="xs" c="dimmed">{field.description}</Text>}
+      </Stack>
+    );
+  }
+  const done = () => {
+    if (!text.trim()) return;
+    if (structured || tag === null) props.onOverride({ path: address, value_yaml: text });
+    else setScalar(text, tag);
+  };
+  const keys = { onBlur: done, onKeyDown: (event: { key: string }) => event.key === "Enter" && !structured && done() };
+  return (
+    <Stack gap={2}>
+      {label}
+      {structured ? (
+        <Textarea size="xs" ff="monospace" autosize minRows={1} aria-label={address} value={text} placeholder={shown} error={error}
+          onChange={(event) => setText(event.currentTarget.value)} {...keys} />
+      ) : (
+        <TextInput size="xs" ff="monospace" aria-label={address} value={text} placeholder={shown} error={error}
+          onChange={(event) => setText(event.currentTarget.value)} {...keys} />
+      )}
+      {field.description && <Text size="xs" c="dimmed">{field.description}</Text>}
+    </Stack>
+  );
+}
+
+/** The schema's fields not set in `node`: the required ones and those with a
+ * default as fields (`UnsetField`); the other optional ones offered to add. */
 function Unset({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode }) {
   const schema = schemaFor(props, path);
   const keys = node.kind === "mapping" ? new Set(node.entries.map((entry) => entry.key)) : new Set<string>();
   const missing = Object.entries(schema?.properties ?? {}).filter(([key]) => !keys.has(key));
+  const required = new Set(schema?.required ?? []);
+  const shown = missing.filter(([key, field]) => required.has(key) || field.default !== undefined)
+    .sort(([a], [b]) => Number(required.has(b)) - Number(required.has(a)));
+  const offered = missing.filter(([key, field]) => !required.has(key) && field.default === undefined);
   if (missing.length === 0) return null;
   return (
-    <Stack gap={4}>
-      <Text size="xs" c="dimmed">
-        not set (offered with its default, if it has one):
-      </Text>
-      <Group gap={6}>
-        {missing.map(([key, field]) => {
-          const scalar = field.default === undefined ? null : scalarOf(field.default);
-          const target = [...path, key];
-          return (
-            <Button
-              key={key}
-              size="compact-xs"
-              variant="default"
-              ff="monospace"
-              onClick={() =>
-                props.onOverride(
-                  scalar && tagOf(field) !== null && !("properties" in field)
-                    ? { path: addressOf(target), value: { text: scalar.text, tag: tagOf(field) ?? scalar.tag } }
-                    : field.default === undefined && tagOf(field) !== null && !("properties" in field)
-                      ? // No default: a value of its type, to be filled in.
-                        { path: addressOf(target), value: { text: "", tag: tagOf(field)! } }
-                      : { path: addressOf(target), value_yaml: field.default === undefined ? "{}" : JSON.stringify(field.default) },
-                )
-              }
-            >
-              + {key}
-            </Button>
-          );
-        })}
-      </Group>
+    <Stack gap="sm">
+      {shown.map(([key, field]) => (
+        <UnsetField key={key} props={props} path={[...path, key]} field={field} required={required.has(key)} />
+      ))}
+      {offered.length > 0 && (
+        <Stack gap={4}>
+          <Text size="xs" c="dimmed">
+            not set (no default):
+          </Text>
+          <Group gap={6}>
+            {offered.map(([key, field]) => {
+              const target = [...path, key];
+              return (
+                <Button
+                  key={key}
+                  size="compact-xs"
+                  variant="default"
+                  ff="monospace"
+                  onClick={() =>
+                    props.onOverride(
+                      tagOf(field) !== null && !("properties" in field)
+                        ? // A value of its type, to be filled in.
+                          { path: addressOf(target), value: { text: "", tag: tagOf(field)! } }
+                        : { path: addressOf(target), value_yaml: "{}" },
+                    )
+                  }
+                >
+                  + {key}
+                </Button>
+              );
+            })}
+          </Group>
+        </Stack>
+      )}
     </Stack>
   );
 }
