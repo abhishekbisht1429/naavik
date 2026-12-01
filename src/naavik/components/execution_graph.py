@@ -73,6 +73,9 @@ class ExecutionNode:
     #: Why nothing orders this step (planned keeping invalid components: it
     #: runs first); None when something does, or for anything else.
     unplaced: str | None = None
+    #: A default instance the session does not write (planned): the values
+    #: it gets, which writing its entry replaces; None for anything else.
+    default_config: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

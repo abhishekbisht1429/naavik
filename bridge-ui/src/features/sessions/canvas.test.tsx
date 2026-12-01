@@ -134,7 +134,9 @@ describe("the canvas laid out", () => {
       ["tier-default", "checkpointer"], ["checkpointer", "tier-outermost"]] as const) {
       expect(inside(inner, outer), `${inner} inside ${outer}`).toBe(true);
     }
-    expect(byId.get("logger")).toMatchObject({ kind: "hook", group: "defaults", tier: "default", keysUnknown: "its keys are set in its constructor" });
+    // Not written in the session: the session's all the same.
+    expect(byId.get("logger")).toMatchObject({ kind: "hook", group: "own", tier: "default", keysUnknown: "its keys are set in its constructor" });
+    expect(byId.get("logger")!.entry).toBeUndefined();
   });
 
   it("puts each frame in the middle of the one around it, and the steps in the middle of the innermost", () => {
@@ -169,14 +171,15 @@ describe("the canvas laid out", () => {
   });
 
   it("puts the other components in a panel per group above the iteration, what is needed above what needs it", () => {
-    expect(layout.nodes.filter((item) => item.kind === "panel").map((item) => item.label)).toEqual(["Shared", "Framework defaults"]);
+    // What the session gets without writing it is in its own panel: there is no panel of defaults.
+    expect(layout.nodes.filter((item) => item.kind === "panel").map((item) => item.label)).toEqual(["This session", "Shared"]);
     expect(byId.get("optimizer")).toMatchObject({ kind: "resource", parent: "panel-shared", group: "shared", origin: SHARED, sharedWith: 1, changed: 1 });
-    expect(byId.get("model")).toMatchObject({ parent: "panel-defaults", group: "defaults" });
-    expect(inside("optimizer", "panel-shared") && inside("model", "panel-defaults")).toBe(true);
-    for (const panel of ["panel-shared", "panel-defaults"]) {
+    expect(byId.get("model")).toMatchObject({ parent: "panel-own", group: "own" });
+    expect(inside("optimizer", "panel-shared") && inside("model", "panel-own")).toBe(true);
+    for (const panel of ["panel-own", "panel-shared"]) {
       expect(byId.get(panel)!.y + byId.get(panel)!.height).toBeLessThan(byId.get("tier-outermost")!.y);
     }
-    expect(byId.get("panel-shared")!.x + byId.get("panel-shared")!.width).toBeLessThan(byId.get("panel-defaults")!.x);
+    expect(byId.get("panel-own")!.x + byId.get("panel-own")!.width).toBeLessThan(byId.get("panel-shared")!.x);
     const own = canvasLayout({ ...input, components: [...COMPONENTS, { instance: "model", component: "vit", path: ["model"] }],
       base: { kind: "mapping", entries: [...(SESSION as { entries: unknown[] }).entries, { key: "model", node: mapping([["depth", scalar("12", "int", SHARED)]]) }] } as never });
     const placed = new Map(own.nodes.map((item) => [item.id, item]));
@@ -371,7 +374,7 @@ describe("the canvas laid out", () => {
     it("reaches a component with a box under it up the panel's margin", () => {
       const { routed, at } = routedIn(lane(["s"], [], ["a", "b"], [needs("a", "b"), needs("s", "b")]));
       const route = routed.find((edge) => edge.id === "requires-s-b-b")!.route!;
-      const panel = at.get("panel-defaults")!;
+      const panel = at.get("panel-own")!;
       expect(route.some((point) => point.x > panel.x && point.x < at.get("b")!.x && point.y > at.get("b")!.y)).toBe(true);
       expect(overlaps(routed.map((edge) => edge.route!))).toBe(0);
     });
@@ -525,13 +528,47 @@ test("one bar says which session it is and launches it; the legend shows when as
   );
 }, 15_000);
 
-test("a framework default says it is not written; a graph that cannot be planned says why", async () => {
-  renderAt(`/sessions/${FILE}`, bridge());
+test("a component the session does not write is edited as any other: its first value writes it from its defaults", async () => {
+  const answer = bridge(() => json({ ...GRAPH, nodes: GRAPH.nodes.map((item) =>
+    item.name === "logger" ? { ...item, default_config: { call_every: 10 } } : item) }));
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/catalog/components"
+    ? json([{ ...catalogEntry("console_logger", "hook", "framework"),
+      config_schema: { type: "object", properties: { call_every: { type: "integer" } } } }])
+    : answer(url, request));
   fireEvent.click(await canvasNode("logger"));
   const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText(/A framework default/)).toBeTruthy();
+  expect(within(dialog).getByText(/Not written in the session file/)).toBeTruthy();
+  expect(within(dialog).queryByText(/framework default/i)).toBeNull();
   expect(within(dialog).getByText(/its keys are set in its constructor/)).toBeTruthy();
-  cleanup();
+  const field = await within(dialog).findByLabelText("logger.call_every");
+  expect((field as HTMLInputElement).value).toBe("10");
+  fireEvent.change(field, { target: { value: "5" } });
+  // Its entry, from the values it had, then the value set under it.
+  await waitFor(() => expect((posted(sent, "/api/v1/configs/resolve").at(-1)?.body as { overrides: unknown[] }).overrides).toEqual([
+    { path: "logger", value_yaml: JSON.stringify({ call_every: 10 }) },
+    { path: "logger.call_every", value: { text: "5", tag: "int" } },
+  ]));
+}, 15_000);
+
+test("a component the session does not write has its pins; wiring one writes it first", async () => {
+  const answer = editingBridge();
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/catalog/components"
+    ? json([
+      catalogEntry("train_step", "step", "project", [{ name: "optimizer", kind: "resource" }]),
+      catalogEntry("console_logger", "hook", "framework", [{ name: "optimizer", kind: "resource" }]),
+    ])
+    : answer(url, request));
+  await canvasNode("logger");
+  fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
+  fireEvent.click(await screen.findByLabelText("Pin logger.optimizer"));
+  const pin = await screen.findByRole("dialog", { name: "logger needs optimizer" });
+  const row = within(pin).getAllByRole("row").find((item) => item.textContent?.startsWith("model"))!;
+  fireEvent.click(within(row).getByRole("button", { name: "This component only" }));
+  await waitFor(() => expect((posted(sent, "/api/v1/configs/resolve").at(-1)?.body as { overrides: { path: string }[] }).overrides
+    .map((item) => item.path)).toEqual(["logger", "logger.dependency_bindings.optimizer"]));
+}, 20_000);
+
+test("a graph that cannot be planned says why", async () => {
   renderAt(`/sessions/${FILE}`, bridge(() => json({ code: "project_code_failed", message: "importing project.components failed", problems: [] }, 422)));
   expect(await screen.findByText("importing project.components failed")).toBeTruthy();
 }, 15_000);

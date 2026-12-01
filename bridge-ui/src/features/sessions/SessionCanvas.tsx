@@ -175,7 +175,6 @@ const FILL: Partial<Record<CanvasNode["kind"], string>> = {
 const PANEL_TINT: Record<string, string> = {
   shared: "var(--mantine-color-violet-light)",
   own: "var(--mantine-color-blue-light)",
-  defaults: "var(--mantine-color-gray-light)",
 };
 
 const EDGE_COLOURS: Record<EdgeKind, string> = {
@@ -218,14 +217,9 @@ function Chips({ node }: { node: CanvasNode }) {
           shared{node.sharedWith ? ` · ${node.sharedWith}` : ""}
         </Badge>
       )}
-      {node.group === "own" && node.kind !== "resource" && (
+      {node.group === "own" && node.entry !== undefined && node.kind !== "resource" && (
         <Badge size="xs" variant="light" color="blue">
           this session
-        </Badge>
-      )}
-      {node.group === "defaults" && node.kind !== "resource" && (
-        <Badge size="xs" variant="light" color="gray">
-          default
         </Badge>
       )}
       {node.problems && (
@@ -638,7 +632,7 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       // In edit mode a component written in the session is wired by drawing from it.
       connectable: editing,
       // Only a component the session writes is removed (Delete), never a default, the settings or an area.
-      deletable: editing && node.entry !== undefined && node.group !== "defaults" && node.kind !== "settings" && !area,
+      deletable: editing && node.entry !== undefined && node.kind !== "settings" && !area,
       zIndex: area ? 0 : 10,
     };
   });

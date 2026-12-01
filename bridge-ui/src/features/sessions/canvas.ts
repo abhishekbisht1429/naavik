@@ -3,9 +3,10 @@
  *
  * Top to bottom: the Session settings and the hooks that run only around
  * the session; a panel per group of the other components -- **This
- * session** first, above the steps, then **Shared** (their entry comes
- * from a file this session includes) and **Framework defaults**
- * (activated, not written) -- each laid out in layers by what needs what
+ * session** first, above the steps (with what the session gets without
+ * writing it: a default instance, or what a dependency pulls in), then
+ * **Shared** (their entry comes from a file this session includes) --
+ * each laid out in layers by what needs what
  * (what is needed above what needs it); then the iteration: the steps in
  * the order they run, inside a frame per iteration hook -- the outermost
  * is the hook whose `pre_iteration_callback` runs first and
@@ -27,12 +28,11 @@ import { addressOf, componentAt, type ConfigNode, leaves, type Path, type Proble
 export type ExecutionGraph = Model<"ExecutionGraphView">;
 export type ConfigFileGraph = Model<"ConfigFileGraphView">;
 
-export type Group = "shared" | "own" | "defaults" | "roles";
+export type Group = "shared" | "own" | "roles";
 
 export const GROUP_TITLES: Record<Group, string> = {
   shared: "Shared",
   own: "This session",
-  defaults: "Framework defaults",
   roles: "Unfilled roles",
 };
 
@@ -63,6 +63,9 @@ export interface CanvasNode {
   role?: string;
   /** How many input pins it has (its declared dependencies), in edit mode. */
   pins?: number;
+  /** A default instance the session does not write: the values it gets
+   * (its entry, once written, starts from them). */
+  defaultConfig?: Record<string, unknown>;
   /** What is wrong with it (its values refused, a value that does not apply): drawn red. */
   problems?: string[];
   x: number;
@@ -284,7 +287,8 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   const byName = new Map(graph.nodes.map((node) => [node.name, node]));
   const placed = (name: string): Placed => {
     const entry = entries.get(name);
-    if (!entry) return { group: "defaults", changed: 0 };
+    // Not written (a default instance, or pulled in by a dependency): the session's all the same.
+    if (!entry) return { group: "own", changed: 0 };
     const origin = [...originFiles(base, entry)].find((file) => file !== sessionFile);
     if (origin === undefined) return { group: "own", entry, changed: changedUnder(changed, entry) };
     return {
@@ -306,6 +310,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
       tier: node?.tier ?? null,
       role: roleOf?.get(name),
       pins: pinsOf?.get(name),
+      defaultConfig: node?.default_config ?? undefined,
       ...placed(name),
     };
   };
@@ -389,7 +394,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     panelX += width + PANEL_GAP;
     panelsHeight = Math.max(panelsHeight, height);
   }
-  for (const group of ["own", "shared", "defaults"] as Group[]) {
+  for (const group of ["own", "shared"] as Group[]) {
     const members = others.filter((node) => groupOf.get(node.name) === group);
     if (members.length === 0) continue;
     const panel = `panel-${group}`;

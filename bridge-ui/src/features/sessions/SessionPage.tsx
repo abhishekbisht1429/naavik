@@ -22,7 +22,7 @@ import { useToolWindowContent } from "../../ui/ToolWindowFrame";
 import { freeInstanceName, placeOf } from "../configs/AddComponent";
 import { type CatalogComponent, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
-import { addressOf, changeText, type Override, type Path, withOverride, withoutOverride } from "../configs/session";
+import { addressOf, changeText, nodeOf, type Override, type Path, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { OperationAction } from "../operations/OperationAction";
 import { type CanvasNode, canvasLayout, componentProblems, GROUP_TITLES, sessionsSharing, SETTINGS } from "./canvas";
@@ -118,7 +118,10 @@ function ComponentDialog({
   onUndoMove,
   onRemove,
   onClose,
+  unwritten = false,
 }: {
+  /** Not written in the session file: its first value set writes its entry. */
+  unwritten?: boolean;
   node: CanvasNode;
   view: ConfigView;
   current: Pick<ConfigView, "session" | "components">;
@@ -160,7 +163,12 @@ function ComponentDialog({
             </Text>
           )}
         </Group>
-        {entry && (
+        {unwritten && (
+          <Text size="sm" c="dimmed">
+            Not written in the session file: the session gets it as it is. The first value set here writes it.
+          </Text>
+        )}
+        {entry && !unwritten && (
           <Sharing group={node.group} entry={entry} move={moves.find((move) => move.entry === entry)}
             onMove={onMove} onUndo={() => onUndoMove(entry)} />
         )}
@@ -188,7 +196,7 @@ function ComponentDialog({
         )}
         {node.entry === undefined ? (
           <Text size="sm" c="dimmed">
-            A framework default: activated by what the session has, not written in it.
+            Not written in the session file, and no component of its name is in the catalog to edit it with.
           </Text>
         ) : (
           <Form
@@ -392,18 +400,37 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     for (const override of changes.overrides) onOverride(override);
     for (const address of changes.resets) onReset(address);
   };
-  // The pins and roles of the session the edit makes; what else is drawn (a framework default) can fill a pin.
+  // What the session gets without writing it (a default instance, or what a dependency pulls in):
+  // where its entry goes once written, and the values it starts from.
+  const unwritten = useMemo(() => {
+    const written = new Set(current.components.map((item) => item.instance));
+    return (drawnGraph?.nodes ?? []).flatMap((node) => {
+      const listed = catalog.components.get(node.component);
+      return !written.has(node.name) && listed ? [{ instance: node.name, component: node.component,
+        path: placeOf(listed, node.name, current.session).map(String), values: node.default_config ?? {} }] : [];
+    });
+  }, [current, drawnGraph, catalog]);
+  // The pins and roles of the session the edit makes, of what it writes and what it does not alike.
   const wiring = useMemo(() => {
     const written = new Set(current.components.map((item) => item.instance));
     const present = new Map((drawnGraph?.nodes ?? []).flatMap((node) => {
       const category = categoryOf(node.category);
       return !written.has(node.name) && category ? [[node.name, category] as const] : [];
     }));
-    return wiringOf(current.components, current.session, catalog, present);
-  }, [current, drawnGraph, catalog]);
+    return wiringOf([...current.components, ...unwritten], current.session, catalog, present);
+  }, [current, drawnGraph, catalog, unwritten]);
   // Dependencies added from a pin, each for its consumer (the canvas draws them above it).
   const [addedFor, setAddedFor] = useState<Record<string, string>>({});
   const componentOf = (instance: string) => current.components.find((item) => item.instance === instance);
+  /** The component a change is made to, its entry written first when it is not yet (from the values
+   * it has); the same entry written again stays where it is, before what is changed under it. */
+  const writing = (instance: string): SessionComponent | undefined => {
+    const written = componentOf(instance);
+    if (written) return written;
+    const item = unwritten.find((each) => each.instance === instance);
+    if (item) onOverride({ path: addressOf(item.path), value_yaml: JSON.stringify(item.values) });
+    return item;
+  };
   const insert = (component: CatalogComponent) => {
     const added = insertion(component, current.components, current.session, placeOf, freeInstanceName);
     apply(added.changes);
@@ -496,6 +523,17 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     else if (item) setOpen({ id: instance, kind: categoryOf(catalog.components.get(item.component)?.kind) ?? "resource",
       label: instance, component: item.component, group: "own", entry: item.path, changed: 0, x: 0, y: 0, width: 0, height: 0 });
   };
+  // The component open in its dialog, as drawn now (written since it was opened, say); one not written:
+  // its entry as it would be, with the values it starts from.
+  const openNode = open && (layout?.nodes.find((item) => item.id === open.id) ?? open);
+  const openEntry = useMemo(() => {
+    const item = openNode && !openNode.entry ? unwritten.find((each) => each.instance === openNode.id) : undefined;
+    if (!openNode || !item) return undefined;
+    return {
+      node: { ...openNode, entry: item.path },
+      current: { session: withNodeAt(current.session, item.path, nodeOf(item.values)), components: [...current.components, item] },
+    };
+  }, [openNode, unwritten, current]);
   const waiting = request !== settledRequest || planned.isFetching;
   useToolWindowContent(
     CHANGES,
@@ -624,7 +662,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             wiring={canvasWiring}
             addedFor={addedFor}
             onWire={(filler, consumer, pin) => {
-              const into = componentOf(consumer);
+              const into = writing(consumer);
               if (into) apply(wire(into, pin, filler));
             }}
             onRemove={(ids) => {
@@ -637,20 +675,24 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
       )}
       {open && (
         <ComponentDialog
-          node={open}
+          node={openEntry?.node ?? openNode!}
+          unwritten={openEntry !== undefined}
           view={view}
-          current={current}
+          current={openEntry?.current ?? current}
           files={files.data}
           catalog={catalog}
           overrides={overrides}
           scopes={scopes}
           problems={problems}
           moves={moves}
-          onOverride={onOverride}
+          onOverride={openEntry ? (override) => {
+            writing(open.id);
+            onOverride(override);
+          } : onOverride}
           onReset={onReset}
           onMove={onMove}
           onUndoMove={onUndoMove}
-          onRemove={editMode && open.entry && open.group !== "defaults" && componentOf(open.id) ? () => {
+          onRemove={editMode && open.entry && componentOf(open.id) ? () => {
             apply(removal(view.session, current.session, current.components, componentOf(open.id)!));
             setOpen(null);
           } : undefined}
@@ -665,7 +707,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         onClose={() => setPicker(null)}
         onPick={(component) => {
           const instance = insert(component);
-          const into = picker?.into && componentOf(picker.into.consumer);
+          const into = picker?.into && writing(picker.into.consumer);
           if (into) {
             apply(wire(into, picker!.into!.pin, instance));
             // Drawn above what it was added for.
@@ -681,7 +723,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
           wiring={wiring}
           onClose={() => setPinOpen(null)}
           onWire={(filler) => {
-            const into = componentOf(pinOpen.consumer);
+            const into = writing(pinOpen.consumer);
             if (into) apply(wire(into, pinOpen.pin.name, filler));
             setPinOpen(null);
           }}

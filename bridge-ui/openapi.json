@@ -5796,6 +5796,18 @@
             "title": "Unfilled",
             "default": []
           },
+          "default_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Config"
+          },
           "unplaced": {
             "anyOf": [
               {
@@ -5825,6 +5837,7 @@
           "tier",
           "config_problem",
           "unfilled",
+          "default_config",
           "unplaced"
         ],
         "title": "ExecutionNodeView",

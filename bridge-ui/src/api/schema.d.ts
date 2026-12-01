@@ -2171,6 +2171,10 @@ export interface components {
              * @default []
              */
             unfilled: string[];
+            /** Default Config */
+            default_config: {
+                [key: string]: unknown;
+            } | null;
             /** Unplaced */
             unplaced: string | null;
         };
