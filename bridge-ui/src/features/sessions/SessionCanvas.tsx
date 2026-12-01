@@ -37,7 +37,7 @@ import { type CSSProperties,
 
 import { type Point, squared } from "./routes";
 import { styleNonce } from "../../ui/nonce";
-import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, type Side } from "./canvas";
+import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, FRAME_INNER_GAP, type Side } from "./canvas";
 import { type Category, describePin, type Pin, type PinState, type Wiring } from "./wiring";
 
 type Data = {
@@ -158,9 +158,12 @@ function Pins({ node }: { node: CanvasNode }) {
       })}
       {output && (
         <Handle id={OUT} type="source" position={inIteration ? Position.Left : Position.Bottom} isConnectable={node.kind !== "role"}
+          className={inIteration ? "canvas-output-tab" : undefined}
           title={node.kind === "role" ? `${node.label}: nothing fills it yet` : `${node.id}: drag onto a pin it fits`}
           aria-label={`Output ${node.id}`}
-          style={{ width: PIN_SIZE, height: PIN_SIZE, background: "var(--mantine-color-blue-6)", border: "2px solid var(--mantine-color-body)",
+          style={{ width: inIteration ? 20 : PIN_SIZE, height: inIteration ? 20 : PIN_SIZE,
+            background: inIteration ? "transparent" : "var(--mantine-color-blue-6)",
+            border: inIteration ? "none" : "2px solid var(--mantine-color-body)",
             // A step's or a hook's, low on its left (a hook's in its title band), clear of its pins.
             ...(inIteration ? { top: node.kind === "hook" ? FRAME_HEAD - 6 : node.height - 6 } : {}) }} />
       )}
@@ -232,7 +235,8 @@ const EDGE_COLOURS: Record<EdgeKind, string> = {
 
 const DASHES: Partial<Record<EdgeKind, string>> = { reads: "6 4", wraps: "2 4", companion: "2 4" };
 
-/** A "needs" line, into its pin, by how the pin is filled. */
+/** All needs lines share a colour; the pin shows how it is filled. */
+const NEEDS_COLOUR = "var(--mantine-color-orange-5)";
 const WIRE_LEGEND: [PinState, string][] = [
   ["wired", "wired here (this component's binding)"],
   ["role", "filled by a role"],
@@ -381,7 +385,7 @@ function Frame({ data }: NodeProps<Node<Data>>) {
         style={{ ...BAR, borderBottom: undefined, borderTop: BAR.borderBottom, borderRadius: "0 0 var(--mantine-radius-md) var(--mantine-radius-md)",
           position: "absolute", bottom: 0, left: 0, right: 0,
           height: FOOT, lineHeight: `${FOOT}px` }}>
-        {node.label} · after
+        after
       </Text>
     </div>
   );
@@ -544,11 +548,10 @@ export function keysSummary(keys: string[]): string {
 }
 const KEYS_SHOWN = 3;
 
-/** An edge drawn; `fill`, for a "needs" edge, how its pin is filled: its colour, and it runs from what is
- * needed into the pin of what needs it. */
-function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: Point) => Point, fill?: PinState): Edge {
+/** An edge drawn; a "needs" edge runs from what is needed into its consumer's pin. */
+function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: Point) => Point): Edge {
   const needs = edge.kind === "requires";
-  const colour = needs ? PIN_COLOURS[fill ?? "auto"] : EDGE_COLOURS[edge.kind];
+  const colour = needs ? NEEDS_COLOUR : EDGE_COLOURS[edge.kind];
   const width = edge.kind === "order" ? 2.5 : 2;
   const laid = needs && edge.route ? [...edge.route].reverse() : edge.route;
   const route = laid ? { points: squared(laid, laid.map(follow)), colour, faded, lit } : undefined;
@@ -573,7 +576,7 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: 
     style: {
       stroke: colour,
       strokeWidth: width,
-      strokeDasharray: needs ? (fill === "wired" ? undefined : "5 4") : DASHES[edge.kind],
+      strokeDasharray: needs ? undefined : DASHES[edge.kind],
       opacity: faded ? 0.2 : 1,
     },
   };
@@ -595,8 +598,8 @@ const INSET = { side: 10, top: 30 };
 function insideOf(parent: CanvasNode, width: number, height: number): [[number, number], [number, number]] {
   const frame = typeOf(parent) === "frame";
   return [
-    [frame ? 4 : 2, frame ? FRAME_HEAD : INSET.top - 4],
-    [width - (frame ? 4 : 2), height - (frame ? FOOT : 2)],
+    [frame ? FRAME_INNER_GAP : 2, frame ? FRAME_HEAD + FRAME_INNER_GAP : INSET.top - 4],
+    [width - (frame ? FRAME_INNER_GAP : 2), height - (frame ? FOOT + FRAME_INNER_GAP : 2)],
   ];
 }
 
@@ -864,11 +867,9 @@ export default function SessionCanvas({
   }, [nodes, shown]);
   const lines = useMemo(
     () => [
-      ...visible.map((edge) => edgeOf(edge, lit?.edges.has(edge.id) ?? false, lit !== null && !lit.edges.has(edge.id), follow,
-        // A "needs" edge: how its pin is filled.
-        edge.asked ? wiring?.wiring.pins.get(edge.source)?.find((pin) => pin.name === edge.asked)?.state : undefined)),
+      ...visible.map((edge) => edgeOf(edge, lit?.edges.has(edge.id) ?? false, lit !== null && !lit.edges.has(edge.id), follow)),
     ],
-    [visible, lit, follow, wiring],
+    [visible, lit, follow],
   );
   // A drop only where it fits: an output onto an input pin of its category, of another component.
   const ends = (connection: Connection | Edge) => {
@@ -975,12 +976,18 @@ export default function SessionCanvas({
                 ))}
                 {(
                   <>
-                    <Text size="xs" fw={700} c="dimmed" mt={4}>Needs (into its pin)</Text>
+                    <Text size="xs" fw={700} c="dimmed" mt={4}>Needs</Text>
+                    <Group gap={6} wrap="nowrap">
+                      <svg width={28} height={8} aria-hidden style={{ flex: "none" }}>
+                        <line x1={0} y1={4} x2={28} y2={4} stroke={NEEDS_COLOUR} strokeWidth={2.5} />
+                      </svg>
+                      <Text size="xs">from a component to what needs it</Text>
+                    </Group>
                     {WIRE_LEGEND.map(([state, label]) => (
                       <Group key={state} gap={6} wrap="nowrap">
                         <svg width={28} height={8} aria-hidden style={{ flex: "none" }}>
-                          <line x1={0} y1={4} x2={28} y2={4} stroke={PIN_COLOURS[state]} strokeWidth={2.5}
-                            strokeDasharray={state === "wired" ? undefined : "5 4"} />
+                          <circle cx={14} cy={4} r={3} fill={state === "wired" ? PIN_COLOURS[state] : "var(--mantine-color-body)"}
+                            stroke={PIN_COLOURS[state]} strokeWidth={2} />
                         </svg>
                         <Text size="xs">{label}</Text>
                       </Group>

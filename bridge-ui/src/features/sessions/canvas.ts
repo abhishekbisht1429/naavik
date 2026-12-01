@@ -131,10 +131,12 @@ export const FRAME_HEAD = 40;
 export const FOOT = 34;
 const PAD = 14;
 /** Each frame's sides beyond the one inside it: thin, the bands carry the names. */
-const FRAME_SIDE = 12;
+const FRAME_SIDE = 16;
+/** Clear space between a frame's bars and its contents. */
+export const FRAME_INNER_GAP = 16;
 /** Room in a frame's title for its chips (default, shared, changed) beside its name. */
 const CHIP_ROOM = 96;
-const STEP_GAP = 52;
+const STEP_GAP = 56;
 const ROW_GAP = 70;
 /** A "needs" pin's room down a step's left side. */
 const PIN_ROW = 16;
@@ -459,7 +461,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     // A hook role's name and selector beside its title.
     const roleRoom = wrapper.role ? titleWidth(`role · ${wrapper.role}`) + 180 : 0;
     width = Math.max(width + 2 * FRAME_SIDE, titleWidth(title) + (wrapper.kind === "hook" ? CHIP_ROOM : 0) + roleRoom + 2 * FRAME_SIDE);
-    height += FRAME_HEAD + (wrapper.kind === "hook" ? FOOT : PAD);
+    height += FRAME_HEAD + (wrapper.kind === "hook" ? FOOT + 2 * FRAME_INNER_GAP : PAD);
     sizes.unshift({ width, height });
   }
   // The whole iteration in the middle of the panels above it (when they are wider).
@@ -475,7 +477,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     nodes.push({ ...wrapper, parent, x: left, y, ...size });
     around = { x: left, width: size.width };
     parent = wrapper.id;
-    y += FRAME_HEAD;
+    y += FRAME_HEAD + (wrapper.kind === "hook" ? FRAME_INNER_GAP : 0);
   });
   const x = around ? around.x + (around.width - stepWidth) / 2 : shift;
   y += roomAbove;
