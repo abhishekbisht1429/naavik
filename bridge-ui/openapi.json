@@ -2273,6 +2273,48 @@
         }
       }
     },
+    "/api/v1/session-edits/execution-graph": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Edited Execution Graph",
+        "description": "The execution graph the session an edit makes would build (its\noverrides over its base, as `/configs/resolve` makes it), worked out as\na saved file's is; refused (PlanError) while the edit does not apply.",
+        "operationId": "edited_execution_graph_api_v1_session_edits_execution_graph_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Edit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionGraphView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/session-edits/plan": {
       "post": {
         "tags": [

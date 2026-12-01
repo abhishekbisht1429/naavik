@@ -92,6 +92,22 @@ def test_a_session_whose_graph_cannot_be_planned_says_why(api, repository, text,
     assert (response.status_code, response.json()["code"]) == (status, code), response.text
 
 
+def test_the_execution_graph_of_an_edit_not_saved_is_planned_from_it(api, repository):
+    started = edit(api)
+    body = {"base_file": "configs/a.yaml", "sources": started["sources"],
+            "overrides": [{"path": "timer", "value_yaml": "{call_every: 5}"}]}
+
+    response = api.post("/api/v1/session-edits/execution-graph", json=body)
+
+    assert response.status_code == 200, response.text
+    names = {node["name"] for node in response.json()["nodes"]}
+    saved = {node["name"] for node in api.get("/api/v1/sessions/configs/a.yaml/execution-graph").json()["nodes"]}
+    assert "timer" not in saved and names == saved | {"timer"}
+    refused = api.post("/api/v1/session-edits/execution-graph", json={
+        **body, "overrides": [{"path": "checkpointer.checkpoint_every", "value": {"text": "often", "tag": "int"}}]})
+    assert refused.status_code == 422, refused.text
+
+
 def test_a_shared_change_is_planned_where_the_value_is_set(api, repository):
     response = api.post("/api/v1/session-edits/plan", json=edit(api, changes=[change(20, "shared")]))
 

@@ -6,8 +6,8 @@
  * window to review the edit, see each affected session's check, and save
  * it -- every file it writes at once, or none. */
 
-import { Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Radio, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
-import { IconForms, IconRocket } from "@tabler/icons-react";
+import { ActionIcon, Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Radio, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
+import { IconForms, IconPencil, IconRocket } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 
@@ -19,12 +19,14 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ActionIconLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { useToolWindowContent } from "../../ui/ToolWindowFrame";
+import { AddComponent } from "../configs/AddComponent";
 import { useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
 import { addressOf, changeText, type Override, type Path, withOverride, withoutOverride } from "../configs/session";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { OperationAction } from "../operations/OperationAction";
 import { type CanvasNode, canvasLayout, GROUP_TITLES, sessionsSharing } from "./canvas";
+import { connectionOf, type EditAction, entryRemoved, roleBindingOf, roleSlots, roleUnbound } from "./editing";
 import { FILE_QUERIES } from "./SessionList";
 
 const SessionCanvas = lazy(() => import("./SessionCanvas"));
@@ -111,6 +113,7 @@ function ComponentDialog({
   onScope,
   onMove,
   onUndoMove,
+  onRemove,
   onClose,
 }: {
   node: CanvasNode;
@@ -127,6 +130,8 @@ function ComponentDialog({
   onScope: (entry: string, scope: Scope) => void;
   onMove: (move: Move) => void;
   onUndoMove: (entry: string) => void;
+  /** Edit mode: take the component's entry out of the session. */
+  onRemove?: () => void;
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState<Path>(node.entry ?? []);
@@ -197,7 +202,12 @@ function ComponentDialog({
             onReset={onReset}
           />
         )}
-        <Group justify="flex-end">
+        <Group justify={onRemove ? "space-between" : "flex-end"}>
+          {onRemove && (
+            <Button variant="light" color="red" onClick={onRemove}>
+              Remove from the session
+            </Button>
+          )}
           <Button variant="default" onClick={onClose}>
             Done
           </Button>
@@ -327,6 +337,9 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const [overrides, setOverrides] = useState<Override[]>([]);
   const [scopes, setScopes] = useState<Record<string, Scope>>({});
   const [moves, setMoves] = useState<Move[]>([]);
+  // Edit mode: components added, wired, removed, roles bound, on the canvas.
+  const [editMode, setEditMode] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [open, setOpen] = useState<CanvasNode | null>(null);
   const graph = useDomain("/api/v1/sessions/{path}/execution-graph", { params: { path: { path: view.path } } });
   const files = useDomain("/api/v1/config-graph", {});
@@ -351,10 +364,19 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const planned = useDomainPost("/api/v1/session-edits/plan", settledRequest.changes.length > 0 ? settledRequest : null);
   const save = useDomainChange("/api/v1/session-edits");
   const current = editing && resolved.data ? resolved.data : view;
+  // The graph of the session the edit makes (the saved one's while the edit does not apply).
+  const edited = useDomainPost("/api/v1/session-edits/execution-graph", editing ? settledEdit : null);
+  const drawnGraph = editing && edited.data && resolved.data ? edited.data : graph.data;
+  const drawnFrom = drawnGraph === graph.data ? view : current;
 
   const onOverride = useCallback((override: Override) => setOverrides((items) => withOverride(items, override)), []);
   const onReset = useCallback((address: string) => setOverrides((items) => withoutOverride(items, address)), []);
   const onMove = useCallback((move: Move) => setMoves((items) => [...items.filter((item) => item.entry !== move.entry), move]), []);
+  const apply = (action: EditAction) => {
+    if ("override" in action) onOverride(action.override);
+    else if ("reset" in action) onReset(action.reset);
+    else setRefusal(action.refused);
+  };
   const onUndoMove = useCallback((entry: string) => setMoves((items) => items.filter((item) => item.entry !== entry)), []);
   const pending = overrides.length + moves.length;
   const discard = () => {
@@ -374,17 +396,17 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
 
   const layout = useMemo(
     () =>
-      graph.data
+      drawnGraph
         ? canvasLayout({
-            graph: graph.data,
-            base: view.session,
+            graph: drawnGraph,
+            base: drawnFrom.session,
             sessionFile: view.path,
-            components: view.components,
+            components: drawnFrom.components,
             files: files.data,
             changed: overrides.map((override) => override.path),
           })
         : null,
-    [graph.data, view, files.data, overrides],
+    [drawnGraph, drawnFrom, view.path, files.data, overrides],
   );
   const waiting = request !== settledRequest || planned.isFetching;
   useToolWindowContent(
@@ -428,6 +450,16 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
       )}
       <OperationAction kind="launch" request={{ edit }} label="Launch" variant="filled" size="compact-xs"
         disabled={problems.length > 0 || Boolean(graph.error)} />
+      <Tooltip label={editMode ? "Stop editing the canvas" : "Edit the canvas: add, wire and remove components"}>
+        <ActionIcon size="sm" variant={editMode ? "filled" : "subtle"} aria-label="Edit the canvas" aria-pressed={editMode}
+          onClick={() => setEditMode((on) => !on)}>
+          <IconPencil size={16} />
+        </ActionIcon>
+      </Tooltip>
+      {editMode && (
+        <AddComponent catalog={[...catalog.components.values()]} components={current.components} session={current.session}
+          onAdd={(path) => onOverride({ path: addressOf(path), value_yaml: "{}" })} />
+      )}
       <Tooltip label="New mission from it">
         <ActionIconLink to="/mission-files/new" search={{ from: view.path }} variant="subtle" size="sm" aria-label="New mission from it">
           <IconRocket size={16} />
@@ -444,6 +476,11 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   return (
     <Stack h="100%" gap={4}>
       {leaving}
+      {refusal && (
+        <Alert color="yellow" withCloseButton onClose={() => setRefusal(null)} title="Not wired" py={6}>
+          {refusal}
+        </Alert>
+      )}
       {graph.error ? (
         <>
           <Group gap="sm">{bar}</Group>
@@ -461,7 +498,12 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             </Center>
           }
         >
-          <SessionCanvas session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={setOpen} bar={bar} />
+          <SessionCanvas session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={setOpen} bar={bar}
+            editing={editMode}
+            onConnect={(source, target) => apply(connectionOf(current.components, catalog, source, target))}
+            roles={roleSlots(current.session, catalog)}
+            onBindRole={(role, target) => apply(roleBindingOf(current.components, catalog, role, target))}
+            onUnbindRole={(role) => apply(roleUnbound(view.session, role))} />
         </Suspense>
       )}
       {open && (
@@ -479,6 +521,10 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
           onReset={onReset}
           onMove={onMove}
           onUndoMove={onUndoMove}
+          onRemove={editMode && open.entry && open.group !== "defaults" ? () => {
+            apply(entryRemoved(view.session, open.entry!));
+            setOpen(null);
+          } : undefined}
           onScope={(entry, scope) => setScopes((items) => ({ ...items, [entry]: scope }))}
           onClose={() => setOpen(null)}
         />

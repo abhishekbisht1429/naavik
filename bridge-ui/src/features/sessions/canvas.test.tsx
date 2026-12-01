@@ -609,3 +609,28 @@ describe("a session_config's schema", () => {
     expect(sessionConfigSchema(DESCRIBED, new Set()).properties?.device).toEqual({ type: "string", default: "cpu" });
   });
 });
+
+test("in edit mode a component is removed from the session and the canvas drawn from the edit; roles are offered", async () => {
+  const answer = bridge();
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => {
+    if (url.pathname === "/api/v1/catalog/roles") return json([{ name: "logger", kind: "hook", description: null, deprecated: null }]);
+    if (url.pathname === "/api/v1/session-edits/execution-graph") return json(GRAPH);
+    return answer(url, request);
+  });
+  await canvasNode("train");
+  expect(screen.queryByLabelText("Roles")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
+  expect(await screen.findByLabelText("Roles")).toBeTruthy();
+  expect(screen.getByText("logger → its default")).toBeTruthy();
+
+  fireEvent.click(await canvasNode("train"));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove from the session" }));
+  const changes = await screen.findByRole("region", { name: "Changes" });
+  expect(within(changes).getByText("train")).toBeTruthy();
+  await waitFor(() => expect(posted(sent, "/api/v1/session-edits/execution-graph").length).toBeGreaterThan(0));
+  expect(posted(sent, "/api/v1/session-edits/execution-graph").at(-1)?.body).toMatchObject({
+    base_file: FILE, overrides: [{ path: "train", remove: true }] });
+
+  fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
+  await waitFor(() => expect(screen.queryByLabelText("Roles")).toBeNull());
+}, 15_000);
