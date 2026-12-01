@@ -187,6 +187,14 @@ const EDGE_COLOURS: Record<EdgeKind, string> = {
 
 const DASHES: Partial<Record<EdgeKind, string>> = { reads: "6 4", wraps: "2 4" };
 
+/** A pin's wire, by how the pin is filled (edit mode, where wires replace "needs"). */
+const WIRE_LEGEND: [PinState, string][] = [
+  ["wired", "wired here (this component's binding)"],
+  ["role", "filled by a role"],
+  ["auto", "filled automatically by the component of its name"],
+  ["unfilled", "nothing fills it"],
+];
+
 const LEGEND: [EdgeKind, string][] = [
   ["order", "runs next (with the keys it passes on)"],
   ["reads", "reads a key from"],
@@ -906,7 +914,7 @@ export default function SessionCanvas({
             {legend && (
               <Paper withBorder p={6} w={250} mt={4} aria-label="Legend">
               <Stack gap={2}>
-                {LEGEND.map(([kind, label]) => (
+                {LEGEND.filter(([kind]) => !(editing && kind === "requires")).map(([kind, label]) => (
                   <Group key={kind} gap={6} wrap="nowrap">
                     <svg width={28} height={8} aria-hidden style={{ flex: "none" }}>
                       <line x1={0} y1={4} x2={28} y2={4} stroke={EDGE_COLOURS[kind]} strokeWidth={2.5} strokeDasharray={DASHES[kind]} />
@@ -914,6 +922,20 @@ export default function SessionCanvas({
                     <Text size="xs">{label}</Text>
                   </Group>
                 ))}
+                {editing && (
+                  <>
+                    <Text size="xs" fw={700} c="dimmed" mt={4}>A pin&apos;s wire</Text>
+                    {WIRE_LEGEND.map(([state, label]) => (
+                      <Group key={state} gap={6} wrap="nowrap">
+                        <svg width={28} height={8} aria-hidden style={{ flex: "none" }}>
+                          <line x1={0} y1={4} x2={28} y2={4} stroke={PIN_COLOURS[state]} strokeWidth={2.5}
+                            strokeDasharray={state === "wired" ? undefined : "5 4"} />
+                        </svg>
+                        <Text size="xs">{label}</Text>
+                      </Group>
+                    ))}
+                  </>
+                )}
               </Stack>
             </Paper>
             )}

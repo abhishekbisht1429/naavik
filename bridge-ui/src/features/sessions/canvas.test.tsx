@@ -560,6 +560,11 @@ test("a component the session does not write has its pins; wiring one writes it 
     : answer(url, request));
   await canvasNode("logger");
   fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
+  // In edit mode the legend says what each wire's look means.
+  fireEvent.click(screen.getByRole("button", { name: "Legend" }));
+  const legend = await screen.findByLabelText("Legend");
+  expect(within(legend).getByText("filled automatically by the component of its name")).toBeTruthy();
+  expect(within(legend).queryByText("needs")).toBeNull();
   fireEvent.click(await screen.findByLabelText("Pin logger.optimizer"));
   const pin = await screen.findByRole("dialog", { name: "logger needs optimizer" });
   const row = within(pin).getAllByRole("row").find((item) => item.textContent?.startsWith("model"))!;
