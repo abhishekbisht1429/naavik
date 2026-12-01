@@ -22,7 +22,9 @@ const CATEGORIES: [Category, string, string][] = [
 const COLOUR: Record<Category, string> = { step: "blue", hook: "grape", resource: "teal" };
 
 /** Where a choice comes from: a new component, or a shared file of the campaign or the repository. */
-type Source = "new" | "campaign" | "repository";
+type Source = "project" | "framework" | "campaign" | "repository";
+
+const isCatalog = (source: Source) => source === "project" || source === "framework";
 
 /** The shared files the session may include: its campaign's (when in one) and the repository's. */
 export interface SharedFiles {
@@ -44,10 +46,7 @@ function ComponentCard({ component, chosen, onChoose, onInsert }: {
     <UnstyledButton onClick={onChoose} onDoubleClick={onInsert} aria-label={component.name} aria-pressed={chosen}>
       <Paper withBorder p="xs" h="100%" style={{ borderColor: chosen ? `var(--mantine-color-${COLOUR[category]}-5)` : undefined,
         borderWidth: chosen ? 2 : 1 }}>
-        <Group gap={6} justify="space-between" wrap="nowrap">
-          <Text size="sm" ff="monospace" fw={600} truncate>{component.name}</Text>
-          <Badge size="xs" variant="light" color={component.origin === "project" ? "orange" : "gray"}>{component.origin}</Badge>
-        </Group>
+        <Text size="sm" ff="monospace" fw={600} style={{ overflowWrap: "anywhere" }}>{component.name}</Text>
         <Text size="xs" c="dimmed" lineClamp={3} mt={4}>{component.summary ?? ""}</Text>
       </Paper>
     </UnstyledButton>
@@ -87,14 +86,14 @@ export function InsertPicker({ opened, catalog, only, shared, included, onPick, 
   onPickShared: (file: string, instance?: string) => void;
   onClose: () => void;
 }) {
-  const [source, setSource] = useState<Source>("new");
+  const [source, setSource] = useState<Source>("project");
   const [category, setCategory] = useState<Category>(only ?? "step");
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
   const [instance, setInstance] = useState<string | null>(null);
   useEffect(() => {
     if (!opened) return;
-    setSource("new");
+    setSource("project");
     setCategory(only ?? "step");
     setSearch("");
     setChosen(null);
@@ -102,19 +101,20 @@ export function InsertPicker({ opened, catalog, only, shared, included, onPick, 
   }, [opened, only]);
   const words = search.trim().toLowerCase();
   const matches = (text: string) => !words || text.toLowerCase().includes(words);
-  const found = useMemo(() => catalog.filter((component) => !component.deprecated && categoryOf(component.kind) === category
-    && matches(`${component.name} ${component.summary ?? ""}`)), [catalog, category, words]); // eslint-disable-line react-hooks/exhaustive-deps
+  const found = useMemo(() => catalog.filter((component) => !component.deprecated && component.origin === source
+    && categoryOf(component.kind) === category && matches(`${component.name} ${component.summary ?? ""}`)),
+  [catalog, category, source, words]); // eslint-disable-line react-hooks/exhaustive-deps
   const files = (source === "campaign" ? shared.campaign?.files ?? [] : source === "repository" ? shared.repository : []).filter(matches);
   const byName = useMemo(() => new Map(catalog.map((component) => [component.name, component])), [catalog]);
   // A shared file chosen: its components (the ones of the pin's category, opened from a pin).
-  const fileComponents = useSharedComponents(source !== "new" ? chosen : null)
+  const fileComponents = useSharedComponents(!isCatalog(source) ? chosen : null)
     .filter((item) => !only || categoryOf(byName.get(item.component)?.kind) === only);
-  const picked = source === "new" ? catalog.find((component) => component.name === chosen) : undefined;
-  const fits = source === "new" ? picked !== undefined
+  const picked = isCatalog(source) ? catalog.find((component) => component.name === chosen) : undefined;
+  const fits = isCatalog(source) ? picked !== undefined
     : chosen !== null && !included.has(chosen) && (!only || (fileComponents.length > 0 && (fileComponents.length === 1 || instance !== null)));
   const insert = () => {
-    if (source === "new" && picked) onPick(picked);
-    else if (source !== "new" && chosen && fits) onPickShared(chosen, only ? instance ?? fileComponents[0]?.instance : undefined);
+    if (isCatalog(source) && picked) onPick(picked);
+    else if (!isCatalog(source) && chosen && fits) onPickShared(chosen, only ? instance ?? fileComponents[0]?.instance : undefined);
   };
   const choose = (next: Source) => {
     setSource(next);
@@ -128,8 +128,9 @@ export function InsertPicker({ opened, catalog, only, shared, included, onPick, 
           data-autofocus aria-label="Search components" />
         <Group align="stretch" wrap="nowrap" gap="sm" mih="55vh">
           <Stack gap={2} w={220} style={{ flex: "none" }} aria-label="Sources">
-            <Text size="xs" fw={700} c="dimmed" tt="uppercase">New component</Text>
-            <NavLink label="New component" active={source === "new"} onClick={() => choose("new")} />
+            <Text size="xs" fw={700} c="dimmed" tt="uppercase">Components</Text>
+            <NavLink label="Project" active={source === "project"} onClick={() => choose("project")} />
+            <NavLink label="Framework" active={source === "framework"} onClick={() => choose("framework")} />
             <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="sm">Shared</Text>
             {shared.campaign && (
               <NavLink label={`In campaign ${shared.campaign.name}`} active={source === "campaign"} onClick={() => choose("campaign")}
@@ -139,7 +140,7 @@ export function InsertPicker({ opened, catalog, only, shared, included, onPick, 
               rightSection={<Badge size="xs" variant="light">{shared.repository.length}</Badge>} />
           </Stack>
           <Stack gap="xs" style={{ flex: 1, minWidth: 0 }}>
-            {source === "new" && (
+            {isCatalog(source) && (
               <Tabs value={category} onChange={(value) => value && setCategory(value as Category)}>
                 <Tabs.List>
                   {CATEGORIES.filter(([kind]) => !only || kind === only).map(([kind, title]) => (
@@ -149,8 +150,8 @@ export function InsertPicker({ opened, catalog, only, shared, included, onPick, 
               </Tabs>
             )}
             <ScrollArea.Autosize mah="55vh">
-              <SimpleGrid cols={{ base: 2, md: 3, lg: 4 }} spacing="xs" aria-label={source === "new" ? `New ${category}s` : "Shared files"}>
-                {source === "new" ? found.map((component) => (
+              <SimpleGrid cols={{ base: 2, md: 3, lg: 4 }} spacing="xs" aria-label={isCatalog(source) ? `New ${category}s` : "Shared files"}>
+                {isCatalog(source) ? found.map((component) => (
                   <ComponentCard key={component.name} component={component} chosen={chosen === component.name}
                     onChoose={() => setChosen(component.name)} onInsert={() => onPick(component)} />
                 )) : files.map((path) => (
@@ -165,8 +166,8 @@ export function InsertPicker({ opened, catalog, only, shared, included, onPick, 
                     }} />
                 ))}
               </SimpleGrid>
-              {(source === "new" ? found.length : files.length) === 0 && (
-                <Text size="sm" c="dimmed" mt="sm">{source === "new" ? "nothing matches" : "no shared component files here"}</Text>
+              {(isCatalog(source) ? found.length : files.length) === 0 && (
+                <Text size="sm" c="dimmed" mt="sm">{isCatalog(source) ? "nothing matches" : "no shared component files here"}</Text>
               )}
             </ScrollArea.Autosize>
           </Stack>
@@ -184,7 +185,7 @@ export function InsertPicker({ opened, catalog, only, shared, included, onPick, 
                 )}
               </>
             )}
-            {source !== "new" && chosen && (
+            {!isCatalog(source) && chosen && (
               <>
                 <SharedFile path={chosen} users={[]} catalog={byName} />
                 {included.has(chosen) && <Text size="xs" c="dimmed">The session includes it already.</Text>}
