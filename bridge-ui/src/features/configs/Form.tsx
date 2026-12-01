@@ -70,7 +70,7 @@ function isComponentEntry(props: FormProps, path: Path): boolean {
 
 function schemaFor(props: FormProps, path: Path) {
   const found = componentAt(props.components, path);
-  if (!found) return undefined;
+  if (!found) return path[0] === "session_config" ? schemaAt(props.catalog.sessionConfig, path.slice(1)) : undefined;
   const root = props.catalog.schemaOf(found.component.component);
   return found.inside.length === 0 ? root : schemaAt(root, found.inside);
 }
@@ -274,11 +274,11 @@ function Unset({ props, path, node }: { props: FormProps; path: Path; node: Conf
   return (
     <Stack gap={4}>
       <Text size="xs" c="dimmed">
-        not set (each has its default):
+        not set (offered with its default, if it has one):
       </Text>
       <Group gap={6}>
         {missing.map(([key, field]) => {
-          const scalar = scalarOf(field.default ?? null);
+          const scalar = field.default === undefined ? null : scalarOf(field.default);
           const target = [...path, key];
           return (
             <Button
@@ -290,7 +290,10 @@ function Unset({ props, path, node }: { props: FormProps; path: Path; node: Conf
                 props.onOverride(
                   scalar && tagOf(field) !== null && !("properties" in field)
                     ? { path: addressOf(target), value: { text: scalar.text, tag: tagOf(field) ?? scalar.tag } }
-                    : { path: addressOf(target), value_yaml: field.default === undefined ? "{}" : JSON.stringify(field.default) },
+                    : field.default === undefined && tagOf(field) !== null && !("properties" in field)
+                      ? // No default: a value of its type, to be filled in.
+                        { path: addressOf(target), value: { text: "", tag: tagOf(field)! } }
+                      : { path: addressOf(target), value_yaml: field.default === undefined ? "{}" : JSON.stringify(field.default) },
                 )
               }
             >

@@ -16,6 +16,7 @@ import { routeTree } from "../../app/router";
 import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, sessionsSharing, SETTINGS, tierTitle } from "./canvas";
 import { crossings, overlaps, type Point } from "./routes";
 import { scopeOf } from "./SessionPage";
+import { sessionConfigSchema } from "../configs/catalog";
 
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
 const FILE = "configs/base.yaml";
@@ -180,13 +181,17 @@ describe("the canvas laid out", () => {
       base: { kind: "mapping", entries: [...(SESSION as { entries: unknown[] }).entries, { key: "model", node: mapping([["depth", scalar("12", "int", SHARED)]]) }] } as never });
     const placed = new Map(own.nodes.map((item) => [item.id, item]));
     expect(placed.get("optimizer")!.parent).toBe(placed.get("model")!.parent);
-    // This session's own panel first: right above the steps.
+    // This session's own panel first; the iteration in the middle of the panels above it.
     const mine = canvasLayout({ ...input, components: [...COMPONENTS, { instance: "model", component: "vit", path: ["model"] }],
       base: { kind: "mapping", entries: [...(SESSION as { entries: unknown[] }).entries, { key: "model", node: mapping([["depth", scalar("12", "int")]]) }] } as never });
     const mineAt = new Map(mine.nodes.map((item) => [item.id, item]));
     expect(mineAt.get("model")!.parent).toBe("panel-own");
-    expect(mineAt.get("panel-own")!.x).toBe(mineAt.get("tier-outermost")!.x);
     expect(mineAt.get("panel-own")!.x).toBeLessThan(mineAt.get("panel-shared")!.x);
+    const panels = mine.nodes.filter((item) => item.kind === "panel");
+    const [left, right] = [Math.min(...panels.map((item) => item.x)), Math.max(...panels.map((item) => item.x + item.width))];
+    const outermost = mineAt.get("tier-outermost")!;
+    expect(right - left).toBeGreaterThan(outermost.width);
+    expect(outermost.x + outermost.width / 2).toBeCloseTo((left + right) / 2);
     expect(placed.get("model")!.y + placed.get("model")!.height).toBeLessThan(placed.get("optimizer")!.y);
     expect(own.edges.find((edge) => edge.id.startsWith("requires-optimizer"))).toMatchObject({ target: "model", from: "top", to: "bottom" });
     expect(byId.get("train")).toMatchObject({ group: "own", changed: 1 });
@@ -530,3 +535,77 @@ test("a framework default says it is not written; a graph that cannot be planned
   renderAt(`/sessions/${FILE}`, bridge(() => json({ code: "project_code_failed", message: "importing project.components failed", problems: [] }, 422)));
   expect(await screen.findByText("importing project.components failed")).toBeTruthy();
 }, 15_000);
+
+const DESCRIBED = { required: ["components_package", "rng_seed", "sessions_dir"], optional: { device: "cpu" }, run_length: ["max_iterations", "epochs"] };
+
+/** The bridge, also describing a session_config. */
+function describing(answer = bridge()) {
+  return (url: URL, sent: Sent) => (url.pathname === "/api/v1/session-config" ? json(DESCRIBED) : answer(url, sent));
+}
+
+test("a component is shared in the campaign or across campaigns, a shared one kept here, reviewed and saved", async () => {
+  const { sent } = renderAt(`/sessions/${FILE}`, bridge());
+  fireEvent.click(await canvasNode("train"));
+  let dialog = await screen.findByRole("dialog");
+  expect(within(dialog).queryByRole("button", { name: "Keep in this session" })).toBeNull();      // its own entry
+  fireEvent.click(within(dialog).getByRole("button", { name: "Share across campaigns" }));
+  expect(within(dialog).getByText(/shared across campaigns when saved/)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "undo" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Share in campaign" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+
+  fireEvent.click(await canvasNode("optimizer"));
+  dialog = await screen.findByRole("dialog");
+  expect(within(dialog).queryByRole("button", { name: "Share in campaign" })).toBeNull();        // shared already
+  fireEvent.click(within(dialog).getByRole("button", { name: "Keep in this session" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+
+  const changes = await screen.findByRole("region", { name: "Changes" });
+  expect(within(changes).getByText(/shared in its campaign/)).toBeTruthy();
+  expect(within(changes).getByText(/kept in this session alone/)).toBeTruthy();
+  await waitFor(() =>
+    expect(posted(sent, "/api/v1/session-edits/plan").at(-1)?.body).toEqual({
+      session_file: FILE,
+      sources: [{ path: FILE, sha256: "s1" }, { path: SHARED, sha256: "s2" }],
+      changes: [{ kind: "share_component", entry: "train", level: "campaign" }, { kind: "keep_in_this_session", entry: "optimizer" }],
+    }),
+  );
+  fireEvent.click(within(changes).getByRole("button", { name: "Undo moving optimizer" }));
+  await waitFor(() =>
+    expect((posted(sent, "/api/v1/session-edits/plan").at(-1)?.body as { changes: unknown[] }).changes).toEqual([
+      { kind: "share_component", entry: "train", level: "campaign" },
+    ]),
+  );
+  fireEvent.click(within(changes).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(posted(sent, "/api/v1/session-edits")).toHaveLength(1));
+  expect((posted(sent, "/api/v1/session-edits")[0]!.body as { changes: unknown[] }).changes).toEqual([
+    { kind: "share_component", entry: "train", level: "campaign" },
+  ]);
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Changes" })).toBeNull());
+}, 15_000);
+
+test("the session settings offer what a session_config may hold: how long it runs, to be filled in", async () => {
+  const { sent } = renderAt(`/sessions/${FILE}`, describing());
+  fireEvent.click(await canvasNode("Session settings"));
+  const settings = await screen.findByRole("dialog");
+  expect(await within(settings).findByRole("button", { name: "+ epochs" })).toBeTruthy();
+  expect(within(settings).getByRole("button", { name: "+ device" })).toBeTruthy();
+  expect(within(settings).queryByRole("button", { name: "+ rng_seed" })).toBeNull();      // required: no default to offer
+  fireEvent.click(within(settings).getByRole("button", { name: "+ max_iterations" }));
+  fireEvent.click(within(settings).getByRole("button", { name: "Done" }));
+  await screen.findByRole("region", { name: "Changes" });
+  await waitFor(() => expect(posted(sent, "/api/v1/session-edits/plan").length).toBeGreaterThan(0));
+  await waitFor(() =>
+    expect((posted(sent, "/api/v1/session-edits/plan").at(-1)?.body as { changes: unknown[] }).changes).toEqual([
+      { override: { path: "session_config.max_iterations", value: { text: "", tag: "int" } }, scope: "this_session" },
+    ]),
+  );
+}, 15_000);
+
+describe("a session_config's schema", () => {
+  it("offers how long it runs only while the session gives neither", () => {
+    expect(Object.keys(sessionConfigSchema(DESCRIBED, new Set(["components_package"])).properties ?? {})).toEqual(["device", "max_iterations", "epochs"]);
+    expect(Object.keys(sessionConfigSchema(DESCRIBED, new Set(["epochs"])).properties ?? {})).toEqual(["device"]);
+    expect(sessionConfigSchema(DESCRIBED, new Set()).properties?.device).toEqual({ type: "string", default: "cpu" });
+  });
+});

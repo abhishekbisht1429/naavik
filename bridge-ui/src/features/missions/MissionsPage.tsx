@@ -1,5 +1,6 @@
 /** Every mission, newest first: launched from here, or (`all hosts`) found
- * on every host; refreshed every 10 s while the page is in view. */
+ * on every host; those in progress (the bridge's `active`) again above
+ * them; refreshed every 10 s while the page is in view. */
 
 import { Alert, Button, Checkbox, Group, Select, Stack, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { useState } from "react";
@@ -50,6 +51,9 @@ const columns = [
 export function MissionsPage({ filters, onFilters }: { filters: MissionFilters; onFilters: (next: MissionFilters) => void }) {
   const [name, setName] = useState(filters.name ?? "");
   const missions = usePaged("/api/v1/missions", { params: { query: filters } }, { refetchInterval: REFRESH_MS });
+  // Shown apart unless the list itself is only the active ones.
+  const inProgress = usePaged("/api/v1/missions", { params: { query: { ...filters, active: true } } },
+    { refetchInterval: REFRESH_MS, enabled: !filters.active });
   const first = missions.pages[0];
   const warnings = [...new Set(missions.pages.flatMap((page) => page.warnings))];
   const toggle = (key: "live" | "active" | "all_hosts") => (checked: boolean) =>
@@ -98,6 +102,20 @@ export function MissionsPage({ filters, onFilters }: { filters: MissionFilters; 
           {warning}
         </Alert>
       ))}
+      {!filters.active && inProgress.items.length > 0 && (
+        <Stack gap={4}>
+          <Title order={5}>In progress</Title>
+          <DataTable rows={inProgress.items} columns={columns} rowKey={(mission) => mission.mission} label="In progress" empty="" />
+          {inProgress.hasNextPage && (
+            <Button variant="light" size="xs" onClick={inProgress.more} loading={inProgress.isFetchingNextPage} w="fit-content">
+              More in progress
+            </Button>
+          )}
+          <Title order={5} mt="sm">
+            All missions
+          </Title>
+        </Stack>
+      )}
       {missions.error ? (
         <ErrorPanel error={missions.error} />
       ) : (

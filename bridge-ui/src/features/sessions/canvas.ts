@@ -451,19 +451,22 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     height += HEAD + (wrapper.kind === "hook" ? FOOT : PAD);
     sizes.unshift({ width, height });
   }
+  // The whole iteration in the middle of the panels above it (when they are wider).
+  const panelsWidth = panelX > 0 ? panelX - PANEL_GAP : 0;
+  const shift = Math.max(0, (panelsWidth - (sizes[0]?.width ?? stepWidth)) / 2);
   // Each frame in the middle of the one around it, the steps in the middle of the innermost.
   let y = top;
   let parent: string | undefined;
   let around: { x: number; width: number } | undefined;
   wrappers.forEach((wrapper, at) => {
     const size = sizes[at]!;
-    const left = around ? around.x + (around.width - size.width) / 2 : 0;
+    const left = around ? around.x + (around.width - size.width) / 2 : shift;
     nodes.push({ ...wrapper, parent, x: left, y, ...size });
     around = { x: left, width: size.width };
     parent = wrapper.id;
     y += HEAD;
   });
-  const x = around ? around.x + (around.width - stepWidth) / 2 : 0;
+  const x = around ? around.x + (around.width - stepWidth) / 2 : shift;
   const middles = new Map<string, number>();
   const gapTops: number[] = [];
   stepNodes.forEach((node, at) => {

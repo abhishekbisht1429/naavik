@@ -8,7 +8,8 @@
 
 import "@xyflow/react/dist/style.css";
 
-import { Badge, Button, Group, Paper, Stack, Switch, Text, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Badge, Button, Group, Paper, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { IconRestore, IconRoute } from "@tabler/icons-react";
 import {
   Background,
   BaseEdge,
@@ -493,11 +494,18 @@ export default function SessionCanvas({
         <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
           {bar}
         </Group>
-        <Group gap="sm" wrap="nowrap" style={{ flexShrink: 0 }}>
-        <Switch size="xs" label="Show what each step needs" checked={needs} onChange={(event) => setNeeds(event.currentTarget.checked)} />
-        <Button size="compact-xs" variant="subtle" onClick={reset} disabled={Object.keys(moved).length === 0}>
-          Reset layout
-        </Button>
+        <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
+          <Tooltip label={needs ? "Hide what each step needs" : "Show what each step needs"}>
+            <ActionIcon size="sm" variant={needs ? "filled" : "subtle"} aria-label="Show what each step needs" aria-pressed={needs}
+              onClick={() => setNeeds((shown) => !shown)}>
+              <IconRoute size={16} />
+            </ActionIcon>
+          </Tooltip>
+          <Tooltip label="Reset layout">
+            <ActionIcon size="sm" variant="subtle" aria-label="Reset layout" onClick={reset} disabled={Object.keys(moved).length === 0}>
+              <IconRestore size={16} />
+            </ActionIcon>
+          </Tooltip>
         </Group>
       </Group>
       <div style={{ flex: 1, minHeight: 420 }} aria-label="Session canvas" role="figure">

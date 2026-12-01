@@ -322,3 +322,27 @@ test("runs picked are compared session by session", async () => {
   await waitFor(() => expect(router.state.location.pathname).toBe("/comparisons"));
   expect(router.state.location.search).toMatchObject({ run: ["r2"] });
 });
+
+test("the missions in progress are listed again above all of them, unless only the active ones are asked for", async () => {
+  const { asked } = renderAt("/missions", (url) =>
+    url.pathname === "/api/v1/missions"
+      ? json({
+          items: url.searchParams.get("active") === "true"
+            ? [mission("sweep-2", { status: "running" })]
+            : [mission("sweep-1", { status: "completed" }), mission("sweep-2", { status: "running" })],
+          next_cursor: null,
+          warnings: [],
+          unreachable_hosts: [],
+        })
+      : undefined,
+  );
+  const running = await screen.findByRole("table", { name: "In progress" });
+  expect(within(running).getByRole("link", { name: "sweep-2" })).toBeTruthy();
+  expect(within(running).queryByRole("link", { name: "sweep-1" })).toBeNull();
+  const all = screen.getByRole("table", { name: "Missions" });
+  expect(within(all).getByRole("link", { name: "sweep-1" })).toBeTruthy();
+
+  fireEvent.click(screen.getByLabelText("Only active"));
+  await waitFor(() => expect(screen.queryByRole("table", { name: "In progress" })).toBeNull());
+  expect(asked.some((url) => url.pathname === "/api/v1/missions" && url.searchParams.get("active") === "true")).toBe(true);
+});
