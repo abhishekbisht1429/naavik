@@ -569,7 +569,6 @@ test("a component the session does not write has its pins; wiring one writes it 
     ])
     : answer(url, request));
   await canvasNode("logger");
-  fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
   // In edit mode the legend says what each wire's look means.
   fireEvent.click(screen.getByRole("button", { name: "Legend" }));
   const legend = await screen.findByLabelText("Legend");
@@ -644,13 +643,18 @@ test("the session settings offer what a session_config may hold: how long it run
   // With a default: a field, the default greyed out.
   expect(within(settings).getByLabelText("session_config.device").getAttribute("placeholder")).toBeTruthy();
   expect(within(settings).queryByRole("button", { name: "+ rng_seed" })).toBeNull();      // required: no default to offer
+  // Asked for, an empty field: nothing written until a value is typed.
   fireEvent.click(within(settings).getByRole("button", { name: "+ max_iterations" }));
+  const iterations = await within(settings).findByLabelText("session_config.max_iterations");
+  expect(posted(sent, "/api/v1/session-edits/plan")).toHaveLength(0);
+  fireEvent.change(iterations, { target: { value: "1000" } });
+  fireEvent.blur(iterations);
   fireEvent.click(within(settings).getByRole("button", { name: "Done" }));
   await screen.findByRole("region", { name: "Changes" });
   await waitFor(() => expect(posted(sent, "/api/v1/session-edits/plan").length).toBeGreaterThan(0));
   await waitFor(() =>
     expect((posted(sent, "/api/v1/session-edits/plan").at(-1)?.body as { changes: unknown[] }).changes).toEqual([
-      { override: { path: "session_config.max_iterations", value: { text: "", tag: "int" } }, scope: "this_session" },
+      { override: { path: "session_config.max_iterations", value: { text: "1000", tag: "int" } }, scope: "this_session" },
     ]),
   );
 }, 15_000);
@@ -698,14 +702,11 @@ function editingBridge(): (url: URL, request: Sent) => Response | undefined {
   };
 }
 
-test("in edit mode components are inserted, wired by their pins and removed; a role shows what fills it", async () => {
+test("components are inserted, wired by their pins and removed; a role shows what fills it", async () => {
   const { sent } = renderAt(`/sessions/${FILE}`, editingBridge());
   await canvasNode("train");
-  // The role the steps need is the component of its name, read-only out of edit mode.
+  // The role the steps need is the component of its name; the canvas is editable as it opens.
   expect(await screen.findByText(/role · optimizer/)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Insert" })).toBeNull();
-
-  fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
   fireEvent.click(await screen.findByRole("button", { name: "Insert" }));
   const picker = await screen.findByRole("dialog", { name: "Insert" });
   // A new component, a tab per category, a card per component.
@@ -748,7 +749,6 @@ test("a dependency inserted from a pin is drawn above what it was added for, ins
   localStorage.setItem(`naavik.canvas.v1:${FILE}`, JSON.stringify({ "panel-own": { x: 0, y: 126, width: 600, height: 300 } }));
   renderAt(`/sessions/${FILE}`, editingBridge());
   await canvasNode("train");
-  fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
   fireEvent.click(await screen.findByLabelText("Pin train.optimizer"));
   fireEvent.click(within(await screen.findByRole("dialog", { name: "train needs optimizer" }))
     .getByRole("button", { name: /Insert a new resource/ }));
@@ -783,7 +783,6 @@ test("a shared component file of the campaign or the repository is inserted: the
     return answer(url, request);
   });
   await canvasNode("train");
-  fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
   fireEvent.click(await screen.findByRole("button", { name: "Insert" }));
   const picker = await screen.findByRole("dialog", { name: "Insert" });
   expect(within(picker).getByText("In campaign vit")).toBeTruthy();

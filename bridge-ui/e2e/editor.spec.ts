@@ -251,13 +251,12 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   expect(errors).toEqual([]);
 });
 
-test("in edit mode components are inserted and wired pin to pin; a role's selector says what fills it", async ({ page }) => {
+test("components are inserted and wired pin to pin; a role's selector says what fills it", async ({ page }) => {
   await open(page, `/sessions/${sessionFile}`);
   const canvas = page.getByRole("figure", { name: "Session canvas" });
   await expect(canvas.getByRole("button", { name: "Open Session settings" })).toBeVisible({ timeout: 30_000 });
-  // The role data_manager needs, on what fills it, read-only.
+  // The role data_manager needs, on what fills it.
   await expect(canvas.locator('.react-flow__node[data-id="integration_dataset"]').getByText("role · dataset")).toBeVisible();
-  await page.getByRole("button", { name: "Edit the canvas" }).click();
 
   // Inserted: drawn in its place (a hook's frame), red while call_every is still to fill in.
   await page.getByRole("button", { name: "Insert", exact: true }).click();

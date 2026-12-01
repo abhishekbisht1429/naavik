@@ -7,7 +7,7 @@
  * it -- every file it writes at once, or none. */
 
 import { ActionIcon, Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Radio, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
-import { IconForms, IconPencil, IconPlus, IconRocket } from "@tabler/icons-react";
+import { IconForms, IconPlus, IconRocket } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 
@@ -378,7 +378,8 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   // Shared component files the session is about to include (paths from the repository's root).
   const [includes, setIncludes] = useState<string[]>([]);
   // Edit mode: components added, wired, removed, roles bound, on the canvas.
-  const [editMode, setEditMode] = useState(false);
+  // One mode: the canvas is always editable; what is changed waits in Changes until saved.
+  const editMode = true;
   // The Insert picker (for a pin: its category, and the pin to wire the new component to).
   // `into`: a pin the inserted component is wired to; `role`: a role it fills.
   const [picker, setPicker] = useState<{ only?: Category; into?: { consumer: string; pin: string }; role?: string } | null>(null);
@@ -616,17 +617,9 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         <OperationAction kind="launch" request={{ edit }} label="Launch" variant="filled" size="compact-xs"
           disabled={problems.length > 0 || Boolean(graph.error)} />
       )}
-      <Tooltip label={editMode ? "Stop editing the canvas" : "Edit the canvas: add, wire and remove components"}>
-        <ActionIcon size="sm" variant={editMode ? "filled" : "subtle"} aria-label="Edit the canvas" aria-pressed={editMode}
-          onClick={() => setEditMode((on) => !on)}>
-          <IconPencil size={16} />
-        </ActionIcon>
-      </Tooltip>
-      {editMode && (
-        <Button size="compact-xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setPicker({})}>
-          Insert
-        </Button>
-      )}
+      <Button size="compact-xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setPicker({})}>
+        Insert
+      </Button>
       <Tooltip label="New mission from it">
         {faulty.size > 0 ? (
           <ActionIcon variant="subtle" size="sm" aria-label="New mission from it" onClick={() => setFixFirst(true)}>

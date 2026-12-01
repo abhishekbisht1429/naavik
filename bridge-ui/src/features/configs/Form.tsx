@@ -269,7 +269,11 @@ function Field({ props, path, node }: { props: FormProps; path: Path; node: Conf
  * default greyed out (the value it gets as it is), or marked required.
  * What is typed is set once done (Enter, or leaving it): set, it is a field
  * like any other. */
-function UnsetField({ props, path, field, required }: { props: FormProps; path: Path; field: Schema; required: boolean }) {
+function UnsetField({ props, path, field, required, focus = false }: {
+  props: FormProps; path: Path; field: Schema; required: boolean;
+  /** Just asked for (its `+`): the cursor in it. */
+  focus?: boolean;
+}) {
   const [text, setText] = useState("");
   const address = addressOf(path);
   const name = String(path[path.length - 1]);
@@ -291,6 +295,7 @@ function UnsetField({ props, path, field, required }: { props: FormProps; path: 
       <Stack gap={2}>
         {label}
         <Select size="xs" aria-label={address} data={choices.map((option) => option.text)} value={null} placeholder={shown} error={error}
+          autoFocus={focus}
           onChange={(value) => {
             const chosen = choices.find((option) => option.text === value);
             if (chosen) setScalar(chosen.text, chosen.tag as Tag);
@@ -310,9 +315,11 @@ function UnsetField({ props, path, field, required }: { props: FormProps; path: 
       {label}
       {structured ? (
         <Textarea size="xs" ff="monospace" autosize minRows={1} aria-label={address} value={text} placeholder={shown} error={error}
+          autoFocus={focus}
           onChange={(event) => setText(event.currentTarget.value)} {...keys} />
       ) : (
         <TextInput size="xs" ff="monospace" aria-label={address} value={text} placeholder={shown} error={error}
+          autoFocus={focus}
           onChange={(event) => setText(event.currentTarget.value)} {...keys} />
       )}
       {field.description && <Text size="xs" c="dimmed">{field.description}</Text>}
@@ -329,12 +336,18 @@ function Unset({ props, path, node }: { props: FormProps; path: Path; node: Conf
   const required = new Set(schema?.required ?? []);
   const shown = missing.filter(([key, field]) => required.has(key) || field.default !== undefined)
     .sort(([a], [b]) => Number(required.has(b)) - Number(required.has(a)));
-  const offered = missing.filter(([key, field]) => !required.has(key) && field.default === undefined);
+  // An optional one with no default asked for: an empty field, nothing written until typed.
+  const [asked, setAsked] = useState<string[]>([]);
+  const offered = missing.filter(([key, field]) => !required.has(key) && field.default === undefined && !asked.includes(key));
+  const opened = missing.filter(([key]) => asked.includes(key));
   if (missing.length === 0) return null;
   return (
     <Stack gap="sm">
       {shown.map(([key, field]) => (
         <UnsetField key={key} props={props} path={[...path, key]} field={field} required={required.has(key)} />
+      ))}
+      {opened.map(([key, field]) => (
+        <UnsetField key={key} props={props} path={[...path, key]} field={field} required={false} focus />
       ))}
       {offered.length > 0 && (
         <Stack gap={4}>
@@ -351,12 +364,9 @@ function Unset({ props, path, node }: { props: FormProps; path: Path; node: Conf
                   variant="default"
                   ff="monospace"
                   onClick={() =>
-                    props.onOverride(
-                      tagOf(field) !== null && !("properties" in field)
-                        ? // A value of its type, to be filled in.
-                          { path: addressOf(target), value: { text: "", tag: tagOf(field)! } }
-                        : { path: addressOf(target), value_yaml: "{}" },
-                    )
+                    "properties" in field
+                      ? props.onOverride({ path: addressOf(target), value_yaml: "{}" })
+                      : setAsked((keys) => [...keys, key])
                   }
                 >
                   + {key}
