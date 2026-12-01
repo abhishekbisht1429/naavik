@@ -230,7 +230,7 @@ const EDGE_COLOURS: Record<EdgeKind, string> = {
   companion: "var(--mantine-color-teal-4)",
 };
 
-const DASHES: Partial<Record<EdgeKind, string>> = { reads: "6 4", wraps: "2 4" };
+const DASHES: Partial<Record<EdgeKind, string>> = { reads: "6 4", wraps: "2 4", companion: "2 4" };
 
 /** A "needs" line, into its pin, by how the pin is filled. */
 const WIRE_LEGEND: [PinState, string][] = [
@@ -241,9 +241,9 @@ const WIRE_LEGEND: [PinState, string][] = [
 ];
 
 const LEGEND: [EdgeKind, string][] = [
-  ["order", "runs next (with the keys it passes on)"],
-  ["reads", "reads a key from"],
-  ["wraps", "wraps"],
+  ["order", "runs next"],
+  ["reads", "passes keys on (write pin to read pin; hover or click: which)"],
+  ["companion", "brings along (while one end is pointed at)"],
 ];
 
 /** A handle on every side, to and from (an edge picks its sides): never
@@ -348,8 +348,9 @@ function categoryOfNode(node: CanvasNode): Category {
   return node.kind === "step" ? "step" : node.kind === "hook" || node.kind === "session-hook" ? "hook" : "resource";
 }
 
-/** A hook around the steps: its name where its callback runs before them,
- * "after" where it runs after them. */
+/** A hook around the steps: a bar where its callback runs before them (its
+ * name; what it needs, at the bar's left; what it writes, under the bar),
+ * and a bar where it runs after them (what it reads, on the bar's top). */
 function Frame({ data }: NodeProps<Node<Data>>) {
   const { node, onOpen } = data;
   return (
@@ -367,7 +368,7 @@ function Frame({ data }: NodeProps<Node<Data>>) {
       <Handles />
       <Pins node={node} />
       <KeyPins node={node} />
-      <Group gap={6} px={8} h={FRAME_HEAD} wrap="nowrap" align="center">
+      <Group gap={6} px={8} h={FRAME_HEAD} wrap="nowrap" align="center" style={BAR}>
         <UnstyledButton aria-label={`Open ${node.label}`} onClick={() => onOpen(node)}>
           <Text size="xs" fw={700} c="grape" style={{ whiteSpace: "nowrap" }}>
             {node.label} · before
@@ -376,12 +377,19 @@ function Frame({ data }: NodeProps<Node<Data>>) {
         <Chips node={node} />
         {node.role && <FrameRole role={node.role} filler={node.id} />}
       </Group>
-      <Text size="xs" c="grape" fw={600} px={8} style={{ position: "absolute", bottom: 0, height: FOOT, lineHeight: `${FOOT}px` }}>
+      <Text size="xs" c="grape" fw={600} px={8}
+        style={{ ...BAR, borderBottom: undefined, borderTop: BAR.borderBottom, borderRadius: "0 0 var(--mantine-radius-md) var(--mantine-radius-md)",
+          position: "absolute", bottom: 0, left: 0, right: 0,
+          height: FOOT, lineHeight: `${FOOT}px` }}>
         {node.label} · after
       </Text>
     </div>
   );
 }
+
+/** A frame's before and after bars: tinted, an edge on the steps' side (where the key pins are). */
+const BAR = { background: "var(--mantine-color-grape-light)", borderBottom: "1px solid var(--mantine-color-grape-4)",
+  borderRadius: "var(--mantine-radius-md) var(--mantine-radius-md) 0 0" } as const;
 
 /** A hook role's selector in its frame's title, on one line. */
 function FrameRole({ role, filler }: { role: string; filler: string }) {

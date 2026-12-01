@@ -345,15 +345,17 @@ number of sessions sharing it), its components laid out by what needs what
 those the steps down a lane in the order they run, inside a frame per
 iteration hook (outermost: the one called first; each frame, and the
 steps, in the middle of the one around it), each tier's frames in a
-band naming the tier. The keys a step reads from the step before are on the
-arrow between them; reads from further away run on their own tracks right
-of the steps. Edges are coloured by kind (**Legend** says which); what each
-step needs is drawn on request or while you point at the step, a hook's
-reads from the steps while you point at it, and pointing at a node or an
-edge makes its edges glow. The view, and what is dragged, stay within the
-drawing and a margin around it. No two
-edges run along one line, and crossings are kept to as few as the layout
-allows.
+band naming the tier (a before bar and an after bar each). Relations run
+between pins: what a component needs, into a pin on a step's (or a hook's
+before bar's) left or a resource's top, coloured by how it is filled; the
+keys passed on, one line per writer and reader from a write pin at the
+writer's bottom (a hook's before bar) to a read pin on the reader's top (a
+hook's after bar), its keys on hover and all of them on a click; what a
+component brings along, while you point at it. **Legend** says what each
+line's look means; pointing at a node or a line makes its lines glow. No
+two lines run along one line, and crossings are kept to as few as the
+layout allows. The canvas is always editable: Insert, wiring, roles and
+Delete are there as it opens, each change waiting in **Changes**.
 Nodes can be dragged within the frame or panel they are in (kept per
 session in the browser; **Reset layout**). A node opens its
 form in a dialog; a shared component's asks whether a change is for this

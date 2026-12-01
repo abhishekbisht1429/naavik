@@ -608,8 +608,8 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   const inPanel = (id: string) => shown.get(id)?.parent?.startsWith("panel-") ?? false;
   const framed = (id: string) => inLane(id) || (shown.get(id)?.kind === "hook" && !inPanel(id));
   for (const edge of allEdges) {
-    // The keys passed on are drawn above, a line per pair.
-    if (!shown.has(edge.source) || !shown.has(edge.target) || edge.kind === "reads") continue;
+    // The keys passed on are drawn above, a line per pair; what wraps what, the frames show.
+    if (!shown.has(edge.source) || !shown.has(edge.target) || edge.kind === "reads" || edge.kind === "wraps") continue;
     const kind = edge.kind as EdgeKind;
     const [source, target] = [edge.source, edge.target];
     const bothPanels = inPanel(source) && inPanel(target);

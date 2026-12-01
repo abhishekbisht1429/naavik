@@ -221,7 +221,8 @@ describe("the canvas laid out", () => {
     expect(layout.edges.find((edge) => edge.id.startsWith("requires-optimizer"))).toMatchObject({ target: "model", onRequest: false });
     const frames = ["tier-outermost", "checkpointer"].map((id) => byId.get(id)!);
     expect(frames[1]!.x - frames[0]!.x).toBeGreaterThanOrEqual(8);      // nested, with a thin side of its own
-    expect(layout.edges.find((edge) => edge.kind === "wraps")).toMatchObject({ source: "ema", target: "logger", onRequest: false, whenPointed: true });
+    // What wraps what, the frames show: no line.
+    expect(layout.edges.some((edge) => edge.kind === "wraps")).toBe(false);
     expect(layout.edges.find((edge) => edge.kind === "order")!.whenPointed).toBeUndefined();
   });
 

@@ -249,18 +249,33 @@ dependency pulls in; **Shared**: their entry comes from a fragment, with how
 many sessions share it), each laid out by what needs what (what is needed
 above what needs it). Below the
 panels, the iteration runs top to bottom: the steps in the order they run,
-inside a frame per iteration hook (its name where its callback runs before
-the steps, again where it runs after them), the outermost frame the hook
-called first, the frames of each tier inside a band naming it. A key a step
-reads from the step just before it is named on the arrow between them; a
-read from further away runs on its own track right of the steps, its label
-in a gap between steps, the gaps as tall as their labels need. A hook's
-reads from the steps, and which hook wraps which, are drawn while you point
-at the hook; pointing at any node or edge makes its edges glow and fades the
-rest. Every edge inside a panel, and from the iteration up to a panel, has a
-route of its own (its own point on each box, its own track and lane), so no
-two run along one line; of the orderings tried, the canvas keeps the one
-with the fewest crossings. Every node can be dragged, but not out of the frame or
+inside a frame per iteration hook (a **before** bar where its callback runs
+before the steps, an **after** bar where it runs after them; which hook
+wraps which, the frames show), the outermost frame the hook called first,
+the frames of each tier inside a band naming it. The run order is a plain
+arrow from step to step.
+
+Every relation is drawn between **pins**:
+
+- **Needs** (what a component requires of a resource, a hook or a step): a
+  pin per dependency, down the left side of a step (and of a hook's before
+  bar), along the top of a resource; the line comes from what fills it
+  into the pin, coloured by how it is filled (wired here, by a role, by a
+  component of its name). A pin nothing fills is red, with no line.
+- **Keys** (`iteration_context`): what a step writes leaves from pins at
+  its bottom, what it reads arrives at pins on its top; a hook writes under
+  its before bar (its pre-iteration callback) and reads on its after bar
+  (its post-iteration callback). One line per writer and reader, with every
+  key it passes: straight across the gap between steps next to each other,
+  else down a track of its own right of the steps. Pointing at a line names
+  its keys; clicking it lists them all. A key read that nothing writes is a
+  red pin; keys written that nothing reads, a pin with no line.
+- **Brings along** (`@activates`): drawn while one end is pointed at.
+
+Pointing at any node or line makes its lines glow and fades the rest. Every
+line has a route of its own (its own point on each box, its own track and
+lane), so no two run along one line; of the orderings tried, the canvas
+keeps the one with the fewest crossings. Every node can be dragged, but not out of the frame or
 panel it is in (kept per session in the browser; **Reset layout** forgets
 it). Clicking a node opens its form; a
 value of a shared component asks whether the change is for this session only
@@ -271,10 +286,10 @@ change of the edit like any other. **Session settings** offers the
 `session_config` fields not written yet: those with a default, and how long
 it runs (`max_iterations` or `epochs`, while it gives neither), to be filled in.
 
-**Edit the canvas** (the pencil in its bar) changes the session's
-components on the canvas itself, each a change of the edit like any other,
-and the canvas is drawn from the edit as you go (the session as saved while
-a change does not apply yet, a value still to be filled in, say):
+The canvas is always editable: what is changed on it is a change of the
+edit like any other, waiting in **Changes** until saved, and the canvas is
+drawn from the edit as you go (the session as saved while a change does not
+apply yet, a value still to be filled in, say):
 
 - **Insert** opens a dialog with its sources on the left: a **new
   component** (a tab per category: steps, hooks, resources; a card per
@@ -314,18 +329,18 @@ a change does not apply yet, a value still to be filled in, say):
   or down grows its panel or frame too, never passing its left, top or titles); one made smaller takes in
   what is in it, a frame in it made smaller too. Where things were moved
   and how large they were made is kept per session until **Reset layout**.
-- Each dependency a component declares is an **input pin** along its top,
-  every component has an **output pin** at its bottom. A pin says how it is
-  filled: wired here, by a role, automatically by a component of its name,
-  or not at all (the session then refuses to build). There are no optional
-  dependencies: every pin must be filled. Wires run at right angles, down
-  from the output and into the pin; the legend, in edit mode, says what each
-  wire's look means.
-- Dragging an output pin onto an input pin wires them: the consumer's
+- Each dependency a component declares is a **needs pin** (above); what it
+  provides is dragged from its **output** (a resource's at its bottom, a
+  step's or a hook's on its left). A pin says how it is filled: wired here,
+  by a role, automatically by a component of its name, or not at all (the
+  session then refuses to build). There are no optional dependencies: every
+  pin must be filled. The legend says what each line's look means. Key pins
+  only show: what a component reads and writes is its code's.
+- Dragging an output onto a needs pin wires them: the consumer's
   `dependency_bindings` entry names the filler. A pin takes any component
   of its category (resource, hook, step), as the framework checks a
   binding; a wire of another category is not made.
-- Clicking an input pin says what it takes and offers each component that
+- Clicking a needs pin says what it takes and offers each component that
   fits, for this component only (`dependency_bindings`) or, for a role,
   every component (`role_bindings`); **Insert a new ...** adds one of the
   catalog's, and **Unwire** takes this component's own wiring away.
@@ -334,8 +349,7 @@ a change does not apply yet, a value still to be filled in, say):
   with a double border and a **selector** of the components that may fill
   it. A role nothing fills yet is a box of its category's look (a resource's,
   a hook's, a step's) with the red double border, in this session's panel
-  above what needs it, its lines (and, in edit mode, its wires) drawn to
-  what needs it; clicked, it says what it is and what needs it, and fills
+  above what needs it, its lines drawn into the pins of what needs it; clicked, it says what it is and what needs it, and fills
   it (`role_bindings`) with a component of the session or a new one
   inserted. One the session no longer needs is kept, faded, until unbound.
 - **Delete** on a component, or **Remove from the session** in its form,
