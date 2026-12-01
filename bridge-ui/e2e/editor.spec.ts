@@ -176,32 +176,40 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   expect(errors).toEqual([]);
 });
 
-test("in edit mode a component is wired by drawing from it, and a role bound by dropping it on one", async ({ page }) => {
+test("in edit mode components are inserted and wired pin to pin; a role's selector says what fills it", async ({ page }) => {
   await open(page, `/sessions/${sessionFile}`);
   const canvas = page.getByRole("figure", { name: "Session canvas" });
   await expect(canvas.getByRole("button", { name: "Open Session settings" })).toBeVisible({ timeout: 30_000 });
+  // The role data_manager needs, on what fills it, read-only.
+  await expect(canvas.locator('.react-flow__node[data-id="integration_dataset"]').getByText("role · dataset")).toBeVisible();
   await page.getByRole("button", { name: "Edit the canvas" }).click();
-  const roles = canvas.getByLabel("Roles");
-  await expect(roles.getByText("dataset → integration_dataset")).toBeVisible();
 
-  // Drawn from data_manager to ddp: the dependency data_manager declares on ddp.
-  const from = (await canvas.locator('.react-flow__node[data-id="data_manager"] [data-handleid="s-bottom"]').boundingBox())!;
-  const to = (await canvas.locator('.react-flow__node[data-id="ddp"] [data-handleid="s-top"]').boundingBox())!;
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
-  await page.mouse.up();
+  // Inserted: drawn apart at once, the edit not planning yet.
+  await page.getByRole("button", { name: "Insert", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Insert a component" });
+  await expect(picker.getByLabel("Hooks: Framework components")).toBeVisible();
+  await picker.getByRole("button", { name: "Insert timer", exact: true }).click();
+  await expect(canvas.locator('.react-flow__node[data-id="timer"]').getByText("not planned yet")).toBeVisible({ timeout: 15_000 });
   const changes = page.getByLabel("Changes");
+
+  /** Drag `from`'s output pin onto the pin `pin` of `to`. */
+  const drag = async (from: string, to: string, pin: string) => {
+    const out = (await canvas.getByLabel(`Output ${from}`, { exact: true }).boundingBox())!;
+    const into = (await canvas.getByLabel(`Pin ${to}.${pin}`, { exact: true }).boundingBox())!;
+    await page.mouse.move(out.x + out.width / 2, out.y + out.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(into.x + into.width / 2, into.y + into.height / 2, { steps: 12 });
+    await page.mouse.up();
+  };
+  // A step does not fit a resource's pin: nothing happens.
+  await drag("integration_train", "data_manager", "ddp");
+  await expect(changes.getByText("data_manager.dependency_bindings.ddp")).toHaveCount(0);
+  // A resource does: wired for data_manager only.
+  await drag("integration_ddp_model", "data_manager", "ddp");
   await expect(changes.getByText("data_manager.dependency_bindings.ddp")).toBeVisible();
 
-  // A role unbound from its slot, then dropped back on a component of its kind.
-  await roles.getByRole("button", { name: "Unbind dataset" }).click();
-  await expect(roles.getByText("dataset → its default")).toBeVisible();
-  await roles.getByLabel("Role dataset").dragTo(canvas.locator('.react-flow__node[data-id="integration_dataset"]'));
-  await expect(roles.getByText("dataset → integration_dataset")).toBeVisible();
+  // A role unbound from its selector.
+  await canvas.getByLabel("Fill the role dataset", { exact: true }).click();
+  await page.getByRole("option", { name: "None (unbind)" }).click();
   await expect(changes.getByText("role_bindings.dataset")).toBeVisible();
-
-  // A role dropped on a component of another kind is refused, saying why.
-  await roles.getByLabel("Role dataset").dragTo(canvas.locator('.react-flow__node[data-id="integration_train"]'));
-  await expect(page.getByRole("alert").filter({ hasText: "dataset is a resource" })).toBeVisible();
 });
