@@ -144,14 +144,42 @@ def campaign_problems(graph: ConfigFileGraph, layout: Layout, *,
         target = graph.file(reference.target)
         if (target is not None and target.kind == MISSING) or reference_allowed(reference, layout):
             continue
-        path = () if reference.at is None else tuple(
-            Item(key) if isinstance(key, int) else key for key in reference.at)
-        problems.append(Problem(
-            f"{reference.source} ({_place(reference.source, layout)}) {reference.relation.name.replace('_', ' ')} "
-            f"{reference.target} ({_place(reference.target, layout)}): a campaign's files name only "
-            f"files of their own campaign and the repository's {layout.shared_components}/; copy the "
-            "file, or move it into the campaign",
-            ProblemKind.INVALID_VALUE, Location(reference.source, path)))
+        problems.append(_crossing(reference, layout))
+    return problems
+
+
+def _crossing(reference: Reference, layout: Layout) -> Problem:
+    """The problem of a reference that crosses a campaign's edge, at the
+    path naming the file."""
+    path = () if reference.at is None else tuple(Item(key) if isinstance(key, int) else key for key in reference.at)
+    return Problem(
+        f"{reference.source} ({_place(reference.source, layout)}) {reference.relation.name.replace('_', ' ')} "
+        f"{reference.target} ({_place(reference.target, layout)}): a campaign's files name only "
+        f"files of their own campaign and the repository's {layout.shared_components}/; copy the "
+        "file, or move it into the campaign",
+        ProblemKind.INVALID_VALUE, Location(reference.source, path))
+
+
+def mission_draft_problems(root: str | os.PathLike, path: str, mission: Mapping) -> list[Problem]:
+    """The references crossing a campaign's edge (`campaign_problems`) that
+    the mission `mission` would make saved at `path` (from the repository's
+    root): the sessions it runs, and what those include."""
+    import posixpath
+
+    from naavik.config_files.graph import RUNS, read_config_file_graph
+    from naavik.config_files.new_files import project_layout
+    from naavik.launcher.config.config_file_kinds import MISSION_FILES, REPOSITORY_KINDS
+
+    layout = project_layout(root)
+    graph = read_config_file_graph(root, REPOSITORY_KINDS)
+    problems: list[Problem] = []
+    for named in MISSION_FILES.references(path, mission):
+        reference = Reference(path, posixpath.normpath(named.name), named.relation, named.at)
+        if not reference_allowed(reference, layout):
+            problems.append(_crossing(reference, layout))
+        elif named.relation is RUNS and graph.file(reference.target) is not None:
+            problems.extend(item for item in campaign_problems(graph, layout, starting_at=reference.target)
+                            if item not in problems)
     return problems
 
 

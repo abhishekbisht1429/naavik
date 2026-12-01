@@ -17,6 +17,7 @@ from naavik.config_files.campaigns import (
     campaign_contents,
     campaign_problems,
     launch_campaign,
+    mission_draft_problems,
     read_campaigns,
 )
 from naavik.config_files.graph import read_config_file_graph
@@ -438,4 +439,21 @@ def test_a_campaigns_contents_are_its_sessions_missions_and_shared_components(tm
         "ViTs", ("campaigns/vit/sessions/small.yaml",), ("campaigns/vit/missions/m.yaml",),
         ("campaigns/vit/shared-components/opt.yaml", "campaigns/vit/shared-components/unused.yaml"))
     assert (contents["data"].sessions, contents["data"].missions, contents["data"].shared_components) == ((), (), ())
+
+
+def test_a_mission_draft_is_checked_for_crossings_before_it_is_saved(tmp_path):
+    root = _repository(tmp_path, {
+        "campaigns/a/sessions/s.yaml": SESSION,
+        "campaigns/b/sessions/t.yaml": _includes("../../a/sessions/s.yaml"),
+    })
+    runs = {"jobs": {"main": {"recipes": [{"config_file": "campaigns/a/sessions/s.yaml"}]}}}
+
+    assert mission_draft_problems(root, "campaigns/a/missions/m.yaml", runs) == []
+    [elsewhere] = mission_draft_problems(root, "campaigns/b/missions/m.yaml", runs)
+    assert elsewhere.location == Location("campaigns/b/missions/m.yaml",
+                                          ("jobs", "main", "recipes", Item(0), "config_file"))
+    # What the session it runs includes counts too.
+    [included] = mission_draft_problems(root, "campaigns/b/missions/m.yaml", {
+        "jobs": {"main": {"recipes": [{"config_file": "campaigns/b/sessions/t.yaml"}]}}})
+    assert included.location.file == "campaigns/b/sessions/t.yaml"
 

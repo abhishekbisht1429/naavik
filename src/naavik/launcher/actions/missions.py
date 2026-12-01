@@ -256,8 +256,8 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
     saved at `path` (relative to the repository at `repository_root`) for
     the selected host, every check of a launch made: its experiments and its
     problems, nothing written or staged."""
-    from naavik.config_files import writing
-    from naavik.config_files import read_yaml
+    from naavik.config_files import read_yaml, writing
+    from naavik.config_files.campaigns import mission_draft_problems
     from naavik.launcher.compile.compiler import Selection, compile_plan, repository_problem
     from naavik.launcher.errors import PlanError, Problem, ProblemKind
 
@@ -274,6 +274,8 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
     if problem := repository_problem(repository, profile):
         blocked.append(problem)
     launch_only = tuple(Problem(message, ProblemKind.LAUNCH_ONLY) for message in blocked)
+    # What a launch refuses before compiling (`refuse_crossing_campaigns`).
+    crossing = tuple(mission_draft_problems(repository.root, path, mission))
     try:
         compiled = compile_plan(
             manifest_path=path, repository=repository, profile=profile,
@@ -284,7 +286,9 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
             checkpoint_facts=checkpoint_lookup(profile, report),
         )
     except PlanError as error:
-        return MissionPreview((), tuple(error.located) + launch_only)
+        return MissionPreview((), crossing + tuple(error.located) + launch_only)
+    if crossing:
+        return MissionPreview((), crossing + launch_only)
     return MissionPreview(tuple(compiled.plan.tasks), launch_only)
 
 
