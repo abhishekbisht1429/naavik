@@ -31,7 +31,8 @@ export interface paths {
         /**
          * List Missions
          * @description Every mission launched from here, newest first (`all_hosts`: and
-         *     those found on every host); `live` adds what each is doing now.
+         *     those found on every host; `campaign`: only those launched from that
+         *     campaign's files); `live` adds what each is doing now.
          */
         get: operations["list_missions_api_v1_missions_get"];
         put?: never;
@@ -777,6 +778,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/session-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Config Description
+         * @description What a `session_config` holds (`describe_session_config`).
+         */
+        get: operations["session_config_description_api_v1_session_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/new": {
         parameters: {
             query?: never;
@@ -788,7 +809,7 @@ export interface paths {
         put?: never;
         /**
          * New Session
-         * @description Write a new session file where the project's layout says
+         * @description Write a new session file in its campaign
          *     (`new_files.new_session_file`; never over an existing file, never one
          *     the editor may not write).
          */
@@ -904,6 +925,28 @@ export interface paths {
          *     nothing written, staged or launched.
          */
         post: operations["preview_api_v1_mission_files_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mission-files/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New Mission
+         * @description Write a new mission file in its campaign (`new_files.new_mission_file`;
+         *     it runs only its campaign's sessions; never over an existing file,
+         *     never one the editor may not write). Never committed.
+         */
+        post: operations["new_mission_api_v1_mission_files_new_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1283,6 +1326,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Campaigns
+         * @description Every campaign of the repository, with its files.
+         */
+        get: operations["list_campaigns_api_v1_campaigns_get"];
+        put?: never;
+        /**
+         * New Campaign
+         * @description Make a campaign (`new_files.new_campaign`; never over an existing one).
+         */
+        post: operations["new_campaign_api_v1_campaigns_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/campaigns/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Campaign
+         * @description One campaign, with its files.
+         */
+        get: operations["campaign_api_v1_campaigns__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/outside-campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Outside Campaigns
+         * @description The repository's config files in no campaign.
+         */
+        get: operations["outside_campaigns_api_v1_outside_campaigns_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/campaign-moves/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Campaign Move
+         * @description What moving the files into the campaign would do; nothing is written.
+         */
+        post: operations["plan_campaign_move_api_v1_campaign_moves_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/campaign-moves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move Into Campaign
+         * @description Move the files into the campaign: every file written or none, then
+         *     the moved files removed (refused when the plan has problems, or a file
+         *     is one the editor never writes). Never commits.
+         */
+        post: operations["move_into_campaign_api_v1_campaign_moves_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1415,6 +1564,58 @@ export interface components {
             /** Step */
             step: number;
             stats: components["schemas"]["StatsView"];
+        };
+        /**
+         * CampaignMove
+         * @description Files that are in no campaign (the repository's paths), and the
+         *     campaign to move them into.
+         */
+        CampaignMove: {
+            /** Paths */
+            paths: string[];
+            /** Campaign */
+            campaign: string;
+        };
+        /**
+         * CampaignMovePlanView
+         * @description What the move does (`moves.MovePlan`): each file's move, each name
+         *     rewritten, every file's new text, and why it cannot be done.
+         */
+        CampaignMovePlanView: {
+            /** Campaign */
+            campaign: string;
+            /** Moves */
+            moves: components["schemas"]["FileMoveView"][];
+            /** Rewritten */
+            rewritten: components["schemas"]["RewrittenName"][];
+            /** Would Write */
+            would_write: components["schemas"]["FileText"][];
+            /** Problems */
+            problems: components["schemas"]["ErrorProblem"][];
+            /** Movable */
+            movable: boolean;
+        };
+        /**
+         * CampaignView
+         * @description A campaign (`campaigns.CampaignContents`): its name (its folder's),
+         *     description, folder, why it cannot be used (`problem`), and its files:
+         *     session files, mission files, shared components (its own).
+         */
+        CampaignView: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Folder */
+            folder: string;
+            /** Problem */
+            problem: string | null;
+            /** Sessions */
+            sessions: string[];
+            /** Missions */
+            missions: string[];
+            /** Shared Components */
+            shared_components: string[];
         };
         /**
          * CancelDone
@@ -2159,6 +2360,13 @@ export interface components {
             /** Present Bytes */
             present_bytes: number;
         };
+        /** FileMoveView */
+        FileMoveView: {
+            /** Source */
+            source: string;
+            /** Destination */
+            destination: string;
+        };
         /** FileText */
         FileText: {
             /** Path */
@@ -2332,6 +2540,20 @@ export interface components {
             node: string | null;
             /** Experiment */
             experiment: string | null;
+        };
+        /**
+         * KeepInThisSessionView
+         * @description Write a component's entry into the session's own file as the session
+         *     gets it now (`session_edit.KeepInThisSession`).
+         */
+        KeepInThisSessionView: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "keep_in_this_session";
+            /** Entry */
+            entry: string;
         };
         /**
          * LaunchDone
@@ -2541,6 +2763,8 @@ export interface components {
             attempts: {
                 [key: string]: unknown;
             }[];
+            /** Campaign */
+            campaign: string | null;
         };
         /**
          * MissionAddress
@@ -2717,9 +2941,39 @@ export interface components {
             steps: components["schemas"]["ExperimentState"][];
         };
         /**
+         * NewCampaign
+         * @description A new campaign: `<layout.campaigns>/<name>/campaign.yaml`.
+         */
+        NewCampaign: {
+            /** Name */
+            name: string;
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+        };
+        /**
+         * NewMission
+         * @description A new mission file: `<campaign>/missions/<name>.yaml` (`name` may
+         *     hold folders) holding `mission`; `campaign` None: the default campaign
+         *     (made when first used).
+         */
+        NewMission: {
+            /** Name */
+            name: string;
+            /** Mission */
+            mission: {
+                [key: string]: unknown;
+            };
+            /** Campaign */
+            campaign?: string | null;
+        };
+        /**
          * NewSession
-         * @description A new session file: `<layout.sessions>/<name>.yaml` (`name` may hold
-         *     folders), with its `session_type` and `session_config`.
+         * @description A new session file: `<campaign>/sessions/<name>.yaml` (`name` may
+         *     hold folders), with its `session_type` and `session_config`; `campaign`
+         *     None: the default campaign (made when first used).
          */
         NewSession: {
             /** Name */
@@ -2733,6 +2987,8 @@ export interface components {
             session_config: {
                 [key: string]: unknown;
             };
+            /** Campaign */
+            campaign?: string | null;
         };
         /**
          * OperationView
@@ -2761,6 +3017,19 @@ export interface components {
             /** Result */
             result: (components["schemas"]["ResumeDone"] | components["schemas"]["ExtendDone"] | components["schemas"]["CancelDone"] | components["schemas"]["FetchDone"] | components["schemas"]["SyncDone"] | components["schemas"]["LaunchDone"]) | null;
             error: components["schemas"]["ErrorBody"] | null;
+        };
+        /**
+         * OutsideCampaignsView
+         * @description The repository's config files in no campaign
+         *     (`campaigns.FilesOutsideCampaigns`): its shared components, shared by
+         *     every campaign, and the sessions, missions and fragments to move into
+         *     one.
+         */
+        OutsideCampaignsView: {
+            /** Shared Components */
+            shared_components: string[];
+            /** In No Campaign */
+            in_no_campaign: string[];
         };
         /**
          * Override
@@ -3119,6 +3388,18 @@ export interface components {
             max_iterations: number | null;
         };
         /**
+         * RewrittenName
+         * @description In `file` (where it is after the move), the name `old` becomes `new`.
+         */
+        RewrittenName: {
+            /** File */
+            file: string;
+            /** Old */
+            old: string;
+            /** New */
+            new: string;
+        };
+        /**
          * Role
          * @description A declared role (`catalog.RoleEntry`).
          */
@@ -3339,9 +3620,16 @@ export interface components {
          * SessionChangeView
          * @description One change (`session_edit.SessionChange`): an override, and where it
          *     applies -- `this_session` (the session's own file) or `shared` (the file
-         *     that sets the value now, so every session including it).
+         *     that sets the value now, so every session including it). `kind` may be
+         *     left out (a change without one is an override).
          */
         SessionChangeView: {
+            /**
+             * Kind
+             * @default override
+             * @constant
+             */
+            kind?: "override";
             override: components["schemas"]["Override-Input"];
             /**
              * Scope
@@ -3373,6 +3661,22 @@ export interface components {
             component: string;
             /** Path */
             path: string[];
+        };
+        /**
+         * SessionConfigDescriptionView
+         * @description What a `session_config` holds (`session.config.SessionConfigDescription`):
+         *     the fields it must give, those it may give (with the default used
+         *     otherwise), and those of which it gives exactly one (how long it runs).
+         */
+        SessionConfigDescriptionView: {
+            /** Required */
+            required: string[];
+            /** Optional */
+            optional: {
+                [key: string]: unknown;
+            };
+            /** Run Length */
+            run_length: string[];
         };
         /**
          * SessionCurveView
@@ -3422,7 +3726,7 @@ export interface components {
              * Changes
              * @default []
              */
-            changes?: components["schemas"]["SessionChangeView"][];
+            changes?: (components["schemas"]["SessionChangeView"] | components["schemas"]["ShareComponentView"] | components["schemas"]["KeepInThisSessionView"])[];
         };
         /**
          * SessionFileView
@@ -3509,6 +3813,29 @@ export interface components {
             edit: components["schemas"]["Edit"];
             /** Yaml */
             yaml: string;
+        };
+        /**
+         * ShareComponentView
+         * @description Move a component's entry from the session's own file into a new
+         *     fragment of its campaign's (`campaign`) or the repository's
+         *     (`repository`) shared components (`session_edit.ShareComponent`);
+         *     `fragment`: its name there (default `<entry>.yaml`).
+         */
+        ShareComponentView: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "share_component";
+            /** Entry */
+            entry: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "campaign" | "repository";
+            /** Fragment */
+            fragment?: string | null;
         };
         /** SkippedExperiment */
         SkippedExperiment: {
@@ -3756,6 +4083,7 @@ export interface operations {
                 all_hosts?: boolean;
                 cursor?: string | null;
                 limit?: number;
+                campaign?: string | null;
             };
             header?: never;
             path?: never;
@@ -4983,6 +5311,35 @@ export interface operations {
             };
         };
     };
+    session_config_description_api_v1_session_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionConfigDescriptionView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     new_session_api_v1_sessions_new_post: {
         parameters: {
             query?: never;
@@ -5197,6 +5554,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Preview"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    new_mission_api_v1_mission_files_new_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMission"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMission"];
                 };
             };
             /** @description an error, in the one shape */
@@ -5821,6 +6211,194 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnnotationsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_campaigns_api_v1_campaigns_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignView"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    new_campaign_api_v1_campaigns_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCampaign"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    campaign_api_v1_campaigns__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    outside_campaigns_api_v1_outside_campaigns_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsideCampaignsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plan_campaign_move_api_v1_campaign_moves_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CampaignMove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignMovePlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    move_into_campaign_api_v1_campaign_moves_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CampaignMove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignMovePlanView"];
                 };
             };
             /** @description an error, in the one shape */

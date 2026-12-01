@@ -12,10 +12,10 @@ in the bridge. A session edit writes only files the editor may write
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Request
-from pydantic import computed_field
+from pydantic import Discriminator, Tag, computed_field
 
 from naavik.bridge.api.errors import ErrorProblem
 from naavik.bridge.api.model import ApiModel
@@ -209,10 +209,45 @@ def execution_graph(path: str, request: Request):
 class SessionChangeView(ApiModel):
     """One change (`session_edit.SessionChange`): an override, and where it
     applies -- `this_session` (the session's own file) or `shared` (the file
-    that sets the value now, so every session including it)."""
+    that sets the value now, so every session including it). `kind` may be
+    left out (a change without one is an override)."""
 
+    kind: Literal["override"] = "override"
     override: Override
     scope: Literal["this_session", "shared"] = "this_session"
+
+
+class ShareComponentView(ApiModel):
+    """Move a component's entry from the session's own file into a new
+    fragment of its campaign's (`campaign`) or the repository's
+    (`repository`) shared components (`session_edit.ShareComponent`);
+    `fragment`: its name there (default `<entry>.yaml`)."""
+
+    kind: Literal["share_component"]
+    entry: str
+    level: Literal["campaign", "repository"]
+    fragment: str | None = None
+
+
+class KeepInThisSessionView(ApiModel):
+    """Write a component's entry into the session's own file as the session
+    gets it now (`session_edit.KeepInThisSession`)."""
+
+    kind: Literal["keep_in_this_session"]
+    entry: str
+
+
+def _change_kind(value: Any) -> str:
+    kind = value.get("kind") if isinstance(value, dict) else getattr(value, "kind", None)
+    return kind or "override"
+
+
+#: A change of a session edit, by its `kind`.
+AnySessionChangeView = Annotated[
+    Annotated[SessionChangeView, Tag("override")]
+    | Annotated[ShareComponentView, Tag("share_component")]
+    | Annotated[KeepInThisSessionView, Tag("keep_in_this_session")],
+    Discriminator(_change_kind)]
 
 
 class SessionEditRequest(ApiModel):
@@ -221,7 +256,7 @@ class SessionEditRequest(ApiModel):
 
     session_file: str
     sources: list[EditSource]
-    changes: list[SessionChangeView] = []
+    changes: list[AnySessionChangeView] = []
 
     def domain(self, root) -> session_edit.SessionEdit:
         from naavik.config_files import ConfigSource
@@ -229,10 +264,17 @@ class SessionEditRequest(ApiModel):
         file = _existing(_config_file(self.session_file, root), self.session_file)
         sources = tuple(ConfigSource(str(confined(source.path, [root], what="config")), source.sha256, None)
                         for source in self.sources)
-        overrides = edits.override_entries(change.override.domain() for change in self.changes)
-        return session_edit.SessionEdit(str(file), sources, tuple(
-            session_edit.SessionChange(override, change.scope)
-            for override, change in zip(overrides, self.changes, strict=True)))
+        overrides = iter(edits.override_entries(change.override.domain() for change in self.changes
+                                                if isinstance(change, SessionChangeView)))
+        changes = []
+        for change in self.changes:
+            if isinstance(change, SessionChangeView):
+                changes.append(session_edit.SessionChange(next(overrides), change.scope))
+            elif isinstance(change, ShareComponentView):
+                changes.append(session_edit.ShareComponent.from_mapping(change.model_dump(exclude_none=True)))
+            else:
+                changes.append(session_edit.KeepInThisSession.from_mapping(change.model_dump()))
+        return session_edit.SessionEdit(str(file), sources, tuple(changes))
 
 
 class PlacedChangeView(ApiModel):
@@ -334,22 +376,42 @@ def session_types():
 
 
 class NewSession(ApiModel):
-    """A new session file: `<layout.sessions>/<name>.yaml` (`name` may hold
-    folders), with its `session_type` and `session_config`."""
+    """A new session file: `<campaign>/sessions/<name>.yaml` (`name` may
+    hold folders), with its `session_type` and `session_config`; `campaign`
+    None: the default campaign (made when first used)."""
 
     name: str
     session_type: str = "training"
     session_config: dict[str, Any]
+    campaign: str | None = None
+
+
+class SessionConfigDescriptionView(FromDomain):
+    """What a `session_config` holds (`session.config.SessionConfigDescription`):
+    the fields it must give, those it may give (with the default used
+    otherwise), and those of which it gives exactly one (how long it runs)."""
+
+    required: list[str]
+    optional: dict[str, Any]
+    run_length: list[str]
+
+
+@domain_route(router, "/session-config", SessionConfigDescriptionView)
+def session_config_description():
+    """What a `session_config` holds (`describe_session_config`)."""
+    from naavik.session.config import describe_session_config
+
+    return describe_session_config()
 
 
 @router.post("/sessions/new", response_model=Saved, status_code=201)
 def new_session(body: NewSession, request: Request) -> Any:
-    """Write a new session file where the project's layout says
+    """Write a new session file in its campaign
     (`new_files.new_session_file`; never over an existing file, never one
     the editor may not write)."""
     from naavik.config_files.new_files import new_session_file
 
     root = _root(request)
     written = new_session_file(root, body.name, body.session_config, session_type=body.session_type,
-                               may_write=lambda file: writable_path(file, root))
+                               campaign=body.campaign, may_write=lambda file: writable_path(file, root))
     return Saved(path=_shown(written.path, root), sha256=written.sha256)

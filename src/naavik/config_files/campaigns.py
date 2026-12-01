@@ -216,6 +216,34 @@ def campaign_contents(root: str | os.PathLike, *, kinds=None) -> list[CampaignCo
     return contents
 
 
+@dataclass(frozen=True)
+class FilesOutsideCampaigns:
+    """The repository's config files in no campaign: its shared components
+    (`<layout.shared_components>/` at its root, shared by every campaign),
+    and its sessions, missions and fragments elsewhere (made before
+    campaigns: the files to move into one, `moves`). Paths from its root."""
+
+    shared_components: tuple[str, ...]
+    in_no_campaign: tuple[str, ...]
+
+
+def files_outside_campaigns(root: str | os.PathLike, *, kinds=None) -> FilesOutsideCampaigns:
+    """The config files of the repository at `root` that are in no
+    campaign (`FilesOutsideCampaigns`)."""
+    from naavik.config_files.graph import FRAGMENT, MISSION, OTHER, SESSION, read_config_file_graph
+    from naavik.config_files.new_files import project_layout
+    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
+
+    layout = project_layout(root)
+    graph = read_config_file_graph(root, REPOSITORY_KINDS if kinds is None else kinds)
+    outside = [item for item in graph.files if campaign_of(item.path, layout) is None]
+    return FilesOutsideCampaigns(
+        tuple(item.path for item in outside
+              if in_shared_components(item.path, layout) and item.kind in (FRAGMENT, SESSION, OTHER)),
+        tuple(item.path for item in outside
+              if not in_shared_components(item.path, layout) and item.kind in (SESSION, MISSION, FRAGMENT)))
+
+
 def _in_campaign_folder(path: str, campaign_folder: str, folder: str) -> bool:
     """Whether `path` is inside the campaign's `folder` (`sessions`, ...)."""
     parts, base = PurePosixPath(path).parts, PurePosixPath(campaign_folder).parts

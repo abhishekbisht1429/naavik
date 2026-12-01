@@ -42,7 +42,7 @@
           "missions"
         ],
         "summary": "List Missions",
-        "description": "Every mission launched from here, newest first (`all_hosts`: and\nthose found on every host); `live` adds what each is doing now.",
+        "description": "Every mission launched from here, newest first (`all_hosts`: and\nthose found on every host; `campaign`: only those launched from that\ncampaign's files); `live` adds what each is doing now.",
         "operationId": "list_missions_api_v1_missions_get",
         "parameters": [
           {
@@ -131,6 +131,22 @@
               "type": "integer",
               "default": 50,
               "title": "Limit"
+            }
+          },
+          {
+            "name": "campaign",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
             }
           }
         ],
@@ -2397,13 +2413,45 @@
         }
       }
     },
+    "/api/v1/session-config": {
+      "get": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Session Config Description",
+        "description": "What a `session_config` holds (`describe_session_config`).",
+        "operationId": "session_config_description_api_v1_session_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionConfigDescriptionView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sessions/new": {
       "post": {
         "tags": [
           "sessions"
         ],
         "summary": "New Session",
-        "description": "Write a new session file where the project's layout says\n(`new_files.new_session_file`; never over an existing file, never one\nthe editor may not write).",
+        "description": "Write a new session file in its campaign\n(`new_files.new_session_file`; never over an existing file, never one\nthe editor may not write).",
         "operationId": "new_session_api_v1_sessions_new_post",
         "requestBody": {
           "content": {
@@ -2668,6 +2716,48 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Preview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mission-files/new": {
+      "post": {
+        "tags": [
+          "mission files"
+        ],
+        "summary": "New Mission",
+        "description": "Write a new mission file in its campaign (`new_files.new_mission_file`;\nit runs only its campaign's sessions; never over an existing file,\nnever one the editor may not write). Never committed.",
+        "operationId": "new_mission_api_v1_mission_files_new_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedMission"
                 }
               }
             }
@@ -3592,6 +3682,241 @@
           }
         }
       }
+    },
+    "/api/v1/campaigns": {
+      "get": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "List Campaigns",
+        "description": "Every campaign of the repository, with its files.",
+        "operationId": "list_campaigns_api_v1_campaigns_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CampaignView"
+                  },
+                  "type": "array",
+                  "title": "Response List Campaigns Api V1 Campaigns Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "New Campaign",
+        "description": "Make a campaign (`new_files.new_campaign`; never over an existing one).",
+        "operationId": "new_campaign_api_v1_campaigns_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCampaign"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/campaigns/{name}": {
+      "get": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "Campaign",
+        "description": "One campaign, with its files.",
+        "operationId": "campaign_api_v1_campaigns__name__get",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/outside-campaigns": {
+      "get": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "Outside Campaigns",
+        "description": "The repository's config files in no campaign.",
+        "operationId": "outside_campaigns_api_v1_outside_campaigns_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideCampaignsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/campaign-moves/plan": {
+      "post": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "Plan Campaign Move",
+        "description": "What moving the files into the campaign would do; nothing is written.",
+        "operationId": "plan_campaign_move_api_v1_campaign_moves_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignMovePlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/campaign-moves": {
+      "post": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "Move Into Campaign",
+        "description": "Move the files into the campaign: every file written or none, then\nthe moved files removed (refused when the plan has problems, or a file\nis one the editor never writes). Never commits.",
+        "operationId": "move_into_campaign_api_v1_campaign_moves_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignMovePlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3930,6 +4255,139 @@
           "stats"
         ],
         "title": "BandPointView"
+      },
+      "CampaignMove": {
+        "properties": {
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Paths"
+          },
+          "campaign": {
+            "type": "string",
+            "title": "Campaign"
+          }
+        },
+        "type": "object",
+        "required": [
+          "paths",
+          "campaign"
+        ],
+        "title": "CampaignMove",
+        "description": "Files that are in no campaign (the repository's paths), and the\ncampaign to move them into."
+      },
+      "CampaignMovePlanView": {
+        "properties": {
+          "campaign": {
+            "type": "string",
+            "title": "Campaign"
+          },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/FileMoveView"
+            },
+            "type": "array",
+            "title": "Moves"
+          },
+          "rewritten": {
+            "items": {
+              "$ref": "#/components/schemas/RewrittenName"
+            },
+            "type": "array",
+            "title": "Rewritten"
+          },
+          "would_write": {
+            "items": {
+              "$ref": "#/components/schemas/FileText"
+            },
+            "type": "array",
+            "title": "Would Write"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          },
+          "movable": {
+            "type": "boolean",
+            "title": "Movable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "campaign",
+          "moves",
+          "rewritten",
+          "would_write",
+          "problems",
+          "movable"
+        ],
+        "title": "CampaignMovePlanView",
+        "description": "What the move does (`moves.MovePlan`): each file's move, each name\nrewritten, every file's new text, and why it cannot be done."
+      },
+      "CampaignView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "folder": {
+            "type": "string",
+            "title": "Folder"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "sessions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sessions"
+          },
+          "missions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missions"
+          },
+          "shared_components": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Shared Components"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "folder",
+          "problem",
+          "sessions",
+          "missions",
+          "shared_components"
+        ],
+        "title": "CampaignView",
+        "description": "A campaign (`campaigns.CampaignContents`): its name (its folder's),\ndescription, folder, why it cannot be used (`problem`), and its files:\nsession files, mission files, shared components (its own)."
       },
       "CancelDone": {
         "properties": {
@@ -5892,6 +6350,24 @@
         "title": "FetchSummary",
         "description": "What a fetch would copy (`actions.experiments.FetchPlan`)."
       },
+      "FileMoveView": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "destination": {
+            "type": "string",
+            "title": "Destination"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "destination"
+        ],
+        "title": "FileMoveView"
+      },
       "FileText": {
         "properties": {
           "path": {
@@ -6427,6 +6903,26 @@
         ],
         "title": "JobUsageView",
         "description": "One of this user's jobs or job elements queued or running there\n(`actions.hosts.JobUsage`), with the mission, job node and experiment a\nreceipt here records."
+      },
+      "KeepInThisSessionView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "keep_in_this_session",
+            "title": "Kind"
+          },
+          "entry": {
+            "type": "string",
+            "title": "Entry"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "entry"
+        ],
+        "title": "KeepInThisSessionView",
+        "description": "Write a component's entry into the session's own file as the session\ngets it now (`session_edit.KeepInThisSession`)."
       },
       "LaunchDone": {
         "properties": {
@@ -7045,6 +7541,17 @@
             },
             "type": "array",
             "title": "Attempts"
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign"
           }
         },
         "type": "object",
@@ -7062,7 +7569,8 @@
           "submitted_from",
           "now",
           "problem",
-          "attempts"
+          "attempts",
+          "campaign"
         ],
         "title": "Mission",
         "description": "A launched mission (`services.batches.BatchView`)."
@@ -7519,6 +8027,56 @@
         ],
         "title": "MissionStatus"
       },
+      "NewCampaign": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "NewCampaign",
+        "description": "A new campaign: `<layout.campaigns>/<name>/campaign.yaml`."
+      },
+      "NewMission": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "mission": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Mission"
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "mission"
+        ],
+        "title": "NewMission",
+        "description": "A new mission file: `<campaign>/missions/<name>.yaml` (`name` may\nhold folders) holding `mission`; `campaign` None: the default campaign\n(made when first used)."
+      },
       "NewSession": {
         "properties": {
           "name": {
@@ -7534,6 +8092,17 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Session Config"
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign"
           }
         },
         "type": "object",
@@ -7542,7 +8111,7 @@
           "session_config"
         ],
         "title": "NewSession",
-        "description": "A new session file: `<layout.sessions>/<name>.yaml` (`name` may hold\nfolders), with its `session_type` and `session_config`."
+        "description": "A new session file: `<campaign>/sessions/<name>.yaml` (`name` may\nhold folders), with its `session_type` and `session_config`; `campaign`\nNone: the default campaign (made when first used)."
       },
       "OperationView": {
         "properties": {
@@ -7691,6 +8260,31 @@
         ],
         "title": "OperationView",
         "description": "An operation (`naavik.bridge.operations.Operation`)."
+      },
+      "OutsideCampaignsView": {
+        "properties": {
+          "shared_components": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Shared Components"
+          },
+          "in_no_campaign": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "In No Campaign"
+          }
+        },
+        "type": "object",
+        "required": [
+          "shared_components",
+          "in_no_campaign"
+        ],
+        "title": "OutsideCampaignsView",
+        "description": "The repository's config files in no campaign\n(`campaigns.FilesOutsideCampaigns`): its shared components, shared by\nevery campaign, and the sessions, missions and fragments to move into\none."
       },
       "Override-Input": {
         "properties": {
@@ -8628,6 +9222,30 @@
         "title": "ResumedExperiment",
         "description": "An experiment a resume starts (`services.resume.Candidate`)."
       },
+      "RewrittenName": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "old": {
+            "type": "string",
+            "title": "Old"
+          },
+          "new": {
+            "type": "string",
+            "title": "New"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "old",
+          "new"
+        ],
+        "title": "RewrittenName",
+        "description": "In `file` (where it is after the move), the name `old` becomes `new`."
+      },
       "Role": {
         "properties": {
           "name": {
@@ -9175,6 +9793,12 @@
       },
       "SessionChangeView": {
         "properties": {
+          "kind": {
+            "type": "string",
+            "const": "override",
+            "title": "Kind",
+            "default": "override"
+          },
           "override": {
             "$ref": "#/components/schemas/Override-Input"
           },
@@ -9193,7 +9817,7 @@
           "override"
         ],
         "title": "SessionChangeView",
-        "description": "One change (`session_edit.SessionChange`): an override, and where it\napplies -- `this_session` (the session's own file) or `shared` (the file\nthat sets the value now, so every session including it)."
+        "description": "One change (`session_edit.SessionChange`): an override, and where it\napplies -- `this_session` (the session's own file) or `shared` (the file\nthat sets the value now, so every session including it). `kind` may be\nleft out (a change without one is an override)."
       },
       "SessionCheckView": {
         "properties": {
@@ -9243,6 +9867,37 @@
         ],
         "title": "SessionComponentView",
         "description": "A component the session lists (`edits.SessionComponent`): its\ninstance name (its key), the registered component that implements it\n(the catalog's `name`), and the keys to its entry."
+      },
+      "SessionConfigDescriptionView": {
+        "properties": {
+          "required": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Required"
+          },
+          "optional": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Optional"
+          },
+          "run_length": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Run Length"
+          }
+        },
+        "type": "object",
+        "required": [
+          "required",
+          "optional",
+          "run_length"
+        ],
+        "title": "SessionConfigDescriptionView",
+        "description": "What a `session_config` holds (`session.config.SessionConfigDescription`):\nthe fields it must give, those it may give (with the default used\notherwise), and those of which it gives exactly one (how long it runs)."
       },
       "SessionCurveView": {
         "properties": {
@@ -9349,7 +10004,17 @@
           },
           "changes": {
             "items": {
-              "$ref": "#/components/schemas/SessionChangeView"
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SessionChangeView"
+                },
+                {
+                  "$ref": "#/components/schemas/ShareComponentView"
+                },
+                {
+                  "$ref": "#/components/schemas/KeepInThisSessionView"
+                }
+              ]
             },
             "type": "array",
             "title": "Changes",
@@ -9595,6 +10260,46 @@
         ],
         "title": "SessionText",
         "description": "A whole session as YAML text (as the editor's YAML view has it),\nedited over `edit`'s base: the overrides `edit` has are not used, the\ntext is the session."
+      },
+      "ShareComponentView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "share_component",
+            "title": "Kind"
+          },
+          "entry": {
+            "type": "string",
+            "title": "Entry"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "campaign",
+              "repository"
+            ],
+            "title": "Level"
+          },
+          "fragment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fragment"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "entry",
+          "level"
+        ],
+        "title": "ShareComponentView",
+        "description": "Move a component's entry from the session's own file into a new\nfragment of its campaign's (`campaign`) or the repository's\n(`repository`) shared components (`session_edit.ShareComponent`);\n`fragment`: its name there (default `<entry>.yaml`)."
       },
       "SkippedExperiment": {
         "properties": {

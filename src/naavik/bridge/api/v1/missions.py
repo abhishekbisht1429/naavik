@@ -56,6 +56,9 @@ class Mission(FromDomain):
     problem: str | None
     #: Every `resume` of it: attempt, status, and its experiments.
     attempts: list[dict[str, Any]]
+    #: The campaign of the file it was launched from; None outside
+    #: campaigns, or when that cannot be known.
+    campaign: str | None
 
 
 class UnreachableHost(FromDomain):
@@ -131,13 +134,14 @@ class ExperimentDetail(Reported):
 @domain_route(router, "/missions", MissionList)
 def list_missions(since: str | None = None, name: str | None = None, live: bool = False,
                   active: bool = False, all_hosts: bool = False, cursor: str | None = None,
-                  limit: int = Query(50), reading: Reading = Depends()):
+                  limit: int = Query(50), campaign: str | None = None, reading: Reading = Depends()):
     """Every mission launched from here, newest first (`all_hosts`: and
-    those found on every host); `live` adds what each is doing now."""
+    those found on every host; `campaign`: only those launched from that
+    campaign's files); `live` adds what each is doing now."""
     from naavik.launcher.actions.listing import list_missions as listed
 
     found = listed(**reading.arguments, since=since, name=name, live=live, active=active,
-                   all_hosts=all_hosts)
+                   all_hosts=all_hosts, campaign=campaign)
     items, next_cursor = page(found.views, lambda view: view.batch_id, cursor=cursor, limit=limit)
     return {"items": items, "next_cursor": next_cursor,
             "unreachable_hosts": found.unreachable_hosts}

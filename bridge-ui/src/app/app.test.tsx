@@ -33,6 +33,7 @@ function mission(id: string, overrides: Partial<Model<"Mission">> = {}): Model<"
     now: null,
     problem: null,
     attempts: [],
+    campaign: null,
     ...overrides,
   };
 }
