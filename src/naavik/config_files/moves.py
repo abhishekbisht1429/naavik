@@ -1,0 +1,291 @@
+"""Moving files that are in no campaign into one, with every reference to
+them and from them rewritten.
+
+A repository made before campaigns has its session and mission files in
+`layout.sessions` / `layout.missions` and its fragments where its sessions
+include them. `plan_move` says where each file goes in the campaign:
+
+- a session file: `<campaign>/sessions/`, its path below `layout.sessions`
+  kept (`configs/vit/small.yaml` -> `.../sessions/vit/small.yaml`);
+- a mission file: `<campaign>/missions/`, its path below `layout.missions`
+  kept;
+- a fragment (a file sessions include): the campaign's
+  `<layout.shared_components>/`, its path below `layout.sessions` kept.
+
+Every reference that names a moved file, or that a moved file makes, is
+rewritten: `includes` are relative to the file naming them, so both sides
+can change; a mission's `config_file(s)` are written from the repository's
+root. The plan is refused when the moved files would break the rule of
+what a campaign's files may name (`campaigns.reference_allowed`): a session
+moved without a fragment that another session outside the campaign also
+includes, for one. Every session the move touches must load as it does now.
+
+`move_into_campaign` writes the moved files and the rewritten ones, all or
+none, then removes the files moved. It never commits.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import posixpath
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+
+from naavik.config_files.campaigns import (
+    campaign_folder,
+    campaign_of,
+    in_shared_components,
+    reference_allowed,
+)
+from naavik.config_files.graph import (
+    FRAGMENT,
+    MISSING,
+    MISSION,
+    SESSION,
+    ConfigFileGraph,
+    Reference,
+    read_config_file_graph,
+)
+from naavik.config_files.loading import ConfigFileError, LocalFiles, load_session
+from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
+
+#: The kinds of file a move takes into a campaign, and the campaign folder each goes in.
+_MOVED_KINDS = (SESSION, MISSION, FRAGMENT)
+
+
+@dataclass(frozen=True)
+class FileMove:
+    """One file moved: from `source` to `destination` (both from the
+    repository's root)."""
+
+    source: str
+    destination: str
+
+
+@dataclass(frozen=True)
+class MovePlan:
+    """What moving files into `campaign` would do: `moves`, each file whose
+    references change and how (`rewritten`: file -> (old name, new name)
+    pairs, under its path after the move), each file's text to write
+    (`would_write`, by path from the root after the move; the campaign
+    file first when the default campaign is made), and why it cannot be
+    done (`problems`)."""
+
+    campaign: str
+    moves: tuple[FileMove, ...]
+    rewritten: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
+    would_write: dict[str, bytes] = field(default_factory=dict)
+    problems: tuple[Problem, ...] = ()
+    #: The content hash of each file read (moved or rewritten), as planned.
+    read: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def movable(self) -> bool:
+        return not self.problems
+
+
+def plan_move(root: str | os.PathLike, paths: Sequence[str], campaign: str, *,
+              kinds=None) -> MovePlan:
+    """What moving the files at `paths` (from the repository's root) into
+    `campaign` would write (nothing is written). `campaign`: one that exists,
+    or the default one (made by the move). `kinds`: the repository's kinds of
+    config file (`REPOSITORY_KINDS` by default)."""
+    from naavik.config_files import writing
+    from naavik.config_files.new_files import campaign_files_to_write, project_layout
+    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
+    from naavik.launcher.ports.repository import GitRepository
+
+    repository = Path(GitRepository(root).root)
+    layout = project_layout(repository)
+    graph = read_config_file_graph(repository, REPOSITORY_KINDS if kinds is None else kinds)
+    try:
+        first = campaign_files_to_write(repository, campaign)
+    except PlanError as error:
+        return MovePlan(campaign, (), problems=tuple(error.located))
+
+    problems: list[Problem] = []
+    moves: dict[str, str] = {}
+    for path in dict.fromkeys(PurePosixPath(path).as_posix() for path in paths):
+        destination, refusal = _destination(path, graph, layout, campaign)
+        if refusal is not None:
+            problems.append(Problem(f"{path}: {refusal}", ProblemKind.INVALID_VALUE, Location(file=path)))
+        else:
+            moves[path] = destination
+    taken: dict[str, str] = {}
+    for source, destination in moves.items():
+        if (repository / destination).exists():
+            problems.append(Problem(f"{source}: {destination} exists already; a move never replaces a file",
+                                    ProblemKind.CONFLICT, Location(file=source)))
+        elif destination in taken:
+            problems.append(Problem(f"{source} and {taken[destination]} would both move to {destination}",
+                                    ProblemKind.CONFLICT, Location(file=source)))
+        taken[destination] = source
+    if problems:
+        return MovePlan(campaign, _file_moves(moves), problems=tuple(problems))
+
+    def after(path: str) -> str:
+        return moves.get(path, path)
+
+    touched = [reference for reference in graph.references
+               if (reference.source in moves or reference.target in moves)
+               and graph.file(reference.target) is not None and graph.file(reference.target).kind != MISSING]
+    changes: dict[str, list[tuple[Reference, str]]] = {}
+    for reference in touched:
+        moved = Reference(after(reference.source), after(reference.target), reference.relation, reference.at)
+        if not reference_allowed(moved, layout):
+            problems.append(Problem(
+                f"{reference.source} {reference.relation.name.replace('_', ' ')} {reference.target}: after the "
+                f"move, {moved.source} would name {moved.target}, which a campaign's file may not (move them "
+                "together, or copy the file)", ProblemKind.INVALID_VALUE, Location(file=reference.source)))
+            continue
+        name = (posixpath.relpath(moved.target, posixpath.dirname(moved.source) or ".")
+                if reference.relation.relative_to_source else moved.target)
+        changes.setdefault(reference.source, []).append((reference, name))
+
+    read: dict[str, str] = {}
+    would_write: dict[str, bytes] = {str(path.relative_to(repository)): writing.mapping_text(content)
+                                     for path, content in first.items()}
+    rewritten: dict[str, tuple[tuple[str, str], ...]] = {}
+    for path in dict.fromkeys([*moves, *changes]):
+        data = (repository / path).read_bytes()
+        read[path] = hashlib.sha256(data).hexdigest()
+        pairs = []
+        if changes.get(path):
+            writer, document = writing.round_trip(data.decode("utf-8"))
+            for reference, name in changes[path]:
+                if reference.at is None:
+                    problems.append(Problem(
+                        f"{path} is written with earlier names; save it once in the current form before "
+                        "moving what it names", ProblemKind.INVALID_VALUE, Location(file=path)))
+                    break
+                holder = document
+                for key in reference.at[:-1]:
+                    holder = holder[key]
+                old = holder[reference.at[-1]]
+                if old != name:
+                    holder[reference.at[-1]] = name
+                    pairs.append((str(old), name))
+            data = writing.dumped(writer, document) if pairs else data
+        would_write[after(path)] = data
+        if pairs:
+            rewritten[after(path)] = tuple(pairs)
+    if not problems:
+        problems.extend(_sessions_unchanged(repository, graph, moves, would_write))
+    return MovePlan(campaign, _file_moves(moves), rewritten, would_write, tuple(problems), read)
+
+
+def move_into_campaign(root: str | os.PathLike, paths: Sequence[str], campaign: str, *, kinds=None,
+                       may_write: Callable[[str], None] | None = None) -> MovePlan:
+    """Move the files at `paths` into `campaign` as `plan_move` plans it:
+    every file written, or none (a file changed since it was read, one the
+    caller may not write -- `may_write(file)` is asked of each new or
+    rewritten file and of each file removed, before anything is written),
+    then each moved file removed. Refused (PlanError, every problem) when
+    the plan has problems. Returns the plan carried out."""
+    from naavik.config_files import writing
+    from naavik.launcher.ports.repository import GitRepository
+
+    repository = Path(GitRepository(root).root)
+    plan = plan_move(repository, paths, campaign, kinds=kinds)
+    if not plan.movable:
+        raise PlanError(list(plan.problems))
+    sources = {move.source for move in plan.moves}
+    if may_write is not None:
+        for path in [*plan.would_write, *sorted(sources)]:
+            may_write(str(repository / path))
+    # A moved file and the campaign file are new; a rewritten one is replaced as it was read.
+    destinations = {move.destination for move in plan.moves}
+    writes = {str(repository / path): (data, None if path in destinations or path not in plan.read
+                                       else plan.read[path])
+              for path, data in plan.would_write.items()}
+    for source in sources:       # a moved file is removed only as it was read
+        writing.check_target_file(str(repository / source), plan.read[source])
+    made: list[str] = []
+    try:
+        for file, (_, expected) in writes.items():
+            if expected is None:
+                made[:0] = writing.make_folders(os.path.dirname(file))
+        writing.replace_files(writes)
+    except BaseException:
+        writing.remove_empty_folders(made)
+        raise
+    for source in sorted(sources):
+        os.remove(repository / source)
+    return plan
+
+
+def _destination(path: str, graph: ConfigFileGraph, layout, campaign: str) -> tuple[str, str | None]:
+    """Where the file at `path` goes in `campaign`, or why it cannot move."""
+    from naavik.config_files.campaigns import MISSIONS_FOLDER, SESSIONS_FOLDER
+
+    item = graph.file(path)
+    if item is None:
+        return "", "is not a config file of the repository (a session, mission or fragment)"
+    if campaign_of(path, layout) is not None:
+        return "", f"is in the campaign {campaign_of(path, layout)} already"
+    if in_shared_components(path, layout):
+        return "", f"is one of the repository's {layout.shared_components}/, shared by every campaign"
+    if item.kind not in _MOVED_KINDS:
+        return "", f"is a {item.kind} file; only sessions, missions and fragments move into a campaign"
+    home = campaign_folder(layout, campaign)
+    if item.kind == MISSION:
+        return posixpath.join(home, MISSIONS_FOLDER, _below(path, layout.missions)), None
+    folder = SESSIONS_FOLDER if item.kind == SESSION else layout.shared_components
+    return posixpath.join(home, folder, _below(path, layout.sessions)), None
+
+
+def _below(path: str, folder: str) -> str:
+    """`path` without the leading `folder` when it is in it."""
+    parts, prefix = PurePosixPath(path).parts, PurePosixPath(folder).parts
+    return PurePosixPath(*parts[len(prefix):]).as_posix() if parts[:len(prefix)] == prefix and len(
+        parts) > len(prefix) else path
+
+
+def _file_moves(moves: Mapping[str, str]) -> tuple[FileMove, ...]:
+    return tuple(FileMove(source, destination) for source, destination in moves.items())
+
+
+def _sessions_unchanged(repository: Path, graph: ConfigFileGraph, moves: Mapping[str, str],
+                        would_write: Mapping[str, bytes]) -> list[Problem]:
+    """Each session the move touches (moved, or reaching a moved or
+    rewritten file) loads after the move as it does now."""
+    from naavik.config_files.edits import PendingFiles
+
+    touched = set(moves) | {path for path in would_write if path not in moves.values()}
+    reached = touched | {found.path for path in touched for found in graph.affected_by(path)}
+    sessions = {item.path for item in graph.of_kind(SESSION) if item.problem is None and item.path in reached}
+    pending = PendingFiles(LocalFiles(), {str(repository / path): data for path, data in would_write.items()})
+    problems = []
+    for session in sorted(sessions):
+        try:
+            before = load_session(repository / session).session
+        except ConfigFileError:
+            continue
+        moved_to = moves.get(session, session)
+        try:
+            after = load_session(str(repository / moved_to), reader=_Moved(pending, repository, moves)).session
+        except ConfigFileError as error:
+            problems.append(Problem(f"{session} would not load after the move: {error}",
+                                    ProblemKind.INVALID_VALUE, Location(file=session)))
+            continue
+        if after != before:
+            problems.append(Problem(f"{session} would load differently after the move; nothing was moved",
+                                    ProblemKind.INVALID_VALUE, Location(file=session)))
+    return problems
+
+
+class _Moved:
+    """A reader of the repository as the move leaves it: the files to write,
+    and no moved file at its old place."""
+
+    def __init__(self, pending, repository: Path, moves: Mapping[str, str]):
+        self._pending = pending
+        self._gone = {str(repository / source) for source, destination in moves.items()}
+
+    def read(self, path: str) -> bytes | None:
+        return None if path in self._gone else self._pending.read(path)
+
+    def resolve(self, path: str, relative_to: str | None) -> str:
+        return self._pending.resolve(path, relative_to)

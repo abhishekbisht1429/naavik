@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import yaml
@@ -79,6 +79,25 @@ def replace_file(path: str, data: bytes, expected_sha256: str | None) -> str:
         raise
     os.replace(temporary, path)
     return hashlib.sha256(data).hexdigest()
+
+
+def make_folders(folder: str) -> list[str]:
+    """Make `folder` and its missing parents; the folders made, innermost
+    first (remove them in that order to undo)."""
+    missing = []
+    while folder and not os.path.exists(folder):
+        missing.append(folder)
+        folder = os.path.dirname(folder)
+    for each in reversed(missing):
+        os.mkdir(each)
+    return missing
+
+
+def remove_empty_folders(folders: Sequence[str]) -> None:
+    """Remove each folder of `folders` (innermost first) that is empty."""
+    for folder in folders:
+        if os.path.isdir(folder) and not os.listdir(folder):
+            os.rmdir(folder)
 
 
 def replace_files(writes: Mapping[str, tuple[bytes, str | None]]) -> dict[str, str]:

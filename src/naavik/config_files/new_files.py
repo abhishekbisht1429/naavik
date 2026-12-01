@@ -72,12 +72,11 @@ def _write_new(files: Mapping[Path, Mapping], may_write: Callable[[str], None] |
     return written
 
 
-def _in_campaign(repository: Path, campaign: str, folder: str, name: str, what: str) -> tuple[Path, dict[Path, Mapping]]:
-    """Where the new file `name` (with '/' between folders) of the campaign
-    goes, in its `folder` (`sessions`, `missions`), and the campaign file to
-    write first when the default campaign is not made yet. Refused for a
-    name leaving the folder, a campaign that does not exist (other than the
-    default) or cannot be used, or an existing file."""
+def campaign_files_to_write(repository: str | os.PathLike, campaign: str) -> dict[Path, Mapping]:
+    """What must be written before a file goes in `campaign`: nothing for
+    a campaign that exists, the default campaign's campaign file when it is
+    not made yet. Refused (PlanError) for another campaign that does not
+    exist, or one that cannot be used."""
     from naavik.config_files.campaigns import (
         CAMPAIGN_FILE,
         DEFAULT_CAMPAIGN,
@@ -88,24 +87,38 @@ def _in_campaign(repository: Path, campaign: str, folder: str, name: str, what: 
     )
     from naavik.launcher.errors import PlanError, Problem
 
+    if not valid_campaign_name(campaign):
+        raise PlanError([Problem(f"{campaign!r} is not a campaign's name")])
+    repository = Path(repository)
+    layout = project_layout(repository)
+    known = {item.name: item for item in read_campaigns(repository, layout)}
+    if campaign in known:
+        if known[campaign].problem is not None:
+            raise PlanError([Problem(known[campaign].problem)])
+        return {}
+    if campaign != DEFAULT_CAMPAIGN:
+        raise PlanError([Problem(f"there is no campaign {campaign} (campaigns: "
+                                 f"{', '.join(sorted(known)) or 'none'}); make it first")])
+    home = repository / campaign_folder(layout, campaign)
+    return {home / CAMPAIGN_FILE: Campaign(
+        campaign, "The default campaign: new files go here when no campaign is named.", str(home)).to_mapping()}
+
+
+def _in_campaign(repository: Path, campaign: str, folder: str, name: str, what: str) -> tuple[Path, dict[Path, Mapping]]:
+    """Where the new file `name` (with '/' between folders) of the campaign
+    goes, in its `folder` (`sessions`, `missions`), and the campaign file to
+    write first when the default campaign is not made yet. Refused for a
+    name leaving the folder, a campaign that does not exist (other than the
+    default) or cannot be used, or an existing file."""
+    from naavik.config_files.campaigns import campaign_folder
+    from naavik.launcher.errors import PlanError, Problem
+
     parts = name.removesuffix(".yaml").split("/") if isinstance(name, str) else []
     if not parts or any(part in ("", ".", "..") for part in parts) or name.startswith("/"):
         raise PlanError([Problem(f"a new {what}'s name is a file name inside the {folder} folder, "
                                  f"with '/' between folders (such as 'vit/base'); got {name!r}")])
-    if not valid_campaign_name(campaign):
-        raise PlanError([Problem(f"{campaign!r} is not a campaign's name")])
     layout = project_layout(repository)
-    first: dict[Path, Mapping] = {}
-    known = {item.name: item for item in read_campaigns(repository, layout)}
-    if campaign not in known:
-        if campaign != DEFAULT_CAMPAIGN:
-            raise PlanError([Problem(f"there is no campaign {campaign} (campaigns: "
-                                     f"{', '.join(sorted(known)) or 'none'}); make it first")])
-        home = repository / campaign_folder(layout, campaign)
-        first[home / CAMPAIGN_FILE] = Campaign(
-            campaign, "The default campaign: new files go here when no campaign is named.", str(home)).to_mapping()
-    elif known[campaign].problem is not None:
-        raise PlanError([Problem(known[campaign].problem)])
+    first = campaign_files_to_write(repository, campaign)
     target = repository / campaign_folder(layout, campaign) / folder / Path(*parts[:-1], f"{parts[-1]}.yaml")
     if target.exists():
         raise PlanError([Problem(f"{target} already exists; a new {what} never replaces a file")])

@@ -267,26 +267,13 @@ def save_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None
     try:
         for file in plan.would_write:
             if file not in hashes:
-                made.extend(_make_folders(os.path.dirname(file)))
+                made[:0] = writing.make_folders(os.path.dirname(file))
         written = writing.replace_files({file: (data, hashes.get(file))
                                          for file, data in plan.would_write.items()})
     except BaseException:
-        for folder in reversed(made):
-            if os.path.isdir(folder) and not os.listdir(folder):
-                os.rmdir(folder)
+        writing.remove_empty_folders(made)
         raise
     return tuple(ConfigSource(file, sha256, None) for file, sha256 in written.items())
-
-
-def _make_folders(folder: str) -> list[str]:
-    """Make `folder` and its missing parents; the folders made, outermost first."""
-    missing = []
-    while folder and not os.path.exists(folder):
-        missing.append(folder)
-        folder = os.path.dirname(folder)
-    for each in reversed(missing):
-        os.mkdir(each)
-    return list(reversed(missing))
 
 
 class _Repository:

@@ -75,6 +75,26 @@ reference that crosses a campaign's edge, at the path that names the file
 refuse a mission or session that reads one, before any host is asked. To
 use another campaign's file, copy it, or move it into the campaign.
 
+**Moving files into a campaign.** A repository made before campaigns has
+its sessions in `layout.sessions`, its missions in `layout.missions`, and
+its fragments where its sessions include them.
+`naavik.config_files.moves.plan_move(root, paths, campaign)` says where
+each goes: a session to the campaign's `sessions/`, a mission to its
+`missions/`, a fragment to its `shared-components/`, each keeping its path
+below `layout.sessions` (missions: `layout.missions`). Every reference
+naming a moved file, and every one a moved file makes, is rewritten
+(`includes` are relative to the file naming them; a mission's
+`config_file(s)` are from the repository's root). The plan says the moves
+(`moves`), each rewritten name (`rewritten`) and each file's new text
+(`would_write`), and writes nothing. It is refused when the result would
+break what a campaign's files may name (move the files together, or copy
+the shared one), for a file in a campaign or the repository's shared
+components, for one that is not a session, mission or fragment, and when
+a destination exists; every session the move touches must load as it
+does now. `move_into_campaign(root, paths, campaign)` writes every file or
+none, then removes the moved files (never commits). The default campaign
+is made by a move into it.
+
 **A launch's campaign** is the campaign of the file it was launched from,
 read from what its receipt already records (`manifest`: the mission file's
 path, or `naavik launch --session PATH`'s; `repository`): so receipts
