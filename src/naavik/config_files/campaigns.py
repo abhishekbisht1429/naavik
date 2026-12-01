@@ -1,0 +1,228 @@
+"""Campaigns: the missions of one purpose, with the session files and
+shared component configurations they are made from.
+
+A campaign is a folder, `<layout.campaigns>/<name>/`, holding its campaign
+file (`campaign.yaml`: its `description`), its `sessions/`, its
+`missions/`, and its shared component configurations
+(`<layout.shared_components>/`). Its folder's name is its name. Which
+campaign a file is in is decided by the file's path alone
+(`campaign_of`): nothing else records it.
+
+Problems are data, never raised: a campaign folder without a campaign
+file, a campaign file that cannot be read, a key it does not know.
+
+**What a file may name** (`campaign_problems`): a campaign's files name
+only files of their own campaign and the repository's shared component
+configurations (`<layout.shared_components>/` at its root); those name only
+each other; files outside campaigns name only files outside campaigns.
+Every file may name the project file and the requirements it installs.
+A file moves into a campaign with the references to it (`moves`).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from naavik.config_files.graph import INSTALLS, MISSING, USES_PROJECT, ConfigFileGraph, NamedFile, Reference
+from naavik.launcher.config.schema import Layout
+from naavik.launcher.errors import Item, Location, Problem, ProblemKind
+
+#: The kind of a campaign file in the config file graph.
+CAMPAIGN = "campaign"
+#: The campaign file's name, in the campaign's folder.
+CAMPAIGN_FILE = "campaign.yaml"
+#: The campaign new files go in when none is named.
+DEFAULT_CAMPAIGN = "scratch"
+#: A campaign's own folders.
+SESSIONS_FOLDER = "sessions"
+MISSIONS_FOLDER = "missions"
+#: The keys a campaign file may hold.
+CAMPAIGN_FILE_KEYS = frozenset({"description"})
+#: A campaign's name: its folder's name.
+_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
+@dataclass(frozen=True)
+class Campaign:
+    """One campaign: its `name` (its folder's), its `description`, its
+    `folder` (from the repository's root), and why it cannot be used
+    (`problem`; None when it can)."""
+
+    name: str
+    description: str
+    folder: str
+    problem: str | None = None
+
+    def to_mapping(self) -> dict[str, Any]:
+        """Its campaign file's content."""
+        return {"description": self.description}
+
+    @classmethod
+    def from_mapping(cls, name: str, folder: str, content: Any) -> Campaign:
+        """The campaign whose campaign file reads as `content`; a file it
+        cannot be made from gives a campaign with its `problem`."""
+        if not isinstance(content, Mapping):
+            return cls(name, "", folder, f"{folder}/{CAMPAIGN_FILE} must be a mapping")
+        unknown = sorted(str(key) for key in content if key not in CAMPAIGN_FILE_KEYS)
+        if unknown:
+            return cls(name, "", folder, f"{folder}/{CAMPAIGN_FILE} has keys it does not know: "
+                                         f"{', '.join(unknown)} (known: {', '.join(sorted(CAMPAIGN_FILE_KEYS))})")
+        description = content.get("description", "")
+        if not isinstance(description, str):
+            return cls(name, "", folder, f"{folder}/{CAMPAIGN_FILE}: description must be text")
+        return cls(name, description, folder)
+
+
+def valid_campaign_name(name: str) -> bool:
+    """Whether `name` can name a campaign: one folder name of letters,
+    digits, `_`, `.` and `-`, starting with a letter or digit."""
+    return isinstance(name, str) and _NAME.fullmatch(name) is not None
+
+
+def campaign_folder(layout: Layout, name: str) -> str:
+    """The folder of the campaign `name`, from the repository's root."""
+    return f"{layout.campaigns}/{name}"
+
+
+def campaign_of(path: str, layout: Layout) -> str | None:
+    """The campaign the file at `path` (from the repository's root, with
+    `/`) is in; None outside every campaign."""
+    parts = PurePosixPath(path).parts
+    folder = PurePosixPath(layout.campaigns).parts
+    inside = parts[len(folder):]
+    if tuple(parts[:len(folder)]) != tuple(folder) or len(inside) < 2:
+        return None
+    return inside[0] if valid_campaign_name(inside[0]) else None
+
+
+def in_shared_components(path: str, layout: Layout) -> bool:
+    """Whether the file at `path` is one of the repository's shared
+    component configurations (in `<layout.shared_components>/` at its
+    root; a campaign's own are in its campaign)."""
+    parts = PurePosixPath(path).parts
+    return len(parts) > 1 and parts[0] == layout.shared_components
+
+
+def _place(path: str, layout: Layout) -> str:
+    """Where a file is, in words, for a refusal."""
+    campaign = campaign_of(path, layout)
+    if campaign is not None:
+        return f"campaign {campaign}"
+    if in_shared_components(path, layout):
+        return f"the repository's {layout.shared_components}/"
+    return "no campaign"
+
+
+def _allowed(reference: Reference, layout: Layout) -> bool:
+    if reference.relation in (USES_PROJECT, INSTALLS):
+        return True
+    source, target = reference.source, reference.target
+    source_campaign, target_campaign = campaign_of(source, layout), campaign_of(target, layout)
+    if in_shared_components(source, layout):
+        return in_shared_components(target, layout)
+    if in_shared_components(target, layout):
+        return True
+    return source_campaign == target_campaign
+
+
+def campaign_problems(graph: ConfigFileGraph, layout: Layout, *,
+                      starting_at: str | None = None) -> list[Problem]:
+    """The references of `graph` that cross a campaign's edge (the rule
+    above), each at the path naming the file. `starting_at`: only the
+    references reached from that file (what launching it reads); None:
+    every reference."""
+    references = graph.references if starting_at is None else _reached(graph, starting_at)
+    problems = []
+    for reference in references:
+        target = graph.file(reference.target)
+        if (target is not None and target.kind == MISSING) or _allowed(reference, layout):
+            continue
+        path = () if reference.at is None else tuple(
+            Item(key) if isinstance(key, int) else key for key in reference.at)
+        problems.append(Problem(
+            f"{reference.source} ({_place(reference.source, layout)}) {reference.relation.name.replace('_', ' ')} "
+            f"{reference.target} ({_place(reference.target, layout)}): a campaign's files name only "
+            f"files of their own campaign and the repository's {layout.shared_components}/; copy the "
+            "file, or move it into the campaign",
+            ProblemKind.INVALID_VALUE, Location(reference.source, path)))
+    return problems
+
+
+def _reached(graph: ConfigFileGraph, start: str) -> list[Reference]:
+    found: list[Reference] = []
+    seen = {start}
+    waiting = [start]
+    while waiting:
+        for reference in graph.uses(waiting.pop()):
+            found.append(reference)
+            if reference.target not in seen:
+                seen.add(reference.target)
+                waiting.append(reference.target)
+    return found
+
+
+def refuse_crossing_campaigns(root: str | os.PathLike, path: str) -> None:
+    """Raise PlanError naming each reference that launching the file at
+    `path` (from the repository's root) reads and that crosses a
+    campaign's edge; nothing when none does."""
+    from naavik.config_files.graph import read_config_file_graph
+    from naavik.config_files.new_files import project_layout
+    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
+    from naavik.launcher.errors import PlanError
+
+    problems = campaign_problems(read_config_file_graph(root, REPOSITORY_KINDS), project_layout(root),
+                                 starting_at=path)
+    if problems:
+        raise PlanError(problems)
+
+
+def read_campaigns(root: str | os.PathLike, layout: Layout) -> list[Campaign]:
+    """Every campaign of the repository at `root` (sorted by name): each
+    folder of `layout.campaigns`, with its problem when its campaign file
+    is missing or cannot be used."""
+    import yaml
+
+    base = Path(root) / layout.campaigns
+    if not base.is_dir():
+        return []
+    campaigns = []
+    for entry in sorted(base.iterdir()):
+        if not entry.is_dir() or entry.name.startswith("."):
+            continue
+        folder = campaign_folder(layout, entry.name)
+        if not valid_campaign_name(entry.name):
+            campaigns.append(Campaign(entry.name, "", folder, f"{folder}: not a campaign name (letters, "
+                                                              "digits, _ . -, starting with a letter or digit)"))
+            continue
+        file = entry / CAMPAIGN_FILE
+        if not file.is_file():
+            campaigns.append(Campaign(entry.name, "", folder, f"{folder} has no {CAMPAIGN_FILE}"))
+            continue
+        try:
+            content = yaml.safe_load(file.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError) as error:
+            campaigns.append(Campaign(entry.name, "", folder, f"{folder}/{CAMPAIGN_FILE} cannot be read: {error}"))
+            continue
+        campaigns.append(Campaign.from_mapping(entry.name, folder, {} if content is None else content))
+    return campaigns
+
+
+class _CampaignFiles:
+    """The campaign files, as a kind of the config file graph: a file named
+    `campaign.yaml` whose top is a mapping. It names no other file."""
+
+    name = CAMPAIGN
+
+    def recognizes(self, path: str, top: Any) -> bool:
+        return PurePosixPath(path).name == CAMPAIGN_FILE and (top is None or isinstance(top, Mapping))
+
+    def references(self, path: str, top: Any) -> list[NamedFile]:
+        return []
+
+
+CAMPAIGN_FILES = _CampaignFiles()

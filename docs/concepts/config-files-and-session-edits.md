@@ -21,6 +21,7 @@ anything you write against the Python API below.
   | `fragment` | a file some session or fragment `includes` |
   | `mission` | a [mission file](../reference/mission-files.md#mission-files) |
   | `project` | a [project file](../reference/mission-files.md#the-project-file) |
+  | `campaign` | a campaign file, `campaign.yaml` in a campaign's folder (its `description`) |
   | `requirements` | a requirements file a project file installs |
   | `other` | a mapping nothing recognizes or references |
   | `missing` | named by another file, not there |
@@ -41,7 +42,38 @@ through another fragment) and the missions that run them. That set is what
 
 The kinds are passed explicitly (`kinds=`); the launcher's
 `naavik.launcher.config.config_file_kinds.REPOSITORY_KINDS` are the mission
-and project kinds, recognized by the same parser `naavik launch` uses.
+and project kinds, recognized by the same parser `naavik launch` uses, and
+the campaign kind (`naavik.config_files.campaigns`).
+
+## Campaigns
+
+A **campaign** is the missions of one purpose, with the session files and
+shared component configurations they are made from: a folder
+`<layout.campaigns>/<name>/` (its folder's name is its name) holding
+
+- `campaign.yaml`: its `description` (no other key);
+- `sessions/` and `missions/`: its session and mission files;
+- `<layout.shared_components>/`: component configurations its sessions
+  share.
+
+The repository's own `<layout.shared_components>/`, at its root, is shared
+by every campaign. Which campaign a file is in is decided by its path
+alone: `naavik.config_files.campaigns.campaign_of(path, layout)`.
+`read_campaigns(root, layout)` lists them, each with why it cannot be used
+when its campaign file is missing or malformed (data, never raised).
+
+**What a file may name.** A campaign's files name only files of their own
+campaign and the repository's shared components; the repository's shared
+components name only each other; files outside campaigns name only files
+outside campaigns (and the repository's shared components). Any file may
+name the project file and the requirements it installs. So a campaign's
+mission runs only its own campaign's sessions, and a campaign never
+depends on another's files. `campaign_problems(graph, layout)` lists every
+reference that crosses a campaign's edge, at the path that names the file
+(kind `invalid_value`; `starting_at=PATH`: only what PATH reads).
+`naavik validate`, `render` and `launch`, and `naavik launch --session`,
+refuse a mission or session that reads one, before any host is asked. To
+use another campaign's file, copy it, or move it into the campaign.
 
 ## The execution graph as data
 

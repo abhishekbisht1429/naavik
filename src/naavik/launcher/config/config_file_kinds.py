@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from naavik.config_files.campaigns import CAMPAIGN_FILES
 from naavik.config_files.graph import (
     INSTALLS,
     MISSION,
@@ -96,4 +97,4 @@ class _ProjectFile:
 MISSION_FILES: ConfigFileKind = _MissionFiles()
 PROJECT_FILES: ConfigFileKind = _ProjectFile()
 #: The kinds of a repository's config files besides sessions and fragments.
-REPOSITORY_KINDS: tuple[ConfigFileKind, ...] = (MISSION_FILES, PROJECT_FILES)
+REPOSITORY_KINDS: tuple[ConfigFileKind, ...] = (MISSION_FILES, PROJECT_FILES, CAMPAIGN_FILES)

@@ -24,9 +24,10 @@ Problems are data, never raised: a file two kinds claim, includes forming
 a cycle, a path that leaves the repository, a named file that is not
 there, a mission running a file that is not a session.
 
-Sessions and fragments are this package's own kinds; the launcher's are
-passed in explicitly (`naavik.launcher.config.config_file_kinds.
-REPOSITORY_KINDS`), so this module never imports the launcher's schema.
+Sessions and fragments are this package's own kinds; the others (the
+launcher's mission and project files, campaign files) are passed in
+explicitly (`naavik.launcher.config.config_file_kinds.REPOSITORY_KINDS`),
+so this module never imports the launcher's schema.
 """
 
 from __future__ import annotations

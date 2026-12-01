@@ -147,6 +147,7 @@ def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, rep
     """Compile a committed mission file for `profile`'s host (every check;
     nothing is staged). `jobs` / `recipes` select part of it."""
     # Imported here so the command line's `--help` stays fast.
+    from naavik.config_files.campaigns import refuse_crossing_campaigns
     from naavik.launcher.compile.compiler import Selection, compile_plan
 
     check(cancellation, "compiling the mission")
@@ -154,6 +155,9 @@ def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, rep
     mission_file = Path(mission_file).resolve()
     repository = GitRepository(mission_file.parent)
     manifest_path = mission_file.relative_to(repository.root.resolve()).as_posix()
+    # A campaign's mission runs only its own campaign's sessions (and they
+    # include only its own and the repository's shared components).
+    refuse_crossing_campaigns(repository.root, manifest_path)
     compiled = compile_plan(
         manifest_path=manifest_path,
         repository=repository,
@@ -297,6 +301,7 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     `overrides` (the command line's). `fetch_here`: data the host uploads
     is fetched on this machine when it is missing (False: only checked).
     `after`: the missions it runs after (a mission file's `after`)."""
+    from naavik.config_files.campaigns import refuse_crossing_campaigns
     from naavik.launcher.compile.compiler import compile_plan
     from naavik.launcher.config.schema import PROJECT_FILE
     from naavik.launcher.ports.targets import target_of_profile
@@ -305,6 +310,9 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     check(cancellation, "compiling the mission")
     config, repository, project = _session_project(session_file, "naavik launch --session")
     root = repository.root.resolve()
+    # Before any host is asked: a campaign's session reads only its own
+    # campaign's and the repository's shared components.
+    refuse_crossing_campaigns(root, config.relative_to(root).as_posix())
     if selection.host is None and project.run_defaults.target:
         selection = HostSelection(selection.hosts_file, project.run_defaults.target)
     profile = load_host(selection, report)
