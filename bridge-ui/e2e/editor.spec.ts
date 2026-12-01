@@ -126,7 +126,7 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   expect(kept.y + kept.height).toBeLessThanOrEqual(after.y + 1);
   // A frame keeps its look; pointed at, a plus at its bottom-right corner makes it larger.
   const hook = canvas.locator('.react-flow__node[data-id="forward_context"]');
-  const grow = hook.getByLabel("Make forward_context larger").locator("xpath=..");
+  const grow = hook.getByLabel("Resize forward_context").locator("xpath=..");
   await page.mouse.move(5, 5);
   await expect(grow).toHaveCSS("opacity", "0");
   await hook.hover({ position: { x: 20, y: 10 } });
@@ -157,6 +157,33 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   const carried = (await hook.boundingBox())!;
   expect(carried.x).toBeGreaterThan(grown.x + 100);
   for (const item of await boxes()) if (round.includes(item.id)) expect(contains(item.box, carried)).toBe(true);
+  // A frame made smaller takes in what is in it: a frame in it is made smaller too, and stays inside.
+  const smallest = (ids: (string | null)[], all: { id: string | null; box: { width: number; height: number } }[]) =>
+    all.filter((item) => ids.includes(item.id)).sort((a, b) => a.box.width * a.box.height - b.box.width * b.box.height)[0]!.id!;
+  const parentId = smallest(round, await boxes());
+  const parent = canvas.locator(`.react-flow__node[data-id="${parentId}"]`);
+  const drag = async (node: typeof parent, label: string, dx: number, dy: number) => {
+    await node.hover({ position: { x: 20, y: 10 } });
+    const at = (await node.getByLabel(`Resize ${label}`).locator("xpath=..").boundingBox())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(at.x + at.width / 2 + dx, at.y + at.height / 2 + dy, { steps: 8 });
+    await page.mouse.up();
+  };
+  await page.setViewportSize({ width: 1600, height: 1400 }); // the corners, once grown, are below the default
+  await drag(parent, parentId, 300, 220);
+  const roomy = (await parent.boundingBox())!;
+  await drag(hook, "forward_context", 240, 170);
+  const big = (await hook.boundingBox())!;
+  expect(big.width).toBeGreaterThan(carried.width + 150);
+  await drag(parent, parentId, -300, -220);
+  const tight = (await parent.boundingBox())!;
+  const taken = (await hook.boundingBox())!;
+  expect(tight.width).toBeLessThan(roomy.width - 150);
+  expect(taken.width).toBeLessThan(big.width - 20);
+  expect(contains(tight, taken)).toBe(true);
+  await page.mouse.move(5, 5);
+  await page.setViewportSize({ width: 1280, height: 720 });
   // Pointing at a step brings out the steps it is linked to.
   const linked = canvas.locator('.react-flow__node[data-id="integration_data"]');
   const edges = canvas.locator(".react-flow__edge");

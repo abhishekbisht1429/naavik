@@ -56,7 +56,7 @@ function Resizer({ data }: { data: Data }) {
   return (
     <NodeResizeControl position="bottom-right" className="canvas-grow" minWidth={node.width} minHeight={node.height}
       onResizeEnd={(_event, size) => onResized?.(node.id, size)}>
-      <IconPlus size={14} stroke={2.5} aria-label={`Make ${node.label} larger`} />
+      <IconPlus size={14} stroke={2.5} aria-label={`Resize ${node.label}`} />
     </NodeResizeControl>
   );
 }
@@ -555,7 +555,8 @@ function wiresOf(wiring: Wiring, drawn: Set<string>): Edge[] {
     const colour = PIN_COLOURS[pin.state];
     return [{
       id: `wire-${consumer}-${pin.name}`, source, target: consumer, sourceHandle: OUT, targetHandle: pinHandle(pin.name),
-      type: "default", zIndex: 1500, deletable: false,
+      // Right-angled: down from the output, across, down into the pin (as the run graph's lines are).
+      type: "smoothstep", zIndex: 1500, deletable: false,
       style: { stroke: colour, strokeWidth: 2, strokeDasharray: pin.state === "wired" ? undefined : "5 4" },
       markerEnd: { type: MarkerType.ArrowClosed, color: colour, width: 14, height: 14 },
     }];
@@ -628,11 +629,10 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       type: typeOf(node),
       parentId: parent?.id,
       // A component: never out of its parent, nor over its titles. A frame or
-      // area in another: its parent grows with it (moved or made larger).
+      // area in another: its parent grows round it once let go (`withGrown`).
       extent: parent && !area
         ? insideOf(parent, Math.max(parent.width, moved[parent.id]?.width ?? 0), Math.max(parent.height, moved[parent.id]?.height ?? 0))
         : undefined,
-      expandParent: parent !== undefined && area,
       position: placed ? { x: placed.x, y: placed.y } : { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) },
       data: { node, onOpen, editing, onResized },
       // A frame or area keeps the size it was made (never below its laid-out one).
@@ -709,13 +709,35 @@ export default function SessionCanvas({
   // What React Flow moved or made larger besides what was dragged (a parent grown
   // round a frame, its members shifted with it): kept too, or a redraw undoes it.
   const flowRef = useRef<ReactFlowInstance<Node<Data>> | null>(null);
-  const withGrown = useCallback((items: Moved): Moved => {
+  // `shrunk`: a frame or area just made smaller, which takes in what is in it first.
+  const withGrown = useCallback((items: Moved, shrunk?: string): Moved => {
     const expected = new Map(drawn(nodes, items, onOpen).map((item) => [item.id, item]));
     const now = new Map((flowRef.current?.getNodes() ?? []).filter((item) => expected.has(item.id)).map((item) => [item.id, {
       x: item.position.x, y: item.position.y,
       width: item.measured?.width ?? item.width ?? 0, height: item.measured?.height ?? item.height ?? 0 }]));
-    // Every frame or area holds what is in it, clear of its titles: grown from the innermost out.
     const byId = new Map(nodes.map((node) => [node.id, node]));
+    // Made smaller: what is in it moves back inside, a frame or area in it made smaller too (never below its
+    // laid-out size), from the outermost in.
+    const contract = (id: string) => {
+      const outer = now.get(id);
+      const frame = byId.get(id);
+      if (!outer || !frame) return;
+      const [[left, top], [right, bottom]] = insideOf(frame, outer.width, outer.height);
+      for (const member of nodes.filter((item) => item.parent === id)) {
+        const inner = now.get(member.id);
+        if (!inner) continue;
+        const area = typeOf(member) !== "box";
+        if (area) {
+          inner.width = Math.max(member.width, Math.min(inner.width, right - left));
+          inner.height = Math.max(member.height, Math.min(inner.height, bottom - top));
+        }
+        inner.x = Math.min(Math.max(inner.x, left), Math.max(left, right - inner.width));
+        inner.y = Math.min(Math.max(inner.y, top), Math.max(top, bottom - inner.height));
+        if (area) contract(member.id);
+      }
+    };
+    if (shrunk) contract(shrunk);
+    // Every frame or area holds what is in it, clear of its titles: grown from the innermost out.
     const depth = (node: CanvasNode): number => (node.parent && byId.has(node.parent) ? 1 + depth(byId.get(node.parent)!) : 0);
     for (const node of [...nodes].sort((a, b) => depth(b) - depth(a))) {
       const parent = node.parent ? byId.get(node.parent) : undefined;
@@ -745,13 +767,18 @@ export default function SessionCanvas({
     const next = { ...items };
     for (const [id, item] of now) {
       const was = expected.get(id)!;
-      const grown = item.width > (was.width ?? 0) + 0.5 || item.height > (was.height ?? 0) + 0.5;
+      const resized = Math.abs(item.width - (was.width ?? 0)) > 0.5 || Math.abs(item.height - (was.height ?? 0)) > 0.5;
       const shifted = Math.abs(item.x - was.position.x) > 0.5 || Math.abs(item.y - was.position.y) > 0.5;
-      if (grown || shifted) next[id] = { ...next[id], x: item.x, y: item.y, ...(grown ? { width: item.width, height: item.height } : {}) };
+      if (resized || shifted) next[id] = { ...next[id], x: item.x, y: item.y, ...(resized ? { width: item.width, height: item.height } : {}) };
     }
     return next;
   }, [nodes, onOpen]);
-  const onResized = useCallback((id: string, placed: Placed) => keep((items) => withGrown({ ...items, [id]: placed })), [keep, withGrown]);
+  const onResized = useCallback((id: string, placed: Placed) => keep((items) => {
+    const node = nodes.find((item) => item.id === id);
+    const before = { width: Math.max(node?.width ?? 0, items[id]?.width ?? 0), height: Math.max(node?.height ?? 0, items[id]?.height ?? 0) };
+    const smaller = (placed.width ?? before.width) < before.width - 0.5 || (placed.height ?? before.height) < before.height - 0.5;
+    return withGrown({ ...items, [id]: placed }, smaller ? id : undefined);
+  }), [keep, withGrown, nodes]);
   const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen, editing, onResized));
   useEffect(() => setShown(drawn(nodes, moved, onOpen, editing, onResized)), [nodes, moved, onOpen, editing, onResized, setShown]);
   const onNodeDragStop = useCallback(

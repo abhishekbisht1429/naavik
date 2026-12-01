@@ -307,17 +307,19 @@ a change does not apply yet, a value still to be filled in, say):
   `· before` and `· after` lines. One inserted from a pin (**Insert a new
   ...** in the pin's dialog: Insert, opened on the pin's category; inserting
   wires the pin) is drawn as near above what it was added for as its panel
-  lets it. Frames and panels are made larger by the **+** at their
+  lets it. Frames and panels are resized by the **+** at their
   bottom-right corner, shown while the pointer is over them (never smaller
   than laid out); a frame made larger, or dragged against the edge of the
-  frame round it, takes the frames round it along. Where things were moved
+  frame round it, takes the frames round it along; one made smaller takes in
+  what is in it, a frame in it made smaller too. Where things were moved
   and how large they were made is kept per session until **Reset layout**.
 - Each dependency a component declares is an **input pin** along its top,
   every component has an **output pin** at its bottom. A pin says how it is
   filled: wired here, by a role, automatically by a component of its name,
   or not at all (the session then refuses to build). There are no optional
-  dependencies: every pin must be filled. The legend, in edit mode, says
-  what each wire's look means.
+  dependencies: every pin must be filled. Wires run at right angles, down
+  from the output and into the pin; the legend, in edit mode, says what each
+  wire's look means.
 - Dragging an output pin onto an input pin wires them: the consumer's
   `dependency_bindings` entry names the filler. A pin takes any component
   of its category (resource, hook, step), as the framework checks a
