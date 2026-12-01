@@ -696,10 +696,13 @@ test("in edit mode components are inserted, wired by their pins and removed; a r
 
   fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
   fireEvent.click(await screen.findByRole("button", { name: "Insert" }));
-  const picker = await screen.findByRole("dialog", { name: "Insert a component" });
-  expect(within(picker).getByLabelText("Hooks: Framework components")).toBeTruthy();
-  expect(within(picker).getByLabelText("Steps: Project components")).toBeTruthy();
-  fireEvent.click(within(picker).getByRole("button", { name: "Insert adam" }));
+  const picker = await screen.findByRole("dialog", { name: "Insert" });
+  // A new component, a tab per category, a card per component.
+  expect(within(picker).getByRole("tab", { name: "Hooks" })).toBeTruthy();
+  expect(within(picker).getByRole("button", { name: "train_step" })).toBeTruthy();
+  fireEvent.click(within(picker).getByRole("tab", { name: "Resources" }));
+  fireEvent.click(within(picker).getByRole("button", { name: "adam" }));
+  fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
   // Drawn in its place, red while its values are still to fill in.
   expect((await screen.findAllByText("needs fixing", {}, { timeout: 4000 })).length).toBe(2);
   expect(await canvasNode("adam")).toBeTruthy();
@@ -738,7 +741,11 @@ test("a dependency inserted from a pin is drawn above what it was added for, ins
   fireEvent.click(await screen.findByLabelText("Pin train.optimizer"));
   fireEvent.click(within(await screen.findByRole("dialog", { name: "train needs optimizer" }))
     .getByRole("button", { name: /Insert a new resource/ }));
-  fireEvent.click(within(await screen.findByRole("dialog", { name: "Insert a resource" })).getByRole("button", { name: "Insert adam" }));
+  const picker = await screen.findByRole("dialog", { name: "Insert a resource" });
+  // Opened from a pin: only what fits it.
+  expect(within(picker).queryByRole("tab", { name: "Steps" })).toBeNull();
+  fireEvent.click(within(picker).getByRole("button", { name: "adam" }));
+  fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
   const at = (name: string) => {
     const node = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${name}"]`)!;
     const [, x, y] = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(node.style.transform)!;
@@ -751,6 +758,34 @@ test("a dependency inserted from a pin is drawn above what it was added for, ins
     expect(adam.x + 170).toBeLessThanOrEqual(600);
     expect(adam.y).toBeGreaterThanOrEqual(126);
   }, { timeout: 4000 });
+}, 20_000);
+
+test("a shared component file of the campaign or the repository is inserted: the session includes it", async () => {
+  const answer = editingBridge();
+  const repositoryFile = "shared-components/timer.yaml";
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => {
+    if (url.pathname === "/api/v1/campaigns")
+      return json([{ name: "vit", sessions: [FILE], missions: [], shared_components: ["campaigns/vit/shared-components/optim.yaml"] }]);
+    if (url.pathname === "/api/v1/outside-campaigns") return json({ shared_components: [repositoryFile], in_no_campaign: [] });
+    if (url.pathname === `/api/v1/configs/${repositoryFile}`)
+      return json({ ...VIEW, path: repositoryFile, components: [{ instance: "timer", component: "timer", path: ["timer"] }] });
+    return answer(url, request);
+  });
+  await canvasNode("train");
+  fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Insert" }));
+  const picker = await screen.findByRole("dialog", { name: "Insert" });
+  expect(within(picker).getByText("In campaign vit")).toBeTruthy();
+  fireEvent.click(within(picker).getByText("In the repository"));
+  fireEvent.click(await within(picker).findByRole("button", { name: repositoryFile }));
+  fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
+  // Drawn as the session including it (resolved with it), saved as an include.
+  await waitFor(() => expect((posted(sent, "/api/v1/configs/resolve").at(-1)?.body as { includes: string[] }).includes)
+    .toEqual([repositoryFile]));
+  const changes = await screen.findByRole("region", { name: "Changes" });
+  expect(within(changes).getByText(repositoryFile)).toBeTruthy();
+  await waitFor(() => expect((posted(sent, "/api/v1/session-edits/plan").at(-1)?.body as { changes: unknown[] }).changes)
+    .toContainEqual({ kind: "include_shared", file: repositoryFile }));
 }, 20_000);
 
 describe("what is wrong with an edit's components", () => {

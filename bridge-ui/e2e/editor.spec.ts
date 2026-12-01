@@ -222,9 +222,12 @@ test("in edit mode components are inserted and wired pin to pin; a role's select
 
   // Inserted: drawn in its place (a hook's frame), red while call_every is still to fill in.
   await page.getByRole("button", { name: "Insert", exact: true }).click();
-  const picker = page.getByRole("dialog", { name: "Insert a component" });
-  await expect(picker.getByLabel("Hooks: Framework components")).toBeVisible();
-  await picker.getByRole("button", { name: "Insert timer", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Insert", exact: true });
+  // A new component's tab per category; the shared files of the campaign and the repository beside.
+  await expect(picker.getByText("In the repository")).toBeVisible();
+  await picker.getByRole("tab", { name: "Hooks" }).click();
+  await picker.getByRole("button", { name: "timer", exact: true }).click();
+  await picker.getByRole("button", { name: "Insert", exact: true }).click();
   await expect(canvas.locator('.react-flow__node[data-id="timer"]').getByText("needs fixing")).toBeVisible({ timeout: 15_000 });
   const changes = page.getByLabel("Changes");
 

@@ -26,7 +26,7 @@ import { addressOf, changeText, nodeOf, type Override, type Path, type SessionCo
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { OperationAction } from "../operations/OperationAction";
 import { type CanvasNode, canvasLayout, componentProblems, GROUP_TITLES, sessionsSharing, SETTINGS } from "./canvas";
-import { InsertPicker } from "./InsertPicker";
+import { InsertPicker, type SharedFiles } from "./InsertPicker";
 import { PinDialog } from "./PinDialog";
 import type { CanvasWiring, FillerChoice } from "./SessionCanvas";
 import { bindRole, type Category, categoryOf, type Changes, insertion, type Pin, removal, wire, wiringOf, unwire } from "./wiring";
@@ -242,9 +242,14 @@ function Review({
   onDiscard,
   onReset,
   onUndoMove,
+  includes = [],
+  onUndoInclude,
 }: {
   overrides: Override[];
   moves: Move[];
+  /** Shared files the session is about to include. */
+  includes?: string[];
+  onUndoInclude?: (file: string) => void;
   scopes: Record<string, Scope>;
   plan: Model<"SessionEditPlanView"> | undefined;
   waiting: boolean;
@@ -282,6 +287,18 @@ function Review({
             </List.Item>
           );
         })}
+        {includes.map((file) => (
+          <List.Item key={`include ${file}`}>
+            <Group gap={6} wrap="nowrap" justify="space-between">
+              <Text size="sm">
+                includes <Code>{file}</Code>
+              </Text>
+              <Button size="compact-xs" variant="subtle" onClick={() => onUndoInclude?.(file)} aria-label={`Undo including ${file}`}>
+                undo
+              </Button>
+            </Group>
+          </List.Item>
+        ))}
         {moves.map((move) => (
           <List.Item key={`move ${move.entry}`}>
             <Group gap={6} wrap="nowrap" justify="space-between">
@@ -357,6 +374,8 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const [overrides, setOverrides] = useState<Override[]>([]);
   const [scopes, setScopes] = useState<Record<string, Scope>>({});
   const [moves, setMoves] = useState<Move[]>([]);
+  // Shared component files the session is about to include (paths from the repository's root).
+  const [includes, setIncludes] = useState<string[]>([]);
   // Edit mode: components added, wired, removed, roles bound, on the canvas.
   const [editMode, setEditMode] = useState(false);
   // The Insert picker (for a pin: its category, and the pin to wire the new component to).
@@ -367,23 +386,32 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const [fixFirst, setFixFirst] = useState(false);
   const graph = useDomain("/api/v1/sessions/{path}/execution-graph", { params: { path: { path: view.path } } });
   const files = useDomain("/api/v1/config-graph", {});
+  // The shared component files the session may include: its campaign's, and the repository's.
+  const campaigns = useDomain("/api/v1/campaigns", {});
+  const outside = useDomain("/api/v1/outside-campaigns", {});
+  const sharedFiles = useMemo((): SharedFiles => {
+    const campaign = campaigns.data?.find((item) => item.sessions.includes(view.path));
+    return { campaign: campaign && { name: campaign.name, files: campaign.shared_components },
+      repository: outside.data?.shared_components ?? [] };
+  }, [campaigns.data, outside.data, view.path]);
   const { catalog } = useCatalog(view.session);
   const queries = useQueryClient();
 
   const sources = useMemo(() => view.sources.map(({ path, sha256 }) => ({ path, sha256 })), [view]);
-  const edit = useMemo(() => ({ base_file: view.path, sources, overrides }), [view, sources, overrides]);
+  const edit = useMemo(() => ({ base_file: view.path, sources, overrides, includes }), [view, sources, overrides, includes]);
   const request = useMemo(
     () => ({
       session_file: view.path,
       sources,
       // The overrides first: a placed change's index is its override's.
-      changes: [...overrides.map((override) => ({ override, scope: scopeOf(scopes, override.path) })), ...moves],
+      changes: [...overrides.map((override) => ({ override, scope: scopeOf(scopes, override.path) })), ...moves,
+        ...includes.map((file) => ({ kind: "include_shared" as const, file }))],
     }),
-    [view, sources, overrides, scopes, moves],
+    [view, sources, overrides, scopes, moves, includes],
   );
   const settledEdit = useDebounced(edit, PLAN_AFTER_MS);
   const settledRequest = useDebounced(request, PLAN_AFTER_MS);
-  const editing = overrides.length > 0 && settledEdit.overrides.length > 0;
+  const editing = overrides.length + includes.length > 0 && settledEdit.overrides.length + settledEdit.includes.length > 0;
   const resolved = useDomainPost("/api/v1/configs/resolve", editing ? settledEdit : null);
   const planned = useDomainPost("/api/v1/session-edits/plan", settledRequest.changes.length > 0 ? settledRequest : null);
   const save = useDomainChange("/api/v1/session-edits");
@@ -457,11 +485,12 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     },
   };
   const onUndoMove = useCallback((entry: string) => setMoves((items) => items.filter((item) => item.entry !== entry)), []);
-  const pending = overrides.length + moves.length;
+  const pending = overrides.length + moves.length + includes.length;
   const discard = () => {
     setOverrides([]);
     setScopes({});
     setMoves([]);
+    setIncludes([]);
   };
   const onSave = () =>
     // Saved whatever the checks say: a session may be finished later.
@@ -552,6 +581,8 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         onDiscard={discard}
         onReset={onReset}
         onUndoMove={onUndoMove}
+        includes={includes}
+        onUndoInclude={(file) => setIncludes((items) => items.filter((item) => item !== file))}
       />
     ),
   );
@@ -704,6 +735,17 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         opened={picker !== null}
         catalog={[...catalog.components.values()]}
         only={picker?.only}
+        shared={sharedFiles}
+        included={new Set([...view.sources.map((source) => source.path), ...includes])}
+        onPickShared={(file, instance) => {
+          setIncludes((items) => (items.includes(file) ? items : [...items, file]));
+          const into = picker?.into && instance ? writing(picker.into.consumer) : undefined;
+          if (into && instance) {
+            apply(wire(into, picker!.into!.pin, instance));
+            setAddedFor((items) => ({ ...items, [instance]: into.instance }));
+          }
+          setPicker(null);
+        }}
         onClose={() => setPicker(null)}
         onPick={(component) => {
           const instance = insert(component);
