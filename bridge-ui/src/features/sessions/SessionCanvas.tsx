@@ -22,6 +22,7 @@ import {
   getSmoothStepPath,
   Handle,
   MarkerType,
+  NodeResizer,
   type Node,
   type NodeProps,
   Panel,
@@ -31,14 +32,31 @@ import {
   useNodesState,
 } from "@xyflow/react";
 import { type CSSProperties,
-  createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+  createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Point } from "./routes";
 import { styleNonce } from "../../ui/nonce";
 import { type Across, type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, type Side, type Track, TRACK_GAP, TRACK_START } from "./canvas";
 import { type Category, describePin, type Pin, type PinState, type Wiring } from "./wiring";
 
-type Data = { node: CanvasNode; onOpen: (node: CanvasNode) => void; editing?: boolean };
+type Data = {
+  node: CanvasNode;
+  onOpen: (node: CanvasNode) => void;
+  editing?: boolean;
+  /** A frame or an area made larger: kept, as a drag is. */
+  onResized?: (id: string, placed: Placed) => void;
+};
+
+/** A frame's or an area's handles to make it larger (never smaller than
+ * laid out, so what is inside it stays inside), kept when let go. */
+function Resizer({ data }: { data: Data }) {
+  const { node, onResized } = data;
+  return (
+    <NodeResizer minWidth={node.width} minHeight={node.height} color="var(--mantine-color-gray-5)"
+      lineStyle={{ borderColor: "transparent" }} handleStyle={{ width: 8, height: 8, borderRadius: 2 }}
+      onResizeEnd={(_event, size) => onResized?.(node.id, size)} />
+  );
+}
 
 /** A role's filler, as its selector offers it: an instance of the session
  * (`instance:`), a catalog component to add (`component:`), or none. */
@@ -207,11 +225,6 @@ function Chips({ node }: { node: CanvasNode }) {
           default
         </Badge>
       )}
-      {node.draft && (
-        <Badge size="xs" variant="outline" color="red" title="Added by the edit; drawn in its place once the edit plans">
-          not placed
-        </Badge>
-      )}
       {node.problems && (
         <Badge size="xs" variant="filled" color="red" title={node.problems.join("\n")}>
           needs fixing
@@ -247,7 +260,7 @@ function Box({ data }: NodeProps<Node<Data>>) {
         py={6}
         style={{
           background: unfilledRole ? undefined : FILL[node.kind],
-          border: node.problems ? `2px ${node.draft ? "dashed" : "solid"} var(--mantine-color-red-6)`
+          border: node.problems ? "2px solid var(--mantine-color-red-6)"
             : node.role ? `3px double ${unfilledRole ? "var(--mantine-color-red-6)" : ROLE_COLOUR}`
               : `1px solid var(--mantine-color-default-border)`,
           borderRadius: "var(--mantine-radius-sm)",
@@ -290,14 +303,15 @@ function Frame({ data }: NodeProps<Node<Data>>) {
   return (
     <div
       style={{
-        width: node.width,
-        height: node.height,
+        width: "100%",
+        height: "100%",
         border: node.problems ? "2px solid var(--mantine-color-red-6)"
           : node.role ? `4px double ${ROLE_COLOUR}` : "2px solid var(--mantine-color-grape-5)",
         borderRadius: "var(--mantine-radius-md)",
         position: "relative",
       }}
     >
+      <Resizer data={data} />
       <Handles />
       <Pins node={node} />
       <Group gap={6} px={8} h={FRAME_HEAD} wrap="nowrap" align="center">
@@ -341,13 +355,14 @@ function Area({ data }: NodeProps<Node<Data>>) {
       role="group"
       aria-label={node.label}
       style={{
-        width: node.width,
-        height: node.height,
+        width: "100%",
+        height: "100%",
         background: tier ? undefined : PANEL_TINT[node.group ?? "defaults"],
         border: tier ? "1px dashed var(--mantine-color-gray-6)" : "1px solid var(--mantine-color-default-border)",
         borderRadius: "var(--mantine-radius-md)",
       }}
     >
+      <Resizer data={data} />
       <Text size="xs" fw={700} c="dimmed" tt="uppercase" px={10} py={6}>
         {node.label}
       </Text>
@@ -541,7 +556,36 @@ function wiresOf(wiring: Wiring, drawn: Set<string>): Edge[] {
   }));
 }
 
-type Moved = Record<string, { x: number; y: number }>;
+/** Where a node was moved to (in its parent); a frame or area made larger, its size too. */
+type Placed = { x: number; y: number; width?: number; height?: number };
+
+/** How far above the frames round a consumer a dependency added for it goes. */
+const ABOVE = 40;
+/** How far from its parent's edges (below its title) a node is kept. */
+const INSET = { side: 10, top: 30 };
+
+/** Where `added`, a dependency just added for `consumer`, is drawn (in its
+ * parent, as `Placed`): above the outermost frame or area round the
+ * consumer, lined up with it (the `index`th added for it right of those
+ * before) -- as near there as its own parent, which it never leaves, lets it. */
+function above(added: CanvasNode, consumer: CanvasNode, byId: Map<string, CanvasNode>, index: number, moved: Moved): Placed {
+  let outer = consumer;
+  while (outer.parent && byId.has(outer.parent)) outer = byId.get(outer.parent)!;
+  const x = consumer.x + index * (added.width + 20);
+  const y = outer.y - added.height - ABOVE;
+  const parent = added.parent ? byId.get(added.parent) : undefined;
+  if (!parent) return { x, y };
+  const width = Math.max(parent.width, moved[parent.id]?.width ?? 0);
+  const height = Math.max(parent.height, moved[parent.id]?.height ?? 0);
+  const within = (value: number, low: number, high: number) => Math.min(Math.max(value, low), Math.max(low, high));
+  // A parent dragged elsewhere is where it was dragged to.
+  const origin = { x: parent.parent ? parent.x : moved[parent.id]?.x ?? parent.x, y: parent.parent ? parent.y : moved[parent.id]?.y ?? parent.y };
+  return {
+    x: within(x - origin.x, INSET.side, width - added.width - INSET.side),
+    y: within(y - origin.y, INSET.top, height - added.height - INSET.side),
+  };
+}
+type Moved = Record<string, Placed>;
 
 const storageKey = (session: string) => `naavik.canvas.v1:${session}`;
 
@@ -556,20 +600,23 @@ function readMoved(session: string): Moved {
 
 /** The nodes React Flow draws: positions relative to their parent, or
  * where they were moved to; never dragged out of their parent. */
-function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => void, editing = false): Node<Data>[] {
+function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => void, editing = false,
+  onResized?: (id: string, placed: Placed) => void): Node<Data>[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   return nodes.map((node) => {
     const parent = node.parent ? byId.get(node.parent) : undefined;
     const area = node.kind === "tier" || node.kind === "panel" || typeOf(node) === "frame";
+    const placed = moved[node.id];
     return {
       id: node.id,
       type: typeOf(node),
       parentId: parent?.id,
       extent: parent ? "parent" : undefined,
-      position: moved[node.id] ?? { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) },
-      data: { node, onOpen, editing },
-      width: node.width,
-      height: node.height,
+      position: placed ? { x: placed.x, y: placed.y } : { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) },
+      data: { node, onOpen, editing, onResized },
+      // A frame or area keeps the size it was made (never below its laid-out one).
+      width: Math.max(node.width, placed?.width ?? 0),
+      height: Math.max(node.height, placed?.height ?? 0),
       // In edit mode a component written in the session is wired by drawing from it.
       connectable: editing,
       // Only a component the session writes is removed (Delete), never a default, the settings or an area.
@@ -581,25 +628,6 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
 
 const LIT: CSSProperties = { outline: "3px solid var(--mantine-color-yellow-5)", outlineOffset: 2, borderRadius: "var(--mantine-radius-sm)" };
 
-/** How far past the drawing the view may go, and what is dragged. */
-const MARGIN = 400;
-
-function extentOf(nodes: CanvasNode[]): [[number, number], [number, number]] {
-  if (nodes.length === 0)
-    return [
-      [-MARGIN, -MARGIN],
-      [MARGIN, MARGIN],
-    ];
-  const left = Math.min(...nodes.map((node) => node.x));
-  const top = Math.min(...nodes.map((node) => node.y));
-  const right = Math.max(...nodes.map((node) => node.x + node.width));
-  const bottom = Math.max(...nodes.map((node) => node.y + node.height));
-  return [
-    [left - MARGIN, top - MARGIN],
-    [right + MARGIN, bottom + MARGIN],
-  ];
-}
-
 export default function SessionCanvas({
   session,
   nodes,
@@ -610,6 +638,7 @@ export default function SessionCanvas({
   wiring,
   onWire,
   onRemove,
+  addedFor = {},
 }: {
   /** The session file: where its nodes were moved to is kept by it. */
   session: string;
@@ -626,21 +655,47 @@ export default function SessionCanvas({
   onWire?: (filler: string, consumer: string, pin: string) => void;
   /** Nodes deleted (Delete or Backspace) in edit mode. */
   onRemove?: (ids: string[]) => void;
+  /** Dependencies just added, each for its consumer: drawn above it (once, as if moved there). */
+  addedFor?: Record<string, string>;
 }) {
   const [needs, setNeeds] = useState(false);
   const [legend, setLegend] = useState(false);
   const [focus, setFocus] = useState<Focus>(null);
   const [moved, setMoved] = useState<Moved>(() => readMoved(session));
-  const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen, editing));
-  useEffect(() => setShown(drawn(nodes, moved, onOpen, editing)), [nodes, moved, onOpen, editing, setShown]);
+  const keep = useCallback((change: (items: Moved) => Moved) => setMoved((items) => {
+    const next = change(items);
+    localStorage.setItem(storageKey(session), JSON.stringify(next));
+    return next;
+  }), [session]);
+  // A dependency just added goes above its consumer once it is drawn; then it is where it was moved to.
+  const placedAbove = useRef(new Set<string>());
+  useEffect(() => {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const counts = new Map<string, number>();
+    const placing: Moved = {};
+    for (const [instance, consumer] of Object.entries(addedFor)) {
+      const added = byId.get(instance);
+      const into = byId.get(consumer);
+      const index = counts.get(consumer) ?? 0;
+      counts.set(consumer, index + 1);
+      // Only a box: what has members (a frame) stays where they are.
+      if (!added || !into || placedAbove.current.has(instance) || nodes.some((node) => node.parent === instance)) continue;
+      placedAbove.current.add(instance);
+      placing[instance] = above(added, into, byId, index, moved);
+    }
+    if (Object.keys(placing).length) keep((items) => ({ ...placing, ...items }));
+  }, [addedFor, nodes, keep, moved]);
+  const onResized = useCallback((id: string, placed: Placed) => keep((items) => ({ ...items, [id]: placed })), [keep]);
+  const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen, editing, onResized));
+  useEffect(() => setShown(drawn(nodes, moved, onOpen, editing, onResized)), [nodes, moved, onOpen, editing, onResized, setShown]);
   const onNodeDragStop = useCallback(
-    (_event: unknown, node: Node<Data>, dragged: Node<Data>[]) => {
-      const next = { ...moved };
-      for (const each of dragged.length ? dragged : [node]) next[each.id] = each.position;
-      localStorage.setItem(storageKey(session), JSON.stringify(next));
-      setMoved(next);
-    },
-    [moved, session],
+    (_event: unknown, node: Node<Data>, dragged: Node<Data>[]) => keep((items) => {
+      const next = { ...items };
+      // Moved, a frame or area keeps the size it was made.
+      for (const each of dragged.length ? dragged : [node]) next[each.id] = { ...next[each.id], ...each.position };
+      return next;
+    }),
+    [keep],
   );
   const [flow, setFlow] = useState<ReactFlowInstance<Node<Data>> | null>(null);
   const reset = () => {
@@ -718,7 +773,6 @@ export default function SessionCanvas({
     [shown, lit],
   );
   // The drawing and a margin around it: the view, and what is dragged, stay in it.
-  const bounds = useMemo(() => extentOf(nodes), [nodes]);
   return (
     <Stack gap={4} h="100%">
       <Group gap="md"
@@ -778,9 +832,7 @@ export default function SessionCanvas({
           deleteKeyCode={editing ? ["Delete", "Backspace"] : null}
           onNodesDelete={(deleted) => onRemove?.(deleted.map((node) => node.id))}
           fitView
-          minZoom={0.2}
-          translateExtent={bounds}
-          nodeExtent={bounds}
+          minZoom={0.1}
           proOptions={{ hideAttribution: true }}
         >
           <Background gap={24} />

@@ -45,7 +45,7 @@ function node(name: string, category: string, component = name, extra: Record<st
 }
 
 const GRAPH = {
-  session_type: "training", max_iterations: 10, epochs: null, planned: true,
+  session_type: "training", max_iterations: 10, epochs: null, planned: true, problems: [] as string[],
   nodes: [
     node("optimizer", "resource", "adam"),
     node("model", "resource", "vit", { tier: null }),
@@ -439,7 +439,7 @@ function bridge(graph: Response | (() => Response) = () => json(GRAPH)) {
         would_write: [{ path: SHARED, text: "optimizer:\n  lr: 1e-3\n" }],
         problems: [],
         checks: [{ session: FILE, problems: [] }, { session: "configs/large.yaml", problems: ["lr is too large"] }],
-        saveable: true,
+        saveable: true, writable: true,
       });
     }
     if (url.pathname === "/api/v1/session-edits" && sent.method === "POST") {
@@ -616,9 +616,10 @@ const catalogEntry = (name: string, kind: string, origin: string, dependencies: 
   deprecated: null, config_schema: {}, dependencies: dependencies.map((item) => ({ ...item, local: false, description: null })),
 });
 
-test("in edit mode components are inserted, wired by their pins and removed; a role shows what fills it", async () => {
+/** The bridge in edit mode: a small catalog; an edit's graph and session with what it adds. */
+function editingBridge(): (url: URL, request: Sent) => Response | undefined {
   const answer = bridge();
-  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => {
+  return (url, request) => {
     if (url.pathname === "/api/v1/catalog/components") return json([
       catalogEntry("train_step", "step", "project", [{ name: "optimizer", kind: "resource" }]),
       catalogEntry("eval_step", "step", "project"),
@@ -630,8 +631,9 @@ test("in edit mode components are inserted, wired by their pins and removed; a r
       // Planned with what the edit adds, in its place; adam's values still to fill in.
       const adds = (request.body as { overrides: { path: string; value_yaml?: string }[] }).overrides.some((item) => item.path === "adam");
       const resource = GRAPH.nodes.find((node) => node.category === "resource")!;
-      return json(adds ? { ...GRAPH, nodes: [...GRAPH.nodes, { ...resource, name: "adam", id: "Resource.adam", component: "adam",
-        config_problem: "Invalid adam config: missing required keys ['lr']" }] } : GRAPH);
+      return json(adds ? { ...GRAPH, problems: ["role_bindings.dataset: 'nope' is not a registered component"],
+        nodes: [...GRAPH.nodes, { ...resource, name: "adam", id: "Resource.adam", component: "adam",
+          config_problem: "Invalid adam config: missing required keys ['lr']" }] } : GRAPH);
     }
     if (url.pathname === "/api/v1/configs/resolve") {
       // The session the edit makes: with the components it adds.
@@ -640,7 +642,11 @@ test("in edit mode components are inserted, wired by their pins and removed; a r
       return json({ ...VIEW, components: [...COMPONENTS, ...added], conflict: false });
     }
     return answer(url, request);
-  });
+  };
+}
+
+test("in edit mode components are inserted, wired by their pins and removed; a role shows what fills it", async () => {
+  const { sent } = renderAt(`/sessions/${FILE}`, editingBridge());
   await canvasNode("train");
   // The role the steps need is the component of its name, read-only out of edit mode.
   expect(await screen.findByText(/role · optimizer/)).toBeTruthy();
@@ -653,13 +659,15 @@ test("in edit mode components are inserted, wired by their pins and removed; a r
   expect(within(picker).getByLabelText("Steps: Project components")).toBeTruthy();
   fireEvent.click(within(picker).getByRole("button", { name: "Insert adam" }));
   // Drawn in its place, red while its values are still to fill in.
-  expect(await screen.findByText("needs fixing", {}, { timeout: 4000 })).toBeTruthy();
+  expect((await screen.findAllByText("needs fixing", {}, { timeout: 4000 })).length).toBe(2);
   expect(await canvasNode("adam")).toBeTruthy();
   expect(screen.queryByText("not placed")).toBeNull();
   // Launching waits: it says what to fix first.
   fireEvent.click(screen.getByRole("button", { name: "Launch" }));
   const fix = await screen.findByLabelText("Fix the components marked red first");
   expect(within(fix).getByRole("button", { name: "adam" })).toBeTruthy();
+  // What is no one component's is the session settings'.
+  expect(within(fix).getByRole("button", { name: "session settings" })).toBeTruthy();
   await waitFor(() => expect(posted(sent, "/api/v1/session-edits/execution-graph").length).toBeGreaterThan(0));
   expect((posted(sent, "/api/v1/session-edits/execution-graph").at(-1)?.body as { overrides: unknown[] }).overrides).toContainEqual(
     { path: "adam", value_yaml: "{}" });
@@ -678,13 +686,44 @@ test("in edit mode components are inserted, wired by their pins and removed; a r
   expect(await within(changes).findByText("evaluate")).toBeTruthy();
 }, 20_000);
 
+test("a dependency inserted from a pin is drawn above what it was added for, inside its panel", async () => {
+  localStorage.clear();
+  // The panel of the session's own components made larger (as if dragged by its edge).
+  localStorage.setItem(`naavik.canvas.v1:${FILE}`, JSON.stringify({ "panel-own": { x: 0, y: 126, width: 600, height: 300 } }));
+  renderAt(`/sessions/${FILE}`, editingBridge());
+  await canvasNode("train");
+  fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
+  fireEvent.click(await screen.findByLabelText("Pin train.optimizer"));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "train needs optimizer" }))
+    .getByRole("button", { name: /Insert a new resource/ }));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "Insert a resource" })).getByRole("button", { name: "Insert adam" }));
+  const at = (name: string) => {
+    const node = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${name}"]`)!;
+    const [, x, y] = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(node.style.transform)!;
+    return { x: Number(x), y: Number(y) };
+  };
+  // Never out of its panel; made larger, the panel lets it be straight above what it was added for.
+  await waitFor(() => {
+    const adam = at("adam");
+    expect(adam.x).toBeCloseTo(at("train").x);
+    expect(adam.x + 170).toBeLessThanOrEqual(600);
+    expect(adam.y).toBeGreaterThanOrEqual(126);
+  }, { timeout: 4000 });
+}, 20_000);
+
 describe("what is wrong with an edit's components", () => {
-  it("gathers each one's refused values, the edit's problems inside its entry, and why it is not placed", () => {
+  it("gathers what each one's node says and the edit's problems inside its entry", () => {
     const components = [{ instance: "adam", component: "adam", path: ["adam"] }, { instance: "timer", component: "timer", path: ["hooks", "timer"] }];
-    const found = componentProblems(components, [{ name: "adam", config_problem: "missing lr" }, { name: "timer", config_problem: null }], [
+    const found = componentProblems(components, [
+      { name: "adam", config_problem: "missing lr", unfilled: ["nothing fills model"] },
+      { name: "timer", config_problem: null, unplaced: "nothing orders it" },
+    ], [
       { message: "overrides[1]: '' reads as null, not int", kind: "invalid_value", location: { path: ["hooks", "timer", "call_every"] } as never },
       { message: "elsewhere", kind: "invalid_value", location: { path: ["session_config", "rng_seed"] } as never },
-    ], { instances: ["adam"], why: "not placed" });
-    expect(Object.fromEntries(found)).toEqual({ adam: ["missing lr", "not placed"], timer: ["overrides[1]: '' reads as null, not int"] });
+    ]);
+    expect(Object.fromEntries(found)).toEqual({
+      adam: ["missing lr", "nothing fills model"],
+      timer: ["nothing orders it", "overrides[1]: '' reads as null, not int"],
+    });
   });
 });

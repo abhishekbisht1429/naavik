@@ -25,7 +25,7 @@ import { Form } from "../configs/Form";
 import { addressOf, changeText, type Override, type Path, withOverride, withoutOverride } from "../configs/session";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { OperationAction } from "../operations/OperationAction";
-import { type CanvasNode, canvasLayout, componentProblems, GROUP_TITLES, sessionsSharing } from "./canvas";
+import { type CanvasNode, canvasLayout, componentProblems, GROUP_TITLES, sessionsSharing, SETTINGS } from "./canvas";
 import { InsertPicker } from "./InsertPicker";
 import { PinDialog } from "./PinDialog";
 import type { CanvasWiring, FillerChoice } from "./SessionCanvas";
@@ -244,7 +244,7 @@ function Review({
   saving: boolean;
   saveError: Parameters<typeof ErrorPanel>[0]["error"] | null;
   onSave: () => void;
-  /** Components marked red: saving waits until they are fixed. */
+  /** Components marked red: saved as they are, said so. */
   fixFirst?: string[];
   onDiscard: () => void;
   onReset: (address: string) => void;
@@ -315,9 +315,10 @@ function Review({
         </Stack>
       )}
       {saveError && <ErrorPanel error={saveError} title="Nothing was saved" />}
-      {fixFirst.length > 0 && (
-        <Text size="sm" c="red" aria-label="Fix before saving">
-          Fix the components marked red first: {fixFirst.join(", ")}
+      {plan?.writable && !waiting && (fixFirst.length > 0 || !plan.saveable) && (
+        <Text size="sm" c="orange" aria-label="Saved with problems">
+          Saving keeps it as it is, to finish later: the session does not build yet
+          {fixFirst.length > 0 ? ` (fix ${fixFirst.join(", ")})` : ""}; launching it waits until it does.
         </Text>
       )}
       <Group justify="space-between">
@@ -326,7 +327,7 @@ function Review({
           <Button size="xs" variant="default" onClick={onDiscard}>
             Discard
           </Button>
-          <Button size="xs" onClick={onSave} loading={saving} disabled={waiting || !plan?.saveable || fixFirst.length > 0}>
+          <Button size="xs" onClick={onSave} loading={saving} disabled={waiting || !plan?.writable}>
             Save
           </Button>
         </Group>
@@ -400,6 +401,8 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     }));
     return wiringOf(current.components, current.session, catalog, present);
   }, [current, drawnGraph, catalog]);
+  // Dependencies added from a pin, each for its consumer (the canvas draws them above it).
+  const [addedFor, setAddedFor] = useState<Record<string, string>>({});
   const componentOf = (instance: string) => current.components.find((item) => item.instance === instance);
   const insert = (component: CatalogComponent) => {
     const added = insertion(component, current.components, current.session, placeOf, freeInstanceName);
@@ -434,7 +437,8 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     setMoves([]);
   };
   const onSave = () =>
-    save.mutate(request, {
+    // Saved whatever the checks say: a session may be finished later.
+    save.mutate({ ...request, allow_invalid_sessions: true }, {
       onSuccess: () => {
         discard();
         for (const key of FILE_QUERIES) void queries.invalidateQueries({ queryKey: [key] });
@@ -443,21 +447,26 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
       },
     });
 
-  // What the edit adds that is not drawn in its place (the edit does not plan at all).
-  const unplaced = useMemo(
-    () => (editMode && drawnGraph ? current.components.filter((item) => !drawnGraph.nodes.some((node) => node.name === item.instance)) : []),
-    [editMode, drawnGraph, current],
+  // The edit's components not drawn: only while the edit cannot be planned at all (drawn as last planned).
+  const notDrawn = useMemo(
+    () => (editing && drawnGraph ? current.components.filter((item) => !drawnGraph.nodes.some((node) => node.name === item.instance)) : []),
+    [editing, drawnGraph, current],
   );
-  // What is wrong with each component of the edit: drawn red; using or launching the session waits for it.
-  const faulty = useMemo(
-    () => editing && resolved.data
-      ? componentProblems(current.components, drawnGraph === edited.data ? drawnGraph?.nodes ?? [] : [], resolved.data.problems, {
-          instances: unplaced.map((item) => item.instance),
-          why: `not placed: the edit does not plan (${String((edited.error as { message?: string } | null)?.message ?? "")})`,
-        })
-      : new Map<string, string[]>(),
-    [editing, resolved.data, current, drawnGraph, edited.data, edited.error, unplaced],
-  );
+  // What is wrong with each component (the edit's, or the saved session's: saved to be finished later):
+  // drawn red; launching and a new mission wait for it, saving says so.
+  const faulty = useMemo(() => {
+    if (editing && !resolved.data) return new Map<string, string[]>();
+    const planned = !editing ? graph.data : drawnGraph === edited.data ? drawnGraph : undefined;
+    const found = componentProblems(current.components, planned?.nodes ?? [], resolved.data?.problems ?? []);
+    // What is no one component's (session_config, a session-wide binding, a name nothing is registered under): the settings'.
+    if (planned?.problems.length) found.set(SETTINGS, planned.problems);
+    for (const item of notDrawn) {
+      if (found.has(item.instance)) continue;
+      found.set(item.instance, [catalog.components.has(item.component)
+        ? "the edit cannot be planned yet" : `no component named ${item.component} is registered`]);
+    }
+    return found;
+  }, [editing, resolved.data, current, drawnGraph, edited.data, graph.data, notDrawn, catalog]);
   const layout = useMemo(
     () =>
       drawnGraph
@@ -468,17 +477,25 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             components: drawnFrom.components,
             files: files.data,
             changed: overrides.map((override) => override.path),
-            // What the edit adds, drawn apart while the edit does not plan; the unfilled roles; the pins.
-            drafts: unplaced,
+            // What is wrong with each component; the unfilled roles; the pins.
             problemsOf: faulty,
-            kindOf: (component) => categoryOf(catalog.components.get(component)?.kind),
             roleOf: wiring.roleOf,
             unfilledRoles: wiring.roles.filter((role) => !role.filler && role.used).map(({ name, category }) => ({ name, category })),
             pinsOf: editMode ? new Map([...wiring.pins].map(([instance, pins]) => [instance, pins.length])) : undefined,
           })
         : null,
-    [drawnGraph, drawnFrom, view.path, files.data, overrides, editMode, unplaced, faulty, catalog, wiring],
+    [drawnGraph, drawnFrom, view.path, files.data, overrides, editMode, faulty, wiring],
   );
+  /** What a red component is called where it is listed to be fixed. */
+  const fixName = (instance: string) => (instance === SETTINGS ? "session settings" : instance);
+  // A component opened by its instance: its node, or (not drawn) one standing for it.
+  const openInstance = (instance: string) => {
+    const drawn = layout?.nodes.find((item) => item.id === instance);
+    const item = current.components.find((component) => component.instance === instance);
+    if (drawn) setOpen(drawn);
+    else if (item) setOpen({ id: instance, kind: categoryOf(catalog.components.get(item.component)?.kind) ?? "resource",
+      label: instance, component: item.component, group: "own", entry: item.path, changed: 0, x: 0, y: 0, width: 0, height: 0 });
+  };
   const waiting = request !== settledRequest || planned.isFetching;
   useToolWindowContent(
     CHANGES,
@@ -493,7 +510,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         saving={save.isPending}
         saveError={save.error}
         onSave={onSave}
-        fixFirst={[...faulty.keys()]}
+        fixFirst={[...faulty.keys()].map(fixName)}
         onDiscard={discard}
         onReset={onReset}
         onUndoMove={onUndoMove}
@@ -560,10 +577,17 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     <Stack h="100%" gap={4}>
       {leaving}
       {editMode && editing && edited.error && (
-        <Text size="xs" c="orange" aria-label="Why the edit is not drawn yet">
-          Drawn as last planned (what the edit adds, apart): the edit does not plan yet:{" "}
-          {String((edited.error as { message?: string }).message ?? edited.error)}
-        </Text>
+        <Group gap={6} aria-label="Why the edit is not drawn yet">
+          <Text size="xs" c="orange">
+            Drawn as last planned: the edit cannot be planned yet:{" "}
+            {String((edited.error as { message?: string }).message ?? edited.error)}
+          </Text>
+          {notDrawn.map((item) => (
+            <Button key={item.instance} size="compact-xs" variant="light" color="red" ff="monospace" onClick={() => openInstance(item.instance)}>
+              {item.instance}
+            </Button>
+          ))}
+        </Group>
       )}
       {fixFirst && faulty.size > 0 && (
         <Alert color="red" withCloseButton onClose={() => setFixFirst(false)} title="Fix the components marked red first"
@@ -571,11 +595,8 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
           <Group gap={6}>
             {[...faulty.keys()].map((instance) => (
               <Button key={instance} size="compact-xs" variant="light" color="red" ff="monospace"
-                onClick={() => {
-                  const node = layout?.nodes.find((item) => item.id === instance);
-                  if (node) setOpen(node);
-                }}>
-                {instance}
+                onClick={() => openInstance(instance)}>
+                {fixName(instance)}
               </Button>
             ))}
           </Group>
@@ -601,6 +622,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
           <SessionCanvas session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={setOpen} bar={bar}
             editing={editMode}
             wiring={canvasWiring}
+            addedFor={addedFor}
             onWire={(filler, consumer, pin) => {
               const into = componentOf(consumer);
               if (into) apply(wire(into, pin, filler));
@@ -644,7 +666,11 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         onPick={(component) => {
           const instance = insert(component);
           const into = picker?.into && componentOf(picker.into.consumer);
-          if (into) apply(wire(into, picker!.into!.pin, instance));
+          if (into) {
+            apply(wire(into, picker!.into!.pin, instance));
+            // Drawn above what it was added for.
+            setAddedFor((items) => ({ ...items, [instance]: into.instance }));
+          }
           setPicker(null);
         }}
       />

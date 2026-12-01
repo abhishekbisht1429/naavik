@@ -274,11 +274,24 @@ a change does not apply yet, a value still to be filled in, say):
   project's components apart from the framework's, and adds the one picked
   as an empty entry, drawn at once where it goes: a step in the iteration
   among the hooks around it, a hook around the steps, a resource outside.
-- A component with something wrong (a value it requires still to be filled
-  in, a value that does not read) is drawn **red**, *needs fixing* saying
-  what; the rest of the edit still applies. Saving, **Launch** and **New
-  mission** wait until none is red, naming the components to fix. Only an
-  edit that cannot be planned at all leaves what it adds apart, *not placed*.
+- Whatever is wrong with it, a component is drawn where it belongs. One
+  with something still to fix (a value it requires still to be filled in, a
+  value that does not read, a dependency nothing fills or one not configured
+  yet, a binding to no registered component, a step nothing orders) is
+  drawn **red**, *needs fixing* saying what; what is no one component's
+  (`session_config`, a session-wide binding, a name nothing is registered
+  under) makes the session settings red. Only what no change could ever
+  make right is refused (a hook bound to a resource's role, say).
+- An edit is saved as it is, red components and all, to be finished later
+  (the review says the session does not build yet); opened again, it is
+  drawn the same way. **Launch** and **New mission** wait until nothing is
+  red, naming what to fix.
+- A component never leaves its panel or frame. One inserted from a pin
+  (**Insert a new ...** in the pin's dialog) is drawn as near above what it
+  was added for as its panel lets it; make the panel larger to bring it
+  closer. Frames and panels are made larger by dragging their edges (never
+  smaller than laid out); where things were moved and how large they were
+  made is kept per session until **Reset layout**.
 - Each dependency a component declares is an **input pin** along its top,
   every component has an **output pin** at its bottom. A pin says how it is
   filled: wired here, by a role, automatically by a component of its name,

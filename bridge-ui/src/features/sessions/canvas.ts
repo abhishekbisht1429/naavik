@@ -27,13 +27,12 @@ import { addressOf, componentAt, type ConfigNode, leaves, type Path, type Proble
 export type ExecutionGraph = Model<"ExecutionGraphView">;
 export type ConfigFileGraph = Model<"ConfigFileGraphView">;
 
-export type Group = "shared" | "own" | "defaults" | "drafts" | "roles";
+export type Group = "shared" | "own" | "defaults" | "roles";
 
 export const GROUP_TITLES: Record<Group, string> = {
   shared: "Shared",
   own: "This session",
   defaults: "Framework defaults",
-  drafts: "Not placed: the edit does not plan",
   roles: "Unfilled roles",
 };
 
@@ -64,8 +63,6 @@ export interface CanvasNode {
   role?: string;
   /** How many input pins it has (its declared dependencies), in edit mode. */
   pins?: number;
-  /** In the edit, not in the session as last planned (shown before it plans). */
-  draft?: boolean;
   /** What is wrong with it (its values refused, a value that does not apply): drawn red. */
   problems?: string[];
   x: number;
@@ -218,10 +215,6 @@ export interface CanvasInput {
   files: ConfigFileGraph | undefined;
   /** The addresses the edit changes. */
   changed: string[];
-  /** Edit mode: the edit's components not in `graph` (drawn apart, as drafts). */
-  drafts?: SessionComponent[];
-  /** Each component's category by its registered name (for drafts). */
-  kindOf?: (component: string) => "resource" | "hook" | "step" | undefined;
   /** The role each instance fills; the roles nothing fills. */
   roleOf?: Map<string, string>;
   unfilledRoles?: { name: string; category: "resource" | "hook" | "step" }[];
@@ -286,7 +279,7 @@ type Unplaced = Omit<CanvasNode, "x" | "y" | "width" | "height" | "parent">;
 const pair = (source: string, target: string) => JSON.stringify([source, target]);
 
 export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
-  const { graph, base, sessionFile, components, files, changed, drafts = [], kindOf, roleOf, unfilledRoles = [], pinsOf } = input;
+  const { graph, base, sessionFile, components, files, changed, roleOf, unfilledRoles = [], pinsOf } = input;
   const entries = new Map(components.map((component) => [component.instance, component.path]));
   const byName = new Map(graph.nodes.map((node) => [node.name, node]));
   const placed = (name: string): Placed => {
@@ -372,12 +365,10 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   const panelOf = new Map<string, string>();
   let panelX = 0;
   let panelsHeight = 0;
-  // Unfilled roles, and what the edit adds before it plans: each a column of boxes in a panel of its own.
+  // Unfilled roles: a column of boxes in a panel of its own.
   const columns: [Group, Unplaced[]][] = [
     ["roles", unfilledRoles.map((role) => ({ id: `role:${role.name}`, kind: "role" as const, label: role.name, role: role.name,
       component: role.category, group: "roles" as const, changed: 0 }))],
-    ["drafts", drafts.map((item) => ({ ...component(item.instance, kindOf?.(item.component) ?? "resource"),
-      component: item.component, group: "drafts" as const, entry: item.path, draft: true, changed: changedUnder(changed, item.path) }))],
   ];
   for (const [group, members] of columns) {
     if (members.length === 0) continue;
@@ -679,19 +670,23 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   return { nodes: marked, edges };
 }
 
-/** What is wrong with each component of an edit, by instance: its values
- * its schema refuses (`config_problem` of its node in `nodes`), a problem
- * of the edit located inside its entry, and `unplaced` (the edit does not
- * plan, so it is not drawn in its place) with why. */
-export function componentProblems(components: SessionComponent[], nodes: { name: string; config_problem?: string | null }[],
-  problems: Problem[], unplaced: { instances: string[]; why: string } = { instances: [], why: "" }): Map<string, string[]> {
+/** What is wrong with each component of an edit, by instance: what its
+ * node in `nodes` says (its values refused or it is not configured, the
+ * dependencies nothing fills, a step nothing orders), and a problem of the
+ * edit located inside its entry. */
+export function componentProblems(components: SessionComponent[],
+  nodes: { name: string; config_problem?: string | null; unfilled?: string[]; unplaced?: string | null }[],
+  problems: Problem[]): Map<string, string[]> {
   const found = new Map<string, string[]>();
   const add = (instance: string, problem: string) => found.set(instance, [...(found.get(instance) ?? []), problem]);
-  for (const node of nodes) if (node.config_problem) add(node.name, node.config_problem);
+  for (const node of nodes) {
+    if (node.config_problem) add(node.name, node.config_problem);
+    for (const unfilled of node.unfilled ?? []) add(node.name, unfilled);
+    if (node.unplaced) add(node.name, node.unplaced);
+  }
   for (const problem of problems) {
     const at = problem.location?.path ? componentAt(components, problem.location.path as Path) : null;
     if (at) add(at.component.instance, problem.message);
   }
-  for (const instance of unplaced.instances) add(instance, unplaced.why);
   return found;
 }
