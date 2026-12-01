@@ -21,6 +21,7 @@ from naavik.bridge.api.errors import ErrorProblem
 from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.paths import ConfinedFiles, confined
 from naavik.bridge.api.v1.configs import (
+    Edit,
     EditSource,
     Override,
     Saved,
@@ -201,6 +202,19 @@ def execution_graph(path: str, request: Request):
     root = _root(request)
     file = _existing(_config_file(path, root), path)
     session = load_session(file, reader=ConfinedFiles([root])).session
+    graph = plan_execution_graph(root, session)
+    return ExecutionGraphView.model_validate({**graph.as_json(), "text": graph.text()})
+
+
+@router.post("/session-edits/execution-graph", response_model=ExecutionGraphView)
+def edited_execution_graph(edit: Edit, request: Request) -> Any:
+    """The execution graph the session an edit makes would build (its
+    overrides over its base, as `/configs/resolve` makes it), worked out as
+    a saved file's is; refused (PlanError) while the edit does not apply."""
+    from naavik.components.isolated_project import plan_execution_graph
+
+    root = _root(request)
+    session = edits.resolve_or_refuse(edit.domain(root), reader=ConfinedFiles([root]), owned=()).session
     graph = plan_execution_graph(root, session)
     return ExecutionGraphView.model_validate({**graph.as_json(), "text": graph.text()})
 

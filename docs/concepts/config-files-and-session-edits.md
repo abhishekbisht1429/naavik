@@ -263,7 +263,27 @@ own file can be **Shared in campaign** or **Shared across campaigns**, a shared
 one **Kept in this session** (see [Sharing a component](#sharing-a-component-its-level)); each is a
 change of the edit like any other. **Session settings** offers the
 `session_config` fields not written yet: those with a default, and how long
-it runs (`max_iterations` or `epochs`, while it gives neither), to be filled in. The **Changes** window lists
+it runs (`max_iterations` or `epochs`, while it gives neither), to be filled in.
+
+**Edit the canvas** (the pencil in its bar) changes the session's
+components on the canvas itself, each a change of the edit like any other,
+and the canvas is drawn from the edit as you go (the session as saved while
+a change does not apply yet, a value still to be filled in, say):
+
+- **Add component** adds an entry from the catalog (its form opens on it).
+- Dragging from a component of the session to another wires them: the
+  dependency one of the two declares on the other's component is bound to
+  it (`dependency_bindings`), as the fields editor's **Wiring** offers.
+  Components that declare no dependency on each other are not wired, and
+  the canvas says why.
+- The **Roles** panel lists the session's roles, each with what it is bound
+  to; dragging one onto a component of the role's kind binds it
+  (`role_bindings`), and its × puts it back to its default.
+- A component's form has **Remove from the session**: its entry is taken
+  out (an entry this edit added is only no longer added). A framework
+  default is not written, so there is nothing to remove.
+
+The **Changes** window lists
 the edit, each affected session's check, and saves it, every file at once or
 none; **Show source** shows the files it would write. See
 [`naavik bridge`](../reference/cli.md#naavik-bridge).

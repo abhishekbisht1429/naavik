@@ -175,3 +175,33 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   await expect(sessionTab).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test("in edit mode a component is wired by drawing from it, and a role bound by dropping it on one", async ({ page }) => {
+  await open(page, `/sessions/${sessionFile}`);
+  const canvas = page.getByRole("figure", { name: "Session canvas" });
+  await expect(canvas.getByRole("button", { name: "Open Session settings" })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Edit the canvas" }).click();
+  const roles = canvas.getByLabel("Roles");
+  await expect(roles.getByText("dataset → integration_dataset")).toBeVisible();
+
+  // Drawn from data_manager to ddp: the dependency data_manager declares on ddp.
+  const from = (await canvas.locator('.react-flow__node[data-id="data_manager"] [data-handleid="s-bottom"]').boundingBox())!;
+  const to = (await canvas.locator('.react-flow__node[data-id="ddp"] [data-handleid="s-top"]').boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+  await page.mouse.up();
+  const changes = page.getByLabel("Changes");
+  await expect(changes.getByText("data_manager.dependency_bindings.ddp")).toBeVisible();
+
+  // A role unbound from its slot, then dropped back on a component of its kind.
+  await roles.getByRole("button", { name: "Unbind dataset" }).click();
+  await expect(roles.getByText("dataset → its default")).toBeVisible();
+  await roles.getByLabel("Role dataset").dragTo(canvas.locator('.react-flow__node[data-id="integration_dataset"]'));
+  await expect(roles.getByText("dataset → integration_dataset")).toBeVisible();
+  await expect(changes.getByText("role_bindings.dataset")).toBeVisible();
+
+  // A role dropped on a component of another kind is refused, saying why.
+  await roles.getByLabel("Role dataset").dragTo(canvas.locator('.react-flow__node[data-id="integration_train"]'));
+  await expect(page.getByRole("alert").filter({ hasText: "dataset is a resource" })).toBeVisible();
+});

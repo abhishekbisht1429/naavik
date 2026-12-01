@@ -9,10 +9,11 @@
 import "@xyflow/react/dist/style.css";
 
 import { ActionIcon, Badge, Button, Group, Paper, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
-import { IconRestore, IconRoute } from "@tabler/icons-react";
+import { IconRestore, IconRoute, IconX } from "@tabler/icons-react";
 import {
   Background,
   BaseEdge,
+  ConnectionMode,
   Controls,
   type Edge,
   EdgeLabelRenderer,
@@ -32,9 +33,14 @@ import { type CSSProperties,
   type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
 import type { Point } from "./routes";
+import { styleNonce } from "../../ui/nonce";
+import type { RoleSlot } from "./editing";
 import { type Across, type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, type Side, type Track, TRACK_GAP, TRACK_START } from "./canvas";
 
-type Data = { node: CanvasNode; onOpen: (node: CanvasNode) => void };
+type Data = { node: CanvasNode; onOpen: (node: CanvasNode) => void; editing?: boolean };
+
+/** What a drag carries: a role slot's name. */
+const ROLE_DRAG = "application/x-naavik-role";
 
 const SIDES: Record<Side, Position> = { top: Position.Top, bottom: Position.Bottom, left: Position.Left, right: Position.Right };
 
@@ -69,14 +75,16 @@ const LEGEND: [EdgeKind, string][] = [
   ["wraps", "wraps"],
 ];
 
-/** A handle on every side, to and from (an edge picks its sides). */
-function Handles() {
+/** A handle on every side, to and from (an edge picks its sides); in edit
+ * mode the ones to draw a connection from are shown. */
+function Handles({ editing = false }: { editing?: boolean }) {
+  const shown = { opacity: 1, width: 8, height: 8, background: "var(--mantine-color-blue-5)" };
   return (
     <>
       {Object.entries(SIDES).map(([side, position]) => (
         <span key={side}>
           <Handle id={`t-${side}`} type="target" position={position} style={{ opacity: 0 }} />
-          <Handle id={`s-${side}`} type="source" position={position} style={{ opacity: 0 }} />
+          <Handle id={`s-${side}`} type="source" position={position} style={editing ? shown : { opacity: 0 }} />
         </span>
       ))}
     </>
@@ -116,10 +124,10 @@ function Chips({ node }: { node: CanvasNode }) {
 }
 
 function Box({ data }: NodeProps<Node<Data>>) {
-  const { node, onOpen } = data;
+  const { node, onOpen, editing } = data;
   return (
     <>
-      <Handles />
+      <Handles editing={editing && node.entry !== undefined} />
       <UnstyledButton
         aria-label={`Open ${node.label}`}
         title={node.component && node.component !== node.label ? `${node.label} (${node.component})` : node.label}
@@ -387,7 +395,7 @@ function readMoved(session: string): Moved {
 
 /** The nodes React Flow draws: positions relative to their parent, or
  * where they were moved to; never dragged out of their parent. */
-function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => void): Node<Data>[] {
+function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => void, editing = false): Node<Data>[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   return nodes.map((node) => {
     const parent = node.parent ? byId.get(node.parent) : undefined;
@@ -398,10 +406,11 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       parentId: parent?.id,
       extent: parent ? "parent" : undefined,
       position: moved[node.id] ?? { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) },
-      data: { node, onOpen },
+      data: { node, onOpen, editing },
       width: node.width,
       height: node.height,
-      connectable: false,
+      // In edit mode a component written in the session is wired by drawing from it.
+      connectable: editing && node.entry !== undefined && typeOf(node) === "box",
       zIndex: area ? 0 : 10,
     };
   });
@@ -434,6 +443,11 @@ export default function SessionCanvas({
   edges,
   onOpen,
   bar,
+  editing = false,
+  onConnect,
+  roles = [],
+  onBindRole,
+  onUnbindRole,
 }: {
   /** The session file: where its nodes were moved to is kept by it. */
   session: string;
@@ -442,13 +456,21 @@ export default function SessionCanvas({
   nodes: CanvasNode[];
   edges: CanvasEdge[];
   onOpen: (node: CanvasNode) => void;
+  /** Edit mode: connections drawn between components, roles dropped on them. */
+  editing?: boolean;
+  /** A connection drawn from node `source` to node `target`. */
+  onConnect?: (source: string, target: string) => void;
+  /** The roles, shown as slots to drop on a component while editing. */
+  roles?: RoleSlot[];
+  onBindRole?: (role: RoleSlot, node: string) => void;
+  onUnbindRole?: (role: RoleSlot) => void;
 }) {
   const [needs, setNeeds] = useState(false);
   const [legend, setLegend] = useState(false);
   const [focus, setFocus] = useState<Focus>(null);
   const [moved, setMoved] = useState<Moved>(() => readMoved(session));
-  const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen));
-  useEffect(() => setShown(drawn(nodes, moved, onOpen)), [nodes, moved, onOpen, setShown]);
+  const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen, editing));
+  useEffect(() => setShown(drawn(nodes, moved, onOpen, editing)), [nodes, moved, onOpen, editing, setShown]);
   const onNodeDragStop = useCallback(
     (_event: unknown, node: Node<Data>, dragged: Node<Data>[]) => {
       const next = { ...moved };
@@ -538,7 +560,24 @@ export default function SessionCanvas({
           </Tooltip>
         </Group>
       </Group>
-      <div style={{ flex: 1, minHeight: 420 }} aria-label="Session canvas" role="figure">
+      <div
+        style={{ flex: 1, minHeight: 420 }}
+        aria-label="Session canvas"
+        role="figure"
+        data-editing={editing || undefined}
+        onDragOver={(event) => editing && event.dataTransfer.types.includes(ROLE_DRAG) && event.preventDefault()}
+        onDrop={(event) => {
+          const role = roles.find((slot) => slot.name === event.dataTransfer.getData(ROLE_DRAG));
+          const target = document.elementFromPoint(event.clientX, event.clientY)?.closest(".react-flow__node")?.getAttribute("data-id");
+          if (role && target) {
+            event.preventDefault();
+            onBindRole?.(role, target);
+          }
+        }}
+      >
+        {/* While editing, edges (drawn over the nodes, and more of them at the one pointed at) let the
+            pointer through to the handles under them; the style takes the page's nonce, as the bridge's policy asks. */}
+        {editing && <style nonce={styleNonce()}>{"[data-editing] .react-flow__edge, [data-editing] .react-flow__edge *, [data-editing] .react-flow__edgelabel-renderer * { pointer-events: none !important; }"}</style>}
         <ReactFlow
           nodes={marked}
           edges={lines}
@@ -551,7 +590,12 @@ export default function SessionCanvas({
           onNodeMouseEnter={(_event, node) => node.type !== "area" && setFocus({ node: node.id })}
           onNodeMouseLeave={() => setFocus(null)}
           onInit={setFlow}
-          nodesConnectable={false}
+          nodesConnectable={editing}
+          // Any handle of the target ends a connection (its side's source handle is drawn over its target one).
+          connectionMode={ConnectionMode.Loose}
+          onConnect={(connection) =>
+            connection.source && connection.target && connection.source !== connection.target &&
+            onConnect?.(connection.source, connection.target)}
           fitView
           minZoom={0.2}
           translateExtent={bounds}
@@ -560,6 +604,31 @@ export default function SessionCanvas({
         >
           <Background gap={24} />
           <Controls showInteractive={false} />
+          {editing && roles.length > 0 && (
+            <Panel position="top-left">
+              <Paper withBorder p={6} w={240} aria-label="Roles">
+                <Text size="xs" c="dimmed" mb={4}>
+                  Drag a role onto a component of its kind
+                </Text>
+                <Stack gap={4}>
+                  {roles.map((role) => (
+                    <Group key={role.name} gap={4} wrap="nowrap" justify="space-between" draggable
+                      onDragStart={(event) => event.dataTransfer.setData(ROLE_DRAG, role.name)}
+                      aria-label={`Role ${role.name}`} style={{ cursor: "grab" }}>
+                      <Text size="xs" ff="monospace" truncate>
+                        {role.name} → {role.bound ?? "its default"}
+                      </Text>
+                      {role.bound && (
+                        <ActionIcon size="xs" variant="subtle" aria-label={`Unbind ${role.name}`} onClick={() => onUnbindRole?.(role)}>
+                          <IconX size={12} />
+                        </ActionIcon>
+                      )}
+                    </Group>
+                  ))}
+                </Stack>
+              </Paper>
+            </Panel>
+          )}
           <Panel position="top-right">
             <Button
               size="compact-xs"
