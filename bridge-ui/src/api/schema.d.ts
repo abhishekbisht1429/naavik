@@ -685,7 +685,9 @@ export interface paths {
          * Execution Graph
          * @description The execution graph the session file would build, worked out from
          *     it with the repository's code in its own process
-         *     (`isolated_project.plan_execution_graph`); nothing is built.
+         *     (`isolated_project.plan_execution_graph`); nothing is built. A session
+         *     saved before it was finished is planned as an edit's is: what it cannot
+         *     build yet placed anyway, each node saying why.
          */
         get: operations["execution_graph_api_v1_sessions__path__execution_graph_get"];
         put?: never;
@@ -755,7 +757,8 @@ export interface paths {
         /**
          * Save Session Edit
          * @description Save the edit: every file of its plan, or none (refused unless the
-         *     plan is saveable, or when a file is one the editor never writes).
+         *     plan is saveable -- writable, with `allow_invalid_sessions` -- or when a
+         *     file is one the editor never writes).
          */
         post: operations["save_session_edit_api_v1_session_edits_post"];
         delete?: never;
@@ -1989,7 +1992,8 @@ export interface components {
         /**
          * Edit
          * @description A session file (`base_file`), the files it was built from when the
-         *     edit started, and the overrides on top.
+         *     edit started, and the overrides on top; `includes`, shared files it is
+         *     about to include besides (paths from the repository's root).
          */
         Edit: {
             /** Base File */
@@ -2001,6 +2005,11 @@ export interface components {
              * @default []
              */
             overrides?: components["schemas"]["Override-Input"][];
+            /**
+             * Includes
+             * @default []
+             */
+            includes?: string[];
         };
         /**
          * EditSource
@@ -2124,6 +2133,11 @@ export interface components {
             teardown: components["schemas"]["ExecutionCallView"][];
             /** Text */
             text: string;
+            /**
+             * Problems
+             * @default []
+             */
+            problems: string[];
         };
         /**
          * ExecutionNodeView
@@ -2158,6 +2172,17 @@ export interface components {
             tier: string | null;
             /** Config Problem */
             config_problem: string | null;
+            /**
+             * Unfilled
+             * @default []
+             */
+            unfilled: string[];
+            /** Default Config */
+            default_config: {
+                [key: string]: unknown;
+            } | null;
+            /** Unplaced */
+            unplaced: string | null;
         };
         /**
          * ExperimentCheckpoint
@@ -2563,6 +2588,20 @@ export interface components {
             instance: string;
             /** Entry */
             entry: string;
+        };
+        /**
+         * IncludeSharedView
+         * @description Have the session include a shared component file, by its path from
+         *     the repository's root (`session_edit.IncludeShared`).
+         */
+        IncludeSharedView: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "include_shared";
+            /** File */
+            file: string;
         };
         /**
          * JobToCancel
@@ -3798,7 +3837,9 @@ export interface components {
          * SessionEditPlanView
          * @description What saving the edit would do (`session_edit.SessionEditPlan`): each
          *     change's file, each file's new text, why it cannot be saved, and every
-         *     affected session's check (the edited one first); `saveable`.
+         *     affected session's check (the edited one first); `saveable` (written,
+         *     and every session checks) and `writable` (written, the checks as they
+         *     may be: saved with `allow_invalid_sessions`).
          */
         SessionEditPlanView: {
             /** Placed */
@@ -3811,11 +3852,15 @@ export interface components {
             checks: components["schemas"]["SessionCheckView"][];
             /** Saveable */
             saveable: boolean;
+            /** Writable */
+            writable: boolean;
         };
         /**
          * SessionEditRequest
          * @description A session file, the files it was built from when the edit started
-         *     (as `GET /configs/{path}` gave them), and the changes.
+         *     (as `GET /configs/{path}` gave them), and the changes; saving it,
+         *     `allow_invalid_sessions` writes it whatever the affected sessions'
+         *     checks say (work in progress, to be finished later).
          */
         SessionEditRequest: {
             /** Session File */
@@ -3826,7 +3871,12 @@ export interface components {
              * Changes
              * @default []
              */
-            changes?: (components["schemas"]["SessionChangeView"] | components["schemas"]["ShareComponentView"] | components["schemas"]["KeepInThisSessionView"])[];
+            changes?: (components["schemas"]["SessionChangeView"] | components["schemas"]["ShareComponentView"] | components["schemas"]["KeepInThisSessionView"] | components["schemas"]["IncludeSharedView"])[];
+            /**
+             * Allow Invalid Sessions
+             * @default false
+             */
+            allow_invalid_sessions?: boolean;
         };
         /**
          * SessionFileView

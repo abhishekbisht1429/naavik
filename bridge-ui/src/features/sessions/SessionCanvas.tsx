@@ -7,9 +7,10 @@
  * the session page. */
 
 import "@xyflow/react/dist/style.css";
+import "./SessionCanvas.css";
 
-import { ActionIcon, Badge, Button, Group, Paper, Select, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
-import { IconRestore, IconRoute } from "@tabler/icons-react";
+import { ActionIcon, Badge, Button, Group, List, Modal, Paper, Select, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { IconPlus, IconRestore } from "@tabler/icons-react";
 import {
   Background,
   BaseEdge,
@@ -22,6 +23,7 @@ import {
   getSmoothStepPath,
   Handle,
   MarkerType,
+  NodeResizeControl,
   type Node,
   type NodeProps,
   Panel,
@@ -31,14 +33,33 @@ import {
   useNodesState,
 } from "@xyflow/react";
 import { type CSSProperties,
-  createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+  createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
-import type { Point } from "./routes";
+import { type Point, squared } from "./routes";
 import { styleNonce } from "../../ui/nonce";
-import { type Across, type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, type Side, type Track, TRACK_GAP, TRACK_START } from "./canvas";
+import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, type Side } from "./canvas";
 import { type Category, describePin, type Pin, type PinState, type Wiring } from "./wiring";
 
-type Data = { node: CanvasNode; onOpen: (node: CanvasNode) => void; editing?: boolean };
+type Data = {
+  node: CanvasNode;
+  onOpen: (node: CanvasNode) => void;
+  editing?: boolean;
+  /** A frame or an area made larger: kept, as a drag is. */
+  onResized?: (id: string, placed: Placed) => void;
+};
+
+/** A frame's or an area's control to make it larger (never smaller than
+ * laid out, so what is inside it stays inside), kept when let go: a plus
+ * at its bottom-right corner, shown while the pointer is over it. */
+function Resizer({ data }: { data: Data }) {
+  const { node, onResized } = data;
+  return (
+    <NodeResizeControl position="bottom-right" className="canvas-grow" minWidth={node.width} minHeight={node.height}
+      onResizeEnd={(_event, size) => onResized?.(node.id, size)}>
+      <IconPlus size={14} stroke={2.5} aria-label={`Resize ${node.label}`} />
+    </NodeResizeControl>
+  );
+}
 
 /** A role's filler, as its selector offers it: an instance of the session
  * (`instance:`), a catalog component to add (`component:`), or none. */
@@ -78,18 +99,49 @@ const ROLE_COLOUR = "var(--mantine-color-cyan-6)";
 
 const PIN_SIZE = 10;
 
-/** The input pins along a node's top edge and its output pin at its bottom
- * (edit mode): filled when wired, hollow when filled as the session says
+/** A node's key pins, where the layout put them: what it writes along its
+ * bottom (a hook's under its before bar), what it reads along its top (a
+ * hook's on its after bar), a pin per component at the other end; a key it
+ * reads that nothing writes, red. Their keys on hover. */
+function KeyPins({ node }: { node: CanvasNode }) {
+  return (
+    <>
+      {(node.keyPins ?? []).map((pin, at) => (
+        <div key={at} aria-label={`${pin.writes ? "Writes" : "Reads"} ${pin.keys.join(", ")}${pin.with ? ` ${pin.writes ? "to" : "from"} ${pin.with}` : ""}`}
+          title={`${pin.writes ? "writes" : "reads"} ${pin.keys.join(", ")}${pin.with ? ` (${pin.writes ? "read by" : "written by"} ${pin.with})`
+            : pin.missing ? " -- nothing writes it" : pin.writes ? " -- nothing reads it" : ""}`}
+          style={{
+            position: "absolute", left: pin.x, top: pin.y, width: KEY_PIN, height: KEY_PIN, transform: "translate(-50%, -50%)",
+            background: pin.missing ? "var(--mantine-color-red-6)" : "var(--mantine-color-body)",
+            border: `2px solid ${pin.missing ? "var(--mantine-color-red-6)" : pin.writes ? EDGE_COLOURS.order : EDGE_COLOURS.reads}`,
+            borderRadius: 2, zIndex: 2,
+          }} />
+      ))}
+    </>
+  );
+}
+const KEY_PIN = 8;
+
+/** A node's "needs" pins, where the layout put them (a step's and a hook's
+ * down its left side, a resource's along its top), and the output what it
+ * provides is dragged from (a resource's at its bottom, a step's or a hook's
+ * on its left): filled when wired, hollow when filled as the session says
  * (grey: by a component of its name; cyan: by a role) or by nothing (red). */
 function Pins({ node }: { node: CanvasNode }) {
   const context = useContext(WiringContext);
-  if (!context?.editing || node.kind === "role") return null;
-  const pins = context.wiring.pins.get(node.id) ?? [];
-  const output = context.wiring.categories.has(node.id);
+  if (!context?.editing) return null;
+  // A role nothing fills has no pins of its own; its wires start at its output.
+  const pins = node.kind === "role" ? [] : context.wiring.pins.get(node.id) ?? [];
+  const output = context.wiring.categories.has(node.id) || node.kind === "role";
+  // In the iteration (a step, or a hook drawn as its frame): pins and output on the left.
+  const inIteration = node.kind === "step" || (node.kind === "hook" && !node.parent?.startsWith("panel-"));
   return (
     <>
-      {pins.map((pin, at) => (
-        <Handle key={pin.name} id={pinHandle(pin.name)} type="target" position={Position.Top}
+      {pins.map((pin, at) => {
+        const point = node.pinPoints?.find((item) => item.name === pin.name);
+        const left = point?.side === "left";
+        return (
+        <Handle key={pin.name} id={pinHandle(pin.name)} type="target" position={left ? Position.Left : Position.Top}
           title={`${pin.name} (${pin.category}${pin.local ? ", local" : ""}): ${describePin(pin)}`}
           aria-label={`Pin ${node.id}.${pin.name}`}
           onClick={(event) => {
@@ -97,35 +149,49 @@ function Pins({ node }: { node: CanvasNode }) {
             context.onPin(node.id, pin);
           }}
           style={{
-            left: `${(100 * (at + 1)) / (pins.length + 1)}%`, width: PIN_SIZE, height: PIN_SIZE, cursor: "pointer",
+            ...(left ? { top: point.at } : { left: point ? point.at : `${(100 * (at + 1)) / (pins.length + 1)}%` }),
+            width: PIN_SIZE, height: PIN_SIZE, cursor: "pointer",
             background: pin.state === "wired" ? PIN_COLOURS.wired : "var(--mantine-color-body)",
             border: `2px ${pin.local ? "dotted" : "solid"} ${PIN_COLOURS[pin.state]}`,
           }} />
-      ))}
+        );
+      })}
       {output && (
-        <Handle id={OUT} type="source" position={Position.Bottom} title={`${node.id}: drag onto a pin it fits`}
+        <Handle id={OUT} type="source" position={inIteration ? Position.Left : Position.Bottom} isConnectable={node.kind !== "role"}
+          title={node.kind === "role" ? `${node.label}: nothing fills it yet` : `${node.id}: drag onto a pin it fits`}
           aria-label={`Output ${node.id}`}
-          style={{ width: PIN_SIZE, height: PIN_SIZE, background: "var(--mantine-color-blue-6)", border: "2px solid var(--mantine-color-body)" }} />
+          style={{ width: PIN_SIZE, height: PIN_SIZE, background: "var(--mantine-color-blue-6)", border: "2px solid var(--mantine-color-body)",
+            // A step's or a hook's, low on its left (a hook's in its title band), clear of its pins.
+            ...(inIteration ? { top: node.kind === "hook" ? FRAME_HEAD - 6 : node.height - 6 } : {}) }} />
       )}
     </>
   );
 }
 
 /** A role's title and its selector (a read-only line out of edit mode). */
-function RoleSelector({ role, category, filler }: { role: string; category: Category; filler: string | null }) {
+function RoleSelector({ role, category, filler, onOpen }: {
+  role: string; category: Category; filler: string | null;
+  /** A role nothing fills: its title opens it (what it is, what may fill it). */
+  onOpen?: () => void;
+}) {
   const context = useContext(WiringContext);
   if (!context) return null;
   const object = context.wiring.roles.find((item) => item.name === role);
   const current = filler ? `instance:${filler}` : null;
+  const title = (
+    <Text size="xs" fw={700} c="cyan" style={{ whiteSpace: "nowrap" }}>
+      role · {role}{object && !object.used ? " · not used" : ""}{object && !object.bound && filler ? " · by name" : ""}
+    </Text>
+  );
   return (
     <Stack gap={2} className="nodrag" onClick={(event) => event.stopPropagation()}>
-      <Text size="xs" fw={700} c="cyan" style={{ whiteSpace: "nowrap" }}>
-        role · {role}{object && !object.used ? " · not used" : ""}{object && !object.bound && filler ? " · by name" : ""}
-      </Text>
+      {onOpen ? <UnstyledButton aria-label={`Open role ${role}`} onClick={onOpen}>{title}</UnstyledButton> : title}
       {context.editing ? (
         <Select size="xs" aria-label={`Fill the role ${role}`} placeholder="choose what fills it" value={current}
           data={groupedChoices(context.choices(category), current, filler)} searchable comboboxProps={{ withinPortal: true }}
           onChange={(value) => value && value !== current && context.onChoose(role, value)} />
+      ) : onOpen ? (
+        <UnstyledButton onClick={onOpen} tabIndex={-1}><Text size="xs" c="red">nothing fills it</Text></UnstyledButton>
       ) : (
         <Text size="xs" c={filler ? undefined : "red"}>{filler ?? "nothing fills it"}</Text>
       )}
@@ -154,7 +220,6 @@ const FILL: Partial<Record<CanvasNode["kind"], string>> = {
 const PANEL_TINT: Record<string, string> = {
   shared: "var(--mantine-color-violet-light)",
   own: "var(--mantine-color-blue-light)",
-  defaults: "var(--mantine-color-gray-light)",
 };
 
 const EDGE_COLOURS: Record<EdgeKind, string> = {
@@ -165,13 +230,20 @@ const EDGE_COLOURS: Record<EdgeKind, string> = {
   companion: "var(--mantine-color-teal-4)",
 };
 
-const DASHES: Partial<Record<EdgeKind, string>> = { reads: "6 4", wraps: "2 4" };
+const DASHES: Partial<Record<EdgeKind, string>> = { reads: "6 4", wraps: "2 4", companion: "2 4" };
+
+/** A "needs" line, into its pin, by how the pin is filled. */
+const WIRE_LEGEND: [PinState, string][] = [
+  ["wired", "wired here (this component's binding)"],
+  ["role", "filled by a role"],
+  ["auto", "filled automatically by the component of its name"],
+  ["unfilled", "nothing fills it"],
+];
 
 const LEGEND: [EdgeKind, string][] = [
-  ["order", "runs next (with the keys it passes on)"],
-  ["reads", "reads a key from"],
-  ["requires", "needs"],
-  ["wraps", "wraps"],
+  ["order", "runs next"],
+  ["reads", "passes keys on (write pin to read pin; hover or click: which)"],
+  ["companion", "brings along (while one end is pointed at)"],
 ];
 
 /** A handle on every side, to and from (an edge picks its sides): never
@@ -197,19 +269,9 @@ function Chips({ node }: { node: CanvasNode }) {
           shared{node.sharedWith ? ` · ${node.sharedWith}` : ""}
         </Badge>
       )}
-      {node.group === "own" && node.kind !== "resource" && (
+      {node.group === "own" && node.entry !== undefined && node.kind !== "resource" && (
         <Badge size="xs" variant="light" color="blue">
           this session
-        </Badge>
-      )}
-      {node.group === "defaults" && node.kind !== "resource" && (
-        <Badge size="xs" variant="light" color="gray">
-          default
-        </Badge>
-      )}
-      {node.draft && (
-        <Badge size="xs" variant="outline" color="red" title="Added by the edit; drawn in its place once the edit plans">
-          not placed
         </Badge>
       )}
       {node.problems && (
@@ -239,6 +301,7 @@ function Box({ data }: NodeProps<Node<Data>>) {
     <>
       <Handles />
       <Pins node={node} />
+      <KeyPins node={node} />
       <Stack
         gap={4}
         w={node.width}
@@ -246,8 +309,9 @@ function Box({ data }: NodeProps<Node<Data>>) {
         px="xs"
         py={6}
         style={{
-          background: unfilledRole ? undefined : FILL[node.kind],
-          border: node.problems ? `2px ${node.draft ? "dashed" : "solid"} var(--mantine-color-red-6)`
+          // A role nothing fills: its category's look (a resource's, a hook's, a step's).
+          background: FILL[unfilledRole ? (node.component as CanvasNode["kind"]) : node.kind],
+          border: node.problems ? "2px solid var(--mantine-color-red-6)"
             : node.role ? `3px double ${unfilledRole ? "var(--mantine-color-red-6)" : ROLE_COLOUR}`
               : `1px solid var(--mantine-color-default-border)`,
           borderRadius: "var(--mantine-radius-sm)",
@@ -272,7 +336,8 @@ function Box({ data }: NodeProps<Node<Data>>) {
             </Stack>
           </UnstyledButton>
         )}
-        {node.role && <RoleSelector role={node.role} category={(unfilledRole ? node.component : categoryOfNode(node)) as Category} filler={filler} />}
+        {node.role && <RoleSelector role={node.role} category={(unfilledRole ? node.component : categoryOfNode(node)) as Category} filler={filler}
+          onOpen={unfilledRole ? () => onOpen(node) : undefined} />}
       </Stack>
     </>
   );
@@ -283,24 +348,27 @@ function categoryOfNode(node: CanvasNode): Category {
   return node.kind === "step" ? "step" : node.kind === "hook" || node.kind === "session-hook" ? "hook" : "resource";
 }
 
-/** A hook around the steps: its name where its callback runs before them,
- * "after" where it runs after them. */
+/** A hook around the steps: a bar where its callback runs before them (its
+ * name; what it needs, at the bar's left; what it writes, under the bar),
+ * and a bar where it runs after them (what it reads, on the bar's top). */
 function Frame({ data }: NodeProps<Node<Data>>) {
   const { node, onOpen } = data;
   return (
     <div
       style={{
-        width: node.width,
-        height: node.height,
+        width: "100%",
+        height: "100%",
         border: node.problems ? "2px solid var(--mantine-color-red-6)"
           : node.role ? `4px double ${ROLE_COLOUR}` : "2px solid var(--mantine-color-grape-5)",
         borderRadius: "var(--mantine-radius-md)",
         position: "relative",
       }}
     >
+      <Resizer data={data} />
       <Handles />
       <Pins node={node} />
-      <Group gap={6} px={8} h={FRAME_HEAD} wrap="nowrap" align="center">
+      <KeyPins node={node} />
+      <Group gap={6} px={8} h={FRAME_HEAD} wrap="nowrap" align="center" style={BAR}>
         <UnstyledButton aria-label={`Open ${node.label}`} onClick={() => onOpen(node)}>
           <Text size="xs" fw={700} c="grape" style={{ whiteSpace: "nowrap" }}>
             {node.label} · before
@@ -309,12 +377,19 @@ function Frame({ data }: NodeProps<Node<Data>>) {
         <Chips node={node} />
         {node.role && <FrameRole role={node.role} filler={node.id} />}
       </Group>
-      <Text size="xs" c="grape" fw={600} px={8} style={{ position: "absolute", bottom: 0, height: FOOT, lineHeight: `${FOOT}px` }}>
+      <Text size="xs" c="grape" fw={600} px={8}
+        style={{ ...BAR, borderBottom: undefined, borderTop: BAR.borderBottom, borderRadius: "0 0 var(--mantine-radius-md) var(--mantine-radius-md)",
+          position: "absolute", bottom: 0, left: 0, right: 0,
+          height: FOOT, lineHeight: `${FOOT}px` }}>
         {node.label} · after
       </Text>
     </div>
   );
 }
+
+/** A frame's before and after bars: tinted, an edge on the steps' side (where the key pins are). */
+const BAR = { background: "var(--mantine-color-grape-light)", borderBottom: "1px solid var(--mantine-color-grape-4)",
+  borderRadius: "var(--mantine-radius-md) var(--mantine-radius-md) 0 0" } as const;
 
 /** A hook role's selector in its frame's title, on one line. */
 function FrameRole({ role, filler }: { role: string; filler: string }) {
@@ -341,13 +416,14 @@ function Area({ data }: NodeProps<Node<Data>>) {
       role="group"
       aria-label={node.label}
       style={{
-        width: node.width,
-        height: node.height,
+        width: "100%",
+        height: "100%",
         background: tier ? undefined : PANEL_TINT[node.group ?? "defaults"],
         border: tier ? "1px dashed var(--mantine-color-gray-6)" : "1px solid var(--mantine-color-default-border)",
         borderRadius: "var(--mantine-radius-md)",
       }}
     >
+      <Resizer data={data} />
       <Text size="xs" fw={700} c="dimmed" tt="uppercase" px={10} py={6}>
         {node.label}
       </Text>
@@ -386,8 +462,6 @@ function Line({ id, path, markerEnd, style, data, interactionWidth = 10 }: {
     </>
   );
 }
-type TrackData = Style & { track: Track };
-type AcrossData = Style & { across: Across };
 
 /** An edge's label, drawn above the canvas at (x, y), from its left. */
 function Label({ x, y, text, colour, faded, centred = false }: Style & { x: number; y: number; text: unknown; centred?: boolean }) {
@@ -412,37 +486,6 @@ function Label({ x, y, text, colour, faded, centred = false }: Style & { x: numb
         {text as string}
       </div>
     </EdgeLabelRenderer>
-  );
-}
-
-/** A read between steps not next to each other: out of its source's right
- * side, down (or up) its track, into its target's right side; its label on
- * the track. */
-function TrackEdge({ id, sourceX, sourceY, targetX, targetY, data, label, markerEnd, style }: EdgeProps<Edge<TrackData>>) {
-  const { track, colour, faded } = data!;
-  const start = sourceY + track.sourceOffset;
-  const end = targetY + track.targetOffset;
-  const x = Math.max(sourceX, targetX) + TRACK_START + track.track * TRACK_GAP;
-  const labelY = start + (end - start) * track.labelAt;
-  return (
-    <>
-      <Line id={id} path={`M ${sourceX} ${start} H ${x} V ${end} H ${targetX}`} markerEnd={markerEnd} style={style} data={data!} interactionWidth={12} />
-      <Label x={x - 4} y={labelY} text={label} colour={colour} faded={faded} />
-    </>
-  );
-}
-
-/** A read between a step and a hook around it, level with the step: from
- * the step's right side to the frame's, or back; its label by the step. */
-function AcrossEdge({ id, sourceX, sourceY, targetX, targetY, data, label, markerEnd, style }: EdgeProps<Edge<AcrossData>>) {
-  const { across, colour, faded } = data!;
-  const y = (across.at === "source" ? sourceY : targetY) + across.offset;
-  const step = across.at === "source" ? sourceX : targetX;
-  return (
-    <>
-      <Line id={id} path={`M ${sourceX} ${y} H ${targetX}`} markerEnd={markerEnd} style={style} data={data!} />
-      <Label x={step + 6} y={y - 9} text={label} colour={colour} faded={faded} />
-    </>
   );
 }
 
@@ -490,35 +533,47 @@ function StepEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
   );
 }
 
-const EDGE_TYPES = { track: TrackEdge, across: AcrossEdge, route: RouteEdge, step: StepEdge };
+const EDGE_TYPES = { route: RouteEdge, step: StepEdge };
 
 /** What is pointed at: an edge, or a node and its edges. */
 type Focus = { edge: string } | { node: string } | null;
 
-function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: Point) => Point): Edge {
-  const colour = EDGE_COLOURS[edge.kind];
+/** The keys a line passes on, as its label: a few, and how many more (a click lists them all). */
+export function keysSummary(keys: string[]): string {
+  return keys.length <= KEYS_SHOWN ? keys.join(", ") : `${keys.slice(0, KEYS_SHOWN).join(", ")} +${keys.length - KEYS_SHOWN} more (click)`;
+}
+const KEYS_SHOWN = 3;
+
+/** An edge drawn; `fill`, for a "needs" edge, how its pin is filled: its colour, and it runs from what is
+ * needed into the pin of what needs it. */
+function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: Point) => Point, fill?: PinState): Edge {
+  const needs = edge.kind === "requires";
+  const colour = needs ? PIN_COLOURS[fill ?? "auto"] : EDGE_COLOURS[edge.kind];
   const width = edge.kind === "order" ? 2.5 : 2;
-  const route = edge.route ? { points: edge.route.map(follow), colour, faded, lit } : undefined;
+  const laid = needs && edge.route ? [...edge.route].reverse() : edge.route;
+  const route = laid ? { points: squared(laid, laid.map(follow)), colour, faded, lit } : undefined;
+  const [source, target, from, to] = needs ? [edge.target, edge.source, edge.to, edge.from] : [edge.source, edge.target, edge.from, edge.to];
   return {
     id: edge.id,
-    source: edge.source,
-    target: edge.target,
-    sourceHandle: `s-${edge.from}`,
-    targetHandle: `t-${edge.to}`,
-    type: edge.track ? "track" : edge.across ? "across" : route ? "route" : "step",
-    data: edge.track ? { track: edge.track, colour, faded, lit } : edge.across ? { across: edge.across, colour, faded, lit } : route ?? { colour, faded, lit, labelColour: edge.kind === "order" ? EDGE_COLOURS.reads : colour },
+    source,
+    target,
+    sourceHandle: `s-${from}`,
+    targetHandle: `t-${to}`,
+    type: route ? "route" : "step",
+    data: route ?? { colour, faded, lit, labelColour: colour },
     zIndex: lit ? 2000 : 1000,
-    label: edge.label,
+    // A key line's keys while pointed at (all of them, on a click, when many).
+    label: edge.keys ? (lit ? keysSummary(edge.keys) : undefined) : edge.label,
+    ...(edge.keys ? { className: "keys-line" } : {}),
     labelShowBg: true,
     labelBgPadding: [4, 2],
     labelBgStyle: { fill: "var(--mantine-color-body)", opacity: faded ? 0.25 : 1 },
-    // The keys on a run-order arrow are reads, as the reads' colour says.
-    labelStyle: { fill: edge.kind === "order" ? EDGE_COLOURS.reads : colour, fontSize: 11, fontWeight: 600, opacity: faded ? 0.25 : 1 },
+    labelStyle: { fill: colour, fontSize: 11, fontWeight: 600, opacity: faded ? 0.25 : 1 },
     markerEnd: { type: MarkerType.ArrowClosed, color: colour, width: 18, height: 18 },
     style: {
       stroke: colour,
       strokeWidth: width,
-      strokeDasharray: DASHES[edge.kind],
+      strokeDasharray: needs ? (fill === "wired" ? undefined : "5 4") : DASHES[edge.kind],
       opacity: faded ? 0.2 : 1,
     },
   };
@@ -527,21 +582,46 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: 
 /** The wires into every pin: from what fills it (an unfilled role's node
  * for a role nothing fills), solid when wired here, dashed when filled as
  * the session says. */
-function wiresOf(wiring: Wiring, drawn: Set<string>): Edge[] {
-  return [...wiring.pins].flatMap(([consumer, pins]) => pins.flatMap((pin): Edge[] => {
-    const source = pin.filler ?? (pin.role ? `role:${pin.role}` : null);
-    if (!source || !drawn.has(source) || !drawn.has(consumer)) return [];
-    const colour = PIN_COLOURS[pin.state];
-    return [{
-      id: `wire-${consumer}-${pin.name}`, source, target: consumer, sourceHandle: OUT, targetHandle: pinHandle(pin.name),
-      type: "default", zIndex: 1500, deletable: false,
-      style: { stroke: colour, strokeWidth: 2, strokeDasharray: pin.state === "wired" ? undefined : "5 4" },
-      markerEnd: { type: MarkerType.ArrowClosed, color: colour, width: 14, height: 14 },
-    }];
-  }));
+/** Where a node was moved to (in its parent); a frame or area made larger, its size too. */
+type Placed = { x: number; y: number; width?: number; height?: number };
+
+/** How far above the frames round a consumer a dependency added for it goes. */
+const ABOVE = 40;
+/** How far from its parent's edges (below its title) a node is kept. */
+const INSET = { side: 10, top: 30 };
+
+/** Where in `parent` (sized `width` x `height`) what is in it may be: clear
+ * of a frame's title and its `· after` line, or an area's title. */
+function insideOf(parent: CanvasNode, width: number, height: number): [[number, number], [number, number]] {
+  const frame = typeOf(parent) === "frame";
+  return [
+    [frame ? 4 : 2, frame ? FRAME_HEAD : INSET.top - 4],
+    [width - (frame ? 4 : 2), height - (frame ? FOOT : 2)],
+  ];
 }
 
-type Moved = Record<string, { x: number; y: number }>;
+/** Where `added`, a dependency just added for `consumer`, is drawn (in its
+ * parent, as `Placed`): above the outermost frame or area round the
+ * consumer, lined up with it (the `index`th added for it right of those
+ * before) -- as near there as its own parent, which it never leaves, lets it. */
+function above(added: CanvasNode, consumer: CanvasNode, byId: Map<string, CanvasNode>, index: number, moved: Moved): Placed {
+  let outer = consumer;
+  while (outer.parent && byId.has(outer.parent)) outer = byId.get(outer.parent)!;
+  const x = consumer.x + index * (added.width + 20);
+  const y = outer.y - added.height - ABOVE;
+  const parent = added.parent ? byId.get(added.parent) : undefined;
+  if (!parent) return { x, y };
+  const width = Math.max(parent.width, moved[parent.id]?.width ?? 0);
+  const height = Math.max(parent.height, moved[parent.id]?.height ?? 0);
+  const within = (value: number, low: number, high: number) => Math.min(Math.max(value, low), Math.max(low, high));
+  // A parent dragged elsewhere is where it was dragged to.
+  const origin = { x: parent.parent ? parent.x : moved[parent.id]?.x ?? parent.x, y: parent.parent ? parent.y : moved[parent.id]?.y ?? parent.y };
+  return {
+    x: within(x - origin.x, INSET.side, width - added.width - INSET.side),
+    y: within(y - origin.y, INSET.top, height - added.height - INSET.side),
+  };
+}
+type Moved = Record<string, Placed>;
 
 const storageKey = (session: string) => `naavik.canvas.v1:${session}`;
 
@@ -556,49 +636,39 @@ function readMoved(session: string): Moved {
 
 /** The nodes React Flow draws: positions relative to their parent, or
  * where they were moved to; never dragged out of their parent. */
-function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => void, editing = false): Node<Data>[] {
+function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => void, editing = false,
+  onResized?: (id: string, placed: Placed) => void): Node<Data>[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   return nodes.map((node) => {
     const parent = node.parent ? byId.get(node.parent) : undefined;
     const area = node.kind === "tier" || node.kind === "panel" || typeOf(node) === "frame";
+    const placed = moved[node.id];
     return {
       id: node.id,
       type: typeOf(node),
       parentId: parent?.id,
-      extent: parent ? "parent" : undefined,
-      position: moved[node.id] ?? { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) },
-      data: { node, onOpen, editing },
-      width: node.width,
-      height: node.height,
+      // A component: never past its parent's left, top or titles. Dragged
+      // (`onNodeDragStart`), what is dragged grows its parent as it goes; let
+      // go, every frame or area round it holds it, every way (`withGrown`).
+      extent: parent && !area
+        ? [insideOf(parent, Math.max(parent.width, moved[parent.id]?.width ?? 0), Math.max(parent.height, moved[parent.id]?.height ?? 0))[0],
+          [Infinity, Infinity]]
+        : undefined,
+      position: placed ? { x: placed.x, y: placed.y } : { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) },
+      data: { node, onOpen, editing, onResized },
+      // A frame or area keeps the size it was made (never below its laid-out one).
+      width: Math.max(node.width, placed?.width ?? 0),
+      height: Math.max(node.height, placed?.height ?? 0),
       // In edit mode a component written in the session is wired by drawing from it.
       connectable: editing,
       // Only a component the session writes is removed (Delete), never a default, the settings or an area.
-      deletable: editing && node.entry !== undefined && node.group !== "defaults" && node.kind !== "settings" && !area,
+      deletable: editing && node.entry !== undefined && node.kind !== "settings" && !area,
       zIndex: area ? 0 : 10,
     };
   });
 }
 
 const LIT: CSSProperties = { outline: "3px solid var(--mantine-color-yellow-5)", outlineOffset: 2, borderRadius: "var(--mantine-radius-sm)" };
-
-/** How far past the drawing the view may go, and what is dragged. */
-const MARGIN = 400;
-
-function extentOf(nodes: CanvasNode[]): [[number, number], [number, number]] {
-  if (nodes.length === 0)
-    return [
-      [-MARGIN, -MARGIN],
-      [MARGIN, MARGIN],
-    ];
-  const left = Math.min(...nodes.map((node) => node.x));
-  const top = Math.min(...nodes.map((node) => node.y));
-  const right = Math.max(...nodes.map((node) => node.x + node.width));
-  const bottom = Math.max(...nodes.map((node) => node.y + node.height));
-  return [
-    [left - MARGIN, top - MARGIN],
-    [right + MARGIN, bottom + MARGIN],
-  ];
-}
 
 export default function SessionCanvas({
   session,
@@ -610,6 +680,7 @@ export default function SessionCanvas({
   wiring,
   onWire,
   onRemove,
+  addedFor = {},
 }: {
   /** The session file: where its nodes were moved to is kept by it. */
   session: string;
@@ -626,21 +697,125 @@ export default function SessionCanvas({
   onWire?: (filler: string, consumer: string, pin: string) => void;
   /** Nodes deleted (Delete or Backspace) in edit mode. */
   onRemove?: (ids: string[]) => void;
+  /** Dependencies just added, each for its consumer: drawn above it (once, as if moved there). */
+  addedFor?: Record<string, string>;
 }) {
-  const [needs, setNeeds] = useState(false);
   const [legend, setLegend] = useState(false);
   const [focus, setFocus] = useState<Focus>(null);
+  // A key line clicked: every key it passes on.
+  const [keysOf, setKeysOf] = useState<CanvasEdge | null>(null);
   const [moved, setMoved] = useState<Moved>(() => readMoved(session));
-  const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen, editing));
-  useEffect(() => setShown(drawn(nodes, moved, onOpen, editing)), [nodes, moved, onOpen, editing, setShown]);
+  const keep = useCallback((change: (items: Moved) => Moved) => setMoved((items) => {
+    const next = change(items);
+    localStorage.setItem(storageKey(session), JSON.stringify(next));
+    return next;
+  }), [session]);
+  // A dependency just added goes above its consumer once it is drawn; then it is where it was moved to.
+  const placedAbove = useRef(new Set<string>());
+  useEffect(() => {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const counts = new Map<string, number>();
+    const placing: Moved = {};
+    for (const [instance, consumer] of Object.entries(addedFor)) {
+      const added = byId.get(instance);
+      const into = byId.get(consumer);
+      const index = counts.get(consumer) ?? 0;
+      counts.set(consumer, index + 1);
+      // Only a box: what has members (a frame) stays where they are.
+      if (!added || !into || placedAbove.current.has(instance) || nodes.some((node) => node.parent === instance)) continue;
+      placedAbove.current.add(instance);
+      placing[instance] = above(added, into, byId, index, moved);
+    }
+    if (Object.keys(placing).length) keep((items) => ({ ...placing, ...items }));
+  }, [addedFor, nodes, keep, moved]);
+  // What React Flow moved or made larger besides what was dragged (a parent grown
+  // round a frame, its members shifted with it): kept too, or a redraw undoes it.
+  const flowRef = useRef<ReactFlowInstance<Node<Data>> | null>(null);
+  // `shrunk`: a frame or area just made smaller, which takes in what is in it first.
+  const withGrown = useCallback((items: Moved, shrunk?: string): Moved => {
+    const expected = new Map(drawn(nodes, items, onOpen).map((item) => [item.id, item]));
+    const now = new Map((flowRef.current?.getNodes() ?? []).filter((item) => expected.has(item.id)).map((item) => [item.id, {
+      x: item.position.x, y: item.position.y,
+      width: item.measured?.width ?? item.width ?? 0, height: item.measured?.height ?? item.height ?? 0 }]));
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    // Made smaller: what is in it moves back inside, a frame or area in it made smaller too (never below its
+    // laid-out size), from the outermost in.
+    const contract = (id: string) => {
+      const outer = now.get(id);
+      const frame = byId.get(id);
+      if (!outer || !frame) return;
+      const [[left, top], [right, bottom]] = insideOf(frame, outer.width, outer.height);
+      for (const member of nodes.filter((item) => item.parent === id)) {
+        const inner = now.get(member.id);
+        if (!inner) continue;
+        const area = typeOf(member) !== "box";
+        if (area) {
+          inner.width = Math.max(member.width, Math.min(inner.width, right - left));
+          inner.height = Math.max(member.height, Math.min(inner.height, bottom - top));
+        }
+        inner.x = Math.min(Math.max(inner.x, left), Math.max(left, right - inner.width));
+        inner.y = Math.min(Math.max(inner.y, top), Math.max(top, bottom - inner.height));
+        if (area) contract(member.id);
+      }
+    };
+    if (shrunk) contract(shrunk);
+    // Every frame or area holds what is in it, clear of its titles: grown from the innermost out.
+    const depth = (node: CanvasNode): number => (node.parent && byId.has(node.parent) ? 1 + depth(byId.get(node.parent)!) : 0);
+    for (const node of [...nodes].sort((a, b) => depth(b) - depth(a))) {
+      const parent = node.parent ? byId.get(node.parent) : undefined;
+      const inner = now.get(node.id);
+      const outer = parent && now.get(parent.id);
+      if (!parent || !inner || !outer) continue;
+      const [[left, top], [right, bottom]] = insideOf(parent, outer.width, outer.height);
+      // Past its left or top: the parent grows that way, what is in it staying where it is on the canvas.
+      const dx = Math.max(0, left - inner.x);
+      const dy = Math.max(0, top - inner.y);
+      if (dx || dy) {
+        outer.x -= dx;
+        outer.y -= dy;
+        outer.width += dx;
+        outer.height += dy;
+        for (const member of nodes) {
+          const placed = member.parent === parent.id ? now.get(member.id) : undefined;
+          if (placed) {
+            placed.x += dx;
+            placed.y += dy;
+          }
+        }
+      }
+      outer.width += Math.max(0, inner.x + inner.width - (right + dx));
+      outer.height += Math.max(0, inner.y + inner.height - (bottom + dy));
+    }
+    const next = { ...items };
+    for (const [id, item] of now) {
+      const was = expected.get(id)!;
+      const resized = Math.abs(item.width - (was.width ?? 0)) > 0.5 || Math.abs(item.height - (was.height ?? 0)) > 0.5;
+      const shifted = Math.abs(item.x - was.position.x) > 0.5 || Math.abs(item.y - was.position.y) > 0.5;
+      if (resized || shifted) next[id] = { ...next[id], x: item.x, y: item.y, ...(resized ? { width: item.width, height: item.height } : {}) };
+    }
+    return next;
+  }, [nodes, onOpen]);
+  const onResized = useCallback((id: string, placed: Placed) => keep((items) => {
+    const node = nodes.find((item) => item.id === id);
+    const before = { width: Math.max(node?.width ?? 0, items[id]?.width ?? 0), height: Math.max(node?.height ?? 0, items[id]?.height ?? 0) };
+    const smaller = (placed.width ?? before.width) < before.width - 0.5 || (placed.height ?? before.height) < before.height - 0.5;
+    return withGrown({ ...items, [id]: placed }, smaller ? id : undefined);
+  }), [keep, withGrown, nodes]);
+  const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen, editing, onResized));
+  useEffect(() => setShown(drawn(nodes, moved, onOpen, editing, onResized)), [nodes, moved, onOpen, editing, onResized, setShown]);
+  // Only while dragged: a parent cannot be made smaller than a child that grows it.
+  const onNodeDragStart = useCallback((_event: unknown, node: Node<Data>, dragged: Node<Data>[]) => {
+    const ids = new Set([node.id, ...dragged.map((item) => item.id)]);
+    setShown((items) => items.map((item) => (ids.has(item.id) && item.parentId ? { ...item, expandParent: true } : item)));
+  }, [setShown]);
   const onNodeDragStop = useCallback(
-    (_event: unknown, node: Node<Data>, dragged: Node<Data>[]) => {
-      const next = { ...moved };
-      for (const each of dragged.length ? dragged : [node]) next[each.id] = each.position;
-      localStorage.setItem(storageKey(session), JSON.stringify(next));
-      setMoved(next);
-    },
-    [moved, session],
+    (_event: unknown, node: Node<Data>, dragged: Node<Data>[]) => keep((items) => {
+      const next = { ...items };
+      // Moved, a frame or area keeps the size it was made.
+      for (const each of dragged.length ? dragged : [node]) next[each.id] = { ...next[each.id], ...each.position };
+      return withGrown(next);
+    }),
+    [keep, withGrown],
   );
   const [flow, setFlow] = useState<ReactFlowInstance<Node<Data>> | null>(null);
   const reset = () => {
@@ -653,13 +828,10 @@ export default function SessionCanvas({
   const visible = useMemo(
     () =>
       edges.filter(
-        // In edit mode the wires say what each component needs.
-        (edge) => !(editing && (edge.kind === "requires" || edge.kind === "companion")) && (
-          // What a node pointed at needs shows too, with the switch off.
-          edge.source === pointed || edge.target === pointed ||
-          ((needs || !edge.onRequest) && !edge.whenPointed)),
+        // What is asked for, or shown while pointed at, shows with one of its ends pointed at.
+        (edge) => edge.source === pointed || edge.target === pointed || (!edge.onRequest && !edge.whenPointed),
       ),
-    [edges, needs, pointed, editing],
+    [edges, pointed],
   );
   // What is pointed at: its edges, and the nodes at their ends.
   const lit = useMemo(() => {
@@ -690,13 +862,13 @@ export default function SessionCanvas({
       return { x: point.x + here.x - anchor.x, y: point.y + here.y - anchor.y };
     };
   }, [nodes, shown]);
-  const drawnIds = useMemo(() => new Set(nodes.map((node) => node.id)), [nodes]);
   const lines = useMemo(
     () => [
-      ...visible.map((edge) => edgeOf(edge, lit?.edges.has(edge.id) ?? false, lit !== null && !lit.edges.has(edge.id), follow)),
-      ...(editing && wiring ? wiresOf(wiring.wiring, drawnIds) : []),
+      ...visible.map((edge) => edgeOf(edge, lit?.edges.has(edge.id) ?? false, lit !== null && !lit.edges.has(edge.id), follow,
+        // A "needs" edge: how its pin is filled.
+        edge.asked ? wiring?.wiring.pins.get(edge.source)?.find((pin) => pin.name === edge.asked)?.state : undefined)),
     ],
-    [visible, lit, follow, editing, wiring, drawnIds],
+    [visible, lit, follow, wiring],
   );
   // A drop only where it fits: an output onto an input pin of its category, of another component.
   const ends = (connection: Connection | Edge) => {
@@ -718,7 +890,6 @@ export default function SessionCanvas({
     [shown, lit],
   );
   // The drawing and a margin around it: the view, and what is dragged, stay in it.
-  const bounds = useMemo(() => extentOf(nodes), [nodes]);
   return (
     <Stack gap={4} h="100%">
       <Group gap="md"
@@ -730,12 +901,6 @@ export default function SessionCanvas({
           {bar}
         </Group>
         <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
-          <Tooltip label={needs ? "Hide what each step needs" : "Show what each step needs"}>
-            <ActionIcon size="sm" variant={needs ? "filled" : "subtle"} aria-label="Show what each step needs" aria-pressed={needs}
-              onClick={() => setNeeds((shown) => !shown)}>
-              <IconRoute size={16} />
-            </ActionIcon>
-          </Tooltip>
           <Tooltip label="Reset layout">
             <ActionIcon size="sm" variant="subtle" aria-label="Reset layout" onClick={reset} disabled={Object.keys(moved).length === 0}>
               <IconRestore size={16} />
@@ -752,19 +917,24 @@ export default function SessionCanvas({
         <WiringContext.Provider value={wiring ?? null}>
         {/* While editing, edges (drawn over the nodes, and more of them at the one pointed at) let the
             pointer through to the handles under them; the style takes the page's nonce, as the bridge's policy asks. */}
-        {editing && <style nonce={styleNonce()}>{"[data-editing] .react-flow__edge, [data-editing] .react-flow__edge *, [data-editing] .react-flow__edgelabel-renderer * { pointer-events: none !important; }"}</style>}
+        {editing && <style nonce={styleNonce()}>{"[data-editing] .react-flow__edge:not(.keys-line), [data-editing] .react-flow__edge:not(.keys-line) *, [data-editing] .react-flow__edgelabel-renderer * { pointer-events: none !important; }"}</style>}
         <ReactFlow
           nodes={marked}
           edges={lines}
           nodeTypes={NODE_TYPES}
           edgeTypes={EDGE_TYPES}
           onNodesChange={onNodesChange}
+          onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onEdgeMouseEnter={(_event, edge) => setFocus({ edge: edge.id })}
+          onEdgeClick={(_event, edge) => {
+            const line = edges.find((item) => item.id === edge.id);
+            if (line?.keys) setKeysOf(line);
+          }}
           onEdgeMouseLeave={() => setFocus(null)}
           onNodeMouseEnter={(_event, node) => node.type !== "area" && setFocus({ node: node.id })}
           onNodeMouseLeave={() => setFocus(null)}
-          onInit={setFlow}
+          onInit={(instance) => { flowRef.current = instance; setFlow(instance); }}
           nodesConnectable={editing}
           // Any handle of the target ends a connection (its side's source handle is drawn over its target one).
           connectionMode={ConnectionMode.Loose}
@@ -778,9 +948,7 @@ export default function SessionCanvas({
           deleteKeyCode={editing ? ["Delete", "Backspace"] : null}
           onNodesDelete={(deleted) => onRemove?.(deleted.map((node) => node.id))}
           fitView
-          minZoom={0.2}
-          translateExtent={bounds}
-          nodeExtent={bounds}
+          minZoom={0.1}
           proOptions={{ hideAttribution: true }}
         >
           <Background gap={24} />
@@ -805,6 +973,20 @@ export default function SessionCanvas({
                     <Text size="xs">{label}</Text>
                   </Group>
                 ))}
+                {(
+                  <>
+                    <Text size="xs" fw={700} c="dimmed" mt={4}>Needs (into its pin)</Text>
+                    {WIRE_LEGEND.map(([state, label]) => (
+                      <Group key={state} gap={6} wrap="nowrap">
+                        <svg width={28} height={8} aria-hidden style={{ flex: "none" }}>
+                          <line x1={0} y1={4} x2={28} y2={4} stroke={PIN_COLOURS[state]} strokeWidth={2.5}
+                            strokeDasharray={state === "wired" ? undefined : "5 4"} />
+                        </svg>
+                        <Text size="xs">{label}</Text>
+                      </Group>
+                    ))}
+                  </>
+                )}
               </Stack>
             </Paper>
             )}
@@ -812,6 +994,13 @@ export default function SessionCanvas({
         </ReactFlow>
         </WiringContext.Provider>
       </div>
+      {keysOf && (
+        <Modal opened onClose={() => setKeysOf(null)} title={`${keysOf.source} passes on to ${keysOf.target}`}>
+          <List size="sm" ff="monospace" aria-label="Keys passed on">
+            {keysOf.keys!.map((key) => <List.Item key={key}>{key}</List.Item>)}
+          </List>
+        </Modal>
+      )}
     </Stack>
   );
 }

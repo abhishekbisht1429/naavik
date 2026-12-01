@@ -13,7 +13,8 @@ import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
-import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, sessionsSharing, SETTINGS, tierTitle, componentProblems } from "./canvas";
+import { keysSummary } from "./SessionCanvas";
+import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, FOOT, FRAME_HEAD, sessionsSharing, SETTINGS, tierTitle, componentProblems } from "./canvas";
 import { crossings, overlaps, type Point } from "./routes";
 import { scopeOf } from "./SessionPage";
 import { sessionConfigSchema } from "../configs/catalog";
@@ -45,7 +46,7 @@ function node(name: string, category: string, component = name, extra: Record<st
 }
 
 const GRAPH = {
-  session_type: "training", max_iterations: 10, epochs: null, planned: true,
+  session_type: "training", max_iterations: 10, epochs: null, planned: true, problems: [] as string[],
   nodes: [
     node("optimizer", "resource", "adam"),
     node("model", "resource", "vit", { tier: null }),
@@ -123,7 +124,7 @@ describe("the canvas laid out", () => {
     expect(steps[0]!.x).toBe(steps[1]!.x);
     expect(steps[0]!.y + steps[0]!.height).toBeLessThan(steps[1]!.y);
     expect(layout.edges.filter((edge) => edge.kind === "order")).toEqual([
-      { id: "order-train-evaluate", source: "train", target: "evaluate", kind: "order", from: "bottom", to: "top", label: "loss", onRequest: false },
+      { id: "order-train-evaluate", source: "train", target: "evaluate", kind: "order", from: "bottom", to: "top", onRequest: false },
     ]);
   });
 
@@ -134,7 +135,9 @@ describe("the canvas laid out", () => {
       ["tier-default", "checkpointer"], ["checkpointer", "tier-outermost"]] as const) {
       expect(inside(inner, outer), `${inner} inside ${outer}`).toBe(true);
     }
-    expect(byId.get("logger")).toMatchObject({ kind: "hook", group: "defaults", tier: "default", keysUnknown: "its keys are set in its constructor" });
+    // Not written in the session: the session's all the same.
+    expect(byId.get("logger")).toMatchObject({ kind: "hook", group: "own", tier: "default", keysUnknown: "its keys are set in its constructor" });
+    expect(byId.get("logger")!.entry).toBeUndefined();
   });
 
   it("puts each frame in the middle of the one around it, and the steps in the middle of the innermost", () => {
@@ -168,15 +171,26 @@ describe("the canvas laid out", () => {
     expect(byId.get(SETTINGS)).toMatchObject({ kind: "settings", entry: ["session_config"], y: 0 });
   });
 
+  it("draws a role nothing fills in this session's panel, above what needs it, with a line from it", () => {
+    const roles = canvasLayout({ ...input, unfilledRoles: [{ name: "dataset", category: "resource", neededBy: ["model"] }] });
+    const at = new Map(roles.nodes.map((item) => [item.id, item]));
+    expect(roles.nodes.filter((item) => item.kind === "panel").map((item) => item.label)).toEqual(["This session", "Shared"]);
+    expect(at.get("role:dataset")).toMatchObject({ kind: "role", role: "dataset", component: "resource", parent: "panel-own" });
+    expect(at.get("role:dataset")!.y + at.get("role:dataset")!.height).toBeLessThan(at.get("model")!.y);
+    // Needed as a component filling it would be: a line from what needs it, drawn as any other.
+    expect(roles.edges.find((edge) => edge.target === "role:dataset")).toMatchObject({ source: "model", kind: "requires", onRequest: false });
+  });
+
   it("puts the other components in a panel per group above the iteration, what is needed above what needs it", () => {
-    expect(layout.nodes.filter((item) => item.kind === "panel").map((item) => item.label)).toEqual(["Shared", "Framework defaults"]);
+    // What the session gets without writing it is in its own panel: there is no panel of defaults.
+    expect(layout.nodes.filter((item) => item.kind === "panel").map((item) => item.label)).toEqual(["This session", "Shared"]);
     expect(byId.get("optimizer")).toMatchObject({ kind: "resource", parent: "panel-shared", group: "shared", origin: SHARED, sharedWith: 1, changed: 1 });
-    expect(byId.get("model")).toMatchObject({ parent: "panel-defaults", group: "defaults" });
-    expect(inside("optimizer", "panel-shared") && inside("model", "panel-defaults")).toBe(true);
-    for (const panel of ["panel-shared", "panel-defaults"]) {
+    expect(byId.get("model")).toMatchObject({ parent: "panel-own", group: "own" });
+    expect(inside("optimizer", "panel-shared") && inside("model", "panel-own")).toBe(true);
+    for (const panel of ["panel-own", "panel-shared"]) {
       expect(byId.get(panel)!.y + byId.get(panel)!.height).toBeLessThan(byId.get("tier-outermost")!.y);
     }
-    expect(byId.get("panel-shared")!.x + byId.get("panel-shared")!.width).toBeLessThan(byId.get("panel-defaults")!.x);
+    expect(byId.get("panel-own")!.x + byId.get("panel-own")!.width).toBeLessThan(byId.get("panel-shared")!.x);
     const own = canvasLayout({ ...input, components: [...COMPONENTS, { instance: "model", component: "vit", path: ["model"] }],
       base: { kind: "mapping", entries: [...(SESSION as { entries: unknown[] }).entries, { key: "model", node: mapping([["depth", scalar("12", "int", SHARED)]]) }] } as never });
     const placed = new Map(own.nodes.map((item) => [item.id, item]));
@@ -197,31 +211,68 @@ describe("the canvas laid out", () => {
     expect(byId.get("train")).toMatchObject({ group: "own", changed: 1 });
   });
 
-  it("says a read from the step just before on the arrow between them; what a step needs, up, only when asked", () => {
-    expect(layout.edges.some((edge) => edge.kind === "reads" && edge.target === "evaluate")).toBe(false);
-    expect(layout.edges.find((edge) => edge.id.startsWith("requires-train"))).toMatchObject({ target: "optimizer", from: "top", to: "bottom", onRequest: true });
+  it("draws what a step needs, always, at its pin; the run order's arrow says no keys", () => {
+    expect(layout.edges.find((edge) => edge.kind === "order")!.label).toBeUndefined();
+    const needs = layout.edges.find((edge) => edge.id.startsWith("requires-train"))!;
+    expect(needs).toMatchObject({ target: "optimizer", asked: "optimizer", onRequest: false });
+    // Its pin is where its line starts: down the step's left side.
+    const train = byId.get("train")!;
+    expect(needs.route![0]!.x).toBeCloseTo(train.x);
     expect(layout.edges.find((edge) => edge.id.startsWith("requires-optimizer"))).toMatchObject({ target: "model", onRequest: false });
     const frames = ["tier-outermost", "checkpointer"].map((id) => byId.get(id)!);
     expect(frames[1]!.x - frames[0]!.x).toBeGreaterThanOrEqual(8);      // nested, with a thin side of its own
-    expect(layout.edges.find((edge) => edge.kind === "wraps")).toMatchObject({ source: "ema", target: "logger", onRequest: false, whenPointed: true });
+    // What wraps what, the frames show: no line.
+    expect(layout.edges.some((edge) => edge.kind === "wraps")).toBe(false);
     expect(layout.edges.find((edge) => edge.kind === "order")!.whenPointed).toBeUndefined();
   });
 
-  it("draws a hook's reads from the steps it wraps level with the step, keys together, while pointed at", () => {
-    expect(layout.edges.filter((edge) => edge.target === "logger" && edge.kind === "reads")).toEqual([
-      {
-        id: "reads-train-logger", source: "train", target: "logger", kind: "reads", from: "right", to: "right",
-        label: "loss, lr", across: { at: "source", offset: 0 }, onRequest: false, whenPointed: true,
-      },
-    ]);
+  it("puts a pin nothing fills on its side among the others, with no line", () => {
+    const pinned = canvasLayout({ ...input, pinsOf: new Map([["train", ["optimizer", "scheduler"]], ["optimizer", ["model", "clip"]]]) });
+    const at = new Map(pinned.nodes.map((item) => [item.id, item]));
+    const train = at.get("train")!.pinPoints!;
+    expect(train.map((pin) => pin.name).sort()).toEqual(["optimizer", "scheduler"]);
+    expect(train.every((pin) => pin.side === "left")).toBe(true);
+    expect(new Set(train.map((pin) => pin.at)).size).toBe(2);
+    // A resource's along its top.
+    expect(at.get("optimizer")!.pinPoints!.find((pin) => pin.name === "clip")).toMatchObject({ side: "top" });
+    expect(pinned.edges.some((edge) => edge.asked === "scheduler")).toBe(false);
   });
 
-  describe("reads between steps further apart", () => {
+  it("runs what a step needs of another step, or of a hook, from left side to left side", () => {
+    const graph = { ...GRAPH, edges: [...GRAPH.edges, { source: "evaluate", target: "train", kind: "requires", asked: "train" },
+      { source: "evaluate", target: "checkpointer", kind: "requires", asked: "checkpointer" }] };
+    const linked = canvasLayout({ ...input, graph, pinsOf: new Map([["evaluate", ["train", "checkpointer"]]]) });
+    const at = new Map(linked.nodes.map((item) => [item.id, item]));
+    for (const provider of ["train", "checkpointer"]) {
+      const route = linked.edges.find((edge) => edge.kind === "requires" && edge.source === "evaluate" && edge.target === provider)!.route!;
+      expect(route[0]!.x).toBeCloseTo(at.get("evaluate")!.x);
+      expect(route.at(-1)!.x).toBeCloseTo(at.get(provider)!.x);
+      // Out to the left of the iteration and back.
+      expect(Math.min(...route.map((point) => point.x))).toBeLessThan(at.get("tier-outermost")!.x);
+    }
+    expect(at.get("evaluate")!.pinPoints!.map((pin) => pin.side)).toEqual(["left", "left"]);
+  });
+
+  it("draws a hook's reads from a step it wraps into its after bar, keys together, always", () => {
+    const line = layout.edges.find((edge) => edge.kind === "reads" && edge.target === "logger")!;
+    expect(line).toMatchObject({ id: "reads-train-logger", source: "train", keys: ["loss", "lr"], onRequest: false });
+    expect(line.whenPointed).toBeUndefined();
+    const [train, logger] = [byId.get("train")!, byId.get("logger")!];
+    // From the step's bottom into the top of the frame's after bar.
+    expect(line.route![0]!.y).toBeCloseTo(train.y + train.height);
+    expect(line.route!.at(-1)!.y).toBeCloseTo(logger.y + logger.height - FOOT);
+    expect(logger.keyPins).toEqual([expect.objectContaining({ writes: false, keys: ["loss", "lr"], with: "train", y: logger.height - FOOT })]);
+  });
+
+  describe("keys passed on", () => {
     const names = ["load", "embed", "attend", "loss", "backward", "update"];
     const read = (reader: string, writer: string, key: string) => ({ source: reader, target: writer, kind: "reads", asked: key });
     const lane = {
       ...GRAPH,
-      nodes: names.map((name) => node(name, "step")),
+      nodes: [...names.map((name) => node(name, "step", name, name === "update"
+        ? { reads: [{ name: "ghost", key: "ghost", label: null }] }
+        : name === "attend" ? { writes: [{ name: "attention", key: "attention", label: null }] } : {})),
+        node("timer", "hook", "timer", { tier: null })],
       edges: [
         read("embed", "load", "image_batch"),
         read("attend", "load", "image_batch"),
@@ -231,73 +282,78 @@ describe("the canvas laid out", () => {
         read("update", "loss", "grads"),
         read("backward", "load", "scale"),
         read("update", "embed", "lr_scale"),
+        read("load", "timer", "started"),
+        read("timer", "update", "applied"),
       ],
-      setup: [], pre_iteration: [], post_iteration: [],
+      setup: [], pre_iteration: [{ node: "timer", method: "pre_iteration_callback" }], post_iteration: [],
       steps: names.map((name) => ({ node: name, method: "step" })),
     } as unknown as ExecutionGraph;
     const drawn = canvasLayout({ ...input, graph: lane, components: [] });
     const at = new Map(drawn.nodes.map((item) => [item.id, item]));
-    const tracked = drawn.edges.filter((edge) => edge.kind === "reads");
-    const edge = (source: string, target: string) => tracked.find((item) => item.source === source && item.target === target)!;
+    const lines = drawn.edges.filter((edge) => edge.kind === "reads");
+    const line = (writer: string, reader: string) => lines.find((item) => item.source === writer && item.target === reader)!;
+    const stepsRight = at.get("load")!.x + at.get("load")!.width;
+    const trackOf = (item: CanvasEdge) => Math.max(...item.route!.map((point) => point.x));
 
-    it("runs each on a track, once per pair with its keys together, apart wherever two meet", () => {
-      expect(tracked.map((item) => [item.source, item.target, item.label]).sort()).toEqual([
+    it("draws a line per writer and reader, every key it passes together", () => {
+      expect(lines.map((item) => [item.source, item.target, item.keys!.join(", ")]).sort()).toEqual([
         ["embed", "loss", "patches"],
         ["embed", "update", "lr_scale"],
         ["load", "attend", "image_batch, mask"],
         ["load", "backward", "scale"],
+        ["load", "embed", "image_batch"],
         ["load", "loss", "labels"],
         ["loss", "update", "grads"],
+        ["timer", "load", "started"],
+        ["update", "timer", "applied"],
       ]);
-      expect(drawn.edges.find((item) => item.id === "order-load-embed")!.label).toBe("image_batch");
-      const span = (item: CanvasEdge) => [names.indexOf(item.source), names.indexOf(item.target)].sort();
+    });
+
+    it("goes straight across the gap between steps next to each other, else down a track of its own right of the steps", () => {
+      expect(trackOf(line("load", "embed"))).toBeLessThan(stepsRight);
+      const tracked = lines.filter((item) => trackOf(item) > stepsRight);
+      expect(tracked.length).toBe(lines.length - 1);
+      const span = (item: CanvasEdge) => [item.route![0]!.y, item.route!.at(-1)!.y];
       for (const a of tracked) {
         for (const b of tracked) {
           const [[a0, a1], [b0, b1]] = [span(a), span(b)];
-          if (a !== b && a0! <= b1! && b0! <= a1!) expect(a.track!.track, `${a.id} and ${b.id}`).not.toBe(b.track!.track);
+          if (a !== b && a0! <= b1! && b0! <= a1!) expect(trackOf(a), `${a.id} and ${b.id}`).not.toBe(trackOf(b));
         }
       }
-      // The shorter nearer the steps; a track used again where nothing meets it.
-      expect(edge("load", "loss").track!.track).toBeGreaterThan(edge("load", "attend").track!.track);
-      expect(new Set(tracked.map((item) => item.track!.track)).size).toBeLessThan(tracked.length);
-      expect(tracked.every((item) => item.from === "right" && item.to === "right")).toBe(true);
+      // The shorter nearer the steps.
+      expect(trackOf(line("load", "loss"))).toBeGreaterThan(trackOf(line("load", "attend")));
+      expect(overlaps(lines.map((item) => item.route!))).toBe(0);
     });
 
-    it("puts each label in a gap of its span, none on another, the gaps as tall as their labels need", () => {
-      const steps = names.map((name) => at.get(name)!);
-      const placedAt = tracked.map((item) => {
-        const [source, target] = [at.get(item.source)!, at.get(item.target)!];
-        const start = source.y + source.height / 2 + item.track!.sourceOffset;
-        const end = target.y + target.height / 2 + item.track!.targetOffset;
-        return { item, y: start + (end - start) * item.track!.labelAt };
-      });
-      for (const { item, y } of placedAt) {
-        const [first, last] = [names.indexOf(item.source), names.indexOf(item.target)].sort();
-        const gap = steps.findIndex((step, index) => index < steps.length - 1 && y > step.y + step.height && y < steps[index + 1]!.y);
-        expect(gap, item.id).toBeGreaterThanOrEqual(first!);
-        expect(gap, item.id).toBeLessThan(last!);
+    it("leaves from a pin at its writer's bottom and arrives at a pin on its reader's top, right of the middle, each apart", () => {
+      for (const item of lines) {
+        const [writer, reader] = [at.get(item.source)!, at.get(item.target)!];
+        const [first, last] = [item.route![0]!, item.route!.at(-1)!];
+        if (writer.kind === "step") expect(first.y).toBeCloseTo(writer.y + writer.height);
+        else expect(first.y).toBeCloseTo(writer.y + FRAME_HEAD);         // a hook writes under its before bar
+        if (reader.kind === "step") expect(last.y).toBeCloseTo(reader.y);
+        else expect(last.y).toBeCloseTo(reader.y + reader.height - FOOT); // and reads on its after bar
+        expect(first.x).toBeGreaterThan(writer.kind === "step" ? writer.x + writer.width / 2 : 0);
       }
-      const ys = placedAt.map(({ y }) => y).sort((a, b) => a - b);
-      ys.slice(1).forEach((y, index) => expect(y - ys[index]!).toBeGreaterThanOrEqual(18));
+      for (const name of names) {
+        const pins = at.get(name)!.keyPins ?? [];
+        for (const writes of [true, false]) {
+          const xs = pins.filter((pin) => pin.writes === writes).map((pin) => pin.x);
+          expect(new Set(xs).size, name).toBe(xs.length);
+        }
+      }
+    });
+
+    it("pins a key read that nothing writes (red), and keys written that nothing reads, with no line", () => {
+      expect(at.get("update")!.keyPins).toContainEqual(expect.objectContaining({ writes: false, keys: ["ghost"], missing: true }));
+      expect(at.get("attend")!.keyPins).toContainEqual(expect.objectContaining({ writes: true, keys: ["attention"] }));
+      expect(lines.some((item) => item.keys!.includes("ghost") || item.keys!.includes("attention"))).toBe(false);
+    });
+
+    it("makes a gap between steps as tall as the lines leaving and reaching there need", () => {
+      const steps = names.map((name) => at.get(name)!);
       const gaps = steps.slice(1).map((step, index) => step.y - steps[index]!.y - steps[index]!.height);
       expect(Math.max(...gaps)).toBeGreaterThan(Math.min(...gaps));
-    });
-
-    it("spreads the tracks' ends at one step apart, and makes room for them right of the steps", () => {
-      const ends = tracked.flatMap((item) => [
-        [item.source, item.track!.sourceOffset],
-        [item.target, item.track!.targetOffset],
-      ] as [string, number][]);
-      for (const name of names) {
-        const offsets = ends.filter(([step]) => step === name).map(([, offset]) => offset);
-        expect(new Set(offsets).size, name).toBe(offsets.length);
-      }
-      const step = at.get("load")!;
-      const tracks = Math.max(...tracked.map((item) => item.track!.track));
-      expect(lane.nodes.length).toBe(6);
-      expect(at.get("load")!.parent).toBeUndefined();
-      expect(Math.max(...drawn.nodes.filter((item) => item.kind === "step").map((item) => item.width))).toBe(step.width);
-      expect(tracks).toBeGreaterThan(0);
     });
   });
 
@@ -327,7 +383,7 @@ describe("the canvas laid out", () => {
     it("gives every edge in a panel, and from the iteration up to one, a route of its own", () => {
       const { routed } = routedIn(busy);
       expect(routed.map((edge) => edge.id).sort()).toEqual([
-        "reads-s3-r2-stats", "requires-h-r1-r1", "requires-r0-r1-r1", "requires-r0-r4-r4", "requires-r1-r2-r2",
+        "requires-h-r1-r1", "requires-r0-r1-r1", "requires-r0-r4-r4", "requires-r1-r2-r2",
         "requires-r3-r2-r2", "requires-r3-r4-r4", "requires-s0-r0-r0", "requires-s0-r3-r3", "requires-s1-r1-r1",
         "requires-s2-r2-r2", "requires-s3-r4-r4",
       ]);
@@ -371,7 +427,7 @@ describe("the canvas laid out", () => {
     it("reaches a component with a box under it up the panel's margin", () => {
       const { routed, at } = routedIn(lane(["s"], [], ["a", "b"], [needs("a", "b"), needs("s", "b")]));
       const route = routed.find((edge) => edge.id === "requires-s-b-b")!.route!;
-      const panel = at.get("panel-defaults")!;
+      const panel = at.get("panel-own")!;
       expect(route.some((point) => point.x > panel.x && point.x < at.get("b")!.x && point.y > at.get("b")!.y)).toBe(true);
       expect(overlaps(routed.map((edge) => edge.route!))).toBe(0);
     });
@@ -439,7 +495,7 @@ function bridge(graph: Response | (() => Response) = () => json(GRAPH)) {
         would_write: [{ path: SHARED, text: "optimizer:\n  lr: 1e-3\n" }],
         problems: [],
         checks: [{ session: FILE, problems: [] }, { session: "configs/large.yaml", problems: ["lr is too large"] }],
-        saveable: true,
+        saveable: true, writable: true,
       });
     }
     if (url.pathname === "/api/v1/session-edits" && sent.method === "POST") {
@@ -525,13 +581,51 @@ test("one bar says which session it is and launches it; the legend shows when as
   );
 }, 15_000);
 
-test("a framework default says it is not written; a graph that cannot be planned says why", async () => {
-  renderAt(`/sessions/${FILE}`, bridge());
+test("a component the session does not write is edited as any other: its first value writes it from its defaults", async () => {
+  const answer = bridge(() => json({ ...GRAPH, nodes: GRAPH.nodes.map((item) =>
+    item.name === "logger" ? { ...item, default_config: { call_every: 10 } } : item) }));
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/catalog/components"
+    ? json([{ ...catalogEntry("console_logger", "hook", "framework"),
+      config_schema: { type: "object", properties: { call_every: { type: "integer" } } } }])
+    : answer(url, request));
   fireEvent.click(await canvasNode("logger"));
   const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText(/A framework default/)).toBeTruthy();
+  expect(within(dialog).getByText(/Not written in the session file/)).toBeTruthy();
+  expect(within(dialog).queryByText(/framework default/i)).toBeNull();
   expect(within(dialog).getByText(/its keys are set in its constructor/)).toBeTruthy();
-  cleanup();
+  const field = await within(dialog).findByLabelText("logger.call_every");
+  expect((field as HTMLInputElement).value).toBe("10");
+  fireEvent.change(field, { target: { value: "5" } });
+  // Its entry, from the values it had, then the value set under it.
+  await waitFor(() => expect((posted(sent, "/api/v1/configs/resolve").at(-1)?.body as { overrides: unknown[] }).overrides).toEqual([
+    { path: "logger", value_yaml: JSON.stringify({ call_every: 10 }) },
+    { path: "logger.call_every", value: { text: "5", tag: "int" } },
+  ]));
+}, 15_000);
+
+test("a component the session does not write has its pins; wiring one writes it first", async () => {
+  const answer = editingBridge();
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/catalog/components"
+    ? json([
+      catalogEntry("train_step", "step", "project", [{ name: "optimizer", kind: "resource" }]),
+      catalogEntry("console_logger", "hook", "framework", [{ name: "optimizer", kind: "resource" }]),
+    ])
+    : answer(url, request));
+  await canvasNode("logger");
+  // In edit mode the legend says what each wire's look means.
+  fireEvent.click(screen.getByRole("button", { name: "Legend" }));
+  const legend = await screen.findByLabelText("Legend");
+  expect(within(legend).getByText("filled automatically by the component of its name")).toBeTruthy();
+  expect(within(legend).queryByText("needs")).toBeNull();
+  fireEvent.click(await screen.findByLabelText("Pin logger.optimizer"));
+  const pin = await screen.findByRole("dialog", { name: "logger needs optimizer" });
+  const row = within(pin).getAllByRole("row").find((item) => item.textContent?.startsWith("model"))!;
+  fireEvent.click(within(row).getByRole("button", { name: "This component only" }));
+  await waitFor(() => expect((posted(sent, "/api/v1/configs/resolve").at(-1)?.body as { overrides: { path: string }[] }).overrides
+    .map((item) => item.path)).toEqual(["logger", "logger.dependency_bindings.optimizer"]));
+}, 20_000);
+
+test("a graph that cannot be planned says why", async () => {
   renderAt(`/sessions/${FILE}`, bridge(() => json({ code: "project_code_failed", message: "importing project.components failed", problems: [] }, 422)));
   expect(await screen.findByText("importing project.components failed")).toBeTruthy();
 }, 15_000);
@@ -589,15 +683,21 @@ test("the session settings offer what a session_config may hold: how long it run
   fireEvent.click(await canvasNode("Session settings"));
   const settings = await screen.findByRole("dialog");
   expect(await within(settings).findByRole("button", { name: "+ epochs" })).toBeTruthy();
-  expect(within(settings).getByRole("button", { name: "+ device" })).toBeTruthy();
+  // With a default: a field, the default greyed out.
+  expect(within(settings).getByLabelText("session_config.device").getAttribute("placeholder")).toBeTruthy();
   expect(within(settings).queryByRole("button", { name: "+ rng_seed" })).toBeNull();      // required: no default to offer
+  // Asked for, an empty field: nothing written until a value is typed.
   fireEvent.click(within(settings).getByRole("button", { name: "+ max_iterations" }));
+  const iterations = await within(settings).findByLabelText("session_config.max_iterations");
+  expect(posted(sent, "/api/v1/session-edits/plan")).toHaveLength(0);
+  fireEvent.change(iterations, { target: { value: "1000" } });
+  fireEvent.blur(iterations);
   fireEvent.click(within(settings).getByRole("button", { name: "Done" }));
   await screen.findByRole("region", { name: "Changes" });
   await waitFor(() => expect(posted(sent, "/api/v1/session-edits/plan").length).toBeGreaterThan(0));
   await waitFor(() =>
     expect((posted(sent, "/api/v1/session-edits/plan").at(-1)?.body as { changes: unknown[] }).changes).toEqual([
-      { override: { path: "session_config.max_iterations", value: { text: "", tag: "int" } }, scope: "this_session" },
+      { override: { path: "session_config.max_iterations", value: { text: "1000", tag: "int" } }, scope: "this_session" },
     ]),
   );
 }, 15_000);
@@ -616,9 +716,10 @@ const catalogEntry = (name: string, kind: string, origin: string, dependencies: 
   deprecated: null, config_schema: {}, dependencies: dependencies.map((item) => ({ ...item, local: false, description: null })),
 });
 
-test("in edit mode components are inserted, wired by their pins and removed; a role shows what fills it", async () => {
+/** The bridge in edit mode: a small catalog; an edit's graph and session with what it adds. */
+function editingBridge(): (url: URL, request: Sent) => Response | undefined {
   const answer = bridge();
-  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => {
+  return (url, request) => {
     if (url.pathname === "/api/v1/catalog/components") return json([
       catalogEntry("train_step", "step", "project", [{ name: "optimizer", kind: "resource" }]),
       catalogEntry("eval_step", "step", "project"),
@@ -630,8 +731,9 @@ test("in edit mode components are inserted, wired by their pins and removed; a r
       // Planned with what the edit adds, in its place; adam's values still to fill in.
       const adds = (request.body as { overrides: { path: string; value_yaml?: string }[] }).overrides.some((item) => item.path === "adam");
       const resource = GRAPH.nodes.find((node) => node.category === "resource")!;
-      return json(adds ? { ...GRAPH, nodes: [...GRAPH.nodes, { ...resource, name: "adam", id: "Resource.adam", component: "adam",
-        config_problem: "Invalid adam config: missing required keys ['lr']" }] } : GRAPH);
+      return json(adds ? { ...GRAPH, problems: ["role_bindings.dataset: 'nope' is not a registered component"],
+        nodes: [...GRAPH.nodes, { ...resource, name: "adam", id: "Resource.adam", component: "adam",
+          config_problem: "Invalid adam config: missing required keys ['lr']" }] } : GRAPH);
     }
     if (url.pathname === "/api/v1/configs/resolve") {
       // The session the edit makes: with the components it adds.
@@ -640,26 +742,32 @@ test("in edit mode components are inserted, wired by their pins and removed; a r
       return json({ ...VIEW, components: [...COMPONENTS, ...added], conflict: false });
     }
     return answer(url, request);
-  });
-  await canvasNode("train");
-  // The role the steps need is the component of its name, read-only out of edit mode.
-  expect(await screen.findByText(/role · optimizer/)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Insert" })).toBeNull();
+  };
+}
 
-  fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
+test("components are inserted, wired by their pins and removed; a role shows what fills it", async () => {
+  const { sent } = renderAt(`/sessions/${FILE}`, editingBridge());
+  await canvasNode("train");
+  // The role the steps need is the component of its name; the canvas is editable as it opens.
+  expect(await screen.findByText(/role · optimizer/)).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "Insert" }));
-  const picker = await screen.findByRole("dialog", { name: "Insert a component" });
-  expect(within(picker).getByLabelText("Hooks: Framework components")).toBeTruthy();
-  expect(within(picker).getByLabelText("Steps: Project components")).toBeTruthy();
-  fireEvent.click(within(picker).getByRole("button", { name: "Insert adam" }));
+  const picker = await screen.findByRole("dialog", { name: "Insert" });
+  // A new component, a tab per category, a card per component.
+  expect(within(picker).getByRole("tab", { name: "Hooks" })).toBeTruthy();
+  expect(within(picker).getByRole("button", { name: "train_step" })).toBeTruthy();
+  fireEvent.click(within(picker).getByRole("tab", { name: "Resources" }));
+  fireEvent.click(within(picker).getByRole("button", { name: "adam" }));
+  fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
   // Drawn in its place, red while its values are still to fill in.
-  expect(await screen.findByText("needs fixing", {}, { timeout: 4000 })).toBeTruthy();
+  expect((await screen.findAllByText("needs fixing", {}, { timeout: 4000 })).length).toBe(2);
   expect(await canvasNode("adam")).toBeTruthy();
   expect(screen.queryByText("not placed")).toBeNull();
   // Launching waits: it says what to fix first.
   fireEvent.click(screen.getByRole("button", { name: "Launch" }));
   const fix = await screen.findByLabelText("Fix the components marked red first");
   expect(within(fix).getByRole("button", { name: "adam" })).toBeTruthy();
+  // What is no one component's is the session settings'.
+  expect(within(fix).getByRole("button", { name: "session settings" })).toBeTruthy();
   await waitFor(() => expect(posted(sent, "/api/v1/session-edits/execution-graph").length).toBeGreaterThan(0));
   expect((posted(sent, "/api/v1/session-edits/execution-graph").at(-1)?.body as { overrides: unknown[] }).overrides).toContainEqual(
     { path: "adam", value_yaml: "{}" });
@@ -678,13 +786,129 @@ test("in edit mode components are inserted, wired by their pins and removed; a r
   expect(await within(changes).findByText("evaluate")).toBeTruthy();
 }, 20_000);
 
+test("a dependency inserted from a pin is drawn above what it was added for, inside its panel", async () => {
+  localStorage.clear();
+  // The panel of the session's own components made larger (as if dragged by its edge).
+  localStorage.setItem(`naavik.canvas.v1:${FILE}`, JSON.stringify({ "panel-own": { x: 0, y: 126, width: 600, height: 300 } }));
+  renderAt(`/sessions/${FILE}`, editingBridge());
+  await canvasNode("train");
+  fireEvent.click(await screen.findByLabelText("Pin train.optimizer"));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "train needs optimizer" }))
+    .getByRole("button", { name: /Insert a new resource/ }));
+  const picker = await screen.findByRole("dialog", { name: "Insert a resource" });
+  // Opened from a pin: only what fits it.
+  expect(within(picker).queryByRole("tab", { name: "Steps" })).toBeNull();
+  fireEvent.click(within(picker).getByRole("button", { name: "adam" }));
+  fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
+  const at = (name: string) => {
+    const node = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${name}"]`)!;
+    const [, x, y] = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(node.style.transform)!;
+    return { x: Number(x), y: Number(y) };
+  };
+  // Never out of its panel; made larger, the panel lets it be straight above what it was added for.
+  await waitFor(() => {
+    const adam = at("adam");
+    expect(adam.x).toBeCloseTo(at("train").x);
+    expect(adam.x + 170).toBeLessThanOrEqual(600);
+    expect(adam.y).toBeGreaterThanOrEqual(126);
+  }, { timeout: 4000 });
+}, 20_000);
+
+test("a shared component file of the campaign or the repository is inserted: the session includes it", async () => {
+  const answer = editingBridge();
+  const repositoryFile = "shared-components/timer.yaml";
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => {
+    if (url.pathname === "/api/v1/campaigns")
+      return json([{ name: "vit", sessions: [FILE], missions: [], shared_components: ["campaigns/vit/shared-components/optim.yaml"] }]);
+    if (url.pathname === "/api/v1/outside-campaigns") return json({ shared_components: [repositoryFile], in_no_campaign: [] });
+    if (url.pathname === `/api/v1/configs/${repositoryFile}`)
+      return json({ ...VIEW, path: repositoryFile, components: [{ instance: "timer", component: "timer", path: ["timer"] }] });
+    return answer(url, request);
+  });
+  await canvasNode("train");
+  fireEvent.click(await screen.findByRole("button", { name: "Insert" }));
+  const picker = await screen.findByRole("dialog", { name: "Insert" });
+  expect(within(picker).getByText("In campaign vit")).toBeTruthy();
+  fireEvent.click(within(picker).getByText("In the repository"));
+  fireEvent.click(await within(picker).findByRole("button", { name: repositoryFile }));
+  fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
+  // Drawn as the session including it (resolved with it), saved as an include.
+  await waitFor(() => expect((posted(sent, "/api/v1/configs/resolve").at(-1)?.body as { includes: string[] }).includes)
+    .toEqual([repositoryFile]));
+  const changes = await screen.findByRole("region", { name: "Changes" });
+  expect(within(changes).getByText(repositoryFile)).toBeTruthy();
+  await waitFor(() => expect((posted(sent, "/api/v1/session-edits/plan").at(-1)?.body as { changes: unknown[] }).changes)
+    .toContainEqual({ kind: "include_shared", file: repositoryFile }));
+}, 20_000);
+
 describe("what is wrong with an edit's components", () => {
-  it("gathers each one's refused values, the edit's problems inside its entry, and why it is not placed", () => {
+  it("gathers what each one's node says and the edit's problems inside its entry", () => {
     const components = [{ instance: "adam", component: "adam", path: ["adam"] }, { instance: "timer", component: "timer", path: ["hooks", "timer"] }];
-    const found = componentProblems(components, [{ name: "adam", config_problem: "missing lr" }, { name: "timer", config_problem: null }], [
+    const found = componentProblems(components, [
+      { name: "adam", config_problem: "missing lr", unfilled: ["nothing fills model"] },
+      { name: "timer", config_problem: null, unplaced: "nothing orders it" },
+    ], [
       { message: "overrides[1]: '' reads as null, not int", kind: "invalid_value", location: { path: ["hooks", "timer", "call_every"] } as never },
       { message: "elsewhere", kind: "invalid_value", location: { path: ["session_config", "rng_seed"] } as never },
-    ], { instances: ["adam"], why: "not placed" });
-    expect(Object.fromEntries(found)).toEqual({ adam: ["missing lr", "not placed"], timer: ["overrides[1]: '' reads as null, not int"] });
+    ]);
+    expect(Object.fromEntries(found)).toEqual({
+      adam: ["missing lr", "nothing fills model"],
+      timer: ["nothing orders it", "overrides[1]: '' reads as null, not int"],
+    });
+  });
+});
+
+test("a role nothing fills opens: what it is, what needs it; a new component inserted from there fills it", async () => {
+  const editing = editingBridge();
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => {
+    if (url.pathname === "/api/v1/catalog/components") return json([
+      catalogEntry("train_step", "step", "project", [{ name: "optimizer", kind: "resource" }, { name: "lr_schedule", kind: "resource" }]),
+      catalogEntry("adam", "resource", "project"),
+    ]);
+    if (url.pathname === "/api/v1/catalog/roles") return json([
+      { name: "optimizer", kind: "resource", description: null, deprecated: null },
+      { name: "lr_schedule", kind: "resource", description: "How the step size changes", deprecated: null },
+    ]);
+    return editing(url, request);
+  });
+  await canvasNode("train");
+  fireEvent.click(await screen.findByRole("button", { name: "Open role lr_schedule" }));
+  const dialog = await screen.findByRole("dialog", { name: "Role lr_schedule" });
+  expect(within(dialog).getByText("How the step size changes")).toBeTruthy();
+  expect(within(dialog).getByText(/Needed by: train/)).toBeTruthy();
+  expect(within(dialog).getByText(/nothing fills it/)).toBeTruthy();
+  // A new one inserted fills it.
+  fireEvent.click(within(dialog).getByRole("button", { name: /Insert a new resource/ }));
+  const picker = await screen.findByRole("dialog", { name: "Insert a resource" });
+  fireEvent.click(within(picker).getByRole("button", { name: "adam" }));
+  fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
+  await waitFor(() => expect(JSON.stringify(posted(sent, "/api/v1/session-edits/plan").at(-1)?.body ?? {})).toMatch(/lr_schedule.*adam|adam.*lr_schedule/));
+}, 15_000);
+
+test("a role nothing fills is filled by a component of the session from its dialog", async () => {
+  const editing = editingBridge();
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => {
+    if (url.pathname === "/api/v1/catalog/components") return json([
+      catalogEntry("train_step", "step", "project", [{ name: "optimizer", kind: "resource" }, { name: "lr_schedule", kind: "resource" }]),
+      catalogEntry("adam", "resource", "project"),
+    ]);
+    if (url.pathname === "/api/v1/catalog/roles") return json([
+      { name: "optimizer", kind: "resource", description: null, deprecated: null },
+      { name: "lr_schedule", kind: "resource", description: null, deprecated: null },
+    ]);
+    return editing(url, request);
+  });
+  await canvasNode("train");
+  fireEvent.click(await screen.findByRole("button", { name: "Open role lr_schedule" }));
+  const dialog = await screen.findByRole("dialog", { name: "Role lr_schedule" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Fill lr_schedule with optimizer" }));
+  await waitFor(() => expect(JSON.stringify(posted(sent, "/api/v1/session-edits/plan").at(-1)?.body ?? {})).toMatch(/role_bindings.*lr_schedule|lr_schedule.*role_bindings/));
+  expect(JSON.stringify(posted(sent, "/api/v1/session-edits/plan").at(-1)!.body)).toContain("optimizer");
+}, 15_000);
+
+describe("a key line's label", () => {
+  it("names a few keys, and how many more a click lists", () => {
+    expect(keysSummary(["loss", "lr"])).toBe("loss, lr");
+    expect(keysSummary(["a", "b", "c", "d", "e"])).toBe("a, b, c +2 more (click)");
   });
 });

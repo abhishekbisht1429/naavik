@@ -5,6 +5,7 @@ written, every file or none is."""
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from naavik.config_files.loading import load_session
 from naavik.config_files.session_edit import (
     SHARED_IN_CAMPAIGN,
     SHARED_IN_REPOSITORY,
+    IncludeShared,
     KeepInThisSession,
     SessionChange,
     ShareComponent,
@@ -222,3 +224,66 @@ def test_a_move_round_trips_through_its_mapping(change):
 def test_a_malformed_mapping_is_refused(cls, data):
     with pytest.raises(ValueError):
         cls.from_mapping(data)
+
+
+RECORDER = "metrics_recorder:\n  call_every: 3\n"
+
+
+@pytest.mark.parametrize("file", ["campaigns/vit/shared-components/recorder.yaml", "shared-components/recorder.yaml"])
+def test_a_shared_file_of_the_campaign_or_the_repository_is_included(tmp_path, file):
+    root = _campaign(tmp_path, {file: RECORDER})
+    edit = start_session_edit(_session(root), changes=[IncludeShared(file)])
+
+    plan = plan_session_edit(edit, root=root)
+    save_session_edit(edit, root=root)
+
+    assert plan.saveable, plan.problems
+    assert _written(_session(root))["includes"] == [os.path.relpath(root / file, _session(root).parent)]
+    assert _loaded(_session(root))["metrics_recorder"] == {"call_every": 3}
+    assert _loaded(_session(root))["checkpointer"] == {"checkpoint_every": 10}
+
+
+@pytest.mark.parametrize("file, files, why", [
+    ("campaigns/vit/elsewhere/recorder.yaml", {"campaigns/vit/elsewhere/recorder.yaml": RECORDER}, "may include"),
+    ("campaigns/other/shared-components/recorder.yaml",
+     {"campaigns/other/campaign.yaml": "", "campaigns/other/shared-components/recorder.yaml": RECORDER}, "may include"),
+    ("shared-components/missing.yaml", {}, "does not exist"),
+    ("shared-components/saving.yaml", {"shared-components/saving.yaml": CHECKPOINTS}, "sets checkpointer"),
+    ("../outside.yaml", {}, "path from the repository's root"),
+])
+def test_a_shared_file_the_session_may_not_include_is_refused(tmp_path, file, files, why):
+    root = _campaign(tmp_path, files)
+    edit = start_session_edit(_session(root), changes=[IncludeShared(file)])
+
+    with pytest.raises(PlanError, match=why):
+        save_session_edit(edit, root=root)
+
+
+def test_a_shared_file_included_already_is_refused(tmp_path):
+    root = _campaign(tmp_path, {"shared-components/recorder.yaml": RECORDER})
+    save_session_edit(start_session_edit(_session(root), changes=[IncludeShared("shared-components/recorder.yaml")]),
+                      root=root)
+    again = start_session_edit(_session(root), changes=[IncludeShared("shared-components/recorder.yaml")])
+
+    with pytest.raises(PlanError, match="includes shared-components/recorder.yaml already"):
+        save_session_edit(again, root=root)
+
+
+def test_an_include_reads_back_from_its_mapping():
+    change = IncludeShared("shared-components/recorder.yaml")
+    assert IncludeShared.from_mapping(change.to_mapping()) == change
+    assert change.to_mapping() == {"kind": "include_shared", "file": "shared-components/recorder.yaml"}
+
+
+def test_an_edit_about_to_include_a_shared_file_resolves_with_it(tmp_path):
+    from naavik.config_files.edits import resolve, start_edit
+
+    root = _campaign(tmp_path, {"shared-components/recorder.yaml": RECORDER})
+    started = start_edit(_session(root))
+    edit = type(started)(started.base_file, started.sources, (), (str(root / "shared-components/recorder.yaml"),))
+
+    resolved = resolve(edit)
+
+    assert resolved.problems == ()
+    assert resolved.session["metrics_recorder"] == {"call_every": 3}
+    assert resolved.origins[("metrics_recorder", "call_every")].file == str(root / "shared-components/recorder.yaml")

@@ -167,6 +167,27 @@ export function scalarOf(value: unknown): { text: string; tag: Tag } | null {
   return null;
 }
 
+/** Plain values (a component's default config) as the session's nodes, set
+ * nowhere yet (no origin). */
+export function nodeOf(value: unknown): ConfigNode {
+  if (Array.isArray(value)) return { kind: "list", items: value.map(nodeOf) };
+  if (typeof value === "object" && value !== null)
+    return { kind: "mapping", entries: Object.entries(value).map(([key, item]) => ({ key, node: nodeOf(item) })) };
+  const scalar = scalarOf(value) ?? { text: String(value), tag: "str" };
+  return { kind: "scalar", ...scalar, origin: null };
+}
+
+/** `session` with `node` at `path` (a key path; mappings made on the way). */
+export function withNodeAt(session: ConfigNode, path: string[], node: ConfigNode): ConfigNode {
+  if (path.length === 0) return node;
+  const [key, ...rest] = path as [string, ...string[]];
+  const entries = session.kind === "mapping" ? session.entries : [];
+  const inside = entries.find((entry) => entry.key === key)?.node ?? { kind: "mapping", entries: [] };
+  const replaced = { key, node: withNodeAt(inside, rest, node) };
+  return { kind: "mapping", entries: entries.some((entry) => entry.key === key)
+    ? entries.map((entry) => (entry.key === key ? replaced : entry)) : [...entries, replaced] };
+}
+
 /** The component whose entry holds `path`, and the path inside its entry. */
 export function componentAt(components: SessionComponent[], path: Path): { component: SessionComponent; inside: Path } | null {
   const found = components

@@ -179,6 +179,17 @@ def test_a_change_that_breaks_another_session_is_checked_there_and_not_saved(sha
     assert "checkpoint_every: 10" in (shared / "common/checkpoints.yaml").read_text()
 
 
+def test_work_in_progress_is_saved_when_asked_whatever_the_checks_say(shared):
+    edit = start_session_edit(shared / "a.yaml").with_changes([
+        SessionChange({"path": "checkpointer.checkpoint_every", "remove": True}, SHARED)])
+
+    plan = plan_session_edit(edit, root=shared)
+    save_session_edit(edit, root=shared, allow_invalid_sessions=True)
+
+    assert plan.writable and not plan.saveable
+    assert "checkpoint_every" not in (shared / "common/checkpoints.yaml").read_text()
+
+
 def test_an_affected_session_that_no_longer_loads_is_reported(tmp_path):
     root = _repository(tmp_path, {
         "common/checkpoints.yaml": "checkpointer: {checkpoint_every: 10}\n",

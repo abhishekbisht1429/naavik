@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import pytest
 
 from naavik.components import (
+    ExecutionGraph,
     IterationHook,
     Resource,
     Step,
@@ -247,3 +248,69 @@ def test_a_component_whose_values_are_refused_is_still_placed_when_asked_with_it
     with pytest.raises(ImportsNotPlanned):
         plan_execution_graph(_config(tmp_path, import_components={"model": {"checkpoint": "x.pt"}}),
                              keep_invalid_components=True)
+
+
+def test_a_step_whose_dependencies_are_not_configured_is_still_placed_when_asked(tmp_path):
+    config = _config(tmp_path, load_batch={})
+    with pytest.raises(RuntimeError, match="data_manager"):
+        plan_execution_graph(config)
+    graph = plan_execution_graph(config, keep_invalid_components=True)
+    assert [call.node for call in graph.steps] == ["load_batch"]
+    # What it needs is planned unconfigured, saying so; what nothing registered fills is left out.
+    manager = graph.node("data_manager")
+    assert "data_manager" in manager.config_problem and any("dataset" in why for why in manager.unfilled)
+    assert graph.node("load_batch").config_problem is None and graph.node("load_batch").unplaced is None
+
+
+def test_a_step_nothing_orders_runs_first_when_asked_saying_so(tmp_path):
+    # pg_opaque's keys are only known once built, so nothing orders pg_consume.
+    config = _config(tmp_path, pg_produce={"no_such_field": 1}, pg_consume={})
+    graph = plan_execution_graph(config, keep_invalid_components=True)
+    unplaced = {node.name: node.unplaced for node in graph.nodes if node.unplaced}
+    assert set(unplaced) <= {"pg_consume"}
+
+
+def _builtin(tmp_path, **components):
+    return {"session_config": {"rng_seed": 0, "sessions_dir": str(tmp_path), "max_iterations": 2, "device": "cpu",
+                               "components_package": "naavik.components.builtin"}, **components}
+
+
+@pytest.mark.parametrize("config, where", [
+    # A binding to nothing registered: left out, on its consumer.
+    ({"load_batch": {"dependency_bindings": {"data_manager": "nope"}}}, "load_batch"),
+    # A session-wide one, a name nothing is registered under: the session's.
+    ({"role_bindings": {"dataset": "nope"}, "load_batch": {}}, None),
+    ({"lod_batch": {}, "load_batch": {}}, None),
+])
+def test_what_can_still_be_fixed_is_planned_anyway_when_asked_saying_where(tmp_path, config, where):
+    graph = plan_execution_graph(_builtin(tmp_path, **config), keep_invalid_components=True)
+    assert [call.node for call in graph.steps] == ["load_batch"]
+    if where is None:
+        assert len(graph.problems) == 1
+    else:
+        assert any("nope" in why for why in graph.node(where).unfilled) and graph.problems == ()
+
+
+def test_a_session_config_that_does_not_read_is_the_sessions_problem_when_asked(tmp_path):
+    config = _builtin(tmp_path, load_batch={})
+    del config["session_config"]["max_iterations"]
+    with pytest.raises(ValueError, match="max_iterations"):
+        plan_execution_graph(config)
+    graph = plan_execution_graph(config, keep_invalid_components=True)
+    assert [call.node for call in graph.steps] == ["load_batch"]
+    assert len(graph.problems) == 1 and graph.problems[0].startswith("session_config: ")
+
+
+def test_what_can_never_be_right_is_still_refused_when_asked(tmp_path):
+    # A hook bound to a resource's role: no config makes that right.
+    with pytest.raises(ValueError, match="declared as Resource"):
+        plan_execution_graph(_builtin(tmp_path, role_bindings={"dataset": "checkpointer"}, load_batch={}),
+                             keep_invalid_components=True)
+
+
+def test_a_default_instance_the_session_does_not_write_says_what_values_it_gets(tmp_path):
+    graph = plan_execution_graph(_builtin(tmp_path, checkpointer={"checkpoint_every": 5}))
+    defaults = {node.name: node.default_config for node in graph.nodes if node.default_config is not None}
+    # Written, its own values are the session's; not written, its defaults are what it gets.
+    assert defaults == {"metrics_recorder": {"call_every": 10}}
+    assert ExecutionGraph.from_json(graph.as_json()).node("metrics_recorder").default_config == {"call_every": 10}

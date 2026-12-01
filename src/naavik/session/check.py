@@ -62,7 +62,7 @@ def check_session_config(config: Mapping, session_type: str | None = None) -> Co
         device_problem = device_spelling_problem(settings["device"])
         if device_problem is not None:
             result.problems.append(device_problem)
-        _, plan = _plan(config, kind, session_class, settings)
+        _, plan, _ = _plan(config, kind, session_class, settings)
     except ImportsNotPlanned as reason:
         result.notes.append(f"not checked: {reason}")
         return result
@@ -96,15 +96,28 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
     problem), `ImportsNotPlanned` for a config that imports components, and
     ValueError for a config that is not a session's. With
     `keep_invalid_components`, a component whose config its schema refuses
-    is planned anyway, where it goes, unparsed: its node's `config_problem`
-    says why (everything else still raises)."""
+    is planned anyway, where it goes, unparsed, and so is one nothing makes
+    without a config (with an empty one): its node's `config_problem` says
+    why; a dependency no registered component fills is left out, its
+    consumer's node's `unfilled` saying why; a step nothing orders runs
+    first, its node's `unplaced` saying so (everything else still raises)."""
     from naavik.components import Hook, Resource, Step, describe_execution_graph
+
+    from naavik.session.components import PlanningGaps
 
     if not _is_session_entry(config):
         raise ValueError(_NOT_A_SESSION)
-    kind, session_class, settings = _settings(config, session_type)
-    components, plan = _plan(config, kind, session_class, settings)
-    instances, refused = [], {}
+    gaps = PlanningGaps() if keep_invalid_components else None
+    try:
+        kind, session_class, settings = _settings(config, session_type)
+    except (TypeError, ValueError) as error:
+        if gaps is None:
+            raise
+        gaps.problems.append(f"session_config: {error}")
+        kind, session_class, settings = _settings_as_written(config, session_type)
+    unplaced: dict[str, str] | None = {} if keep_invalid_components else None
+    components, plan, defaults = _plan(config, kind, session_class, settings, gaps)
+    instances, refused = [], dict(gaps.unconfigured) if gaps else {}
     for planned in plan.components:
         try:
             instances.append(planned.unconstructed_instance())
@@ -112,7 +125,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
             if not keep_invalid_components:
                 raise
             instances.append(planned.unparsed_instance())
-            refused[planned.name] = str(error)
+            refused.setdefault(planned.name, str(error))
     graph = describe_execution_graph(
         resources=[item for item in instances if isinstance(item, Resource)],
         hooks=[item for item in instances if isinstance(item, Hook)],
@@ -122,11 +135,20 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         role_bindings=components.role_bindings,
         session_type=kind,
         planned=True,
+        unfilled={(name, asked) for name, asked_names in (gaps.unfilled if gaps else {}).items()
+                  for asked in asked_names},
+        unplaced_steps=unplaced,
     )
-    if not refused:
-        return graph
-    return replace(graph, nodes=tuple(replace(node, config_problem=refused.get(node.name))
-                                      for node in graph.nodes))
+    def default(node):
+        return None if node.name not in defaults else dict(defaults[node.name])
+
+    if gaps is None:
+        return replace(graph, nodes=tuple(replace(node, default_config=default(node)) for node in graph.nodes))
+    return replace(graph, problems=tuple(gaps.problems), nodes=tuple(
+        replace(node, config_problem=refused.get(node.name),
+                unfilled=(*gaps.bindings.get(node.name, ()), *gaps.unfilled.get(node.name, {}).values()),
+                unplaced=(unplaced or {}).get(node.name), default_config=default(node))
+        for node in graph.nodes))
 
 
 _NOT_A_SESSION = "a session config must be a mapping with a 'session_config' mapping"
@@ -149,9 +171,65 @@ def _settings(config: Mapping, session_type: str | None):
     return kind, session_class_for_type(kind), normalize_session_config(config["session_config"])
 
 
-def _plan(config: Mapping, kind: str, session_class, settings):
+def _settings_as_written(config: Mapping, session_type: str | None):
+    """As `_settings`, `session_config` taken as written (it does not
+    normalize): what planning needs of it, a run length that is no count
+    left out."""
+    from naavik.session.config import TRAINING_SESSION_TYPE, normalize_session_type
+    from naavik.session.registry import session_class_for_type
+
+    kind = normalize_session_type(session_type or config.get("session_type") or TRAINING_SESSION_TYPE)
+    written = config["session_config"]
+
+    def count(key):
+        value = written.get(key)
+        return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+    return kind, session_class_for_type(kind), {
+        "components_package": written.get("components_package"),
+        "max_iterations": count("max_iterations"), "epochs": count("epochs")}
+
+
+def _without_unregistered_targets(view, kind: str, gaps):
+    """`view` without the bindings to no registered component, each noted in
+    `gaps` (a consumer's own on it; a session-wide one as the session's)."""
+    from naavik.components.naming import implementation_of
+    from naavik.components.registry import component_registry
+
+    registry = component_registry(kind)
+
+    def unregistered(target) -> bool:
+        if not isinstance(target, str) or not target:
+            return False        # malformed: RoleBindings says why
+        try:
+            return implementation_of(target) not in registry
+        except (TypeError, ValueError):
+            return False
+
+    roles = {}
+    for role, target in view.role_bindings.items():
+        if unregistered(target):
+            gaps.problems.append(f"role_bindings.{role}: '{target}' is not a registered component")
+        else:
+            roles[role] = target
+    wiring = {}
+    for consumer, bindings in view.dependency_bindings.items():
+        wiring[consumer] = {}
+        for dependency, target in (bindings.items() if isinstance(bindings, Mapping) else ()):
+            if unregistered(target):
+                gaps.bindings.setdefault(consumer, []).append(
+                    f"dependency_bindings.{dependency}: '{target}' is not a registered component")
+            else:
+                wiring[consumer][dependency] = target
+        if not isinstance(bindings, Mapping):
+            wiring[consumer] = bindings
+    return replace(view, role_bindings=roles, dependency_bindings=wiring)
+
+
+def _plan(config: Mapping, kind: str, session_class, settings, gaps=None):
     """(the session's components, before any is built; what building it
-    would construct), its components package imported."""
+    would construct; the default instances it does not write, each with
+    its values), its components package imported."""
     from naavik.session.components import SessionComponents, read_session_config
     from naavik.util import import_all_modules
 
@@ -159,13 +237,15 @@ def _plan(config: Mapping, kind: str, session_class, settings):
     body = {key: value for key, value in config.items()
             if key not in ("session_type", "session_kwargs")}
     view = read_session_config(body, session_type=kind)
+    if gaps is not None:
+        view = _without_unregistered_targets(view, kind, gaps)
     components = SessionComponents(role_bindings=view.role_bindings,
                                    dependency_bindings=view.dependency_bindings,
                                    session_type=kind)
-    plan = components.plan_from_config(
-        body, default_configs=session_class.default_component_configs_for(view.components),
-        view=view)
-    return components, plan
+    defaults = session_class.default_component_configs_for(view.components)
+    plan = components.plan_from_config(body, default_configs=defaults, view=view, gaps=gaps)
+    written = {components.resolve_name(name) for name in view.components}
+    return components, plan, {name: config for name, config in defaults.items() if name not in written}
 
 
 def _batch_split_problems(components) -> list[str]:

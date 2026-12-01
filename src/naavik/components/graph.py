@@ -1,5 +1,5 @@
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING
 
 from naavik.components.base import (
@@ -132,8 +132,14 @@ def topological_sort_components(
         roles: "Mapping[str, RoleDeclaration] | None" = None,
         session_type: str | None = None,
         planned: bool = False,
+        unfilled: Collection[tuple[str, str]] = frozenset(),
+        unplaced_steps: dict[str, str] | None = None,
 ) -> dict[str, int]:
     """Each component's place in the run (component id -> index).
+    `unfilled`: (instance, dependency asked) pairs a plan kept going past,
+    nothing filling them (`PlanningGaps.unfilled`): left out, not refused.
+    `unplaced_steps` given: a step nothing orders runs first, noted there
+    (name -> why) instead of refused.
 
     `planned`: the components are planned, not built
     (`PlannedComponent.unconstructed_instance`): what a constructor would
@@ -185,6 +191,8 @@ def topological_sort_components(
         reads, writes = context_keys.get(component.name, ((), ()))
         wrapped_targets: set[str] = set()
         for edge in declared_edges(component, reads):
+            if (component.name, edge.asked) in unfilled:
+                continue
             if edge.kind is EdgeKind.READS:
                 _add_read_edge(
                     component, edge, writes, writers, nodes_by_name,
@@ -303,7 +311,7 @@ def topological_sort_components(
                 iteration_cadence(component)
             elif isinstance(component, Step):
                 _reject_step_cadence(component)
-        _reject_unplaced_steps(selected_components, prerequisites_graph, unknown)
+        _reject_unplaced_steps(selected_components, prerequisites_graph, unknown, unplaced_steps)
 
     dependents_graph: dict[str, list[str]] = {
         component_id: [] for component_id in prerequisites_graph
@@ -409,10 +417,11 @@ def _reject_step_cadence(step: Step) -> None:
     )
 
 
-def _reject_unplaced_steps(components, prerequisites_graph, unknown=()) -> None:
+def _reject_unplaced_steps(components, prerequisites_graph, unknown=(), noted: dict[str, str] | None = None) -> None:
     """Refuse a step with no ordering edge to any other step when others have
     one: the sort would run it first -- before `backward` and the optimizer,
-    whatever its place in the configuration -- with nothing saying so."""
+    whatever its place in the configuration -- with nothing saying so.
+    `noted` given: each such step's name -> why, instead of raised."""
     steps = {component.id: component for component in components
              if isinstance(component, Step)}
     placed = set()
@@ -425,7 +434,7 @@ def _reject_unplaced_steps(components, prerequisites_graph, unknown=()) -> None:
                 if step_id not in placed and steps[step_id].name not in unknown]
     if not placed or not unplaced:
         return
-    raise RuntimeError(
+    message = (
         f"Steps with no place in the iteration: {', '.join(map(repr, unplaced))}. "
         "Steps are ordered only by what they declare, and these neither read a "
         "key another step writes, write one another step reads, nor require or "
@@ -434,6 +443,9 @@ def _reject_unplaced_steps(components, prerequisites_graph, unknown=()) -> None:
         '(@requires_step("optimizer_step"), say). See "Ordering by dataflow" '
         "in docs/guide/02-wiring-components.md."
     )
+    if noted is None:
+        raise RuntimeError(message)
+    noted.update(dict.fromkeys(unplaced, message))
 
 
 def _add_execution_edge(
@@ -617,6 +629,7 @@ def execution_graph_of(
         order: Mapping[str, int],
         imported: Mapping[str, str] | None = None,
         planned: bool = False,
+        unfilled: Collection[tuple[str, str]] = frozenset(),
 ) -> ExecutionGraph:
     """The session's execution graph as data, in the run order `order`
     (`topological_sort_components`), each dependency resolved for the
@@ -663,7 +676,7 @@ def execution_graph_of(
         epochs=epochs,
         nodes=tuple(_node(component, binding_resolver, nodes_by_name, unknown.get(component.name))
                     for component in ordered),
-        edges=_edges(ordered, binding_resolver, nodes_by_name, dataflow, unknown),
+        edges=_edges(ordered, binding_resolver, nodes_by_name, dataflow, unknown, unfilled),
         role_bindings=role_bindings,
         consumer_bindings=consumer_bindings,
         imported=tuple(ImportedComponent(instance, entry)
@@ -710,7 +723,8 @@ def _node(component, binding_resolver, nodes_by_name, keys_unknown: str | None) 
     )
 
 
-def _edges(components, binding_resolver, nodes_by_name, dataflow, unknown) -> tuple[ExecutionEdge, ...]:
+def _edges(components, binding_resolver, nodes_by_name, dataflow, unknown,
+           unfilled: Collection[tuple[str, str]] = frozenset()) -> tuple[ExecutionEdge, ...]:
     """Every relation between the session's components, by instance name: a
     dependency to the instance its consumer is given, a read to the key's
     writer (planned: a key whose writer is not known has none)."""
@@ -720,6 +734,8 @@ def _edges(components, binding_resolver, nodes_by_name, dataflow, unknown) -> tu
     for component in components:
         reads = () if component.name in unknown else context_keys(component)[0]
         for edge in declared_edges(component, reads):
+            if (component.name, edge.asked) in unfilled:
+                continue
             if edge.kind is EdgeKind.READS:
                 # The sort refused a key nothing writes, unless some keys are unknown.
                 if writers.get(edge.asked) is not None:

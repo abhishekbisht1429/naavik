@@ -125,6 +125,23 @@ def _check_component_group(
     )
 
 
+class PlanningGaps:
+    """What a session cannot build yet, noted by a plan that keeps going
+    (`plan_from_config(gaps=...)`): `unfilled`, consumer -> {dependency asked
+    -> why no registered component fills it} (left out of the plan);
+    `unconfigured`, instance -> why it cannot be made without a config
+    (planned with an empty one); `bindings`, consumer -> its bindings to no
+    registered component (left out); `problems`, what is no one component's
+    (a configured name nothing is registered under, a session-wide binding
+    to none, the session_config)."""
+
+    def __init__(self) -> None:
+        self.unfilled: dict[str, dict[str, str]] = {}
+        self.unconfigured: dict[str, str] = {}
+        self.bindings: dict[str, list[str]] = {}
+        self.problems: list[str] = []
+
+
 @dataclass(frozen=True)
 class _PlannedComponent:
     component_class: type[Component]
@@ -1128,10 +1145,13 @@ class SessionComponents:
             *,
             default_configs: Mapping[str, Mapping] | None = None,
             view: SessionConfigView | None = None,
+            gaps: "PlanningGaps | None" = None,
     ) -> "ActivationPlan":
         """What `register_from_config(config)` would construct, in the order
         it would, with every check that precedes construction (names,
         wiring, companions, singletons) -- and no constructor run.
+        `gaps` given: what the session cannot build yet is planned anyway
+        and noted there instead of raised (`_plan_activation`).
 
         A config that imports components (`import_components`) is not
         planned: imports restore components from checkpoints first, which
@@ -1147,7 +1167,7 @@ class SessionComponents:
                 f"{IMPORT_COMPONENTS_KEY} restores components from checkpoints, "
                 "so its plan is only known when the session is built")
         roots, component_configs = self._configured_roots(view, default_configs)
-        plan = self._plan_activation(roots, component_configs)
+        plan = self._plan_activation(roots, component_configs, gaps=gaps)
         order = self._construction_order(plan, roots)
         return ActivationPlan(tuple(
             PlannedComponent(name, plan[name].component_class,
@@ -1625,8 +1645,14 @@ class SessionComponents:
             forbidden: Mapping[str, str] | None = None,
             *,
             importing: str | None = None,
+            gaps: "PlanningGaps | None" = None,
     ) -> dict[str, "_PlannedComponent"]:
         """Return every component to build, in discovery order, validated.
+
+        `gaps` given, what a session cannot build yet is planned anyway and
+        noted there instead of raised: a dependency no registered component
+        fills is left out (`gaps.unfilled`), one that cannot be made without
+        a config is planned with an empty one (`gaps.unconfigured`).
 
         Reachability over prerequisites and companions alike: a component
         reached twice is simply already planned, so no relation here can
@@ -1655,20 +1681,32 @@ class SessionComponents:
                 edge for edge in self._resolved_edges(component_class, name, known)
                 if edge.activates
             ]
+            try:
+                constructor_args = self._constructor_args(name, component_class, component_configs)
+            except RuntimeError as error:       # nothing makes it without a config
+                if gaps is None:
+                    raise
+                gaps.unconfigured[name] = str(error)
+                constructor_args = ({},)
             plan[name] = _PlannedComponent(
                 component_class=component_class,
-                constructor_args=self._constructor_args(
-                    name, component_class, component_configs,
-                ),
+                constructor_args=constructor_args,
                 edges=edges,
             )
-            for edge in edges:
-                _, target_class = self._registered_component_class(
-                    edge.asked,
-                    edge.expected_type,
-                    consumer=component_class,
-                    resolved_name=edge.target,
-                )
+            for edge in list(edges):
+                try:
+                    _, target_class = self._registered_component_class(
+                        edge.asked,
+                        edge.expected_type,
+                        consumer=component_class,
+                        resolved_name=edge.target,
+                    )
+                except (ValueError, RuntimeError) as error:      # nothing registered fills it
+                    if gaps is None:
+                        raise
+                    gaps.unfilled.setdefault(name, {})[edge.asked] = str(error)
+                    edges.remove(edge)
+                    continue
                 if edge.target in forbidden:
                     self._raise_needs_import(
                         [*path, name, edge.target], forbidden[edge.target],
@@ -1681,7 +1719,13 @@ class SessionComponents:
         for root in roots:
             # A configured name says which instance to create, so it is taken
             # literally. Only a *dependency* is resolved to an instance.
-            resolved, root_class = self._registered_component_class(root)
+            try:
+                resolved, root_class = self._registered_component_class(root)
+            except ValueError as error:     # no component of its name is registered
+                if gaps is None:
+                    raise
+                gaps.problems.append(str(error))
+                continue
             if resolved in forbidden:
                 self._raise_needs_import(
                     [resolved], forbidden[resolved], importing,
@@ -1787,7 +1831,9 @@ class SessionComponents:
             done.add(name)
             order.append(name)
 
-        starts = [self.resolve_name(root) for root in roots]
+        # A configured name is planned unless a plan keeping going left it
+        # out (nothing registered under it).
+        starts = [name for name in map(self.resolve_name, roots) if name in plan or name in done]
         for name in [*starts, *plan]:
             visit(name)
         return order

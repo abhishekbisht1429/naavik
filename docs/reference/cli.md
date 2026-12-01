@@ -182,7 +182,7 @@ file of its working tree with `session_config` or `includes` at its top):
 |---|---|
 | `/configs` | the session files, each with why it does not load (`problem`) |
 | `/configs/PATH` | one (and `POST /configs/resolve` too: `components`, each the session's component as its instance name, the registered component it is, and the keys to its entry): its text as written, its content's `sha256`, the files it is built from, and the session they make as a tree: mappings, lists, and scalars as written (`text` and `tag`, never a bare number: `3e-4` stays `3e-4`), each with its origin (the file setting it, an override, or the framework) |
-| `POST /configs/resolve` | an edit (`base_file`, the `sources` as read, `overrides`: each a `value` as `{text, tag}`, a `value_yaml` for a mapping or list, or `remove`; a `path` through a component group, `hooks.NAME.KEY`, is that component's; `hooks.NAME` adds a component in that group, or sets the whole entry of the one listed there) as the session it makes now; `conflict` when a file it started from changed since; a value that does not read as its tag is refused (`422 invalid_request`), its problem located at the path it sets |
+| `POST /configs/resolve` | an edit (`base_file`, the `sources` as read, `overrides`: each a `value` as `{text, tag}`, a `value_yaml` for a mapping or list, or `remove`; a `path` through a component group, `hooks.NAME.KEY`, is that component's; `hooks.NAME` adds a component in that group, or sets the whole entry of the one listed there; `includes`: shared files, from the repository's root, it is about to include) as the session it makes now; `conflict` when a file it started from changed since; a value that does not read as its tag is refused (`422 invalid_request`), its problem located at the path it sets |
 | `POST /configs/overrides` | a whole session as YAML text over an edit's base (`{edit, yaml}`; the edit's own overrides not used): the fewest overrides that make it, each at its path in the session, a scalar as written in the text (`1.0e-3` stays `1.0e-3`); text that is not YAML or not a mapping `422`, a base that changed `409 conflict` |
 | `POST /configs` | an edit saved as a session file (`target`), the base's comments and text kept (`201`) |
 | `/session-addresses/PATH` | each place of the session a session file makes (`at`: the keys and list positions of its tree), with the address a mission file's `overrides` / `vary` writes for it (`{component, path}` inside a component listed in a group, else the path from the session's top; a list item as `{key: value}` by a plain key unique among its items, `name` first; a list item no key names is left out) |
@@ -197,7 +197,7 @@ file of its working tree with `session_config` or `includes` at its top):
 | `/sessions/PATH/execution-graph` | the execution graph a session file would build, planned from it with the repository's code in its own process (nothing built): `nodes` in run order (each with `requires`, `wraps`, `activates`, `reads`, `writes`, `cadence`; `keys_unknown` / `cadence_unknown` for what only its constructor sets), `edges`, the calls of each phase (`setup`, `pre_iteration`, `steps`, `post_iteration`, `teardown`), `role_bindings`, `consumer_bindings`, `dataflow`, and `text` as a session prints it. A config building would refuse: `422 invalid`; code that cannot be imported: `422 project_code_failed` (`504 project_code_timeout`) |
 | `POST /shared-components` | a new shared component file (`{entry, values, campaign, fragment, session_type, components_package}`): `{entry: values}` written in the repository's `shared-components/` (or the campaign's), its values checked by the repository's code in its own process; `201` with its `path` and `sha256`; an existing file, a bad entry or values: `422 invalid` |
 | `POST /session-edits/execution-graph` | the execution graph of the session an edit makes (`{base_file, sources, overrides}`, as `POST /configs/resolve` takes it), planned as a saved file's is (the same fields); an edit that does not apply: `422 invalid` (`409 conflict` when a file changed since the edit started) |
-| `POST /session-edits/plan` | a session edit (`{session_file, sources, changes}`, each change an `override` as `POST /configs/resolve` takes them and a `scope`: `this_session`, the session's own file, or `shared`, the file that sets the value now; or, by its `kind`, `{kind: share_component, entry, level: campaign|repository, fragment}` moving a component's entry into a new shared fragment the session includes, or `{kind: keep_in_this_session, entry}` writing it back into the session's file) planned, nothing written: each change's `file` and the other sessions and missions it reaches (`shared_with`), `would_write` (each file's new text), `problems`, every affected session's `checks` (with the repository's code in its own process), `saveable` |
+| `POST /session-edits/plan` | a session edit (`{session_file, sources, changes}`, each change an `override` as `POST /configs/resolve` takes them and a `scope`: `this_session`, the session's own file, or `shared`, the file that sets the value now; or, by its `kind`, `{kind: share_component, entry, level: campaign|repository, fragment}` moving a component's entry into a new shared fragment the session includes, or `{kind: keep_in_this_session, entry}` writing it back into the session's file, or `{kind: include_shared, file}` having it include a shared component file of its campaign or the repository) planned, nothing written: each change's `file` and the other sessions and missions it reaches (`shared_with`), `would_write` (each file's new text), `problems`, every affected session's `checks` (with the repository's code in its own process), `saveable` |
 | `POST /session-edits` | the edit saved: every file of its plan or none (`201`, each `path` and `sha256`); refused unless saveable (`422 invalid`, or `409 conflict` when a file changed since the edit started), and for a file the editor never writes (`403 not_writable`) |
 | `/campaigns`, `/campaigns/NAME` | every campaign (one: `404` when there is none), each with its `description`, `folder`, why it cannot be used (`problem`), and its `sessions`, `missions` and `shared_components` |
 | `/outside-campaigns` | the repository's config files in no campaign: its `shared_components` (at its root, shared by every campaign) and the sessions, missions and fragments to move into one (`in_no_campaign`) |
@@ -338,22 +338,24 @@ A session opens as its canvas (`/sessions/PATH`), under one bar with its
 name, its type, **Launch** (it as it is now, with any edit), **New mission
 from it** and **Edit as fields**: at the top a **Session
 settings** node and the hooks that run only around the session; below them
-a panel per group (**This session** first, above the steps; **Shared**: from
-a fragment, with the number of sessions sharing it; **Framework defaults**:
-activated, not written), its components laid out by what needs what (what
-is needed above); below
+a panel per group (**This session** first, above the steps, with what the
+session gets without writing it; **Shared**: from a fragment, with the
+number of sessions sharing it), its components laid out by what needs what
+(what is needed above); below
 those the steps down a lane in the order they run, inside a frame per
 iteration hook (outermost: the one called first; each frame, and the
 steps, in the middle of the one around it), each tier's frames in a
-band naming the tier. The keys a step reads from the step before are on the
-arrow between them; reads from further away run on their own tracks right
-of the steps. Edges are coloured by kind (**Legend** says which); what each
-step needs is drawn on request or while you point at the step, a hook's
-reads from the steps while you point at it, and pointing at a node or an
-edge makes its edges glow. The view, and what is dragged, stay within the
-drawing and a margin around it. No two
-edges run along one line, and crossings are kept to as few as the layout
-allows.
+band naming the tier (a before bar and an after bar each). Relations run
+between pins: what a component needs, into a pin on a step's (or a hook's
+before bar's) left or a resource's top, coloured by how it is filled; the
+keys passed on, one line per writer and reader from a write pin at the
+writer's bottom (a hook's before bar) to a read pin on the reader's top (a
+hook's after bar), its keys on hover and all of them on a click; what a
+component brings along, while you point at it. **Legend** says what each
+line's look means; pointing at a node or a line makes its lines glow. No
+two lines run along one line, and crossings are kept to as few as the
+layout allows. The canvas is always editable: Insert, wiring, roles and
+Delete are there as it opens, each change waiting in **Changes**.
 Nodes can be dragged within the frame or panel they are in (kept per
 session in the browser; **Reset layout**). A node opens its
 form in a dialog; a shared component's asks whether a change is for this
@@ -380,7 +382,9 @@ bands, refreshed while sessions run; a mission's and the picked runs' **Compare 
 outline of the session, marking what the edit changed, values from an
 include and problems; a form of the selected part, each value typed from
 its component's schema with its base value, default and reset, a field
-the schema has and the session does not offered with its default; the
+the schema has and the session does not shown with its default greyed
+out (typed over, it is set), a required one marked required, an optional
+one with no default offered to add; the
 changes: the overrides as recorded, problems, each opening its place,
 the check as `launch` would run it as typing settles, Launch, and Save as
 a session file; wiring as selects, a component's dependencies offering

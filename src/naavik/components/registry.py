@@ -1,6 +1,6 @@
 import warnings
 from collections import ChainMap
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
 from naavik.components.base import (
@@ -1028,6 +1028,8 @@ def topological_sort_of_components(
         component_bindings: RoleBindings | Mapping[str, str] | None = None,
         aliases: RoleBindings | Mapping[str, str] | None = None,
         planned: bool = False,
+        unfilled: Collection[tuple[str, str]] = frozenset(),
+        unplaced_steps: dict[str, str] | None = None,
 ) -> dict[str, int]:
     role_bindings = _coalesce_role_bindings(
         role_bindings,
@@ -1048,6 +1050,8 @@ def topological_sort_of_components(
         roles=roles,
         session_type=normalized,
         planned=planned,
+        unfilled=unfilled,
+        unplaced_steps=unplaced_steps,
     )
 
 
@@ -1064,11 +1068,15 @@ def describe_execution_graph(
         aliases: RoleBindings | Mapping[str, str] | None = None,
         imported: Mapping[str, str] | None = None,
         planned: bool = False,
+        unfilled: Collection[tuple[str, str]] = frozenset(),
+        unplaced_steps: dict[str, str] | None = None,
 ) -> ExecutionGraph:
     """The session's execution graph as data (`ExecutionGraph`): its
     components in the order they run, sorted as the session sorts them.
     `planned`: the components are planned, not built
-    (`PlannedComponent.unconstructed_instance`).
+    (`PlannedComponent.unconstructed_instance`); `unfilled`: the (instance,
+    dependency) pairs such a plan kept going past (`PlanningGaps.unfilled`);
+    `unplaced_steps` given, a step nothing orders runs first, noted there.
 
     `imported` (instance -> the `import_components` entry that brought it
     in) is listed in its own section. `epochs`, when the run length was
@@ -1092,6 +1100,8 @@ def describe_execution_graph(
         components=resources + hooks + steps,
         session_type=normalized,
         planned=planned,
+        unfilled=unfilled,
+        unplaced_steps=unplaced_steps,
     )
     return execution_graph_of(
         resources=resources,
@@ -1104,6 +1114,7 @@ def describe_execution_graph(
         order=order,
         imported=imported,
         planned=planned,
+        unfilled=unfilled,
     )
 
 
