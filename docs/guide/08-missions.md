@@ -198,6 +198,14 @@ git_clone`.
 
 ## 2. The mission file (committed)
 
+A mission file belongs to a [campaign](../concepts/campaigns.md) and runs
+only that campaign's sessions (and what they include from the repository's
+shared components): `naavik campaigns new-mission NAME --session PATH...`
+writes one in the campaign's `missions/`, and the control room's **New
+mission** on a campaign's page starts one from its sessions. In a
+repository made before campaigns, mission files outside campaigns run
+sessions outside them, as before.
+
 ```yaml
 format_version: 1
 name: vit-fine-tuning

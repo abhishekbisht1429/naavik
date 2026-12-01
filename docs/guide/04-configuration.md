@@ -241,6 +241,17 @@ resolved, so it would reach the component as that literal text. Share
 settings with includes instead. Write `\${` for a value that must contain
 a literal `${`.
 
+### Shared in a campaign, or across campaigns
+
+In a repository with [campaigns](../concepts/campaigns.md), where a
+fragment lives says who may include it. A campaign's sessions include
+fragments from their campaign's `shared-components/` and from the
+repository's `shared-components/` (shared by every campaign), never from
+another campaign's: `naavik validate` and a launch refuse that, naming the
+include. In the control room, a component's dialog moves its configuration
+into either place (**Share in campaign**, **Share across campaigns**), or
+back into one session (**Keep in this session**).
+
 ## Running a config
 
 ```bash

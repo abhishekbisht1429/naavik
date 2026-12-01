@@ -121,6 +121,8 @@ task you need.
 - [Missions, experiments, sessions, and runs](concepts/missions-sessions-runs.md)
   — every naavik term, how they nest, where each lives, and which command
   shows it.
+- [Campaigns](concepts/campaigns.md) — the missions of one purpose with the
+  sessions they run, kept apart from other campaigns; the default `scratch`.
 - [Config files, the execution graph, and session edits](concepts/config-files-and-session-edits.md)
   — the repository's YAML as one graph, what a session runs as data, and
   changing a session for itself or for every session sharing a value
