@@ -209,6 +209,25 @@ def test_an_edit_that_breaks_a_session_is_saved_when_asked_to_finish_it_later(ap
     assert any(node["config_problem"] for node in graph.json()["nodes"] if node["name"] == "checkpointer")
 
 
+def test_a_shared_file_is_drawn_while_about_to_be_included_and_included_when_saved(api, repository):
+    (repository / "shared-components").mkdir()
+    (repository / "shared-components" / "recorder.yaml").write_text("metrics_recorder:\n  call_every: 3\n")
+    started = edit(api)
+    pending = {"base_file": "configs/a.yaml", "sources": started["sources"], "overrides": [],
+               "includes": ["shared-components/recorder.yaml"]}
+
+    resolved = api.post("/api/v1/configs/resolve", json=pending)
+    graph = api.post("/api/v1/session-edits/execution-graph", json=pending)
+    saved = api.post("/api/v1/session-edits", json={
+        **started, "changes": [{"kind": "include_shared", "file": "shared-components/recorder.yaml"}]})
+
+    assert resolved.status_code == 200, resolved.text
+    assert "metrics_recorder" in [item["instance"] for item in resolved.json()["components"]]
+    assert graph.status_code == 200 and "metrics_recorder" in [node["name"] for node in graph.json()["nodes"]]
+    assert saved.status_code == 201, saved.text
+    assert "../shared-components/recorder.yaml" in (repository / "configs/a.yaml").read_text()
+
+
 def test_an_edit_never_writes_a_file_the_editor_may_not(api, repository):
     (repository / "naavik-project.yaml").write_text("code: {}\ncheckpointer: {checkpoint_every: 10}\n")
     (repository / "configs" / "odd.yaml").write_text("includes: [../naavik-project.yaml]\n" + SETTINGS)

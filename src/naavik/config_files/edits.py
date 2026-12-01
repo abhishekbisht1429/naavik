@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import copy
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -197,14 +197,33 @@ def session_files(root: str | os.PathLike, *, reader: ConfigReader | None = None
 @dataclass(frozen=True)
 class ConfigEdit:
     """A base session file, the files it was built from when the edit
-    started (with their content hashes), and the overrides on top."""
+    started (with their content hashes), and the overrides on top;
+    `includes`, files it includes besides (after its own), as its
+    `includes:` would name them -- a shared file about to be included."""
 
     base_file: str
     sources: tuple[ConfigSource, ...]
     overrides: tuple[Mapping, ...] = ()
+    includes: tuple[str, ...] = ()
 
     def with_overrides(self, overrides) -> ConfigEdit:
-        return ConfigEdit(self.base_file, self.sources, tuple(overrides))
+        return ConfigEdit(self.base_file, self.sources, tuple(overrides), self.includes)
+
+
+def with_includes(text: bytes, includes: Sequence[str]) -> bytes:
+    """A session file's `text` also including `includes` (after what it
+    includes already; one it includes already is not named twice)."""
+    from naavik.config_files import writing
+
+    if not includes:
+        return text
+    writer, document = writing.round_trip(text.decode("utf-8"))
+    written = document.get(INCLUDES_KEY)
+    if isinstance(written, list):
+        written.extend(name for name in includes if name not in written)
+    else:
+        document.insert(0, INCLUDES_KEY, list(includes))
+    return writing.dumped(writer, document)
 
 
 def start_edit(base_file: str | os.PathLike, *, reader: ConfigReader | None = None,
@@ -287,6 +306,12 @@ def resolve(edit: ConfigEdit, *, reader: ConfigReader | None = None,
     reader = reader or LocalFiles()
     loaded = load_session(edit.base_file, reader=reader)
     problems: list[Problem] = list(_conflicts(edit.sources, loaded.sources))
+    if edit.includes:       # read as if the base file included them already
+        reader = PendingFiles(reader, {edit.base_file: with_includes(reader.read(edit.base_file) or b"", edit.includes)})
+        try:
+            loaded = load_session(edit.base_file, reader=reader)
+        except ConfigFileError as error:
+            problems.append(Problem(f"includes: {error}", ProblemKind.INVALID_VALUE, Location(path=("includes",))))
     base = loaded.session
 
     raw = {source.path: reader.read(source.path) or b"" for source in loaded.sources}

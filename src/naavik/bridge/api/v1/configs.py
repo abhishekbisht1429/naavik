@@ -291,11 +291,13 @@ class EditSource(ApiModel):
 
 class Edit(ApiModel):
     """A session file (`base_file`), the files it was built from when the
-    edit started, and the overrides on top."""
+    edit started, and the overrides on top; `includes`, shared files it is
+    about to include besides (paths from the repository's root)."""
 
     base_file: str
     sources: list[EditSource]
     overrides: list[Override] = []
+    includes: list[str] = []
 
     def domain(self, root: Path) -> edits.ConfigEdit:
         from naavik.config_files import ConfigSource
@@ -303,9 +305,10 @@ class Edit(ApiModel):
         base = _existing(_config_file(self.base_file, root), self.base_file)
         sources = tuple(ConfigSource(str(confined(source.path, [root], what="config")),
                                      source.sha256, None) for source in self.sources)
+        includes = tuple(str(_existing(_config_file(name, root), name)) for name in self.includes)
         return edits.ConfigEdit(str(base), sources,
                                 edits.override_entries_keeping_unreadable(
-                                    override.domain() for override in self.overrides))
+                                    override.domain() for override in self.overrides), includes)
 
 
 class ResolvedView(ApiModel):

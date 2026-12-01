@@ -275,6 +275,14 @@ class KeepInThisSessionView(ApiModel):
     entry: str
 
 
+class IncludeSharedView(ApiModel):
+    """Have the session include a shared component file, by its path from
+    the repository's root (`session_edit.IncludeShared`)."""
+
+    kind: Literal["include_shared"]
+    file: str
+
+
 def _change_kind(value: Any) -> str:
     kind = value.get("kind") if isinstance(value, dict) else getattr(value, "kind", None)
     return kind or "override"
@@ -284,7 +292,8 @@ def _change_kind(value: Any) -> str:
 AnySessionChangeView = Annotated[
     Annotated[SessionChangeView, Tag("override")]
     | Annotated[ShareComponentView, Tag("share_component")]
-    | Annotated[KeepInThisSessionView, Tag("keep_in_this_session")],
+    | Annotated[KeepInThisSessionView, Tag("keep_in_this_session")]
+    | Annotated[IncludeSharedView, Tag("include_shared")],
     Discriminator(_change_kind)]
 
 
@@ -313,6 +322,8 @@ class SessionEditRequest(ApiModel):
                 changes.append(session_edit.SessionChange(next(overrides), change.scope))
             elif isinstance(change, ShareComponentView):
                 changes.append(session_edit.ShareComponent.from_mapping(change.model_dump(exclude_none=True)))
+            elif isinstance(change, IncludeSharedView):
+                changes.append(session_edit.IncludeShared.from_mapping(change.model_dump()))
             else:
                 changes.append(session_edit.KeepInThisSession.from_mapping(change.model_dump()))
         return session_edit.SessionEdit(str(file), sources, tuple(changes))

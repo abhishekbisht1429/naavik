@@ -1992,7 +1992,8 @@ export interface components {
         /**
          * Edit
          * @description A session file (`base_file`), the files it was built from when the
-         *     edit started, and the overrides on top.
+         *     edit started, and the overrides on top; `includes`, shared files it is
+         *     about to include besides (paths from the repository's root).
          */
         Edit: {
             /** Base File */
@@ -2004,6 +2005,11 @@ export interface components {
              * @default []
              */
             overrides?: components["schemas"]["Override-Input"][];
+            /**
+             * Includes
+             * @default []
+             */
+            includes?: string[];
         };
         /**
          * EditSource
@@ -2582,6 +2588,20 @@ export interface components {
             instance: string;
             /** Entry */
             entry: string;
+        };
+        /**
+         * IncludeSharedView
+         * @description Have the session include a shared component file, by its path from
+         *     the repository's root (`session_edit.IncludeShared`).
+         */
+        IncludeSharedView: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "include_shared";
+            /** File */
+            file: string;
         };
         /**
          * JobToCancel
@@ -3851,7 +3871,7 @@ export interface components {
              * Changes
              * @default []
              */
-            changes?: (components["schemas"]["SessionChangeView"] | components["schemas"]["ShareComponentView"] | components["schemas"]["KeepInThisSessionView"])[];
+            changes?: (components["schemas"]["SessionChangeView"] | components["schemas"]["ShareComponentView"] | components["schemas"]["KeepInThisSessionView"] | components["schemas"]["IncludeSharedView"])[];
             /**
              * Allow Invalid Sessions
              * @default false

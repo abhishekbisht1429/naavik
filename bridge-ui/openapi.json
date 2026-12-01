@@ -5327,6 +5327,14 @@
             "type": "array",
             "title": "Overrides",
             "default": []
+          },
+          "includes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Includes",
+            "default": []
           }
         },
         "type": "object",
@@ -5335,7 +5343,7 @@
           "sources"
         ],
         "title": "Edit",
-        "description": "A session file (`base_file`), the files it was built from when the\nedit started, and the overrides on top."
+        "description": "A session file (`base_file`), the files it was built from when the\nedit started, and the overrides on top; `includes`, shared files it is\nabout to include besides (paths from the repository's root)."
       },
       "EditSource": {
         "properties": {
@@ -6968,6 +6976,26 @@
           "entry"
         ],
         "title": "ImportedComponentView"
+      },
+      "IncludeSharedView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "include_shared",
+            "title": "Kind"
+          },
+          "file": {
+            "type": "string",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "file"
+        ],
+        "title": "IncludeSharedView",
+        "description": "Have the session include a shared component file, by its path from\nthe repository's root (`session_edit.IncludeShared`)."
       },
       "JobToCancel": {
         "properties": {
@@ -10303,6 +10331,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/KeepInThisSessionView"
+                },
+                {
+                  "$ref": "#/components/schemas/IncludeSharedView"
                 }
               ]
             },
