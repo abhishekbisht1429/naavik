@@ -129,8 +129,13 @@ class ExecutionNodeView(FromDomain):
     cadence_unknown: bool
     #: A hook's tier (`outermost`, `default`): None for anything else.
     tier: str | None
-    #: Why its values are refused (an edit's graph places it anyway); None: they parse.
+    #: Why its values are refused, or it is not configured (an edit's graph
+    #: places it anyway); None: it is configured and its values parse.
     config_problem: str | None = None
+    #: Why each dependency nothing fills is not (an edit's graph leaves it out).
+    unfilled: list[str] = []
+    #: Why nothing orders this step (an edit's graph runs it first).
+    unplaced: str | None = None
 
 
 class ExecutionEdgeView(FromDomain):
@@ -191,20 +196,26 @@ class ExecutionGraphView(FromDomain):
     post_iteration: list[ExecutionCallView]
     teardown: list[ExecutionCallView]
     text: str
+    #: What the session cannot build yet that is no one component's (an
+    #: edit's graph plans anyway): a name nothing is registered under, a
+    #: session-wide binding to none, its session_config.
+    problems: list[str] = []
 
 
 @domain_route(router, "/sessions/{path:path}/execution-graph", ExecutionGraphView)
 def execution_graph(path: str, request: Request):
     """The execution graph the session file would build, worked out from
     it with the repository's code in its own process
-    (`isolated_project.plan_execution_graph`); nothing is built."""
+    (`isolated_project.plan_execution_graph`); nothing is built. A session
+    saved before it was finished is planned as an edit's is: what it cannot
+    build yet placed anyway, each node saying why."""
     from naavik.components.isolated_project import plan_execution_graph
     from naavik.config_files import load_session
 
     root = _root(request)
     file = _existing(_config_file(path, root), path)
     session = load_session(file, reader=ConfinedFiles([root])).session
-    graph = plan_execution_graph(root, session)
+    graph = plan_execution_graph(root, session, keep_invalid_components=True)
     return ExecutionGraphView.model_validate({**graph.as_json(), "text": graph.text()})
 
 
@@ -276,11 +287,14 @@ AnySessionChangeView = Annotated[
 
 class SessionEditRequest(ApiModel):
     """A session file, the files it was built from when the edit started
-    (as `GET /configs/{path}` gave them), and the changes."""
+    (as `GET /configs/{path}` gave them), and the changes; saving it,
+    `allow_invalid_sessions` writes it whatever the affected sessions'
+    checks say (work in progress, to be finished later)."""
 
     session_file: str
     sources: list[EditSource]
     changes: list[AnySessionChangeView] = []
+    allow_invalid_sessions: bool = False
 
     def domain(self, root) -> session_edit.SessionEdit:
         from naavik.config_files import ConfigSource
@@ -325,13 +339,16 @@ class SessionCheckView(ApiModel):
 class SessionEditPlanView(ApiModel):
     """What saving the edit would do (`session_edit.SessionEditPlan`): each
     change's file, each file's new text, why it cannot be saved, and every
-    affected session's check (the edited one first); `saveable`."""
+    affected session's check (the edited one first); `saveable` (written,
+    and every session checks) and `writable` (written, the checks as they
+    may be: saved with `allow_invalid_sessions`)."""
 
     placed: list[PlacedChangeView]
     would_write: list[FileText]
     problems: list[ErrorProblem]
     checks: list[SessionCheckView]
     saveable: bool
+    writable: bool
 
 
 def _check_sessions(root):
@@ -358,17 +375,18 @@ def plan_session_edit(edit: SessionEditRequest, request: Request) -> Any:
         problems=_problems(plan.problems, root),
         checks=[SessionCheckView(session=_shown(path, root), problems=list(problems))
                 for path, problems in plan.checks.items()],
-        saveable=plan.saveable)
+        saveable=plan.saveable, writable=plan.writable)
 
 
 @router.post("/session-edits", response_model=list[Saved], status_code=201)
 def save_session_edit(edit: SessionEditRequest, request: Request) -> Any:
     """Save the edit: every file of its plan, or none (refused unless the
-    plan is saveable, or when a file is one the editor never writes)."""
+    plan is saveable -- writable, with `allow_invalid_sessions` -- or when a
+    file is one the editor never writes)."""
     root = _root(request)
     written = session_edit.save_session_edit(
         edit.domain(root), root=root, reader=ConfinedFiles([root]), check_sessions=_check_sessions(root),
-        may_write=lambda file: writable_path(file, root))
+        may_write=lambda file: writable_path(file, root), allow_invalid_sessions=edit.allow_invalid_sessions)
     return [Saved(path=_shown(source.path, root), sha256=source.sha256) for source in written]
 
 

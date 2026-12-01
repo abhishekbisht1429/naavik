@@ -172,7 +172,14 @@ class SessionEditPlan:
     def saveable(self) -> bool:
         """Whether saving would write it: no problems, and every affected
         session checks."""
-        return not self.problems and not any(self.checks.values())
+        return self.writable and not any(self.checks.values())
+
+    @property
+    def writable(self) -> bool:
+        """Whether its files can be written, whatever the checks say: every
+        change placed and applied, no file changed since the edit started
+        (what `save_session_edit(allow_invalid_sessions=True)` writes)."""
+        return not self.problems
 
 
 #: Sessions (file -> its config) -> each one's check problems.
@@ -243,11 +250,13 @@ def plan_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None
 
 def save_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None, kinds=None,
                       check_sessions: SessionsCheck = check_in_this_process,
-                      may_write: Callable[[str], None] | None = None) -> tuple[ConfigSource, ...]:
+                      may_write: Callable[[str], None] | None = None,
+                      allow_invalid_sessions: bool = False) -> tuple[ConfigSource, ...]:
     """Write every file `plan_session_edit` would, or none. Refused
     (`PlanError`, every problem) unless the plan is saveable: every change
     placed and applied, no file changed since the edit started, every
-    affected session checking. `may_write(file)` raises for a file the
+    affected session checking -- with `allow_invalid_sessions`, whatever the
+    checks say (work in progress, saved to be finished later). `may_write(file)` raises for a file the
     caller may not write (asked of each first, before any other refusal).
     Returns the files written, with their new contents' hashes."""
     from naavik.config_files import writing
@@ -256,7 +265,7 @@ def save_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None
     for file in plan.would_write:       # what may not be written is refused first
         if may_write is not None:
             may_write(file)
-    if not plan.saveable:
+    if not (plan.writable if allow_invalid_sessions else plan.saveable):
         raise PlanError(list(plan.problems) + [
             Problem(f"{session}: {message}", ProblemKind.INVALID_VALUE, Location(file=session))
             for session, messages in plan.checks.items() for message in messages])

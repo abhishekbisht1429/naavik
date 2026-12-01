@@ -130,6 +130,21 @@ def test_an_edit_with_a_component_still_to_fill_in_is_planned_with_it_in_place(a
     assert problem["message"].startswith("overrides[1]: ")
 
 
+def test_an_edit_adding_a_step_whose_dependencies_are_not_configured_places_it_and_says_what_is_missing(api, repository):
+    started = edit(api)
+    body = {"base_file": "configs/a.yaml", "sources": started["sources"],
+            "overrides": [{"path": "load_batch", "value_yaml": "{}"}]}
+
+    response = api.post("/api/v1/session-edits/execution-graph", json=body)
+
+    assert response.status_code == 200, response.text
+    graph = response.json()
+    nodes = {node["name"]: node for node in graph["nodes"]}
+    assert "load_batch" in [call["node"] for call in graph["steps"]]
+    assert "data_manager" in nodes["data_manager"]["config_problem"]
+    assert any("dataset" in why for why in nodes["data_manager"]["unfilled"])
+
+
 def test_a_shared_change_is_planned_where_the_value_is_set(api, repository):
     response = api.post("/api/v1/session-edits/plan", json=edit(api, changes=[change(20, "shared")]))
 
@@ -175,6 +190,23 @@ def test_an_edit_that_breaks_another_session_is_not_saved(api, repository):
     assert not plan["saveable"] and all(check["problems"] for check in plan["checks"])
     assert (response.status_code, response.json()["code"]) == (422, "invalid")
     assert (repository / "configs/common/checkpoints.yaml").read_text() == FRAGMENT
+
+
+def test_an_edit_that_breaks_a_session_is_saved_when_asked_to_finish_it_later(api, repository):
+    removal = {"override": {"component": "checkpointer", "path": "checkpoint_every", "remove": True},
+               "scope": "shared"}
+    body = {**edit(api, changes=[removal]), "allow_invalid_sessions": True}
+
+    plan = api.post("/api/v1/session-edits/plan", json=body).json()
+    response = api.post("/api/v1/session-edits", json=body)
+
+    assert plan["writable"] and not plan["saveable"]
+    assert response.status_code == 201, response.text
+    assert "checkpoint_every" not in (repository / "configs/common/checkpoints.yaml").read_text()
+    # Opened again, it is drawn, what is still to fix saying so.
+    graph = api.get("/api/v1/sessions/configs/a.yaml/execution-graph")
+    assert graph.status_code == 200, graph.text
+    assert any(node["config_problem"] for node in graph.json()["nodes"] if node["name"] == "checkpointer")
 
 
 def test_an_edit_never_writes_a_file_the_editor_may_not(api, repository):

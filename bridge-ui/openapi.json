@@ -2236,7 +2236,7 @@
           "sessions"
         ],
         "summary": "Execution Graph",
-        "description": "The execution graph the session file would build, worked out from\nit with the repository's code in its own process\n(`isolated_project.plan_execution_graph`); nothing is built.",
+        "description": "The execution graph the session file would build, worked out from\nit with the repository's code in its own process\n(`isolated_project.plan_execution_graph`); nothing is built. A session\nsaved before it was finished is planned as an edit's is: what it cannot\nbuild yet placed anyway, each node saying why.",
         "operationId": "execution_graph_api_v1_sessions__path__execution_graph_get",
         "parameters": [
           {
@@ -2363,7 +2363,7 @@
           "sessions"
         ],
         "summary": "Save Session Edit",
-        "description": "Save the edit: every file of its plan, or none (refused unless the\nplan is saveable, or when a file is one the editor never writes).",
+        "description": "Save the edit: every file of its plan, or none (refused unless the\nplan is saveable -- writable, with `allow_invalid_sessions` -- or when a\nfile is one the editor never writes).",
         "operationId": "save_session_edit_api_v1_session_edits_post",
         "requestBody": {
           "content": {
@@ -5654,6 +5654,14 @@
           "text": {
             "type": "string",
             "title": "Text"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems",
+            "default": []
           }
         },
         "type": "object",
@@ -5673,7 +5681,8 @@
           "steps",
           "post_iteration",
           "teardown",
-          "text"
+          "text",
+          "problems"
         ],
         "title": "ExecutionGraphView",
         "description": "A session's execution graph (`execution_graph.ExecutionGraph`),\nplanned from its config (`planned`): its components in run order, the\ncalls of each phase, the bindings and the dataflow; `text` as a session\nprints it."
@@ -5778,6 +5787,25 @@
               }
             ],
             "title": "Config Problem"
+          },
+          "unfilled": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unfilled",
+            "default": []
+          },
+          "unplaced": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unplaced"
           }
         },
         "type": "object",
@@ -5795,7 +5823,9 @@
           "keys_unknown",
           "cadence_unknown",
           "tier",
-          "config_problem"
+          "config_problem",
+          "unfilled",
+          "unplaced"
         ],
         "title": "ExecutionNodeView",
         "description": "A component of the session (`execution_graph.ExecutionNode`)."
@@ -10218,6 +10248,10 @@
           "saveable": {
             "type": "boolean",
             "title": "Saveable"
+          },
+          "writable": {
+            "type": "boolean",
+            "title": "Writable"
           }
         },
         "type": "object",
@@ -10226,10 +10260,11 @@
           "would_write",
           "problems",
           "checks",
-          "saveable"
+          "saveable",
+          "writable"
         ],
         "title": "SessionEditPlanView",
-        "description": "What saving the edit would do (`session_edit.SessionEditPlan`): each\nchange's file, each file's new text, why it cannot be saved, and every\naffected session's check (the edited one first); `saveable`."
+        "description": "What saving the edit would do (`session_edit.SessionEditPlan`): each\nchange's file, each file's new text, why it cannot be saved, and every\naffected session's check (the edited one first); `saveable` (written,\nand every session checks) and `writable` (written, the checks as they\nmay be: saved with `allow_invalid_sessions`)."
       },
       "SessionEditRequest": {
         "properties": {
@@ -10261,6 +10296,11 @@
             "type": "array",
             "title": "Changes",
             "default": []
+          },
+          "allow_invalid_sessions": {
+            "type": "boolean",
+            "title": "Allow Invalid Sessions",
+            "default": false
           }
         },
         "type": "object",
@@ -10269,7 +10309,7 @@
           "sources"
         ],
         "title": "SessionEditRequest",
-        "description": "A session file, the files it was built from when the edit started\n(as `GET /configs/{path}` gave them), and the changes."
+        "description": "A session file, the files it was built from when the edit started\n(as `GET /configs/{path}` gave them), and the changes; saving it,\n`allow_invalid_sessions` writes it whatever the affected sessions'\nchecks say (work in progress, to be finished later)."
       },
       "SessionFileView": {
         "properties": {

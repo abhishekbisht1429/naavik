@@ -67,6 +67,12 @@ class ExecutionNode:
     cadence_unknown: bool = False
     tier: str | None = None
     config_problem: str | None = None
+    #: Why each dependency nothing fills is not (planned keeping invalid
+    #: components: left out of the plan); empty when every one is filled.
+    unfilled: tuple[str, ...] = ()
+    #: Why nothing orders this step (planned keeping invalid components: it
+    #: runs first); None when something does, or for anything else.
+    unplaced: str | None = None
 
 
 @dataclass(frozen=True)
@@ -151,6 +157,10 @@ class ExecutionGraph:
     #: Worked out from a config, nothing built (`plan_execution_graph`):
     #: what only a constructor sets is not known (see `ExecutionNode`).
     planned: bool = False
+    #: What the session cannot build yet that is no one component's (planned
+    #: keeping invalid components: a name nothing is registered under, a
+    #: session-wide binding to none, its session_config); empty otherwise.
+    problems: tuple[str, ...] = ()
 
     def node(self, name: str) -> ExecutionNode:
         return next(node for node in self.nodes if node.name == name)
@@ -172,11 +182,12 @@ class ExecutionGraph:
                 "wraps": tuple(item["wraps"]), "activates": tuple(item["activates"]),
                 "reads": tuple(ContextKey(**key) for key in item["reads"]),
                 "writes": tuple(ContextKey(**key) for key in item["writes"]),
+                "unfilled": tuple(item.get("unfilled", ())),
             })
 
         return cls(
             session_type=data["session_type"], max_iterations=data["max_iterations"],
-            epochs=data["epochs"], planned=data["planned"],
+            epochs=data["epochs"], planned=data["planned"], problems=tuple(data.get("problems", ())),
             nodes=tuple(node(item) for item in data["nodes"]),
             edges=tuple(ExecutionEdge(**item) for item in data["edges"]),
             role_bindings=tuple(SessionRoleBinding(**{**item, "local_to": tuple(item["local_to"])})
