@@ -974,9 +974,14 @@ patterns and may be repeated. `--follow` keeps printing until the session's
 writer closes; Ctrl-C stops following, not the session.
 
 A mission also has events of its own: `mission.submitted` (launch),
-`mission.attempt_started` (resume) and `mission.cancel_requested` (cancel),
-kept on this machine in `missions/<mission-id>/events.jsonl` beside the
-receipts directory. Launch, resume and cancel change a mission one at a
+`mission.experiments_ended` and `mission.attempt_started` (resume, extend)
+and `mission.cancel_requested` (cancel), kept on this machine in `missions/<mission-id>/events.jsonl` beside the
+receipts directory. They are written by the commands run here, so an
+experiment that stops on its host (interrupted at a time limit, failed)
+is no event of the mission's until a resume or extension submits it again:
+`mission.experiments_ended` then says how each ended (its `states`, their
+`details`, and the attempt that ended), just before the new attempt.
+Launch, resume and cancel change a mission one at a
 time: while one runs, another is refused with who is running it (`mission
 ... is being changed by resume (cli, pid ...)`); try again once it has
 finished. What `resume`, `cancel` and `fetch` show before asking is what

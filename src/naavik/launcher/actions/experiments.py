@@ -170,7 +170,7 @@ def resume_experiments(plan: ResumePlan, *, report: Reporter,
     from naavik.launcher.services import resume as resuming
     from naavik.launcher.services.receipt import Receipt
 
-    from naavik.launcher.services.mission_events import MissionAttemptStarted
+    from naavik.launcher.services.mission_events import MissionAttemptStarted, MissionExperimentsEnded
     from naavik.launcher.services.mission_lock import MissionLock
 
     check(cancellation, "resuming")
@@ -178,6 +178,8 @@ def resume_experiments(plan: ResumePlan, *, report: Reporter,
     with MissionLock(plan.receipt_path, operation=operation) as lock:
         plan = _prepared_again(plan, report)
         check(cancellation, "submitting the attempt")
+        ended = sorted(plan.chosen, key=lambda candidate: candidate.task)
+        ended_in = resuming.last_attempts(plan.receipt, [candidate.task for candidate in ended])
         receipt = Receipt(str(plan.receipt_path), plan.receipt)
         receipt.mirror_to(plan.ports.filesystem, f"{plan.batch_dir}/receipt.json")
         entry = resuming.submit_attempt(receipt, plan.attempt, plan.ports.filesystem,
@@ -185,6 +187,12 @@ def resume_experiments(plan: ResumePlan, *, report: Reporter,
                                         submitted_from=socket.gethostname(),
                                         progress=report.progress)
         nodes = receipt.data["nodes"]
+        # How they ended first: the host's end of each is no event otherwise.
+        lock.emit(MissionExperimentsEnded(
+            tuple(candidate.task for candidate in ended),
+            {candidate.task: candidate.state for candidate in ended},
+            {candidate.task: candidate.detail for candidate in ended},
+            ended_in))
         lock.emit(MissionAttemptStarted(
             entry["attempt"], tuple(sorted(entry["tasks"])),
             {node_id: nodes[node_id]["job_ref"] for node_id in entry["nodes"]

@@ -83,8 +83,34 @@ def test_launch_cancel_and_resume_are_the_missions_events(tmp_path, here, capsys
     found = [e for e in everything(mission_event_store(receipt_path))
              if not e.type.startswith("writer.")]
     assert [e.type for e in found] == ["mission.submitted", "mission.cancel_requested",
-                                       "mission.attempt_started", "mission.cancel_requested"]
-    submitted, cancelled, attempt, _ = (e.data for e in found)
+                                       "mission.experiments_ended", "mission.attempt_started",
+                                       "mission.cancel_requested"]
+    submitted, cancelled, _, attempt, _ = (e.data for e in found)
     assert submitted["experiments"] == [TASK] and submitted["jobs"]["group-cpu"] == ref
     assert cancelled["jobs"] == [ref]
     assert attempt["attempt"] == 2 and attempt["experiments"] == [TASK]
+
+
+def test_a_resume_says_first_how_the_experiments_it_submits_again_ended(tmp_path, here, capsys):
+    config = session(tmp_path / "progress", max_iterations=1_000_000)
+    config["checkpointer"] = {"checkpoint_every": 20}
+    batch_dir, receipt = launch(repo(tmp_path, config, [1]), here, capsys)
+    receipt_path, _ = load_receipt(batch_dir.name)
+    sessions = batch_dir / "tasks" / TASK / "sessions"
+    wait_for(lambda: list(sessions.glob("session_*/**/manifest.json")), "a first checkpoint")
+    ref = receipt["nodes"]["group-cpu"]["job_ref"]
+    assert naavik_cli(["cancel", batch_dir.name, "--yes"]) == 0
+    wait_for(lambda: record(batch_dir, TASK), "the interrupted task's record")
+    wait_for(lambda: not host_runner.ref_alive(ref), "the runner to exit")
+    try:
+        assert naavik_cli(["resume", batch_dir.name, "--yes"]) == 0
+    finally:
+        naavik_cli(["cancel", batch_dir.name, "--yes"])
+    capsys.readouterr()
+
+    found = [e for e in everything(mission_event_store(receipt_path)) if e.type.startswith("mission.")]
+    ended_at = [e.type for e in found].index("mission.experiments_ended")
+    assert found[ended_at + 1].type == "mission.attempt_started"
+    ended = found[ended_at].data
+    assert ended["experiments"] == [TASK] and ended["attempts"] == {TASK: 1}
+    assert ended["states"] == {TASK: "interrupted"} and ended["details"][TASK]

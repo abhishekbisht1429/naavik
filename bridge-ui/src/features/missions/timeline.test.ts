@@ -23,3 +23,11 @@ test("the timeline keeps the latest events, and starts over on a reset", () => {
   expect(kept[0]?.seq).toBe(6);
   expect(foldTimeline(kept, { events: [event("mission.submitted", 900)], reset: true }).map((item) => item.seq)).toEqual([900]);
 });
+
+test("how experiments ended says how many in each state, and the attempt when it is one", () => {
+  const states = { "a/b/000": "interrupted", "a/b/001": "interrupted", "a/b/002": "failed (exit 1)" };
+  expect(describeEvent(event("mission.experiments_ended", 5, { experiments: Object.keys(states), states,
+    attempts: { "a/b/000": 1, "a/b/001": 1, "a/b/002": 1 } }))).toBe("Ended in attempt 1: 2 interrupted, 1 failed (exit 1)");
+  expect(describeEvent(event("mission.experiments_ended", 6, { experiments: ["a", "b"], states: { a: "interrupted", b: "interrupted" },
+    attempts: { a: 1, b: 2 } }))).toBe("Ended: 2 interrupted");
+});

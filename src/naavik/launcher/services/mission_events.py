@@ -20,6 +20,25 @@ class MissionSubmitted:
     jobs: dict[str, str] = field(default_factory=dict)
 
 
+@events.event_type("mission.experiments_ended")
+@dataclass(frozen=True)
+class MissionExperimentsEnded:
+    """How the experiments a resume (or extension) submits again ended,
+    as `naavik status` read them just before: an interruption, a failure or
+    an end on the host is no event of the mission's otherwise (its events
+    are this machine's commands). Written just before the attempt that
+    submits them again (`mission.attempt_started`)."""
+
+    #: The experiments (`<job>/<recipe>/<NNN>`).
+    experiments: tuple[str, ...]
+    #: Experiment -> its state (interrupted, failed (exit N), done, ...).
+    states: dict[str, str] = field(default_factory=dict)
+    #: Experiment -> what its state says more (empty when nothing).
+    details: dict[str, str] = field(default_factory=dict)
+    #: Experiment -> the attempt that ended (1: the launch).
+    attempts: dict[str, int] = field(default_factory=dict)
+
+
 @events.event_type("mission.attempt_started")
 @dataclass(frozen=True)
 class MissionAttemptStarted:
@@ -44,4 +63,4 @@ class MissionCancelRequested:
     jobs: tuple[str, ...]
 
 
-__all__ = ["MissionAttemptStarted", "MissionCancelRequested", "MissionSubmitted"]
+__all__ = ["MissionAttemptStarted", "MissionCancelRequested", "MissionExperimentsEnded", "MissionSubmitted"]
