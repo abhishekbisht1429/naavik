@@ -93,12 +93,13 @@ export function InsertPicker({ opened, catalog, only, shared, included, onPick, 
   const [instance, setInstance] = useState<string | null>(null);
   useEffect(() => {
     if (!opened) return;
-    setSource("project");
+    setSource(catalog.some((component) => component.origin === "project" && categoryOf(component.kind) === (only ?? "step"))
+      ? "project" : "framework");
     setCategory(only ?? "step");
     setSearch("");
     setChosen(null);
     setInstance(null);
-  }, [opened, only]);
+  }, [opened, only]); // eslint-disable-line react-hooks/exhaustive-deps
   const words = search.trim().toLowerCase();
   const matches = (text: string) => !words || text.toLowerCase().includes(words);
   const found = useMemo(() => catalog.filter((component) => !component.deprecated && component.origin === source
@@ -141,7 +142,14 @@ export function InsertPicker({ opened, catalog, only, shared, included, onPick, 
           </Stack>
           <Stack gap="xs" style={{ flex: 1, minWidth: 0 }}>
             {isCatalog(source) && (
-              <Tabs value={category} onChange={(value) => value && setCategory(value as Category)}>
+              <Tabs value={category} onChange={(value) => {
+                if (!value) return;
+                const next = value as Category;
+                setCategory(next);
+                if (!catalog.some((item) => item.origin === source && categoryOf(item.kind) === next))
+                  setSource(source === "project" ? "framework" : "project");
+                setChosen(null);
+              }}>
                 <Tabs.List>
                   {CATEGORIES.filter(([kind]) => !only || kind === only).map(([kind, title]) => (
                     <Tabs.Tab key={kind} value={kind}>{title}</Tabs.Tab>
