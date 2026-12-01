@@ -146,6 +146,8 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         return replace(graph, nodes=tuple(replace(node, default_config=default(node)) for node in graph.nodes))
     return replace(graph, problems=tuple(gaps.problems), nodes=tuple(
         replace(node, config_problem=refused.get(node.name),
+                keys_unknown=("Keys known once its config is valid."
+                              if refused.get(node.name) and node.keys_unknown else node.keys_unknown),
                 unfilled=(*gaps.bindings.get(node.name, ()), *gaps.unfilled.get(node.name, {}).values()),
                 unplaced=(unplaced or {}).get(node.name), default_config=default(node))
         for node in graph.nodes))

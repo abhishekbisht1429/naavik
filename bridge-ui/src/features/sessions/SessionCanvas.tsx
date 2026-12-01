@@ -288,9 +288,9 @@ function Chips({ node }: { node: CanvasNode }) {
           {node.changed} changed
         </Badge>
       )}
-      {node.keysUnknown && (
-        <Badge size="xs" variant="outline" color="gray" title={node.keysUnknown}>
-          keys unknown
+      {(node.orderUnknown || node.keysUnknown) && (
+        <Badge size="xs" variant="outline" color="gray" title={node.orderUnknown ?? node.keysUnknown ?? undefined}>
+          {node.orderUnknown ? "order pending" : "keys unknown"}
         </Badge>
       )}
     </Group>
@@ -576,7 +576,7 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: 
     style: {
       stroke: colour,
       strokeWidth: width,
-      strokeDasharray: needs ? undefined : DASHES[edge.kind],
+      strokeDasharray: edge.uncertain ? "5 4" : needs ? undefined : DASHES[edge.kind],
       opacity: faded ? 0.2 : 1,
     },
   };

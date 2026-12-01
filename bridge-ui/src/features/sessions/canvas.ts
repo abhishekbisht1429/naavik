@@ -55,6 +55,8 @@ export interface CanvasNode {
   changed: number;
   /** Why its context keys are not known without building it. */
   keysUnknown?: string | null;
+  /** Why the planner cannot place this step yet. */
+  orderUnknown?: string | null;
   /** A hook's tier (`outermost`, `default`); a tier band's own. */
   tier?: string | null;
   /** The node it is drawn inside (and cannot be dragged out of). */
@@ -95,6 +97,8 @@ export interface CanvasEdge {
   source: string;
   target: string;
   kind: EdgeKind;
+  /** The planner cannot establish the run order of the target yet. */
+  uncertain?: boolean;
   /** Where it leaves its source and reaches its target. */
   from: Side;
   to: Side;
@@ -257,6 +261,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
       label: name,
       component: node?.component,
       keysUnknown: node?.keys_unknown,
+      orderUnknown: node?.unplaced,
       tier: node?.tier ?? null,
       role: roleOf?.get(name),
       pins: pinsOf?.get(name)?.length,
@@ -278,7 +283,15 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     width: MIN_WIDTH,
     height: 40,
   });
-  const steps = unique(graph.steps.map((call) => call.node));
+  const inRunOrder = unique(graph.steps.map((call) => call.node));
+  const stepNames = new Set(inRunOrder);
+  const placedByStep = new Set(graph.edges.filter((edge) =>
+    (edge.kind === "reads" || edge.kind === "requires") && stepNames.has(edge.source) && stepNames.has(edge.target))
+    .flatMap((edge) => [edge.source, edge.target]));
+  const uncertainSteps = new Set(inRunOrder.filter((name) => inRunOrder.length > 1 &&
+    Boolean(byName.get(name)?.keys_unknown) && !placedByStep.has(name)));
+  const uncertain = (name: string) => Boolean(byName.get(name)?.unplaced) || uncertainSteps.has(name);
+  const steps = [...inRunOrder.filter((name) => !uncertain(name)), ...inRunOrder.filter(uncertain)];
   const iterationHooks = unique(graph.pre_iteration.map((call) => call.node));
   const sessionHooks = unique(graph.setup.map((call) => call.node)).filter(
     (name) => byName.get(name)?.category === "hook" && !iterationHooks.includes(name),
@@ -446,7 +459,8 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   }
 
   // From the inside out: the steps and their tracks, then each wrapper.
-  const stepNodes = steps.map((name) => component(name, "step"));
+  const stepNodes = steps.map((name) => ({ ...component(name, "step"),
+    orderUnknown: uncertainSteps.has(name) ? "Order known once its config reads." : byName.get(name)?.unplaced }));
   const stepWidth = Math.max(MIN_WIDTH, ...stepNodes.map((node) => boxWidth(node.label, node.component)));
   const trackRoom = tracksCount ? TRACK_START + (tracksCount - 1) * TRACK_GAP + 14 : 0;
   const stepsHeight = stepNodes.reduce((sum, node) => sum + boxHeight(node), 0) + gapHeights.reduce((sum, gap) => sum + gap, 0)
@@ -494,6 +508,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     source: steps[at]!,
     target: name,
     kind: "order" as const,
+    ...(uncertain(name) ? { uncertain: true } : {}),
     from: "bottom" as const,
     to: "top" as const,
     onRequest: false,
