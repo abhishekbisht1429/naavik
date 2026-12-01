@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import yaml
 
 from naavik.launcher.actions.reporting import Reporter
-from naavik.launcher.config.schema import Profile, parse_profiles
+from naavik.launcher.config.schema import CODE_FROM, Profile, parse_profiles
 from naavik.launcher.errors import HpcError
 
 HOSTS_FILE = "hosts.yaml"
@@ -25,6 +25,9 @@ class HostSelection:
 
     hosts_file: Path | None = None
     host: str | None = None
+    #: How this command takes the code, over the host's `run_code_from`
+    #: (`--code-from`): `commit` or `working_tree`; None: as the host says.
+    code_from: str | None = None
 
     @property
     def explicit(self) -> bool:
@@ -59,7 +62,8 @@ def hosts_file_path(report: Reporter) -> Path:
 
 
 def load_host(selection: HostSelection, report: Reporter) -> Profile:
-    """The selected host of the hosts file."""
+    """The selected host of the hosts file, taking the code as the
+    selection's `code_from` says (else as the host's `run_code_from`)."""
     path = selection.hosts_file or hosts_file_path(report)
     if not path.exists():
         if selection.hosts_file is None:
@@ -67,6 +71,10 @@ def load_host(selection: HostSelection, report: Reporter) -> Profile:
                            f"{', '.join(EARLIER_HOSTS_FILES)})")
         raise HpcError(f"hosts file {path} does not exist")
     profile = parse_profiles(yaml.safe_load(path.read_text()), selection.host, str(path))
+    if selection.code_from is not None:
+        if selection.code_from not in CODE_FROM:
+            raise HpcError(f"--code-from must be one of {', '.join(CODE_FROM)}, not '{selection.code_from}'")
+        profile = replace(profile, worktree=CODE_FROM[selection.code_from])
     if profile.renamed:
         report.warning(f"{path} uses earlier names ({'; '.join(profile.renamed)}); "
                        "rename them by hand (old -> new)")

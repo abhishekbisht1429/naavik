@@ -185,6 +185,10 @@ branch, and files are untouched; the same tree on the same HEAD always gives
 the same commit. Before confirming, `launch` prints `note: snapshot of the
 working tree on <HEAD>: N modified, M untracked file(s)`.
 
+`--code-from working_tree` on `validate`, `render` or `launch` does the same
+for that command whatever the host says, and `--code-from commit` runs the
+commit on a host that would take the working tree.
+
 `launch` keeps the commit as `refs/naavik/snapshots/<mission-id>`, so what
 ran stays in your repository: `git diff <HEAD> refs/naavik/snapshots/<mission-id>`.
 `validate` and `render` keep nothing. Plans, receipts, and experiment
@@ -296,8 +300,12 @@ address the session refuses, for one). **Save** writes the mission file
 the text of what you did not change, and is written over only when it is
 as you opened it. A saved file is launched once it is committed: the
 control room never commits, and until then the page says so (**Launch**
-stays off). Launching runs `naavik launch MISSION_FILE` as the command
-line does.
+stays off) and offers **Launch a snapshot**, which runs the working tree as
+it is (`naavik launch MISSION_FILE --code-from working_tree`, see
+[Uncommitted work](#uncommitted-work-run_code_from-working_tree)). On a host
+that runs the working tree already, **Launch** is on and the page says what
+the snapshot takes. Launching runs `naavik launch MISSION_FILE` as the
+command line does.
 
 **Analysing a mission's checkpoints from the control room.** On a
 mission's page, **List its checkpoints** reads them as `naavik checkpoints`

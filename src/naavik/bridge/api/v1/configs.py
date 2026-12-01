@@ -415,12 +415,18 @@ def checked_edit(edit: Edit, root: Path) -> edits.ConfigEdit:
     return domain
 
 
+#: How a launch takes the code (`naavik launch --code-from`): the commit
+#: made, or the working tree as a snapshot commit on HEAD.
+CodeFrom = Literal["commit", "working_tree"]
+
+
 class LaunchRequest(ApiModel):
     """Launch an edit as a mission of one experiment (`naavik launch
     --session`; `note`, `gpus`, `walltime` are its), or a committed mission
     file of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`
     select part of it): exactly one of `edit` and `mission_file`. On `host`
-    (None: the project's, else the default one)."""
+    (None: the project's, else the default one); `code_from` takes the code
+    as `naavik launch --code-from` does (None: as the host says)."""
 
     edit: Edit | None = None
     mission_file: str | None = None
@@ -431,6 +437,7 @@ class LaunchRequest(ApiModel):
     gpus: int | None = None
     walltime: str | None = None
     fresh_env: bool = False
+    code_from: CodeFrom | None = None
 
     @model_validator(mode="after")
     def _one_subject(self) -> "LaunchRequest":
@@ -455,12 +462,12 @@ def prepare_launch(request: LaunchRequest, root: Path, report, *, fetch_here: bo
     if request.mission_file is not None:
         file = _existing(_config_file(request.mission_file, root), request.mission_file)
         return prepare_mission_launch(
-            file, HostSelection(host=request.host), facts_for=WorkstationFacts, report=report,
+            file, HostSelection(host=request.host, code_from=request.code_from), facts_for=WorkstationFacts, report=report,
             jobs=request.jobs, recipes=request.recipes, fresh_env=request.fresh_env,
             fetch_here=fetch_here)
     edit = checked_edit(request.edit, root)
     return prepare_session_launch(
-        Path(edit.base_file), HostSelection(host=request.host), facts_for=WorkstationFacts,
+        Path(edit.base_file), HostSelection(host=request.host, code_from=request.code_from), facts_for=WorkstationFacts,
         report=report, override_entries=edit.overrides, note=request.note, gpus=request.gpus,
         walltime=request.walltime, fresh_env=request.fresh_env, fetch_here=fetch_here)
 

@@ -22,6 +22,7 @@ You can also use `navik` or `python -m naavik.cli`:
 | `naavik run --resume-session SESSION_DIR` / `--resume-session-from-checkpoint CHECKPOINT` | continue a session from its latest checkpoint (said in the log), or from the checkpoint given | [Resume](../guide/05-checkpoints-and-resume.md#resume) |
 | `naavik launch --session CONFIG [--override PATH=VALUE] [--note TEXT] [--gpus N] [--walltime T] [--detach] [--after MISSION]` | CONFIG as a mission of one experiment on a host, followed to its end | [`naavik launch --session`](../guide/08-missions.md#one-session-file-followed-naavik-launch---session) |
 | `naavik validate / render / launch MISSION_FILE --job J --recipe J/R` | only part of a mission file | [Running missions](../guide/08-missions.md#5-checking-a-mission-validate-and-render) |
+| `naavik validate / render / launch ... --code-from commit\|working_tree` | run the commit you made, or the working tree as a snapshot, whatever the host's `run_code_from` says | [Uncommitted work](../guide/08-missions.md#uncommitted-work-run_code_from-working_tree) |
 | `naavik missions / status / logs / cancel / resume / fetch` | follow, stop, continue, and collect missions | [Running missions](../guide/08-missions.md#7-keeping-track-of-your-missions) |
 | `naavik extend MISSION --override PATH=VALUE ... [--experiment NAME] [--checkpoint NAME=PATH] [--walltime T]` | continue finished experiments from their latest checkpoints with changed settings (the engine's extension rules), as a new attempt | [Extending finished experiments](../guide/08-missions.md#extending-finished-experiments-extend) |
 | `naavik missions --all-hosts` | the missions on every host | [Every host at once](../guide/08-missions.md#every-host-at-once---all-hosts) |
@@ -187,7 +188,7 @@ file of its working tree with `session_config` or `includes` at its top):
 | `/session-addresses/PATH` | each place of the session a session file makes (`at`: the keys and list positions of its tree), with the address a mission file's `overrides` / `vary` writes for it (`{component, path}` inside a component listed in a group, else the path from the session's top; a list item as `{key: value}` by a plain key unique among its items, `name` first; a list item no key names is left out) |
 | `/mission-files` | the mission files: every `.yaml` / `.yml` file of the working tree whose top lists `jobs` |
 | `/mission-files/PATH` | one: its text as written, its content's `sha256` and the mapping its YAML says (what a draft edits) |
-| `POST /mission-files/preview` | a draft (`{path, mission, host, jobs, recipes}`: the mapping as it would be saved at `path`) compiled for the host with every check a launch makes, nothing written or staged: the `experiments` it would launch (`name`, `group`: its job, `experiment`: its recipe, `variant` as `{address, value}`, `config_file`) and every problem, located (a refused `overrides` / `vary` entry at its row); `launch_only` problems (not committed as it is, uncommitted changes) leave the experiments listed, any other leaves none |
+| `POST /mission-files/preview` | a draft (`{path, mission, host, jobs, recipes, code_from}`: the mapping as it would be saved at `path`; `code_from` as `--code-from`) compiled for the host with every check a launch makes, nothing written or staged: the `experiments` it would launch (`name`, `group`: its job, `experiment`: its recipe, `variant` as `{address, value}`, `config_file`) and every problem, located (a refused `overrides` / `vary` entry at its row); `launch_only` problems (not committed as it is, uncommitted changes: none when it would run a snapshot) leave the experiments listed, any other leaves none; `code_from`, how a launch would take the code, and `snapshot`, what the working tree's snapshot would take (null when it runs a commit, or nothing is uncommitted) |
 | `/mission-draft/PATH` | a new mission file's mapping that runs the session file `PATH` as it is (the mission `naavik launch --session` makes of it: the project's `quick_run_defaults`), for the builder to start from; a repository without a project file `400 failed` |
 | `POST /mission-draft/analysis` | a new mission file's mapping analysing picked checkpoints (`{session_file, mission, picks}`, picks: experiment -> iterations): a recipe per set of iterations, each with its `from_mission` |
 | `POST /mission-files` | a draft saved as a mission file (`{path, mission, expected_sha256}`, `201`): a new file (its folder made), or the existing mission file changed only where it differs, its comments and the text of the rest kept; saved with problems (preview says them), never committed; one without `jobs` `422`; an existing file that is not a mission file `409 conflict` |
@@ -222,8 +223,10 @@ It also runs what `naavik resume`, `cancel`, `fetch` and `runs sync` do, as
 operations, and launches an edit (`launch`, as `naavik launch --session`
 with the edit's overrides; the body as `/configs/check`'s) or a committed
 mission file (`launch` with `{mission_file, jobs, recipes, host,
-fresh_env}`, as `naavik launch MISSION_FILE --job --recipe`; one not
-committed is refused, the bridge never commits; exactly one of `edit` and
+fresh_env, code_from}`, as `naavik launch MISSION_FILE --job --recipe
+--code-from`; one not committed is refused unless it runs as a snapshot of
+the working tree (`code_from: working_tree`, or the host's
+`run_code_from`), the bridge never commits; exactly one of `edit` and
 `mission_file`, and `note` / `gpus` / `walltime` only with an edit; the
 summary names the `session_file` or the `mission_file`, and its
 `experiments`), in two steps:

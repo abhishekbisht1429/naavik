@@ -116,6 +116,26 @@ def test_a_mission_file_is_launched_once_committed(bridge, tmp_path):
     assert done["result"]["submitted"]
 
 
+def test_a_mission_file_not_committed_is_launched_as_a_snapshot_of_the_working_tree(bridge):
+    api, root = bridge
+    api.post("/api/v1/mission-files", json={"path": SWEEP, "mission": sweep((1,))})
+    previewed = api.post("/api/v1/mission-files/preview", json={
+        "path": SWEEP, "mission": sweep((1,)), "host": "cluster", "code_from": "working_tree"}).json()
+    assert previewed["problems"] == [] and previewed["code_from"] == "working_tree"
+    assert "1 untracked" in previewed["snapshot"]
+    committed = api.post("/api/v1/mission-files/preview", json={"path": SWEEP, "mission": sweep((1,)), "host": "cluster"}).json()
+    assert committed["code_from"] == "commit" and committed["snapshot"] is None
+
+    prepared = api.post("/api/v1/operations/launch/prepare",
+                        json={"mission_file": SWEEP, "host": "cluster", "code_from": "working_tree"})
+    assert prepared.status_code == 200, prepared.text
+    started = api.post("/api/v1/operations/launch", json={"prepared": prepared.json()["prepared"]})
+    done = ended(api, started.json()["operation"])
+    assert done["state"] == "succeeded", done["error"]
+    kept = subprocess.run(["git", "for-each-ref", "refs/naavik/snapshots/"], cwd=root, capture_output=True, text=True)
+    assert kept.stdout.strip(), "launch keeps the snapshot that ran"
+
+
 @pytest.mark.parametrize("request_body", [
     {"host": "cluster"},
     {"mission_file": SWEEP, "edit": {"base_file": BASE, "sources": []}},

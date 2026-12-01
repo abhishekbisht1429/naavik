@@ -122,6 +122,8 @@ function previewOf(mission: Mission): Model<"Preview"> {
       variant: value === null ? [] : [{ address: { path: ["session_config", "rng_seed"] }, value }],
     })),
     problems: [{ message: "missions/base.yaml is not committed", kind: "launch_only", location: null }],
+    code_from: "commit",
+    snapshot: null,
   };
 }
 
@@ -147,13 +149,36 @@ test("a new mission file from a session file: a vary row picked from its places,
   expect(screen.getByText("missions/base.yaml is not committed")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  expect(await screen.findByText("Commit it to launch it")).toBeTruthy();
+  expect(await screen.findByText("Commit it to launch it, or launch a snapshot")).toBeTruthy();
   const saved = bridge.sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/mission-files");
   const body = saved?.body as { path: string; mission: Mission; expected_sha256: string | null };
   expect(body.path).toBe("missions/base.yaml");
   expect(body.expected_sha256).toBeNull();
   expect(firstRecipe(body.mission).vary).toEqual([{ path: ["session_config", "rng_seed"], values: [1, 2, 3] }]);
   expect(screen.getByRole("button", { name: "Launch" })).toHaveProperty("disabled", true);
+
+  // Uncommitted work launches as a snapshot of the working tree.
+  fireEvent.click(screen.getByRole("button", { name: "Launch a snapshot" }));
+  await waitFor(() => expect(bridge.sent.find((item) => item.url.pathname === "/api/v1/operations/launch/prepare")?.body)
+    .toEqual({ mission_file: "missions/base.yaml", host: null, code_from: "working_tree" }));
+});
+
+test("on a host that runs the working tree, Launch says what its snapshot takes", async () => {
+  const note = "snapshot of the working tree on abc: 1 modified, 0 untracked file(s) (0 B)";
+  renderAt(`/mission-files/new?from=${BASE}`, (url, sent) => {
+    if (url.pathname === `/api/v1/mission-draft/${BASE}`) return json(DRAFT);
+    if (url.pathname === "/api/v1/campaigns") return json([]);
+    if (url.pathname === `/api/v1/session-addresses/${BASE}`) return json(ADDRESSES);
+    if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
+    if (url.pathname === "/api/v1/mission-files/preview")
+      return json({ ...previewOf((sent.body as { mission: Mission }).mission), problems: [], code_from: "working_tree", snapshot: note });
+    if (url.pathname === "/api/v1/mission-files" && sent.method === "POST") return json({ path: "missions/base.yaml", sha256: "s1" }, 201);
+    return undefined;
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+  expect((await screen.findByLabelText("How it runs the code")).textContent).toContain(note);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Launch" })).toHaveProperty("disabled", false));
+  expect(screen.queryByRole("button", { name: "Launch a snapshot" })).toBeNull();
 });
 
 test("a vary row the session refuses shows its problem on that row", async () => {

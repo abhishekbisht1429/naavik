@@ -3,7 +3,8 @@
  * overrides and vary rows, their addresses picked from the session's
  * places); the experiments it would launch and its problems previewed as
  * typing settles; saved with the file's comments kept; launched once it is
- * committed (the bridge never commits). */
+ * committed (the bridge never commits), or as a snapshot of the working
+ * tree (`code_from: working_tree`, as `naavik launch --code-from` does). */
 
 import { ActionIcon, Alert, Badge, Button, Code, Group, MultiSelect, Paper, Select, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
@@ -321,6 +322,9 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
   const save = useDomainChange("/api/v1/mission-files");
   const unsaved = !saved || saved.path !== path || JSON.stringify(saved.mission) !== JSON.stringify(mission);
   const blocking = problems.filter((problem) => !launchOnly(problem));
+  // Only uncommitted work keeps it from launching: a snapshot of the working tree runs it.
+  const uncommitted = problems.length > 0 && blocking.length === 0;
+  const snapshotHost = preview.data?.code_from === "working_tree";
   const unplaced = problems.filter((problem) => !problem.location?.path?.length);
   const onSave = () =>
     save.mutate(
@@ -367,15 +371,30 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
             disabled={unsaved || problems.length > 0}
           />
         )}
+        {saved && uncommitted && !snapshotHost && (
+          <OperationAction
+            kind="launch"
+            label="Launch a snapshot"
+            request={{ mission_file: saved.path, host, code_from: "working_tree" }}
+            disabled={unsaved}
+          />
+        )}
       </Group>
       {save.error && <ErrorPanel error={save.error} title="Not saved" />}
       {saved && !unsaved && problems.some(launchOnly) && blocking.length === 0 && (
-        <Alert color="yellow" title="Commit it to launch it">
+        <Alert color="yellow" title="Commit it to launch it, or launch a snapshot">
           <Text size="sm">
             Saved as <Code>{saved.path}</Code>. A mission runs an exact commit: commit the file (and any other change) in
-            the repository, then Launch.
+            the repository, then Launch. Or <b>Launch a snapshot</b>: the working tree as it is, taken as a commit on HEAD
+            (your branch and files untouched) and kept as <Code>refs/naavik/snapshots/MISSION</Code>.
           </Text>
         </Alert>
+      )}
+      {saved && !unsaved && snapshotHost && (
+        <Text size="sm" c="dimmed" aria-label="How it runs the code">
+          This host runs the working tree as it is (<Code>run_code_from: working_tree</Code>):{" "}
+          {preview.data?.snapshot ?? "nothing uncommitted, so HEAD itself"}
+        </Text>
       )}
       {preview.error && <ErrorPanel error={preview.error} title="It cannot be previewed" />}
       <MissionFields mission={mission} change={change} />

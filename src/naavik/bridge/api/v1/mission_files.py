@@ -19,7 +19,7 @@ from fastapi import APIRouter, Request
 from naavik.bridge.api.errors import ErrorProblem
 from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.paths import ConfinedFiles
-from naavik.bridge.api.v1.configs import _config_file, _existing, _problems, _root, _shown, writable_path
+from naavik.bridge.api.v1.configs import CodeFrom, _config_file, _existing, _problems, _root, _shown, writable_path
 from naavik.bridge.api.v1.routing import FromDomain, Reading, Reported, domain_route
 
 router = APIRouter(tags=["mission files"])
@@ -96,13 +96,16 @@ def mission_file(path: str, request: Request):
 class Draft(ApiModel):
     """A mission file's mapping as it would be saved at `path` (the
     repository's), previewed for `host` (None: the default one); `jobs` /
-    `recipes` select part of it, as `naavik launch --job/--recipe` do."""
+    `recipes` select part of it, as `naavik launch --job/--recipe` do;
+    `code_from` takes the code as `naavik launch --code-from` does (None:
+    as the host's `run_code_from` says)."""
 
     path: str
     mission: dict[str, Any]
     host: str | None = None
     jobs: list[str] = []
     recipes: list[str] = []
+    code_from: CodeFrom | None = None
 
 
 class VariantEntry(ApiModel):
@@ -131,6 +134,11 @@ class Preview(Reported):
 
     experiments: list[PreviewedExperiment]
     problems: list[ErrorProblem]
+    #: How a launch would take the code: `commit` or `working_tree`.
+    code_from: CodeFrom
+    #: What the working tree's snapshot would take, when a launch would run
+    #: one and it differs from HEAD; None otherwise.
+    snapshot: str | None = None
 
 
 @router.post("/mission-files/preview", response_model=Preview)
@@ -145,10 +153,11 @@ def preview(draft: Draft, request: Request) -> Any:
     file = writable_path(draft.path, root)
     reading = Reading()
     found = preview_mission(draft.mission, file.relative_to(root).as_posix(), repository_root=root,
-                            selection=HostSelection(host=draft.host), facts_for=WorkstationFacts,
+                            selection=HostSelection(host=draft.host, code_from=draft.code_from), facts_for=WorkstationFacts,
                             report=reading.arguments["report"], jobs=draft.jobs, recipes=draft.recipes)
     return Preview(experiments=[PreviewedExperiment.model_validate(task) for task in found.experiments],
-                   problems=_problems(found.problems, root), warnings=reading.warnings)
+                   problems=_problems(found.problems, root), code_from=found.code_from,
+                   snapshot=found.snapshot, warnings=reading.warnings)
 
 
 class SaveMission(ApiModel):

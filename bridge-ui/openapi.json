@@ -5282,6 +5282,21 @@
             "type": "array",
             "title": "Recipes",
             "default": []
+          },
+          "code_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "commit",
+                  "working_tree"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code From"
           }
         },
         "type": "object",
@@ -5290,7 +5305,7 @@
           "mission"
         ],
         "title": "Draft",
-        "description": "A mission file's mapping as it would be saved at `path` (the\nrepository's), previewed for `host` (None: the default one); `jobs` /\n`recipes` select part of it, as `naavik launch --job/--recipe` do."
+        "description": "A mission file's mapping as it would be saved at `path` (the\nrepository's), previewed for `host` (None: the default one); `jobs` /\n`recipes` select part of it, as `naavik launch --job/--recipe` do;\n`code_from` takes the code as `naavik launch --code-from` does (None:\nas the host's `run_code_from` says)."
       },
       "Edit": {
         "properties": {
@@ -7179,11 +7194,26 @@
             "type": "boolean",
             "title": "Fresh Env",
             "default": false
+          },
+          "code_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "commit",
+                  "working_tree"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code From"
           }
         },
         "type": "object",
         "title": "LaunchRequest",
-        "description": "Launch an edit as a mission of one experiment (`naavik launch\n--session`; `note`, `gpus`, `walltime` are its), or a committed mission\nfile of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`\nselect part of it): exactly one of `edit` and `mission_file`. On `host`\n(None: the project's, else the default one)."
+        "description": "Launch an edit as a mission of one experiment (`naavik launch\n--session`; `note`, `gpus`, `walltime` are its), or a committed mission\nfile of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`\nselect part of it): exactly one of `edit` and `mission_file`. On `host`\n(None: the project's, else the default one); `code_from` takes the code\nas `naavik launch --code-from` does (None: as the host says)."
       },
       "LaunchSummary": {
         "properties": {
@@ -9010,13 +9040,34 @@
             },
             "type": "array",
             "title": "Problems"
+          },
+          "code_from": {
+            "type": "string",
+            "enum": [
+              "commit",
+              "working_tree"
+            ],
+            "title": "Code From"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot"
           }
         },
         "type": "object",
         "required": [
           "warnings",
           "experiments",
-          "problems"
+          "problems",
+          "code_from",
+          "snapshot"
         ],
         "title": "Preview",
         "description": "The experiments a draft would launch (none when it does not compile)\nand every problem, located; `launch_only` ones block only launching it\n(not committed as it is, uncommitted changes)."

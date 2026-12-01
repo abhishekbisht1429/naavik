@@ -1957,7 +1957,9 @@ export interface components {
          * Draft
          * @description A mission file's mapping as it would be saved at `path` (the
          *     repository's), previewed for `host` (None: the default one); `jobs` /
-         *     `recipes` select part of it, as `naavik launch --job/--recipe` do.
+         *     `recipes` select part of it, as `naavik launch --job/--recipe` do;
+         *     `code_from` takes the code as `naavik launch --code-from` does (None:
+         *     as the host's `run_code_from` says).
          */
         Draft: {
             /** Path */
@@ -1978,6 +1980,8 @@ export interface components {
              * @default []
              */
             recipes?: string[];
+            /** Code From */
+            code_from?: ("commit" | "working_tree") | null;
         };
         /**
          * Edit
@@ -2633,7 +2637,8 @@ export interface components {
          *     --session`; `note`, `gpus`, `walltime` are its), or a committed mission
          *     file of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`
          *     select part of it): exactly one of `edit` and `mission_file`. On `host`
-         *     (None: the project's, else the default one).
+         *     (None: the project's, else the default one); `code_from` takes the code
+         *     as `naavik launch --code-from` does (None: as the host says).
          */
         LaunchRequest: {
             edit?: components["schemas"]["Edit"] | null;
@@ -2662,6 +2667,8 @@ export interface components {
              * @default false
              */
             fresh_env?: boolean;
+            /** Code From */
+            code_from?: ("commit" | "working_tree") | null;
         };
         /**
          * LaunchSummary
@@ -3329,6 +3336,13 @@ export interface components {
             experiments: components["schemas"]["PreviewedExperiment"][];
             /** Problems */
             problems: components["schemas"]["ErrorProblem"][];
+            /**
+             * Code From
+             * @enum {string}
+             */
+            code_from: "commit" | "working_tree";
+            /** Snapshot */
+            snapshot: string | null;
         };
         /**
          * PreviewedExperiment
