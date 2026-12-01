@@ -153,6 +153,14 @@ class PlannedComponent:
         instance._parse_config_schema(self.config)
         return instance
 
+    def unparsed_instance(self) -> Component:
+        """As `unconstructed_instance`, its config not parsed: the instance
+        of a component whose config its schema refuses, so where it goes
+        can still be asked. What it works out from its config is unknown."""
+        instance = self.component_class.__new__(self.component_class)
+        instance._stamp_identity(self.name)
+        return instance
+
 
 @dataclass(frozen=True)
 class ActivationPlan:

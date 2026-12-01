@@ -309,6 +309,9 @@ def resolve(edit: ConfigEdit, *, reader: ConfigReader | None = None,
     indices = {_address_of(entry): index for index, entry in enumerate(edit.overrides)}
     for target, value in entries:
         index = indices.get(target)
+        if isinstance(value, UnreadableValue):
+            problems.append(value.problem)
+            continue
         before = addresses.concrete_path(session, target)
         try:
             session = addresses.apply(session, target, value)
@@ -537,6 +540,15 @@ class UnreadableEdit(ValueError):
 
 
 @dataclass(frozen=True)
+class UnreadableValue:
+    """An override's value that does not read (`OverrideText.entry` keeping
+    it): held in its place, so the edit's other overrides keep their
+    indices and still apply; `resolve` reports its `problem`."""
+
+    problem: Problem
+
+
+@dataclass(frozen=True)
 class OverrideText:
     """One override as an editor writes it (a recipe's `{component?, path,
     value}`): `path` dotted, in the session (through a component group too:
@@ -555,11 +567,12 @@ class OverrideText:
         if (self.scalar is not None) + (self.value_yaml is not None) + self.remove != 1:
             raise UnreadableEdit("an override has exactly one of a scalar, YAML text, remove")
 
-    def entry(self, index: int) -> dict:
+    def entry(self, index: int, *, keep_unreadable: bool = False) -> dict:
         """The override as `ConfigEdit.overrides` holds it (the `index`th):
         a key of a component listed in a group (`GROUP.NAME.KEY`) as that
         component's, its removal (`GROUP.NAME`) as its whole entry's;
-        UnreadableEdit, located where it goes, when its value does not read."""
+        UnreadableEdit, located where it goes, when its value does not read
+        (with `keep_unreadable`, the value an `UnreadableValue` instead)."""
         entry = self._addressed()
         if self.remove:
             return {**entry, "remove": True}
@@ -570,8 +583,10 @@ class OverrideText:
                 entry["value"] = read_yaml(self.value_yaml)
         except (ValueError, yaml.YAMLError) as error:
             message = f"overrides[{index}]: {error}"
-            raise UnreadableEdit(message, (Problem(message, ProblemKind.INVALID_VALUE,
-                                                   self._location()),)) from None
+            problem = Problem(message, ProblemKind.INVALID_VALUE, self._location())
+            if keep_unreadable:
+                return {**entry, "value": UnreadableValue(problem)}
+            raise UnreadableEdit(message, (problem,)) from None
         return entry
 
     def _addressed(self) -> dict:
@@ -613,6 +628,13 @@ class OverrideText:
 def override_entries(overrides) -> tuple[dict, ...]:
     """`overrides` (OverrideTexts) as `ConfigEdit.overrides` holds them."""
     return tuple(override.entry(index) for index, override in enumerate(overrides))
+
+
+def override_entries_keeping_unreadable(overrides) -> tuple[dict, ...]:
+    """As `override_entries`, a value that does not read kept as an
+    `UnreadableValue`: resolving the edit reports it and applies the rest
+    (`resolve_or_refuse` refuses it, as any problem)."""
+    return tuple(override.entry(index, keep_unreadable=True) for index, override in enumerate(overrides))
 
 
 def overrides_from_text(edit: ConfigEdit, text: str, *,

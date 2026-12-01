@@ -229,3 +229,21 @@ def test_what_planning_cannot_do_is_raised(tmp_path):
         plan_execution_graph(_config(tmp_path, import_components={"model": {"checkpoint": "x.pt"}}))
     with pytest.raises(ValueError, match="no_such_field"):
         plan_execution_graph(_config(tmp_path, pg_produce={"no_such_field": 1}))
+
+
+def test_a_component_whose_values_are_refused_is_still_placed_when_asked_with_its_problem(tmp_path):
+    config = _config(tmp_path, pg_produce={"no_such_field": 1}, pg_consume={})
+    graph = plan_execution_graph(config, keep_invalid_components=True)
+    valid = plan_execution_graph(_config(tmp_path, pg_produce={}, pg_consume={}))
+    # The same components, each where it goes (what its refused values would
+    # decide -- the keys it writes -- is unknown, so may order it otherwise).
+    assert sorted(node.name for node in graph.nodes) == sorted(node.name for node in valid.nodes)
+    assert {call.node for call in graph.steps} == {call.node for call in valid.steps}
+    produce = graph.node("pg_produce")
+    assert "no_such_field" in produce.config_problem and produce.keys_unknown and produce.writes == ()
+    assert graph.node("pg_consume").config_problem is None
+    assert constructed == []
+    # Only a component's own values are kept: anything else is still refused.
+    with pytest.raises(ImportsNotPlanned):
+        plan_execution_graph(_config(tmp_path, import_components={"model": {"checkpoint": "x.pt"}}),
+                             keep_invalid_components=True)

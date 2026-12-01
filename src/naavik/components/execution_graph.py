@@ -49,7 +49,9 @@ class ExecutionNode:
     `reads` and `writes` are then empty), and `cadence_unknown` that its
     constructor sets its cadence. `tier` is a hook's `HookTier`, lower
     case (`outermost`, `default`; None for anything else): the iteration
-    hooks are called tier by tier, outermost first."""
+    hooks are called tier by tier, outermost first. `config_problem` says
+    why its config is refused (planned keeping invalid components; it is
+    then planned unparsed, its context keys unknown); None when it parses."""
 
     name: str
     id: str
@@ -64,6 +66,7 @@ class ExecutionNode:
     keys_unknown: str | None = None
     cadence_unknown: bool = False
     tier: str | None = None
+    config_problem: str | None = None
 
 
 @dataclass(frozen=True)

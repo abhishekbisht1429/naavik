@@ -108,6 +108,23 @@ def test_the_execution_graph_of_an_edit_not_saved_is_planned_from_it(api, reposi
     assert refused.status_code == 422, refused.text
 
 
+def test_an_edit_with_a_component_still_to_fill_in_is_planned_with_it_in_place(api, repository):
+    started = edit(api)
+    body = {"base_file": "configs/a.yaml", "sources": started["sources"],
+            "overrides": [{"path": "timer", "value_yaml": "{}"},
+                          {"path": "checkpointer.checkpoint_every", "value": {"text": "", "tag": "int"}}]}
+
+    response = api.post("/api/v1/session-edits/execution-graph", json=body)
+
+    assert response.status_code == 200, response.text
+    timer = next(node for node in response.json()["nodes"] if node["name"] == "timer")
+    assert "call_every" in timer["config_problem"]
+    resolved = api.post("/api/v1/configs/resolve", json=body).json()
+    assert "timer" in {item["instance"] for item in resolved["components"]}
+    (problem,) = resolved["problems"]
+    assert problem["message"].startswith("overrides[1]: ")
+
+
 def test_a_shared_change_is_planned_where_the_value_is_set(api, repository):
     response = api.post("/api/v1/session-edits/plan", json=edit(api, changes=[change(20, "shared")]))
 

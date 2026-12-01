@@ -13,7 +13,7 @@ machine that runs). How the device is spelled is checked.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -81,7 +81,8 @@ def check_session_config(config: Mapping, session_type: str | None = None) -> Co
     return result
 
 
-def plan_execution_graph(config: Mapping, session_type: str | None = None) -> "ExecutionGraph":
+def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
+                         keep_invalid_components: bool = False) -> "ExecutionGraph":
     """The execution graph building the session would print, worked out from
     its config without building it (`ExecutionGraph`, `planned`): the
     components it would construct, each an unconstructed instance
@@ -93,15 +94,26 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None) -> "E
 
     Raises what building would raise before any constructor runs (the first
     problem), `ImportsNotPlanned` for a config that imports components, and
-    ValueError for a config that is not a session's."""
+    ValueError for a config that is not a session's. With
+    `keep_invalid_components`, a component whose config its schema refuses
+    is planned anyway, where it goes, unparsed: its node's `config_problem`
+    says why (everything else still raises)."""
     from naavik.components import Hook, Resource, Step, describe_execution_graph
 
     if not _is_session_entry(config):
         raise ValueError(_NOT_A_SESSION)
     kind, session_class, settings = _settings(config, session_type)
     components, plan = _plan(config, kind, session_class, settings)
-    instances = [planned.unconstructed_instance() for planned in plan.components]
-    return describe_execution_graph(
+    instances, refused = [], {}
+    for planned in plan.components:
+        try:
+            instances.append(planned.unconstructed_instance())
+        except (TypeError, ValueError) as error:       # its config, as parsing says
+            if not keep_invalid_components:
+                raise
+            instances.append(planned.unparsed_instance())
+            refused[planned.name] = str(error)
+    graph = describe_execution_graph(
         resources=[item for item in instances if isinstance(item, Resource)],
         hooks=[item for item in instances if isinstance(item, Hook)],
         steps=[item for item in instances if isinstance(item, Step)],
@@ -111,6 +123,10 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None) -> "E
         session_type=kind,
         planned=True,
     )
+    if not refused:
+        return graph
+    return replace(graph, nodes=tuple(replace(node, config_problem=refused.get(node.name))
+                                      for node in graph.nodes))
 
 
 _NOT_A_SESSION = "a session config must be a mapping with a 'session_config' mapping"
