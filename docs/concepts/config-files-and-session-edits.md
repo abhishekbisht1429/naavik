@@ -187,6 +187,7 @@ planned, checked and saved as above (all files or none).
 | `ShareComponent(entry, SHARED_IN_CAMPAIGN)` | a new fragment `<campaign>/shared-components/<entry>.yaml` holding the entry, included by the session; the entry leaves the session's file |
 | `ShareComponent(entry, SHARED_IN_REPOSITORY, fragment="optim/adamw")` | the same, as `shared-components/optim/adamw.yaml` at the repository's root |
 | `KeepInThisSession(entry)` | the entry, as the session gets it, into the session's own file; an included fragment whose every value is in the entry is no longer included, one holding more stays (the session's values on top) |
+| `IncludeShared(file)` | `file` (from the repository's root; one in its campaign's or the repository's `shared-components/`) added to the session's `includes`; no entry moves |
 
 ```python
 edit = session_edit.start_session_edit("campaigns/vit/sessions/small.yaml", changes=[
@@ -198,9 +199,13 @@ Refused, with the reason: an entry set (even in part) by a file the session
 includes (share it where it is set, or keep it in the session first); a
 fragment that exists (never written over; name another); sharing in the
 campaign for a session outside campaigns; a move and another change of the
-same entry in one edit (save one, then the other). Each change has
-`to_mapping()` / `from_mapping()` (`kind: share_component` /
-`keep_in_this_session`), as a client sends it. A fragment that no session
+same entry in one edit (save one, then the other); including a file outside
+the session's campaign's or the repository's `shared-components/`, one
+included already, or one setting a component the session sets already. Each
+change has `to_mapping()` / `from_mapping()` (`kind: share_component` /
+`keep_in_this_session` / `include_shared`), as a client sends it. An edit
+about to include files resolves with them (`ConfigEdit(..., includes=)`),
+so what it adds is seen before it is saved. A fragment that no session
 includes any more is kept: deleting a file is always yours to do.
 
 ## Where new files go
@@ -238,9 +243,10 @@ room's **New session** uses `new_session_file`.
 The control room shows the three as a **session canvas** (`/sessions/PATH`).
 At the top, a **Session settings** node and the hooks that run only around
 the session. Below them, a panel per group of the other components (**This
-session** first, right above the steps; **Shared**: their entry comes from a
-fragment, with how many sessions share it; **Framework defaults**:
-activated, not written), each laid out by what needs what (what is needed
+session** first, right above the steps, with what the session gets without
+writing it: a default instance such as `checkpointer`, or a component a
+dependency pulls in; **Shared**: their entry comes from a fragment, with how
+many sessions share it), each laid out by what needs what (what is needed
 above what needs it). Below the
 panels, the iteration runs top to bottom: the steps in the order they run,
 inside a frame per iteration hook (its name where its callback runs before
@@ -270,10 +276,21 @@ components on the canvas itself, each a change of the edit like any other,
 and the canvas is drawn from the edit as you go (the session as saved while
 a change does not apply yet, a value still to be filled in, say):
 
-- **Insert** lists the catalog by category (steps, hooks, resources), the
-  project's components apart from the framework's, and adds the one picked
-  as an empty entry, drawn at once where it goes: a step in the iteration
-  among the hooks around it, a hook around the steps, a resource outside.
+- **Insert** opens a dialog with its sources on the left: a **new
+  component** (a tab per category: steps, hooks, resources; a card per
+  catalog component, Framework or Project) or a **shared** component file
+  of the session's campaign or of the repository (a card per file, with the
+  components it defines). What is chosen is described on the right;
+  **Insert** (or a double-click) adds it. A new component is added as an
+  empty entry, a shared file is included by the session (`include_shared`;
+  refused for one setting a component the session sets already); either is
+  drawn at once where it goes: a step in the iteration among the hooks
+  around it, a hook around the steps, a resource outside. Search filters
+  every source.
+- A component the session does not write (a default instance, or one a
+  dependency pulls in) is drawn and edited as any other: its dialog shows
+  its fields, and the first value set, or the first of its pins wired,
+  writes its entry, from the values it had (a default instance's defaults).
 - Whatever is wrong with it, a component is drawn where it belongs. One
   with something still to fix (a value it requires still to be filled in, a
   value that does not read, a dependency nothing fills or one not configured
@@ -286,17 +303,21 @@ a change does not apply yet, a value still to be filled in, say):
   (the review says the session does not build yet); opened again, it is
   drawn the same way. **Launch** and **New mission** wait until nothing is
   red, naming what to fix.
-- A component never leaves its panel or frame. One inserted from a pin
-  (**Insert a new ...** in the pin's dialog) is drawn as near above what it
-  was added for as its panel lets it; make the panel larger to bring it
-  closer. Frames and panels are made larger by dragging their edges (never
-  smaller than laid out); where things were moved and how large they were
-  made is kept per session until **Reset layout**.
+- A component never leaves its panel or frame, nor covers a frame's
+  `· before` and `· after` lines. One inserted from a pin (**Insert a new
+  ...** in the pin's dialog: Insert, opened on the pin's category; inserting
+  wires the pin) is drawn as near above what it was added for as its panel
+  lets it. Frames and panels are made larger by the **+** at their
+  bottom-right corner, shown while the pointer is over them (never smaller
+  than laid out); a frame made larger, or dragged against the edge of the
+  frame round it, takes the frames round it along. Where things were moved
+  and how large they were made is kept per session until **Reset layout**.
 - Each dependency a component declares is an **input pin** along its top,
   every component has an **output pin** at its bottom. A pin says how it is
   filled: wired here, by a role, automatically by a component of its name,
   or not at all (the session then refuses to build). There are no optional
-  dependencies: every pin must be filled.
+  dependencies: every pin must be filled. The legend, in edit mode, says
+  what each wire's look means.
 - Dragging an output pin onto an input pin wires them: the consumer's
   `dependency_bindings` entry names the filler. A pin takes any component
   of its category (resource, hook, step), as the framework checks a
@@ -311,8 +332,8 @@ a change does not apply yet, a value still to be filled in, say):
   it. A role nothing fills yet is in the **Unfilled roles** panel; one the
   session no longer needs is kept, faded, until unbound.
 - **Delete** on a component, or **Remove from the session** in its form,
-  takes its entry out and every binding naming it. A framework default is
-  not written, so there is nothing to remove.
+  takes its entry out and every binding naming it. A component the session
+  does not write has no entry to remove.
 
 The **Changes** window lists
 the edit, each affected session's check, and saves it, every file at once or
