@@ -190,3 +190,52 @@ def new_mission_file(root: str | os.PathLike, name: str, mission: Mapping, *, ca
                                  f"(in {layout.campaigns}/{chosen}/); it names {', '.join(crossing)}",
                                  ProblemKind.INVALID_VALUE)])
     return _write_new({**first, target: dict(mission)}, may_write)[-1]
+
+
+def new_shared_component(root: str | os.PathLike, entry: str, values: Mapping, *,
+                         campaign: str | None = None, fragment: str | None = None,
+                         check: Callable[[str, Mapping], tuple[str, ...]] | None = None,
+                         may_write: Callable[[str], None] | None = None) -> ConfigSource:
+    """Write a new shared component configuration: a file holding the one
+    entry `entry` (a registered component's name, or `<name>#<instance>`)
+    set to `values`, in the `shared-components/` of `campaign` (None: the
+    repository's, shared by every campaign), named `fragment` (with '/'
+    between folders; default `<entry>.yaml`). Sessions use it by including
+    it, as a fragment `ShareComponent` made. `check(component, values)`
+    gives the component's problems with the project's code
+    (`isolated_project.check_component`). Refused (PlanError), writing
+    nothing, for an entry that is not a component instance name, a name
+    leaving the folder, a campaign that does not exist (other than the
+    default, made when first used), values the component refuses, or an
+    existing file. `may_write` as in `new_session_file`. Returns the file
+    written."""
+    from naavik.components.naming import parse_instance_name
+    from naavik.config_files.campaigns import campaign_folder
+    from naavik.launcher.errors import PlanError, Problem
+    from naavik.launcher.ports.repository import GitRepository
+
+    try:
+        component, _ = parse_instance_name(entry)
+    except (TypeError, ValueError) as error:
+        raise PlanError([Problem(f"entry: {error}")]) from None
+    if not isinstance(values, Mapping):
+        raise PlanError([Problem(f"a component's values are a mapping; got {type(values).__name__}")])
+    name = fragment or f"{entry.replace('#', '-')}.yaml"
+    parts = name.split("/")
+    if name.startswith("/") or any(part in ("", ".", "..") for part in parts):
+        raise PlanError([Problem(f"a shared component's file name is a file name inside shared-components/, "
+                                 f"with '/' between folders (such as 'optimizers/adam'); got {name!r}")])
+    if not name.endswith((".yaml", ".yml")):
+        name += ".yaml"
+    repository = Path(GitRepository(root).root)
+    layout = project_layout(repository)
+    first = {} if campaign is None else campaign_files_to_write(repository, campaign)
+    folder = (Path(layout.shared_components) if campaign is None
+              else Path(campaign_folder(layout, campaign)) / layout.shared_components)
+    target = repository / folder / Path(*name.split("/"))
+    if target.exists():
+        raise PlanError([Problem(f"{target} already exists; a new shared component never replaces a file")])
+    problems = check(component, values) if check is not None else ()
+    if problems:
+        raise PlanError([Problem(f"{entry}: {problem}") for problem in problems])
+    return _write_new({**first, target: {entry: dict(values)}}, may_write)[-1]

@@ -174,6 +174,19 @@ def test_an_edit_outside_the_repository_is_refused(api, repository):
     assert (response.status_code, response.json()["code"]) == (403, "path_outside")
 
 
+def test_a_new_shared_component_is_written_checked_by_its_own_code(api, repository):
+    response = api.post("/api/v1/shared-components", json={"entry": "timer", "values": {"call_every": 5}})
+
+    assert response.status_code == 201, response.text
+    assert response.json()["path"] == "shared-components/timer.yaml"
+    assert (repository / "shared-components/timer.yaml").read_text() == "timer:\n  call_every: 5\n"
+    refused = api.post("/api/v1/shared-components", json={"entry": "timer", "fragment": "other",
+                                                          "values": {"call_every": 5, "nonsense": 1}})
+    assert (refused.status_code, refused.json()["code"]) == (422, "invalid"), refused.text
+    assert "nonsense" in refused.text and not (repository / "shared-components/other.yaml").exists()
+    assert api.get("/api/v1/catalog/components/timer").json()["origin"] == "framework"
+
+
 def test_new_sessions_go_where_the_project_layout_says(api, repository):
     assert api.get("/api/v1/project-layout").json() == {"sessions": "configs", "missions": "missions"}
     assert {"training", "analysis"} <= set(api.get("/api/v1/session-types").json())

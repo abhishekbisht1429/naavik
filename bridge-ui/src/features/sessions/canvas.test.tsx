@@ -202,7 +202,7 @@ describe("the canvas laid out", () => {
     expect(layout.edges.find((edge) => edge.id.startsWith("requires-train"))).toMatchObject({ target: "optimizer", from: "top", to: "bottom", onRequest: true });
     expect(layout.edges.find((edge) => edge.id.startsWith("requires-optimizer"))).toMatchObject({ target: "model", onRequest: false });
     const frames = ["tier-outermost", "checkpointer"].map((id) => byId.get(id)!);
-    expect(frames[1]!.x - frames[0]!.x).toBeGreaterThanOrEqual(28);
+    expect(frames[1]!.x - frames[0]!.x).toBeGreaterThanOrEqual(8);      // nested, with a thin side of its own
     expect(layout.edges.find((edge) => edge.kind === "wraps")).toMatchObject({ source: "ema", target: "logger", onRequest: false, whenPointed: true });
     expect(layout.edges.find((edge) => edge.kind === "order")!.whenPointed).toBeUndefined();
   });
@@ -610,27 +610,58 @@ describe("a session_config's schema", () => {
   });
 });
 
-test("in edit mode a component is removed from the session and the canvas drawn from the edit; roles are offered", async () => {
+const catalogEntry = (name: string, kind: string, origin: string, dependencies: { name: string; kind: string }[] = [], summary = "") => ({
+  name, kind, origin, summary, group: kind === "step" ? "steps" : kind === "hook" ? "hooks" : "resources", implementation: `x.${name}`,
+  session_types: ["training"], description: null, reads: [], writes: [], activates: [], singleton: false, rank_zero_only: false,
+  deprecated: null, config_schema: {}, dependencies: dependencies.map((item) => ({ ...item, local: false, description: null })),
+});
+
+test("in edit mode components are inserted, wired by their pins and removed; a role shows what fills it", async () => {
   const answer = bridge();
   const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => {
-    if (url.pathname === "/api/v1/catalog/roles") return json([{ name: "logger", kind: "hook", description: null, deprecated: null }]);
+    if (url.pathname === "/api/v1/catalog/components") return json([
+      catalogEntry("train_step", "step", "project", [{ name: "optimizer", kind: "resource" }]),
+      catalogEntry("eval_step", "step", "project"),
+      catalogEntry("adam", "resource", "project"),
+      catalogEntry("timer", "hook", "framework", [], "Times each iteration"),
+    ]);
+    if (url.pathname === "/api/v1/catalog/roles") return json([{ name: "optimizer", kind: "resource", description: null, deprecated: null }]);
     if (url.pathname === "/api/v1/session-edits/execution-graph") return json(GRAPH);
+    if (url.pathname === "/api/v1/configs/resolve") {
+      // The session the edit makes: with the components it adds.
+      const added = (request.body as { overrides: { path: string; value_yaml?: string }[] }).overrides
+        .filter((override) => override.value_yaml === "{}").map((override) => ({ instance: override.path, component: override.path, path: [override.path] }));
+      return json({ ...VIEW, components: [...COMPONENTS, ...added], conflict: false });
+    }
     return answer(url, request);
   });
   await canvasNode("train");
-  expect(screen.queryByLabelText("Roles")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
-  expect(await screen.findByLabelText("Roles")).toBeTruthy();
-  expect(screen.getByText("logger → its default")).toBeTruthy();
+  // The role the steps need is the component of its name, read-only out of edit mode.
+  expect(await screen.findByText(/role · optimizer/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Insert" })).toBeNull();
 
-  fireEvent.click(await canvasNode("train"));
-  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove from the session" }));
-  const changes = await screen.findByRole("region", { name: "Changes" });
-  expect(within(changes).getByText("train")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Insert" }));
+  const picker = await screen.findByRole("dialog", { name: "Insert a component" });
+  expect(within(picker).getByLabelText("Hooks: Framework components")).toBeTruthy();
+  expect(within(picker).getByLabelText("Steps: Project components")).toBeTruthy();
+  fireEvent.click(within(picker).getByRole("button", { name: "Insert adam" }));
+  // Drawn at once, apart, until the edit plans.
+  expect(await screen.findByText("not planned yet", {}, { timeout: 4000 })).toBeTruthy();
   await waitFor(() => expect(posted(sent, "/api/v1/session-edits/execution-graph").length).toBeGreaterThan(0));
-  expect(posted(sent, "/api/v1/session-edits/execution-graph").at(-1)?.body).toMatchObject({
-    base_file: FILE, overrides: [{ path: "train", remove: true }] });
+  expect((posted(sent, "/api/v1/session-edits/execution-graph").at(-1)?.body as { overrides: unknown[] }).overrides).toContainEqual(
+    { path: "adam", value_yaml: "{}" });
 
-  fireEvent.click(screen.getByRole("button", { name: "Edit the canvas" }));
-  await waitFor(() => expect(screen.queryByLabelText("Roles")).toBeNull());
-}, 15_000);
+  // A pin clicked: what fills it, and a component of its category wired here only.
+  fireEvent.click(await screen.findByLabelText("Pin train.optimizer"));
+  const pin = await screen.findByRole("dialog", { name: "train needs optimizer" });
+  expect(within(pin).getByText(/filled by the role optimizer/)).toBeTruthy();
+  const row = within(pin).getAllByRole("row").find((item) => item.textContent?.startsWith("optimizer"))!;
+  fireEvent.click(within(row).getByRole("button", { name: "This component only" }));
+  const changes = await screen.findByRole("region", { name: "Changes" });
+  expect(await within(changes).findByText("train.dependency_bindings.optimizer")).toBeTruthy();
+
+  fireEvent.click(await canvasNode("evaluate"));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove from the session" }));
+  expect(await within(changes).findByText("evaluate")).toBeTruthy();
+}, 20_000);

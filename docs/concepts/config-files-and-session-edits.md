@@ -270,18 +270,31 @@ components on the canvas itself, each a change of the edit like any other,
 and the canvas is drawn from the edit as you go (the session as saved while
 a change does not apply yet, a value still to be filled in, say):
 
-- **Add component** adds an entry from the catalog (its form opens on it).
-- Dragging from a component of the session to another wires them: the
-  dependency one of the two declares on the other's component is bound to
-  it (`dependency_bindings`), as the fields editor's **Wiring** offers.
-  Components that declare no dependency on each other are not wired, and
-  the canvas says why.
-- The **Roles** panel lists the session's roles, each with what it is bound
-  to; dragging one onto a component of the role's kind binds it
-  (`role_bindings`), and its × puts it back to its default.
-- A component's form has **Remove from the session**: its entry is taken
-  out (an entry this edit added is only no longer added). A framework
-  default is not written, so there is nothing to remove.
+- **Insert** lists the catalog by category (steps, hooks, resources), the
+  project's components apart from the framework's, and adds the one picked
+  as an empty entry. Until the session plans with it (a value it requires
+  still to be filled in, say), it is drawn apart as *added, not planned yet*.
+- Each dependency a component declares is an **input pin** on its left,
+  every component has an **output pin** on its right. A pin says how it is
+  filled: wired here, by a role, automatically by a component of its name,
+  or not at all (the session then refuses to build). There are no optional
+  dependencies: every pin must be filled.
+- Dragging an output pin onto an input pin wires them: the consumer's
+  `dependency_bindings` entry names the filler. A pin takes any component
+  of its category (resource, hook, step), as the framework checks a
+  binding; a wire of another category is not made.
+- Clicking an input pin says what it takes and offers each component that
+  fits, for this component only (`dependency_bindings`) or, for a role,
+  every component (`role_bindings`); **Insert a new ...** adds one of the
+  catalog's, and **Unwire** takes this component's own wiring away.
+- A **role** (a declared role, or a name bound in `role_bindings`) is drawn
+  as what fills it, in its category's shape (a box, a step, a hook frame)
+  with a double border and a **selector** of the components that may fill
+  it. A role nothing fills yet is in the **Unfilled roles** panel; one the
+  session no longer needs is kept, faded, until unbound.
+- **Delete** on a component, or **Remove from the session** in its form,
+  takes its entry out and every binding naming it. A framework default is
+  not written, so there is nothing to remove.
 
 The **Changes** window lists
 the edit, each affected session's check, and saves it, every file at once or

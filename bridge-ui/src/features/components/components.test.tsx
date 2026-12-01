@@ -1,0 +1,121 @@
+import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
+
+import { bridgeClient } from "../../api/client";
+import { BridgeProvider } from "../../api/hooks";
+import { fakeBridge, json, type Sent } from "../../api/testing";
+import { routeTree } from "../../app/router";
+import { fieldsOf, valuesOf } from "./schemaForm";
+
+const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
+
+const entry = (name: string, kind: string, origin: string, config_schema: object = {}) => ({
+  name, kind, origin, config_schema, summary: `${name} summary`, group: "resources", implementation: `x.${name}`,
+  session_types: ["training"], description: null, reads: [], writes: [], activates: [], singleton: false,
+  rank_zero_only: false, deprecated: null, dependencies: [],
+});
+
+const TIMER_SCHEMA = {
+  type: "object", required: ["call_every"],
+  properties: { call_every: { type: "integer" }, label: { anyOf: [{ type: "string" }, { type: "null" }], default: null }, verbose: { type: "boolean", default: false } },
+};
+
+const CATALOG = [entry("timer", "hook", "framework", TIMER_SCHEMA), entry("my_data", "resource", "project"), entry("train", "step", "project")];
+
+function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | undefined) {
+  const bridge = fakeBridge((url, sent) => (url.pathname === "/api/v1/meta" ? json(META) : answer(url, sent)));
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={queries}>
+        <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
+          <RouterProvider router={router} />
+        </BridgeProvider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  return { router, sent: bridge.sent };
+}
+
+const campaign = { name: "vit", description: "", folder: "campaigns/vit", problem: null,
+  sessions: ["campaigns/vit/sessions/small.yaml"], missions: [], shared_components: ["campaigns/vit/shared-components/optim.yaml"] };
+const scalar = (text: string, tag: string, file: string) => ({ kind: "scalar", text, tag, origin: { kind: "base", file, override: null } });
+
+function repository(url: URL, sent: Sent): Response | undefined {
+  if (url.pathname === "/api/v1/catalog/components") return json(CATALOG);
+  if (url.pathname === "/api/v1/campaigns") return json([campaign]);
+  if (url.pathname === "/api/v1/outside-campaigns") return json({ shared_components: ["shared-components/timer.yaml"], in_no_campaign: [] });
+  if (url.pathname === "/api/v1/config-graph") return json({ files: [], references: [] });
+  if (url.pathname === "/api/v1/configs/campaigns/vit/sessions/small.yaml")
+    return json({ path: "campaigns/vit/sessions/small.yaml", sha256: "s", text: "", sources: [], problems: [],
+      session: { kind: "mapping", entries: [
+        { key: "my_data", node: { kind: "mapping", entries: [{ key: "size", node: scalar("4", "int", "campaigns/vit/sessions/small.yaml") }] } },
+        { key: "optimizer", node: { kind: "mapping", entries: [{ key: "lr", node: scalar("0.1", "float", "campaigns/vit/shared-components/optim.yaml") }] } },
+      ] },
+      components: [{ instance: "my_data", component: "my_data", path: ["my_data"] }, { instance: "optimizer", component: "adam", path: ["optimizer"] }] });
+  if (url.pathname === "/api/v1/sessions/campaigns/vit/sessions/small.yaml/execution-graph")
+    return json({ nodes: [{ name: "my_data", component: "my_data", category: "resource" }, { name: "event_emitter", component: "event_emitter", category: "resource" }] });
+  if (url.pathname === "/api/v1/shared-components" && sent.method === "POST") return json({ path: "shared-components/timer-fast.yaml", sha256: "n" }, 201);
+  return undefined;
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(cleanup);
+
+describe("a component's form", () => {
+  it("has a field per value, the required ones first, X | None as X", () => {
+    expect(fieldsOf(TIMER_SCHEMA).map((field) => [field.name, field.type, field.required])).toEqual([
+      ["call_every", "integer", true], ["label", "string", false], ["verbose", "boolean", false]]);
+  });
+
+  it("gives the values filled in, as their types, and says what is missing or wrong", () => {
+    const fields = fieldsOf({ ...TIMER_SCHEMA, properties: { ...TIMER_SCHEMA.properties, sizes: { type: "array" } } });
+    expect(valuesOf(fields, { call_every: "5", verbose: true, sizes: "[1, 2]" })).toEqual({ values: { call_every: 5, verbose: true, sizes: [1, 2] }, problems: [] });
+    expect(valuesOf(fields, { call_every: "2.5" }).problems).toEqual(["call_every is not an integer"]);
+    expect(valuesOf(fields, {}).problems).toEqual(["call_every is required"]);
+  });
+});
+
+test("the components page lists the catalog by category and origin, and a session's components by level", async () => {
+  renderAt("/components", repository);
+  expect(await screen.findByLabelText("Shared file shared-components/timer.yaml")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("tab", { name: "Catalog" }));
+  const catalog = await screen.findByLabelText("Registered components");
+  expect(await within(catalog).findByText("timer")).toBeTruthy();
+  expect(within(within(catalog).getByLabelText("Hooks: Framework components")).getByText("timer")).toBeTruthy();
+  expect(within(within(catalog).getByLabelText("Resources: Project components")).getByText("my_data")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("tab", { name: "Configured" }));
+  fireEvent.click((await screen.findAllByLabelText("Where"))[0]!);
+  fireEvent.click(await screen.findByRole("option", { name: "Campaign vit", hidden: true }));
+  expect(await screen.findByLabelText("Shared file campaigns/vit/shared-components/optim.yaml")).toBeTruthy();
+  fireEvent.click(screen.getAllByLabelText("Session")[0]!);
+  fireEvent.click(await screen.findByRole("option", { name: "campaigns/vit/sessions/small.yaml", hidden: true }));
+  const table = await screen.findByRole("table", { name: "The session's components" });
+  const level = (name: string) => within(within(table).getByText(name).closest("tr")!).getAllByText(/session|campaign|default/)[0]!.textContent;
+  await waitFor(() => expect(level("event_emitter")).toBe("framework default"));
+  expect(level("my_data")).toBe("this session");
+  expect(level("optimizer")).toBe("shared in campaign");
+});
+
+test("New component fills a registered component's form and saves it as a shared file", async () => {
+  const { sent } = renderAt("/components", repository);
+  fireEvent.click(await screen.findByRole("button", { name: "New component" }));
+  const dialog = await screen.findByRole("dialog", { name: "New component" });
+  fireEvent.click(within(dialog).getByLabelText("Component"));
+  fireEvent.click(await screen.findByRole("option", { name: "timer", hidden: true }));
+  const save = within(dialog).getByRole("button", { name: "Save" });
+  expect(await within(dialog).findByText("call_every is required")).toBeTruthy();
+  expect(save.hasAttribute("disabled")).toBe(true);
+  fireEvent.change(within(dialog).getByLabelText("call_every *"), { target: { value: "5" } });
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "timer#fast" } });
+  fireEvent.click(save);
+  expect(await within(dialog).findByText("Saved to shared-components/timer-fast.yaml")).toBeTruthy();
+  expect(sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/shared-components")?.body).toEqual({
+    entry: "timer#fast", values: { call_every: 5 }, campaign: null, fragment: null, components_package: null });
+});

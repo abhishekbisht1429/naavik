@@ -15,6 +15,8 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
 import { LoadOlder, useRecent } from "../../ui/recent";
 import { useFileTimes } from "../configs/fileTimes";
+import { useComponentsPackage, useProjectCatalog } from "../components/projectCatalog";
+import { SharedFile } from "../components/SharedFile";
 import { FILE_QUERIES } from "../sessions/SessionList";
 import { type Campaign, usedBy } from "./campaigns";
 
@@ -87,31 +89,22 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Shared components, a week at a time, each with what uses it. */
+/** Shared components, a week at a time, each with what it defines and what uses it. */
 export function SharedComponents({ paths, users }: { paths: string[]; users: (path: string) => string[] }) {
   const times = useFileTimes();
+  const graph = useDomain("/api/v1/config-graph", {});
+  const [componentsPackage] = useComponentsPackage();
+  const { components } = useProjectCatalog(componentsPackage);
+  const kinds = new Map((graph.data?.files ?? []).map((file) => [file.path, file.kind]));
   const { shown, older, showOlder } = useRecent(paths, times);
   return (
     <>
       {shown.map((path) => (
-        <SharedComponent key={path} path={path} users={users(path)} />
+        <SharedFile key={path} path={path} catalog={components}
+          users={users(path).map((user) => ({ path: user, kind: kinds.get(user) ?? "other" }))} />
       ))}
       <LoadOlder older={older} onClick={showOlder} />
     </>
-  );
-}
-
-/** A shared component and the sessions and missions that use it. */
-export function SharedComponent({ path, users }: { path: string; users: string[] }) {
-  return (
-    <Group gap="xs" wrap="nowrap" justify="space-between">
-      <AnchorLink to="/configs/$" params={{ _splat: path }} size="sm" ff="monospace" truncate>
-        {path}
-      </AnchorLink>
-      <Text size="xs" c="dimmed" title={users.join("\n")} style={{ whiteSpace: "nowrap" }}>
-        {users.length === 0 ? "used by none" : `used by ${users.length}`}
-      </Text>
-    </Group>
   );
 }
 

@@ -62,8 +62,11 @@ naavik campaigns show vit-scaling
 
 In the control room ([`naavik bridge`](../reference/cli.md#naavik-bridge)),
 the entry page lists the campaigns; a campaign's page has its missions, its
-sessions, its shared components (with what uses each) and its launches,
-with **New session** and **New mission** there. A component's dialog on
+sessions, its shared components (what each file defines, and what uses
+it) and its launches, with **New session** and **New mission** there. The
+**Components** page shows the components configured in the repository, a
+campaign or one of its sessions, and makes a new shared component from a
+form. A component's dialog on
 the session canvas shares it in the campaign or across campaigns, or keeps
 a shared one in this session.
 

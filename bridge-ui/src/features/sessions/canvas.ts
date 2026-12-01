@@ -27,15 +27,17 @@ import { addressOf, type ConfigNode, leaves, type Path, type SessionComponent } 
 export type ExecutionGraph = Model<"ExecutionGraphView">;
 export type ConfigFileGraph = Model<"ConfigFileGraphView">;
 
-export type Group = "shared" | "own" | "defaults";
+export type Group = "shared" | "own" | "defaults" | "drafts" | "roles";
 
 export const GROUP_TITLES: Record<Group, string> = {
   shared: "Shared",
   own: "This session",
   defaults: "Framework defaults",
+  drafts: "Added, not planned yet",
+  roles: "Unfilled roles",
 };
 
-export type CanvasKind = "settings" | "step" | "hook" | "session-hook" | "tier" | "panel" | "resource";
+export type CanvasKind = "settings" | "step" | "hook" | "session-hook" | "tier" | "panel" | "resource" | "role";
 
 export interface CanvasNode {
   id: string;
@@ -58,6 +60,12 @@ export interface CanvasNode {
   tier?: string | null;
   /** The node it is drawn inside (and cannot be dragged out of). */
   parent?: string;
+  /** The role this component fills (or, for an unfilled role's node, is). */
+  role?: string;
+  /** How many input pins it has (its declared dependencies), in edit mode. */
+  pins?: number;
+  /** In the edit, not in the session as last planned (shown before it plans). */
+  draft?: boolean;
   x: number;
   y: number;
   width: number;
@@ -125,15 +133,25 @@ const MIN_WIDTH = 170;
 const MAX_WIDTH = 340;
 /** Room for a frame's or a band's title, and for a frame's "after" line. */
 export const HEAD = 30;
-export const FOOT = 24;
+/** A hook frame's (or tier band's) title band, and a hook frame's "after" band:
+ * roomier than a panel's, so that nested frames do not crowd each other. */
+export const FRAME_HEAD = 40;
+export const FOOT = 34;
 const PAD = 14;
-/** Each frame's sides beyond the one inside it. */
-const FRAME_SIDE = 28;
+/** Each frame's sides beyond the one inside it: thin, the bands carry the names. */
+const FRAME_SIDE = 12;
+/** Room in a frame's title for its chips (default, shared, changed) beside its name. */
+const CHIP_ROOM = 96;
 const STEP_GAP = 52;
 /** A label's row in a gap between steps. */
 const LABEL_ROW = 20;
 const ROW_GAP = 70;
 const PANEL_GAP = 60;
+
+/** A frame title's width (xs, bold): no lower or upper bound, unlike a box's. */
+function titleWidth(text: string): number {
+  return Math.ceil(text.length * 7) + 16;
+}
 
 /** Wide enough for its name (and its component's) without cutting either. */
 export function boxWidth(label: string, component?: string): number {
@@ -146,11 +164,16 @@ function labelWidth(label: string): number {
   return Math.ceil(label.length * 6.4) + 12;
 }
 
-function boxHeight(node: Pick<CanvasNode, "component" | "label" | "changed" | "keysUnknown" | "group">): number {
+function boxHeight(node: Pick<CanvasNode, "component" | "label" | "changed" | "keysUnknown" | "group" | "role" | "pins">): number {
   const subtitle = node.component && node.component !== node.label ? 16 : 0;
   const chips = node.group || node.changed > 0 || node.keysUnknown ? 22 : 0;
-  return 34 + subtitle + chips;
+  // A role's title line and its selector; room for each input pin on its side.
+  const role = node.role ? 46 : 0;
+  return Math.max(34 + subtitle + chips + role, PIN_GAP * ((node.pins ?? 0) + 1));
 }
+
+/** The distance between two input pins on a box's side. */
+export const PIN_GAP = 16;
 
 // -- where each entry comes from -------------------------------------------------------------
 
@@ -194,6 +217,15 @@ export interface CanvasInput {
   files: ConfigFileGraph | undefined;
   /** The addresses the edit changes. */
   changed: string[];
+  /** Edit mode: the edit's components not in `graph` (drawn apart, as drafts). */
+  drafts?: SessionComponent[];
+  /** Each component's category by its registered name (for drafts). */
+  kindOf?: (component: string) => "resource" | "hook" | "step" | undefined;
+  /** The role each instance fills; the roles nothing fills. */
+  roleOf?: Map<string, string>;
+  unfilledRoles?: { name: string; category: "resource" | "hook" | "step" }[];
+  /** How many input pins each instance has (edit mode). */
+  pinsOf?: Map<string, number>;
 }
 
 function changedUnder(changed: string[], path: Path): number {
@@ -251,7 +283,7 @@ type Unplaced = Omit<CanvasNode, "x" | "y" | "width" | "height" | "parent">;
 const pair = (source: string, target: string) => JSON.stringify([source, target]);
 
 export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
-  const { graph, base, sessionFile, components, files, changed } = input;
+  const { graph, base, sessionFile, components, files, changed, drafts = [], kindOf, roleOf, unfilledRoles = [], pinsOf } = input;
   const entries = new Map(components.map((component) => [component.instance, component.path]));
   const byName = new Map(graph.nodes.map((node) => [node.name, node]));
   const placed = (name: string): Placed => {
@@ -276,6 +308,8 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
       component: node?.component,
       keysUnknown: node?.keys_unknown,
       tier: node?.tier ?? null,
+      role: roleOf?.get(name),
+      pins: pinsOf?.get(name),
       ...placed(name),
     };
   };
@@ -335,6 +369,32 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   const panelOf = new Map<string, string>();
   let panelX = 0;
   let panelsHeight = 0;
+  // Unfilled roles, and what the edit adds before it plans: each a column of boxes in a panel of its own.
+  const columns: [Group, Unplaced[]][] = [
+    ["roles", unfilledRoles.map((role) => ({ id: `role:${role.name}`, kind: "role" as const, label: role.name, role: role.name,
+      component: role.category, group: "roles" as const, changed: 0 }))],
+    ["drafts", drafts.map((item) => ({ ...component(item.instance, kindOf?.(item.component) ?? "resource"),
+      component: item.component, group: "drafts" as const, entry: item.path, draft: true, changed: changedUnder(changed, item.path) }))],
+  ];
+  for (const [group, members] of columns) {
+    if (members.length === 0) continue;
+    const panel = `panel-${group}`;
+    const width = Math.max(MIN_WIDTH, boxWidth(GROUP_TITLES[group]), ...members.map((node) => boxWidth(node.label, node.component))) + 2 * PAD;
+    let y = top + HEAD;
+    const boxes = members.map((node) => {
+      const height = boxHeight(node);
+      const box = { ...node, parent: panel, x: panelX + PAD, y, width: width - 2 * PAD, height };
+      y += height + 16;
+      return box;
+    });
+    const height = y - top + PAD - 16;
+    nodes.push({ id: panel, kind: "panel", label: GROUP_TITLES[group], group, changed: 0, x: panelX, y: top, width, height });
+    nodes.push(...boxes);
+    for (const box of boxes) panelOf.set(box.id, panel);
+    shapes.push({ id: panel, box: { id: panel, x: panelX, y: top, width, height }, rankOf: new Map(), ranks: [], passes: new Map() });
+    panelX += width + PANEL_GAP;
+    panelsHeight = Math.max(panelsHeight, height);
+  }
   for (const group of ["own", "shared", "defaults"] as Group[]) {
     const members = others.filter((node) => groupOf.get(node.name) === group);
     if (members.length === 0) continue;
@@ -447,8 +507,12 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   let width = stepWidth + 2 * trackRoom;
   let height = stepsHeight;
   for (const wrapper of [...wrappers].reverse()) {
-    width = Math.max(width + 2 * FRAME_SIDE, boxWidth(wrapper.label) + 2 * FRAME_SIDE);
-    height += HEAD + (wrapper.kind === "hook" ? FOOT : PAD);
+    // Its title on one line: the name (and "· before" for a hook) and its chips.
+    const title = wrapper.kind === "hook" ? `${wrapper.label} · before` : wrapper.label;
+    // A hook role's name and selector beside its title.
+    const roleRoom = wrapper.role ? titleWidth(`role · ${wrapper.role}`) + 180 : 0;
+    width = Math.max(width + 2 * FRAME_SIDE, titleWidth(title) + (wrapper.kind === "hook" ? CHIP_ROOM : 0) + roleRoom + 2 * FRAME_SIDE);
+    height += FRAME_HEAD + (wrapper.kind === "hook" ? FOOT : PAD);
     sizes.unshift({ width, height });
   }
   // The whole iteration in the middle of the panels above it (when they are wider).
@@ -464,7 +528,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     nodes.push({ ...wrapper, parent, x: left, y, ...size });
     around = { x: left, width: size.width };
     parent = wrapper.id;
-    y += HEAD;
+    y += FRAME_HEAD;
   });
   const x = around ? around.x + (around.width - stepWidth) / 2 : shift;
   const middles = new Map<string, number>();
@@ -538,7 +602,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     laneTop,
     iterationLeft: 0,
     iteration: wrappers[0]?.id,
-    head: HEAD,
+    head: FRAME_HEAD,
   });
 
   // The graph's own edges.

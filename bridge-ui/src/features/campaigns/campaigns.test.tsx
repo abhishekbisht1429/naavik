@@ -102,6 +102,12 @@ function repository() {
     if (url.pathname === "/api/v1/outside-campaigns")
       return json({ shared_components: ["shared-components/data.yaml"], in_no_campaign: ["configs/old.yaml"] });
     if (url.pathname === "/api/v1/config-graph") return json(GRAPH);
+    if (url.pathname === "/api/v1/configs/campaigns/vit/shared-components/optimizer.yaml") {
+      const scalar = (text: string, tag: string) => ({ kind: "scalar", text, tag, origin: null });
+      return json({ path: "campaigns/vit/shared-components/optimizer.yaml", sha256: "o", text: "", sources: [], problems: [],
+        session: { kind: "mapping", entries: [{ key: "optimizer", node: { kind: "mapping", entries: [{ key: "lr", node: scalar("0.1", "float") }] } }] },
+        components: [{ instance: "optimizer", component: "adam", path: ["optimizer"] }] });
+    }
     if (url.pathname === "/api/v1/missions")
       return json({ items: url.searchParams.get("campaign") === "vit" ? [{ mission: "vit-1", status: "running" }] : [],
         next_cursor: null, warnings: [], unreachable_hosts: [] });
@@ -122,7 +128,7 @@ test("the campaigns page shows each campaign, the repository's shared components
   expect(within(card).getByText("how ViTs scale")).toBeTruthy();
   expect(within(card).getByText("1 missions")).toBeTruthy();
   expect(await screen.findByRole("link", { name: "shared-components/data.yaml" })).toBeTruthy();
-  expect(screen.getByText("used by none")).toBeTruthy();
+  expect(await screen.findByText("used by nothing yet")).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: "configs/old.yaml" })).toBeTruthy();
 });
 
@@ -165,7 +171,11 @@ test("a campaign's page has its missions, shared components with what uses them,
 
   fireEvent.click(screen.getByRole("tab", { name: /^Shared/ }));
   const shared = await screen.findByLabelText("Shared components");
-  expect(await within(shared).findByText("used by 2")).toBeTruthy();
+  // What it shares (each component, its values) and what uses it, by name.
+  expect(await within(shared).findByText("used by 2:")).toBeTruthy();
+  expect(within(shared).getByRole("link", { name: "campaigns/vit/sessions/small.yaml" })).toBeTruthy();
+  expect(await within(shared).findByText("adam")).toBeTruthy();
+  expect(within(shared).getByText("lr: 0.1")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("tab", { name: "Launches" }));
   const launches = await screen.findByLabelText("Launched from this campaign");

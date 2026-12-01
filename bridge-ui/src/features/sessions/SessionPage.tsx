@@ -7,7 +7,7 @@
  * it -- every file it writes at once, or none. */
 
 import { ActionIcon, Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Radio, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
-import { IconForms, IconPencil, IconRocket } from "@tabler/icons-react";
+import { IconForms, IconPencil, IconPlus, IconRocket } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 
@@ -19,14 +19,17 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ActionIconLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { useToolWindowContent } from "../../ui/ToolWindowFrame";
-import { AddComponent } from "../configs/AddComponent";
-import { useCatalog } from "../configs/catalog";
+import { freeInstanceName, placeOf } from "../configs/AddComponent";
+import { type CatalogComponent, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
 import { addressOf, changeText, type Override, type Path, withOverride, withoutOverride } from "../configs/session";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { OperationAction } from "../operations/OperationAction";
 import { type CanvasNode, canvasLayout, GROUP_TITLES, sessionsSharing } from "./canvas";
-import { connectionOf, type EditAction, entryRemoved, roleBindingOf, roleSlots, roleUnbound } from "./editing";
+import { InsertPicker } from "./InsertPicker";
+import { PinDialog } from "./PinDialog";
+import type { CanvasWiring, FillerChoice } from "./SessionCanvas";
+import { bindRole, type Category, categoryOf, type Changes, insertion, type Pin, removal, wire, wiringOf, unwire } from "./wiring";
 import { FILE_QUERIES } from "./SessionList";
 
 const SessionCanvas = lazy(() => import("./SessionCanvas"));
@@ -339,7 +342,9 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const [moves, setMoves] = useState<Move[]>([]);
   // Edit mode: components added, wired, removed, roles bound, on the canvas.
   const [editMode, setEditMode] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  // The Insert picker (for a pin: its category, and the pin to wire the new component to).
+  const [picker, setPicker] = useState<{ only?: Category; into?: { consumer: string; pin: string } } | null>(null);
+  const [pinOpen, setPinOpen] = useState<{ consumer: string; pin: Pin } | null>(null);
   const [open, setOpen] = useState<CanvasNode | null>(null);
   const graph = useDomain("/api/v1/sessions/{path}/execution-graph", { params: { path: { path: view.path } } });
   const files = useDomain("/api/v1/config-graph", {});
@@ -372,10 +377,44 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const onOverride = useCallback((override: Override) => setOverrides((items) => withOverride(items, override)), []);
   const onReset = useCallback((address: string) => setOverrides((items) => withoutOverride(items, address)), []);
   const onMove = useCallback((move: Move) => setMoves((items) => [...items.filter((item) => item.entry !== move.entry), move]), []);
-  const apply = (action: EditAction) => {
-    if ("override" in action) onOverride(action.override);
-    else if ("reset" in action) onReset(action.reset);
-    else setRefusal(action.refused);
+  const apply = (changes: Changes) => {
+    for (const override of changes.overrides) onOverride(override);
+    for (const address of changes.resets) onReset(address);
+  };
+  // The pins and roles of the session the edit makes; what else is drawn (a framework default) can fill a pin.
+  const wiring = useMemo(() => {
+    const written = new Set(current.components.map((item) => item.instance));
+    const present = new Map((drawnGraph?.nodes ?? []).flatMap((node) => {
+      const category = categoryOf(node.category);
+      return !written.has(node.name) && category ? [[node.name, category] as const] : [];
+    }));
+    return wiringOf(current.components, current.session, catalog, present);
+  }, [current, drawnGraph, catalog]);
+  const componentOf = (instance: string) => current.components.find((item) => item.instance === instance);
+  const insert = (component: CatalogComponent) => {
+    const added = insertion(component, current.components, current.session, placeOf, freeInstanceName);
+    apply(added.changes);
+    return added.instance;
+  };
+  const canvasWiring: CanvasWiring = {
+    wiring,
+    editing: editMode,
+    onPin: (consumer, pin) => setPinOpen({ consumer, pin }),
+    choices: (category) => [
+      ...[...wiring.categories].filter(([, kind]) => kind === category).map(([instance]): FillerChoice => (
+        { value: `instance:${instance}`, label: instance, group: "In the session" })),
+      ...[...catalog.components.values()].filter((item) => categoryOf(item.kind) === category && !wiring.categories.has(item.name))
+        .map((item): FillerChoice => ({ value: `component:${item.name}`, label: item.name,
+          group: item.origin === "framework" ? "Add: framework components" : "Add: project components" })),
+    ],
+    onChoose: (role, value) => {
+      if (value === "none") apply(bindRole(view.session, role, null));
+      else if (value.startsWith("instance:")) apply(bindRole(view.session, role, value.slice("instance:".length)));
+      else {
+        const component = catalog.components.get(value.slice("component:".length));
+        if (component) apply(bindRole(view.session, role, insert(component)));
+      }
+    },
   };
   const onUndoMove = useCallback((entry: string) => setMoves((items) => items.filter((item) => item.entry !== entry)), []);
   const pending = overrides.length + moves.length;
@@ -404,9 +443,15 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             components: drawnFrom.components,
             files: files.data,
             changed: overrides.map((override) => override.path),
+            // What the edit adds, drawn apart until it plans; the unfilled roles; the pins.
+            drafts: editMode ? current.components.filter((item) => !drawnGraph.nodes.some((node) => node.name === item.instance)) : [],
+            kindOf: (component) => categoryOf(catalog.components.get(component)?.kind),
+            roleOf: wiring.roleOf,
+            unfilledRoles: wiring.roles.filter((role) => !role.filler && role.used).map(({ name, category }) => ({ name, category })),
+            pinsOf: editMode ? new Map([...wiring.pins].map(([instance, pins]) => [instance, pins.length])) : undefined,
           })
         : null,
-    [drawnGraph, drawnFrom, view.path, files.data, overrides],
+    [drawnGraph, drawnFrom, view.path, files.data, overrides, editMode, current, catalog, wiring],
   );
   const waiting = request !== settledRequest || planned.isFetching;
   useToolWindowContent(
@@ -457,8 +502,9 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         </ActionIcon>
       </Tooltip>
       {editMode && (
-        <AddComponent catalog={[...catalog.components.values()]} components={current.components} session={current.session}
-          onAdd={(path) => onOverride({ path: addressOf(path), value_yaml: "{}" })} />
+        <Button size="compact-xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setPicker({})}>
+          Insert
+        </Button>
       )}
       <Tooltip label="New mission from it">
         <ActionIconLink to="/mission-files/new" search={{ from: view.path }} variant="subtle" size="sm" aria-label="New mission from it">
@@ -476,10 +522,11 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   return (
     <Stack h="100%" gap={4}>
       {leaving}
-      {refusal && (
-        <Alert color="yellow" withCloseButton onClose={() => setRefusal(null)} title="Not wired" py={6}>
-          {refusal}
-        </Alert>
+      {editMode && editing && edited.error && (
+        <Text size="xs" c="orange" aria-label="Why the edit is not drawn yet">
+          Drawn as last planned (what the edit adds, apart): the edit does not plan yet:{" "}
+          {String((edited.error as { message?: string }).message ?? edited.error)}
+        </Text>
       )}
       {graph.error ? (
         <>
@@ -500,10 +547,17 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         >
           <SessionCanvas session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={setOpen} bar={bar}
             editing={editMode}
-            onConnect={(source, target) => apply(connectionOf(current.components, catalog, source, target))}
-            roles={roleSlots(current.session, catalog)}
-            onBindRole={(role, target) => apply(roleBindingOf(current.components, catalog, role, target))}
-            onUnbindRole={(role) => apply(roleUnbound(view.session, role))} />
+            wiring={canvasWiring}
+            onWire={(filler, consumer, pin) => {
+              const into = componentOf(consumer);
+              if (into) apply(wire(into, pin, filler));
+            }}
+            onRemove={(ids) => {
+              for (const id of ids) {
+                const removed = componentOf(id);
+                if (removed) apply(removal(view.session, current.session, current.components, removed));
+              }
+            }} />
         </Suspense>
       )}
       {open && (
@@ -521,12 +575,50 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
           onReset={onReset}
           onMove={onMove}
           onUndoMove={onUndoMove}
-          onRemove={editMode && open.entry && open.group !== "defaults" ? () => {
-            apply(entryRemoved(view.session, open.entry!));
+          onRemove={editMode && open.entry && open.group !== "defaults" && componentOf(open.id) ? () => {
+            apply(removal(view.session, current.session, current.components, componentOf(open.id)!));
             setOpen(null);
           } : undefined}
           onScope={(entry, scope) => setScopes((items) => ({ ...items, [entry]: scope }))}
           onClose={() => setOpen(null)}
+        />
+      )}
+      <InsertPicker
+        opened={picker !== null}
+        catalog={[...catalog.components.values()]}
+        only={picker?.only}
+        onClose={() => setPicker(null)}
+        onPick={(component) => {
+          const instance = insert(component);
+          const into = picker?.into && componentOf(picker.into.consumer);
+          if (into) apply(wire(into, picker!.into!.pin, instance));
+          setPicker(null);
+        }}
+      />
+      {pinOpen && (
+        <PinDialog
+          consumer={pinOpen.consumer}
+          pin={pinOpen.pin}
+          wiring={wiring}
+          onClose={() => setPinOpen(null)}
+          onWire={(filler) => {
+            const into = componentOf(pinOpen.consumer);
+            if (into) apply(wire(into, pinOpen.pin.name, filler));
+            setPinOpen(null);
+          }}
+          onBindRole={(filler) => {
+            apply(bindRole(view.session, pinOpen.pin.name, filler));
+            setPinOpen(null);
+          }}
+          onUnwire={() => {
+            const into = componentOf(pinOpen.consumer);
+            if (into) apply(unwire(view.session, into, pinOpen.pin.name));
+            setPinOpen(null);
+          }}
+          onInsert={() => {
+            setPicker({ only: pinOpen.pin.category, into: { consumer: pinOpen.consumer, pin: pinOpen.pin.name } });
+            setPinOpen(null);
+          }}
         />
       )}
     </Stack>

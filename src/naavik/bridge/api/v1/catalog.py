@@ -46,6 +46,8 @@ class Component(FromDomain):
     deprecated: str | None
     #: The JSON Schema (2020-12) of its configuration.
     config_schema: dict[str, Any]
+    #: "framework" (naavik's own) or "project" (the project's code).
+    origin: str
 
 
 class Role(FromDomain):

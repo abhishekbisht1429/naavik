@@ -171,10 +171,12 @@ test("Advanced: engine options, and a section as YAML, refused until it reads, i
   await waitFor(() => expect(previews(sent).at(-1)).not.toHaveProperty("code"));
 });
 
-test("New mission starts the builder from a session picked by name", async () => {
-  const { router } = renderAt("/missions", repository);
-  fireEvent.click(await screen.findByRole("button", { name: "Missions" }));
-  fireEvent.click(within(await screen.findByRole("region", { name: "Missions" })).getByRole("button", { name: "New mission" }));
+test("New mission starts the builder from a campaign's session picked by name", async () => {
+  const campaign = { name: "vit", description: "", folder: "campaigns/vit", problem: null,
+    sessions: ["configs/large.yaml"], missions: [], shared_components: [] };
+  const { router } = renderAt("/campaigns/vit", (url, sent) =>
+    url.pathname === "/api/v1/campaigns/vit" ? json(campaign) : repository(url, sent));
+  fireEvent.click(await screen.findByRole("button", { name: "New mission" }));
   const dialog = await screen.findByRole("dialog", { name: "New mission" });
   const build = within(dialog).getByRole("button", { name: "Build it" });
   expect(build.hasAttribute("disabled")).toBe(true);

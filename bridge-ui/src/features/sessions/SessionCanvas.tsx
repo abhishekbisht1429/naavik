@@ -8,13 +8,14 @@
 
 import "@xyflow/react/dist/style.css";
 
-import { ActionIcon, Badge, Button, Group, Paper, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
-import { IconRestore, IconRoute, IconX } from "@tabler/icons-react";
+import { ActionIcon, Badge, Button, Group, Paper, Select, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { IconRestore, IconRoute } from "@tabler/icons-react";
 import {
   Background,
   BaseEdge,
   ConnectionMode,
   Controls,
+  type Connection,
   type Edge,
   EdgeLabelRenderer,
   type EdgeProps,
@@ -30,17 +31,115 @@ import {
   useNodesState,
 } from "@xyflow/react";
 import { type CSSProperties,
-  type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+  createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 import type { Point } from "./routes";
 import { styleNonce } from "../../ui/nonce";
-import type { RoleSlot } from "./editing";
-import { type Across, type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, type Side, type Track, TRACK_GAP, TRACK_START } from "./canvas";
+import { type Across, type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, PIN_GAP, type Side, type Track, TRACK_GAP, TRACK_START } from "./canvas";
+import { type Category, describePin, type Pin, type PinState, type Wiring } from "./wiring";
 
 type Data = { node: CanvasNode; onOpen: (node: CanvasNode) => void; editing?: boolean };
 
-/** What a drag carries: a role slot's name. */
-const ROLE_DRAG = "application/x-naavik-role";
+/** A role's filler, as its selector offers it: an instance of the session
+ * (`instance:`), a catalog component to add (`component:`), or none. */
+export interface FillerChoice {
+  value: string;
+  label: string;
+  group: string;
+}
+
+/** What the nodes need to draw their pins and roles (edit mode, and roles read-only). */
+export interface CanvasWiring {
+  wiring: Wiring;
+  editing: boolean;
+  /** An input pin clicked: `consumer`'s pin `pin`. */
+  onPin: (consumer: string, pin: Pin) => void;
+  /** The fillers a role's selector offers, for a category. */
+  choices: (category: Category) => FillerChoice[];
+  /** A filler chosen in a role's selector (a `FillerChoice.value`). */
+  onChoose: (role: string, value: string) => void;
+}
+
+const WiringContext = createContext<CanvasWiring | null>(null);
+
+/** Where a node's pins are: its inputs (the dependencies it declares) on its left, its output on its right. */
+export const OUT = "out";
+export const pinHandle = (pin: string) => `in-${pin}`;
+
+const PIN_COLOURS: Record<PinState, string> = {
+  wired: "var(--mantine-color-blue-6)",
+  role: "var(--mantine-color-cyan-6)",
+  auto: "var(--mantine-color-gray-6)",
+  unfilled: "var(--mantine-color-red-6)",
+};
+
+/** A role's own colour (its border, its wires). */
+const ROLE_COLOUR = "var(--mantine-color-cyan-6)";
+
+const PIN_SIZE = 10;
+
+/** The input pins on a node's left side and its output pin on its right
+ * (edit mode): filled when wired, hollow when filled as the session says
+ * (grey: by a component of its name; cyan: by a role) or by nothing (red). */
+function Pins({ node, top = 0 }: { node: CanvasNode; top?: number }) {
+  const context = useContext(WiringContext);
+  if (!context?.editing || node.kind === "role") return null;
+  const pins = context.wiring.pins.get(node.id) ?? [];
+  const output = context.wiring.categories.has(node.id);
+  return (
+    <>
+      {pins.map((pin, at) => (
+        <Handle key={pin.name} id={pinHandle(pin.name)} type="target" position={Position.Left}
+          title={`${pin.name} (${pin.category}${pin.local ? ", local" : ""}): ${describePin(pin)}`}
+          aria-label={`Pin ${node.id}.${pin.name}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            context.onPin(node.id, pin);
+          }}
+          style={{
+            top: top + PIN_GAP * (at + 1), width: PIN_SIZE, height: PIN_SIZE, cursor: "pointer",
+            background: pin.state === "wired" ? PIN_COLOURS.wired : "var(--mantine-color-body)",
+            border: `2px ${pin.local ? "dotted" : "solid"} ${PIN_COLOURS[pin.state]}`,
+          }} />
+      ))}
+      {output && (
+        <Handle id={OUT} type="source" position={Position.Right} title={`${node.id}: drag onto a pin it fits`}
+          aria-label={`Output ${node.id}`}
+          style={{ width: PIN_SIZE, height: PIN_SIZE, background: "var(--mantine-color-blue-6)", border: "2px solid var(--mantine-color-body)" }} />
+      )}
+    </>
+  );
+}
+
+/** A role's title and its selector (a read-only line out of edit mode). */
+function RoleSelector({ role, category, filler }: { role: string; category: Category; filler: string | null }) {
+  const context = useContext(WiringContext);
+  if (!context) return null;
+  const object = context.wiring.roles.find((item) => item.name === role);
+  const current = filler ? `instance:${filler}` : null;
+  return (
+    <Stack gap={2} className="nodrag" onClick={(event) => event.stopPropagation()}>
+      <Text size="xs" fw={700} c="cyan" style={{ whiteSpace: "nowrap" }}>
+        role · {role}{object && !object.used ? " · not used" : ""}{object && !object.bound && filler ? " · by name" : ""}
+      </Text>
+      {context.editing ? (
+        <Select size="xs" aria-label={`Fill the role ${role}`} placeholder="choose what fills it" value={current}
+          data={groupedChoices(context.choices(category), current, filler)} searchable comboboxProps={{ withinPortal: true }}
+          onChange={(value) => value && value !== current && context.onChoose(role, value)} />
+      ) : (
+        <Text size="xs" c={filler ? undefined : "red"}>{filler ?? "nothing fills it"}</Text>
+      )}
+    </Stack>
+  );
+}
+
+function groupedChoices(choices: FillerChoice[], current: string | null, filler: string | null) {
+  const all = current && !choices.some((choice) => choice.value === current)
+    ? [{ value: current, label: filler!, group: "In the session" }, ...choices] : choices;
+  const groups = [...new Set(all.map((choice) => choice.group))];
+  return [...groups.map((group) => ({ group, items: all.filter((choice) => choice.group === group).map(({ value, label }) => ({ value, label })) })),
+    { group: "", items: [{ value: "none", label: "None (unbind)" }] }];
+}
 
 const SIDES: Record<Side, Position> = { top: Position.Top, bottom: Position.Bottom, left: Position.Left, right: Position.Right };
 
@@ -75,16 +174,15 @@ const LEGEND: [EdgeKind, string][] = [
   ["wraps", "wraps"],
 ];
 
-/** A handle on every side, to and from (an edge picks its sides); in edit
- * mode the ones to draw a connection from are shown. */
-function Handles({ editing = false }: { editing?: boolean }) {
-  const shown = { opacity: 1, width: 8, height: 8, background: "var(--mantine-color-blue-5)" };
+/** A handle on every side, to and from (an edge picks its sides): never
+ * connected by hand (edit mode wires pins). */
+function Handles() {
   return (
     <>
       {Object.entries(SIDES).map(([side, position]) => (
         <span key={side}>
-          <Handle id={`t-${side}`} type="target" position={position} style={{ opacity: 0 }} />
-          <Handle id={`s-${side}`} type="source" position={position} style={editing ? shown : { opacity: 0 }} />
+          <Handle id={`t-${side}`} type="target" position={position} isConnectable={false} style={{ opacity: 0 }} />
+          <Handle id={`s-${side}`} type="source" position={position} isConnectable={false} style={{ opacity: 0 }} />
         </span>
       ))}
     </>
@@ -109,6 +207,11 @@ function Chips({ node }: { node: CanvasNode }) {
           default
         </Badge>
       )}
+      {node.draft && (
+        <Badge size="xs" variant="outline" color="orange" title="Added by the edit; drawn in its place once the session plans">
+          not planned yet
+        </Badge>
+      )}
       {node.changed > 0 && (
         <Badge size="xs" variant="filled" color="orange">
           {node.changed} changed
@@ -124,38 +227,54 @@ function Chips({ node }: { node: CanvasNode }) {
 }
 
 function Box({ data }: NodeProps<Node<Data>>) {
-  const { node, onOpen, editing } = data;
+  const { node, onOpen } = data;
+  const unfilledRole = node.kind === "role";
+  const filler = unfilledRole ? null : node.id;
   return (
     <>
-      <Handles editing={editing && node.entry !== undefined} />
-      <UnstyledButton
-        aria-label={`Open ${node.label}`}
-        title={node.component && node.component !== node.label ? `${node.label} (${node.component})` : node.label}
-        onClick={() => onOpen(node)}
+      <Handles />
+      <Pins node={node} />
+      <Stack
+        gap={4}
         w={node.width}
         h={node.height}
         px="xs"
         py={6}
         style={{
-          background: FILL[node.kind],
-          border: "1px solid var(--mantine-color-default-border)",
+          background: unfilledRole ? undefined : FILL[node.kind],
+          border: node.role ? `3px double ${unfilledRole ? "var(--mantine-color-red-6)" : ROLE_COLOUR}`
+            : `1px ${node.draft ? "dashed" : "solid"} var(--mantine-color-default-border)`,
           borderRadius: "var(--mantine-radius-sm)",
         }}
       >
-        <Stack gap={2}>
-          <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>
-            {node.label}
-          </Text>
-          {node.component && node.component !== node.label && (
-            <Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: "anywhere" }}>
-              {node.component}
-            </Text>
-          )}
-          <Chips node={node} />
-        </Stack>
-      </UnstyledButton>
+        {!unfilledRole && (
+          <UnstyledButton
+            aria-label={`Open ${node.label}`}
+            title={node.component && node.component !== node.label ? `${node.label} (${node.component})` : node.label}
+            onClick={() => onOpen(node)}
+          >
+            <Stack gap={2}>
+              <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>
+                {node.label}
+              </Text>
+              {node.component && node.component !== node.label && (
+                <Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: "anywhere" }}>
+                  {node.component}
+                </Text>
+              )}
+              <Chips node={node} />
+            </Stack>
+          </UnstyledButton>
+        )}
+        {node.role && <RoleSelector role={node.role} category={(unfilledRole ? node.component : categoryOfNode(node)) as Category} filler={filler} />}
+      </Stack>
     </>
   );
+}
+
+/** A drawn component's category, from its kind on the canvas. */
+function categoryOfNode(node: CanvasNode): Category {
+  return node.kind === "step" ? "step" : node.kind === "hook" || node.kind === "session-hook" ? "hook" : "resource";
 }
 
 /** A hook around the steps: its name where its callback runs before them,
@@ -167,24 +286,42 @@ function Frame({ data }: NodeProps<Node<Data>>) {
       style={{
         width: node.width,
         height: node.height,
-        border: "2px solid var(--mantine-color-grape-5)",
+        border: node.role ? `4px double ${ROLE_COLOUR}` : "2px solid var(--mantine-color-grape-5)",
         borderRadius: "var(--mantine-radius-md)",
         position: "relative",
       }}
     >
       <Handles />
-      <Group gap={6} px={8} py={4} wrap="nowrap">
+      <Pins node={node} top={FRAME_HEAD} />
+      <Group gap={6} px={8} h={FRAME_HEAD} wrap="nowrap" align="center">
         <UnstyledButton aria-label={`Open ${node.label}`} onClick={() => onOpen(node)}>
-          <Text size="xs" fw={700} c="grape">
+          <Text size="xs" fw={700} c="grape" style={{ whiteSpace: "nowrap" }}>
             {node.label} · before
           </Text>
         </UnstyledButton>
         <Chips node={node} />
+        {node.role && <FrameRole role={node.role} filler={node.id} />}
       </Group>
       <Text size="xs" c="grape" fw={600} px={8} style={{ position: "absolute", bottom: 0, height: FOOT, lineHeight: `${FOOT}px` }}>
         {node.label} · after
       </Text>
     </div>
+  );
+}
+
+/** A hook role's selector in its frame's title, on one line. */
+function FrameRole({ role, filler }: { role: string; filler: string }) {
+  const context = useContext(WiringContext);
+  if (!context) return null;
+  return (
+    <Group gap={4} wrap="nowrap" className="nodrag" onClick={(event) => event.stopPropagation()}>
+      <Text size="xs" fw={700} c="cyan" style={{ whiteSpace: "nowrap" }}>role · {role}</Text>
+      {context.editing && (
+        <Select size="xs" w={170} aria-label={`Fill the role ${role}`} value={`instance:${filler}`}
+          data={groupedChoices(context.choices("hook"), `instance:${filler}`, filler)} searchable comboboxProps={{ withinPortal: true }}
+          onChange={(value) => value && value !== `instance:${filler}` && context.onChoose(role, value)} />
+      )}
+    </Group>
   );
 }
 
@@ -380,6 +517,23 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: 
   };
 }
 
+/** The wires into every pin: from what fills it (an unfilled role's node
+ * for a role nothing fills), solid when wired here, dashed when filled as
+ * the session says. */
+function wiresOf(wiring: Wiring, drawn: Set<string>): Edge[] {
+  return [...wiring.pins].flatMap(([consumer, pins]) => pins.flatMap((pin): Edge[] => {
+    const source = pin.filler ?? (pin.role ? `role:${pin.role}` : null);
+    if (!source || !drawn.has(source) || !drawn.has(consumer)) return [];
+    const colour = PIN_COLOURS[pin.state];
+    return [{
+      id: `wire-${consumer}-${pin.name}`, source, target: consumer, sourceHandle: OUT, targetHandle: pinHandle(pin.name),
+      type: "default", zIndex: 1500, deletable: false,
+      style: { stroke: colour, strokeWidth: 2, strokeDasharray: pin.state === "wired" ? undefined : "5 4" },
+      markerEnd: { type: MarkerType.ArrowClosed, color: colour, width: 14, height: 14 },
+    }];
+  }));
+}
+
 type Moved = Record<string, { x: number; y: number }>;
 
 const storageKey = (session: string) => `naavik.canvas.v1:${session}`;
@@ -410,7 +564,9 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       width: node.width,
       height: node.height,
       // In edit mode a component written in the session is wired by drawing from it.
-      connectable: editing && node.entry !== undefined && typeOf(node) === "box",
+      connectable: editing,
+      // Only a component the session writes is removed (Delete), never a default, the settings or an area.
+      deletable: editing && node.entry !== undefined && node.group !== "defaults" && node.kind !== "settings" && !area,
       zIndex: area ? 0 : 10,
     };
   });
@@ -444,10 +600,9 @@ export default function SessionCanvas({
   onOpen,
   bar,
   editing = false,
-  onConnect,
-  roles = [],
-  onBindRole,
-  onUnbindRole,
+  wiring,
+  onWire,
+  onRemove,
 }: {
   /** The session file: where its nodes were moved to is kept by it. */
   session: string;
@@ -456,14 +611,14 @@ export default function SessionCanvas({
   nodes: CanvasNode[];
   edges: CanvasEdge[];
   onOpen: (node: CanvasNode) => void;
-  /** Edit mode: connections drawn between components, roles dropped on them. */
+  /** Edit mode: pins wired by dragging an output onto an input, components removed with Delete. */
   editing?: boolean;
-  /** A connection drawn from node `source` to node `target`. */
-  onConnect?: (source: string, target: string) => void;
-  /** The roles, shown as slots to drop on a component while editing. */
-  roles?: RoleSlot[];
-  onBindRole?: (role: RoleSlot, node: string) => void;
-  onUnbindRole?: (role: RoleSlot) => void;
+  /** Each component's pins and the roles (drawn in edit mode; roles also read-only). */
+  wiring?: CanvasWiring;
+  /** `filler`'s output dropped on `consumer`'s pin `pin` (only where it fits). */
+  onWire?: (filler: string, consumer: string, pin: string) => void;
+  /** Nodes deleted (Delete or Backspace) in edit mode. */
+  onRemove?: (ids: string[]) => void;
 }) {
   const [needs, setNeeds] = useState(false);
   const [legend, setLegend] = useState(false);
@@ -491,11 +646,13 @@ export default function SessionCanvas({
   const visible = useMemo(
     () =>
       edges.filter(
-        // What a node pointed at needs shows too, with the switch off.
-        (edge) => edge.source === pointed || edge.target === pointed ||
-          ((needs || !edge.onRequest) && !edge.whenPointed),
+        // In edit mode the wires say what each component needs.
+        (edge) => !(editing && (edge.kind === "requires" || edge.kind === "companion")) && (
+          // What a node pointed at needs shows too, with the switch off.
+          edge.source === pointed || edge.target === pointed ||
+          ((needs || !edge.onRequest) && !edge.whenPointed)),
       ),
-    [edges, needs, pointed],
+    [edges, needs, pointed, editing],
   );
   // What is pointed at: its edges, and the nodes at their ends.
   const lit = useMemo(() => {
@@ -526,10 +683,29 @@ export default function SessionCanvas({
       return { x: point.x + here.x - anchor.x, y: point.y + here.y - anchor.y };
     };
   }, [nodes, shown]);
+  const drawnIds = useMemo(() => new Set(nodes.map((node) => node.id)), [nodes]);
   const lines = useMemo(
-    () => visible.map((edge) => edgeOf(edge, lit?.edges.has(edge.id) ?? false, lit !== null && !lit.edges.has(edge.id), follow)),
-    [visible, lit, follow],
+    () => [
+      ...visible.map((edge) => edgeOf(edge, lit?.edges.has(edge.id) ?? false, lit !== null && !lit.edges.has(edge.id), follow)),
+      ...(editing && wiring ? wiresOf(wiring.wiring, drawnIds) : []),
+    ],
+    [visible, lit, follow, editing, wiring, drawnIds],
   );
+  // A drop only where it fits: an output onto an input pin of its category, of another component.
+  const ends = (connection: Connection | Edge) => {
+    const outFirst = connection.sourceHandle === OUT;
+    const [filler, consumer, handle] = outFirst
+      ? [connection.source, connection.target, connection.targetHandle]
+      : [connection.target, connection.source, connection.sourceHandle];
+    const pin = handle?.startsWith("in-") ? handle.slice(3) : null;
+    return { filler, consumer, pin };
+  };
+  const isValidConnection = (connection: Connection | Edge) => {
+    if (!wiring) return false;
+    const { filler, consumer, pin } = ends(connection);
+    const wanted = pin ? wiring.wiring.pins.get(consumer)?.find((item) => item.name === pin) : undefined;
+    return Boolean(wanted) && filler !== consumer && wiring.wiring.categories.get(filler) === wanted!.category;
+  };
   const marked = useMemo(
     () => (lit ? shown.map((node) => (lit.nodes.has(node.id) && node.type === "box" ? { ...node, style: LIT } : node)) : shown),
     [shown, lit],
@@ -565,16 +741,8 @@ export default function SessionCanvas({
         aria-label="Session canvas"
         role="figure"
         data-editing={editing || undefined}
-        onDragOver={(event) => editing && event.dataTransfer.types.includes(ROLE_DRAG) && event.preventDefault()}
-        onDrop={(event) => {
-          const role = roles.find((slot) => slot.name === event.dataTransfer.getData(ROLE_DRAG));
-          const target = document.elementFromPoint(event.clientX, event.clientY)?.closest(".react-flow__node")?.getAttribute("data-id");
-          if (role && target) {
-            event.preventDefault();
-            onBindRole?.(role, target);
-          }
-        }}
       >
+        <WiringContext.Provider value={wiring ?? null}>
         {/* While editing, edges (drawn over the nodes, and more of them at the one pointed at) let the
             pointer through to the handles under them; the style takes the page's nonce, as the bridge's policy asks. */}
         {editing && <style nonce={styleNonce()}>{"[data-editing] .react-flow__edge, [data-editing] .react-flow__edge *, [data-editing] .react-flow__edgelabel-renderer * { pointer-events: none !important; }"}</style>}
@@ -593,9 +761,15 @@ export default function SessionCanvas({
           nodesConnectable={editing}
           // Any handle of the target ends a connection (its side's source handle is drawn over its target one).
           connectionMode={ConnectionMode.Loose}
-          onConnect={(connection) =>
-            connection.source && connection.target && connection.source !== connection.target &&
-            onConnect?.(connection.source, connection.target)}
+          isValidConnection={isValidConnection}
+          connectOnClick={false}
+          onConnect={(connection) => {
+            if (!isValidConnection(connection)) return;
+            const { filler, consumer, pin } = ends(connection);
+            onWire?.(filler, consumer, pin!);
+          }}
+          deleteKeyCode={editing ? ["Delete", "Backspace"] : null}
+          onNodesDelete={(deleted) => onRemove?.(deleted.map((node) => node.id))}
           fitView
           minZoom={0.2}
           translateExtent={bounds}
@@ -604,31 +778,6 @@ export default function SessionCanvas({
         >
           <Background gap={24} />
           <Controls showInteractive={false} />
-          {editing && roles.length > 0 && (
-            <Panel position="top-left">
-              <Paper withBorder p={6} w={240} aria-label="Roles">
-                <Text size="xs" c="dimmed" mb={4}>
-                  Drag a role onto a component of its kind
-                </Text>
-                <Stack gap={4}>
-                  {roles.map((role) => (
-                    <Group key={role.name} gap={4} wrap="nowrap" justify="space-between" draggable
-                      onDragStart={(event) => event.dataTransfer.setData(ROLE_DRAG, role.name)}
-                      aria-label={`Role ${role.name}`} style={{ cursor: "grab" }}>
-                      <Text size="xs" ff="monospace" truncate>
-                        {role.name} → {role.bound ?? "its default"}
-                      </Text>
-                      {role.bound && (
-                        <ActionIcon size="xs" variant="subtle" aria-label={`Unbind ${role.name}`} onClick={() => onUnbindRole?.(role)}>
-                          <IconX size={12} />
-                        </ActionIcon>
-                      )}
-                    </Group>
-                  ))}
-                </Stack>
-              </Paper>
-            </Panel>
-          )}
           <Panel position="top-right">
             <Button
               size="compact-xs"
@@ -654,6 +803,7 @@ export default function SessionCanvas({
             )}
           </Panel>
         </ReactFlow>
+        </WiringContext.Provider>
       </div>
     </Stack>
   );
