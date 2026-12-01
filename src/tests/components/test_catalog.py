@@ -348,3 +348,14 @@ def test_each_component_category_declares_its_name_and_group_once():
         assert category.category_group in reserved_config_names()
     kinds = {entry.kind for entry in component_catalog()}
     assert kinds - {"stateful_resource"} <= {category.category_name for category in COMPONENT_CATEGORIES}
+
+
+def test_a_component_says_whether_the_framework_or_the_project_provides_it():
+    @step("catalog_origin_probe")
+    class Probe(Step):
+        def run(self, session):
+            return {}
+
+    assert component_entry("checkpointer").origin == "framework"
+    assert component_entry("catalog_origin_probe").origin == "project"
+    assert component_entry("checkpointer").as_json()["origin"] == "framework"

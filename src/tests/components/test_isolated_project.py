@@ -12,6 +12,7 @@ from naavik.components.execution_graph import ExecutionGraph
 from naavik.components.isolated_project import (
     ProjectCodeError,
     ProjectCodeTimeout,
+    check_component,
     check_sessions,
     plan_execution_graph,
 )
@@ -130,3 +131,13 @@ def test_a_check_whose_process_fails_says_so(repository):
 
     with pytest.raises(ProjectCodeError, match="the sessions' check's process failed"):
         check_sessions(repository, {"one": config()})
+
+
+def test_a_components_values_are_checked_by_its_own_code(repository):
+    write(repository, STEPS)
+
+    assert check_component(repository, "probe_produce", {"key": "x"}, components_package=PACKAGE) == ()
+    [refused] = check_component(repository, "probe_produce", {"other": 1}, components_package=PACKAGE)
+    assert "other" in refused
+    [unknown] = check_component(repository, "probe_nothing", {}, components_package=PACKAGE)
+    assert "no component 'probe_nothing'" in unknown

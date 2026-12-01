@@ -123,6 +123,20 @@ def check_sessions(repository: str | os.PathLike, sessions: Mapping[str, Mapping
                   lambda found: {name: tuple(problems) for name, problems in found.items()})
 
 
+def check_component(repository: str | os.PathLike, component: str, values: Mapping, *,
+                    session_type: str = TRAINING_SESSION_TYPE, components_package: str | None = None,
+                    timeout: float = DEFAULT_TIMEOUT) -> tuple[str, ...]:
+    """What the registered `component` (`components_package` imported
+    first) says of its configuration `values` with `repository`'s code, in
+    a separate process: its problems (empty: it accepts them; a component
+    not registered for `session_type` is one). ProjectCodeError when the
+    process fails, ProjectCodeTimeout when it took over `timeout` s."""
+    return _asked(repository, "check_component",
+                  {"component": component, "values": dict(values), "session_type": session_type,
+                   "components_package": components_package},
+                  timeout, "the component's check", ProjectCodeError, ProjectCodeTimeout, tuple)
+
+
 #: (repository, question and arguments) -> (code state, answer) of the last ask.
 _latest: dict[tuple, tuple[str, Any]] = {}
 _lock = threading.Lock()
@@ -243,11 +257,34 @@ def _check_sessions(sessions: Mapping[str, Mapping]) -> dict:
                        for name, config in sessions.items()}}
 
 
+def _check_component(component: str, values: Mapping, session_type: str,
+                     components_package: str | None) -> dict:
+    from naavik.components.config_schema import parse_component_config
+    from naavik.components.registry import component_registry
+
+    if components_package:
+        from naavik.util import import_all_modules
+
+        try:
+            import_all_modules(components_package)
+        except ImportError as error:
+            return {"error": f"cannot import the components package {components_package}: {error}"}
+    registry = component_registry(session_type)
+    if component not in registry:
+        return {"answer": [f"no component {component!r} is registered for {session_type} sessions"]}
+    try:
+        parse_component_config(registry[component], values)
+    except (TypeError, ValueError) as error:
+        return {"answer": [str(error)]}
+    return {"answer": []}
+
+
 def _answer(request: Mapping) -> dict:
     """What the process writes for `request`."""
     arguments = {key: value for key, value in request.items() if key != "question"}
     return {"catalog": _catalog, "execution_graph": _execution_graph,
-            "check_sessions": _check_sessions}[request["question"]](**arguments)
+            "check_sessions": _check_sessions, "check_component": _check_component,
+            }[request["question"]](**arguments)
 
 
 def main(argv: list[str]) -> int:

@@ -62,6 +62,18 @@ class Dependency:
     description: str | None
 
 
+#: Where a registered component comes from (`ComponentEntry.origin`).
+FRAMEWORK_ORIGIN = "framework"
+PROJECT_ORIGIN = "project"
+_FRAMEWORK_PACKAGES = ("naavik", "training_framework")
+
+
+def origin_of(cls: type) -> str:
+    """`framework` for a class of the framework's own packages (`naavik`, and
+    its old name `training_framework`), `project` for any other."""
+    return FRAMEWORK_ORIGIN if cls.__module__.split(".")[0] in _FRAMEWORK_PACKAGES else PROJECT_ORIGIN
+
+
 @dataclass(frozen=True)
 class ComponentEntry:
     """What the catalog says about one registered component name."""
@@ -85,6 +97,8 @@ class ComponentEntry:
     rank_zero_only: bool
     deprecated: str | None
     config_schema: dict[str, Any] = field(repr=False)
+    origin: str = "project"
+    """`framework` (a class of `naavik` itself) or `project` (the project's own code)."""
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -96,7 +110,7 @@ class ComponentEntry:
             "reads": list(self.reads), "writes": list(self.writes),
             "activates": list(self.activates), "singleton": self.singleton,
             "rank_zero_only": self.rank_zero_only, "deprecated": self.deprecated,
-            "config_schema": self.config_schema,
+            "config_schema": self.config_schema, "origin": self.origin,
         }
 
     @classmethod
@@ -165,6 +179,7 @@ def component_entry(name: str, session_type: str = TRAINING_SESSION_TYPE) -> Com
         kind=_kind(cls),
         group=component_group(cls),
         implementation=f"{cls.__module__}.{cls.__qualname__}",
+        origin=origin_of(cls),
         session_types=tuple(other for other in SESSION_TYPES
                             if component_registry(other).get(name) is cls),
         summary=summary,

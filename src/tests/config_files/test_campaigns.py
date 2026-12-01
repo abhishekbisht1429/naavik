@@ -21,7 +21,13 @@ from naavik.config_files.campaigns import (
     read_campaigns,
 )
 from naavik.config_files.graph import read_config_file_graph
-from naavik.config_files.new_files import new_campaign, new_mission_file, new_session_file, project_layout
+from naavik.config_files.new_files import (
+    new_campaign,
+    new_mission_file,
+    new_session_file,
+    new_shared_component,
+    project_layout,
+)
 from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
 from naavik.launcher.actions.hosts import HostSelection
 from naavik.launcher.actions.listing import list_missions
@@ -457,3 +463,38 @@ def test_a_mission_draft_is_checked_for_crossings_before_it_is_saved(tmp_path):
         "jobs": {"main": {"recipes": [{"config_file": "campaigns/b/sessions/t.yaml"}]}}})
     assert included.location.file == "campaigns/b/sessions/t.yaml"
 
+
+
+def test_a_new_shared_component_goes_where_its_level_says_and_never_over_a_file(tmp_path):
+    root = _repository(tmp_path, {})
+    new_campaign(root, "vit")
+    asked = []
+
+    shared = new_shared_component(root, "timer", {"call_every": 5},
+                                  check=lambda component, values: asked.append((component, values)) or ())
+    in_campaign = new_shared_component(root, "optimizer#adam", {"lr": 0.1}, campaign="vit", fragment="optim/adam")
+
+    assert shared.path == str(root / "shared-components/timer.yaml")
+    assert Path(shared.path).read_text() == "timer:\n  call_every: 5\n"
+    assert asked == [("timer", {"call_every": 5})]
+    assert in_campaign.path == str(root / "campaigns/vit/shared-components/optim/adam.yaml")
+    assert "optimizer#adam:" in Path(in_campaign.path).read_text()
+    with pytest.raises(PlanError, match="already exists"):
+        new_shared_component(root, "timer", {"call_every": 9})
+    assert "call_every: 5" in Path(shared.path).read_text()
+
+
+@pytest.mark.parametrize("arguments, message", [
+    ({"entry": "timer", "values": {}, "campaign": "nowhere"}, "no campaign nowhere"),
+    ({"entry": "timer", "values": {}, "fragment": "../out"}, "inside shared-components"),
+    ({"entry": "", "values": {}}, "entry"),
+    ({"entry": "timer", "values": {"call_every": "often"}}, "timer: call_every is not a number"),
+])
+def test_a_shared_component_that_cannot_be_made_is_refused_writing_nothing(tmp_path, arguments, message):
+    root = _repository(tmp_path, {})
+
+    with pytest.raises(PlanError, match=message):
+        new_shared_component(root, **arguments,
+                             check=lambda component, values: ("call_every is not a number",) if values else ())
+
+    assert not (root / "shared-components").exists()
