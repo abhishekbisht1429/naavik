@@ -60,6 +60,14 @@ def test_the_config_files_are_one_graph(api, repository):
         ("missions/sweep.yaml", "runs"), ("missions/sweep.yaml", "uses_project")}
 
 
+def test_each_config_file_says_when_it_was_last_changed(api, repository):
+    response = api.get("/api/v1/config-graph")
+
+    assert response.status_code == 200, response.text
+    files = response.json()["files"]
+    assert files and all(item["modified"] for item in files if item["kind"] != "missing")
+
+
 def test_a_sessions_execution_graph_is_planned_from_its_file(api, repository):
     response = api.get("/api/v1/sessions/configs/a.yaml/execution-graph")
 

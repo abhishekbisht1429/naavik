@@ -17,6 +17,7 @@ import {
   type Edge,
   EdgeLabelRenderer,
   type EdgeProps,
+  getSmoothStepPath,
   Handle,
   MarkerType,
   type Node,
@@ -210,19 +211,41 @@ function typeOf(node: CanvasNode): keyof typeof NODE_TYPES {
   return "box";
 }
 
-type Style = { colour: string; faded: boolean };
+type Style = { colour: string; faded: boolean; lit?: boolean; labelColour?: string };
+
+/** An edge's line; pointed at (`lit`), a halo in its own colour behind it:
+ * a wider, translucent stroke, not an SVG filter (whose region the GPU
+ * draws coarse and stretched, as blurred rectangles across the canvas). */
+function Line({ id, path, markerEnd, style, data, interactionWidth = 10 }: {
+  id: string;
+  path: string;
+  markerEnd?: string;
+  style?: CSSProperties;
+  data: Style;
+  interactionWidth?: number;
+}) {
+  return (
+    <>
+      {data.lit && (
+        <path d={path} fill="none" stroke={data.colour} strokeWidth={Number(style?.strokeWidth ?? 2) + 6}
+          strokeOpacity={0.35} strokeLinecap="round" strokeLinejoin="round" style={{ pointerEvents: "none" }} />
+      )}
+      <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} interactionWidth={interactionWidth} />
+    </>
+  );
+}
 type TrackData = Style & { track: Track };
 type AcrossData = Style & { across: Across };
 
 /** An edge's label, drawn above the canvas at (x, y), from its left. */
-function Label({ x, y, text, colour, faded }: Style & { x: number; y: number; text: unknown }) {
+function Label({ x, y, text, colour, faded, centred = false }: Style & { x: number; y: number; text: unknown; centred?: boolean }) {
   return (
     <EdgeLabelRenderer>
       <div
         className="nodrag nopan"
         style={{
           position: "absolute",
-          transform: `translate(${x}px, ${y}px) translateY(-50%)`,
+          transform: `translate(${x}px, ${y}px) translate(${centred ? "-50%" : "0"}, -50%)`,
           background: "var(--mantine-color-body)",
           color: colour,
           fontSize: 11,
@@ -251,7 +274,7 @@ function TrackEdge({ id, sourceX, sourceY, targetX, targetY, data, label, marker
   const labelY = start + (end - start) * track.labelAt;
   return (
     <>
-      <BaseEdge id={id} path={`M ${sourceX} ${start} H ${x} V ${end} H ${targetX}`} markerEnd={markerEnd} style={style} interactionWidth={12} />
+      <Line id={id} path={`M ${sourceX} ${start} H ${x} V ${end} H ${targetX}`} markerEnd={markerEnd} style={style} data={data!} interactionWidth={12} />
       <Label x={x - 4} y={labelY} text={label} colour={colour} faded={faded} />
     </>
   );
@@ -265,7 +288,7 @@ function AcrossEdge({ id, sourceX, sourceY, targetX, targetY, data, label, marke
   const step = across.at === "source" ? sourceX : targetX;
   return (
     <>
-      <BaseEdge id={id} path={`M ${sourceX} ${y} H ${targetX}`} markerEnd={markerEnd} style={style} interactionWidth={10} />
+      <Line id={id} path={`M ${sourceX} ${y} H ${targetX}`} markerEnd={markerEnd} style={style} data={data!} />
       <Label x={step + 6} y={y - 9} text={label} colour={colour} faded={faded} />
     </>
   );
@@ -296,7 +319,7 @@ function RouteEdge({ id, data, label, markerEnd, style }: EdgeProps<Edge<RouteDa
   const longest = across.sort(([a, b], [c, d]) => Math.abs(d.x - c.x) - Math.abs(b.x - a.x))[0];
   return (
     <>
-      <BaseEdge id={id} path={rounded(points)} markerEnd={markerEnd} style={style} interactionWidth={10} />
+      <Line id={id} path={rounded(points)} markerEnd={markerEnd} style={style} data={data!} />
       {label && longest && (
         <Label x={Math.min(longest[0].x, longest[1].x) + 6} y={longest[0].y - 9} text={label} colour={colour} faded={faded} />
       )}
@@ -304,10 +327,18 @@ function RouteEdge({ id, data, label, markerEnd, style }: EdgeProps<Edge<RouteDa
   );
 }
 
-const EDGE_TYPES = { track: TrackEdge, across: AcrossEdge, route: RouteEdge };
+/** An edge with no route of its own: React Flow's smooth step path. */
+function StepEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, label, markerEnd, style }: EdgeProps<Edge<Style>>) {
+  const [path, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+  return (
+    <>
+      <Line id={id} path={path} markerEnd={markerEnd} style={style} data={data!} />
+      {label && <Label x={labelX} y={labelY} text={label} colour={data!.labelColour ?? data!.colour} faded={data!.faded} centred />}
+    </>
+  );
+}
 
-/** The glow an edge pointed at is drawn with: a halo in its own colour. */
-const GLOW = "naavik-canvas-glow";
+const EDGE_TYPES = { track: TrackEdge, across: AcrossEdge, route: RouteEdge, step: StepEdge };
 
 /** What is pointed at: an edge, or a node and its edges. */
 type Focus = { edge: string } | { node: string } | null;
@@ -315,15 +346,15 @@ type Focus = { edge: string } | { node: string } | null;
 function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: Point) => Point): Edge {
   const colour = EDGE_COLOURS[edge.kind];
   const width = edge.kind === "order" ? 2.5 : 2;
-  const route = edge.route ? { points: edge.route.map(follow), colour, faded } : undefined;
+  const route = edge.route ? { points: edge.route.map(follow), colour, faded, lit } : undefined;
   return {
     id: edge.id,
     source: edge.source,
     target: edge.target,
     sourceHandle: `s-${edge.from}`,
     targetHandle: `t-${edge.to}`,
-    type: edge.track ? "track" : edge.across ? "across" : route ? "route" : "smoothstep",
-    data: edge.track ? { track: edge.track, colour, faded } : edge.across ? { across: edge.across, colour, faded } : route,
+    type: edge.track ? "track" : edge.across ? "across" : route ? "route" : "step",
+    data: edge.track ? { track: edge.track, colour, faded, lit } : edge.across ? { across: edge.across, colour, faded, lit } : route ?? { colour, faded, lit, labelColour: edge.kind === "order" ? EDGE_COLOURS.reads : colour },
     zIndex: lit ? 2000 : 1000,
     label: edge.label,
     labelShowBg: true,
@@ -337,7 +368,6 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: 
       strokeWidth: width,
       strokeDasharray: DASHES[edge.kind],
       opacity: faded ? 0.2 : 1,
-      filter: lit ? `url(#${GLOW})` : undefined,
     },
   };
 }
@@ -529,22 +559,6 @@ export default function SessionCanvas({
           proOptions={{ hideAttribution: true }}
         >
           <Background gap={24} />
-          <svg width={0} height={0} style={{ position: "absolute" }} aria-hidden>
-            <defs>
-              {/* A halo in the edge's own colour behind it: brightening a colour
-                  washes the pale ones (the run order's grey) out on a light page.
-                  Its region is in the canvas's units: one sized by a straight
-                  line's bounds (none across it) would draw nothing. */}
-              <filter id={GLOW} filterUnits="userSpaceOnUse" x={-100000} y={-100000} width={200000} height={200000}>
-                <feGaussianBlur in="SourceGraphic" stdDeviation={3} result="glow" />
-                <feMerge>
-                  <feMergeNode in="glow" />
-                  <feMergeNode in="glow" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-            </defs>
-          </svg>
           <Controls showInteractive={false} />
           <Panel position="top-right">
             <Button

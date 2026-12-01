@@ -13,6 +13,8 @@ import { useDomain, useDomainChange } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
+import { LoadOlder, useRecent } from "../../ui/recent";
+import { useFileTimes } from "../configs/fileTimes";
 import { FILE_QUERIES } from "../sessions/SessionList";
 import { type Campaign, usedBy } from "./campaigns";
 
@@ -85,6 +87,20 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** Shared components, a week at a time, each with what uses it. */
+export function SharedComponents({ paths, users }: { paths: string[]; users: (path: string) => string[] }) {
+  const times = useFileTimes();
+  const { shown, older, showOlder } = useRecent(paths, times);
+  return (
+    <>
+      {shown.map((path) => (
+        <SharedComponent key={path} path={path} users={users(path)} />
+      ))}
+      <LoadOlder older={older} onClick={showOlder} />
+    </>
+  );
+}
+
 /** A shared component and the sessions and missions that use it. */
 export function SharedComponent({ path, users }: { path: string; users: string[] }) {
   return (
@@ -127,6 +143,8 @@ function MoveIntoCampaign({ files, campaigns }: { files: string[]; campaigns: Ca
   const queries = useQueryClient();
   const [picked, setPicked] = useState<string[]>([]);
   const [target, setTarget] = useState<string | null>(null);
+  const times = useFileTimes();
+  const { shown, older, showOlder } = useRecent(files, times);
   const names = [...new Set([...campaigns.map((campaign) => campaign.name), "scratch"])].sort();
   const request = { paths: picked, campaign: target ?? "" };
   const reset = () => {
@@ -137,11 +155,12 @@ function MoveIntoCampaign({ files, campaigns }: { files: string[]; campaigns: Ca
     <Stack gap="sm">
       <Checkbox.Group value={picked} onChange={(value) => { setPicked(value); reset(); }} aria-label="Files in no campaign">
         <Stack gap={4}>
-          {files.map((file) => (
+          {shown.map((file) => (
             <Checkbox key={file} value={file} label={<Code>{file}</Code>} size="xs" />
           ))}
         </Stack>
       </Checkbox.Group>
+      <LoadOlder older={older} onClick={showOlder} />
       <Group align="end">
         <Select label="Into the campaign" placeholder="pick a campaign" data={names} value={target} onChange={(value) => { setTarget(value); reset(); }} w={240} />
         <Button variant="default" disabled={picked.length === 0 || target === null} loading={plan.isPending}
@@ -187,9 +206,7 @@ function OutsideCampaigns({ campaigns }: { campaigns: Campaign[] }) {
             no shared components at the repository's root yet: share one from a session (Share across campaigns)
           </Text>
         ) : (
-          outside.data.shared_components.map((path) => (
-            <SharedComponent key={path} path={path} users={usedBy(files, references, path)} />
-          ))
+          <SharedComponents paths={outside.data.shared_components} users={(path) => usedBy(files, references, path)} />
         )}
       </Stack>
       {outside.data.in_no_campaign.length > 0 && (

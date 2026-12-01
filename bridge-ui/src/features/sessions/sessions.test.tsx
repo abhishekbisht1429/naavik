@@ -13,7 +13,7 @@ import { type ConfigFile, countsByType, folderOf, nameOf, sessionFolders, typeLa
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
 
 function file(path: string, extra: Partial<ConfigFile> = {}): ConfigFile {
-  return { path, kind: "session", problem: null, session_type: "training", ...extra };
+  return { path, kind: "session", problem: null, session_type: "training", modified: null, ...extra };
 }
 
 const FILES: ConfigFile[] = [
@@ -181,4 +181,20 @@ test("a repository that cannot be read says so", async () => {
   );
   const window = await openSessions();
   expect(await within(window).findByText("not a git repository")).toBeTruthy();
+});
+
+test("a campaign's sessions are a week's at first; Load older shows the rest, and a name typed finds them all", async () => {
+  const old = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
+  const recent = new Date().toISOString();
+  renderAt("/campaigns/vit", repository([file("configs/new.yaml", { modified: recent }), file("configs/old.yaml", { modified: old })]));
+  const window = await openSessions();
+  const list = await within(window).findByLabelText("Sessions");
+  expect(await within(list).findByRole("link", { name: "new" })).toBeTruthy();
+  expect(within(list).queryByRole("link", { name: "old" })).toBeNull();
+  fireEvent.change(within(window).getByLabelText("Filter sessions"), { target: { value: "old" } });
+  expect(within(list).getByRole("link", { name: "old" })).toBeTruthy();
+  fireEvent.change(within(window).getByLabelText("Filter sessions"), { target: { value: "" } });
+  fireEvent.click(within(list).getByRole("button", { name: "Load older (1)" }));
+  expect(within(list).getByRole("link", { name: "old" })).toBeTruthy();
+  expect(within(list).queryByRole("button", { name: /Load older/ })).toBeNull();
 });

@@ -11,6 +11,7 @@ import { useState } from "react";
 import { useDomain, useDomainChange } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
+import { LoadOlder, useRecent } from "../../ui/recent";
 import { type Campaign, lengthLabel } from "../campaigns/campaigns";
 import { type ConfigFile, countsByType, nameOf, sessionFolders, typeLabel } from "./sessions";
 
@@ -110,7 +111,9 @@ export function SessionList({ files, campaign }: { files: ConfigFile[]; campaign
   const [creating, setCreating] = useState(false);
   const counts = countsByType(files);
   const shownTypes = types.data ?? ["training"];
-  const folders = sessionFolders(files, sessionType, filter);
+  // A week of sessions unless asked for older ones; a name typed searches them all.
+  const { shown, older, showOlder } = useRecent(files, (file) => file.modified);
+  const folders = sessionFolders(filter ? files : shown, sessionType, filter);
   return (
     <Stack gap="sm">
       <Group gap="xs" wrap="nowrap">
@@ -164,6 +167,7 @@ export function SessionList({ files, campaign }: { files: ConfigFile[]; campaign
             ))}
           </Stack>
         ))}
+        {!filter && <LoadOlder older={older} onClick={showOlder} />}
       </Stack>
       <Modal opened={creating} onClose={() => setCreating(false)} title="New session" overlayProps={{ blur: 2 }}>
         <NewSession campaign={campaign} types={shownTypes} sessionType={sessionType} onClose={() => setCreating(false)} />

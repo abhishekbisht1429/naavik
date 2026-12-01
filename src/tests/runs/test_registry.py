@@ -153,6 +153,18 @@ def test_runs_are_listed_newest_first_and_unreadable_ones_named(tmp_path):
     assert list_runs(tmp_path / "missing") == ([], [])
 
 
+def test_runs_are_listed_by_state_the_ones_running_apart(tmp_path):
+    from naavik.runs.registry import RUNNING
+
+    running = RunWriter.create(tmp_path, record(new_run_id(now_ms=1_000)))
+    done = RunWriter.create(tmp_path, record(new_run_id(now_ms=2_000)))
+    done.event("finished", status="ok")
+    states = {run.run_id: run.state for run in list_runs(tmp_path)[0]}
+    assert states[running.run_id] == RUNNING and states[done.run_id] != RUNNING
+    assert [run.run_id for run in list_runs(tmp_path, state=RUNNING)[0]] == [running.run_id]
+    assert [run.run_id for run in list_runs(tmp_path, state=states[done.run_id])[0]] == [done.run_id]
+
+
 def test_registries_of_two_machines_merge_by_copying(tmp_path):
     here, there = tmp_path / "here", tmp_path / "there"
     RunWriter.create(here, record()).store_config({"a": 1})

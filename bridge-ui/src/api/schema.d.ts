@@ -301,7 +301,8 @@ export interface paths {
         };
         /**
          * List Runs
-         * @description Every recorded run, newest first.
+         * @description Every recorded run, newest first (`state`: only those in it, such as
+         *     `running`).
          */
         get: operations["list_runs_api_v1_runs_get"];
         put?: never;
@@ -1782,7 +1783,8 @@ export interface components {
          * ConfigFileView
          * @description A config file of the repository (`graph.ConfigFile`): its `kind`
          *     (session, fragment, mission, project, requirements, other, missing), why
-         *     it cannot be used (`problem`), and a session's `session_type`.
+         *     it cannot be used (`problem`), a session's `session_type`, and when it
+         *     was last changed on disk (`modified`, ISO 8601; null: missing).
          */
         ConfigFileView: {
             /** Path */
@@ -1793,6 +1795,8 @@ export interface components {
             problem: string | null;
             /** Session Type */
             session_type: string | null;
+            /** Modified */
+            modified: string | null;
         };
         /**
          * ConfigSourceView
@@ -4514,6 +4518,7 @@ export interface operations {
             query?: {
                 cursor?: string | null;
                 limit?: number;
+                state?: string | null;
             };
             header?: never;
             path?: never;

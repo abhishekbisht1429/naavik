@@ -17,7 +17,7 @@ function campaign(name: string, extra: Partial<Campaign> = {}): Campaign {
 }
 
 function file(path: string, kind: string): ConfigFile {
-  return { path, kind, problem: null, session_type: kind === "session" ? "training" : null };
+  return { path, kind, problem: null, session_type: kind === "session" ? "training" : null, modified: null };
 }
 
 describe("campaigns as the control room shows them", () => {

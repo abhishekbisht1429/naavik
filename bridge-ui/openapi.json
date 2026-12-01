@@ -937,7 +937,7 @@
           "runs"
         ],
         "summary": "List Runs",
-        "description": "Every recorded run, newest first.",
+        "description": "Every recorded run, newest first (`state`: only those in it, such as\n`running`).",
         "operationId": "list_runs_api_v1_runs_get",
         "parameters": [
           {
@@ -964,6 +964,22 @@
               "type": "integer",
               "default": 50,
               "title": "Limit"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
             }
           }
         ],
@@ -4824,6 +4840,17 @@
               }
             ],
             "title": "Session Type"
+          },
+          "modified": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modified"
           }
         },
         "type": "object",
@@ -4831,10 +4858,11 @@
           "path",
           "kind",
           "problem",
-          "session_type"
+          "session_type",
+          "modified"
         ],
         "title": "ConfigFileView",
-        "description": "A config file of the repository (`graph.ConfigFile`): its `kind`\n(session, fragment, mission, project, requirements, other, missing), why\nit cannot be used (`problem`), and a session's `session_type`."
+        "description": "A config file of the repository (`graph.ConfigFile`): its `kind`\n(session, fragment, mission, project, requirements, other, missing), why\nit cannot be used (`problem`), a session's `session_type`, and when it\nwas last changed on disk (`modified`, ISO 8601; null: missing)."
       },
       "ConfigSourceView": {
         "properties": {

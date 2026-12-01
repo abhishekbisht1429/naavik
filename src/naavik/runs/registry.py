@@ -349,8 +349,9 @@ def _read_ranks(run: Run) -> None:
             run.problems.append(f"{path.name} is damaged")
 
 
-def list_runs(root: Path) -> tuple[list[Run], list[str]]:
-    """Every run of a registry, newest first, and what could not be read."""
+def list_runs(root: Path, *, state: str | None = None) -> tuple[list[Run], list[str]]:
+    """Every run of a registry (`state`: only those in it, such as
+    `RUNNING`), newest first, and what could not be read."""
     runs, problems = [], []
     root = Path(root)
     if not root.exists():
@@ -359,9 +360,12 @@ def list_runs(root: Path) -> tuple[list[Run], list[str]]:
         if not is_run_id(directory.name):
             continue
         try:
-            runs.append(read_run(directory))
+            run = read_run(directory)
         except (OSError, ValueError, KeyError) as error:
             problems.append(f"{directory.name}: {type(error).__name__}: {error}")
+            continue
+        if state is None or run.state == state:
+            runs.append(run)
     return runs, problems
 
 

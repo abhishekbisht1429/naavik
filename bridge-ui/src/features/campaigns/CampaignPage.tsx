@@ -10,12 +10,14 @@ import { useDomain, usePaged } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
+import { LoadOlder, useRecent } from "../../ui/recent";
 import { StateBadge } from "../../ui/StateBadge";
+import { useFileTimes } from "../configs/fileTimes";
 import { REFRESH_MS } from "../missions/MissionsPage";
 import { nameOf } from "../sessions/sessions";
 import { SessionList } from "../sessions/SessionList";
 import { type Campaign, usedBy } from "./campaigns";
-import { SharedComponent } from "./CampaignsPage";
+import { SharedComponents } from "./CampaignsPage";
 
 function NewMission({ campaign, onClose }: { campaign: Campaign; onClose: () => void }) {
   const navigate = useNavigate();
@@ -52,6 +54,8 @@ function NewMission({ campaign, onClose }: { campaign: Campaign; onClose: () => 
 
 function Missions({ campaign }: { campaign: Campaign }) {
   const [creating, setCreating] = useState(false);
+  const times = useFileTimes();
+  const { shown, older, showOlder } = useRecent(campaign.missions, times);
   return (
     <Stack gap="sm">
       <Group>
@@ -70,11 +74,12 @@ function Missions({ campaign }: { campaign: Campaign }) {
             no mission files yet
           </Text>
         )}
-        {campaign.missions.map((path) => (
+        {shown.map((path) => (
           <AnchorLink key={path} to="/mission-files/$" params={{ _splat: path }} size="sm">
             {nameOf(path)} <Code fz="xs">{path}</Code>
           </AnchorLink>
         ))}
+        <LoadOlder older={older} onClick={showOlder} />
       </Stack>
       <Modal opened={creating} onClose={() => setCreating(false)} title="New mission" overlayProps={{ blur: 2 }}>
         <NewMission campaign={campaign} onClose={() => setCreating(false)} />
@@ -101,9 +106,7 @@ function Shared({ campaign }: { campaign: Campaign }) {
           none yet: share a component from one of its sessions (Share in campaign), and the others can include it
         </Text>
       )}
-      {campaign.shared_components.map((path) => (
-        <SharedComponent key={path} path={path} users={usedBy(files, references, path)} />
-      ))}
+      <SharedComponents paths={campaign.shared_components} users={(path) => usedBy(files, references, path)} />
     </Stack>
   );
 }

@@ -35,7 +35,8 @@ from __future__ import annotations
 import os
 from collections import deque
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from typing import Any, Protocol
 
 import yaml
@@ -125,12 +126,14 @@ class ConfigFile:
     """One node: `path` relative to the repository's root, its `kind`, why it
     cannot be used (`problem`; None when it can), and a session's
     `session_type` (None for the other kinds, and a session that does not
-    load)."""
+    load), and when it was last changed on disk (`modified`: ISO 8601, UTC;
+    None for a missing file, or one not on disk)."""
 
     path: str
     kind: str
     problem: str | None = None
     session_type: str | None = None
+    modified: str | None = None
 
 
 @dataclass(frozen=True)
@@ -232,7 +235,8 @@ class _Reading:
                 self.references.append(reference)
                 if reference.target not in self.nodes:
                     waiting.append(reference.target)
-        files = tuple(self._classified(self.nodes[path]) for path in sorted(self.nodes))
+        files = tuple(replace(self._classified(self.nodes[path]), modified=self._modified(path))
+                      for path in sorted(self.nodes))
         kinds = {item.path: item.kind for item in files}
         self._check_references(kinds)
         self._check_cycles()
@@ -300,6 +304,13 @@ class _Reading:
             return []       # loading the session says what is wrong with it
         return [NamedFile(INCLUDES, name, (*at, INCLUDES_KEY, index))
                 for index, name in enumerate(includes) if isinstance(name, str) and name]
+
+    def _modified(self, path: str) -> str | None:
+        try:
+            seconds = os.stat(self._absolute(path)).st_mtime
+        except OSError:
+            return None
+        return datetime.fromtimestamp(seconds, timezone.utc).isoformat()
 
     # -- kinds ------------------------------------------------------------------------------
 

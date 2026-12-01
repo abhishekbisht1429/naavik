@@ -239,10 +239,28 @@ function run(id: string, state = "finished"): Model<"RunSummary"> {
   return { run_id: id, started: "2026-11-27T09:00:00Z", host: "node-1", state, code: null, launch: {} };
 }
 
+/** The runs a listing answers: those in `?state=`, as the bridge filters them. */
+function byState<T extends { state: string }>(url: URL, runs: T[]): T[] {
+  const state = url.searchParams.get("state");
+  return state ? runs.filter((item) => item.state === state) : runs;
+}
+
+test("the runs going now are listed again above all of them", async () => {
+  renderAt("/runs", (url) =>
+    url.pathname === "/api/v1/runs"
+      ? json({ items: byState(url, [run("r1", "running"), run("r2")]), next_cursor: null, registry: "/r", problems: [] })
+      : undefined,
+  );
+  const going = await screen.findByRole("table", { name: "In progress" });
+  expect(within(going).getByText("r1")).toBeTruthy();
+  expect(within(going).queryByText("r2")).toBeNull();
+  expect(within(screen.getByRole("table", { name: "Runs" })).getByText("r2")).toBeTruthy();
+});
+
 test("two runs picked on the runs page are compared", async () => {
   const { router } = renderAt("/runs", (url) => {
     if (url.pathname === "/api/v1/runs") {
-      return json({ items: [run("r1"), run("r2"), run("r3", "failed")], next_cursor: null, registry: "/runs", problems: [] });
+      return json({ items: byState(url, [run("r1"), run("r2"), run("r3", "failed")]), next_cursor: null, registry: "/runs", problems: [] });
     }
     if (url.pathname === "/api/v1/runs/r2/diff/r3") {
       return json({
@@ -313,7 +331,7 @@ test("without the file's text, the config is shown as its parsed value", async (
 
 test("runs picked are compared session by session", async () => {
   const { router } = renderAt("/runs", (url) =>
-    url.pathname === "/api/v1/runs" ? json({ items: [run("r1"), run("r2")], next_cursor: null, registry: "/r", problems: [] }) : undefined,
+    url.pathname === "/api/v1/runs" ? json({ items: byState(url, [run("r1"), run("r2")]), next_cursor: null, registry: "/r", problems: [] }) : undefined,
   );
   const link = await screen.findByRole("link", { name: "Compare sessions" });
   expect(link.getAttribute("data-disabled") ?? link.getAttribute("aria-disabled")).toBeTruthy();

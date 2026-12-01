@@ -43,12 +43,14 @@ router = APIRouter(tags=["sessions"])
 class ConfigFileView(FromDomain):
     """A config file of the repository (`graph.ConfigFile`): its `kind`
     (session, fragment, mission, project, requirements, other, missing), why
-    it cannot be used (`problem`), and a session's `session_type`."""
+    it cannot be used (`problem`), a session's `session_type`, and when it
+    was last changed on disk (`modified`, ISO 8601; null: missing)."""
 
     path: str
     kind: str
     problem: str | None
     session_type: str | None
+    modified: str | None
 
 
 class ReferenceView(ApiModel):

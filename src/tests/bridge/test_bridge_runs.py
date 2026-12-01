@@ -22,6 +22,13 @@ def test_runs_are_listed_newest_first_a_page_at_a_time(recorded, api):
     assert all(item["launch"]["command"] and item["started"] for item in first["items"])
 
 
+def test_runs_are_listed_by_state(recorded, api):
+    _, ids = recorded
+    failed = api.get("/api/v1/runs", params={"state": "failed"}).json()
+    assert [item["run_id"] for item in failed["items"]] == [ids[2]]
+    assert api.get("/api/v1/runs", params={"state": "running"}).json()["items"] == []
+
+
 def test_a_run_is_shown_by_the_start_of_its_id(recorded, api):
     _, (first, *_) = recorded
     body = api.get(f"/api/v1/runs/{first[:-4]}").json()

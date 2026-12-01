@@ -157,6 +157,19 @@ def test_a_named_file_is_read_even_when_ignored_and_a_missing_one_is_a_node(repo
     assert graph.file("nowhere.yaml").problem == "no such file (named by a.yaml)"
 
 
+def test_a_file_says_when_it_was_last_changed_and_a_missing_one_does_not(repository):
+    import os
+    from datetime import datetime, timezone
+
+    write(repository, "a.yaml", {"includes": ["nowhere.yaml"], "session_config": {}})
+    os.utime(repository / "a.yaml", (1_700_000_000, 1_700_000_000))
+
+    graph = graph_of(repository)
+
+    assert datetime.fromisoformat(graph.file("a.yaml").modified) == datetime.fromtimestamp(1_700_000_000, timezone.utc)
+    assert graph.file("nowhere.yaml").modified is None
+
+
 # -- references ------------------------------------------------------------------------------
 
 
