@@ -145,6 +145,34 @@ if plan.saveable:
 - Comments and the text of what did not change are kept in every file
   written, as everywhere else naavik writes YAML.
 
+### Sharing a component: its level
+
+A component's entry can move between three levels without any value
+changing: the session's own file, its campaign's `shared-components/`, and
+the repository's `shared-components/`. A move is a change of the same edit,
+planned, checked and saved as above (all files or none).
+
+| Change | What it writes |
+|---|---|
+| `ShareComponent(entry, SHARED_IN_CAMPAIGN)` | a new fragment `<campaign>/shared-components/<entry>.yaml` holding the entry, included by the session; the entry leaves the session's file |
+| `ShareComponent(entry, SHARED_IN_REPOSITORY, fragment="optim/adamw")` | the same, as `shared-components/optim/adamw.yaml` at the repository's root |
+| `KeepInThisSession(entry)` | the entry, as the session gets it, into the session's own file; an included fragment whose every value is in the entry is no longer included, one holding more stays (the session's values on top) |
+
+```python
+edit = session_edit.start_session_edit("campaigns/vit/sessions/small.yaml", changes=[
+    session_edit.ShareComponent("optimizer", session_edit.SHARED_IN_CAMPAIGN)])
+session_edit.save_session_edit(edit, root=".")   # other sessions of the campaign may now include it
+```
+
+Refused, with the reason: an entry set (even in part) by a file the session
+includes (share it where it is set, or keep it in the session first); a
+fragment that exists (never written over; name another); sharing in the
+campaign for a session outside campaigns; a move and another change of the
+same entry in one edit (save one, then the other). Each change has
+`to_mapping()` / `from_mapping()` (`kind: share_component` /
+`keep_in_this_session`), as a client sends it. A fragment that no session
+includes any more is kept: deleting a file is always yours to do.
+
 ## Where new files go
 
 A [project file](../reference/mission-files.md#the-project-file) may say
