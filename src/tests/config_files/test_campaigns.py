@@ -17,7 +17,7 @@ from naavik.config_files.campaigns import (
     read_campaigns,
 )
 from naavik.config_files.graph import read_config_file_graph
-from naavik.config_files.new_files import project_layout
+from naavik.config_files.new_files import new_campaign, new_mission_file, new_session_file, project_layout
 from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
 from naavik.launcher.actions.missions import compile_mission, compile_session_mission
 from naavik.launcher.actions.reporting import RecordingReporter
@@ -245,3 +245,104 @@ def test_launching_a_session_that_crosses_campaigns_is_refused_before_any_host(t
     with pytest.raises(PlanError, match="campaign b"):
         compile_session_mission(root / "campaigns/a/sessions/s.yaml", None, facts_for=None,
                                 report=RecordingReporter())
+
+
+# -- new files go in a campaign (step 4) -------------------------------------------------------
+
+SETTINGS = {"rng_seed": 0, "sessions_dir": "runs", "components_package": "p", "max_iterations": 1}
+
+
+def test_a_campaign_is_made_with_its_description(tmp_path):
+    root = _repository(tmp_path, {})
+
+    written = new_campaign(root, "vit-scaling", "how ViTs scale")
+
+    assert written.path == str(root / "campaigns/vit-scaling/campaign.yaml")
+    assert read_campaigns(root, Layout()) == [Campaign("vit-scaling", "how ViTs scale", "campaigns/vit-scaling")]
+    with pytest.raises(PlanError, match="exists already"):
+        new_campaign(root, "vit-scaling")
+
+
+@pytest.mark.parametrize("name", ["", "-dash", "a/b", "..", "with space"])
+def test_a_campaign_name_that_is_not_one_folder_name_is_refused(tmp_path, name):
+    root = _repository(tmp_path, {})
+
+    with pytest.raises(PlanError, match="campaign's name"):
+        new_campaign(root, name)
+
+    assert not (root / "campaigns").exists()
+
+
+def test_a_new_session_goes_in_the_default_campaign_made_on_first_use(tmp_path):
+    root = _repository(tmp_path, {})
+
+    written = new_session_file(root, "vit/small", SETTINGS, session_type="analysis")
+
+    assert written.path == str(root / "campaigns/scratch/sessions/vit/small.yaml")
+    assert Path(written.path).read_text().startswith("session_type: analysis\nsession_config:\n")
+    [scratch] = read_campaigns(root, Layout())
+    assert (scratch.name, scratch.problem) == ("scratch", None) and scratch.description
+    # Made once: the next file finds it.
+    assert new_session_file(root, "other", SETTINGS).path == str(root / "campaigns/scratch/sessions/other.yaml")
+
+
+def test_a_new_session_goes_in_the_campaign_named_which_must_exist(tmp_path):
+    root = _repository(tmp_path, {"naavik-project.yaml": "layout: {campaigns: research}\n"})
+    new_campaign(root, "vit")
+
+    assert new_session_file(root, "small", SETTINGS, campaign="vit").path == str(
+        root / "research/vit/sessions/small.yaml")
+    with pytest.raises(PlanError, match="no campaign vti"):
+        new_session_file(root, "small", SETTINGS, campaign="vti")
+    assert sorted(path.name for path in (root / "research").iterdir()) == ["vit"]
+
+
+def test_a_new_file_in_a_campaign_that_cannot_be_used_is_refused(tmp_path):
+    root = _repository(tmp_path, {"campaigns/broken/sessions/a.yaml": "x: 1\n"})
+
+    with pytest.raises(PlanError, match="has no campaign.yaml"):
+        new_session_file(root, "small", SETTINGS, campaign="broken")
+
+
+def test_a_refused_file_leaves_no_default_campaign_behind(tmp_path):
+    root = _repository(tmp_path, {})
+    asked = []
+
+    def may_write(file):
+        asked.append(file)
+        if file.endswith("small.yaml"):
+            raise PermissionError(file)
+
+    with pytest.raises(PermissionError):
+        new_session_file(root, "small", SETTINGS, may_write=may_write)
+
+    assert asked == [str(root / "campaigns/scratch/campaign.yaml"), str(root / "campaigns/scratch/sessions/small.yaml")]
+    assert not (root / "campaigns").exists()
+
+
+def test_a_new_mission_goes_in_its_campaign_and_runs_only_its_sessions(tmp_path):
+    root = _repository(tmp_path, {})
+    new_campaign(root, "vit")
+    session = new_session_file(root, "small", SETTINGS, campaign="vit")
+    mission = {"jobs": {"main": {"recipes": [{"config_file": "campaigns/vit/sessions/small.yaml"}]}}}
+
+    written = new_mission_file(root, "sweep", mission, campaign="vit")
+
+    assert written.path == str(root / "campaigns/vit/missions/sweep.yaml")
+    graph = read_config_file_graph(root, REPOSITORY_KINDS)
+    assert graph.file("campaigns/vit/missions/sweep.yaml").kind == "mission"
+    assert [ref.target for ref in graph.uses("campaigns/vit/missions/sweep.yaml")] == [
+        Path(session.path).relative_to(root).as_posix()]
+    with pytest.raises(PlanError, match="runs only its own campaign's sessions"):
+        new_mission_file(root, "elsewhere", mission)          # the default campaign: not vit's sessions
+    assert not (root / "campaigns/scratch/missions").exists()
+
+
+def test_a_new_mission_must_list_its_jobs(tmp_path):
+    root = _repository(tmp_path, {})
+
+    with pytest.raises(PlanError, match="jobs"):
+        new_mission_file(root, "empty", {"name": "x"})
+
+    assert not (root / "campaigns").exists()
+

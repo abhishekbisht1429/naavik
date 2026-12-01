@@ -174,7 +174,7 @@ file of its working tree with `session_config` or `includes` at its top):
 | `POST /session-edits/plan` | a session edit (`{session_file, sources, changes}`, each change an `override` as `POST /configs/resolve` takes them and a `scope`: `this_session`, the session's own file, or `shared`, the file that sets the value now) planned, nothing written: each change's `file` and the other sessions and missions it reaches (`shared_with`), `would_write` (each file's new text), `problems`, every affected session's `checks` (with the repository's code in its own process), `saveable` |
 | `POST /session-edits` | the edit saved: every file of its plan or none (`201`, each `path` and `sha256`); refused unless saveable (`422 invalid`, or `409 conflict` when a file changed since the edit started), and for a file the editor never writes (`403 not_writable`) |
 | `/project-layout`, `/session-types` | where new session and mission files go (the project file's `layout`, else `configs` and `missions`); the session types a new session may have |
-| `POST /sessions/new` | a new session file (`{name, session_type, session_config}`) at `<layout.sessions>/<name>.yaml` (`201`); refused (`422 invalid`) for a name leaving the folder, an unregistered type, a `session_config` the session refuses, an existing file |
+| `POST /sessions/new` | a new session file (`{name, session_type, session_config}`) at `<layout.campaigns>/scratch/sessions/<name>.yaml`, the default campaign made on first use (`201`); refused (`422 invalid`) for a name leaving the folder, an unregistered type, a `session_config` the session refuses, an existing file |
 
 Every path is the repository's: one leading out of it, through `..`, a
 link or an include, is refused (`403` `path_outside`; an include, `422`
@@ -256,8 +256,8 @@ as they are needed: nothing is open at first, and a strip on each edge
 shows the windows that can show something now (an icon each, named on
 hover, also **Alt+1..9**; **Esc** or the button again closes it; its menu moves it to
 another edge). On the left **Sessions** (the repository's sessions by type
-and folder, filtered by name; **New session**, written where the project's
-`layout.sessions` says) and **Missions** (**Launched** | **Mission files**;
+and folder, filtered by name; **New session**, written in the default campaign,
+`scratch`) and **Missions** (**Launched** | **Mission files**;
 **New mission** from a session picked by name); on the right, the full
 height, **Changes** (a session edit's review: it opens by itself) and
 **Operations**; at the bottom **Run records** (the runs the

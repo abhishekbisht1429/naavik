@@ -240,11 +240,11 @@ def test_files_are_written_all_or_none(tmp_path):
 def test_new_sessions_go_where_the_project_layout_says(tmp_path):
     root = _repository(tmp_path, {})
     assert project_layout(root) == Layout("configs", "missions")
-    (root / "naavik-project.yaml").write_text("layout: {sessions: experiments/configs}\n")
+    (root / "naavik-project.yaml").write_text("layout: {campaigns: experiments/campaigns}\n")
 
     written = new_session_file(root, "vit/v1.2", SETTINGS, session_type="analysis")
 
-    assert written.path == str(root / "experiments/configs/vit/v1.2.yaml")
+    assert written.path == str(root / "experiments/campaigns/scratch/sessions/vit/v1.2.yaml")
     assert Path(written.path).read_text().startswith("session_type: analysis\nsession_config:\n")
     import hashlib
     assert written.sha256 == hashlib.sha256(Path(written.path).read_bytes()).hexdigest()
@@ -259,7 +259,7 @@ def test_a_new_session_the_caller_may_not_write_is_not_written(tmp_path):
 
     with pytest.raises(PermissionError):
         new_session_file(root, "kept_out", SETTINGS, may_write=may_write)
-    assert not (root / "configs").exists()
+    assert not (root / "campaigns").exists()
 
 
 @pytest.mark.parametrize("name, settings, session_type, error", [
@@ -278,12 +278,13 @@ def test_a_new_session_the_framework_would_refuse_is_not_written(tmp_path, name,
 
 
 def test_a_new_session_never_replaces_a_file(tmp_path):
-    root = _repository(tmp_path, {"configs/taken.yaml": "kept: true\n"})
+    root = _repository(tmp_path, {"campaigns/scratch/campaign.yaml": "",
+                                  "campaigns/scratch/sessions/taken.yaml": "kept: true\n"})
 
     with pytest.raises(PlanError, match="already exists"):
         new_session_file(root, "taken", SETTINGS)
 
-    assert (root / "configs/taken.yaml").read_text() == "kept: true\n"
+    assert (root / "campaigns/scratch/sessions/taken.yaml").read_text() == "kept: true\n"
 
 
 @pytest.mark.parametrize("layout", ["{sessions: /abs}", "{missions: ../up}", "{sessions: .git/hooks}",

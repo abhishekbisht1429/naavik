@@ -160,8 +160,8 @@ def test_new_sessions_go_where_the_project_layout_says(api, repository):
                                                        "session_config": settings})
 
     assert response.status_code == 201, response.text
-    assert response.json()["path"] == "configs/vit/small.yaml"
-    assert (repository / "configs/vit/small.yaml").read_text().startswith("session_type: analysis\n")
+    assert response.json()["path"] == "campaigns/scratch/sessions/vit/small.yaml"
+    assert (repository / "campaigns/scratch/sessions/vit/small.yaml").read_text().startswith("session_type: analysis\n")
     again = api.post("/api/v1/sessions/new", json={"name": "vit/small", "session_config": settings})
     assert (again.status_code, again.json()["code"]) == (422, "invalid")
     (repository / "naavik-project.yaml").write_text("code: {}\nlayout: {missions: plans}\n")

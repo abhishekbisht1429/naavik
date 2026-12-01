@@ -1,5 +1,10 @@
 """New config files, where the project says (`naavik-project.yaml`'s
-`layout`, `launcher.config.schema.Layout`)."""
+`layout`, `launcher.config.schema.Layout`): campaigns, and the session
+and mission files of a campaign (`<layout.campaigns>/<campaign>/sessions/`,
+`.../missions/`). A new file always goes in a campaign: the default one
+(`campaigns.DEFAULT_CAMPAIGN`, made when first used) unless one is named.
+Nothing is ever written over an existing file, and a refusal writes
+nothing."""
 
 from __future__ import annotations
 
@@ -27,27 +32,105 @@ def project_layout(root: str | os.PathLike) -> Layout:
     return parse_project(yaml.safe_load(project_file.read_text(encoding="utf-8")), PROJECT_FILE).layout
 
 
-def new_session_file(root: str | os.PathLike, name: str, session_config: Mapping, *,
-                     session_type: str | None = None,
-                     may_write: Callable[[str], None] | None = None) -> ConfigSource:
-    """Write a new session file in the project's `layout.sessions` folder:
-    `<name>.yaml` (`name` may hold folders, `vit/base`), holding the
-    `session_type` (unless training) and `session_config`. Refused
-    (PlanError), writing nothing, for a name leaving the folder,
-    an unregistered session type, a `session_config` the session would
-    refuse (`normalize_session_config`), or an existing file.
-    `may_write(file)` raises for a file the caller may not write (asked
-    before writing). Returns the file written, with its content's hash."""
+def new_campaign(root: str | os.PathLike, name: str, description: str = "", *,
+                 may_write: Callable[[str], None] | None = None) -> ConfigSource:
+    """Make the campaign `name`: its folder in `layout.campaigns`, with its
+    campaign file holding `description`. Refused (PlanError), writing
+    nothing, for a name that is not one folder name (letters, digits,
+    `_ . -`) or a campaign that exists. Returns the campaign file written."""
+    from naavik.config_files.campaigns import CAMPAIGN_FILE, Campaign, campaign_folder, valid_campaign_name
+    from naavik.launcher.errors import PlanError, Problem
+    from naavik.launcher.ports.repository import GitRepository
+
+    if not valid_campaign_name(name):
+        raise PlanError([Problem(f"a campaign's name is one folder name of letters, digits, '_', '.' "
+                                 f"and '-', starting with a letter or digit; got {name!r}")])
+    if not isinstance(description, str):
+        raise PlanError([Problem("a campaign's description is text")])
+    repository = Path(GitRepository(root).root)
+    folder = repository / campaign_folder(project_layout(repository), name)
+    if folder.exists():
+        raise PlanError([Problem(f"the campaign {name} exists already ({folder})")])
+    target = folder / CAMPAIGN_FILE
+    content = Campaign(name, description, str(folder)).to_mapping()
+    return _write_new({target: content}, may_write)[0]
+
+
+def _write_new(files: Mapping[Path, Mapping], may_write: Callable[[str], None] | None) -> list[ConfigSource]:
+    """Write each new file (none exists), asking `may_write` for every one
+    before writing any."""
     from naavik.config_files import writing
+
+    if may_write is not None:
+        for target in files:
+            may_write(str(target))
+    written = []
+    for target, content in files.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        written.append(ConfigSource(str(target), writing.replace_file(str(target), writing.mapping_text(content),
+                                                                      None), None))
+    return written
+
+
+def _in_campaign(repository: Path, campaign: str, folder: str, name: str, what: str) -> tuple[Path, dict[Path, Mapping]]:
+    """Where the new file `name` (with '/' between folders) of the campaign
+    goes, in its `folder` (`sessions`, `missions`), and the campaign file to
+    write first when the default campaign is not made yet. Refused for a
+    name leaving the folder, a campaign that does not exist (other than the
+    default) or cannot be used, or an existing file."""
+    from naavik.config_files.campaigns import (
+        CAMPAIGN_FILE,
+        DEFAULT_CAMPAIGN,
+        Campaign,
+        campaign_folder,
+        read_campaigns,
+        valid_campaign_name,
+    )
+    from naavik.launcher.errors import PlanError, Problem
+
+    parts = name.removesuffix(".yaml").split("/") if isinstance(name, str) else []
+    if not parts or any(part in ("", ".", "..") for part in parts) or name.startswith("/"):
+        raise PlanError([Problem(f"a new {what}'s name is a file name inside the {folder} folder, "
+                                 f"with '/' between folders (such as 'vit/base'); got {name!r}")])
+    if not valid_campaign_name(campaign):
+        raise PlanError([Problem(f"{campaign!r} is not a campaign's name")])
+    layout = project_layout(repository)
+    first: dict[Path, Mapping] = {}
+    known = {item.name: item for item in read_campaigns(repository, layout)}
+    if campaign not in known:
+        if campaign != DEFAULT_CAMPAIGN:
+            raise PlanError([Problem(f"there is no campaign {campaign} (campaigns: "
+                                     f"{', '.join(sorted(known)) or 'none'}); make it first")])
+        home = repository / campaign_folder(layout, campaign)
+        first[home / CAMPAIGN_FILE] = Campaign(
+            campaign, "The default campaign: new files go here when no campaign is named.", str(home)).to_mapping()
+    elif known[campaign].problem is not None:
+        raise PlanError([Problem(known[campaign].problem)])
+    target = repository / campaign_folder(layout, campaign) / folder / Path(*parts[:-1], f"{parts[-1]}.yaml")
+    if target.exists():
+        raise PlanError([Problem(f"{target} already exists; a new {what} never replaces a file")])
+    return target, first
+
+
+def new_session_file(root: str | os.PathLike, name: str, session_config: Mapping, *,
+                     session_type: str | None = None, campaign: str | None = None,
+                     may_write: Callable[[str], None] | None = None) -> ConfigSource:
+    """Write a new session file in a campaign's `sessions/` folder:
+    `<name>.yaml` (`name` may hold folders, `vit/base`), holding the
+    `session_type` (unless training) and `session_config`. `campaign`:
+    its campaign (None: the default one, made when first used). Refused
+    (PlanError), writing nothing, for a name leaving the folder, a
+    campaign that does not exist, an unregistered session type, a
+    `session_config` the session would refuse (`normalize_session_config`),
+    or an existing file. `may_write(file)` raises for a file the caller
+    may not write (asked for every file before any is written). Returns the
+    session file written, with its content's hash."""
+    from naavik.config_files.campaigns import DEFAULT_CAMPAIGN, SESSIONS_FOLDER
     from naavik.launcher.errors import PlanError, Problem
     from naavik.launcher.ports.repository import GitRepository
     from naavik.session.config import TRAINING_SESSION_TYPE, normalize_session_config, normalize_session_type
     from naavik.session.registry import registered_session_types
 
-    parts = name.removesuffix(".yaml").split("/") if isinstance(name, str) else []
-    if not parts or any(part in ("", ".", "..") for part in parts) or name.startswith("/"):
-        raise PlanError([Problem(f"a new session's name is a file name inside the sessions folder, "
-                                 f"with '/' between folders (such as 'vit/base'); got {name!r}")])
     kind = normalize_session_type(session_type or TRAINING_SESSION_TYPE)
     if kind not in registered_session_types():
         raise PlanError([Problem(f"session_type {kind!r} is not registered; registered: "
@@ -57,13 +140,40 @@ def new_session_file(root: str | os.PathLike, name: str, session_config: Mapping
     except (TypeError, ValueError) as error:
         raise PlanError([Problem(f"session_config: {error}")]) from None
     repository = Path(GitRepository(root).root)
-    target = repository / project_layout(repository).sessions / Path(*parts[:-1], f"{parts[-1]}.yaml")
-    if target.exists():
-        raise PlanError([Problem(f"{target} already exists; a new session never replaces a file")])
+    target, first = _in_campaign(repository, campaign or DEFAULT_CAMPAIGN, SESSIONS_FOLDER, name, "session")
     content = ({} if kind == TRAINING_SESSION_TYPE else {"session_type": kind}) | {
         "session_config": dict(session_config)}
-    if may_write is not None:
-        may_write(str(target))
-    target.parent.mkdir(parents=True, exist_ok=True)
-    return ConfigSource(str(target), writing.replace_file(str(target), writing.mapping_text(content), None),
-                        None)
+    return _write_new({**first, target: content}, may_write)[-1]
+
+
+def new_mission_file(root: str | os.PathLike, name: str, mission: Mapping, *, campaign: str | None = None,
+                     may_write: Callable[[str], None] | None = None) -> ConfigSource:
+    """Write a new mission file in a campaign's `missions/` folder:
+    `<name>.yaml` (`name` may hold folders), holding `mission`, which lists
+    its `jobs`. `campaign`: its campaign (None: the default one, made when
+    first used). Refused (PlanError), writing nothing, for a name leaving
+    the folder, a campaign that does not exist, a mapping without `jobs`, a
+    session it runs from another campaign (only the campaign's own:
+    `campaigns.campaign_problems`), or an existing file. `may_write` as in
+    `new_session_file`. Returns the mission file written."""
+    from naavik.config_files.campaigns import DEFAULT_CAMPAIGN, MISSIONS_FOLDER, campaign_of
+    from naavik.config_files.graph import RUNS
+    from naavik.launcher.config.config_file_kinds import MISSION_FILES, is_mission_mapping
+    from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
+    from naavik.launcher.ports.repository import GitRepository
+
+    if not is_mission_mapping(mission):
+        raise PlanError([Problem("a mission file lists its jobs under 'jobs'", ProblemKind.MISSING_KEY,
+                                 Location(path=("jobs",)))])
+    repository = Path(GitRepository(root).root)
+    chosen = campaign or DEFAULT_CAMPAIGN
+    target, first = _in_campaign(repository, chosen, MISSIONS_FOLDER, name, "mission")
+    layout = project_layout(repository)
+    path = target.relative_to(repository).as_posix()
+    crossing = [named.name for named in MISSION_FILES.references(path, mission)
+                if named.relation is RUNS and campaign_of(named.name, layout) != chosen]
+    if crossing:
+        raise PlanError([Problem(f"a mission of campaign {chosen} runs only its own campaign's sessions "
+                                 f"(in {layout.campaigns}/{chosen}/); it names {', '.join(crossing)}",
+                                 ProblemKind.INVALID_VALUE)])
+    return _write_new({**first, target: dict(mission)}, may_write)[-1]

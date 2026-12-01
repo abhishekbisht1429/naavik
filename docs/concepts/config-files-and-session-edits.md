@@ -158,10 +158,22 @@ layout:
   missions: missions                    # the default: missions outside campaigns
 ```
 
-`naavik.config_files.new_files.new_session_file(root, name, session_config,
-session_type=...)` writes `layout.sessions/<name>.yaml`: a minimal session,
-its `session_config` checked as a session checks it; an existing file is
-refused. The control room's **New session** uses it.
+New files always go in a campaign (`naavik.config_files.new_files`):
+
+- `new_campaign(root, name, description)` makes `<layout.campaigns>/<name>/`
+  with its `campaign.yaml`; an existing campaign is refused.
+- `new_session_file(root, name, session_config, session_type=...,
+  campaign=...)` writes `<campaign>/sessions/<name>.yaml`: a minimal
+  session, its `session_config` checked as a session checks it.
+- `new_mission_file(root, name, mission, campaign=...)` writes
+  `<campaign>/missions/<name>.yaml`; it lists `jobs`, and runs only its own
+  campaign's sessions.
+
+Without `campaign`, a file goes in the default campaign, `scratch`, made
+(with its `campaign.yaml`) when first used; any other campaign must exist.
+An existing file is never replaced, `may_write(file)` is asked for every
+file before any is written, and a refusal writes nothing. The control
+room's **New session** uses `new_session_file`.
 
 ## In the control room
 
