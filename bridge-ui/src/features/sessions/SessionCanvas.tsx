@@ -38,7 +38,6 @@ import { type CSSProperties,
 import { keyTip, needsTip, outputTip, type PinTip, reachOf } from "./pinTips";
 import { rerouteMoved, type RoutedWire } from "./orthogonal";
 import type { Point } from "./routes";
-import { styleNonce } from "../../ui/nonce";
 import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, FRAME_INNER_GAP, isFrame, MARKER, routingShapes,
   type RunMarker, type Side } from "./canvas";
 import { type Category, type Pin, type PinState, type Wiring } from "./wiring";
@@ -48,7 +47,6 @@ type Data = {
   /** A panel drawn tightened round what is in it: how far its origin moved for that. */
   shift?: { x: number; y: number };
   onOpen: (node: CanvasNode) => void;
-  editing?: boolean;
   /** A frame or an area made larger: kept, as a drag is. */
   onResized?: (id: string, placed: Placed) => void;
 };
@@ -74,10 +72,9 @@ export interface FillerChoice {
   group: string;
 }
 
-/** What the nodes need to draw their pins and roles (edit mode, and roles read-only). */
+/** What the nodes need to draw their pins and roles. */
 export interface CanvasWiring {
   wiring: Wiring;
-  editing: boolean;
   /** An input pin clicked: `consumer`'s pin `pin`. */
   onPin: (consumer: string, pin: Pin) => void;
   /** The fillers a role's selector offers, for a category. */
@@ -154,7 +151,7 @@ const KEY_PIN = 8;
  * (grey: by a component of its name; cyan: by a role) or by nothing (red). */
 function Pins({ node }: { node: CanvasNode }) {
   const context = useContext(WiringContext);
-  if (!context?.editing) return null;
+  if (!context) return null;
   // A role nothing fills has no pins of its own; its wires start at its output.
   const pins = node.kind === "role" ? [] : context.wiring.pins.get(node.id) ?? [];
   const output = context.wiring.categories.has(node.id) || node.kind === "role";
@@ -204,7 +201,7 @@ function Pins({ node }: { node: CanvasNode }) {
   );
 }
 
-/** A role's title and its selector (a read-only line out of edit mode). */
+/** A role's title and its selector. */
 function RoleSelector({ role, category, filler, onOpen }: {
   role: string; category: Category; filler: string | null;
   /** A role nothing fills: its title opens it (what it is, what may fill it). */
@@ -222,15 +219,9 @@ function RoleSelector({ role, category, filler, onOpen }: {
   return (
     <Stack gap={2} className="nodrag" onClick={(event) => event.stopPropagation()}>
       {onOpen ? <UnstyledButton aria-label={`Open role ${role}`} onClick={onOpen}>{title}</UnstyledButton> : title}
-      {context.editing ? (
-        <Select size="xs" aria-label={`Fill the role ${role}`} placeholder="choose what fills it" value={current}
-          data={groupedChoices(context.choices(category), current, filler)} searchable comboboxProps={{ withinPortal: true }}
-          onChange={(value) => value && value !== current && context.onChoose(role, value)} />
-      ) : onOpen ? (
-        <UnstyledButton onClick={onOpen} tabIndex={-1}><Text size="xs" c="red">nothing fills it</Text></UnstyledButton>
-      ) : (
-        <Text size="xs" c={filler ? undefined : "red"}>{filler ?? "nothing fills it"}</Text>
-      )}
+      <Select size="xs" aria-label={`Fill the role ${role}`} placeholder="choose what fills it" value={current}
+        data={groupedChoices(context.choices(category), current, filler)} searchable comboboxProps={{ withinPortal: true }}
+        onChange={(value) => value && value !== current && context.onChoose(role, value)} />
     </Stack>
   );
 }
@@ -386,7 +377,7 @@ function RunOrder({ data }: NodeProps<Node<Data>>) {
 }
 
 /** A handle on every side, to and from (an edge picks its sides): never
- * connected by hand (edit mode wires pins). */
+ * connected by hand (pins are). */
 function Handles() {
   return (
     <>
@@ -538,11 +529,9 @@ function FrameRole({ role, filler }: { role: string; filler: string }) {
   return (
     <Group gap={4} wrap="nowrap" className="nodrag" onClick={(event) => event.stopPropagation()}>
       <Text size="xs" fw={700} c="cyan" style={{ whiteSpace: "nowrap" }}>role · {role}</Text>
-      {context.editing && (
-        <Select size="xs" w={170} aria-label={`Fill the role ${role}`} value={`instance:${filler}`}
-          data={groupedChoices(context.choices("hook"), `instance:${filler}`, filler)} searchable comboboxProps={{ withinPortal: true }}
-          onChange={(value) => value && value !== `instance:${filler}` && context.onChoose(role, value)} />
-      )}
+      <Select size="xs" w={170} aria-label={`Fill the role ${role}`} value={`instance:${filler}`}
+        data={groupedChoices(context.choices("hook"), `instance:${filler}`, filler)} searchable comboboxProps={{ withinPortal: true }}
+        onChange={(value) => value && value !== `instance:${filler}` && context.onChoose(role, value)} />
     </Group>
   );
 }
@@ -836,7 +825,7 @@ export function fittedPanels(nodes: CanvasNode[], moved: Moved): Map<string, { s
 /** The nodes React Flow draws: positions relative to their parent, or
  * where they were moved to; never dragged out of their parent; a panel
  * round what is in it (`fittedPanels`). */
-function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => void, editing = false,
+function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => void,
   onResized?: (id: string, placed: Placed) => void): Node<Data>[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const panels = fittedPanels(nodes, moved);
@@ -860,14 +849,12 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
           [Infinity, Infinity]]
         : undefined,
       position: fit ? { x: at.x + fit.shift.x, y: at.y + fit.shift.y } : { x: at.x - back.x, y: at.y - back.y },
-      data: { node, onOpen, editing, onResized, ...(fit ? { shift: fit.shift } : {}) },
+      data: { node, onOpen, onResized, ...(fit ? { shift: fit.shift } : {}) },
       // A panel as large as what is in it; a frame or tier keeps the size it was made (never below its laid-out one).
       width: fit ? fit.width : Math.max(node.width, placed?.width ?? 0),
       height: fit ? fit.height : Math.max(node.height, placed?.height ?? 0),
-      // In edit mode a component written in the session is wired by drawing from it.
-      connectable: editing,
       // Only a component the session writes is removed (Delete), never a default, the settings or an area.
-      deletable: editing && node.entry !== undefined && node.kind !== "settings" && !area,
+      deletable: node.entry !== undefined && node.kind !== "settings" && !area,
       zIndex: area ? 0 : 10,
     };
   });
@@ -881,7 +868,6 @@ export default function SessionCanvas({
   edges,
   onOpen,
   bar,
-  editing = false,
   wiring,
   onWire,
   onRemove,
@@ -895,13 +881,11 @@ export default function SessionCanvas({
   nodes: CanvasNode[];
   edges: CanvasEdge[];
   onOpen: (node: CanvasNode) => void;
-  /** Edit mode: pins wired by dragging an output onto an input, components removed with Delete. */
-  editing?: boolean;
-  /** Each component's pins and the roles (drawn in edit mode; roles also read-only). */
+  /** Each component's pins and the roles. */
   wiring?: CanvasWiring;
   /** `filler`'s output dropped on `consumer`'s pin `pin` (only where it fits). */
   onWire?: (filler: string, consumer: string, pin: string) => void;
-  /** Nodes deleted (Delete or Backspace) in edit mode. */
+  /** Nodes deleted (Delete or Backspace). */
   onRemove?: (ids: string[]) => void;
   /** Dependencies just added, each for its consumer: drawn above it (once, as if moved there). */
   addedFor?: Record<string, string>;
@@ -1030,8 +1014,8 @@ export default function SessionCanvas({
     return withGrown({ ...items, [id]: placed }, smaller ? id : undefined);
     });
   }, [keep, withGrown, nodes, onLayoutAction, session]);
-  const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen, editing, onResized));
-  useEffect(() => setShown(drawn(nodes, moved, onOpen, editing, onResized)), [nodes, moved, onOpen, editing, onResized, setShown]);
+  const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen, onResized));
+  useEffect(() => setShown(drawn(nodes, moved, onOpen, onResized)), [nodes, moved, onOpen, onResized, setShown]);
   // Only while dragged: a parent cannot be made smaller than a child that grows it.
   const onNodeDragStart = useCallback((_event: unknown, node: Node<Data>, dragged: Node<Data>[]) => {
     const ids = new Set([node.id, ...dragged.map((item) => item.id)]);
@@ -1194,13 +1178,10 @@ export default function SessionCanvas({
         style={{ flex: 1, minHeight: 420 }}
         aria-label="Session canvas"
         role="figure"
-        data-editing={editing || undefined}
+        className="session-canvas"
       >
         <RunOrderContext.Provider value={runOrder}>
         <WiringContext.Provider value={wiring ?? null}>
-        {/* While editing, edges (drawn over the nodes, and more of them at the one pointed at) let the
-            pointer through to the handles under them; the style takes the page's nonce, as the bridge's policy asks. */}
-        {editing && <style nonce={styleNonce()}>{"[data-editing] .react-flow__edge:not(.keys-line), [data-editing] .react-flow__edge:not(.keys-line) *, [data-editing] .react-flow__edgelabel-renderer * { pointer-events: none !important; }"}</style>}
         <ReactFlow
           nodes={marked}
           edges={lines}
@@ -1218,7 +1199,6 @@ export default function SessionCanvas({
           onNodeMouseEnter={(_event, node) => node.type !== "area" && node.type !== "strip" && setFocus({ node: node.id })}
           onNodeMouseLeave={() => setFocus(null)}
           onInit={(instance) => { flowRef.current = instance; setFlow(instance); }}
-          nodesConnectable={editing}
           // Any handle of the target ends a connection (its side's source handle is drawn over its target one).
           connectionMode={ConnectionMode.Loose}
           isValidConnection={isValidConnection}
@@ -1228,7 +1208,7 @@ export default function SessionCanvas({
             const { filler, consumer, pin } = ends(connection);
             onWire?.(filler, consumer, pin!);
           }}
-          deleteKeyCode={editing ? ["Delete", "Backspace"] : null}
+          deleteKeyCode={["Delete", "Backspace"]}
           onNodesDelete={(deleted) => onRemove?.(deleted.map((node) => node.id))}
           fitView
           minZoom={0.1}

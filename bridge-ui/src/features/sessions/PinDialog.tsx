@@ -1,4 +1,4 @@
-/** An input pin clicked on the canvas (edit mode): what it takes, what
+/** An input pin clicked on the canvas: what it takes, what
  * fills it now and why, and what may fill it -- a component of the session
  * of its category (for this component only, or, unless the dependency is
  * local, for every component through the role of its name), a new one

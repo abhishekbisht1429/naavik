@@ -34,3 +34,10 @@
   position: absolute;
   inset: calc(-1 * var(--pin-reach, 4px));
 }
+/* Edges (drawn over the nodes, and more of them at the one pointed at) let the
+   pointer through to the handles under them; but the keys' lines, which are clicked. */
+.session-canvas .react-flow__edge:not(.keys-line),
+.session-canvas .react-flow__edge:not(.keys-line) *,
+.session-canvas .react-flow__edgelabel-renderer * {
+  pointer-events: none !important;
+}

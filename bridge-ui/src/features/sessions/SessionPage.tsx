@@ -154,7 +154,7 @@ function ComponentDialog({
   onScope: (entry: string, scope: Scope) => void;
   onMove: (move: Move) => void;
   onUndoMove: (entry: string) => void;
-  /** Edit mode: take the component's entry out of the session. */
+  /** Take the component's entry out of the session. */
   onRemove?: () => void;
   onClose: () => void;
 }) {
@@ -484,9 +484,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   });
-  // Edit mode: components added, wired, removed, roles bound, on the canvas.
-  // One mode: the canvas is always editable; what is changed waits in Changes until saved.
-  const editMode = true;
+  // The canvas is always editable (components added, wired, removed, roles bound); what is changed waits in Changes until saved.
   // The Insert picker (for a pin: its category, and the pin to wire the new component to).
   // `into`: a pin the inserted component is wired to; `role`: a role it fills.
   const [picker, setPicker] = useState<{ only?: Category; into?: { consumer: string; pin: string }; role?: string } | null>(null);
@@ -582,7 +580,6 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
   };
   const canvasWiring: CanvasWiring = {
     wiring,
-    editing: editMode,
     onPin: (consumer, pin) => setPinOpen({ consumer, pin }),
     choices: (category) => [
       ...[...wiring.categories].filter(([, kind]) => kind === category).map(([instance]): FillerChoice => (
@@ -676,7 +673,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
             pinsOf: new Map([...wiring.pins].map(([instance, pins]) => [instance, pins.map((pin) => pin.name)])),
           })
         : null,
-    [drawnGraph, drawnFrom, view.path, files.data, overrides, editMode, faulty, wiring],
+    [drawnGraph, drawnFrom, view.path, files.data, overrides, faulty, wiring],
   );
   /** What a red component is called where it is listed to be fixed. */
   const fixName = (instance: string) => (instance === SETTINGS ? "session settings" : instance);
@@ -781,7 +778,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
   return (
     <Stack h="100%" gap={4}>
       {leaving}
-      {editMode && editing && edited.error && (
+      {editing && edited.error && (
         <Alert color="orange" py={4} title="Couldn’t update the canvas" aria-label="Why the edit is not drawn yet">
           <Group gap={8}>
             <Text size="xs">Showing the previous drawing. {issueSummary(String((edited.error as { message?: string }).message ?? edited.error))}</Text>
@@ -837,7 +834,6 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
         >
           <Group align="stretch" wrap="nowrap" style={{ flex: 1, minHeight: 0 }}>
           <div style={{ flex: 1, minWidth: 0 }}><SessionCanvas key={canvasRevision} session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={(node) => (node.kind === "role" && node.role ? setRoleOpen(node.role) : setOpen(node))} bar={bar}
-            editing={editMode}
             wiring={canvasWiring}
             addedFor={addedFor}
             onLayoutAction={(before) => checkpoint(before)}
@@ -875,7 +871,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
           onReset={onReset}
           onMove={onMove}
           onUndoMove={onUndoMove}
-          onRemove={editMode && open.entry && componentOf(open.id) ? () => {
+          onRemove={open.entry && componentOf(open.id) ? () => {
             apply(removal(view.session, current.session, current.components, componentOf(open.id)!));
             setOpen(null);
           } : undefined}

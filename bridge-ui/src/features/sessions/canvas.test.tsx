@@ -641,7 +641,7 @@ test("a component the session does not write has its pins; wiring one writes it 
     ])
     : answer(url, request));
   await canvasNode("logger");
-  // In edit mode the legend says what each wire's look means.
+  // The legend says what each wire's look means.
   fireEvent.click(screen.getByRole("button", { name: "Legend" }));
   const legend = await screen.findByLabelText("Legend");
   expect(within(legend).getByText("filled automatically by the component of its name")).toBeTruthy();
@@ -829,7 +829,7 @@ const catalogEntry = (name: string, kind: string, origin: string, dependencies: 
   deprecated: null, config_schema: {}, dependencies: dependencies.map((item) => ({ ...item, local: false, description: null })),
 });
 
-/** The bridge in edit mode: a small catalog; an edit's graph and session with what it adds. */
+/** The bridge for a session edited: a small catalog; an edit's graph and session with what it adds. */
 function editingBridge(): (url: URL, request: Sent) => Response | undefined {
   const answer = bridge();
   return (url, request) => {
