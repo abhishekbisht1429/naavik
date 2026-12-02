@@ -250,7 +250,8 @@ export function PageTabs() {
             <Menu
               key={tab.id}
               opened={menu === tab.id}
-              onChange={(open) => setMenu(open ? tab.id : null)}
+              // Opened by a right click only (below): a plain click, which selects the tab, must not.
+              onChange={(open) => !open && setMenu(null)}
               position="bottom-start"
             >
               <Menu.Target>

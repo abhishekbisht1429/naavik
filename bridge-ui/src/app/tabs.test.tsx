@@ -147,3 +147,13 @@ test("the open tabs are there again after a reload, and an address from outside 
   await waitFor(() => expect(showing()).toBe("Comparisons"));
   expect(titles()).toEqual(["Run records", "Comparisons"]);
 }, 15_000);
+
+test("a tab's menu opens on a right click, not on the click that selects the tab", async () => {
+  renderAt("/hosts");
+  const tab = await screen.findByRole("tab", { selected: true });
+  fireEvent.click(tab);
+  await new Promise((done) => setTimeout(done, 300));
+  expect(screen.queryByText("Close others")).toBeNull();
+  fireEvent.contextMenu(tab);
+  expect(await screen.findByText("Close others")).toBeTruthy();
+});
