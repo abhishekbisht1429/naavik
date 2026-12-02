@@ -96,11 +96,11 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   // The hooks' tiers as bands around the steps.
   await expect(canvas.getByRole("group", { name: "Outermost tier" })).toBeVisible();
   // A node dragged stays where it was put, in this browser, until the layout is reset.
-  const node = canvas.locator('.react-flow__node[data-id="session-settings"]');
+  const node = canvas.locator('.react-flow__node[data-id="panel-own"]');
   const before = (await node.boundingBox())!;
-  await page.mouse.move(before.x + 10, before.y + 10);
+  await page.mouse.move(before.x + 10, before.y + 6);
   await page.mouse.down();
-  await page.mouse.move(before.x + 130, before.y + 90, { steps: 8 });
+  await page.mouse.move(before.x + 130, before.y + 86, { steps: 8 });
   await page.mouse.up();
   const dragged = (await node.boundingBox())!;
   expect(dragged.x - before.x).toBeGreaterThan(50);
@@ -110,92 +110,27 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   await expect(reset).toBeEnabled();
   await reset.click();
   await expect(reset).toBeDisabled();
-  // A step never leaves the hook around it: dragged right and down, the hook grows with it.
+  // The steps and the frames inside the outermost stay where they are laid out; the outermost takes them all along.
   const step = canvas.locator('.react-flow__node[data-id="integration_train"]');
-  const frameNode = canvas.locator('.react-flow__node[data-id="forward_context"]');
-  const frame = (await frameNode.boundingBox())!;
-  const at = (await step.boundingBox())!;
-  await page.mouse.move(at.x + 8, at.y + 8);
+  const hook = canvas.locator('.react-flow__node[data-id="forward_context"]');
+  const tier = canvas.locator('.react-flow__node[data-id="tier-outermost"]');
+  const offset = async () => {
+    const [inner, outer] = [(await step.boundingBox())!, (await tier.boundingBox())!];
+    return { x: Math.round(inner.x - outer.x), y: Math.round(inner.y - outer.y) };
+  };
+  const inside = await offset();
+  await expect(step).not.toHaveClass(/\bdraggable\b/);
+  await expect(hook).not.toHaveClass(/\bdraggable\b/);
+  const titleBox = (await canvas.getByText("Outermost tier").boundingBox())!;
+  const tierBefore = (await tier.boundingBox())!;
+  await page.mouse.move(titleBox.x + 4, titleBox.y + 4);
   await page.mouse.down();
-  await page.mouse.move(at.x + 300, at.y + 200, { steps: 10 });
+  await page.mouse.move(titleBox.x + 84, titleBox.y + 24, { steps: 8 });
   await page.mouse.up();
-  const kept = (await step.boundingBox())!;
-  const grownFrame = (await frameNode.boundingBox())!;
-  expect(grownFrame.width).toBeGreaterThan(frame.width + 50);
-  expect(kept.x + kept.width).toBeLessThanOrEqual(grownFrame.x + grownFrame.width + 1);
-  expect(kept.y + kept.height).toBeLessThanOrEqual(grownFrame.y + grownFrame.height + 1);
-  // Nor over the frame's `· after` line; nor past its left or its title.
-  const after = (await frameNode.getByText("forward_context · after").boundingBox())!;
-  expect(kept.y + kept.height).toBeLessThanOrEqual(after.y + 1);
-  await page.mouse.move(kept.x + 8, kept.y + 8);
-  await page.mouse.down();
-  await page.mouse.move(kept.x - 900, kept.y - 700, { steps: 10 });
-  await page.mouse.up();
-  const left = (await step.boundingBox())!;
-  expect(left.x).toBeGreaterThanOrEqual(grownFrame.x - 1);
-  expect(left.y).toBeGreaterThan(grownFrame.y + 20);
+  expect((await tier.boundingBox())!.x - tierBefore.x).toBeGreaterThan(50);
+  expect(await offset()).toEqual(inside);
   await reset.click();
   await expect(reset).toBeDisabled();
-  // A frame keeps its look; pointed at, a plus at its bottom-right corner makes it larger.
-  const hook = canvas.locator('.react-flow__node[data-id="forward_context"]');
-  const grow = hook.getByLabel("Resize forward_context").locator("xpath=..");
-  await page.mouse.move(5, 5);
-  await expect(grow).toHaveCSS("opacity", "0");
-  await hook.hover({ position: { x: 20, y: 10 } });
-  await expect(grow).toHaveCSS("opacity", "1");
-  // The frames and bands round it, which grow with it.
-  const boxes = async () => Promise.all((await canvas.locator(".react-flow__node").all()).map(async (item) =>
-    ({ id: await item.getAttribute("data-id"), box: (await item.boundingBox())! })));
-  const contains = (outer: { x: number; y: number; width: number; height: number }, inner: typeof outer) =>
-    outer.x <= inner.x + 1 && outer.y <= inner.y + 1 &&
-    outer.x + outer.width + 1 >= inner.x + inner.width && outer.y + outer.height + 1 >= inner.y + inner.height;
-  const start = (await hook.boundingBox())!;
-  const round = (await boxes()).filter((item) => item.id !== "forward_context" && contains(item.box, start)).map((item) => item.id);
-  const corner = (await grow.boundingBox())!;
-  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(corner.x + 160, corner.y + 120, { steps: 8 });
-  await page.mouse.up();
-  const grown = (await hook.boundingBox())!;
-  expect(grown.width).toBeGreaterThan(start.width + 100);
-  expect(round.length).toBeGreaterThan(0);
-  for (const item of await boxes()) if (round.includes(item.id)) expect(contains(item.box, grown)).toBe(true);
-  // Dragged against its parent's edge, a frame takes the frames round it along.
-  await hook.getByText("forward_context · before").hover();
-  const title = (await hook.getByText("forward_context · before").boundingBox())!;
-  await page.mouse.down();
-  await page.mouse.move(title.x + 200, title.y + 150, { steps: 10 });
-  await page.mouse.up();
-  const carried = (await hook.boundingBox())!;
-  expect(carried.x).toBeGreaterThan(grown.x + 100);
-  for (const item of await boxes()) if (round.includes(item.id)) expect(contains(item.box, carried)).toBe(true);
-  // A frame made smaller takes in what is in it: a frame in it is made smaller too, and stays inside.
-  const smallest = (ids: (string | null)[], all: { id: string | null; box: { width: number; height: number } }[]) =>
-    all.filter((item) => ids.includes(item.id)).sort((a, b) => a.box.width * a.box.height - b.box.width * b.box.height)[0]!.id!;
-  const parentId = smallest(round, await boxes());
-  const parent = canvas.locator(`.react-flow__node[data-id="${parentId}"]`);
-  const drag = async (node: typeof parent, label: string, dx: number, dy: number) => {
-    await node.hover({ position: { x: 20, y: 10 } });
-    const at = (await node.getByLabel(`Resize ${label}`).locator("xpath=..").boundingBox())!;
-    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(at.x + at.width / 2 + dx, at.y + at.height / 2 + dy, { steps: 8 });
-    await page.mouse.up();
-  };
-  await page.setViewportSize({ width: 1600, height: 1400 }); // the corners, once grown, are below the default
-  await drag(parent, parentId, 300, 220);
-  const roomy = (await parent.boundingBox())!;
-  await drag(hook, "forward_context", 240, 170);
-  const big = (await hook.boundingBox())!;
-  expect(big.width).toBeGreaterThan(carried.width + 150);
-  await drag(parent, parentId, -300, -220);
-  const tight = (await parent.boundingBox())!;
-  const taken = (await hook.boundingBox())!;
-  expect(tight.width).toBeLessThan(roomy.width - 150);
-  expect(taken.width).toBeLessThan(big.width - 20);
-  expect(contains(tight, taken)).toBe(true);
-  await page.mouse.move(5, 5);
-  await page.setViewportSize({ width: 1280, height: 720 });
   // Pointing at a step brings out the steps it is linked to.
   const linked = canvas.locator('.react-flow__node[data-id="integration_data"]');
   await step.hover();
@@ -204,7 +139,6 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   await expect(canvas.locator('.react-flow__edge path[style*="opacity: 0.2"]').first()).toBeAttached();
   await page.mouse.move(5, 5);
   await expect(linked).toHaveCSS("outline-style", "none");
-  await reset.click();
   await settings.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Form")).toBeVisible();
@@ -261,6 +195,7 @@ test("components are inserted and wired pin to pin; a role's selector says what 
   const picker = page.getByRole("dialog", { name: "Insert", exact: true });
   // A new component's tab per category; the shared files of the campaign and the repository beside.
   await expect(picker.getByText("In the repository")).toBeVisible();
+  await picker.getByText("Framework", { exact: true }).click();
   await picker.getByRole("tab", { name: "Hooks" }).click();
   await picker.getByRole("button", { name: "timer", exact: true }).click();
   await picker.getByRole("button", { name: "Insert", exact: true }).click();

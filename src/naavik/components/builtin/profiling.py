@@ -18,7 +18,7 @@ from naavik.components import (
     LifecycleHook,
     hook,
 )
-from naavik.components.json_schema import Minimum
+from naavik.components.json_schema import Description, Minimum
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -67,18 +67,27 @@ def _flag(value: Any, name: str) -> bool:
 
 @dataclass
 class ProfilerConfig:
-    activities: list[Activity]
-    start_iteration: Annotated[int, Minimum(1)] = 1
-    warmup: Annotated[int, Minimum(1)] = 1
-    active: Annotated[int, Minimum(1)] = 3
-    wait: Annotated[int, Minimum(0)] = 0
-    repeat: Annotated[int, Minimum(1)] = 1
-    ranks: list[Annotated[int, Minimum(0)]] = (0,)
-    record_shapes: bool = False
-    profile_memory: bool = False
-    with_stack: bool = False
-    summary_sort_by: SortKey | None = None
-    summary_rows: Annotated[int, Minimum(1)] = 25
+    activities: Annotated[list[Activity], Description(
+        "What to record: cpu, cuda, or both (cuda only in a session on a CUDA device).")]
+    start_iteration: Annotated[int, Minimum(1), Description(
+        "The session iteration the first window starts (warms up) on.")] = 1
+    warmup: Annotated[int, Minimum(1), Description(
+        "Iterations the profiler runs, unrecorded, before each window; torch needs at least 1 for accurate "
+        "CUDA timings.")] = 1
+    active: Annotated[int, Minimum(1), Description("Iterations recorded in each window.")] = 3
+    wait: Annotated[int, Minimum(0), Description(
+        "Iterations between one window's end and the next one's start.")] = 0
+    repeat: Annotated[int, Minimum(1), Description("Number of windows.")] = 1
+    ranks: Annotated[list[Annotated[int, Minimum(0)]], Description("The ranks that record.")] = (0,)
+    record_shapes: Annotated[bool, Description("Record the input shapes of each operator.")] = False
+    profile_memory: Annotated[bool, Description("Record tensor memory allocation and release.")] = False
+    with_stack: Annotated[bool, Description(
+        "Record the Python stack of each operator (which of your code ran it). Slower, and makes much "
+        "larger traces.")] = False
+    summary_sort_by: Annotated[SortKey | None, Description(
+        "Column the summary table is sorted by. Default: self_device_time_total with cuda, else "
+        "self_cpu_time_total.")] = None
+    summary_rows: Annotated[int, Minimum(1), Description("Rows in the summary table.")] = 25
 
     def __post_init__(self):
         activities = self.activities

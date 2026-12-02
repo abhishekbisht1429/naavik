@@ -169,7 +169,24 @@ found nowhere is an error listing the modules searched.
 | any other class | absent | The class itself is called on every run, like a function (`builtins.int`) |
 
 `init: {}` and no `init` therefore differ for a class that is not a module.
-Constructor arguments that do not fit are reported when the session is built.
+
+**Checked when the configuration is read.** Planning, `naavik validate`, the
+editor and building the session all read the configuration the same way, and
+refuse what `function` definitely cannot take, without constructing or calling
+anything (a dotted path's module is imported):
+
+- a `function` that cannot be imported, or is not callable (for a class given
+  `init`, whose instances are not callable);
+- `init` for something that is not a class, or that does not fit the
+  constructor's parameters; `training` for something that is not an `nn.Module`;
+- a `kwargs` or `constants` name the called signature has no keyword parameter
+  for (named in the error, `constants.reduce: ...`), and a count of `args`
+  or missing required parameters that cannot bind to it. What is called is a
+  module's `forward`, a constructed instance's `__call__`, or `function` itself.
+
+When Python cannot read a callable's signature (builtins such as `torch.cat`),
+only the call itself finds a mismatch. Tensor types, shapes and what the result
+holds are never checked before the step runs.
 
 `compute` is meant for **stateless** callables: a function, or a class whose
 output depends only on its inputs (`nn.CrossEntropyLoss`, `nn.MSELoss`). A

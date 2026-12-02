@@ -264,7 +264,7 @@ def _check_sessions(sessions: Mapping[str, Mapping]) -> dict:
 
 def _check_component(component: str, values: Mapping, session_type: str,
                      components_package: str | None) -> dict:
-    from naavik.components.config_schema import parse_component_config
+    from naavik.components.config_schema import component_config_problems
     from naavik.components.registry import component_registry
 
     if components_package:
@@ -277,11 +277,7 @@ def _check_component(component: str, values: Mapping, session_type: str,
     registry = component_registry(session_type)
     if component not in registry:
         return {"answer": [f"no component {component!r} is registered for {session_type} sessions"]}
-    try:
-        parse_component_config(registry[component], values)
-    except (TypeError, ValueError) as error:
-        return {"answer": [str(error)]}
-    return {"answer": []}
+    return {"answer": list(component_config_problems(registry[component], values))}
 
 
 def _answer(request: Mapping) -> dict:

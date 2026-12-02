@@ -46,7 +46,7 @@ from naavik.session.state import (
     rng_restore_suppressed,
 )
 from naavik.util import import_all_modules, timestamp_str
-from naavik.components.json_schema import Minimum
+from naavik.components.json_schema import Description, Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -57,9 +57,12 @@ class CheckpointerConfig:
     """The `checkpointer` config (`checkpoint_every` comes from the training
     session's defaults when the entry leaves it out)."""
 
-    checkpoint_every: Annotated[int, Minimum(1)]
-    checkpoints_dir: str | None = None
-    checkpoint_first: bool = False
+    checkpoint_every: Annotated[int, Minimum(1), Description(
+        "Save a checkpoint on every iteration divisible by this (and on the final iteration).")]
+    checkpoints_dir: Annotated[str | None, Description(
+        "Directory the checkpoints are written to. Default: checkpoints under the session directory "
+        "(checkpoints_<suffix> for a second instance).")] = None
+    checkpoint_first: Annotated[bool, Description("Also save on the first iteration.")] = False
     #: Restoring a checkpoint from before this schema: keys the checkpointer
     #: never read are dropped with a warning, so the checkpoint still resumes.
     unknown_keys_dropped_on_restore: ClassVar[bool] = True

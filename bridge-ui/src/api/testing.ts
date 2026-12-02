@@ -57,9 +57,9 @@ export interface Sent {
 
 /** A fake bridge: each request is answered by `answer` from its address
  * (and its method and body: `sent`; several queries and streams run at
- * once, in no fixed order); an address it has no answer for is a 404 in
- * the bridge's shape. */
-export function fakeBridge(answer: (url: URL, sent: Sent) => Response | undefined) {
+ * once, in no fixed order; an answer may come later, a promise); an
+ * address it has no answer for is a 404 in the bridge's shape. */
+export function fakeBridge(answer: (url: URL, sent: Sent) => Response | Promise<Response> | undefined) {
   const asked: URL[] = [];
   const sent: (Sent & { url: URL })[] = [];
   const fetcher = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {

@@ -17,6 +17,7 @@ without importing a project's code into this process, see
 from __future__ import annotations
 
 import inspect
+import os
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -74,6 +75,16 @@ def origin_of(cls: type) -> str:
     return FRAMEWORK_ORIGIN if cls.__module__.split(".")[0] in _FRAMEWORK_PACKAGES else PROJECT_ORIGIN
 
 
+def source_file_of(cls: type) -> str | None:
+    """The Python file defining `cls`, absolute; None when Python cannot
+    tell (a class defined at run time, or in a compiled module)."""
+    try:
+        found = inspect.getsourcefile(cls)
+    except (TypeError, OSError):
+        return None
+    return None if found is None else os.path.abspath(found)
+
+
 @dataclass(frozen=True)
 class ComponentEntry:
     """What the catalog says about one registered component name."""
@@ -99,6 +110,9 @@ class ComponentEntry:
     config_schema: dict[str, Any] = field(repr=False)
     origin: str = "project"
     """`framework` (a class of `naavik` itself) or `project` (the project's own code)."""
+    source_file: str | None = None
+    """The Python file defining the class, as an absolute path; None when
+    Python cannot tell (a class defined at run time, or compiled)."""
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -111,6 +125,7 @@ class ComponentEntry:
             "activates": list(self.activates), "singleton": self.singleton,
             "rank_zero_only": self.rank_zero_only, "deprecated": self.deprecated,
             "config_schema": self.config_schema, "origin": self.origin,
+            "source_file": self.source_file,
         }
 
     @classmethod
@@ -180,6 +195,7 @@ def component_entry(name: str, session_type: str = TRAINING_SESSION_TYPE) -> Com
         group=component_group(cls),
         implementation=f"{cls.__module__}.{cls.__qualname__}",
         origin=origin_of(cls),
+        source_file=source_file_of(cls),
         session_types=tuple(other for other in SESSION_TYPES
                             if component_registry(other).get(name) is cls),
         summary=summary,

@@ -2,30 +2,29 @@
  * which files), a component's dialog to change it (a shared value for
  * this session only, or for every session sharing it; its entry shared in
  * the campaign or across campaigns, or a shared one kept in this session
- * alone), and the Changes
- * window to review the edit, see each affected session's check, and save
+ * alone), and the Changes panel to review the edit, see each affected session's check, and save
  * it -- every file it writes at once, or none. */
 
-import { ActionIcon, Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Radio, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
-import { IconForms, IconPlus, IconRocket } from "@tabler/icons-react";
+import { ActionIcon, Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Paper, Radio, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
+import { IconArrowBackUp, IconArrowForwardUp, IconForms, IconPlus, IconRocket } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { useDomain, useDomainChange, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { CHANGES } from "../../app/windows";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ActionIconLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
-import { useToolWindowContent } from "../../ui/ToolWindowFrame";
-import { freeInstanceName, placeOf } from "../configs/AddComponent";
+import { placeOf } from "../configs/AddComponent";
+import { freeInstanceName } from "../configs/InstanceName";
 import { type CatalogComponent, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
 import { addressOf, changeText, nodeOf, type Override, type Path, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { OperationAction } from "../operations/OperationAction";
-import { type CanvasNode, canvasLayout, componentProblems, GROUP_TITLES, sessionsSharing, SETTINGS } from "./canvas";
+import { type CanvasNode, canvasLayout, componentProblems, GROUP_TITLES, originFiles, sessionsSharing, SETTINGS } from "./canvas";
+import { ComponentFiles } from "./ComponentFiles";
 import { InsertPicker, type SharedFiles } from "./InsertPicker";
 import { PinDialog } from "./PinDialog";
 import { RoleDialog } from "./RoleDialog";
@@ -39,9 +38,27 @@ const SessionCanvas = lazy(() => import("./SessionCanvas"));
 export const PLAN_AFTER_MS = 400;
 
 type ConfigView = Model<"ConfigView">;
+
+/** A short status, with the full planner text kept under Technical details. */
+function issueSummary(message: string): string {
+  const missingKey = /Step\.([^ ]+) reads iteration_context key '([^']+)', which no step or hook writes/.exec(message);
+  if (missingKey) return `${missingKey[1]} needs ${missingKey[2]}, but nothing writes it.`;
+  const missingMapping = /Component '([^']+)' is required but defines a custom constructor/.exec(message);
+  if (missingMapping) return `${missingMapping[1]} needs a top-level component mapping.`;
+  return message.split(/[.!?](?:\s|$)/)[0]?.slice(0, 140) || "The edit could not be checked.";
+}
 export type Scope = "this_session" | "shared";
 /** A component's entry moved: into a shared fragment, or back into the session's own file. */
 export type Move = Model<"ShareComponentView"> | Model<"KeepInThisSessionView">;
+
+type EditSnapshot = {
+  overrides: Override[];
+  scopes: Record<string, Scope>;
+  moves: Move[];
+  includes: string[];
+  addedFor: Record<string, string>;
+  layout: string | null;
+};
 
 /** What `move` does, in words. */
 export function moveText(move: Move): string {
@@ -137,13 +154,19 @@ function ComponentDialog({
   onScope: (entry: string, scope: Scope) => void;
   onMove: (move: Move) => void;
   onUndoMove: (entry: string) => void;
-  /** Edit mode: take the component's entry out of the session. */
+  /** Take the component's entry out of the session. */
   onRemove?: () => void;
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState<Path>(node.entry ?? []);
   const entry = node.entry ? addressOf(node.entry) : null;
   const sharing = node.origin && files ? sessionsSharing(files, node.origin, view.path) : [];
+  // What is wrong with it, as its red badge says; less what the form shows at one of its fields.
+  const atFields = new Set(problems.filter((problem) => entry && problem.location?.path
+    && under(addressOf(problem.location.path as Path), entry)).map((problem) => problem.message));
+  const ownProblems = [...new Set(node.problems ?? [])].filter((problem) => !atFields.has(problem));
+  const implemented = node.component ? catalog.components.get(node.component) : undefined;
+  const meta = useDomain("/api/v1/meta", {}, { staleTime: Infinity });
   return (
     <Modal opened onClose={onClose} size="xl" overlayProps={{ blur: 3 }} title={<Title order={4}>{node.label}</Title>}>
       <Stack>
@@ -164,11 +187,16 @@ function ComponentDialog({
             </Text>
           )}
         </Group>
-        {unwritten && (
-          <Text size="sm" c="dimmed">
-            Not written in the session file: the session gets it as it is. The first value set here writes it.
-          </Text>
+        {ownProblems.length > 0 && (
+          <Alert color="red" title="Needs fixing" aria-label="What needs fixing" p="xs">
+            <Stack gap={2}>
+              {ownProblems.map((problem) => <Text key={problem} size="sm">{problem}</Text>)}
+            </Stack>
+          </Alert>
         )}
+        <ComponentFiles entry={entry} files={node.entry && !unwritten ? [...originFiles(view.session, node.entry)] : []}
+          sessionFile={view.path} unwritten={unwritten} sourceFile={implemented?.source_file}
+          implementation={implemented?.implementation} repository={meta.data?.repository} />
         {entry && !unwritten && (
           <Sharing group={node.group} entry={entry} move={moves.find((move) => move.entry === entry)}
             onMove={onMove} onUndo={() => onUndoMove(entry)} />
@@ -239,6 +267,7 @@ function Review({
   saving,
   saveError,
   onSave,
+  reloadFailed,
   fixFirst = [],
   onDiscard,
   onReset,
@@ -258,6 +287,8 @@ function Review({
   saving: boolean;
   saveError: Parameters<typeof ErrorPanel>[0]["error"] | null;
   onSave: () => void;
+  /** Saved, but the session could not be read again: to read it again. */
+  reloadFailed?: () => void;
   /** Components marked red: saved as they are, said so. */
   fixFirst?: string[];
   onDiscard: () => void;
@@ -314,8 +345,9 @@ function Review({
         ))}
       </List>
       {refused && (
-        <Alert color="red" title="This edit cannot be saved">
-          {refused.message}
+        <Alert color="red" title="Could not check this edit">
+          <Text size="sm">{issueSummary(refused.message)}</Text>
+          <details><summary>Technical details</summary><Text size="xs">{refused.message}</Text></details>
         </Alert>
       )}
       {waiting && (
@@ -329,9 +361,10 @@ function Review({
       {plan && !waiting && (
         <Stack gap={4} aria-label="Checks">
           {plan.problems.map((problem, index) => (
-            <Text key={index} size="sm" c="red">
-              {problem.message}
-            </Text>
+            <div key={index}>
+              <Text size="sm" c="red">{issueSummary(problem.message)}</Text>
+              <details><summary>Technical details</summary><Text size="xs">{problem.message}</Text></details>
+            </div>
           ))}
           {plan.checks.map((check) => (
             <Text key={check.session} size="sm" c={check.problems.length ? "red" : "teal"}>
@@ -341,19 +374,26 @@ function Review({
         </Stack>
       )}
       {saveError && <ErrorPanel error={saveError} title="Nothing was saved" />}
+      {reloadFailed && (
+        <Alert color="orange" title="Saved, but the session could not be read again">
+          <Group justify="space-between">
+            <Text size="sm">The canvas shows the saved edit until the session is read again.</Text>
+            <Button size="xs" variant="light" onClick={reloadFailed}>Read again</Button>
+          </Group>
+        </Alert>
+      )}
       {plan?.writable && !waiting && (fixFirst.length > 0 || !plan.saveable) && (
         <Text size="sm" c="orange" aria-label="Saved with problems">
-          Saving keeps it as it is, to finish later: the session does not build yet
-          {fixFirst.length > 0 ? ` (fix ${fixFirst.join(", ")})` : ""}; launching it waits until it does.
+          You can save this unfinished session. Fix its issues before launching.
         </Text>
       )}
       <Group justify="space-between">
         <Switch size="xs" label="Show source" checked={source} onChange={(event) => setSource(event.currentTarget.checked)} />
         <Group gap="xs">
-          <Button size="xs" variant="default" onClick={onDiscard}>
+          <Button size="xs" variant="default" onClick={onDiscard} disabled={saving || reloadFailed !== undefined}>
             Discard
           </Button>
-          <Button size="xs" onClick={onSave} loading={saving} disabled={waiting || !plan?.writable}>
+          <Button size="xs" onClick={onSave} loading={saving} disabled={waiting || !plan?.writable || reloadFailed !== undefined}>
             Save
           </Button>
         </Group>
@@ -371,15 +411,80 @@ function Review({
   );
 }
 
-function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
+/** The changes one save wrote: taken out of the edit once the session is read again. */
+interface SavedEdit {
+  overrides: Override[];
+  scopes: Record<string, Scope>;
+  moves: Move[];
+  includes: string[];
+}
+
+function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{ isError: boolean }> }) {
+  const [changesOpen, setChangesOpen] = useState(true);
   const [overrides, setOverrides] = useState<Override[]>([]);
   const [scopes, setScopes] = useState<Record<string, Scope>>({});
   const [moves, setMoves] = useState<Move[]>([]);
   // Shared component files the session is about to include (paths from the repository's root).
   const [includes, setIncludes] = useState<string[]>([]);
-  // Edit mode: components added, wired, removed, roles bound, on the canvas.
-  // One mode: the canvas is always editable; what is changed waits in Changes until saved.
-  const editMode = true;
+  const [addedFor, setAddedFor] = useState<Record<string, string>>({});
+  const [history, setHistory] = useState<{ past: EditSnapshot[]; future: EditSnapshot[] }>({ past: [], future: [] });
+  const [canvasRevision, setCanvasRevision] = useState(0);
+  // After a save: its edit stays drawn until the saved session's view and graph are both read again.
+  // `from`: the view it was saved from, which the edit's requests keep until then (none asked again).
+  const [reloading, setReloading] = useState<{ saved: SavedEdit; from: ConfigView; failed: boolean } | null>(null);
+  // The edit as it is now, read once a save's reload ends (what was changed meanwhile is kept).
+  const latest = useRef<SavedEdit>({ overrides, scopes, moves, includes });
+  latest.current = { overrides, scopes, moves, includes };
+  const checkpointQueued = useRef(false);
+  const layoutKey = `naavik.canvas.v1:${view.path}`;
+  const snapshot = (layout = localStorage.getItem(layoutKey)): EditSnapshot =>
+    ({ overrides, scopes, moves, includes, addedFor, layout });
+  /** A click can change several fields; record its prior state only once. */
+  const checkpoint = (layout?: string | null) => {
+    if (checkpointQueued.current) return;
+    checkpointQueued.current = true;
+    queueMicrotask(() => { checkpointQueued.current = false; });
+    const before = snapshot(layout);
+    setHistory((items) => ({ past: [...items.past, before], future: [] }));
+  };
+  const restore = (saved: EditSnapshot) => {
+    setOverrides(saved.overrides);
+    setScopes(saved.scopes);
+    setMoves(saved.moves);
+    setIncludes(saved.includes);
+    setAddedFor(saved.addedFor);
+    if (saved.layout === null) localStorage.removeItem(layoutKey);
+    else localStorage.setItem(layoutKey, saved.layout);
+    setCanvasRevision((value) => value + 1);
+  };
+  const undo = () => {
+    const previous = history.past.at(-1);
+    if (!previous) return;
+    const current = snapshot();
+    setHistory({ past: history.past.slice(0, -1), future: [current, ...history.future] });
+    restore(previous);
+  };
+  const redo = () => {
+    const next = history.future[0];
+    if (!next) return;
+    const current = snapshot();
+    setHistory({ past: [...history.past, current], future: history.future.slice(1) });
+    restore(next);
+  };
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.isContentEditable || target?.closest("input, textarea, [role='textbox']")) return;
+      const back = event.key.toLowerCase() === "z" && !event.shiftKey;
+      const forward = (event.key.toLowerCase() === "z" && event.shiftKey) || event.key.toLowerCase() === "y";
+      if (back && history.past.length) { event.preventDefault(); undo(); }
+      else if (forward && history.future.length) { event.preventDefault(); redo(); }
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  });
+  // The canvas is always editable (components added, wired, removed, roles bound); what is changed waits in Changes until saved.
   // The Insert picker (for a pin: its category, and the pin to wire the new component to).
   // `into`: a pin the inserted component is wired to; `role`: a role it fills.
   const [picker, setPicker] = useState<{ only?: Category; into?: { consumer: string; pin: string }; role?: string } | null>(null);
@@ -401,7 +506,8 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const { catalog } = useCatalog(view.session);
   const queries = useQueryClient();
 
-  const sources = useMemo(() => view.sources.map(({ path, sha256 }) => ({ path, sha256 })), [view]);
+  const sourcesFrom = reloading?.from ?? view;
+  const sources = useMemo(() => sourcesFrom.sources.map(({ path, sha256 }) => ({ path, sha256 })), [sourcesFrom]);
   const edit = useMemo(() => ({ base_file: view.path, sources, overrides, includes }), [view, sources, overrides, includes]);
   const request = useMemo(
     () => ({
@@ -424,10 +530,12 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const edited = useDomainPost("/api/v1/session-edits/execution-graph", editing ? settledEdit : null);
   const drawnGraph = editing && edited.data && resolved.data ? edited.data : graph.data;
   const drawnFrom = drawnGraph === graph.data ? view : current;
+  // The saved session's graph not read: the canvas says so only while it would draw that graph (not an edit's).
+  const graphError = drawnGraph === graph.data ? graph.error : null;
 
-  const onOverride = useCallback((override: Override) => setOverrides((items) => withOverride(items, override)), []);
-  const onReset = useCallback((address: string) => setOverrides((items) => withoutOverride(items, address)), []);
-  const onMove = useCallback((move: Move) => setMoves((items) => [...items.filter((item) => item.entry !== move.entry), move]), []);
+  const onOverride = (override: Override) => { checkpoint(); setOverrides((items) => withOverride(items, override)); };
+  const onReset = (address: string) => { checkpoint(); setOverrides((items) => withoutOverride(items, address)); };
+  const onMove = (move: Move) => { checkpoint(); setMoves((items) => [...items.filter((item) => item.entry !== move.entry), move]); };
   const apply = (changes: Changes) => {
     for (const override of changes.overrides) onOverride(override);
     for (const address of changes.resets) onReset(address);
@@ -452,7 +560,6 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     return wiringOf([...current.components, ...unwritten], current.session, catalog, present);
   }, [current, drawnGraph, catalog, unwritten]);
   // Dependencies added from a pin, each for its consumer (the canvas draws them above it).
-  const [addedFor, setAddedFor] = useState<Record<string, string>>({});
   const componentOf = (instance: string) => current.components.find((item) => item.instance === instance);
   /** The component a change is made to, its entry written first when it is not yet (from the values
    * it has); the same entry written again stays where it is, before what is changed under it. */
@@ -463,14 +570,16 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     if (item) onOverride({ path: addressOf(item.path), value_yaml: JSON.stringify(item.values) });
     return item;
   };
-  const insert = (component: CatalogComponent) => {
-    const added = insertion(component, current.components, current.session, placeOf, freeInstanceName);
+  /** Add `component` under `instance` (named in the picker), else the first free name. */
+  const insert = (component: CatalogComponent, instance?: string) => {
+    const added = insertion(component, current.components, current.session, placeOf,
+      instance === undefined ? freeInstanceName : () => instance);
     apply(added.changes);
+    setAddedFor((items) => ({ ...items, [added.instance]: "" }));
     return added.instance;
   };
   const canvasWiring: CanvasWiring = {
     wiring,
-    editing: editMode,
     onPin: (consumer, pin) => setPinOpen({ consumer, pin }),
     choices: (category) => [
       ...[...wiring.categories].filter(([, kind]) => kind === category).map(([instance]): FillerChoice => (
@@ -488,24 +597,43 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
       }
     },
   };
-  const onUndoMove = useCallback((entry: string) => setMoves((items) => items.filter((item) => item.entry !== entry)), []);
+  const onUndoMove = (entry: string) => { checkpoint(); setMoves((items) => items.filter((item) => item.entry !== entry)); };
   const pending = overrides.length + moves.length + includes.length;
   const discard = () => {
+    checkpoint();
     setOverrides([]);
     setScopes({});
     setMoves([]);
     setIncludes([]);
   };
-  const onSave = () =>
+  /** Read the saved session again, its view and graph together; then take what `saved` wrote out of the
+   * edit. Until then the edit stays drawn; a failed read keeps it, to be read again. */
+  const reload = async (saved: SavedEdit, from: ConfigView) => {
+    setReloading({ saved, from, failed: false });
+    for (const key of FILE_QUERIES) void queries.invalidateQueries({ queryKey: [key] });
+    // Other sessions' graphs (a saved file may be shared): read again when next shown.
+    void queries.invalidateQueries({ queryKey: ["/api/v1/sessions/{path}/execution-graph"], refetchType: "none" });
+    const [read, drawn] = await Promise.all([onSaved(), graph.refetch()]);
+    if (read.isError || drawn.isError) {
+      setReloading({ saved, from, failed: true });
+      return;
+    }
+    const now = latest.current;
+    const left = now.overrides.filter((item) => !saved.overrides.includes(item));
+    setOverrides(left);
+    // A scope stays while a change left is under it, or it was chosen after the save.
+    setScopes(Object.fromEntries(Object.entries(now.scopes).filter(([entry, scope]) =>
+      saved.scopes[entry] !== scope || left.some((item) => under(item.path, entry)))));
+    setMoves(now.moves.filter((item) => !saved.moves.includes(item)));
+    setIncludes(now.includes.filter((file) => !saved.includes.includes(file)));
+    setHistory({ past: [], future: [] });
+    setReloading(null);
+  };
+  const onSave = () => {
+    const saved = { overrides, scopes, moves, includes };
     // Saved whatever the checks say: a session may be finished later.
-    save.mutate({ ...request, allow_invalid_sessions: true }, {
-      onSuccess: () => {
-        discard();
-        for (const key of FILE_QUERIES) void queries.invalidateQueries({ queryKey: [key] });
-        void queries.invalidateQueries({ queryKey: ["/api/v1/sessions/{path}/execution-graph"] });
-        onSaved();
-      },
-    });
+    save.mutate({ ...request, allow_invalid_sessions: true }, { onSuccess: () => void reload(saved, view) });
+  };
 
   // The edit's components not drawn: only while the edit cannot be planned at all (drawn as last planned).
   const notDrawn = useMemo(
@@ -545,13 +673,13 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             pinsOf: new Map([...wiring.pins].map(([instance, pins]) => [instance, pins.map((pin) => pin.name)])),
           })
         : null,
-    [drawnGraph, drawnFrom, view.path, files.data, overrides, editMode, faulty, wiring],
+    [drawnGraph, drawnFrom, view.path, files.data, overrides, faulty, wiring],
   );
   /** What a red component is called where it is listed to be fixed. */
   const fixName = (instance: string) => (instance === SETTINGS ? "session settings" : instance);
   // A component opened by its instance: its node, or (not drawn) one standing for it.
   const openInstance = (instance: string) => {
-    const drawn = layout?.nodes.find((item) => item.id === instance);
+    const drawn = instance === SETTINGS ? layout?.settings : layout?.nodes.find((item) => item.id === instance);
     const item = current.components.find((component) => component.instance === instance);
     if (drawn) setOpen(drawn);
     else if (item) setOpen({ id: instance, kind: categoryOf(catalog.components.get(item.component)?.kind) ?? "resource",
@@ -559,7 +687,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   };
   // The component open in its dialog, as drawn now (written since it was opened, say); one not written:
   // its entry as it would be, with the values it starts from.
-  const openNode = open && (layout?.nodes.find((item) => item.id === open.id) ?? open);
+  const openNode = open && ((open.id === SETTINGS ? layout?.settings : layout?.nodes.find((item) => item.id === open.id)) ?? open);
   const openEntry = useMemo(() => {
     const item = openNode && !openNode.entry ? unwritten.find((each) => each.instance === openNode.id) : undefined;
     if (!openNode || !item) return undefined;
@@ -569,9 +697,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     };
   }, [openNode, unwritten, current]);
   const waiting = request !== settledRequest || planned.isFetching;
-  useToolWindowContent(
-    CHANGES,
-    pending === 0 ? undefined : (
+  const review = pending === 0 ? null : (
       <Review
         overrides={overrides}
         moves={moves}
@@ -579,17 +705,17 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         plan={planned.error ? undefined : planned.data}
         waiting={waiting}
         refused={planned.error}
-        saving={save.isPending}
+        saving={save.isPending || (reloading !== null && !reloading.failed)}
         saveError={save.error}
         onSave={onSave}
+        reloadFailed={reloading?.failed ? () => void reload(reloading.saved, reloading.from) : undefined}
         fixFirst={[...faulty.keys()].map(fixName)}
         onDiscard={discard}
         onReset={onReset}
         onUndoMove={onUndoMove}
         includes={includes}
-        onUndoInclude={(file) => setIncludes((items) => items.filter((item) => item !== file))}
+        onUndoInclude={(file) => { checkpoint(); setIncludes((items) => items.filter((item) => item !== file)); }}
       />
-    ),
   );
   const problems = [...(planned.data?.problems ?? []), ...(planned.error?.problems ?? [])];
   // An edit not saved yet: leaving the page, or closing its tab, asks first.
@@ -620,6 +746,16 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
       <Button size="compact-xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setPicker({})}>
         Insert
       </Button>
+      <Button size="compact-xs" variant="subtle" onClick={() => setChangesOpen((open) => !open)}
+        aria-expanded={pending > 0 && changesOpen}>
+        {pending ? `Changes · ${pending}` : "No changes"}
+      </Button>
+      <Tooltip label="Undo">
+        <ActionIcon size="sm" variant="subtle" aria-label="Undo" onClick={undo} disabled={!history.past.length}><IconArrowBackUp size={16} /></ActionIcon>
+      </Tooltip>
+      <Tooltip label="Redo">
+        <ActionIcon size="sm" variant="subtle" aria-label="Redo" onClick={redo} disabled={!history.future.length}><IconArrowForwardUp size={16} /></ActionIcon>
+      </Tooltip>
       <Tooltip label="New mission from it">
         {faulty.size > 0 ? (
           <ActionIcon variant="subtle" size="sm" aria-label="New mission from it" onClick={() => setFixFirst(true)}>
@@ -642,18 +778,21 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   return (
     <Stack h="100%" gap={4}>
       {leaving}
-      {editMode && editing && edited.error && (
-        <Group gap={6} aria-label="Why the edit is not drawn yet">
-          <Text size="xs" c="orange">
-            Drawn as last planned: the edit cannot be planned yet:{" "}
-            {String((edited.error as { message?: string }).message ?? edited.error)}
-          </Text>
-          {notDrawn.map((item) => (
-            <Button key={item.instance} size="compact-xs" variant="light" color="red" ff="monospace" onClick={() => openInstance(item.instance)}>
-              {item.instance}
-            </Button>
-          ))}
-        </Group>
+      {editing && edited.error && (
+        <Alert color="orange" py={4} title="Couldn’t update the canvas" aria-label="Why the edit is not drawn yet">
+          <Group gap={8}>
+            <Text size="xs">Showing the previous drawing. {issueSummary(String((edited.error as { message?: string }).message ?? edited.error))}</Text>
+            <Button size="compact-xs" variant="subtle" onClick={() => setChangesOpen(true)}>View issues</Button>
+          </Group>
+          <details><summary>Technical details</summary>
+            <Text size="xs">{String((edited.error as { message?: string }).message ?? edited.error)}</Text>
+            {notDrawn.map((item) => (
+              <Button key={item.instance} size="compact-xs" variant="light" color="red" ff="monospace" onClick={() => openInstance(item.instance)}>
+                {item.instance}
+              </Button>
+            ))}
+          </details>
+        </Alert>
       )}
       {fixFirst && faulty.size > 0 && (
         <Alert color="red" withCloseButton onClose={() => setFixFirst(false)} title="Fix the components marked red first"
@@ -668,10 +807,18 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
           </Group>
         </Alert>
       )}
-      {graph.error ? (
+      {graphError ? (
         <>
           <Group gap="sm">{bar}</Group>
-          <ErrorPanel error={graph.error} title="What this session runs cannot be worked out" />
+          <Alert color="red" title="Could not open the canvas">
+            <Text size="sm">{issueSummary(graphError.message)}</Text>
+            {(issueSummary(graphError.message) !== graphError.message || graphError.problems.length > 0) && (
+              <details><summary>Technical details</summary>
+                {issueSummary(graphError.message) !== graphError.message && <Text size="xs">{graphError.message}</Text>}
+                {graphError.problems.map((problem, index) => <Text key={index} size="xs">{problem.message}</Text>)}
+              </details>
+            )}
+          </Alert>
         </>
       ) : layout === null ? (
         <Center p="xl">
@@ -685,10 +832,11 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
             </Center>
           }
         >
-          <SessionCanvas session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={(node) => (node.kind === "role" && node.role ? setRoleOpen(node.role) : setOpen(node))} bar={bar}
-            editing={editMode}
+          <Group align="stretch" wrap="nowrap" style={{ flex: 1, minHeight: 0 }}>
+          <div style={{ flex: 1, minWidth: 0 }}><SessionCanvas key={canvasRevision} session={view.path} nodes={layout.nodes} edges={layout.edges} settings={layout.settings} onOpen={(node) => (node.kind === "role" && node.role ? setRoleOpen(node.role) : setOpen(node))} bar={bar}
             wiring={canvasWiring}
             addedFor={addedFor}
+            onLayoutAction={(before) => checkpoint(before)}
             onWire={(filler, consumer, pin) => {
               const into = writing(consumer);
               if (into) apply(wire(into, pin, filler));
@@ -698,7 +846,10 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
                 const removed = componentOf(id);
                 if (removed) apply(removal(view.session, current.session, current.components, removed));
               }
-            }} />
+            }} /></div>
+          {review && changesOpen && <Paper component="section" aria-label="Changes" withBorder p="sm"
+            style={{ width: 340, overflowY: "auto", flexShrink: 0 }}>{review}</Paper>}
+          </Group>
         </Suspense>
       )}
       {open && (
@@ -720,11 +871,11 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
           onReset={onReset}
           onMove={onMove}
           onUndoMove={onUndoMove}
-          onRemove={editMode && open.entry && componentOf(open.id) ? () => {
+          onRemove={open.entry && componentOf(open.id) ? () => {
             apply(removal(view.session, current.session, current.components, componentOf(open.id)!));
             setOpen(null);
           } : undefined}
-          onScope={(entry, scope) => setScopes((items) => ({ ...items, [entry]: scope }))}
+          onScope={(entry, scope) => { checkpoint(); setScopes((items) => ({ ...items, [entry]: scope })); }}
           onClose={() => setOpen(null)}
         />
       )}
@@ -735,6 +886,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         shared={sharedFiles}
         included={new Set([...view.sources.map((source) => source.path), ...includes])}
         onPickShared={(file, instance) => {
+          checkpoint();
           setIncludes((items) => (items.includes(file) ? items : [...items, file]));
           const into = picker?.into && instance ? writing(picker.into.consumer) : undefined;
           if (into && instance) {
@@ -745,8 +897,9 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
           setPicker(null);
         }}
         onClose={() => setPicker(null)}
-        onPick={(component) => {
-          const instance = insert(component);
+        components={current.components}
+        onPick={(component, named) => {
+          const instance = insert(component, named);
           const into = picker?.into && writing(picker.into.consumer);
           if (into) {
             apply(wire(into, picker!.into!.pin, instance));
@@ -805,5 +958,5 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
 
 export function SessionPage({ file }: { file: string }) {
   const view = useDomain("/api/v1/configs/{path}", { params: { path: { path: file } } }, { refetchOnWindowFocus: false });
-  return <Loading query={view}>{(data) => <Session view={data} onSaved={() => void view.refetch()} />}</Loading>;
+  return <Loading query={view}>{(data) => <Session view={data} onSaved={() => view.refetch()} />}</Loading>;
 }

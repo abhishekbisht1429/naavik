@@ -45,7 +45,7 @@ from naavik.components.builtin.transformer.modules import (
     ClassToken,
     TokenReduction,
 )
-from naavik.components.json_schema import Minimum
+from naavik.components.json_schema import Description, Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -175,10 +175,10 @@ def _block(name: str):
 
 @dataclass
 class ConvPatchEmbeddingConfig:
-    in_channels: int
-    patch_size: IntPair
-    embed_dim: int
-    bias: bool = True
+    in_channels: Annotated[int, Description("Channels of the input images.")]
+    patch_size: Annotated[IntPair, Description("Patch size in pixels: an integer, or an [h, w] pair.")]
+    embed_dim: Annotated[int, Description("Width of each patch's embedding.")]
+    bias: Annotated[bool, Description("Give the patch convolution a bias.")] = True
 
     def __post_init__(self):
         self.in_channels = _positive_int(self.in_channels, "in_channels")
@@ -254,16 +254,20 @@ Activation = Literal[(*_ACTIVATIONS, "none")]
 class ClassTokenOptions(TypedDict, total=False):
     """`class_token` options (`true` takes the defaults)."""
 
-    init_std: Annotated[float, Minimum(0)]
+    init_std: Annotated[float, Minimum(0), Description(
+        "Standard deviation of the class token's truncated-normal initialization.")]
 
 
 @dataclass
 class LearnedPositionalEmbedding2DConfig:
-    grid_size: IntPair
-    embed_dim: int
-    init: str = "zeros"
-    init_std: float = 0.02
-    interpolation_mode: str = "bilinear"
+    grid_size: Annotated[IntPair, Description(
+        "The patch grid the table is learned for: an integer, or an [h, w] pair. Other grids are resized "
+        "with interpolation_mode.")]
+    embed_dim: Annotated[int, Description("Width of each position's embedding.")]
+    init: Annotated[str, Description("zeros, or trunc_normal (with init_std).")] = "zeros"
+    init_std: Annotated[float, Description("Standard deviation of the trunc_normal initialization.")] = 0.02
+    interpolation_mode: Annotated[str, Description(
+        "nearest, bilinear or bicubic: how the table is resized for a different patch grid.")] = "bilinear"
 
     def __post_init__(self):
         self.grid_size = _pair(self.grid_size, "grid_size")
@@ -336,8 +340,9 @@ class LearnedPositionalEmbedding2D(ModuleResource):
 
 @dataclass
 class SinusoidalPositionalEmbedding2DConfig:
-    embed_dim: int
-    temperature: float = 10000.0
+    embed_dim: Annotated[int, Description("Width of each position's embedding.")]
+    temperature: Annotated[float, Description(
+        "Base of the sinusoids' frequencies; greater than 1.")] = 10000.0
 
     def __post_init__(self):
         self.embed_dim = _positive_int(self.embed_dim, "embed_dim")
@@ -409,15 +414,16 @@ class SinusoidalPositionalEmbedding2D(ModuleResource):
 
 @dataclass
 class TorchTransformerEncoderConfig:
-    embed_dim: int
-    num_heads: int
-    num_layers: int
-    dim_feedforward: int = 2048
-    dropout: float = 0.1
-    activation: str = "relu"
-    norm_first: bool = False
-    layer_norm_eps: float = 1e-5
-    final_norm: bool = False
+    embed_dim: Annotated[int, Description("Width of the tokens (d_model).")]
+    num_heads: Annotated[int, Description("Attention heads per layer; must divide embed_dim.")]
+    num_layers: Annotated[int, Description("Encoder layers.")]
+    dim_feedforward: Annotated[int, Description("Width of each layer's feed-forward network.")] = 2048
+    dropout: Annotated[float, Description("Dropout inside each layer.")] = 0.1
+    activation: Annotated[str, Description("Activation of the feed-forward network: relu or gelu.")] = "relu"
+    norm_first: Annotated[bool, Description(
+        "Layer normalization before attention and feed-forward (pre-norm) instead of after.")] = False
+    layer_norm_eps: Annotated[float, Description("Epsilon of the layer normalizations.")] = 1e-5
+    final_norm: Annotated[bool, Description("Add a layer normalization after the last layer.")] = False
 
     def __post_init__(self):
         self.embed_dim = _positive_int(self.embed_dim, "embed_dim")
@@ -486,12 +492,15 @@ class TorchTransformerEncoder(ModuleResource):
 
 @dataclass
 class AttentionPoolingConfig:
-    embed_dim: int
-    num_heads: int
-    dropout: float = 0.0
-    bias: bool = True
-    need_weights: bool = False
-    average_attn_weights: bool = True
+    embed_dim: Annotated[int, Description("Width of the tokens and of the query.")]
+    num_heads: Annotated[int, Description("Attention heads; must divide embed_dim.")]
+    dropout: Annotated[float, Description("Dropout on the attention weights.")] = 0.0
+    bias: Annotated[bool, Description("Give the attention's projections a bias.")] = True
+    need_weights: Annotated[bool, Description(
+        "Also return the attention weights from the inner attention module (for layer_inspector to "
+        "capture).")] = False
+    average_attn_weights: Annotated[bool, Description(
+        "Average the returned attention weights over the heads; only with need_weights.")] = True
 
     def __post_init__(self):
         self.embed_dim = _positive_int(self.embed_dim, "embed_dim")
@@ -554,9 +563,10 @@ class AttentionPooling(ModuleResource):
 
 @dataclass
 class LearnedPoolingQueryConfig:
-    embed_dim: int
-    num_queries: int = 1
-    init_std: float = 0.02
+    embed_dim: Annotated[int, Description("Width of each query.")]
+    num_queries: Annotated[int, Description("Learned queries Q; the pooled output is (B, Q, embed_dim).")] = 1
+    init_std: Annotated[float, Description(
+        "Standard deviation of the queries' truncated-normal initialization.")] = 0.02
 
     def __post_init__(self):
         self.embed_dim = _positive_int(self.embed_dim, "embed_dim")
@@ -596,10 +606,14 @@ class LearnedPoolingQuery(ModuleResource):
 
 @dataclass
 class ConditionedPoolingQueryConfig:
-    embed_dim: int
-    inputs: dict[str, dict[str, Any]]
-    hidden_dims: tuple = ()
-    activation: Activation | None = "gelu"
+    embed_dim: Annotated[int, Description("Width of the query it builds.")]
+    inputs: Annotated[dict[str, dict[str, Any]], Description(
+        "The conditioning inputs, by the keyword each is passed as: {module: dotted path of an nn.Module, "
+        "reduce: mean|max (optional), ...its constructor arguments}. Each must return (B, embed_dim).")]
+    hidden_dims: Annotated[tuple, Description(
+        "Widths of the hidden layers of the MLP over the concatenated encodings; empty is one linear layer.")] = ()
+    activation: Annotated[Activation | None, Description(
+        "relu, gelu, silu or tanh between the MLP's layers; none (or null) makes it purely linear.")] = "gelu"
 
     def __post_init__(self):
         self.embed_dim = _positive_int(self.embed_dim, "embed_dim")
@@ -855,7 +869,9 @@ class _BlockComposite(ModuleResource):
 
 @dataclass
 class PatchTransformerConfig:
-    class_token: bool | ClassTokenOptions | None = False
+    class_token: Annotated[bool | ClassTokenOptions | None, Description(
+        "Prepend one learned class token: true, or its options such as {init_std: 0.02}. Outputs gain one "
+        "leading token.")] = False
 
     def __post_init__(self):
         value = self.class_token

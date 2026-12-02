@@ -241,8 +241,8 @@ room's **New session** uses `new_session_file`.
 ## In the control room
 
 The control room shows the three as a **session canvas** (`/sessions/PATH`).
-At the top, a **Session settings** node and the hooks that run only around
-the session. Below them, a panel per group of the other components (**This
+Its settings open from **Session settings**, at its top left. At the top,
+the hooks that run only around the session. Below them, a panel per group of the other components (**This
 session** first, right above the steps, with what the session gets without
 writing it: a default instance such as `checkpointer`, or a component a
 dependency pulls in; **Shared**: their entry comes from a fragment, with how
@@ -252,16 +252,25 @@ panels, the iteration runs top to bottom: the steps in the order they run,
 inside a frame per iteration hook (a **before** bar where its callback runs
 before the steps, an **after** bar where it runs after them; which hook
 wraps which, the frames show), the outermost frame the hook called first,
-the frames of each tier inside a band naming it. The run order is a plain
-arrow from step to step.
+the frames of each tier inside a band naming it. The run order is a
+**Run order** ribbon down behind the steps' cards, cutting each into a tab
+and what it says, with the step's number on the cut, in the order the graph
+runs them (never reordered on the canvas). A number says where its step
+runs, lights its card when pointed at and shows it when clicked; it is
+ringed red when its step is. A step whose order is known only once its
+config reads is under an **Order pending** break, with a "?".
 
 Every relation is drawn between **pins**:
 
 - **Needs** (what a component requires of a resource, a hook or a step): a
-  pin per dependency, down the left side of a step (and of a hook's before
-  bar), along the top of a resource; the line comes from what fills it
-  into the pin, coloured by how it is filled (wired here, by a role, by a
-  component of its name). A pin nothing fills is red, with no line.
+  circle per dependency, in the top half of a step's (and of a hook's before
+  bar's) left or right side, along the top of a resource, filled orange when
+  wired here, hollow when filled by a role (cyan) or by a component of its
+  name (grey). One nothing fills is red, with no line. The line comes from
+  what fills it, which has a filled blue **output** circle per line (in the
+  bottom half of its side; along a resource's bottom): a line never splits.
+  Each line is on the side that leaves the fewest crossings, a line between
+  two in the iteration on the same side of both; a drag does not change it.
 - **Keys** (`iteration_context`): what a step writes leaves from pins at
   its bottom, what it reads arrives at pins on its top; a hook writes under
   its before bar (its pre-iteration callback) and reads on its after bar
@@ -275,9 +284,18 @@ Every relation is drawn between **pins**:
 Pointing at any node or line makes its lines glow and fades the rest. Every
 line has a route of its own (its own point on each box, its own track and
 lane), so no two run along one line; of the orderings tried, the canvas
-keeps the one with the fewest crossings. Every node can be dragged, but not out of the frame or
-panel it is in (kept per session in the browser; **Reset layout** forgets
-it). Clicking a node opens its form; a
+keeps the one with the fewest crossings. A step needing a step runs inside
+the frames round both, never out of one and back in. The steps and the frames round them
+are laid out with the room their pins and lines need, and not moved one by
+one; the iteration is dragged as one, by its outermost frame. The panels, what
+is in them (never out of its panel) and the hooks around the session are
+dragged (kept per session in the browser; **Reset layout** forgets it). Clicking a node opens its form: what is wrong with it (as its red
+badge says), where it is **Configured in** (the files its entry is read
+from, at its key, or where its first change will write it) and
+**Implemented in** (the Python file defining its class, relative to the
+repository, or that Python cannot tell, with its dotted name), and each
+field with what it means (its `Description`). A component declaring no
+fields (no `config_schema`) takes any key, or its whole entry as YAML. A
 value of a shared component asks whether the change is for this session only
 (the default) or for every session sharing it. A component of this session's
 own file can be **Shared in campaign** or **Shared across campaigns**, a shared
@@ -295,8 +313,14 @@ apply yet, a value still to be filled in, say):
   component** (a tab per category: steps, hooks, resources; a card per
   catalog component, Framework or Project) or a **shared** component file
   of the session's campaign or of the repository (a card per file, with the
-  components it defines). What is chosen is described on the right;
-  **Insert** (or a double-click) adds it. A new component is added as an
+  components it defines). What is chosen is described on the right, a new
+  component with its instance name: its registered name, fixed, and an
+  optional suffix saying what this instance is for (`logger#validation`;
+  letters, digits and underscores, not `imported`, never a name the session
+  has; the first free number is suggested when the plain name is taken).
+  **Insert** (or a double-click, under the suggested name) adds it. The
+  configuration editor's **Add component** opens the same dialog, new
+  components only. A new component is added as an
   empty entry, a shared file is included by the session (`include_shared`;
   refused for one setting a component the session sets already); either is
   drawn at once where it goes: a step in the iteration among the hooks
@@ -318,25 +342,32 @@ apply yet, a value still to be filled in, say):
   (the review says the session does not build yet); opened again, it is
   drawn the same way. **Launch** and **New mission** wait until nothing is
   red, naming what to fix.
-- A component never leaves its panel or frame, nor covers a frame's
-  `· before` and `· after` lines. One inserted from a pin (**Insert a new
+- A component never leaves its panel. One inserted from a pin (**Insert a new
   ...** in the pin's dialog: Insert, opened on the pin's category; inserting
   wires the pin) is drawn as near above what it was added for as its panel
-  lets it. Frames and panels are resized by the **+** at their
-  bottom-right corner, shown while the pointer is over them (never smaller
-  than laid out); a frame made larger, or dragged against the edge of the
-  frame round it, takes the frames round it along (a component dragged right
-  or down grows its panel or frame too, never passing its left, top or titles); one made smaller takes in
-  what is in it, a frame in it made smaller too. Where things were moved
-  and how large they were made is kept per session until **Reset layout**.
+  lets it. A panel is sized by what is in it: components moved closer
+  tighten it (below its laid-out size), moved apart grow it, nothing in it
+  moving on the canvas. Lines are drawn as laid out
+  until a component at one of their ends is dragged, or one is dragged onto
+  them: those are routed again, at right angles, round the components where
+  they are now (never through one, keeping clear of it), leaving and entering
+  their pins as before, crossing only the frames round one of their ends and
+  each of those once, and kept a lane's width off every other line and off
+  the frames' edges. A line with no room for that (a component dropped onto
+  another, or over the iteration) is drawn dashed red. Where things were moved
+  is kept per session until **Reset layout**.
+- Pointed at or focused, a pin says what it is: a needs pin its dependency,
+  category, what it is for and what fills it; a spare output what its component
+  provides; an output which dependency of which component it fills; a key pin the keys it reads or writes and the component at the
+  other end.
 - Each dependency a component declares is a **needs pin** (above); what it
-  provides is dragged from its **output** (a resource's at its bottom, a
-  step's or a hook's on its left). A pin says how it is filled: wired here,
+  provides is dragged from its spare output, the hollow circle with a plus
+  after its outputs. A pin says how it is filled: wired here,
   by a role, automatically by a component of its name, or not at all (the
   session then refuses to build). There are no optional dependencies: every
   pin must be filled. The legend says what each line's look means. Key pins
   only show: what a component reads and writes is its code's.
-- Dragging an output onto a needs pin wires them: the consumer's
+- Dragging a spare output onto a needs pin wires them: the consumer's
   `dependency_bindings` entry names the filler. A pin takes any component
   of its category (resource, hook, step), as the framework checks a
   binding; a wire of another category is not made.

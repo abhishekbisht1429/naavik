@@ -41,15 +41,11 @@ class ConfigCheck:
         return not self.problems
 
 
-def _message(error: BaseException) -> str:
-    return f"{type(error).__name__}: {error}" if not str(error) else str(error)
-
-
 def check_session_config(config: Mapping, session_type: str | None = None) -> ConfigCheck:
     """Check one session's config (an entry of a config file's `sessions`).
     `session_type` defaults to the entry's own, else training. Imports the
     session's components package, as building it would."""
-    from naavik.components.config_schema import parse_component_config
+    from naavik.components.config_schema import _message, component_config_problems
     from naavik.session.components import ImportsNotPlanned
     from naavik.session.config import device_spelling_problem
 
@@ -71,12 +67,10 @@ def check_session_config(config: Mapping, session_type: str | None = None) -> Co
         return result
     result.components = list(plan.components)
     for planned in plan.components:
-        if planned.component_class.config_schema is None or planned.config is None:
+        if planned.config is None:
             continue
-        try:
-            parse_component_config(planned.component_class, planned.config)
-        except (TypeError, ValueError) as error:
-            result.problems.append(f"{planned.name}: {_message(error)}")
+        result.problems += [f"{planned.name}: {problem}"
+                            for problem in component_config_problems(planned.component_class, planned.config)]
     result.problems += _batch_split_problems(plan.components)
     return result
 
@@ -116,6 +110,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         gaps.problems.append(f"session_config: {error}")
         kind, session_class, settings = _settings_as_written(config, session_type)
     unplaced: dict[str, str] | None = {} if keep_invalid_components else None
+    missing_reads: dict[str, list[str]] | None = {} if keep_invalid_components else None
     components, plan, defaults = _plan(config, kind, session_class, settings, gaps)
     instances, refused = [], dict(gaps.unconfigured) if gaps else {}
     for planned in plan.components:
@@ -138,6 +133,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         unfilled={(name, asked) for name, asked_names in (gaps.unfilled if gaps else {}).items()
                   for asked in asked_names},
         unplaced_steps=unplaced,
+        missing_reads=missing_reads,
     )
     def default(node):
         return None if node.name not in defaults else dict(defaults[node.name])
@@ -146,7 +142,10 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         return replace(graph, nodes=tuple(replace(node, default_config=default(node)) for node in graph.nodes))
     return replace(graph, problems=tuple(gaps.problems), nodes=tuple(
         replace(node, config_problem=refused.get(node.name),
-                unfilled=(*gaps.bindings.get(node.name, ()), *gaps.unfilled.get(node.name, {}).values()),
+                keys_unknown=("Keys known once its config is valid."
+                              if refused.get(node.name) and node.keys_unknown else node.keys_unknown),
+                unfilled=(*gaps.bindings.get(node.name, ()), *gaps.unfilled.get(node.name, {}).values(),
+                          *(missing_reads or {}).get(node.name, ())),
                 unplaced=(unplaced or {}).get(node.name), default_config=default(node))
         for node in graph.nodes))
 

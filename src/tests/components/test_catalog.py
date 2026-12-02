@@ -16,6 +16,7 @@ import naavik
 from naavik.components import LifecycleHook, Step, hook, reads, requires_resource, step, writes
 from naavik.components.catalog import (
     EVENT_TYPE_MODULES,
+    ComponentEntry,
     SESSION_TYPES,
     component_catalog,
     component_entry,
@@ -359,3 +360,102 @@ def test_a_component_says_whether_the_framework_or_the_project_provides_it():
     assert component_entry("checkpointer").origin == "framework"
     assert component_entry("catalog_origin_probe").origin == "project"
     assert component_entry("checkpointer").as_json()["origin"] == "framework"
+
+
+# What a field means, and where a component's code is ---------------------------------------
+
+
+from naavik.components.json_schema import Description, Minimum as AtLeast  # noqa: E402
+
+
+class Keyed(TypedDict):
+    key: Annotated[str, Description("Names the item.")]
+    extra: NotRequired[Annotated[int, Description("Only when asked for.")]]
+
+
+@dataclass
+class NestedDescribed:
+    depth: Annotated[int, Description("How deep.")] = 1
+
+
+@dataclass
+class Described:
+    every: Annotated[int, AtLeast(1), Description("  Iterations between two runs.  ")]
+    nested: Annotated[NestedDescribed, Description("Settings of the nested part.")] = field(
+        default_factory=NestedDescribed)
+    keyed: Annotated[Keyed | None, Description("A keyed spec.")] = None
+
+
+class DescribedOwner(Step):
+    config_schema = Described
+
+    def run(self, session):
+        return {}
+
+
+def test_a_fields_description_is_exported_wherever_the_field_is():
+    properties = json_schema(Described)["properties"]
+    assert properties["every"] == {"type": "integer", "minimum": 1, "description": "Iterations between two runs."}
+    assert properties["nested"]["description"] == "Settings of the nested part."
+    assert properties["nested"]["properties"]["depth"]["description"] == "How deep."
+    assert properties["keyed"]["description"] == "A keyed spec."
+    keyed = properties["keyed"]["anyOf"][0]["properties"]
+    assert keyed["key"]["description"] == "Names the item."
+    assert keyed["extra"]["description"] == "Only when asked for."
+
+
+def test_a_description_only_describes_and_must_say_something():
+    from naavik.components import parse_component_config
+
+    assert parse_component_config(DescribedOwner, {"every": 3}).every == 3
+    # The bound still holds beside it (a project's component is warned, not refused).
+    with pytest.warns(FutureWarning, match="at least 1"):
+        parse_component_config(DescribedOwner, {"every": 0})
+    for empty in ("", "   ", None):
+        with pytest.raises(TypeError, match="non-empty text"):
+            Description(empty)
+
+
+def test_a_component_entry_says_which_file_defines_its_class():
+    from naavik.components.builtin import computation
+
+    entry = component_entry("compute")
+    assert entry.source_file == str(Path(computation.__file__).resolve())
+    assert ComponentEntry.from_json(json.loads(json.dumps(entry.as_json()))) == entry
+
+
+def test_a_component_defined_at_run_time_has_no_source_file():
+    namespace = {"__name__": "catalog_defined_at_run_time"}
+    exec(
+        "from naavik.components import Step, step\n"
+        "@step('catalog_run_time_probe')\n"
+        "class RunTime(Step):\n"
+        "    def run(self, session):\n"
+        "        return {}\n",
+        namespace,
+    )
+    entry = component_entry("catalog_run_time_probe")
+    assert entry.source_file is None
+    assert entry.implementation == "catalog_defined_at_run_time.RunTime"
+
+
+def _undescribed(schema, path):
+    """The fields of `schema` (nested ones too) without a description."""
+    found = []
+    for name, field_schema in (schema.get("properties") or {}).items():
+        if not field_schema.get("description"):
+            found.append(f"{path}.{name}")
+        nested = [field_schema, field_schema.get("items") or {}]
+        for alternative in field_schema.get("anyOf") or []:
+            nested += [alternative, alternative.get("items") or {}]
+        for part in nested:
+            if part.get("properties"):
+                found += _undescribed(part, f"{path}.{name}")
+    return found
+
+
+@pytest.mark.parametrize("session_type", SESSION_TYPES)
+def test_every_field_of_a_builtin_components_config_says_what_it_means(session_type):
+    undescribed = [field_path for entry in component_catalog(session_type) if entry.origin == "framework"
+                   for field_path in _undescribed(entry.config_schema, entry.name)]
+    assert undescribed == []

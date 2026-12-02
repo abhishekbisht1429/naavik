@@ -50,12 +50,19 @@ def _plain(value: Any) -> Any:
 
 
 def _coerce(value: Any, annotation: Any) -> Any:
-    """Coerce a sequence to a tuple when the field is annotated as one."""
+    """Coerce a sequence to a tuple when the field is annotated as one
+    (through `Annotated[...]`, whose markers do not change the type)."""
     if not isinstance(value, list):
         return value
     if isinstance(annotation, str):
         # `from __future__ import annotations` leaves the annotation a string.
-        return tuple(value) if annotation.lstrip().startswith("tuple") else value
+        text = annotation.strip()
+        for wrapper in ("typing.Annotated[", "Annotated["):
+            if text.startswith(wrapper):
+                text = text[len(wrapper):].lstrip()
+        return tuple(value) if text.startswith("tuple") else value
+    if get_origin(annotation) is typing.Annotated:
+        annotation = get_args(annotation)[0]
     if annotation is tuple or get_origin(annotation) is tuple:
         return tuple(value)
     return value
@@ -87,6 +94,24 @@ def _check_no_reserved_fields(component_class: type, schema: type) -> None:
             f"'{LEGACY_DEPENDENCY_BINDINGS_KEY}') and never reaches the "
             "component. Rename the field."
         )
+
+
+def _message(error: BaseException) -> str:
+    """An error as a problem's text (its type, when it says nothing)."""
+    return f"{type(error).__name__}: {error}" if not str(error) else str(error)
+
+
+def component_config_problems(component_class: type, config: Mapping | None) -> tuple[str, ...]:
+    """What is wrong with `config` for `component_class`, by its
+    ``config_schema`` (`parse_component_config`); nothing for a component
+    without one, which is handed its config as given."""
+    if component_class.config_schema is None:
+        return ()
+    try:
+        parse_component_config(component_class, config)
+    except (TypeError, ValueError) as error:
+        return (_message(error),)
+    return ()
 
 
 def parse_component_config(

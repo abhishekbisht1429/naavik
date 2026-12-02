@@ -7,6 +7,7 @@ alone and compare training against the same loop written in plain torch.
 from __future__ import annotations
 
 import pickle
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -477,7 +478,7 @@ def test_outputs_pick_fields_of_a_dict_or_an_attribute_result(tmp_path):
     ("weighted_sum", weighted_sum),
 ])
 def test_function_names_resolve_in_order(name, expected):
-    compute = Compute({"function": name, "outputs": "out"})
+    compute = Compute({"function": name, "kwargs": {"input": "a", "target": "b"}, "outputs": "out"})
     assert compute._function is expected
 
 
@@ -497,6 +498,7 @@ def test_an_empty_init_still_constructs_the_class():
     compute = Compute({
         "function": f"{__name__}.ZeroArgumentCallable",
         "init": {},
+        "args": ["value"],
         "outputs": "same",
     })
     assert isinstance(compute._function, ZeroArgumentCallable)
@@ -506,6 +508,7 @@ def test_a_class_is_constructed_once_with_init():
     compute = Compute({
         "function": "CrossEntropyLoss",
         "init": {"label_smoothing": 0.2},
+        "args": ["logits", "labels"],
         "outputs": "loss",
     })
     assert isinstance(compute._function, nn.CrossEntropyLoss)
@@ -530,9 +533,13 @@ def test_compute_configuration_errors_are_reported(config, error, message):
         Compute(config)
 
 
+def _combine(first, parts, *, x, y):
+    return first
+
+
 def test_a_call_declares_what_it_reads_and_writes():
     compute = Compute({
-        "function": "weighted_sum",
+        "function": f"{__name__}._combine",
         "args": ["a", ["b", "c"]],
         "kwargs": {"x": "d", "y": "a"},
         "outputs": {"total": "sum"},
@@ -1210,3 +1217,83 @@ def test_a_compute_pickled_from_an_analysis_session_runs_in_eval_mode(tmp_path):
     inputs, dropped = _run_in_analysis(tmp_path, _pickled(built))
 
     assert torch.equal(dropped, inputs)
+
+
+# -- compute.function checked while its config is read ------------------------------------
+
+
+NOT_CALLABLE = 3
+CALLS: list[str] = []
+
+
+def _pair(first, second, *, scale=1.0):
+    return (first + second) * scale
+
+
+class _Recording:
+    """Records being constructed or called: reading a config does neither."""
+
+    def __init__(self, factor=1):
+        CALLS.append("constructed")
+
+    def __call__(self, value):
+        CALLS.append("called")
+        return value
+
+
+class _InstancesNotCallable:
+    pass
+
+
+def _problems(**config):
+    from naavik.components import component_config_problems
+
+    return component_config_problems(Compute, {"outputs": "out", **config})
+
+
+@pytest.mark.parametrize("config, message", [
+    ({"function": "no_such_package_for_compute.f"}, "cannot be imported"),
+    ({"function": f"{__name__}.NOT_CALLABLE"}, "is not callable"),
+    ({"function": f"{__name__}._InstancesNotCallable", "init": {}}, "instances are not callable"),
+    ({"function": f"{__name__}._pair", "args": ["a", "b", "c"]}, "too many positional arguments"),
+    ({"function": f"{__name__}._pair", "args": ["a"]}, "missing a required argument: 'second'"),
+    ({"function": f"{__name__}._pair", "args": ["a", "b"], "kwargs": {"third": "c"}},
+     r"kwargs\.third: compute\.function .* has no keyword parameter 'third'"),
+    ({"function": f"{__name__}._pair", "args": ["a", "b"], "constants": {"third": 1}},
+     r"constants\.third: compute\.function .* has no keyword parameter 'third'"),
+    ({"function": f"{__name__}._Recording", "init": {"divisor": 2}, "args": ["a"]}, "compute.init does not fit"),
+    ({"function": "Linear", "init": {"in_features": 2, "out_features": 1}, "args": ["a", "b"]},
+     "too many positional arguments"),
+])
+def test_a_compute_call_its_function_cannot_take_is_refused_when_its_config_is_read(config, message):
+    [problem] = _problems(**config)
+    assert re.search(message, problem)
+    with pytest.raises((TypeError, ValueError), match=message):
+        Compute({"outputs": "out", **config})
+
+
+@pytest.mark.parametrize("config", [
+    {"function": "mse_loss", "args": ["prediction", "target"]},
+    {"function": f"{__name__}._pair", "args": ["a"], "kwargs": {"second": "b"}, "constants": {"scale": 2.0}},
+    {"function": "weighted_sum", "kwargs": {"a": "a", "b": "b"}, "constants": {"weights": {"b": 0.5}}},
+    {"function": "CrossEntropyLoss", "init": {"label_smoothing": 0.1}, "args": ["logits", "labels"]},
+    {"function": "Linear", "init": {"in_features": 2, "out_features": 1}, "args": ["a"]},
+    # Python cannot tell what a builtin takes: left to the call.
+    {"function": "cat", "args": [["a", "b"]], "constants": {"dim": 0, "anything": 1}},
+])
+def test_a_compute_call_its_function_can_take_is_accepted(config):
+    assert _problems(**config) == ()
+
+
+def test_reading_a_compute_config_neither_constructs_nor_calls_its_function():
+    CALLS.clear()
+    assert _problems(function=f"{__name__}._Recording", init={"factor": 2}, args=["a"]) == ()
+    assert CALLS == []
+
+
+def test_a_compute_its_function_cannot_take_is_planned_with_its_problem(tmp_path):
+    from naavik.session import plan_execution_graph
+
+    config = {**make_config(tmp_path), "compute": {"function": "mse_loss", "args": ["a"], "outputs": "loss"}}
+    graph = plan_execution_graph(config, keep_invalid_components=True)
+    assert "missing a required argument: 'target'" in graph.node("compute").config_problem

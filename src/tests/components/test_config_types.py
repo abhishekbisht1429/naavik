@@ -63,7 +63,8 @@ def test_a_projects_component_is_warned_about_not_refused():
 def test_the_schema_states_the_rules_the_parser_enforces():
     properties = component_entry("optimizer").config_schema["properties"]
 
-    assert properties["accumulate_steps"] == {"type": "integer", "minimum": 1, "default": 1}
+    rules = {key: value for key, value in properties["accumulate_steps"].items() if key != "description"}
+    assert rules == {"type": "integer", "minimum": 1, "default": 1}
     assert properties["precision"]["enum"] == ["fp32", "bf16", "fp16"]
     with pytest.raises(ValueError, match="accumulate_steps"):
         from naavik.components.builtin import OptimizerResource

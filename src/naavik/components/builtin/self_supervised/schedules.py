@@ -20,7 +20,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
-from naavik.components.json_schema import Minimum
+from naavik.components.json_schema import Description, Minimum
 
 #: How a schedule moves from `start` to `end`.
 SCHEDULE_KINDS = ("constant", "linear", "cosine")
@@ -34,10 +34,12 @@ class ScheduleSpec(TypedDict):
     """A schedule in a config: from `start` to `end` over `steps` optimizer
     steps (null: the whole run), `kind` constant, linear or cosine."""
 
-    start: float
-    end: NotRequired[float]
-    kind: NotRequired[ScheduleKind]
-    steps: NotRequired[Annotated[int, Minimum(1)] | None]
+    start: Annotated[float, Description("The value at the first optimizer step.")]
+    end: NotRequired[Annotated[float, Description(
+        "The value reached after steps optimizer steps, then held; needed for linear and cosine.")]]
+    kind: NotRequired[Annotated[ScheduleKind, Description("constant (default), linear or cosine.")]]
+    steps: NotRequired[Annotated[Annotated[int, Minimum(1)] | None, Description(
+        "Optimizer steps from start to end; null spans the whole run.")]]
 
 
 def _finite(value: Any, name: str) -> float:
@@ -54,10 +56,11 @@ def _finite(value: Any, name: str) -> float:
 class Schedule:
     """A value scheduled over optimizer steps; see the module docstring."""
 
-    start: float
-    end: float
-    kind: str
-    steps: int | None = None
+    start: Annotated[float, Description("The value at the first optimizer step.")]
+    end: Annotated[float, Description("The value reached after steps optimizer steps, then held.")]
+    kind: Annotated[str, Description("constant, linear or cosine.")]
+    steps: Annotated[int | None, Description(
+        "Optimizer steps from start to end; null spans the whole run.")] = None
 
     def length(self, run_steps: int) -> int:
         """The steps this schedule spans: its own `steps`, else the run's."""

@@ -19,7 +19,7 @@ from naavik.components.base import (
     StatefulStep,
     Step,
 )
-from naavik.components.config_schema import parse_component_config
+from naavik.components.config_schema import component_config_problems, parse_component_config
 from naavik.components.dependencies import (
     DependencyDeclaration,
     dependency_declaration,
@@ -69,6 +69,7 @@ __all__ = [
     "IterationHook",
     "LifecycleHook",
     "ModuleResource",
+    "component_config_problems",
     "parse_component_config",
     "Resource",
     "RoleBindings",

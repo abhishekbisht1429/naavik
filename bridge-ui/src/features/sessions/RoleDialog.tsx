@@ -29,7 +29,7 @@ export function RoleDialog({ role, wiring, onFill, onInsert, onClose }: {
         {object.description && <Text size="sm">{object.description}</Text>}
         {needing.length > 0 && <Text size="sm">Needed by: {needing.join(", ")}</Text>}
         <Text size="sm" c={object.filler ? undefined : "red"}>
-          Now: {object.filler ? `filled by ${object.filler}.` : "nothing fills it -- the session refuses to build until something does."}
+          Current: {object.filler ? `filled by ${object.filler}.` : "nothing fills it yet. Choose a component before launching."}
         </Text>
         <Text size="sm" fw={600}>Any {object.category} can fill it:</Text>
         {fitting.length === 0 ? (

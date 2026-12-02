@@ -48,6 +48,9 @@ class Component(FromDomain):
     config_schema: dict[str, Any]
     #: "framework" (naavik's own) or "project" (the project's code).
     origin: str
+    #: The Python file defining its class (absolute); None when Python
+    #: cannot tell (a class defined at run time, or compiled).
+    source_file: str | None = None
 
 
 class Role(FromDomain):

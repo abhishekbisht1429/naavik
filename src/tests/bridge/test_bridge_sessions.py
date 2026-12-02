@@ -81,7 +81,6 @@ def test_a_sessions_execution_graph_is_planned_from_its_file(api, repository):
 
 @pytest.mark.parametrize("text, status, code", [
     ("includes: [missing.yaml]\n" + SETTINGS, 422, "invalid_config"),
-    ("backward: {}\n" + SETTINGS, 422, "invalid"),
     (SETTINGS.replace("naavik.components.builtin", "no_such_package_anywhere"), 422, "project_code_failed"),
 ])
 def test_a_session_whose_graph_cannot_be_planned_says_why(api, repository, text, status, code):
@@ -90,6 +89,16 @@ def test_a_session_whose_graph_cannot_be_planned_says_why(api, repository, text,
     response = api.get("/api/v1/sessions/configs/odd.yaml/execution-graph")
 
     assert (response.status_code, response.json()["code"]) == (status, code), response.text
+
+
+def test_a_saved_session_with_a_missing_key_writer_still_has_an_editable_graph(api, repository):
+    (repository / "configs" / "odd.yaml").write_text("backward: {}\n" + SETTINGS)
+
+    response = api.get("/api/v1/sessions/configs/odd.yaml/execution-graph")
+
+    assert response.status_code == 200, response.text
+    backward = next(node for node in response.json()["nodes"] if node["name"] == "backward")
+    assert any("'loss'" in problem for problem in backward["unfilled"])
 
 
 def test_the_execution_graph_of_an_edit_not_saved_is_planned_from_it(api, repository):

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Annotated, Any, override
 
 import torch
 from torch import nn
@@ -38,6 +38,7 @@ from naavik.components import (
     step,
 )
 from naavik.components.dependencies import local_role_deprecation
+from naavik.components.json_schema import Description
 from naavik.components.builtin.self_supervised.schedules import (
     Schedule,
     ScheduleValue,
@@ -87,8 +88,10 @@ class EMATeacherConfig:
     wrapped in `multi_view`, `student_part: network.backbone` and
     `teacher_part: network`."""
 
-    student_part: str = ""
-    teacher_part: str = ""
+    student_part: Annotated[str, Description(
+        "Attribute path of the part of the student the teacher mirrors; empty is the whole student.")] = ""
+    teacher_part: Annotated[str, Description(
+        "Attribute path of the part of the teacher that mirrors it; empty is the whole teacher.")] = ""
 
     def __post_init__(self):
         self.student_part = _attribute_path(self.student_part, "student_part")
@@ -231,8 +234,11 @@ class EMAUpdateConfig:
     first update (inside the first accumulation group, or while fp16 skips
     the first steps), the one the first update will use."""
 
-    momentum: ScheduleValue = field(default_factory=_default_momentum)
-    momentum_key: str | None = None
+    momentum: Annotated[ScheduleValue, Description(
+        "How much of the teacher is kept at each update, in [0, 1]: a number, or a schedule over optimizer "
+        "steps.")] = field(default_factory=_default_momentum)
+    momentum_key: Annotated[str | None, Description(
+        "Also write the momentum of the latest teacher update under this key, every iteration.")] = None
 
     def __post_init__(self):
         self.momentum = check_range(

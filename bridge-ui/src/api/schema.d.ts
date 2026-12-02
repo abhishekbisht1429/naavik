@@ -1818,6 +1818,8 @@ export interface components {
             };
             /** Origin */
             origin: string;
+            /** Source File */
+            source_file: string | null;
         };
         /**
          * ConfigFileGraphView

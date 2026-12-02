@@ -1,12 +1,14 @@
 """Tests for the opt-in `config_schema` component configuration parser."""
 
 from dataclasses import dataclass, field
+from typing import Annotated
 
 import pytest
 from omegaconf import OmegaConf
 
 from naavik.components import ModuleResource, Resource, resource
-from naavik.components import parse_component_config
+from naavik.components import component_config_problems, parse_component_config
+from naavik.components.json_schema import Description
 
 
 @dataclass(frozen=True)
@@ -122,3 +124,49 @@ def test_keys_are_not_turned_into_strings():
     # one, rather than becoming the string "1" some schema might accept.
     with pytest.raises(ValueError, match=r"unknown keys \[1\]"):
         parse_component_config(_Configured, {"width": 4, 1: "x"})
+
+
+class _Untyped(Resource):
+    name = "untyped"
+
+    def setup(self, session):
+        pass
+
+    def teardown(self, session):
+        pass
+
+
+def test_a_component_without_a_schema_has_no_config_problems_whatever_it_is_given():
+    assert component_config_problems(_Untyped, {"anything": {"nested": [1, 2]}, "more": None}) == ()
+    assert component_config_problems(_Untyped, None) == ()
+
+
+def test_a_components_config_problems_are_what_its_schema_refuses():
+    assert component_config_problems(_Configured, {"width": 4}) == ()
+    [unknown] = component_config_problems(_Configured, {"width": 4, "depth": 2})
+    assert "Invalid configured config" in unknown and "['depth']" in unknown
+    [meaning] = component_config_problems(_Configured, {"width": 0})
+    assert "width must be positive" in meaning
+
+
+@dataclass(frozen=True)
+class _DescribedTuple:
+    sizes: Annotated[tuple, Description("Sizes, given as a YAML list.")] = ()
+    pair: "Annotated[tuple[int, int], Description('A pair.')]" = (1, 1)
+
+
+class _WithDescribedTuple(Resource):
+    name = "described_tuple"
+    config_schema = _DescribedTuple
+
+    def setup(self, session):
+        pass
+
+    def teardown(self, session):
+        pass
+
+
+def test_a_list_given_for_a_described_tuple_field_is_parsed_as_a_tuple():
+    parsed = parse_component_config(_WithDescribedTuple, {"sizes": [1, 2], "pair": [3, 4]})
+    assert parsed.sizes == (1, 2) and isinstance(parsed.sizes, tuple)
+    assert parsed.pair == (3, 4) and isinstance(parsed.pair, tuple)

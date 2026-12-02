@@ -14,8 +14,8 @@ import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
 import { keysSummary } from "./SessionCanvas";
-import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, FOOT, FRAME_HEAD, sessionsSharing, SETTINGS, tierTitle, componentProblems } from "./canvas";
-import { crossings, overlaps, type Point } from "./routes";
+import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, FOOT, headOf, RIBBON_TITLE, RUN_ORDER, sessionsSharing, SETTINGS, tierTitle, componentProblems } from "./canvas";
+import { crossings, overlaps, type Point, LINE_GAP } from "./routes";
 import { scopeOf } from "./SessionPage";
 import { sessionConfigSchema } from "../configs/catalog";
 
@@ -123,9 +123,19 @@ describe("the canvas laid out", () => {
     expect(steps.map((item) => item.id)).toEqual(["train", "evaluate"]);
     expect(steps[0]!.x).toBe(steps[1]!.x);
     expect(steps[0]!.y + steps[0]!.height).toBeLessThan(steps[1]!.y);
-    expect(layout.edges.filter((edge) => edge.kind === "order")).toEqual([
-      { id: "order-train-evaluate", source: "train", target: "evaluate", kind: "order", from: "bottom", to: "top", onRequest: false },
-    ]);
+    // No line says the run order: a ribbon down behind the cards, a numbered place per step, which cuts them.
+    const ribbon = byId.get(RUN_ORDER)!;
+    expect(ribbon).toMatchObject({ kind: "run-order", parent: byId.get("train")!.parent });
+    expect(ribbon.markers!.map((marker) => [marker.step, marker.number])).toEqual([["train", 1], ["evaluate", 2]]);
+    expect(steps.map((item) => item.marker!.number)).toEqual([1, 2]);
+    for (const [at, step] of steps.entries()) {
+      expect(ribbon.x).toBeGreaterThan(step.x);
+      expect(ribbon.x + ribbon.width).toBeLessThan(step.x + step.width / 2);
+      expect(ribbon.y + ribbon.markers![at]!.y).toBeCloseTo(step.y + step.height / 2);
+    }
+    // Its title above the first card, with room of its own; on past the last.
+    expect(steps[0]!.y - ribbon.y).toBeGreaterThanOrEqual(RIBBON_TITLE);
+    expect(ribbon.y + ribbon.height).toBeGreaterThan(steps[1]!.y + steps[1]!.height);
   });
 
   it("wraps the steps in a frame per iteration hook, the first called outermost, each tier in its band", () => {
@@ -142,9 +152,14 @@ describe("the canvas laid out", () => {
 
   it("puts each frame in the middle of the one around it, and the steps in the middle of the innermost", () => {
     const middle = (id: string) => byId.get(id)!.x + byId.get(id)!.width / 2;
+    // The steps and the keys' tracks right of them (with their margin): together in the middle.
+    // (a key line to a hook outside the innermost one is beside the frames, not the steps)
+    const tracks = layout.edges.filter((edge) => edge.kind === "reads" && edge.target !== "logger").flatMap((edge) => edge.route!.map((point) => point.x));
+    for (const step of ["train", "evaluate"]) {
+      const right = Math.max(byId.get(step)!.x + byId.get(step)!.width, ...tracks.map((track) => track + 14));
+      expect((byId.get(step)!.x + right) / 2, `${step} in the middle of ema`).toBeCloseTo(middle("ema"), 5);
+    }
     for (const [inner, outer] of [
-      ["train", "ema"],
-      ["evaluate", "ema"],
       ["ema", "logger"],
       ["logger", "tier-default"],
       ["tier-default", "checkpointer"],
@@ -164,11 +179,12 @@ describe("the canvas laid out", () => {
     expect(plain.nodes.find((item) => item.id === "train")!.parent).toBe("ema");
   });
 
-  it("puts a hook that runs only around the session above the iteration, and the settings first", () => {
+  it("puts a hook that runs only around the session above the iteration, and draws no node for the settings", () => {
     expect(byId.get("timer")).toMatchObject({ kind: "session-hook" });
     expect(byId.get("timer")!.parent).toBeUndefined();
     expect(byId.get("timer")!.y + byId.get("timer")!.height).toBeLessThan(byId.get("tier-outermost")!.y);
-    expect(byId.get(SETTINGS)).toMatchObject({ kind: "settings", entry: ["session_config"], y: 0 });
+    expect(byId.has(SETTINGS)).toBe(false);
+    expect(layout.settings).toMatchObject({ kind: "settings", entry: ["session_config"] });
   });
 
   it("draws a role nothing fills in this session's panel, above what needs it, with a line from it", () => {
@@ -196,7 +212,9 @@ describe("the canvas laid out", () => {
     const placed = new Map(own.nodes.map((item) => [item.id, item]));
     expect(placed.get("optimizer")!.parent).toBe(placed.get("model")!.parent);
     // This session's own panel first; the iteration in the middle of the panels above it.
-    const mine = canvasLayout({ ...input, components: [...COMPONENTS, { instance: "model", component: "vit", path: ["model"] }],
+    const wide = { ...GRAPH, nodes: [...GRAPH.nodes.map((item) => (item.name === "model" ? { ...item, component: "vision_transformer_with_registers" } : item)),
+      ...["tokenizer", "vocabulary", "schedule", "evaluator"].map((name) => node(name, "resource"))] } as ExecutionGraph;
+    const mine = canvasLayout({ ...input, graph: wide, components: [...COMPONENTS, { instance: "model", component: "vit", path: ["model"] }],
       base: { kind: "mapping", entries: [...(SESSION as { entries: unknown[] }).entries, { key: "model", node: mapping([["depth", scalar("12", "int")]]) }] } as never });
     const mineAt = new Map(mine.nodes.map((item) => [item.id, item]));
     expect(mineAt.get("model")!.parent).toBe("panel-own");
@@ -211,19 +229,20 @@ describe("the canvas laid out", () => {
     expect(byId.get("train")).toMatchObject({ group: "own", changed: 1 });
   });
 
-  it("draws what a step needs, always, at its pin; the run order's arrow says no keys", () => {
-    expect(layout.edges.find((edge) => edge.kind === "order")!.label).toBeUndefined();
+  it("draws what a step needs, always, at its pin", () => {
     const needs = layout.edges.find((edge) => edge.id.startsWith("requires-train"))!;
     expect(needs).toMatchObject({ target: "optimizer", asked: "optimizer", onRequest: false });
-    // Its pin is where its line starts: down the step's left side.
+    // Its pin is where its line starts: on the step's left or right, in its top half.
     const train = byId.get("train")!;
-    expect(needs.route![0]!.x).toBeCloseTo(train.x);
+    const pin = train.pinPoints!.find((item) => item.name === "optimizer")!;
+    expect(["left", "right"]).toContain(pin.side);
+    expect(needs.route![0]).toMatchObject({ x: train.x + pin.x, y: train.y + pin.y });
+    expect(pin.y).toBeLessThan(train.height / 2);
     expect(layout.edges.find((edge) => edge.id.startsWith("requires-optimizer"))).toMatchObject({ target: "model", onRequest: false });
     const frames = ["tier-outermost", "checkpointer"].map((id) => byId.get(id)!);
     expect(frames[1]!.x - frames[0]!.x).toBeGreaterThanOrEqual(8);      // nested, with a thin side of its own
     // What wraps what, the frames show: no line.
     expect(layout.edges.some((edge) => edge.kind === "wraps")).toBe(false);
-    expect(layout.edges.find((edge) => edge.kind === "order")!.whenPointed).toBeUndefined();
   });
 
   it("puts a pin nothing fills on its side among the others, with no line", () => {
@@ -231,26 +250,83 @@ describe("the canvas laid out", () => {
     const at = new Map(pinned.nodes.map((item) => [item.id, item]));
     const train = at.get("train")!.pinPoints!;
     expect(train.map((pin) => pin.name).sort()).toEqual(["optimizer", "scheduler"]);
-    expect(train.every((pin) => pin.side === "left")).toBe(true);
-    expect(new Set(train.map((pin) => pin.at)).size).toBe(2);
+    expect(train.every((pin) => pin.side === "left" || pin.side === "right")).toBe(true);
+    expect(new Set(train.map((pin) => `${pin.x} ${pin.y}`)).size).toBe(2);
     // A resource's along its top.
     expect(at.get("optimizer")!.pinPoints!.find((pin) => pin.name === "clip")).toMatchObject({ side: "top" });
     expect(pinned.edges.some((edge) => edge.asked === "scheduler")).toBe(false);
   });
 
-  it("runs what a step needs of another step, or of a hook, from left side to left side", () => {
+  it("runs what a step needs of another step, or of a hook, from a side to the same side", () => {
     const graph = { ...GRAPH, edges: [...GRAPH.edges, { source: "evaluate", target: "train", kind: "requires", asked: "train" },
       { source: "evaluate", target: "checkpointer", kind: "requires", asked: "checkpointer" }] };
     const linked = canvasLayout({ ...input, graph, pinsOf: new Map([["evaluate", ["train", "checkpointer"]]]) });
     const at = new Map(linked.nodes.map((item) => [item.id, item]));
     for (const provider of ["train", "checkpointer"]) {
       const route = linked.edges.find((edge) => edge.kind === "requires" && edge.source === "evaluate" && edge.target === provider)!.route!;
-      expect(route[0]!.x).toBeCloseTo(at.get("evaluate")!.x);
-      expect(route.at(-1)!.x).toBeCloseTo(at.get(provider)!.x);
-      // Out to the left of the iteration and back.
-      expect(Math.min(...route.map((point) => point.x))).toBeLessThan(at.get("tier-outermost")!.x);
+      const sideOf = (point: Point, id: string) => (Math.abs(point.x - at.get(id)!.x) < 1 ? "left"
+        : Math.abs(point.x - at.get(id)!.x - at.get(id)!.width) < 1 ? "right" : "neither");
+      expect(sideOf(route[0]!, "evaluate")).not.toBe("neither");
+      expect(sideOf(route.at(-1)!, provider)).toBe(sideOf(route[0]!, "evaluate"));
+      // Inside every frame round both ends: never out of one and back in.
+      const parents = (id: string): string[] => {
+        const parent = at.get(id)?.parent;
+        return parent ? [parent, ...parents(parent)] : [];
+      };
+      const shared = parents("evaluate").filter((frame) => parents(provider).includes(frame));
+      expect(shared.length).toBeGreaterThan(0);
+      for (const frame of shared.map((id) => at.get(id)!)) {
+        expect(route.every((point) => point.x > frame.x && point.x < frame.x + frame.width
+          && point.y > frame.y && point.y < frame.y + frame.height)).toBe(true);
+      }
     }
-    expect(at.get("evaluate")!.pinPoints!.map((pin) => pin.side)).toEqual(["left", "left"]);
+    expect(at.get("evaluate")!.pinPoints).toHaveLength(2);
+  });
+
+  it("gives every line its own circle: in on the top half, out on the bottom half, a spare to drag from, each apart", () => {
+    const needs = (source: string, target: string) => ({ source, target, kind: "requires", asked: target });
+    const graph = { ...GRAPH, edges: [...GRAPH.edges, needs("evaluate", "train"), needs("logger", "train"), needs("evaluate", "model"),
+      needs("evaluate", "checkpointer"), needs("train", "model"), needs("train", "checkpointer")] };
+    const wired = canvasLayout({ ...input, graph, pinsOf: new Map([["train", ["optimizer", "model", "checkpointer", "missing"]]]) });
+    const at = new Map(wired.nodes.map((item) => [item.id, item]));
+    const lines = wired.edges.filter((edge) => edge.kind === "requires");
+    for (const item of wired.nodes) {
+      const outs = item.outPoints ?? [];
+      const links = outs.filter((point) => point.to).map((point) => `${point.to!.consumer}.${point.to!.pin}`).sort();
+      expect(links, item.id).toEqual(lines.filter((edge) => edge.target === item.id).map((edge) => `${edge.source}.${edge.asked}`).sort());
+      const iteration = item.kind === "step" || (item.kind === "hook" && !item.parent?.startsWith("panel-"));
+      if (item.kind === "resource" || iteration) expect(outs.filter((point) => !point.to), item.id).toHaveLength(1);
+      const points = [...(item.pinPoints ?? []), ...outs];
+      points.forEach((point, index) => points.slice(index + 1).forEach((other) =>
+        expect(Math.max(Math.abs(point.x - other.x), Math.abs(point.y - other.y)), item.id).toBeGreaterThanOrEqual(11.5)));
+      if (!iteration) continue;
+      const middle = (item.kind === "hook" ? headOf(item) : item.height) / 2;
+      expect((item.pinPoints ?? []).every((point) => point.y < middle && (point.side === "left" || point.side === "right"))).toBe(true);
+      expect(outs.every((point) => point.y > middle && point.y < 2 * middle && (point.side === "left" || point.side === "right"))).toBe(true);
+    }
+    for (const edge of lines) {
+      const out = at.get(edge.target)!.outPoints!.find((point) => point.to?.consumer === edge.source && point.to.pin === edge.asked)!;
+      expect(edge.route!.at(-1)).toMatchObject({ x: at.get(edge.target)!.x + out.x, y: at.get(edge.target)!.y + out.y });
+    }
+  });
+
+  it("takes a key line to an outer hook round the hooks inside it, through none of their bars", () => {
+    const wired = canvasLayout({ ...input, graph: { ...GRAPH, edges: [...GRAPH.edges,
+      { source: "checkpointer", target: "train", kind: "reads", asked: "loss" }, { source: "train", target: "checkpointer", kind: "reads", asked: "ckpt" }] } });
+    const at = new Map(wired.nodes.map((item) => [item.id, item]));
+    for (const [source, target] of [["train", "checkpointer"], ["checkpointer", "train"]]) {
+      const route = wired.edges.find((edge) => edge.kind === "reads" && edge.source === source && edge.target === target)!.route!;
+      for (const inner of ["ema", "logger"].map((id) => at.get(id)!)) {
+        for (const [top, bottom] of [[inner.y, inner.y + headOf(inner)], [inner.y + inner.height - FOOT, inner.y + inner.height]] as const) {
+          route.slice(1).forEach((point, index) => {
+            const from = route[index]!;
+            const [left, right] = [Math.min(point.x, from.x), Math.max(point.x, from.x)];
+            const [high, low] = [Math.min(point.y, from.y), Math.max(point.y, from.y)];
+            expect(left < inner.x + inner.width - 1 && right > inner.x + 1 && high < bottom - 1 && low > top + 1, `${source} through ${inner.id}`).toBe(false);
+          });
+        }
+      }
+    }
   });
 
   it("draws a hook's reads from a step it wraps into its after bar, keys together, always", () => {
@@ -330,7 +406,7 @@ describe("the canvas laid out", () => {
         const [writer, reader] = [at.get(item.source)!, at.get(item.target)!];
         const [first, last] = [item.route![0]!, item.route!.at(-1)!];
         if (writer.kind === "step") expect(first.y).toBeCloseTo(writer.y + writer.height);
-        else expect(first.y).toBeCloseTo(writer.y + FRAME_HEAD);         // a hook writes under its before bar
+        else expect(first.y).toBeCloseTo(writer.y + headOf(writer));         // a hook writes under its before bar
         if (reader.kind === "step") expect(last.y).toBeCloseTo(reader.y);
         else expect(last.y).toBeCloseTo(reader.y + reader.height - FOOT); // and reads on its after bar
         expect(first.x).toBeGreaterThan(writer.kind === "step" ? writer.x + writer.width / 2 : 0);
@@ -415,6 +491,21 @@ describe("the canvas laid out", () => {
       }
     });
 
+    it("keeps lines running alongside each other well apart", () => {
+      const { routed } = routedIn(busy);
+      const runs = routed.flatMap((edge) => edge.route!.slice(1).map((b, index) => ({ id: edge.id, a: edge.route![index]!, b })));
+      for (const [index, u] of runs.entries()) {
+        for (const v of runs.slice(index + 1)) {
+          const across = (run: typeof u) => Math.abs(run.a.y - run.b.y) < 0.5;
+          if (u.id === v.id || across(u) !== across(v)) continue;
+          const [along, off] = across(u) ? (["x", "y"] as const) : (["y", "x"] as const);
+          const shared = Math.min(Math.max(u.a[along], u.b[along]), Math.max(v.a[along], v.b[along]))
+            - Math.max(Math.min(u.a[along], u.b[along]), Math.min(v.a[along], v.b[along]));
+          if (shared > 10) expect(Math.abs(u.a[off] - v.a[off]), `${u.id} and ${v.id}`).toBeGreaterThanOrEqual(LINE_GAP - 0.5);
+        }
+      }
+    });
+
     it("draws no crossing where none is needed: one step needing several, or a chain", () => {
       const fan = routedIn(lane(["s"], [], ["a", "b", "c"], [needs("s", "a"), needs("s", "b"), needs("s", "c")]));
       expect(crossings(fan.routed.map((edge) => edge.route!))).toBe(0);
@@ -428,7 +519,7 @@ describe("the canvas laid out", () => {
       const { routed, at } = routedIn(lane(["s"], [], ["a", "b"], [needs("a", "b"), needs("s", "b")]));
       const route = routed.find((edge) => edge.id === "requires-s-b-b")!.route!;
       const panel = at.get("panel-own")!;
-      expect(route.some((point) => point.x > panel.x && point.x < at.get("b")!.x && point.y > at.get("b")!.y)).toBe(true);
+      expect(route.some((point) => point.x < panel.x + panel.width && point.x > at.get("b")!.x + at.get("b")!.width && point.y > at.get("b")!.y)).toBe(true);
       expect(overlaps(routed.map((edge) => edge.route!))).toBe(0);
     });
   });
@@ -462,7 +553,7 @@ const VIEW = {
 
 const posted = (sent: (Sent & { url: URL })[], path: string) => sent.filter((item) => item.method === "POST" && item.url.pathname === path);
 
-function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | undefined) {
+function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | Promise<Response> | undefined) {
   const bridge = fakeBridge((url, sent) => (url.pathname === "/api/v1/meta" ? json(META) : answer(url, sent)));
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -590,7 +681,7 @@ test("a component the session does not write is edited as any other: its first v
     : answer(url, request));
   fireEvent.click(await canvasNode("logger"));
   const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText(/Not written in the session file/)).toBeTruthy();
+  expect(within(dialog).getByText(/Not written to a file yet; the first change writes it/)).toBeTruthy();
   expect(within(dialog).queryByText(/framework default/i)).toBeNull();
   expect(within(dialog).getByText(/its keys are set in its constructor/)).toBeTruthy();
   const field = await within(dialog).findByLabelText("logger.call_every");
@@ -612,7 +703,7 @@ test("a component the session does not write has its pins; wiring one writes it 
     ])
     : answer(url, request));
   await canvasNode("logger");
-  // In edit mode the legend says what each wire's look means.
+  // The legend says what each wire's look means.
   fireEvent.click(screen.getByRole("button", { name: "Legend" }));
   const legend = await screen.findByLabelText("Legend");
   expect(within(legend).getByText("filled automatically by the component of its name")).toBeTruthy();
@@ -702,6 +793,90 @@ test("the session settings offer what a session_config may hold: how long it run
   );
 }, 15_000);
 
+/** A component the edit adds to the graph (drawn only from the edit's graph, or once saved). */
+const WITH_PROBE = { ...GRAPH, nodes: [...GRAPH.nodes, node("probe", "hook", "probe_hook", { tier: "default" })] };
+
+/** The bridge for a save: the edit's graph draws `probe`; once saved, the session's view and graph are
+ * read again only when `reread` lets them (or answered by `failed` first, once each, when given). */
+function savingBridge(reread: Promise<void>, failed?: Response) {
+  let saved = false;
+  let failing = failed !== undefined;
+  const base = describing();
+  return (url: URL, sent: Sent): Response | Promise<Response> | undefined => {
+    if (url.pathname === "/api/v1/session-edits/execution-graph") return json(WITH_PROBE);
+    if (url.pathname === "/api/v1/session-edits" && sent.method === "POST") saved = true;
+    const after = (answer: () => Response) => reread.then(() => {
+      if (failing && url.pathname.endsWith("/execution-graph")) { failing = false; return failed!.clone(); }
+      return answer();
+    });
+    if (saved && url.pathname === `/api/v1/configs/${FILE}`) return after(() => json(VIEW));
+    if (saved && url.pathname === `/api/v1/sessions/${FILE}/execution-graph`) return after(() => json(WITH_PROBE));
+    return base(url, sent);
+  };
+}
+
+/** Edit the session settings so the Changes window opens, and wait for the edit's graph to be drawn. */
+async function editAndSeeProbe() {
+  fireEvent.click(await canvasNode("Session settings"));
+  const settings = await screen.findByRole("dialog");
+  fireEvent.click(await within(settings).findByRole("button", { name: "+ max_iterations" }));
+  const iterations = await within(settings).findByLabelText("session_config.max_iterations");
+  fireEvent.change(iterations, { target: { value: "1000" } });
+  fireEvent.blur(iterations);
+  fireEvent.click(within(settings).getByRole("button", { name: "Done" }));
+  await canvasNode("probe");
+  const changes = await screen.findByRole("region", { name: "Changes" });
+  await waitFor(() => expect((within(changes).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false));
+  return changes;
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 600));
+
+test("a saved edit stays drawn until the saved session is read again, then its changes are gone", async () => {
+  let reread!: () => void;
+  const { sent } = renderAt(`/sessions/${FILE}`, savingBridge(new Promise((resolve) => { reread = resolve; })));
+  const changes = await editAndSeeProbe();
+  fireEvent.click(within(changes).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(posted(sent, "/api/v1/session-edits")).toHaveLength(1));
+  await tick();
+  // Saved, the session not read again yet: the edit is still drawn, its Changes waiting.
+  expect(screen.getByLabelText("Open probe", { selector: "button" })).toBeTruthy();
+  expect((within(changes).getByRole("button", { name: "Discard" }) as HTMLButtonElement).disabled).toBe(true);
+  reread();
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Changes" })).toBeNull());
+  expect(screen.getByLabelText("Open probe", { selector: "button" })).toBeTruthy();
+  expect(posted(sent, "/api/v1/session-edits")).toHaveLength(1);
+}, 15_000);
+
+test("a saved session that cannot be read again keeps the edit drawn until it is read again", async () => {
+  const { sent } = renderAt(`/sessions/${FILE}`,
+    savingBridge(Promise.resolve(), json({ code: "internal", message: "busy", problems: [] }, 500)));
+  const changes = await editAndSeeProbe();
+  fireEvent.click(within(changes).getByRole("button", { name: "Save" }));
+  const failed = await within(changes).findByText("Saved, but the session could not be read again", {}, { timeout: 4000 });
+  expect(failed).toBeTruthy();
+  expect(screen.getByLabelText("Open probe", { selector: "button" })).toBeTruthy();
+  expect((within(changes).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(within(changes).getByRole("button", { name: "Read again" }));
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Changes" })).toBeNull());
+  expect(screen.getByLabelText("Open probe", { selector: "button" })).toBeTruthy();
+  expect(posted(sent, "/api/v1/session-edits")).toHaveLength(1);
+}, 15_000);
+
+test("a component marked red says in its dialog what needs fixing", async () => {
+  const unplaced = "evaluate reads loss, which nothing writes before it";
+  const marked = { ...GRAPH, nodes: GRAPH.nodes.map((item) => (item.name === "evaluate" ? { ...item, unplaced } : item)) };
+  renderAt(`/sessions/${FILE}`, bridge(() => json(marked)));
+  expect((await screen.findAllByText("needs fixing", {}, { timeout: 4000 })).length).toBeGreaterThan(0);
+  fireEvent.click(await canvasNode("evaluate"));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(within(dialog).getByLabelText("What needs fixing")).getByText(unplaced)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+  // A component with nothing wrong has no such list.
+  fireEvent.click(await canvasNode("train"));
+  expect(within(await screen.findByRole("dialog")).queryByLabelText("What needs fixing")).toBeNull();
+}, 15_000);
+
 describe("a session_config's schema", () => {
   it("offers how long it runs only while the session gives neither", () => {
     expect(Object.keys(sessionConfigSchema(DESCRIBED, new Set(["components_package"])).properties ?? {})).toEqual(["device", "max_iterations", "epochs"]);
@@ -716,7 +891,7 @@ const catalogEntry = (name: string, kind: string, origin: string, dependencies: 
   deprecated: null, config_schema: {}, dependencies: dependencies.map((item) => ({ ...item, local: false, description: null })),
 });
 
-/** The bridge in edit mode: a small catalog; an edit's graph and session with what it adds. */
+/** The bridge for a session edited: a small catalog; an edit's graph and session with what it adds. */
 function editingBridge(): (url: URL, request: Sent) => Response | undefined {
   const answer = bridge();
   return (url, request) => {
@@ -912,3 +1087,140 @@ describe("a key line's label", () => {
     expect(keysSummary(["a", "b", "c", "d", "e"])).toBe("a, b, c +2 more (click)");
   });
 });
+
+test("a component's dialog says which files configure it and which file implements it", async () => {
+  const answer = bridge();
+  renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/catalog/components"
+    ? json([{ ...catalogEntry("adam", "resource", "project"), source_file: "/work/repo/project/optim.py" },
+      { ...catalogEntry("train_step", "step", "project"), source_file: null }])
+    : answer(url, request));
+  // Shared: read from the shared file, its code inside the repository shown relative to it.
+  fireEvent.click(await canvasNode("optimizer"));
+  let dialog = await screen.findByRole("dialog");
+  expect(within(within(dialog).getByLabelText("Configured in")).getByText(`${SHARED} · optimizer`)).toBeTruthy();
+  const implemented = within(dialog).getByLabelText("Implemented in");
+  expect(await within(implemented).findByText("project/optim.py")).toBeTruthy();
+  expect(within(implemented).getByRole("button", { name: "Copy the source file's path" })).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+  // Its own: the session's file; a class Python cannot place says so, with its dotted name.
+  fireEvent.click(await canvasNode("train"));
+  dialog = await screen.findByRole("dialog");
+  expect(within(within(dialog).getByLabelText("Configured in")).getByText(`${FILE} · train`)).toBeTruthy();
+  const unplaced = within(dialog).getByLabelText("Implemented in");
+  expect(within(unplaced).getByText(/No source file/)).toBeTruthy();
+  expect(within(unplaced).getByText("x.train_step")).toBeTruthy();
+}, 15_000);
+
+test("a component inserted from a pin is named in the picker, and the pin is wired to that name", async () => {
+  const { sent } = renderAt(`/sessions/${FILE}`, editingBridge());
+  await canvasNode("train");
+  fireEvent.click(await screen.findByLabelText("Pin train.optimizer"));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "train needs optimizer" }))
+    .getByRole("button", { name: /Insert a new resource/ }));
+  const picker = await screen.findByRole("dialog", { name: "Insert a resource" });
+  fireEvent.click(within(picker).getByRole("button", { name: "adam" }));
+  const suffix = within(picker).getByLabelText("Instance suffix");
+  fireEvent.change(suffix, { target: { value: "imported_fast" } });
+  expect((within(picker).getByRole("button", { name: "Insert" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(suffix, { target: { value: "fast" } });
+  expect(within(picker).getByLabelText("Instance name").textContent).toBe("Added as adam#fast");
+  fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
+  await waitFor(() => {
+    const overrides = (posted(sent, "/api/v1/session-edits/execution-graph").at(-1)?.body as { overrides: { path: string }[] }).overrides;
+    expect(overrides).toContainEqual({ path: "adam#fast", value_yaml: "{}" });
+    expect(JSON.stringify(overrides.filter((item) => item.path.startsWith("train.dependency_bindings")))).toContain("adam#fast");
+  }, { timeout: 4000 });
+}, 20_000);
+
+test("a panel is drawn round what is in it, which stays where it was put", async () => {
+  localStorage.clear();
+  const position = (id: string) => {
+    const node = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
+    const [, x, y] = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(node.style.transform)!;
+    return { x: Number(x), y: Number(y), width: parseFloat(node.style.width), height: parseFloat(node.style.height) };
+  };
+  renderAt(`/sessions/${FILE}`, bridge());
+  await canvasNode("optimizer");
+  const [panel, member] = [position("panel-shared"), position("optimizer")];
+  expect(screen.queryByLabelText("Resize Shared")).toBeNull();
+  cleanup();
+  // Its only member moved right and down within it (as a drag keeps it): the panel follows, the same size.
+  localStorage.setItem(`naavik.canvas.v1:${FILE}`, JSON.stringify({ optimizer: { x: member.x - panel.x + 40, y: member.y - panel.y + 30 } }));
+  renderAt(`/sessions/${FILE}`, bridge());
+  await canvasNode("optimizer");
+  await waitFor(() => expect(position("optimizer")).toMatchObject({ x: member.x + 40, y: member.y + 30 }));
+  expect(position("panel-shared")).toMatchObject({ x: panel.x + 40, y: panel.y + 30, width: panel.width, height: panel.height });
+}, 20_000);
+
+test("a pin says what it needs, an output what it provides, pointed at or focused; its mark stays the size it was", async () => {
+  renderAt(`/sessions/${FILE}`, editingBridge());
+  await canvasNode("train");
+  const needs = await screen.findByLabelText("Pin train.optimizer");
+  expect(needs.style.width).toBe("10px");
+  fireEvent.mouseEnter(needs);
+  const tip = await screen.findByRole("tooltip");
+  expect(within(tip).getByText("Needs optimizer")).toBeTruthy();
+  expect(within(tip).getByText("a resource")).toBeTruthy();
+  expect(within(tip).getByText(/filled by the role optimizer/)).toBeTruthy();
+  fireEvent.mouseLeave(needs);
+  await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  // By keyboard: an output says what it provides.
+  const output = screen.getByLabelText("Output optimizer");
+  fireEvent.focus(output);
+  const provides = await screen.findByRole("tooltip");
+  expect(within(provides).getByText("provides a resource")).toBeTruthy();
+}, 20_000);
+
+test("each step's card carries its number in the run order; pointed at, it lights its card", async () => {
+  localStorage.clear();
+  renderAt(`/sessions/${FILE}`, bridge());
+  await canvasNode("train");
+  const ribbon = screen.getByRole("group", { name: "Run order" });
+  expect(ribbon).toBeTruthy();
+  const numbers = [screen.getByRole("button", { name: "train runs 1st" }), screen.getByRole("button", { name: "evaluate runs 2nd" })];
+  expect(numbers.map((number) => number.textContent)).toEqual(["1", "2"]);
+  const card = () => document.querySelector<HTMLElement>('.react-flow__node[data-id="evaluate"]')!;
+  fireEvent.focus(numbers[1]!);
+  await waitFor(() => expect(card().style.outline).toContain("yellow"));
+  fireEvent.blur(numbers[1]!);
+  await waitFor(() => expect(card().style.outline).toBe(""));
+  expect(screen.queryByRole("button", { name: "Order wires" })).toBeNull();
+}, 20_000);
+
+test("the iteration is laid out: an earlier place of a step or an inner frame is not used, the whole is moved as one", async () => {
+  const at = (id: string) => {
+    const [, x, y] = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(
+      document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!.style.transform)!;
+    return { x: Number(x), y: Number(y) };
+  };
+  const ids = ["tier-outermost", "checkpointer", "ema", "train", "evaluate"];
+  localStorage.clear();
+  renderAt(`/sessions/${FILE}`, bridge());
+  await canvasNode("train");
+  const laid = new Map(ids.map((id) => [id, at(id)]));
+  const widthOf = () => document.querySelector<HTMLElement>('.react-flow__node[data-id="tier-outermost"]')!.style.width;
+  const width = widthOf();
+  expect(screen.queryByLabelText(/^Resize /)).toBeNull();
+  expect(document.querySelector('.react-flow__node[data-id="tier-outermost"]')!.className).toContain("draggable");
+  for (const id of ids.slice(1)) expect(document.querySelector(`.react-flow__node[data-id="${id}"]`)!.className).not.toContain("draggable");
+  cleanup();
+  localStorage.setItem(`naavik.canvas.v1:${FILE}`, JSON.stringify({ evaluate: { x: 500, y: 90 }, ema: { x: 300, y: 80, width: 2000, height: 2000 },
+    "tier-outermost": { x: 700, y: 900, width: 3000, height: 3000 } }));
+  renderAt(`/sessions/${FILE}`, bridge());
+  await canvasNode("train");
+  expect(at("tier-outermost")).toEqual({ x: 700, y: 900 });
+  expect(widthOf()).toBe(width);
+  const by = { x: 700 - laid.get("tier-outermost")!.x, y: 900 - laid.get("tier-outermost")!.y };
+  for (const id of ids) {
+    expect(at(id).x, id).toBeCloseTo(laid.get(id)!.x + by.x);
+    expect(at(id).y, id).toBeCloseTo(laid.get(id)!.y + by.y);
+  }
+}, 20_000);
+
+test("a component says, at each line out of it, what the line fills", async () => {
+  renderAt(`/sessions/${FILE}`, editingBridge());
+  await canvasNode("train");
+  const out = await screen.findByLabelText("Output optimizer to train.optimizer");
+  fireEvent.focus(out);
+  expect(within(await screen.findByRole("tooltip")).getByText("fills optimizer of train")).toBeTruthy();
+}, 20_000);

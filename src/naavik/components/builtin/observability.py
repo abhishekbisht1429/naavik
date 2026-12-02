@@ -29,7 +29,7 @@ from naavik.components.config_schema import (
     parse_component_config,
     positive_every,
 )
-from naavik.components.json_schema import Minimum
+from naavik.components.json_schema import Description, Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session, TrainingSession
@@ -71,8 +71,10 @@ class LoggerConfig:
     """The `logger` config (`log_every` comes from the session's defaults
     when the entry leaves it out)."""
 
-    log_every: Annotated[int, Minimum(1)]
-    log_file: str | None = None
+    log_every: Annotated[int, Minimum(1), Description(
+        "Iterations between two printed lines (deprecated component: use metrics_recorder.call_every).")]
+    log_file: Annotated[str | None, Description(
+        "File the lines are written to (appended to when a run resumes); stdout when left out.")] = None
     #: Restoring a checkpoint from before this schema: keys the logger never
     #: read are dropped with a warning, so the checkpoint still resumes.
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
@@ -87,7 +89,8 @@ class LoggerConfig:
 class TimerConfig:
     """The `timer` config."""
 
-    call_every: Annotated[int, Minimum(1)]
+    call_every: Annotated[int, Minimum(1), Description(
+        "Iterations between two reports of the iteration's and the elapsed duration.")]
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
@@ -105,10 +108,16 @@ class TensorboardConfig:
     """The `tensorboard` config: the writer always; with `serve` (default),
     also a TensorBoard server on `host`:`port`, which it then needs."""
 
-    serve: bool = True
-    host: str | None = None
-    port: int | str | None = None
-    logdir: str | None = None
+    serve: Annotated[bool, Description(
+        "Start a TensorBoard server next to the writer; false only creates the writer (view the events with"
+        " a TensorBoard you start).")] = True
+    host: Annotated[str | None, Description(
+        "Host the TensorBoard server listens on; only with serve.")] = None
+    port: Annotated[int | str | None, Description(
+        "Port the TensorBoard server listens on; only with serve. A second instance needs a port of its "
+        "own.")] = None
+    logdir: Annotated[str | None, Description(
+        "Directory the TensorBoard server reads; only with serve. Default: the session directory.")] = None
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
 
     #: Keys that only configure the server.
@@ -324,9 +333,13 @@ class TensorboardSummariesConfig:
     rates (one tag per group), gradient norm, loss and completed steps.
     """
 
-    call_every: Annotated[int, Minimum(1)] = 1
-    scalars: dict[str, str] = field(default_factory=dict)
-    optimizer: bool = False
+    call_every: Annotated[int, Minimum(1), Description(
+        "Write on the first iteration, every call_every-th, and the last.")] = 1
+    scalars: Annotated[dict[str, str], Description(
+        "What to write as scalars, as {TensorBoard tag: iteration_context key}; a mapping value writes one "
+        "tag per entry, <tag>/<name>.")] = field(default_factory=dict)
+    optimizer: Annotated[bool, Description(
+        "Also write the optimizer's learning rate per group, gradient norm, last loss and completed steps.")] = False
 
     def __post_init__(self):
         if (
@@ -474,10 +487,15 @@ class MetricsRecorderConfig:
     norm and loss when one reports them.
     """
 
-    call_every: Annotated[int, Minimum(1)] = 10
-    values: dict[str, str] = field(default_factory=dict)
-    optimizer: bool = True
-    log_file: str | None = None
+    call_every: Annotated[int, Minimum(1), Description(
+        "Record on the first iteration, every call_every-th, and the last.")] = 10
+    values: Annotated[dict[str, str], Description(
+        "What to record, as {name: iteration_context key}; each value is a number, a one-element tensor, or"
+        " a mapping of them.")] = field(default_factory=dict)
+    optimizer: Annotated[bool, Description(
+        "Also record the optimizer's learning rates, gradient norm and loss, when it reports them.")] = True
+    log_file: Annotated[str | None, Description(
+        "File the printed lines are written to (appended to when a run resumes); stdout when left out.")] = None
 
     def __post_init__(self) -> None:
         positive_every(self.call_every, "metrics_recorder.call_every")

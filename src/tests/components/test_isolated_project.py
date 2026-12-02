@@ -141,3 +141,21 @@ def test_a_components_values_are_checked_by_its_own_code(repository):
     assert "other" in refused
     [unknown] = check_component(repository, "probe_nothing", {}, components_package=PACKAGE)
     assert "no component 'probe_nothing'" in unknown
+
+
+UNTYPED = '''
+
+@step("probe_untyped")
+class Untyped(Step):
+    """No config_schema: handed its config as given."""
+
+    def run(self, session):
+        pass
+'''
+
+
+def test_a_component_without_a_schema_accepts_any_values(repository):
+    write(repository, STEPS + UNTYPED)
+
+    assert check_component(repository, "probe_untyped", {"anything": {"nested": [1, 2]}, "more": None},
+                           components_package=PACKAGE) == ()

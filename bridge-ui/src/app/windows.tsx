@@ -4,7 +4,7 @@
  * lists to watch at the bottom. A feature adds a window by one entry. */
 
 import { Button, Group, Modal, Stack, Text } from "@mantine/core";
-import { IconActivity, IconFlag, IconGitCompare, IconListDetails, IconPuzzle } from "@tabler/icons-react";
+import { IconActivity, IconFlag, IconListDetails, IconPuzzle } from "@tabler/icons-react";
 import { useState } from "react";
 
 import { useDomain } from "../api/hooks";
@@ -19,7 +19,6 @@ import { AnchorLink } from "../ui/links";
 import type { ToolWindow } from "../ui/ToolWindowFrame";
 
 /** The ids of the windows a page gives something to show. */
-export const CHANGES = "changes";
 
 /** The campaigns, each opening its page; New campaign. */
 function CampaignsWindow() {
@@ -87,7 +86,6 @@ function ComponentsWindow() {
 export const TOOL_WINDOWS: ToolWindow[] = [
   { id: "campaigns", title: "Campaigns", icon: IconFlag, edge: "left", render: () => <CampaignsWindow /> },
   { id: "components", title: "Components", icon: IconPuzzle, edge: "left", render: () => <ComponentsWindow /> },
-  { id: CHANGES, title: "Changes", icon: IconGitCompare, edge: "right", contextual: true },
   { id: "operations", title: "Operations", icon: IconActivity, edge: "right", render: () => <OperationsTable /> },
   { id: "runs", title: "Run records", icon: IconListDetails, edge: "bottom", render: () => <RunsPage /> },
 ];

@@ -48,7 +48,7 @@ from naavik.components.builtin.parameter_patterns import (
     matches_any,
     parameter_patterns,
 )
-from naavik.components.json_schema import ItemKey, Minimum
+from naavik.components.json_schema import Description, ItemKey, Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -79,8 +79,11 @@ class ClassSpec(TypedDict):
     """A torch class by its name in `torch.optim` (or
     `torch.optim.lr_scheduler`), and the keyword arguments it is built with."""
 
-    name: str
-    kwargs: NotRequired[dict[str, Any]]
+    name: Annotated[str, Description(
+        "The class, by its name in torch.optim (an optimizer) or torch.optim.lr_scheduler (a schedule "
+        "stage).")]
+    kwargs: NotRequired[Annotated[dict[str, Any], Description(
+        "Its constructor arguments (not params or optimizer, which are given).")]]
 
 
 class SchedulerSpec(TypedDict):
@@ -89,17 +92,24 @@ class SchedulerSpec(TypedDict):
     iteration_context value a metric-driven schedule (`ReduceLROnPlateau`)
     steps on. Kwargs may use `$max_iterations` and `$stage_iterations`."""
 
-    stages: list[ClassSpec]
-    milestones: NotRequired[list[int]]
-    metric_key: NotRequired[str | None]
+    stages: Annotated[list[ClassSpec], Description(
+        "The schedules, one per stage, each a {name, kwargs} of torch.optim.lr_scheduler; kwargs may use "
+        "$max_iterations and $stage_iterations.")]
+    milestones: NotRequired[Annotated[list[int], Description(
+        "One boundary between each pair of stages: positive, strictly increasing optimizer-step counts.")]]
+    metric_key: NotRequired[Annotated[str | None, Description(
+        "The iteration_context key a metric-driven schedule (ReduceLROnPlateau, then the only stage) steps "
+        "on; refused for any other schedule.")]]
 
 
 class ParamGroupSpec(TypedDict):
     """One parameter group: the parameters whose names `match` (glob
     patterns), with the optimizer options `kwargs` sets for them."""
 
-    match: ParameterPatterns
-    kwargs: NotRequired[dict[str, Any]]
+    match: Annotated[ParameterPatterns, Description(
+        "Glob patterns of parameter names; a parameter belongs to the first group that matches it.")]
+    kwargs: NotRequired[Annotated[dict[str, Any], Description(
+        "Optimizer options for these parameters, on top of the optimizer's own.")]]
 
 def _unknown_keys(config: Mapping, allowed: frozenset[str]) -> list[str]:
     return sorted(str(key) for key in set(config) - allowed)
@@ -294,11 +304,18 @@ class OptimizerConfig:
     (nested specs stay hand-parsed); their kwargs are checked against the
     torch class each one builds."""
 
-    optimizer: ClassSpec
-    lr_scheduler: SchedulerSpec | None = None
-    param_groups: Annotated[list[ParamGroupSpec], ItemKey("match")] | None = None
-    precision: Precision = "fp32"
-    accumulate_steps: Annotated[int, Minimum(1)] = 1
+    optimizer: Annotated[ClassSpec, Description(
+        "The optimizer: a class in torch.optim and its constructor arguments.")]
+    lr_scheduler: Annotated[SchedulerSpec | None, Description(
+        "The learning-rate schedule, in stages switching at milestones; none keeps the learning rate fixed.")] = None
+    param_groups: Annotated[Annotated[list[ParamGroupSpec], ItemKey("match")] | None, Description(
+        "Parameter groups with their own optimizer options, each {match, kwargs}; the parameters no group "
+        "matches form a final default group.")] = None
+    precision: Annotated[Precision, Description(
+        "fp32, bf16 (autocast) or fp16 (autocast and a GradScaler; a step whose gradients overflow is "
+        "skipped).")] = "fp32"
+    accumulate_steps: Annotated[int, Minimum(1), Description(
+        "Iterations per optimizer step: gradients of this many iterations are accumulated before each step.")] = 1
 
     @staticmethod
     def check_keys(values: Mapping) -> None:
@@ -1321,7 +1338,8 @@ class ForwardContext(LifecycleHook):
 
 @dataclass
 class BackwardConfig:
-    loss_key: str = "loss"
+    loss_key: Annotated[str, Description(
+        "The iteration_context key holding the scalar loss to backpropagate.")] = "loss"
 
     def __post_init__(self):
         if not isinstance(self.loss_key, str) or not self.loss_key:
@@ -1395,7 +1413,9 @@ class GradientProcessor(Step, ExtendableComponent):
 
 @dataclass
 class FreezeGradientsConfig:
-    rules: tuple = ()
+    rules: Annotated[tuple, Description(
+        "A list of {match, until_iteration}: gradients of parameters matching a glob pattern are dropped "
+        "while iteration <= until_iteration.")] = ()
 
     def __post_init__(self):
         rules = []
@@ -1488,9 +1508,11 @@ class FreezeGradients(GradientProcessor):
 
 @dataclass
 class ClipGradientsConfig:
-    max_norm: float | None = None
-    norm_type: float = 2.0
-    track_norm: bool = False
+    max_norm: Annotated[float | None, Description(
+        "Clip the gradients' total norm to this finite positive value; none does not clip.")] = None
+    norm_type: Annotated[float, Description(
+        "The norm's order; .inf for the largest absolute gradient.")] = 2.0
+    track_norm: Annotated[bool, Description("Measure the gradient norm without clipping.")] = False
 
     def __post_init__(self):
         if self.max_norm is not None:

@@ -4841,6 +4841,17 @@
           "origin": {
             "type": "string",
             "title": "Origin"
+          },
+          "source_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source File"
           }
         },
         "type": "object",
@@ -4860,7 +4871,8 @@
           "rank_zero_only",
           "deprecated",
           "config_schema",
-          "origin"
+          "origin",
+          "source_file"
         ],
         "title": "Component",
         "description": "A registered component (`catalog.ComponentEntry`)."
