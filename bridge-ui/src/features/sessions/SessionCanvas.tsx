@@ -90,8 +90,8 @@ const ROLE_COLOUR = "var(--mantine-color-cyan-6)";
 const PIN_SIZE = 10;
 
 /** A pin's ring in its colour: lit (glowing) while something is connected to it. */
-const ring = (colour: string, style: "solid" | "dotted" = "solid") =>
-  ({ "--pin-colour": colour, background: "var(--mantine-color-body)", border: `2px ${style} ${colour}` }) as CSSProperties;
+const ring = (colour: string) =>
+  ({ "--pin-colour": colour, background: "var(--mantine-color-body)", border: `2.5px solid ${colour}` }) as CSSProperties;
 const pinClass = (connected: boolean) => `canvas-pin${connected ? " canvas-pin-connected" : ""}`;
 
 /** A pin's tip: shown promptly when pointed at or focused, never in the way of a drag. */
@@ -170,7 +170,7 @@ function Pins({ node }: { node: CanvasNode }) {
             ...reach(reachOf(points, at, PIN_SIZE)),
             ...(point ? alongSide(point) : { left: `${(100 * (at + 1)) / (pins.length + 1)}%` }),
             width: PIN_SIZE, height: PIN_SIZE, cursor: "pointer",
-            ...ring(PIN_COLOURS[pin.state], pin.local ? "dotted" : "solid"),
+            ...ring(PIN_COLOURS[pin.state]),
           }} />
         </Tip>
         );
@@ -254,7 +254,7 @@ const EDGE_OF: Partial<Record<CanvasNode["kind"], string>> = {
 };
 
 const PANEL_TINT: Record<string, string> = {
-  shared: "var(--mantine-color-violet-light)",
+  shared: "var(--mantine-color-gold-light)",
   own: "var(--mantine-color-blue-light)",
 };
 
@@ -263,8 +263,8 @@ const WRITE_PIN = "var(--pin-write)";
 /** A read pin's border. */
 const READ_PIN = "var(--pin-read)";
 
-/** All needs lines share a colour (redder than a hook's gold); the pin shows how it is filled. */
-const NEEDS_COLOUR = "var(--pin-wired)";
+/** All needs lines share a colour (apart from a wired pin's gold); the pin shows how it is filled. */
+const NEEDS_COLOUR = "var(--line-needs)";
 
 const EDGE_COLOURS: Record<EdgeKind, string> = {
   reads: "var(--mantine-color-cyan-5)",
@@ -359,7 +359,7 @@ function Chips({ node }: { node: CanvasNode }) {
   return (
     <Group gap={4} wrap="nowrap">
       {node.group === "shared" && (
-        <Badge size="xs" variant="light" color="violet">
+        <Badge size="xs" variant="light" color="gold">
           shared{node.sharedWith ? ` · ${node.sharedWith}` : ""}
         </Badge>
       )}

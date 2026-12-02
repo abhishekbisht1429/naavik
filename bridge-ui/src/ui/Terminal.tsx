@@ -6,11 +6,19 @@ import "@xterm/xterm/css/xterm.css";
 
 import { Box } from "@mantine/core";
 import { FitAddon } from "@xterm/addon-fit";
-import { Terminal as XTerm } from "@xterm/xterm";
+import { type ITheme, Terminal as XTerm } from "@xterm/xterm";
 import { useEffect, useRef } from "react";
 
+import { useShownScheme } from "./appearance";
 import { withStyleNonce } from "./nonce";
 import type { Output } from "./output";
+
+/** Its colours in Neon (else xterm's own). */
+const NEON: ITheme = {
+  background: "#05060b", foreground: "#d6e6ff", cursor: "#22e6ff", selectionBackground: "#22e6ff55",
+  black: "#16233d", red: "#ff5a72", green: "#3dff9e", yellow: "#ffcf5c", blue: "#4da3ff", magenta: "#ff5ad1", cyan: "#22e6ff", white: "#d6e6ff",
+  brightBlack: "#6b80a8", brightRed: "#ff8296", brightGreen: "#8affc4", brightYellow: "#ffe08a", brightBlue: "#8cc4ff", brightMagenta: "#ff9be4", brightCyan: "#8af2ff", brightWhite: "#ffffff",
+};
 
 export function Terminal({ output, height = 420 }: { output: Output; height?: number }) {
   const element = useRef<HTMLDivElement>(null);
@@ -33,6 +41,14 @@ export function Terminal({ output, height = 420 }: { output: Output; height?: nu
       shown.current = { generation: -1, next: 0 };
     };
   }, []);
+
+  const neon = useShownScheme() === "neon";
+  useEffect(() => {
+    // Its theme is a style element too: with the page's nonce.
+    withStyleNonce(() => {
+      if (terminal.current) terminal.current.options.theme = neon ? NEON : {};
+    });
+  }, [neon]);
 
   useEffect(() => {
     const term = terminal.current;

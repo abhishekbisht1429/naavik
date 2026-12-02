@@ -3,7 +3,7 @@
 
 import { Alert, createTheme, type MantineColorsTuple } from "@mantine/core";
 
-/** Yellower than the orange of what is needed. */
+/** What is shared: yellower than the orange of what is needed. */
 const gold: MantineColorsTuple = ["#fff9e0", "#fff0b8", "#ffe485", "#ffd84d", "#ffce1f", "#f5bf00", "#e3b000", "#d9a400", "#a67d00", "#735700"];
 
 export const THEME = createTheme({
@@ -14,7 +14,7 @@ export const THEME = createTheme({
   },
 });
 
-export const CATEGORY_COLOURS = { step: "indigo", hook: "gold", resource: "teal" } as const;
+export const CATEGORY_COLOURS = { step: "indigo", hook: "violet", resource: "teal" } as const;
 
 /** The border of what needs fixing: bright, thick and dashed, as no other is. */
 export const FAULT_BORDER = "3px dashed var(--mantine-color-red-5)";

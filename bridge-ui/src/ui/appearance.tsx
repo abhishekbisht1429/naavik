@@ -2,10 +2,12 @@
  * colour scheme, light, dark, or Neon (the dark scheme with the colours and
  * glows of theme.css under `data-neon`). */
 
-import { ActionIcon, type MantineColorScheme, Menu, useMantineColorScheme } from "@mantine/core";
+import { ActionIcon, type MantineColorScheme, Menu, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
 import { useLocalStorage } from "@mantine/hooks";
 import { IconBolt, IconDeviceDesktop, IconMoon, IconSun } from "@tabler/icons-react";
 import { useLayoutEffect } from "react";
+
+import type { Scheme } from "./palette";
 
 export type Appearance = MantineColorScheme | "neon";
 
@@ -25,6 +27,13 @@ function useAppearance(): [Appearance, (appearance: Appearance) => void] {
     setNeon(chosen === "neon");
     setColorScheme(chosen === "neon" ? "dark" : chosen);
   }];
+}
+
+/** What is shown: light or dark (System: as the system says), or Neon. */
+export function useShownScheme(): Scheme {
+  const [appearance] = useAppearance();
+  const computed = useComputedColorScheme("light");
+  return appearance === "neon" ? "neon" : computed;
 }
 
 /** Chooses the appearance, and gives the page the one chosen. */

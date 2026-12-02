@@ -70,6 +70,45 @@
   --mantine-color-orange-light-color: #ff9a5c;
   --mantine-color-green-light: rgba(61, 255, 158, 0.13);
   --mantine-color-green-light-color: #5cffb0;
+  --mantine-color-violet-light: rgba(166, 107, 255, 0.14);
+  --mantine-color-violet-light-hover: rgba(166, 107, 255, 0.22);
+  --mantine-color-violet-light-color: #c6a1ff;
+  --mantine-color-violet-text: #c6a1ff;
+  --mantine-color-violet-outline: #a66bff;
+  --mantine-color-grape-light: rgba(255, 90, 209, 0.14);
+  --mantine-color-grape-light-hover: rgba(255, 90, 209, 0.22);
+  --mantine-color-grape-light-color: #ff9be4;
+  --mantine-color-grape-text: #ff9be4;
+  --mantine-color-grape-outline: #ff5ad1;
+  --mantine-color-cyan-light: rgba(34, 230, 255, 0.14);
+  --mantine-color-cyan-light-hover: rgba(34, 230, 255, 0.22);
+  --mantine-color-cyan-light-color: #5cecff;
+  --mantine-color-cyan-text: #5cecff;
+  --mantine-color-cyan-outline: #22e6ff;
+  --mantine-color-teal-light: rgba(61, 255, 158, 0.14);
+  --mantine-color-teal-light-hover: rgba(61, 255, 158, 0.22);
+  --mantine-color-teal-light-color: #5cffb0;
+  --mantine-color-teal-text: #5cffb0;
+  --mantine-color-teal-outline: #3dff9e;
+  --mantine-color-indigo-light: rgba(77, 163, 255, 0.14);
+  --mantine-color-indigo-light-hover: rgba(77, 163, 255, 0.22);
+  --mantine-color-indigo-light-color: #8cc4ff;
+  --mantine-color-indigo-text: #8cc4ff;
+  --mantine-color-indigo-outline: #4da3ff;
+  --mantine-color-gold-light: rgba(255, 198, 26, 0.14);
+  --mantine-color-gold-light-hover: rgba(255, 198, 26, 0.22);
+  --mantine-color-gold-light-color: #ffd75c;
+  --mantine-color-gold-text: #ffd75c;
+  --mantine-color-gold-outline: #ffc61a;
+  --mantine-color-gray-light: rgba(143, 163, 200, 0.14);
+  --mantine-color-gray-light-hover: rgba(143, 163, 200, 0.22);
+  --mantine-color-gray-light-color: #b4c8ea;
+  --mantine-color-gray-text: #b4c8ea;
+  --mantine-color-gray-outline: #8fa3c8;
+  --mantine-color-red-text: #ff6b82;
+  --mantine-color-yellow-text: #ffcf5c;
+  --mantine-color-orange-text: #ff9a5c;
+  --mantine-color-green-text: #5cffb0;
   --code-key: #5cecff;
   --code-string: #ffb070;
   --code-mark: #e08cff;
@@ -85,6 +124,22 @@
   /* Dark on cyan. */
   & :is(.mantine-Button-root, .mantine-Badge-root, .mantine-ActionIcon-root):is([style*="primary-color-filled"], [style*="blue-filled"]):not(:disabled, [data-disabled]) {
     color: #05070d;
+  }
+  /* A category: lined and lit, as its boxes on the canvas. */
+  & .mantine-Badge-root[style*="indigo-filled"] {
+    color: #8cc4ff;
+    background: rgba(77, 163, 255, 0.14);
+    border: 1px solid #4da3ff;
+  }
+  & .mantine-Badge-root[style*="violet-filled"] {
+    color: #c6a1ff;
+    background: rgba(166, 107, 255, 0.14);
+    border: 1px solid #a66bff;
+  }
+  & .mantine-Badge-root[style*="teal-filled"] {
+    color: #5cffb0;
+    background: rgba(61, 255, 158, 0.13);
+    border: 1px solid #3dff9e;
   }
   & .mantine-Button-root:is([data-variant="light"], [data-variant="default"]):not(:disabled, [data-disabled]) {
     border: 1px solid var(--neon-line);
