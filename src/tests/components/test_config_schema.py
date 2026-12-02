@@ -6,7 +6,7 @@ import pytest
 from omegaconf import OmegaConf
 
 from naavik.components import ModuleResource, Resource, resource
-from naavik.components import parse_component_config
+from naavik.components import component_config_problems, parse_component_config
 
 
 @dataclass(frozen=True)
@@ -122,3 +122,26 @@ def test_keys_are_not_turned_into_strings():
     # one, rather than becoming the string "1" some schema might accept.
     with pytest.raises(ValueError, match=r"unknown keys \[1\]"):
         parse_component_config(_Configured, {"width": 4, 1: "x"})
+
+
+class _Untyped(Resource):
+    name = "untyped"
+
+    def setup(self, session):
+        pass
+
+    def teardown(self, session):
+        pass
+
+
+def test_a_component_without_a_schema_has_no_config_problems_whatever_it_is_given():
+    assert component_config_problems(_Untyped, {"anything": {"nested": [1, 2]}, "more": None}) == ()
+    assert component_config_problems(_Untyped, None) == ()
+
+
+def test_a_components_config_problems_are_what_its_schema_refuses():
+    assert component_config_problems(_Configured, {"width": 4}) == ()
+    [unknown] = component_config_problems(_Configured, {"width": 4, "depth": 2})
+    assert "Invalid configured config" in unknown and "['depth']" in unknown
+    [meaning] = component_config_problems(_Configured, {"width": 0})
+    assert "width must be positive" in meaning

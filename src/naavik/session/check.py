@@ -41,15 +41,11 @@ class ConfigCheck:
         return not self.problems
 
 
-def _message(error: BaseException) -> str:
-    return f"{type(error).__name__}: {error}" if not str(error) else str(error)
-
-
 def check_session_config(config: Mapping, session_type: str | None = None) -> ConfigCheck:
     """Check one session's config (an entry of a config file's `sessions`).
     `session_type` defaults to the entry's own, else training. Imports the
     session's components package, as building it would."""
-    from naavik.components.config_schema import parse_component_config
+    from naavik.components.config_schema import _message, component_config_problems
     from naavik.session.components import ImportsNotPlanned
     from naavik.session.config import device_spelling_problem
 
@@ -71,12 +67,10 @@ def check_session_config(config: Mapping, session_type: str | None = None) -> Co
         return result
     result.components = list(plan.components)
     for planned in plan.components:
-        if planned.component_class.config_schema is None or planned.config is None:
+        if planned.config is None:
             continue
-        try:
-            parse_component_config(planned.component_class, planned.config)
-        except (TypeError, ValueError) as error:
-            result.problems.append(f"{planned.name}: {_message(error)}")
+        result.problems += [f"{planned.name}: {problem}"
+                            for problem in component_config_problems(planned.component_class, planned.config)]
     result.problems += _batch_split_problems(plan.components)
     return result
 

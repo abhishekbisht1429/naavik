@@ -89,6 +89,24 @@ def _check_no_reserved_fields(component_class: type, schema: type) -> None:
         )
 
 
+def _message(error: BaseException) -> str:
+    """An error as a problem's text (its type, when it says nothing)."""
+    return f"{type(error).__name__}: {error}" if not str(error) else str(error)
+
+
+def component_config_problems(component_class: type, config: Mapping | None) -> tuple[str, ...]:
+    """What is wrong with `config` for `component_class`, by its
+    ``config_schema`` (`parse_component_config`); nothing for a component
+    without one, which is handed its config as given."""
+    if component_class.config_schema is None:
+        return ()
+    try:
+        parse_component_config(component_class, config)
+    except (TypeError, ValueError) as error:
+        return (_message(error),)
+    return ()
+
+
 def parse_component_config(
         component_class: type,
         config: Mapping | None,
