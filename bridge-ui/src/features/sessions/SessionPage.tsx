@@ -22,8 +22,9 @@ import { type CatalogComponent, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
 import { addressOf, changeText, nodeOf, type Override, type Path, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
 import { useUnsavedChanges } from "../../ui/unsaved";
-import { OperationAction } from "../operations/OperationAction";
-import { type CanvasNode, canvasLayout, componentProblems, GROUP_TITLES, originFiles, sessionsSharing, SETTINGS } from "./canvas";
+import { LaunchSession } from "./LaunchSession";
+import { type Origin, useOriginNames } from "../components/origins";
+import { type CanvasNode, canvasLayout, componentProblems, originFiles, sessionsSharing, SETTINGS } from "./canvas";
 import { ComponentFiles } from "./ComponentFiles";
 import { InsertPicker, type SharedFiles } from "./InsertPicker";
 import { PinDialog } from "./PinDialog";
@@ -107,6 +108,12 @@ function Sharing({ group, entry, move, onMove, onUndo }: {
   return null;
 }
 
+/** Which sessions a component is in, and whether it is written, in words. */
+export function usedText(node: Pick<CanvasNode, "group" | "entry">, sessions: number, unwritten = false): string {
+  if (node.group === "shared") return sessions > 1 ? `Shared by ${sessions} sessions` : "From a shared file, used by this session only";
+  return unwritten || node.entry === undefined ? "Added automatically, not written in the session file" : "Used by this session only";
+}
+
 function under(address: string, entry: string): boolean {
   return address === entry || address.startsWith(`${entry}.`) || address.startsWith(`${entry}[`);
 }
@@ -172,9 +179,9 @@ function ComponentDialog({
       <Stack>
         <Group gap="xs">
           {node.group && (
-            <Badge variant="light" tt="none">
-              {GROUP_TITLES[node.group]}
-            </Badge>
+            <Text size="sm" aria-label="Where it is used">
+              {usedText(node, sharing.length + 1, unwritten)}
+            </Text>
           )}
           {node.component && (
             <Text size="xs" c="dimmed" ff="monospace">
@@ -578,6 +585,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
     setAddedFor((items) => ({ ...items, [added.instance]: "" }));
     return added.instance;
   };
+  const origins = useOriginNames();
   const canvasWiring: CanvasWiring = {
     wiring,
     onPin: (consumer, pin) => setPinOpen({ consumer, pin }),
@@ -586,7 +594,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
         { value: `instance:${instance}`, label: instance, group: "In the session" })),
       ...[...catalog.components.values()].filter((item) => categoryOf(item.kind) === category && !wiring.categories.has(item.name))
         .map((item): FillerChoice => ({ value: `component:${item.name}`, label: item.name,
-          group: item.origin === "framework" ? "Add: framework components" : "Add: project components" })),
+          group: `Add: ${origins[item.origin as Origin] ?? item.origin} components` })),
     ],
     onChoose: (role, value) => {
       if (value === "none") apply(bindRole(view.session, role, null));
@@ -740,8 +748,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
       {faulty.size > 0 ? (
         <Button variant="filled" size="compact-xs" onClick={() => setFixFirst(true)}>Launch</Button>
       ) : (
-        <OperationAction kind="launch" request={{ edit }} label="Launch" variant="filled" size="compact-xs"
-          disabled={problems.length > 0 || Boolean(graph.error)} />
+        <LaunchSession edit={edit} disabled={problems.length > 0 || Boolean(graph.error)} />
       )}
       <Button size="compact-xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setPicker({})}>
         Insert

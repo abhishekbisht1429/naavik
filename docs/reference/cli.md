@@ -307,11 +307,12 @@ hover, also **Alt+1..9**; **Esc** or the button again closes it; its menu moves 
 another edge). On the left **Campaigns** (each campaign, opening its page;
 **New campaign**) and **Components** (the components shared by every
 campaign; **New component**); on the right, the full
-height, **Changes** (a session edit's review: it opens by itself) and
-**Operations**; at the bottom **Run records** (the runs the
+height, **Changes** (a session edit's review: it opens by itself),
+**Operations** and **Run records** (the runs the
 [run registry](../guide/13-run-registry.md) recorded; a mission's
-experiments running now are on its page). Where each is, and which are open,
-is kept in this browser. **Starred & tagged**, **Comparisons** and **Hosts**
+experiments running now are on its page); at the foot of the left strip
+**Hosts** (each opening its page). Where each is, and which are open,
+is kept in this browser. **Starred & tagged** and **Comparisons**
 are links in the top bar.
 
 **Components** (`/components`) has **Configured**: the shared components
@@ -335,9 +336,12 @@ menu (right click) closes the others or all. The open tabs are kept in
 this browser.
 
 A session opens as its canvas (`/sessions/PATH`), under one bar with its
-name, its type, **Launch** (it as it is now, with any edit), **New mission
-from it** and **Edit as fields**: at the top a **Session
-settings** node and the hooks that run only around the session; below them
+name, its type, **Launch** (it as it is now, with any edit: first asked the
+host, GPUs, walltime, code and note it runs with, blank ones as the project or
+host says; **Remember these choices** keeps them, less the note, in this browser
+for the repository's next launch), **New mission
+from it** and **Edit as fields**; its **Session settings** open from the canvas's
+top left. At the top the hooks that run only around the session; below them
 a panel per group (**This session** first, above the steps, with what the
 session gets without writing it; **Shared**: from a fragment, with the
 number of sessions sharing it), its components laid out by what needs what
@@ -356,15 +360,15 @@ line's look means; pointing at a node or a line makes its lines glow. No
 two lines run along one line, and crossings are kept to as few as the
 layout allows. The canvas is always editable: Insert, wiring, roles and
 Delete are there as it opens, each change waiting in **Changes**.
-Nodes can be dragged within the frame or panel they are in (kept per
-session in the browser; **Reset layout**). A node opens its
+Panels, and the components in them, can be dragged, and the iteration as one
+(kept per session in the browser; **Reset layout**). A node opens its
 form in a dialog; a shared component's asks whether a change is for this
 session only (the default) or for every session sharing it. The **Changes**
 window lists the edit, each affected session's check, and **Save** writes
 every file it changes or none (**Show source**: those files as they would
 be written); see
 [session edits](../concepts/config-files-and-session-edits.md#the-session-edit).
-**Edit as fields** opens the editor below.
+**Edit as fields** opens the editor below, whose **Open canvas** comes back.
 
 The UI's pages: the missions (filters in the address: `/missions?active=1&since=7d`), a
 mission (its experiments, steps, its own events, live, and its operations;

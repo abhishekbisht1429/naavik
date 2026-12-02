@@ -17,7 +17,7 @@ test("the hosts are listed, and a host's page shows its GPUs and the experiment 
   test.setTimeout(90_000);
   await page.goto(address);
   await expect(page).toHaveURL(/\/campaigns$/);
-  await page.getByRole("link", { name: "Hosts" }).click();
+  await page.getByRole("button", { name: "Hosts", exact: true }).click();
   await page.getByRole("table", { name: "Hosts" }).getByRole("link", { name: "cluster" }).click();
   await expect(page).toHaveURL(/\/hosts\/cluster$/);
 

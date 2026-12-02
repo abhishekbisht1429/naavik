@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { Catalog } from "../configs/catalog";
 import type { ConfigNode, SessionComponent } from "../configs/session";
-import { bindRole, categoryOf, describePin, fits, removal, unwire, wire, wiringOf } from "./wiring";
+import { automaticFiller, bindRole, categoryOf, describePin, fits, removal, unwire, wire, wiringOf } from "./wiring";
 
 const text = (value: string) => ({ kind: "scalar" as const, text: value, tag: "str", origin: null });
 const mapping = (entries: [string, ConfigNode][]): ConfigNode => ({ kind: "mapping", entries: entries.map(([key, node]) => ({ key, node })) });
@@ -75,4 +75,12 @@ test("a component removed takes every wire into it with it", () => {
   const removed = removal(session, session, COMPONENTS, cifar);
   expect(removed.overrides.map((override) => override.path)).toEqual(["cifar", "data_manager.dependency_bindings.sampler", "role_bindings.dataset"]);
   expect(removal(mapping([]), session, COMPONENTS, backward)).toEqual({ overrides: [], resets: ["backward"] });
+});
+
+test("a dependency left automatic is its role's, else the instance of its name's; a local one is never a role's", () => {
+  const instances = new Set(["data"]);
+  expect(automaticFiller({ name: "data", local: false }, "other", instances)).toBe("other");
+  expect(automaticFiller({ name: "data", local: true }, "other", instances)).toBe("data");
+  expect(automaticFiller({ name: "data", local: false }, null, instances)).toBe("data");
+  expect(automaticFiller({ name: "model", local: false }, undefined, instances)).toBeNull();
 });

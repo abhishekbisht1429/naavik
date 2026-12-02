@@ -314,7 +314,7 @@ test("a dependency is wired to an instance the session has of its component", as
   await waitFor(() => expect(within(offered).queryAllByRole("option", { hidden: true }).length).toBeGreaterThan(0));
   // Only the session's instances of the component it names.
   expect(within(offered).getAllByRole("option", { hidden: true }).map((option) => option.textContent)).toEqual([
-    "by the session's rules",
+    "Automatic",
     "data_manager#train",
     "data_manager#validation",
   ]);
@@ -322,6 +322,13 @@ test("a dependency is wired to an instance the session has of its component", as
   expect(
     await within(screen.getByLabelText("Changes")).findByText("evaluator.dependency_bindings.data_manager = data_manager#validation (str)"),
   ).toBeTruthy();
+});
+
+test("the fields page has a component's dependencies, and opens the canvas", async () => {
+  renderAt(`/configs/${FILE}`, wired());
+  fireEvent.click(await within(await screen.findByLabelText("Outline")).findByText("evaluator"));
+  expect(await screen.findByText("Dependencies")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open canvas" }).getAttribute("href")).toContain(`/sessions/${FILE}`);
 });
 
 test("a role is bound, for the session, to a component of its kind", async () => {

@@ -9,6 +9,7 @@
  * configuration editor), only new components are offered. */
 
 import { Badge, Button, Group, Modal, NavLink, Paper, Radio, ScrollArea, SimpleGrid, Stack, Tabs, Text, TextInput, UnstyledButton } from "@mantine/core";
+import { type Origin, useOriginNames } from "../components/origins";
 import { useEffect, useMemo, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
@@ -96,6 +97,7 @@ export function InsertPicker({ opened, catalog, components, only, shared, includ
   placement?: (component: CatalogComponent, instance: string) => string;
   onClose: () => void;
 }) {
+  const origins = useOriginNames();
   const [source, setSource] = useState<Source>("project");
   const [category, setCategory] = useState<Category>(only ?? "step");
   const [search, setSearch] = useState("");
@@ -147,8 +149,8 @@ export function InsertPicker({ opened, catalog, components, only, shared, includ
         <Group align="stretch" wrap="nowrap" gap="sm" mih="55vh">
           <Stack gap={2} w={220} style={{ flex: "none" }} aria-label="Sources">
             <Text size="xs" fw={700} c="dimmed" tt="uppercase">Components</Text>
-            <NavLink label="Project" active={source === "project"} onClick={() => choose("project")} />
-            <NavLink label="Framework" active={source === "framework"} onClick={() => choose("framework")} />
+            <NavLink label={origins.project} active={source === "project"} onClick={() => choose("project")} />
+            <NavLink label={origins.framework} active={source === "framework"} onClick={() => choose("framework")} />
             {shared && <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="sm">Shared</Text>}
             {shared?.campaign && (
               <NavLink label={`In campaign ${shared.campaign.name}`} active={source === "campaign"} onClick={() => choose("campaign")}
@@ -208,7 +210,7 @@ export function InsertPicker({ opened, catalog, components, only, shared, includ
                 <Text fw={700} ff="monospace">{picked.name}</Text>
                 <Group gap={4}>
                   <Badge size="xs" color={COLOUR[categoryOf(picked.kind) ?? "resource"]}>{categoryOf(picked.kind)}</Badge>
-                  <Badge size="xs" variant="light">{picked.origin}</Badge>
+                  <Badge size="xs" variant="light" tt="none">{origins[picked.origin as Origin] ?? picked.origin}</Badge>
                 </Group>
                 {picked.summary && <Text size="sm">{picked.summary}</Text>}
                 {picked.dependencies.length > 0 && (

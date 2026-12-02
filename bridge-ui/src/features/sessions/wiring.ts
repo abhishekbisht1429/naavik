@@ -72,6 +72,14 @@ function keysOf(node: ConfigNode | undefined): string[] {
   return node?.kind === "mapping" ? node.entries.map((entry) => entry.key) : [];
 }
 
+/** What fills a dependency its component does not bind itself: what the role
+ * of its name is bound to (not for a local one), else the instance of its
+ * name; null: nothing known here. */
+export function automaticFiller(dependency: { name: string; local: boolean }, bound: string | null | undefined, instances: { has(name: string): boolean }): string | null {
+  if (!dependency.local && bound) return bound;
+  return instances.has(dependency.name) ? dependency.name : null;
+}
+
 /** The wiring of `session` (as the edit makes it), whose components are
  * `components`; `present`: every other instance drawn (a framework default
  * filling a dependency by its name) with its category. */
@@ -97,10 +105,8 @@ export function wiringOf(components: SessionComponent[], session: ConfigNode, ca
       const isRole = !dependency.local && (declared.has(dependency.name) || bound.has(dependency.name));
       if (isRole) needed.set(dependency.name, category);
       const role = isRole ? dependency.name : undefined;
-      const viaRole = role ? bound.get(role) : undefined;
-      if (viaRole) return [{ ...base, state: "role", filler: viaRole, role }];
-      if (categories.has(dependency.name)) return [{ ...base, state: role ? "role" : "auto", filler: dependency.name, role }];
-      return [{ ...base, state: "unfilled", filler: null, role }];
+      const filler = automaticFiller(dependency, bound.get(dependency.name), categories);
+      return [{ ...base, state: filler === null ? "unfilled" : role ? "role" : "auto", filler, role }];
     }));
   }
   const names = [...new Set([...needed.keys(), ...bound.keys()])].sort();

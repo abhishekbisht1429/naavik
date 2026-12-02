@@ -15,6 +15,7 @@ import { AnchorLink } from "../../ui/links";
 import { usedBy } from "../campaigns/campaigns";
 import { SharedComponents } from "../campaigns/CampaignsPage";
 import type { CatalogComponent } from "../configs/catalog";
+import { useOriginNames } from "./origins";
 import { originFiles } from "../sessions/canvas";
 import { FILE_QUERIES } from "../sessions/SessionList";
 import { type Category, categoryOf } from "../sessions/wiring";
@@ -28,6 +29,7 @@ const SECTIONS: [Category, string, string][] = [
 ];
 
 function CatalogList({ components }: { components: Map<string, CatalogComponent> }) {
+  const origins = useOriginNames();
   const all = [...components.values()].filter((component) => !component.deprecated);
   return (
     <Stack gap="md" aria-label="Registered components">
@@ -42,8 +44,8 @@ function CatalogList({ components }: { components: Map<string, CatalogComponent>
             {(["project", "framework"] as const).map((origin) => {
               const ofOrigin = inSection.filter((component) => component.origin === origin);
               return (
-                <Stack key={origin} gap={2} pl="sm" aria-label={`${title}: ${origin === "project" ? "Project" : "Framework"} components`}>
-                  <Divider label={origin === "project" ? "Project components" : "Framework components"} labelPosition="left" />
+                <Stack key={origin} gap={2} pl="sm" aria-label={`${title}: ${origins[origin]} components`}>
+                  <Divider label={`${origins[origin]} components`} labelPosition="left" />
                   {ofOrigin.length === 0 && <Text size="xs" c="dimmed">none</Text>}
                   {ofOrigin.map((component) => (
                     <Group key={component.name} gap="xs" wrap="nowrap" align="baseline">

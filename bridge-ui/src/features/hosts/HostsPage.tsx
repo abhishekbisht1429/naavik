@@ -44,11 +44,11 @@ function hostColumns() {
   ];
 }
 
-export function HostsPage() {
+/** The hosts, each opening its page (the Hosts tool window's, and the page's). */
+export function HostsList() {
   const hosts = useDomain("/api/v1/hosts", {});
   return (
     <Stack>
-      <Title order={3}>Hosts</Title>
       <Loading query={hosts}>
         {(data) => (
           <>
@@ -57,6 +57,15 @@ export function HostsPage() {
           </>
         )}
       </Loading>
+    </Stack>
+  );
+}
+
+export function HostsPage() {
+  return (
+    <Stack>
+      <Title order={3}>Hosts</Title>
+      <HostsList />
     </Stack>
   );
 }

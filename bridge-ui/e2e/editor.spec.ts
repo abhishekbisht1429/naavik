@@ -157,12 +157,12 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   const openBefore = await tabs.getByRole("tab").count();
   await page
     .getByRole("navigation", { name: "Pages" })
-    .getByRole("link", { name: "Hosts" })
+    .getByRole("link", { name: "Comparisons" })
     .click({ modifiers: ["ControlOrMeta"] });
   await expect(
-    tabs.getByRole("tab", { name: "Hosts", selected: true }),
+    tabs.getByRole("tab", { name: "Comparisons", selected: true }),
   ).toBeVisible();
-  await expect(page).toHaveURL(/\/hosts$/);
+  await expect(page).toHaveURL(/\/comparisons/);
   await expect(tabs.getByRole("tab")).toHaveCount(openBefore + 1);
   await sessionTab.click();
   await expect(page).toHaveURL(/\/sessions\//);
@@ -195,7 +195,7 @@ test("components are inserted and wired pin to pin; a role's selector says what 
   const picker = page.getByRole("dialog", { name: "Insert", exact: true });
   // A new component's tab per category; the shared files of the campaign and the repository beside.
   await expect(picker.getByText("In the repository")).toBeVisible();
-  await picker.getByText("Framework", { exact: true }).click();
+  await picker.getByText("Naavik", { exact: true }).click();
   await picker.getByRole("tab", { name: "Hooks" }).click();
   await picker.getByRole("button", { name: "timer", exact: true }).click();
   await picker.getByRole("button", { name: "Insert", exact: true }).click();

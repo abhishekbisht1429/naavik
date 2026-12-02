@@ -19,7 +19,6 @@ import { TOOL_WINDOWS } from "./windows";
 const PAGES = [
   { to: "/annotations", label: "Starred & tagged" },
   { to: "/comparisons", label: "Comparisons" },
-  { to: "/hosts", label: "Hosts" },
 ] as const;
 
 function TopBar({ repository, version }: { repository?: string; version?: string }) {
