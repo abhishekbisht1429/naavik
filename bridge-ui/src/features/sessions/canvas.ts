@@ -24,7 +24,7 @@ import dagre from "@dagrejs/dagre";
 import type { Model } from "../../api/models";
 import { endsAt, type KeyLine, keyLines, type KeyPair, type Rows } from "./keylines";
 import { framesCrossed, type Rect, routeWires, type Wire } from "./orthogonal";
-import { type FlankSide, gapFor, LANE_GAP, type LaneLink, type Link, type PanelShape, type Point, routeEdges, type SideLink, spread, type Stub } from "./routes";
+import { type FlankSide, gapFor, LINE_GAP, type LaneLink, type Link, type PanelShape, type Point, routeEdges, type SideLink, spread, type Stub } from "./routes";
 import { addressOf, componentAt, type ConfigNode, leaves, type Path, type Problem, type SessionComponent } from "../configs/session";
 
 export type ExecutionGraph = Model<"ExecutionGraphView">;
@@ -117,13 +117,13 @@ export const RIBBON_TAB = 28;
 export const RIBBON_TITLE = 34;
 const RIBBON_TAIL = 10;
 /** The least between two pins along one side (from middle to middle). */
-const PIN_PITCH = 12;
+const PIN_PITCH = LINE_GAP;
 
 /** A key line's track beside the steps: `TRACK_START + track * TRACK_GAP` right of them. */
 export const TRACK_START = 22;
 export const TRACK_GAP = 16;
 /** How far apart the lines leaving (or reaching) one box run across. */
-const KEY_LEVEL = 7;
+const KEY_LEVEL = LINE_GAP;
 
 export interface CanvasEdge {
   id: string;
@@ -165,18 +165,18 @@ export const HEAD = 30;
 export const FRAME_HEAD = 40;
 export const FOOT = 34;
 const PAD = 14;
-/** Each frame's sides beyond the one inside it: thin, the bands carry the names. */
-const FRAME_SIDE = 16;
+/** Each frame's sides beyond the one inside it: room for two lines between them. */
+const FRAME_SIDE = 3 * LINE_GAP;
 /** Clear space between a frame's bars and its contents. */
-export const FRAME_INNER_GAP = 16;
+export const FRAME_INNER_GAP = 2 * LINE_GAP;
 /** Clear space beside the steps, for the lines between them. */
-const STEP_SIDE = 20;
+const STEP_SIDE = 3 * LINE_GAP;
 /** Room in a frame's title for its chips (default, shared, changed) beside its name. */
 const CHIP_ROOM = 96;
 const STEP_GAP = 56;
 const ROW_GAP = 70;
 /** A key line's room beside (and under) the frames it goes round. */
-const KEY_ROOM = 8;
+const KEY_ROOM = LINE_GAP;
 const PANEL_GAP = 60;
 
 /** A frame title's width (xs, bold): no lower or upper bound, unlike a box's. */
@@ -446,6 +446,8 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     return Math.max(boxWidth(node.label, node.component), 16 + PIN_PITCH * (Math.max(into, out) + 1));
   };
   const shapes: PanelShape[] = [];
+  // The panels' margins with columns of lines in them, left and right.
+  const margins: [number, number][] = [];
   const panelOf = new Map<string, string>();
   let panelX = 0;
   let panelsHeight = 0;
@@ -461,7 +463,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     const own = links.filter((link) => link.group === group);
     const layered = (ranksep: number, columns: number) => {
       const graph = new dagre.graphlib.Graph({ multigraph: true });
-      graph.setGraph({ rankdir: "TB", nodesep: 28, ranksep, marginx: PAD + columns * 7, marginy: PAD });
+      graph.setGraph({ rankdir: "TB", nodesep: 28, ranksep, marginx: PAD + columns * LINE_GAP, marginy: PAD });
       graph.setDefaultEdgeLabel(() => ({}));
       for (const [name, node] of inside) graph.setNode(name, { width: panelBoxWidth(name, node), height: boxHeight(node) });
       // What is needed a layer above what needs it.
@@ -518,12 +520,16 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
       return [link.id, at];
     }));
     shapes.push({ id: panel, box: { id: panel, x: panelX, y: top, width: panelWidth, height: panelHeight }, rankOf, ranks, passes });
+    if (columns) {
+      const wide = PAD + columns * LINE_GAP;
+      margins.push([panelX, panelX + wide], [panelX + panelWidth - wide, panelX + panelWidth]);
+    }
     panelX += panelWidth + PANEL_GAP;
     panelsHeight = Math.max(panelsHeight, panelHeight);
   }
   // The gap under the panels has a lane for each edge from the iteration up to one.
   const laneTop = top + panelsHeight + 16;
-  if (panelsHeight) top += panelsHeight + Math.max(ROW_GAP, 32 + lanes.length * LANE_GAP);
+  if (panelsHeight) top += panelsHeight + Math.max(ROW_GAP, 32 + lanes.length * LINE_GAP);
 
   // The keys passed on in the iteration, each writer -> reader pair once with its keys together
   // (a read edge runs from its reader to the key's writer).
@@ -746,6 +752,12 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   const otherEnds = otherLinks.flatMap((link): Stub[] => [
     { id: `${link.id}-from`, node: link.consumer, side: framedNames.has(link.consumer) ? "right" : "top" },
     { id: `${link.id}-to`, node: link.provider, side: framedNames.has(link.provider) ? "right" : "bottom", out: true }]);
+  // Where the tracks beside the iteration start: past any panel margin with columns they would run close to.
+  const tracksFrom = (edge: number, way: 1 | -1): number => {
+    const band = [edge + way * 2, edge + way * (TRACK_START + (lanes.length + 1) * LINE_GAP)].sort((a, b) => a - b);
+    const near = margins.find(([low, high]) => low < band[1]! && high > band[0]!);
+    return near ? tracksFrom(way > 0 ? near[1] : near[0], way) : edge;
+  };
   // The edges in a panel, between the iteration and a panel, and in the iteration: each on a route of its own.
   const { routes, stubs: stubPoints, sides: chosen } = routeEdges({
     boxes: new Map(nodes.map((node) => [node.id, node])),
@@ -759,8 +771,8 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     laneTop,
     placed: edges.flatMap((edge) => (edge.route ? [edge.route] : [])),
     sides,
-    iterationLeft: shift,
-    iterationRight: around ? shift + sizes[0]!.width : shift + stepsBlock,
+    iterationLeft: tracksFrom(shift, -1),
+    iterationRight: tracksFrom(shift + (around ? sizes[0]!.width : stepsBlock), 1),
     iteration: wrappers[0]?.id,
     headOf: (frame) => headOf(shown.get(frame)!),
   });

@@ -39,13 +39,18 @@
   align-items: center;
   justify-content: center;
 }
-/* The run order ribbon and where a step's card is cut by it: one dark colour, so a card in its place shows no seam. */
+/* The run order ribbon and where a step's card is cut by it: one colour (dark on light, light on dark), so a card in its place shows no seam. */
 .session-canvas {
   --run-ribbon: var(--mantine-color-dark-7);
   --run-number: var(--mantine-color-white);
+  --run-number-lit: var(--mantine-color-yellow-4);
+  --run-title: var(--mantine-color-gray-5);
 }
 [data-mantine-color-scheme="dark"] .session-canvas {
-  --run-ribbon: var(--mantine-color-black);
+  --run-ribbon: var(--mantine-color-lime-2);
+  --run-number: var(--mantine-color-dark-8);
+  --run-number-lit: var(--mantine-color-indigo-9);
+  --run-title: var(--mantine-color-gray-8);
 }
 .run-ribbon {
   position: relative;
@@ -56,7 +61,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  color: var(--mantine-color-gray-5);
+  color: var(--run-title);
   font-size: 9px;
   font-weight: 700;
   line-height: 1.15;
@@ -80,13 +85,13 @@ button.run-number {
   background: var(--run-ribbon);
 }
 button.run-number[data-lit] {
-  color: var(--mantine-color-yellow-4);
+  color: var(--run-number-lit);
 }
 button.run-number[data-problem] {
   box-shadow: inset 0 0 0 2px var(--mantine-color-red-6);
 }
 button.run-number:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--mantine-color-yellow-4);
+  box-shadow: inset 0 0 0 2px var(--run-number-lit);
 }
 /* A card's empty place, seen when it was dragged away. */
 button.run-place {

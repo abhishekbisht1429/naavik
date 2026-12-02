@@ -15,7 +15,7 @@ import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
 import { keysSummary } from "./SessionCanvas";
 import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, FOOT, headOf, RIBBON_TITLE, RUN_ORDER, sessionsSharing, SETTINGS, tierTitle, componentProblems } from "./canvas";
-import { crossings, overlaps, type Point } from "./routes";
+import { crossings, overlaps, type Point, LINE_GAP } from "./routes";
 import { scopeOf } from "./SessionPage";
 import { sessionConfigSchema } from "../configs/catalog";
 
@@ -211,7 +211,8 @@ describe("the canvas laid out", () => {
     const placed = new Map(own.nodes.map((item) => [item.id, item]));
     expect(placed.get("optimizer")!.parent).toBe(placed.get("model")!.parent);
     // This session's own panel first; the iteration in the middle of the panels above it.
-    const wide = { ...GRAPH, nodes: GRAPH.nodes.map((item) => (item.name === "model" ? { ...item, component: "vision_transformer_with_registers" } : item)) } as ExecutionGraph;
+    const wide = { ...GRAPH, nodes: [...GRAPH.nodes.map((item) => (item.name === "model" ? { ...item, component: "vision_transformer_with_registers" } : item)),
+      ...["tokenizer", "vocabulary", "schedule", "evaluator"].map((name) => node(name, "resource"))] } as ExecutionGraph;
     const mine = canvasLayout({ ...input, graph: wide, components: [...COMPONENTS, { instance: "model", component: "vit", path: ["model"] }],
       base: { kind: "mapping", entries: [...(SESSION as { entries: unknown[] }).entries, { key: "model", node: mapping([["depth", scalar("12", "int")]]) }] } as never });
     const mineAt = new Map(mine.nodes.map((item) => [item.id, item]));
@@ -486,6 +487,21 @@ describe("the canvas laid out", () => {
             }
           }
         });
+      }
+    });
+
+    it("keeps lines running alongside each other well apart", () => {
+      const { routed } = routedIn(busy);
+      const runs = routed.flatMap((edge) => edge.route!.slice(1).map((b, index) => ({ id: edge.id, a: edge.route![index]!, b })));
+      for (const [index, u] of runs.entries()) {
+        for (const v of runs.slice(index + 1)) {
+          const across = (run: typeof u) => Math.abs(run.a.y - run.b.y) < 0.5;
+          if (u.id === v.id || across(u) !== across(v)) continue;
+          const [along, off] = across(u) ? (["x", "y"] as const) : (["y", "x"] as const);
+          const shared = Math.min(Math.max(u.a[along], u.b[along]), Math.max(v.a[along], v.b[along]))
+            - Math.max(Math.min(u.a[along], u.b[along]), Math.min(v.a[along], v.b[along]));
+          if (shared > 10) expect(Math.abs(u.a[off] - v.a[off]), `${u.id} and ${v.id}`).toBeGreaterThanOrEqual(LINE_GAP - 0.5);
+        }
       }
     });
 

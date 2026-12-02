@@ -112,10 +112,9 @@ export interface RouteInput {
   headOf: (frame: string) => number;
 }
 
-export const LANE_GAP = 8;
-const COLUMN_GAP = 7;
+/** The least between two lines running alongside each other, wherever there is room. */
+export const LINE_GAP = 14;
 const TRACK_START = 18;
-const CHANNEL_GAP = 9;
 
 /** `count` points evenly between `from` and `to`, neither end included. */
 export function spread(from: number, to: number, count: number): number[] {
@@ -124,7 +123,7 @@ export function spread(from: number, to: number, count: number): number[] {
 
 /** How tall a gap between layers must be for `channels` channels. */
 export function gapFor(channels: number): number {
-  return CHANNEL_GAP * (channels + 1) + 10;
+  return LINE_GAP * (channels + 1) + 10;
 }
 
 // -- crossings and overlaps ------------------------------------------------------------------
@@ -324,14 +323,14 @@ function routed(input: RouteInput, lanes: LaneLink[], rule: number, indirect: Se
     const start = ports.get(`${link.id}\u0000from`)!;
     const end = ports.get(`${link.id}\u0000to`)!;
     const side = flank(link.id);
-    const out = TRACK_START + (beside[side].length - 1 - beside[side].indexOf(link)) * LANE_GAP;
+    const out = TRACK_START + (beside[side].length - 1 - beside[side].indexOf(link)) * LINE_GAP;
     const track = side === "right" ? input.iterationRight + out : input.iterationLeft - out;
-    const y = input.laneTop + at * LANE_GAP;
+    const y = input.laneTop + at * LINE_GAP;
     const points: Point[] = [start, { x: track, y: start.y, anchor: input.iteration }, { x: track, y, anchor: input.iteration }];
     if (indirect.has(link.id)) {
       const panel = input.panelOf.get(link.member)!;
       const { box } = panels.get(panel)!;
-      const inset = 6 + columns.get(link.id)! * COLUMN_GAP;
+      const inset = 6 + columns.get(link.id)! * LINE_GAP;
       const column = margin === "right" ? box.x + box.width - inset : box.x + inset;
       const channel = channels.get(`${link.id}\u0000lane`)!.y;
       points.push({ x: column, y, anchor: panel }, { x: column, y: channel, anchor: panel }, { x: end.x, y: channel, anchor: panel });

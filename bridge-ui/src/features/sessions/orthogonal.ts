@@ -18,7 +18,7 @@
  * A route that cannot avoid a violation is the one with the fewest, and is
  * reported `pinched`. */
 
-import type { Point } from "./routes";
+import { LINE_GAP, type Point } from "./routes";
 
 export type PinSide = "left" | "right" | "top" | "bottom";
 
@@ -90,8 +90,10 @@ const FOLD = 200;
 const VIOLATION = 1e5;
 const MARGIN_COST = 6;
 /** How near a frame's edge a run may lie along it before it costs: off it, the corridors between nested frames' edges. */
-const FRAME_MARGIN = 6;
-const OVERLAP_COST = 4;
+const FRAME_MARGIN = 10;
+/** For each length of a line inside a frame it crosses: straight out of (and into) frames, then along outside them. */
+const INSIDE_COST = 1;
+const OVERLAP_COST = 16;
 const CROSSING_COST = 25;
 
 /** Whether `p` is strictly inside `rect` (grown by `grow`). */
@@ -265,7 +267,10 @@ function routeOne(wire: Wire, cards: Rect[], frames: Rect[], placed: Run[], marg
   // A frame it joins is a wall only to a wire from inside it (which may leave it, for a pin on its outside, never come back).
   const walls = frames.filter((frame) => (frame.id !== wire.from.node && frame.id !== wire.to.node)
     || wire.outOf.includes(frame.id) || wire.into.includes(frame.id));
-  const [left, right] = [Math.min(start.x, goal.x) - region, Math.max(start.x, goal.x) + region];
+  // As far aside as past the frames it crosses, either way.
+  const crossed = walls.filter((frame) => wire.outOf.includes(frame.id) || wire.into.includes(frame.id));
+  const left = Math.min(start.x, goal.x, ...crossed.map((frame) => frame.x)) - region;
+  const right = Math.max(start.x, goal.x, ...crossed.map((frame) => frame.x + frame.width)) + region;
   const [top, bottom] = [Math.min(start.y, goal.y) - region, Math.max(start.y, goal.y) + region];
   const near = (rect: Rect) => rect.x < right && rect.x + rect.width > left && rect.y < bottom && rect.y + rect.height > top;
   const nearCards = cards.filter(near);
@@ -293,6 +298,7 @@ function routeOne(wire: Wire, cards: Rect[], frames: Rect[], placed: Run[], marg
     let cost = length + segmentViolations(p, q, wire, someCards, someWalls) * VIOLATION;
     for (const card of someCards) cost += lengthInside(p, q, card, margin) * MARGIN_COST;
     for (const wall of someWalls) cost += alongEdges(p, q, wall, FRAME_MARGIN) * MARGIN_COST;
+    for (const frame of crossed) cost += lengthInside(p, q, frame, 0) * INSIDE_COST;
     const horizontal = Math.abs(p.y - q.y) < 0.5;
     const at = horizontal ? p.y : p.x;
     const from = horizontal ? Math.min(p.x, q.x) : Math.min(p.y, q.y);
@@ -395,8 +401,8 @@ const cardsFor = (wire: Wire, cards: Rect[]) => cards.filter((card) =>
  * crossed once each, apart from the routes placed before it; then nudged
  * apart from each other and from `placed`. */
 export function routeWires(input: RouterInput): Map<string, RoutedWire> {
-  const margin = input.margin ?? 12;
-  const spacing = input.spacing ?? 8;
+  const margin = input.margin ?? 18;
+  const spacing = input.spacing ?? LINE_GAP;
   const placed = (input.placed ?? []).flatMap(runsOf);
   const routed = new Map<string, RoutedWire>();
   for (const wire of input.wires) {
@@ -413,7 +419,8 @@ export function routeWires(input: RouterInput): Map<string, RoutedWire> {
   }
   const all = [...(input.placed ?? []).map((points) => ({ points, movable: false })),
     ...[...routed.values()].map((item) => ({ points: item.points, movable: true }))];
-  nudge(all, [...input.cards, ...input.frames], spacing);
+  // Spread apart, a bundle may come near another: again, the two together.
+  for (let pass = 0; pass < 3; pass += 1) nudge(all, [...input.cards, ...input.frames], spacing);
   return routed;
 }
 

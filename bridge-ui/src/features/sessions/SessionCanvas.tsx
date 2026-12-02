@@ -659,11 +659,11 @@ export function keysSummary(keys: string[]): string {
 }
 const KEYS_SHOWN = 3;
 
-/** A line from just outside the circle it leaves to just outside the one it reaches. */
-function clearOfPins(points: Point[]): Point[] {
+/** A line from just outside the pin it leaves to just outside the one it reaches. */
+function clearOfPins(points: Point[], size: number): Point[] {
   const back = (from: Point, to: Point): Point => {
     const length = Math.hypot(to.x - from.x, to.y - from.y);
-    const by = Math.min(PIN_SIZE / 2 + 2, length / 2) / (length || 1);
+    const by = Math.min(size / 2 + 2, length / 2) / (length || 1);
     return { ...from, x: from.x + (to.x - from.x) * by, y: from.y + (to.y - from.y) * by };
   };
   return points.length < 2 ? points : [back(points[0]!, points[1]!), ...points.slice(1, -1), back(points.at(-1)!, points.at(-2)!)];
@@ -674,7 +674,8 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, placed: RoutedWi
   const needs = edge.kind === "requires";
   const colour = needs ? NEEDS_COLOUR : EDGE_COLOURS[edge.kind];
   // Routed from what needs; drawn from what is needed into the pin.
-  const points = placed ? (needs ? clearOfPins([...placed.points].reverse()) : placed.points) : undefined;
+  const points = placed ? (needs ? clearOfPins([...placed.points].reverse(), PIN_SIZE)
+    : edge.kind === "reads" ? clearOfPins(placed.points, KEY_PIN) : placed.points) : undefined;
   const pinched = placed?.pinched ?? false;
   const route = points ? { points, colour: pinched ? PINCHED_COLOUR : colour, faded, lit, pinched } : undefined;
   const [source, target, from, to] = needs ? [edge.target, edge.source, edge.to, edge.from] : [edge.source, edge.target, edge.from, edge.to];

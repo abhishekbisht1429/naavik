@@ -273,3 +273,16 @@ describe("a step needing a step, laid out", () => {
     expect(overlaps(layout.edges.flatMap((edge) => (edge.route ? [edge.route] : [])))).toBe(0);
   });
 });
+
+describe("a wire out of a wide frame", () => {
+  it("goes straight out of it on its pin's side, not across it past the card", () => {
+    const frame = { id: "frame", x: 0, y: 0, width: 720, height: 400 };
+    const card = { id: "step", x: 300, y: 150, width: 200, height: 80 };
+    const target = { id: "resource", x: 60, y: -200, width: 100, height: 60 };
+    const route = routeWires({ cards: [card, target, { ...frame, height: 40 }, { ...frame, y: 366, height: 34 }], frames: [frame], wires: [{ id: "w",
+      from: { x: 500, y: 180, side: "right", node: "step" }, to: { x: 110, y: -140, side: "bottom", node: "resource" }, outOf: ["frame"], into: [] }] }).get("w")!;
+    expect(route.pinched).toBe(false);
+    expect(Math.max(...route.points.map((point) => point.x))).toBeGreaterThan(720);
+    expect(Math.min(...route.points.filter((point) => point.y > 0).map((point) => point.x))).toBeGreaterThanOrEqual(500);
+  });
+});
