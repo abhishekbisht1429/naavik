@@ -252,8 +252,17 @@ panels, the iteration runs top to bottom: the steps in the order they run,
 inside a frame per iteration hook (a **before** bar where its callback runs
 before the steps, an **after** bar where it runs after them; which hook
 wraps which, the frames show), the outermost frame the hook called first,
-the frames of each tier inside a band naming it. The run order is a plain
-arrow from step to step.
+the frames of each tier inside a band naming it. The run order is a
+**Run order** strip right of the steps: a numbered marker per step, in the
+order the graph runs them (never reordered on the canvas), each wired from an
+order pin on its step's right showing the same number. Order wires have a
+colour of their own and no arrowhead (they say which number a step is, not
+that a value passes on); they are drawn light until their step or marker is
+pointed at, and **Order wires** in the toolbar hides them, keeping the
+numbers. A marker says where its step runs and shows the step when clicked;
+a step whose order is known only once its config reads is under an **Order
+pending** break, unnumbered, with no wire. The strip is dragged and kept
+like a step.
 
 Every relation is drawn between **pins**:
 
@@ -277,7 +286,13 @@ line has a route of its own (its own point on each box, its own track and
 lane), so no two run along one line; of the orderings tried, the canvas
 keeps the one with the fewest crossings. Every node can be dragged, but not out of the frame or
 panel it is in (kept per session in the browser; **Reset layout** forgets
-it). Clicking a node opens its form; a
+it). Clicking a node opens its form: what is wrong with it (as its red
+badge says), where it is **Configured in** (the files its entry is read
+from, at its key, or where its first change will write it) and
+**Implemented in** (the Python file defining its class, relative to the
+repository, or that Python cannot tell, with its dotted name), and each
+field with what it means (its `Description`). A component declaring no
+fields (no `config_schema`) takes any key, or its whole entry as YAML. A
 value of a shared component asks whether the change is for this session only
 (the default) or for every session sharing it. A component of this session's
 own file can be **Shared in campaign** or **Shared across campaigns**, a shared
@@ -295,8 +310,14 @@ apply yet, a value still to be filled in, say):
   component** (a tab per category: steps, hooks, resources; a card per
   catalog component, Framework or Project) or a **shared** component file
   of the session's campaign or of the repository (a card per file, with the
-  components it defines). What is chosen is described on the right;
-  **Insert** (or a double-click) adds it. A new component is added as an
+  components it defines). What is chosen is described on the right, a new
+  component with its instance name: its registered name, fixed, and an
+  optional suffix saying what this instance is for (`logger#validation`;
+  letters, digits and underscores, not `imported`, never a name the session
+  has; the first free number is suggested when the plain name is taken).
+  **Insert** (or a double-click, under the suggested name) adds it. The
+  configuration editor's **Add component** opens the same dialog, new
+  components only. A new component is added as an
   empty entry, a shared file is included by the session (`include_shared`;
   refused for one setting a component the session sets already); either is
   drawn at once where it goes: a step in the iteration among the hooks
@@ -322,13 +343,22 @@ apply yet, a value still to be filled in, say):
   `· before` and `· after` lines. One inserted from a pin (**Insert a new
   ...** in the pin's dialog: Insert, opened on the pin's category; inserting
   wires the pin) is drawn as near above what it was added for as its panel
-  lets it. Frames and panels are resized by the **+** at their
-  bottom-right corner, shown while the pointer is over them (never smaller
-  than laid out); a frame made larger, or dragged against the edge of the
+  lets it. A panel is sized by what is in it: components moved closer
+  tighten it (below its laid-out size), moved apart grow it, nothing in it
+  moving on the canvas. Frames and tier bands are resized by the **+** at
+  their bottom-right corner, shown while the pointer is over them (never
+  smaller than laid out); a frame made larger, or dragged against the edge of the
   frame round it, takes the frames round it along (a component dragged right
   or down grows its panel or frame too, never passing its left, top or titles); one made smaller takes in
-  what is in it, a frame in it made smaller too. Where things were moved
+  what is in it, a frame in it made smaller too. A line whose components are
+  dragged keeps its laid-out shape while that still runs clear, and is
+  otherwise routed afresh round the components, leaving and entering them as
+  before. Where things were moved
   and how large they were made is kept per session until **Reset layout**.
+- Pointed at or focused, a pin says what it is: a needs pin its dependency,
+  category, what it is for and what fills it; an output what its component
+  provides; a key pin the keys it reads or writes and the component at the
+  other end.
 - Each dependency a component declares is a **needs pin** (above); what it
   provides is dragged from its **output** (a resource's at its bottom, a
   step's or a hook's on its left). A pin says how it is filled: wired here,
