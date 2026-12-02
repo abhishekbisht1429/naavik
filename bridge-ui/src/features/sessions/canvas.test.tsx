@@ -1040,3 +1040,23 @@ test("a component inserted from a pin is named in the picker, and the pin is wir
     expect(JSON.stringify(overrides.filter((item) => item.path.startsWith("train.dependency_bindings")))).toContain("adam#fast");
   }, { timeout: 4000 });
 }, 20_000);
+
+test("a panel is drawn round what is in it, which stays where it was put; only a tier's band is resized by hand", async () => {
+  localStorage.clear();
+  const position = (id: string) => {
+    const node = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
+    const [, x, y] = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(node.style.transform)!;
+    return { x: Number(x), y: Number(y), width: parseFloat(node.style.width), height: parseFloat(node.style.height) };
+  };
+  renderAt(`/sessions/${FILE}`, bridge());
+  await canvasNode("optimizer");
+  const [panel, member] = [position("panel-shared"), position("optimizer")];
+  expect(screen.queryByLabelText("Resize Shared")).toBeNull();
+  cleanup();
+  // Its only member moved right and down within it (as a drag keeps it): the panel follows, the same size.
+  localStorage.setItem(`naavik.canvas.v1:${FILE}`, JSON.stringify({ optimizer: { x: member.x - panel.x + 40, y: member.y - panel.y + 30 } }));
+  renderAt(`/sessions/${FILE}`, bridge());
+  await canvasNode("optimizer");
+  await waitFor(() => expect(position("optimizer")).toMatchObject({ x: member.x + 40, y: member.y + 30 }));
+  expect(position("panel-shared")).toMatchObject({ x: panel.x + 40, y: panel.y + 30, width: panel.width, height: panel.height });
+}, 20_000);

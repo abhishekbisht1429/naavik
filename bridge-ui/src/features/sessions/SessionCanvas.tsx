@@ -42,6 +42,8 @@ import { type Category, describePin, type Pin, type PinState, type Wiring } from
 
 type Data = {
   node: CanvasNode;
+  /** A panel drawn tightened round what is in it: how far its origin moved for that. */
+  shift?: { x: number; y: number };
   onOpen: (node: CanvasNode) => void;
   editing?: boolean;
   /** A frame or an area made larger: kept, as a drag is. */
@@ -427,7 +429,8 @@ function Area({ data }: NodeProps<Node<Data>>) {
         borderRadius: "var(--mantine-radius-md)",
       }}
     >
-      <Resizer data={data} />
+      {/* A panel is sized by what is in it; a tier's band is made larger by hand. */}
+      {tier && <Resizer data={data} />}
       <Text size="xs" fw={700} c="dimmed" tt="uppercase" px={10} py={6}>
         {node.label}
       </Text>
@@ -661,15 +664,49 @@ function readMoved(session: string): Moved {
   }
 }
 
+/** Each panel's box drawn round what is in it, where that was moved to: its
+ * laid-out margin on each side (room for its title and the routes along its
+ * edge) round the boxes in it -- smaller than laid out when they were moved
+ * closer, larger when moved apart. `shift`: how far its origin moves for
+ * that, what is in it moving back as far, so nothing moves on the canvas. An
+ * empty panel, or one as laid out, stays as laid out. */
+export function fittedPanels(nodes: CanvasNode[], moved: Moved): Map<string, { shift: { x: number; y: number }; width: number; height: number }> {
+  const fitted = new Map<string, { shift: { x: number; y: number }; width: number; height: number }>();
+  for (const panel of nodes.filter((node) => node.kind === "panel")) {
+    const inside = nodes.filter((node) => node.parent === panel.id);
+    if (inside.length === 0) continue;
+    const laid = inside.map((node) => ({ x: node.x - panel.x, y: node.y - panel.y, width: node.width, height: node.height }));
+    const now = inside.map((node, at) => ({ ...laid[at]!, ...(moved[node.id] ? { x: moved[node.id]!.x, y: moved[node.id]!.y } : {}) }));
+    const bounds = (boxes: typeof laid) => ({
+      left: Math.min(...boxes.map((box) => box.x)), top: Math.min(...boxes.map((box) => box.y)),
+      right: Math.max(...boxes.map((box) => box.x + box.width)), bottom: Math.max(...boxes.map((box) => box.y + box.height)),
+    });
+    const [was, is] = [bounds(laid), bounds(now)];
+    const [left, top] = [is.left - was.left, is.top - was.top];
+    fitted.set(panel.id, {
+      shift: { x: left, y: top },
+      width: is.right + (panel.width - was.right) - left,
+      height: is.bottom + (panel.height - was.bottom) - top,
+    });
+  }
+  return fitted;
+}
+
 /** The nodes React Flow draws: positions relative to their parent, or
- * where they were moved to; never dragged out of their parent. */
+ * where they were moved to; never dragged out of their parent; a panel
+ * round what is in it (`fittedPanels`). */
 function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => void, editing = false,
   onResized?: (id: string, placed: Placed) => void): Node<Data>[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
+  const panels = fittedPanels(nodes, moved);
   return nodes.map((node) => {
     const parent = node.parent ? byId.get(node.parent) : undefined;
     const area = node.kind === "tier" || node.kind === "panel" || typeOf(node) === "frame";
     const placed = moved[node.id];
+    const fit = panels.get(node.id);
+    // In a tightened panel: as far back as its origin moved.
+    const back = parent ? panels.get(parent.id)?.shift ?? { x: 0, y: 0 } : { x: 0, y: 0 };
+    const at = placed ? { x: placed.x, y: placed.y } : { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) };
     return {
       id: node.id,
       type: typeOf(node),
@@ -681,11 +718,11 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
         ? [insideOf(parent, Math.max(parent.width, moved[parent.id]?.width ?? 0), Math.max(parent.height, moved[parent.id]?.height ?? 0))[0],
           [Infinity, Infinity]]
         : undefined,
-      position: placed ? { x: placed.x, y: placed.y } : { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) },
-      data: { node, onOpen, editing, onResized },
-      // A frame or area keeps the size it was made (never below its laid-out one).
-      width: Math.max(node.width, placed?.width ?? 0),
-      height: Math.max(node.height, placed?.height ?? 0),
+      position: fit ? { x: at.x + fit.shift.x, y: at.y + fit.shift.y } : { x: at.x - back.x, y: at.y - back.y },
+      data: { node, onOpen, editing, onResized, ...(fit ? { shift: fit.shift } : {}) },
+      // A panel as large as what is in it; a frame or tier keeps the size it was made (never below its laid-out one).
+      width: fit ? fit.width : Math.max(node.width, placed?.width ?? 0),
+      height: fit ? fit.height : Math.max(node.height, placed?.height ?? 0),
       // In edit mode a component written in the session is wired by drawing from it.
       connectable: editing,
       // Only a component the session writes is removed (Delete), never a default, the settings or an area.
@@ -807,7 +844,8 @@ export default function SessionCanvas({
       const parent = node.parent ? byId.get(node.parent) : undefined;
       const inner = now.get(node.id);
       const outer = parent && now.get(parent.id);
-      if (!parent || !inner || !outer) continue;
+      // A panel is drawn round what is in it (`fittedPanels`): never grown here.
+      if (!parent || !inner || !outer || parent.kind === "panel") continue;
       const [[left, top], [right, bottom]] = insideOf(parent, outer.width, outer.height);
       // Past its left or top: the parent grows that way, what is in it staying where it is on the canvas.
       const dx = Math.max(0, left - inner.x);
@@ -830,6 +868,9 @@ export default function SessionCanvas({
     }
     const next = { ...items };
     for (const [id, item] of now) {
+      // A panel and what is in it: kept only as dragged (`onNodeDragStop`), the panel sized from them.
+      const node = byId.get(id);
+      if (node?.kind === "panel" || (node?.parent && byId.get(node.parent)?.kind === "panel")) continue;
       const was = expected.get(id)!;
       const resized = Math.abs(item.width - (was.width ?? 0)) > 0.5 || Math.abs(item.height - (was.height ?? 0)) > 0.5;
       const shifted = Math.abs(item.x - was.position.x) > 0.5 || Math.abs(item.y - was.position.y) > 0.5;
@@ -858,8 +899,14 @@ export default function SessionCanvas({
       onLayoutAction?.(localStorage.getItem(storageKey(session)));
       keep((items) => {
       const next = { ...items };
-      // Moved, a frame or area keeps the size it was made.
-      for (const each of dragged.length ? dragged : [node]) next[each.id] = { ...next[each.id], ...each.position };
+      // Where it was drawn is where its panel's tightening put it: kept as before that.
+      const shiftOf = (id: string | undefined) => (id && flowRef.current?.getNode(id)?.data.shift) || { x: 0, y: 0 };
+      for (const each of dragged.length ? dragged : [node]) {
+        const own = shiftOf(each.id);
+        const parent = shiftOf(each.parentId);
+        // Moved, a frame or area keeps the size it was made.
+        next[each.id] = { ...next[each.id], x: each.position.x - own.x + parent.x, y: each.position.y - own.y + parent.y };
+      }
       return withGrown(next);
       });
     },
@@ -907,8 +954,10 @@ export default function SessionCanvas({
     const follow = (point: Point): Point => {
       const anchor = point.anchor ? laid.get(point.anchor) : undefined;
       if (!anchor || !byId.has(anchor.id)) return point;
+      // A panel's routes move with it, not with its tightening round what is in it.
+      const shift = byId.get(anchor.id)!.data.shift ?? { x: 0, y: 0 };
       const here = at(anchor.id);
-      return { x: point.x + here.x - anchor.x, y: point.y + here.y - anchor.y };
+      return { x: point.x + here.x - shift.x - anchor.x, y: point.y + here.y - shift.y - anchor.y };
     };
     // The cards where they are now (not the frames and areas, which routes enter): what a
     // route moved out of shape goes round. Found once, when one is.
