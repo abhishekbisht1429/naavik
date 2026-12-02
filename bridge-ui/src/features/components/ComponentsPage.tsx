@@ -5,6 +5,7 @@
  * component's values, filled in a form, saved as a shared component file. */
 
 import { Badge, Button, Divider, Group, Modal, Select, Stack, Switch, Table, Tabs, Text, TextInput, Title } from "@mantine/core";
+import { CATEGORY_COLOURS } from "../../ui/theme";
 import { IconPlus } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -23,9 +24,9 @@ import { useComponentsPackage, useProjectCatalog } from "./projectCatalog";
 import { fieldsOf, type SchemaField, valuesOf } from "./schemaForm";
 
 const SECTIONS: [Category, string, string][] = [
-  ["step", "Steps", "blue"],
-  ["hook", "Hooks", "grape"],
-  ["resource", "Resources", "teal"],
+  ["step", "Steps", CATEGORY_COLOURS.step],
+  ["hook", "Hooks", CATEGORY_COLOURS.hook],
+  ["resource", "Resources", CATEGORY_COLOURS.resource],
 ];
 
 function CatalogList({ components }: { components: Map<string, CatalogComponent> }) {

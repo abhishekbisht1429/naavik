@@ -16,23 +16,57 @@
 .session-canvas .canvas-pin {
   z-index: 2;
 }
+.session-canvas .canvas-pin-connected {
+  box-shadow:
+    0 0 4px color-mix(in srgb, var(--pin-colour) calc(100% * var(--glow)), transparent),
+    0 0 9px color-mix(in srgb, var(--pin-colour) calc(100% * var(--glow)), transparent);
+}
 .react-flow__handle.canvas-spare {
   display: flex;
   align-items: center;
   justify-content: center;
 }
-/* The run order ribbon and where a step's card is cut by it: one colour (dark on light, light on dark), so a card in its place shows no seam. */
+/* The run order ribbon and where a step's card is cut by it: a dark strip, its edges and numbers lit. */
 .session-canvas {
-  --run-ribbon: var(--mantine-color-dark-7);
-  --run-number: var(--mantine-color-white);
-  --run-number-lit: var(--mantine-color-yellow-4);
-  --run-title: var(--mantine-color-gray-5);
+  --run-neon: #22e6ff;
+  --edge-step: #2b5cff;
+  --fill-step: var(--mantine-color-indigo-light);
+  --fill-resource: var(--mantine-color-teal-light);
+  --edge-hook: #b38600;
+  --edge-resource: #00a862;
+  --edge-own: #0a84ff;
+  --edge-shared: #8a3dff;
+  --edge-tier: var(--mantine-color-gray-6);
+  /* How strong a glow is: softer on white. */
+  --glow: 0.35;
+  --pin-wired: #e85500;
+  --pin-role: #00a3bd;
+  --pin-auto: #7a3dff;
+  --pin-unfilled: #f5002f;
+  --pin-output: #0a6cff;
+  --pin-write: #c2188f;
+  --pin-read: #00a3bd;
+  --run-ribbon: #0b0d16;
+  --run-number: var(--run-neon);
+  --run-number-lit: var(--mantine-color-white);
+  --run-title: var(--run-neon);
 }
 [data-mantine-color-scheme="dark"] .session-canvas {
-  --run-ribbon: var(--mantine-color-lime-2);
-  --run-number: var(--mantine-color-dark-8);
-  --run-number-lit: var(--mantine-color-indigo-9);
-  --run-title: var(--mantine-color-gray-8);
+  --edge-step: #4da3ff;
+  --fill-step: #10163f;
+  --fill-resource: #04231a;
+  --edge-hook: #ffc61a;
+  --edge-resource: #3dff9e;
+  --edge-own: #2fa8ff;
+  --edge-shared: #b77dff;
+  --glow: 1;
+  --pin-wired: #ff6a1a;
+  --pin-role: #22e6ff;
+  --pin-auto: #c6a1ff;
+  --pin-unfilled: #ff2b4e;
+  --pin-output: #2f9dff;
+  --pin-write: #ff5ad1;
+  --pin-read: #22e6ff;
 }
 .run-ribbon {
   position: relative;
@@ -50,12 +84,28 @@
   text-align: center;
   text-transform: uppercase;
 }
+.run-ribbon-head {
+  top: 0;
+  padding: 6px 0;
+  color: #0b0d16;
+  background: var(--run-neon);
+  border-radius: var(--mantine-radius-sm) var(--mantine-radius-sm) 0 0;
+}
+.run-ribbon-glow {
+  border-radius: var(--mantine-radius-sm);
+  box-shadow:
+    inset 0 0 0 2px var(--run-neon),
+    inset 0 0 14px color-mix(in srgb, var(--run-neon) 55%, transparent),
+    0 0 8px color-mix(in srgb, var(--run-neon) calc(85% * var(--glow)), transparent),
+    0 0 22px color-mix(in srgb, var(--run-neon) calc(55% * var(--glow)), transparent);
+}
 button.run-number {
   position: absolute;
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--run-number);
+  text-shadow: 0 0 6px color-mix(in srgb, var(--run-neon) 90%, transparent), 0 0 14px color-mix(in srgb, var(--run-neon) 70%, transparent);
   font-size: 24px;
   font-weight: 800;
   cursor: pointer;
@@ -73,4 +123,11 @@ button.run-number[data-problem] {
 }
 button.run-number:focus-visible {
   box-shadow: inset 0 0 0 2px var(--run-number-lit);
+}
+[data-mantine-color-scheme="dark"] .session-canvas .react-flow {
+  --xy-controls-button-background-color: var(--mantine-color-default);
+  --xy-controls-button-background-color-hover: var(--mantine-color-default-hover);
+  --xy-controls-button-color: var(--mantine-color-text);
+  --xy-controls-button-color-hover: var(--mantine-color-text);
+  --xy-controls-button-border-color: var(--mantine-color-default-border);
 }

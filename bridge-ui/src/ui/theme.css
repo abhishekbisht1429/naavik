@@ -1,0 +1,20 @@
+/* Colours of the control room's own that follow the colour scheme. */
+:root {
+  --code-key: #1c4fd6;
+  --code-string: #a3340a;
+  --code-mark: #7a1fa2;
+  --code-line: rgba(0, 0, 0, 0.05);
+  --code-selection: rgba(34, 139, 230, 0.25);
+}
+:root[data-mantine-color-scheme="dark"] {
+  --code-key: #7cc4ff;
+  --code-string: #ffb070;
+  --code-mark: #d3a6ff;
+  --code-line: rgba(255, 255, 255, 0.06);
+  --code-selection: rgba(77, 163, 255, 0.35);
+}
+/* A message on a dark page: its colour lines it, instead of filling it. */
+:root[data-mantine-color-scheme="dark"] .mantine-Alert-root {
+  background-color: color-mix(in srgb, var(--alert-hue) 14%, var(--mantine-color-body));
+  border: 1px solid color-mix(in srgb, var(--alert-hue) 75%, transparent);
+}
