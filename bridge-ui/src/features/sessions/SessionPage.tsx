@@ -22,7 +22,8 @@ import { Form } from "../configs/Form";
 import { addressOf, changeText, nodeOf, type Override, type Path, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { OperationAction } from "../operations/OperationAction";
-import { type CanvasNode, canvasLayout, componentProblems, GROUP_TITLES, sessionsSharing, SETTINGS } from "./canvas";
+import { type CanvasNode, canvasLayout, componentProblems, GROUP_TITLES, originFiles, sessionsSharing, SETTINGS } from "./canvas";
+import { ComponentFiles } from "./ComponentFiles";
 import { InsertPicker, type SharedFiles } from "./InsertPicker";
 import { PinDialog } from "./PinDialog";
 import { RoleDialog } from "./RoleDialog";
@@ -163,6 +164,8 @@ function ComponentDialog({
   const atFields = new Set(problems.filter((problem) => entry && problem.location?.path
     && under(addressOf(problem.location.path as Path), entry)).map((problem) => problem.message));
   const ownProblems = [...new Set(node.problems ?? [])].filter((problem) => !atFields.has(problem));
+  const implemented = node.component ? catalog.components.get(node.component) : undefined;
+  const meta = useDomain("/api/v1/meta", {}, { staleTime: Infinity });
   return (
     <Modal opened onClose={onClose} size="xl" overlayProps={{ blur: 3 }} title={<Title order={4}>{node.label}</Title>}>
       <Stack>
@@ -190,11 +193,9 @@ function ComponentDialog({
             </Stack>
           </Alert>
         )}
-        {unwritten && (
-          <Text size="sm" c="dimmed">
-            Not written in the session file: the session gets it as it is. The first value set here writes it.
-          </Text>
-        )}
+        <ComponentFiles entry={entry} files={node.entry && !unwritten ? [...originFiles(view.session, node.entry)] : []}
+          sessionFile={view.path} unwritten={unwritten} sourceFile={implemented?.source_file}
+          implementation={implemented?.implementation} repository={meta.data?.repository} />
         {entry && !unwritten && (
           <Sharing group={node.group} entry={entry} move={moves.find((move) => move.entry === entry)}
             onMove={onMove} onUndo={() => onUndoMove(entry)} />

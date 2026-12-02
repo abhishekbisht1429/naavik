@@ -590,7 +590,7 @@ test("a component the session does not write is edited as any other: its first v
     : answer(url, request));
   fireEvent.click(await canvasNode("logger"));
   const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText(/Not written in the session file/)).toBeTruthy();
+  expect(within(dialog).getByText(/Not written to a file yet; the first change writes it/)).toBeTruthy();
   expect(within(dialog).queryByText(/framework default/i)).toBeNull();
   expect(within(dialog).getByText(/its keys are set in its constructor/)).toBeTruthy();
   const field = await within(dialog).findByLabelText("logger.call_every");
@@ -996,3 +996,26 @@ describe("a key line's label", () => {
     expect(keysSummary(["a", "b", "c", "d", "e"])).toBe("a, b, c +2 more (click)");
   });
 });
+
+test("a component's dialog says which files configure it and which file implements it", async () => {
+  const answer = bridge();
+  renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/catalog/components"
+    ? json([{ ...catalogEntry("adam", "resource", "project"), source_file: "/work/repo/project/optim.py" },
+      { ...catalogEntry("train_step", "step", "project"), source_file: null }])
+    : answer(url, request));
+  // Shared: read from the shared file, its code inside the repository shown relative to it.
+  fireEvent.click(await canvasNode("optimizer"));
+  let dialog = await screen.findByRole("dialog");
+  expect(within(within(dialog).getByLabelText("Configured in")).getByText(`${SHARED} · optimizer`)).toBeTruthy();
+  const implemented = within(dialog).getByLabelText("Implemented in");
+  expect(await within(implemented).findByText("project/optim.py")).toBeTruthy();
+  expect(within(implemented).getByRole("button", { name: "Copy the source file's path" })).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+  // Its own: the session's file; a class Python cannot place says so, with its dotted name.
+  fireEvent.click(await canvasNode("train"));
+  dialog = await screen.findByRole("dialog");
+  expect(within(within(dialog).getByLabelText("Configured in")).getByText(`${FILE} · train`)).toBeTruthy();
+  const unplaced = within(dialog).getByLabelText("Implemented in");
+  expect(within(unplaced).getByText(/No source file/)).toBeTruthy();
+  expect(within(unplaced).getByText("x.train_step")).toBeTruthy();
+}, 15_000);
