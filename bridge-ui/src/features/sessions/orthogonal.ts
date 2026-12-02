@@ -565,3 +565,32 @@ export function rerouteMoved(routes: LaidRoute[], cards: Rect[], movedCards: Set
   for (const [id, item] of routed) drawn.set(id, item);
   return drawn;
 }
+
+/** A route whose ends moved by `start` and `end`: the same turns, its first
+ * and last runs reaching to where the ends are now, every run still
+ * straight. Quick, for while something is dragged: what it runs through is
+ * not looked at (`rerouteMoved` does, once it rests). */
+export function stretched(points: Point[], start: { x: number; y: number }, end: { x: number; y: number }): Point[] {
+  if (points.length < 2) return points;
+  const by = (point: Point, x: number, y: number): Point => ({ ...point, x: point.x + x, y: point.y + y });
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.5;
+  if (near(start.x, end.x) && near(start.y, end.y))
+    return near(start.x, 0) && near(start.y, 0) ? points : points.map((point) => by(point, start.x, start.y));
+  const out = points.map((point) => ({ ...point }));
+  const last = out.length - 1;
+  const across = (a: Point, b: Point) => Math.abs(a.y - b.y) <= Math.abs(a.x - b.x);
+  const [firstAcross, lastAcross] = [across(points[0]!, points[1]!), across(points[last - 1]!, points[last]!)];
+  out[0] = by(out[0]!, start.x, start.y);
+  out[last] = by(out[last]!, end.x, end.y);
+  if (last === 1) {
+    // One straight run: turned halfway.
+    const [a, b] = [out[0]!, out[1]!];
+    const middle = firstAcross ? (a.x + b.x) / 2 : (a.y + b.y) / 2;
+    return firstAcross ? [a, { x: middle, y: a.y }, { x: middle, y: b.y }, b] : [a, { x: a.x, y: middle }, { x: b.x, y: middle }, b];
+  }
+  if (firstAcross) out[1]!.y = out[0]!.y;
+  else out[1]!.x = out[0]!.x;
+  if (lastAcross) out[last - 1]!.y = out[last]!.y;
+  else out[last - 1]!.x = out[last]!.x;
+  return out;
+}
