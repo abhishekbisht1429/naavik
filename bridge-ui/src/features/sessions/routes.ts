@@ -377,3 +377,100 @@ export function squared(laid: Point[], moved: Point[]): Point[] {
   }
   return out;
 }
+
+// -- rerouting a route whose boxes moved ------------------------------------------------------
+
+/** How far a route runs straight out of (and into) a box before it turns. */
+const STUB = 14;
+/** How far a route keeps clear of a box it goes round. */
+const CLEARANCE = 10;
+
+type Axis = { x: number; y: number };
+
+/** The way a run goes (a unit along x or y); the first one not of zero length from `at`. */
+function heading(points: Point[], from: number, step: 1 | -1): Axis {
+  for (let at = from; at + step >= 0 && at + step < points.length; at += step) {
+    const [a, b] = step === 1 ? [points[at]!, points[at + 1]!] : [points[at + step]!, points[at]!];
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) return Math.abs(dx) >= Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) };
+  }
+  return { x: 0, y: 1 };
+}
+
+/** The route without its repeated points and the corners that do not turn
+ * (a run doubling back is kept: it is what `folds` counts). */
+function simplified(points: Point[]): Point[] {
+  const way = (a: Point, b: Point) => `${Math.sign(Math.round(b.x - a.x))},${Math.sign(Math.round(b.y - a.y))}`;
+  let route = points;
+  for (;;) {
+    const kept = route.filter((point, at) => at === 0 || Math.abs(point.x - route[at - 1]!.x) > 0.5 || Math.abs(point.y - route[at - 1]!.y) > 0.5);
+    const next = kept.filter((point, at) => at === 0 || at === kept.length - 1 || way(kept[at - 1]!, point) !== way(point, kept[at + 1]!));
+    if (next.length === route.length) return next;
+    route = next;
+  }
+}
+
+/** How many times a route doubles back on itself (a run reversed by the next). */
+export function folds(points: Point[]): number {
+  const runs = points.slice(1).map((point, at) => ({ x: Math.sign(Math.round(point.x - points[at]!.x)), y: Math.sign(Math.round(point.y - points[at]!.y)) }))
+    .filter((run) => run.x !== 0 || run.y !== 0);
+  return runs.slice(1).filter((run, at) => run.x === -runs[at]!.x && run.y === -runs[at]!.y).length;
+}
+
+/** How many of the route's runs pass through one of `boxes` (not along or
+ * out of an edge: a route leaves and enters its own boxes at one). */
+export function blockedRuns(points: Point[], boxes: Box[]): number {
+  let count = 0;
+  for (let at = 1; at < points.length; at += 1) {
+    const [a, b] = [points[at - 1]!, points[at]!];
+    const [left, right, top, bottom] = [Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.y, b.y), Math.max(a.y, b.y)];
+    if (boxes.some((box) => right > box.x + 1 && left < box.x + box.width - 1 && bottom > box.y + 1 && top < box.y + box.height - 1)) count += 1;
+  }
+  return count;
+}
+
+const length = (points: Point[]) => points.slice(1).reduce((sum, point, at) => sum + Math.abs(point.x - points[at]!.x) + Math.abs(point.y - points[at]!.y), 0);
+
+/** The routes worth trying between two ends, each leaving `start` along
+ * `out` and arriving at `end` along `into`: one turn, or two about a line
+ * between them or just clear of a box in the way. */
+function candidates(start: Point, out: Axis, end: Point, into: Axis, boxes: Box[]): Point[][] {
+  const from = { x: start.x + out.x * STUB, y: start.y + out.y * STUB };
+  const to = { x: end.x - into.x * STUB, y: end.y - into.y * STUB };
+  const [left, right, top, bottom] = [Math.min(from.x, to.x) - 60, Math.max(from.x, to.x) + 60, Math.min(from.y, to.y) - 60, Math.max(from.y, to.y) + 60];
+  const near = boxes.filter((box) => box.x < right && box.x + box.width > left && box.y < bottom && box.y + box.height > top);
+  const xs = [(from.x + to.x) / 2, ...near.flatMap((box) => [box.x - CLEARANCE, box.x + box.width + CLEARANCE])];
+  const ys = [(from.y + to.y) / 2, ...near.flatMap((box) => [box.y - CLEARANCE, box.y + box.height + CLEARANCE])];
+  const middles: Point[][] = [
+    [{ x: from.x, y: to.y }],
+    [{ x: to.x, y: from.y }],
+    ...xs.map((x) => [{ x, y: from.y }, { x, y: to.y }]),
+    ...ys.map((y) => [{ x: from.x, y }, { x: to.x, y }]),
+  ];
+  return middles.map((middle) => simplified([start, from, ...middle, to, end]));
+}
+
+/** A laid-out route (`laid`) whose points moved with their boxes (`moved`):
+ * as it was where nothing moved, or all of it moved alike; else its shape
+ * kept, at right angles (`squared`), while that still runs clear of the
+ * boxes, never doubles back and is not much longer than need be; else
+ * routed afresh between its ends (which stay where they are on their boxes,
+ * left and entered as laid out) round `boxes`: of the routes tried, the one
+ * through the fewest boxes, then never doubling back, then the shortest with
+ * the fewest turns, the first of those that tie. `boxes` are asked for only
+ * then. */
+export function rerouted(laid: Point[], moved: Point[], boxesNow: () => Box[]): Point[] {
+  if (laid.length < 2) return moved;
+  const [dx, dy] = [moved[0]!.x - laid[0]!.x, moved[0]!.y - laid[0]!.y];
+  if (moved.every((point, at) => Math.abs(point.x - laid[at]!.x - dx) < 0.5 && Math.abs(point.y - laid[at]!.y - dy) < 0.5)) return moved;
+  const boxes = boxesNow();
+  const kept = squared(laid, moved);
+  const start = moved[0]!;
+  const end = moved.at(-1)!;
+  const fresh = candidates(start, heading(laid, 0, 1), end, heading(laid, laid.length - 1, -1), boxes);
+  const score = (points: Point[]) => blockedRuns(points, boxes) * 1e6 + folds(points) * 1e5 + length(points) + (points.length - 2) * 20;
+  let best = fresh[0]!;
+  for (const route of fresh.slice(1)) if (score(route) < score(best)) best = route;
+  const clear = blockedRuns(kept, boxes) === 0 && folds(kept) === 0;
+  return clear && length(kept) <= length(best) * 1.5 + 40 ? kept : best;
+}

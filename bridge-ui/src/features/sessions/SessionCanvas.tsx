@@ -35,7 +35,7 @@ import {
 import { type CSSProperties,
   createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
-import { type Point, squared } from "./routes";
+import { type Box, type Point, rerouted } from "./routes";
 import { styleNonce } from "../../ui/nonce";
 import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, FRAME_INNER_GAP, type Side } from "./canvas";
 import { type Category, describePin, type Pin, type PinState, type Wiring } from "./wiring";
@@ -549,12 +549,12 @@ export function keysSummary(keys: string[]): string {
 const KEYS_SHOWN = 3;
 
 /** An edge drawn; a "needs" edge runs from what is needed into its consumer's pin. */
-function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, follow: (point: Point) => Point): Edge {
+function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, place: (laid: Point[]) => Point[]): Edge {
   const needs = edge.kind === "requires";
   const colour = needs ? NEEDS_COLOUR : EDGE_COLOURS[edge.kind];
   const width = edge.kind === "order" ? 2.5 : 2;
   const laid = needs && edge.route ? [...edge.route].reverse() : edge.route;
-  const route = laid ? { points: squared(laid, laid.map(follow)), colour, faded, lit } : undefined;
+  const route = laid ? { points: place(laid), colour, faded, lit } : undefined;
   const [source, target, from, to] = needs ? [edge.target, edge.source, edge.to, edge.from] : [edge.source, edge.target, edge.from, edge.to];
   return {
     id: edge.id,
@@ -904,12 +904,20 @@ export default function SessionCanvas({
       now.set(id, found);
       return found;
     };
-    return (point: Point): Point => {
+    const follow = (point: Point): Point => {
       const anchor = point.anchor ? laid.get(point.anchor) : undefined;
       if (!anchor || !byId.has(anchor.id)) return point;
       const here = at(anchor.id);
       return { x: point.x + here.x - anchor.x, y: point.y + here.y - anchor.y };
     };
+    // The cards where they are now (not the frames and areas, which routes enter): what a
+    // route moved out of shape goes round. Found once, when one is.
+    let cards: Box[] | undefined;
+    const boxes = () => (cards ??= nodes.filter((node) => typeOf(node) === "box" && byId.has(node.id)).map((node) => {
+      const shownNode = byId.get(node.id)!;
+      return { id: node.id, ...at(node.id), width: shownNode.measured?.width ?? node.width, height: shownNode.measured?.height ?? node.height };
+    }));
+    return (route: Point[]): Point[] => rerouted(route, route.map(follow), boxes);
   }, [nodes, shown]);
   const lines = useMemo(
     () => [
