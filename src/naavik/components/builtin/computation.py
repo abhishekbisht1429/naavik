@@ -29,7 +29,7 @@ from naavik.components import (
     step,
 )
 from naavik.components.importing import import_object
-from naavik.components.json_schema import ChoosesCode
+from naavik.components.json_schema import ChoosesCode, Description
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -137,9 +137,13 @@ class LoadBatchConfig:
     `fields` names its parts instead. Setting both is refused: one of them
     would be ignored."""
 
-    key: str | None = None
-    fields: list[str] | dict[str, str | int] | None = None
-    non_blocking: bool = False
+    key: Annotated[str | None, Description(
+        "Context key the whole batch is stored under (default batch). Not allowed together with fields.")] = None
+    fields: Annotated[list[str] | dict[str, str | int] | None, Description(
+        "Names the parts of the batch instead of storing it whole: a list of keys for a tuple batch, or "
+        "{context key: batch field} for a dict batch.")] = None
+    non_blocking: Annotated[bool, Description(
+        "Passed to .to() when the batch is moved to the session's device.")] = False
 
     def __post_init__(self):
         if self.fields is None:
@@ -254,11 +258,17 @@ class CallConfig:
     """How a call takes its inputs from, and puts its result into, the
     iteration context."""
 
-    outputs: str | list[str] | dict[str, str | int]
-    args: list[str | list[str]] = ()
-    kwargs: dict[str, str] = field(default_factory=dict)
-    constants: dict[str, Any] = field(default_factory=dict)
-    no_grad: bool = False
+    outputs: Annotated[str | list[str] | dict[str, str | int], Description(
+        "Where the result goes: one context key, a list of keys to unpack a tuple, or {context key: result "
+        "field} to pick fields of a dict or object.")]
+    args: Annotated[list[str | list[str]], Description(
+        "Positional arguments, each a context key. A nested list passes one list of values: [[view_a, "
+        "view_b]] calls f([view_a, view_b]).")] = ()
+    kwargs: Annotated[dict[str, str], Description(
+        "Keyword arguments read from the context, as {parameter: context key}.")] = field(default_factory=dict)
+    constants: Annotated[dict[str, Any], Description(
+        "Keyword arguments taken literally from this configuration, as {parameter: value}.")] = field(default_factory=dict)
+    no_grad: Annotated[bool, Description("Run the call under torch.no_grad().")] = False
 
     def __post_init__(self):
         if not _is_sequence(self.args):
@@ -405,7 +415,8 @@ def _bound_method(model, method: str, step_name: str):
 
 @dataclass(kw_only=True)
 class ForwardConfig(CallConfig):
-    method: str | None = None
+    method: Annotated[str | None, Description(
+        "Call this method of the model instead of the model itself (encode, forward_features).")] = None
 
     def __post_init__(self):
         super().__post_init__()
@@ -486,7 +497,8 @@ class Forward(_CallStep):
 
 @dataclass(kw_only=True)
 class AnalysisForwardConfig(ForwardConfig):
-    no_grad: bool = True
+    no_grad: Annotated[bool, Description(
+        "Run the call under torch.no_grad(); on by default when analysing a trained model.")] = True
 
 
 @requires_resource("trained_model")
@@ -644,12 +656,15 @@ def _built_function(found: Any, name: str, init: Mapping[str, Any] | None):
 
 @dataclass(kw_only=True)
 class ComputeConfig(CallConfig):
-    function: Annotated[str, ChoosesCode()]
-    init: dict[str, Any] | None = None
-    """Constructor arguments; present (even `{}`) means "construct once"."""
-    training: bool | None = None
-    """The module's train/eval mode; None: eval in an analysis session,
-    train otherwise."""
+    function: Annotated[str, ChoosesCode(), Description(
+        "What to call: a name looked up in naavik.functions, torch.nn, torch.nn.functional, then torch, or "
+        "a dotted path to your own function or class.")]
+    init: Annotated[dict[str, Any] | None, Description(
+        "Constructor arguments for a class: present (even {}) means construct it once and call the instance"
+        " on every run.")] = None
+    training: Annotated[bool | None, Description(
+        "Train or eval mode of an nn.Module built here (Dropout, BatchNorm). Default: eval in an analysis "
+        "session, train otherwise.")] = None
 
     def __post_init__(self):
         super().__post_init__()

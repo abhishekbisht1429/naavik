@@ -18,7 +18,7 @@ from naavik.components import (
     singleton,
 )
 from naavik.util import requires_context
-from naavik.components.json_schema import Minimum
+from naavik.components.json_schema import Description, Minimum
 
 #: How long a worker waits to reach the launcher's rendezvous store.
 RENDEZVOUS_TIMEOUT = timedelta(minutes=5)
@@ -91,12 +91,16 @@ class DDPConfig:
     (an absent port is bound by the launch), so they are optional here,
     as `backend` is (default gloo)."""
 
-    world_size: Annotated[int, Minimum(1)]
-    backend: Backend = "gloo"
-    master_addr: str = DEFAULT_MASTER_ADDR
-    master_port: int | str | None = None
-    parallel_components: list[str] | None = None
-    rank_zero_components: list[str] | None = None
+    world_size: Annotated[int, Minimum(1), Description("Processes in the process group, one per rank.")]
+    backend: Annotated[Backend, Description(
+        "The torch.distributed backend: gloo, nccl, mpi or ucc.")] = "gloo"
+    master_addr: Annotated[str, Description("Address where the ranks meet.")] = DEFAULT_MASTER_ADDR
+    master_port: Annotated[int | str | None, Description(
+        "Port where the ranks meet (1-65535). Left out, the launch binds a free one.")] = None
+    parallel_components: Annotated[list[str] | None, Description(
+        "Deprecated: lists the components kept on the other ranks too (the old opt-in); use rank_zero_components "
+        "instead.")] = None
+    rank_zero_components: Annotated[list[str] | None, Description("Components kept on rank 0 only.")] = None
     #: Restoring a checkpoint from before this schema: keys ddp never read
     #: are dropped with a warning, so the checkpoint still resumes.
     unknown_keys_dropped_on_restore: ClassVar[bool] = True

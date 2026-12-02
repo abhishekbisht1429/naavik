@@ -31,7 +31,7 @@ from naavik.components.dependencies import local_role_deprecation
 from naavik.components.builtin.transformer.modules import (
     _positive_int,
 )
-from naavik.components.json_schema import Minimum
+from naavik.components.json_schema import Description, Minimum
 
 _NETWORK = "an nn.Module resource that multi_view runs every view through"
 # Deprecated: `network` is now a local dependency of `multi_view`. Kept, for
@@ -49,7 +49,8 @@ class MultiViewConfig:
     """`views` (default: all) is how many leading views to use; a teacher
     that sees only the global crops sets it to their count."""
 
-    views: Annotated[int, Minimum(1)] | None = None
+    views: Annotated[Annotated[int, Minimum(1)] | None, Description(
+        "Use only the first views views; all when left out.")] = None
 
     def __post_init__(self):
         if self.views is not None:

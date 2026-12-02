@@ -21,7 +21,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import torch
 from torch import Tensor, nn
@@ -42,6 +42,7 @@ from naavik.components.builtin.freezing import (
 )
 from naavik.components.builtin.parameter_patterns import ParameterPatterns
 from naavik.components.dependencies import local_role_deprecation
+from naavik.components.json_schema import Description
 from naavik.util import ConfigDeprecationWarning
 
 if TYPE_CHECKING:
@@ -86,10 +87,15 @@ def _non_empty_string(value: Any, name: str) -> str:
 
 @dataclass
 class ModulePartConfig:
-    submodule: str = ""
-    method: str = "forward"
-    frozen: ParameterPatterns = ()
-    frozen_eval: bool | None = None
+    submodule: Annotated[str, Description(
+        "Attribute path inside the source, e.g. encoder.blocks; empty keeps the whole source.")] = ""
+    method: Annotated[str, Description(
+        "The method of the part that calling this resource calls, e.g. forward_features.")] = "forward"
+    frozen: Annotated[ParameterPatterns, Description(
+        "Glob patterns over this component's parameter names (module.<...>); each must match. Empty: "
+        "nothing frozen.")] = ()
+    frozen_eval: Annotated[bool | None, Description(
+        "Keep frozen blocks of the part in eval mode. Default: true when frozen is set.")] = None
 
     def __post_init__(self):
         if not isinstance(self.submodule, str):
@@ -195,9 +201,13 @@ class ModulePart(ModuleResource):
 
 @dataclass
 class FineTunedModelConfig:
-    frozen: ParameterPatterns = ()
-    frozen_eval: bool | None = None
-    backbone_output: int | str | None = None
+    frozen: Annotated[ParameterPatterns, Description(
+        "Glob patterns over the backbone's parameter names; each must match. Empty: nothing frozen.")] = ()
+    frozen_eval: Annotated[bool | None, Description(
+        "Keep frozen backbone blocks in eval mode. Default: true when frozen is set.")] = None
+    backbone_output: Annotated[int | str | None, Description(
+        "Which part of the backbone's output the head gets: an index of a tuple or a key of a mapping; none"
+        " passes it whole.")] = None
 
     def __post_init__(self):
         self.frozen, self.frozen_eval = freeze_options(self.frozen, self.frozen_eval)
@@ -220,7 +230,8 @@ PoolingMode = Literal[POOLING_MODES]
 
 @dataclass
 class BackboneWithHeadConfig(FineTunedModelConfig):
-    pool: PoolingMode | None = None
+    pool: Annotated[PoolingMode | None, Description(
+        "Reduce (B, N, D) tokens to (B, D) before the head: cls takes the first token, mean averages them.")] = None
 
     def __post_init__(self):
         super().__post_init__()

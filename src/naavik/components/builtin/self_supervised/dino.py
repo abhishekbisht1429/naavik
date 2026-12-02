@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Annotated, Any, override
 
 import torch
 from torch import distributed
@@ -36,6 +36,7 @@ from naavik.components.builtin.transformer.modules import (
     _positive_int,
     _probability,
 )
+from naavik.components.json_schema import Description
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -65,16 +66,22 @@ class DINOLossConfig:
     means collapse) -- for `tensorboard_summaries` to plot.
     """
 
-    out_dim: int
-    num_student_views: int
-    num_teacher_views: int = 2
-    student_temp: float = 0.1
-    teacher_temp: ScheduleValue = 0.04
-    center_momentum: float = 0.9
-    student_key: str = "student"
-    teacher_key: str = "teacher"
-    loss_key: str = "loss"
-    metrics_key: str | None = None
+    out_dim: Annotated[int, Description("The projection head's output width; the size of the centre.")]
+    num_student_views: Annotated[int, Description("How many views the student's output holds.")]
+    num_teacher_views: Annotated[int, Description(
+        "How many views the teacher's output holds: the student's first ones.")] = 2
+    student_temp: Annotated[float, Description("Temperature of the student's softmax.")] = 0.1
+    teacher_temp: Annotated[ScheduleValue, Description(
+        "Temperature of the teacher's softmax: a number, or a schedule over optimizer steps.")] = 0.04
+    center_momentum: Annotated[float, Description("Momentum of the centre's moving average.")] = 0.9
+    student_key: Annotated[str, Description(
+        "The iteration_context key holding the student's output.")] = "student"
+    teacher_key: Annotated[str, Description(
+        "The iteration_context key holding the teacher's output.")] = "teacher"
+    loss_key: Annotated[str, Description("The iteration_context key the loss is written under.")] = "loss"
+    metrics_key: Annotated[str | None, Description(
+        "Also write {teacher_temp, center_norm, teacher_entropy} under this key, e.g. for "
+        "tensorboard_summaries.")] = None
 
     def __post_init__(self):
         self.out_dim = _positive_int(self.out_dim, "out_dim")

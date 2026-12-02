@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, cast
 
 from naavik.components import (
     ComponentDependencyError,
@@ -11,6 +11,7 @@ from naavik.components import (
     resource,
 )
 from naavik.components.builtin.checkpointing import Checkpointer
+from naavik.components.json_schema import Description
 from naavik.util import requires_context
 
 if TYPE_CHECKING:
@@ -22,7 +23,9 @@ class TrainedModelConfig:
     """The `trained_model` config. Whether the checkpoint exists is checked
     when the component is built: it depends on the machine that runs."""
 
-    model_checkpoint_path: str | os.PathLike
+    model_checkpoint_path: Annotated[str | os.PathLike, Description(
+        "The checkpoint of a training session whose model is analysed. Whether it exists is checked when "
+        "the session is built.")]
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
 
     @staticmethod

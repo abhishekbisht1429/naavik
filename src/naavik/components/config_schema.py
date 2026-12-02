@@ -50,12 +50,19 @@ def _plain(value: Any) -> Any:
 
 
 def _coerce(value: Any, annotation: Any) -> Any:
-    """Coerce a sequence to a tuple when the field is annotated as one."""
+    """Coerce a sequence to a tuple when the field is annotated as one
+    (through `Annotated[...]`, whose markers do not change the type)."""
     if not isinstance(value, list):
         return value
     if isinstance(annotation, str):
         # `from __future__ import annotations` leaves the annotation a string.
-        return tuple(value) if annotation.lstrip().startswith("tuple") else value
+        text = annotation.strip()
+        for wrapper in ("typing.Annotated[", "Annotated["):
+            if text.startswith(wrapper):
+                text = text[len(wrapper):].lstrip()
+        return tuple(value) if text.startswith("tuple") else value
+    if get_origin(annotation) is typing.Annotated:
+        annotation = get_args(annotation)[0]
     if annotation is tuple or get_origin(annotation) is tuple:
         return tuple(value)
     return value

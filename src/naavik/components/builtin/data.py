@@ -18,7 +18,7 @@ from naavik.dataloader import (
     finite_batches,
 )
 from naavik.components import requires_resource, resource, role
-from naavik.components.json_schema import Minimum
+from naavik.components.json_schema import Description, Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -88,9 +88,13 @@ def world_size_problem(batch_size: int, world_size: int) -> str | None:
 class DataManagerConfig:
     """The training `data_manager` config: `batch_size` is the global batch."""
 
-    batch_size: Annotated[int, Minimum(1)]
-    num_workers: Annotated[int, Minimum(0)] = 0
-    pin_memory: bool = False
+    batch_size: Annotated[int, Minimum(1), Description(
+        "The global batch size: each of the ddp.world_size ranks gets batch_size / world_size, so it must "
+        "be at least the world size and divisible by it.")]
+    num_workers: Annotated[int, Minimum(0), Description(
+        "DataLoader worker processes (0: load in the main process).")] = 0
+    pin_memory: Annotated[bool, Description(
+        "Use pinned memory in the DataLoader, for faster copies to the GPU.")] = False
     #: Restoring a checkpoint from before this schema: keys the data manager
     #: never read are dropped with a warning, so the checkpoint still resumes.
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
@@ -103,10 +107,12 @@ class DataManagerConfig:
 class AnalysisDataManagerConfig:
     """The analysis `data_manager` config."""
 
-    batch_size: Annotated[int, Minimum(1)]
-    num_workers: Annotated[int, Minimum(0)] = 0
-    pin_memory: bool = False
-    drop_last: bool = False
+    batch_size: Annotated[int, Minimum(1), Description("Samples per batch.")]
+    num_workers: Annotated[int, Minimum(0), Description(
+        "DataLoader worker processes (0: load in the main process).")] = 0
+    pin_memory: Annotated[bool, Description(
+        "Use pinned memory in the DataLoader, for faster copies to the GPU.")] = False
+    drop_last: Annotated[bool, Description("Drop a final partial batch.")] = False
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
 
     def __post_init__(self) -> None:

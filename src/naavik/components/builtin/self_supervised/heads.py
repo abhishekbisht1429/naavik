@@ -31,7 +31,7 @@ from naavik.components.builtin.transformer.modules import (
     _non_negative_float,
     _positive_int,
 )
-from naavik.components.json_schema import Minimum
+from naavik.components.json_schema import Description, Minimum
 
 #: What may sit between the hidden layers, before the activation.
 HEAD_NORMS = ("none", "batch", "layer")
@@ -43,8 +43,8 @@ class PrototypesSpec(TypedDict):
     """DINO's last layer: `num` outputs; `norm_last_layer` (default true)
     fixes its weight-norm gain at 1."""
 
-    num: Annotated[int, Minimum(1)]
-    norm_last_layer: NotRequired[bool]
+    num: Annotated[int, Minimum(1), Description("Outputs of the last layer (prototypes).")]
+    norm_last_layer: NotRequired[Annotated[bool, Description("Fix the last layer's weight-norm gain at 1.")]]
 
 
 @dataclass
@@ -62,14 +62,19 @@ class ProjectionHeadConfig:
     PyTorch's default initialization (BYOL's).
     """
 
-    in_dim: int
-    out_dim: int = 256
-    hidden_dim: int = 2048
-    num_layers: int = 3
-    activation: str = "gelu"
-    norm: str = "none"
-    prototypes: PrototypesSpec | None = None
-    init_std: Annotated[float, Minimum(0)] | None = 0.02
+    in_dim: Annotated[int, Description("Width of the features it takes: (B, in_dim).")]
+    out_dim: Annotated[int, Description("Width of the MLP's output (DINO's bottleneck).")] = 256
+    hidden_dim: Annotated[int, Description("Width of the hidden layers.")] = 2048
+    num_layers: Annotated[int, Description("Linear layers; 1 is a single linear layer.")] = 3
+    activation: Annotated[str, Description(
+        "relu, gelu, silu or tanh, after every layer but the last.")] = "gelu"
+    norm: Annotated[str, Description("none, batch or layer normalization, before each activation.")] = "none"
+    prototypes: Annotated[PrototypesSpec | None, Description(
+        "DINO's last layer, {num, norm_last_layer}: the output is L2-normalized and goes through a weight-"
+        "normalized linear layer to num outputs.")] = None
+    init_std: Annotated[Annotated[float, Minimum(0)] | None, Description(
+        "Truncated-normal initialization (this standard deviation) of the MLP's linear layers, zero bias; "
+        "null keeps PyTorch's default.")] = 0.02
 
     def __post_init__(self):
         self.in_dim = _positive_int(self.in_dim, "in_dim")

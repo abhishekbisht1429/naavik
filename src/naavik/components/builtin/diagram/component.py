@@ -34,7 +34,7 @@ from naavik.components.builtin.diagram.wiring import (
     build_wiring_graph,
     component_module_paths,
 )
-from naavik.components.json_schema import Minimum
+from naavik.components.json_schema import Description, Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -60,15 +60,21 @@ def _positive_int(value: Any, name: str) -> int:
 
 @dataclass
 class ModelDiagramConfig:
-    depth: Annotated[int, Minimum(1)] = 2
-    show_shape_ops: bool = False
-    collapse_repeats: bool = True
-    component_wiring: bool = True
-    scope: Scope = "both"
-    formats: list[Format] = ("png", "svg")
-    dpi: Annotated[int, Minimum(1)] = 150
-    file: str = "model_diagram"
-    graphviz_dot: str | None = None
+    depth: Annotated[int, Minimum(1), Description(
+        "Module levels below the model drawn as boxes; deeper modules are part of their ancestor's box.")] = 2
+    show_shape_ops: Annotated[bool, Description(
+        "Draw view, reshape, transpose, ... as nodes; otherwise they are folded into the edges.")] = False
+    collapse_repeats: Annotated[bool, Description(
+        "Draw a chain of numbered layers of one type once (layers.0-5 TransformerEncoderLayer x6).")] = True
+    component_wiring: Annotated[bool, Description(
+        "Also draw the components' wiring; false draws the model diagram only.")] = True
+    scope: Annotated[Scope, Description("Which component wiring: model, session, or both.")] = "both"
+    formats: Annotated[list[Format], Description("Pictures to write: png, svg, pdf.")] = ("png", "svg")
+    dpi: Annotated[int, Minimum(1), Description("PNG resolution.")] = 150
+    file: Annotated[str, Description(
+        "File name stem; a suffixed instance appends _<suffix>.")] = "model_diagram"
+    graphviz_dot: Annotated[str | None, Description(
+        "Path of Graphviz's dot executable, when it is not found by itself.")] = None
 
     def __post_init__(self):
         self.depth = _positive_int(self.depth, "depth")

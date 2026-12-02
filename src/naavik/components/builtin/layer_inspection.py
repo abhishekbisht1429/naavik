@@ -16,7 +16,7 @@ from naavik.components import (
 )
 from naavik.components.importing import import_module_class
 from naavik.util import requires_context
-from naavik.components.json_schema import ChoosesCode
+from naavik.components.json_schema import ChoosesCode, Description
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -58,9 +58,14 @@ class LayerInspectorConfig:
     """The `layer_inspector` config: layers chosen by name (regular
     expressions) and/or module type (dotted class paths, imported here)."""
 
-    name_patterns: list[str] | None = None
-    module_types: list[Annotated[str, ChoosesCode()]] | None = None
-    always_call: bool = False
+    name_patterns: Annotated[list[str] | None, Description(
+        "Regular expressions matched (re.search) against the layer names of model.named_modules(); a layer "
+        "matching any is inspected.")] = None
+    module_types: Annotated[list[Annotated[str, ChoosesCode()]] | None, Description(
+        "Dotted paths of module classes (torch.nn.MultiheadAttention); a layer of any of these types is "
+        "inspected.")] = None
+    always_call: Annotated[bool, Description(
+        "Passed to register_forward_hook: run the hook even when the forward raises.")] = False
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
 
     def __post_init__(self) -> None:

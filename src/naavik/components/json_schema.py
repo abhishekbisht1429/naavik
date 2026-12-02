@@ -9,7 +9,8 @@ Annotations understood: `bool`, `int`, `float`, `str`, `None`, `Any`,
 `X | Y` / `Optional`, `Literal[...]`, an `Enum`, `list` / `Sequence` /
 `tuple` / `set` (`tuple[X, ...]` or fixed `tuple[X, Y]`), `dict` /
 `Mapping`, `os.PathLike` (a string), a `TypedDict`, a nested dataclass, and `Annotated[T, ...]`
-(its `SchemaMarker` metadata adds keywords; other metadata is ignored).
+(its `SchemaMarker` metadata adds keywords -- a bound, `Description` text;
+other metadata is ignored).
 A bare `Any` is exported as an untyped value (`x-naavik-untyped`). Any
 other annotation is refused with the field it is on: never guessed.
 """
@@ -92,6 +93,26 @@ class Maximum(_Bound):
 
     def _holds(self, value) -> bool:
         return value <= self.bound
+
+
+class Description(SchemaMarker):
+    """`Annotated[float, Description("Learning rate.")]`: what the field
+    means, exported as the standard `description` keyword for an editor to
+    show beside it. It only describes: a value is never refused for it."""
+
+    def __init__(self, text: str) -> None:
+        if not isinstance(text, str) or not text.strip():
+            raise TypeError(f"Description takes non-empty text; got {text!r}")
+        self.text = text.strip()
+
+    def keywords(self) -> dict[str, Any]:
+        return {"description": self.text}
+
+    def problem(self, value: Any) -> str | None:
+        return None
+
+    def __repr__(self) -> str:
+        return f"Description({self.text!r})"
 
 
 #: Says a string names code the framework imports (a dotted path, or a
