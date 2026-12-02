@@ -772,6 +772,20 @@ test("a saved session that cannot be read again keeps the edit drawn until it is
   expect(posted(sent, "/api/v1/session-edits")).toHaveLength(1);
 }, 15_000);
 
+test("a component marked red says in its dialog what needs fixing", async () => {
+  const unplaced = "evaluate reads loss, which nothing writes before it";
+  const marked = { ...GRAPH, nodes: GRAPH.nodes.map((item) => (item.name === "evaluate" ? { ...item, unplaced } : item)) };
+  renderAt(`/sessions/${FILE}`, bridge(() => json(marked)));
+  expect((await screen.findAllByText("needs fixing", {}, { timeout: 4000 })).length).toBeGreaterThan(0);
+  fireEvent.click(await canvasNode("evaluate"));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(within(dialog).getByLabelText("What needs fixing")).getByText(unplaced)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+  // A component with nothing wrong has no such list.
+  fireEvent.click(await canvasNode("train"));
+  expect(within(await screen.findByRole("dialog")).queryByLabelText("What needs fixing")).toBeNull();
+}, 15_000);
+
 describe("a session_config's schema", () => {
   it("offers how long it runs only while the session gives neither", () => {
     expect(Object.keys(sessionConfigSchema(DESCRIBED, new Set(["components_package"])).properties ?? {})).toEqual(["device", "max_iterations", "epochs"]);

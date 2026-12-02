@@ -159,6 +159,10 @@ function ComponentDialog({
   const [selected, setSelected] = useState<Path>(node.entry ?? []);
   const entry = node.entry ? addressOf(node.entry) : null;
   const sharing = node.origin && files ? sessionsSharing(files, node.origin, view.path) : [];
+  // What is wrong with it, as its red badge says; less what the form shows at one of its fields.
+  const atFields = new Set(problems.filter((problem) => entry && problem.location?.path
+    && under(addressOf(problem.location.path as Path), entry)).map((problem) => problem.message));
+  const ownProblems = [...new Set(node.problems ?? [])].filter((problem) => !atFields.has(problem));
   return (
     <Modal opened onClose={onClose} size="xl" overlayProps={{ blur: 3 }} title={<Title order={4}>{node.label}</Title>}>
       <Stack>
@@ -179,6 +183,13 @@ function ComponentDialog({
             </Text>
           )}
         </Group>
+        {ownProblems.length > 0 && (
+          <Alert color="red" title="Needs fixing" aria-label="What needs fixing" p="xs">
+            <Stack gap={2}>
+              {ownProblems.map((problem) => <Text key={problem} size="sm">{problem}</Text>)}
+            </Stack>
+          </Alert>
+        )}
         {unwritten && (
           <Text size="sm" c="dimmed">
             Not written in the session file: the session gets it as it is. The first value set here writes it.
