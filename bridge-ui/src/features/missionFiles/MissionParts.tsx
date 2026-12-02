@@ -94,7 +94,7 @@ export function JobFields({ name, job, change }: { name: string; job: Job; chang
             change((current) => withJobKey(current, name, "stop_grace_period", text === "" ? undefined : text));
           }}
         />
-        <Button size="compact-xs" variant="subtle" color="red" onClick={() => change((current) => withJobRemoved(current, name))}>
+        <Button size="compact-xs" variant="subtle" color="red" tt="none" onClick={() => change((current) => withJobRemoved(current, name))}>
           Remove job {name}
         </Button>
       </Group>

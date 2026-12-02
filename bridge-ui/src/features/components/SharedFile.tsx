@@ -3,6 +3,7 @@
  * short, and the sessions and missions that use it, by name. */
 
 import { Badge, Code, Group, Paper, Stack, Text } from "@mantine/core";
+import { CATEGORY_COLOURS } from "../../ui/theme";
 
 import { useDomain } from "../../api/hooks";
 import type { CatalogComponent } from "../configs/catalog";
@@ -10,7 +11,6 @@ import { leaves, nodeAt } from "../configs/session";
 import { categoryOf } from "../sessions/wiring";
 import { AnchorLink } from "../../ui/links";
 
-const CATEGORY_COLOURS = { step: "blue", hook: "grape", resource: "teal" } as const;
 
 /** How many values a component shows before "and N more". */
 const SHOWN_VALUES = 4;

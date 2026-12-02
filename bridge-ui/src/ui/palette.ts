@@ -1,14 +1,15 @@
 /** The colors of a chart's series, by identity: eight categorical hues in a
  * fixed order (checked for colour-blind separation in light and dark), each
- * mode its own steps. A series past the eighth is neutral gray: hues are
+ * theme its own steps. A series past the eighth is neutral gray: hues are
  * never cycled, the legend still names it. */
 
 const SERIES = {
   light: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"],
   dark: ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#0ca30c", "#9085e9", "#e66767"],
+  neon: ["#1597ff", "#f0561a", "#00a884", "#cf8a00", "#f0409c", "#2fa32f", "#a06bff", "#ff5a4f"],
 } as const;
 
-const OTHER = { light: "#8a8a85", dark: "#8f8e88" } as const;
+const OTHER = { light: "#8a8a85", dark: "#8f8e88", neon: "#8fa3c8" } as const;
 
 export type Scheme = keyof typeof SERIES;
 

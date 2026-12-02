@@ -2,9 +2,10 @@
  * address; none picked: the first metrics reported), a line per session
  * and each seed group's band, refreshed while sessions run. */
 
-import { Alert, List, MultiSelect, SimpleGrid, Stack, Text, Title, useComputedColorScheme } from "@mantine/core";
+import { Alert, List, MultiSelect, SimpleGrid, Stack, Text, Title } from "@mantine/core";
 
 import { useDomain } from "../../api/hooks";
+import { useShownScheme } from "../../ui/appearance";
 import { Chart } from "../../ui/Chart";
 import { Loading } from "../../ui/Loading";
 import { REFRESH_MS } from "../missions/MissionsPage";
@@ -15,10 +16,10 @@ import type { Summary } from "./tables";
 /** How many tags are drawn when none is picked. */
 export const FIRST_CURVES = 4;
 
-const AXIS = { light: "#5f5e5a", dark: "#c3c2b7" } as const;
+const AXIS = { light: "#5f5e5a", dark: "#c3c2b7", neon: "#8fa3c8" } as const;
 
 function Charts({ curves, summary }: { curves: Curves; summary: Summary }) {
-  const scheme = useComputedColorScheme("light");
+  const scheme = useShownScheme();
   const groupOf = Object.fromEntries(summary.sessions.map((session) => [session.session_id, session.group]));
   return (
     <Stack>

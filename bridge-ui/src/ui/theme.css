@@ -1,0 +1,283 @@
+/* Colours of the control room's own that follow the colour scheme. */
+:root {
+  --code-key: #1c4fd6;
+  --code-string: #a3340a;
+  --code-mark: #7a1fa2;
+  --code-line: rgba(0, 0, 0, 0.05);
+  --code-selection: rgba(34, 139, 230, 0.25);
+}
+:root[data-mantine-color-scheme="dark"] {
+  --code-key: #7cc4ff;
+  --code-string: #ffb070;
+  --code-mark: #d3a6ff;
+  --code-line: rgba(255, 255, 255, 0.06);
+  --code-selection: rgba(77, 163, 255, 0.35);
+}
+/* A message on a dark page: its colour lines it, instead of filling it. */
+:root[data-mantine-color-scheme="dark"] .mantine-Alert-root {
+  background-color: color-mix(in srgb, var(--alert-hue) 14%, var(--mantine-color-body));
+  border: 1px solid color-mix(in srgb, var(--alert-hue) 75%, transparent);
+}
+
+/* Neon: the dark scheme, darker, its colours lit. A glow marks what is
+   active or the main thing to do; text to read is never blurred by one.
+   Red, amber and green keep meaning failed, warned and done. */
+:root[data-mantine-color-scheme="dark"][data-neon] {
+  --neon: #22e6ff;
+  --neon-line: rgba(34, 230, 255, 0.45);
+  --neon-glow: rgba(34, 230, 255, 0.4);
+  --neon-grid: rgba(34, 230, 255, 0.06);
+  --neon-tints: radial-gradient(1200px 600px at 85% -10%, rgba(166, 107, 255, 0.13), transparent), radial-gradient(1000px 600px at 0% 110%, rgba(34, 230, 255, 0.09), transparent), #07080f;
+  --mantine-radius-default: 2px;
+  --mantine-radius-xs: 1px;
+  --mantine-radius-sm: 2px;
+  --mantine-radius-md: 2px;
+  --mantine-color-dark-0: #d6e6ff;
+  --mantine-color-dark-1: #b4c8ea;
+  --mantine-color-dark-2: #8fa3c8;
+  --mantine-color-dark-3: #6b80a8;
+  --mantine-color-dark-4: #24385c;
+  --mantine-color-dark-5: #16233d;
+  --mantine-color-dark-6: #0e1424;
+  --mantine-color-dark-7: #07080f;
+  --mantine-color-dark-8: #05060b;
+  --mantine-color-dark-9: #030409;
+  --mantine-color-body: #07080f;
+  --mantine-color-text: #d6e6ff;
+  --mantine-color-dimmed: #8fa3c8;
+  --mantine-color-placeholder: #6b80a8;
+  --mantine-color-default: #0d101c;
+  --mantine-color-default-hover: #141a2c;
+  --mantine-color-default-border: #24466b;
+  --mantine-color-anchor: var(--neon);
+  --mantine-primary-color-filled: #00c8e6;
+  --mantine-primary-color-filled-hover: var(--neon);
+  --mantine-primary-color-contrast: #05070d;
+  --mantine-color-blue-4: #5cecff;
+  --mantine-color-blue-5: var(--neon);
+  --mantine-color-blue-6: #00c8e6;
+  --mantine-color-blue-9: #0b4f63;
+  --mantine-color-blue-filled: #00c8e6;
+  --mantine-color-blue-filled-hover: var(--neon);
+  --mantine-color-blue-light: rgba(34, 230, 255, 0.12);
+  --mantine-color-blue-light-hover: rgba(34, 230, 255, 0.2);
+  --mantine-color-blue-light-color: #5cecff;
+  --mantine-color-blue-outline: var(--neon);
+  --mantine-color-blue-text: #5cecff;
+  --mantine-primary-color-light: rgba(34, 230, 255, 0.12);
+  --mantine-primary-color-light-hover: rgba(34, 230, 255, 0.2);
+  --mantine-primary-color-light-color: #5cecff;
+  --mantine-color-red-light: rgba(255, 43, 78, 0.16);
+  --mantine-color-red-light-hover: rgba(255, 43, 78, 0.24);
+  --mantine-color-red-light-color: #ff8296;
+  --mantine-color-yellow-light: rgba(255, 190, 40, 0.14);
+  --mantine-color-yellow-light-color: #ffcf5c;
+  --mantine-color-orange-light: rgba(255, 106, 26, 0.16);
+  --mantine-color-orange-light-color: #ff9a5c;
+  --mantine-color-green-light: rgba(61, 255, 158, 0.13);
+  --mantine-color-green-light-color: #5cffb0;
+  --mantine-color-violet-light: rgba(166, 107, 255, 0.14);
+  --mantine-color-violet-light-hover: rgba(166, 107, 255, 0.22);
+  --mantine-color-violet-light-color: #c6a1ff;
+  --mantine-color-violet-text: #c6a1ff;
+  --mantine-color-violet-outline: #a66bff;
+  --mantine-color-grape-light: rgba(255, 90, 209, 0.14);
+  --mantine-color-grape-light-hover: rgba(255, 90, 209, 0.22);
+  --mantine-color-grape-light-color: #ff9be4;
+  --mantine-color-grape-text: #ff9be4;
+  --mantine-color-grape-outline: #ff5ad1;
+  --mantine-color-cyan-light: rgba(34, 230, 255, 0.14);
+  --mantine-color-cyan-light-hover: rgba(34, 230, 255, 0.22);
+  --mantine-color-cyan-light-color: #5cecff;
+  --mantine-color-cyan-text: #5cecff;
+  --mantine-color-cyan-outline: #22e6ff;
+  --mantine-color-teal-light: rgba(61, 255, 158, 0.14);
+  --mantine-color-teal-light-hover: rgba(61, 255, 158, 0.22);
+  --mantine-color-teal-light-color: #5cffb0;
+  --mantine-color-teal-text: #5cffb0;
+  --mantine-color-teal-outline: #3dff9e;
+  --mantine-color-indigo-light: rgba(77, 163, 255, 0.14);
+  --mantine-color-indigo-light-hover: rgba(77, 163, 255, 0.22);
+  --mantine-color-indigo-light-color: #8cc4ff;
+  --mantine-color-indigo-text: #8cc4ff;
+  --mantine-color-indigo-outline: #4da3ff;
+  --mantine-color-gold-light: rgba(255, 198, 26, 0.14);
+  --mantine-color-gold-light-hover: rgba(255, 198, 26, 0.22);
+  --mantine-color-gold-light-color: #ffd75c;
+  --mantine-color-gold-text: #ffd75c;
+  --mantine-color-gold-outline: #ffc61a;
+  --mantine-color-gray-light: rgba(143, 163, 200, 0.14);
+  --mantine-color-gray-light-hover: rgba(143, 163, 200, 0.22);
+  --mantine-color-gray-light-color: #b4c8ea;
+  --mantine-color-gray-text: #b4c8ea;
+  --mantine-color-gray-outline: #8fa3c8;
+  --mantine-color-red-text: #ff6b82;
+  --mantine-color-yellow-text: #ffcf5c;
+  --mantine-color-orange-text: #ff9a5c;
+  --mantine-color-green-text: #5cffb0;
+  --code-key: #5cecff;
+  --code-string: #ffb070;
+  --code-mark: #e08cff;
+  --code-selection: rgba(34, 230, 255, 0.25);
+}
+[data-neon][data-mantine-color-scheme="dark"] {
+  & body {
+    background:
+      linear-gradient(var(--neon-grid) 1px, transparent 1px) 0 0 / 32px 32px,
+      linear-gradient(90deg, var(--neon-grid) 1px, transparent 1px) 0 0 / 32px 32px,
+      var(--neon-tints);
+  }
+  /* The page's, its grid the canvas's own: it moves with what is drawn. */
+  & .session-canvas .react-flow {
+    background: var(--neon-tints);
+  }
+  & header:not(.mantine-Modal-header) {
+    background: linear-gradient(90deg, rgba(34, 230, 255, 0.12), transparent 45%, rgba(166, 107, 255, 0.15));
+    border-bottom-color: var(--neon) !important;
+    box-shadow: 0 0 14px rgba(34, 230, 255, 0.33);
+  }
+
+  /* What names a thing keeps its letters: only buttons, whose words are ours, are in capitals. */
+  & .mantine-Title-root,
+  & .mantine-Modal-title {
+    color: var(--neon);
+    font-family: var(--mantine-font-family-monospace);
+    letter-spacing: 0.04em;
+    text-shadow: 0 0 10px rgba(34, 230, 255, 0.4);
+  }
+  & .mantine-Title-root[data-order="6"] {
+    color: #c6a1ff;
+    text-shadow: none;
+  }
+  & .mantine-InputWrapper-label {
+    color: #8af2ff;
+  }
+
+  & .mantine-Button-root {
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    font-size: calc(var(--button-fz) * 0.88);
+  }
+  /* Dark on cyan. */
+  & :is(.mantine-Button-root, .mantine-Badge-root, .mantine-ActionIcon-root):is([style*="primary-color-filled"], [style*="blue-filled"]):not(:disabled, [data-disabled]) {
+    color: #05070d;
+  }
+  & .mantine-Button-root:is([data-variant="filled"], :not([data-variant])):not(:disabled, [data-disabled]) {
+    box-shadow: 0 0 16px rgba(34, 230, 255, 0.5);
+  }
+  & .mantine-Button-root:is([data-variant="light"], [data-variant="default"]):not(:disabled, [data-disabled]) {
+    color: #8af2ff;
+    background: rgba(34, 230, 255, 0.08);
+    border: 1px solid var(--neon);
+    &:hover {
+      background: rgba(34, 230, 255, 0.2);
+    }
+  }
+  & .mantine-Button-root[style*="-red-"]:is([data-variant="light"], [data-variant="filled"], [data-variant="outline"]):not(:disabled, [data-disabled]) {
+    color: #ff8296;
+    background: rgba(255, 43, 78, 0.16);
+    border: 1px solid #ff2b4e;
+    box-shadow: 0 0 10px rgba(255, 43, 78, 0.3);
+    &:hover {
+      background: rgba(255, 43, 78, 0.28);
+    }
+  }
+
+  & .mantine-Input-input {
+    background: #060a16;
+    border-color: #1d5f86;
+    border-bottom: 2px solid rgba(34, 230, 255, 0.6);
+    &:focus,
+    &:focus-within {
+      border-color: var(--neon);
+      box-shadow: 0 0 10px var(--neon-glow);
+    }
+    &[data-error] {
+      border-color: #ff2b4e;
+    }
+  }
+  & .mantine-Checkbox-input,
+  & .mantine-Switch-track {
+    border-color: rgba(34, 230, 255, 0.6);
+  }
+  & .mantine-Progress-section {
+    box-shadow: 0 0 10px var(--neon-glow);
+  }
+
+  & .mantine-Table-table {
+    border: 1px solid #1d4f78;
+  }
+  & .mantine-Table-thead {
+    background: linear-gradient(90deg, rgba(34, 230, 255, 0.17), rgba(166, 107, 255, 0.13));
+  }
+  & .mantine-Table-th,
+  & .mantine-Table-th * {
+    color: var(--neon);
+    letter-spacing: 0.03em;
+  }
+  & .mantine-Table-tbody .mantine-Table-tr:hover {
+    background: rgba(34, 230, 255, 0.1);
+    box-shadow: inset 3px 0 0 var(--neon);
+  }
+
+  & [role="tab"][aria-selected="true"] {
+    color: var(--neon);
+    background: linear-gradient(transparent, rgba(34, 230, 255, 0.18));
+  }
+  & [aria-pressed="true"] {
+    color: var(--neon);
+    box-shadow: 0 0 10px var(--neon-glow);
+  }
+
+  & .mantine-Badge-root {
+    border: 1px solid color-mix(in srgb, currentColor 60%, transparent);
+  }
+  /* A category: lined and lit, as its boxes on the canvas. */
+  & .mantine-Badge-root[style*="indigo-filled"] {
+    color: #8cc4ff;
+    background: rgba(77, 163, 255, 0.14);
+    border-color: #4da3ff;
+  }
+  & .mantine-Badge-root[style*="violet-filled"] {
+    color: #c6a1ff;
+    background: rgba(166, 107, 255, 0.14);
+    border-color: #a66bff;
+  }
+  & .mantine-Badge-root[style*="teal-filled"] {
+    color: #5cffb0;
+    background: rgba(61, 255, 158, 0.13);
+    border-color: #3dff9e;
+  }
+
+  & .mantine-Paper-root[data-with-border] {
+    border-color: var(--neon-line);
+    border-left: 3px solid var(--neon);
+  }
+  & .mantine-Alert-root {
+    border-left: 4px solid var(--alert-hue);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--alert-hue) 25%, transparent);
+  }
+  & .mantine-Modal-content {
+    background: linear-gradient(160deg, #0d1226, #07080f 55%, #120b22);
+    border: 1px solid var(--neon);
+    box-shadow:
+      0 0 28px rgba(34, 230, 255, 0.35),
+      0 0 70px rgba(166, 107, 255, 0.2);
+  }
+  & .mantine-Modal-header {
+    background: linear-gradient(90deg, rgba(34, 230, 255, 0.2), rgba(166, 107, 255, 0.13), transparent), #0a0e1c;
+    border-bottom: 1px solid var(--neon);
+    border-left: 4px solid var(--neon);
+    margin-bottom: var(--mantine-spacing-sm);
+  }
+  & .mantine-Menu-dropdown,
+  & .mantine-Popover-dropdown {
+    border: 1px solid var(--neon);
+    box-shadow: 0 0 18px rgba(34, 230, 255, 0.27);
+  }
+  & .mantine-Tooltip-tooltip {
+    color: var(--mantine-color-text);
+    background: #0e1424;
+    border: 1px solid var(--neon-line);
+  }
+}

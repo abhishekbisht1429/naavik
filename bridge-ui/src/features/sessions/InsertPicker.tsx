@@ -9,6 +9,7 @@
  * configuration editor), only new components are offered. */
 
 import { Badge, Button, Group, Modal, NavLink, Paper, Radio, ScrollArea, SimpleGrid, Stack, Tabs, Text, TextInput, UnstyledButton } from "@mantine/core";
+import { CATEGORY_COLOURS } from "../../ui/theme";
 import { type Origin, useOriginNames } from "../components/origins";
 import { useEffect, useMemo, useState } from "react";
 
@@ -20,11 +21,11 @@ import { SharedFile } from "../components/SharedFile";
 import { type Category, categoryOf } from "./wiring";
 
 const CATEGORIES: [Category, string, string][] = [
-  ["step", "Steps", "blue"],
-  ["hook", "Hooks", "grape"],
-  ["resource", "Resources", "teal"],
+  ["step", "Steps", CATEGORY_COLOURS.step],
+  ["hook", "Hooks", CATEGORY_COLOURS.hook],
+  ["resource", "Resources", CATEGORY_COLOURS.resource],
 ];
-const COLOUR: Record<Category, string> = { step: "blue", hook: "grape", resource: "teal" };
+const COLOUR: Record<Category, string> = CATEGORY_COLOURS;
 
 /** Where a choice comes from: a new component, or a shared file of the campaign or the repository. */
 type Source = "project" | "framework" | "campaign" | "repository";

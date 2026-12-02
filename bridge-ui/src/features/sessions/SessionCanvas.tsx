@@ -10,9 +10,12 @@ import "@xyflow/react/dist/style.css";
 import "./SessionCanvas.css";
 
 import { ActionIcon, Badge, Button, Group, List, Modal, Paper, Select, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { useShownScheme } from "../../ui/appearance";
+import { CATEGORY_COLOURS, FAULT_BORDER } from "../../ui/theme";
 import { IconPlus, IconRestore } from "@tabler/icons-react";
 import {
   Background,
+  BackgroundVariant,
   BaseEdge,
   ConnectionMode,
   Controls,
@@ -38,7 +41,7 @@ import { keyTip, linkTip, needsTip, outputTip, type PinTip, reachOf } from "./pi
 import { rerouteMoved, type RoutedWire, stretched } from "./orthogonal";
 import type { Point } from "./routes";
 import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, headOf, isFrame, RIBBON_TAB, RIBBON_WIDTH, routingShapes,
-  type RunMarker, type Side } from "./canvas";
+  type RunMarker, type Side, RUN_ORDER } from "./canvas";
 import { type Category, type Pin, type PinState, type Wiring } from "./wiring";
 
 type Data = {
@@ -74,19 +77,24 @@ export const OUT = "out";
 export const pinHandle = (pin: string) => `in-${pin}`;
 
 const PIN_COLOURS: Record<PinState, string> = {
-  wired: "var(--mantine-color-orange-5)",
-  role: "var(--mantine-color-cyan-6)",
-  auto: "var(--mantine-color-gray-6)",
-  unfilled: "var(--mantine-color-red-6)",
+  wired: "var(--pin-wired)",
+  role: "var(--pin-role)",
+  auto: "var(--pin-auto)",
+  unfilled: "var(--pin-unfilled)",
 };
 
 /** What goes out of a component. */
-const OUTPUT_COLOUR = "var(--mantine-color-blue-6)";
+const OUTPUT_COLOUR = "var(--pin-output)";
 
 /** A role's own colour (its border, its wires). */
 const ROLE_COLOUR = "var(--mantine-color-cyan-6)";
 
 const PIN_SIZE = 10;
+
+/** A pin's ring in its colour: lit (glowing) while something is connected to it. */
+const ring = (colour: string) =>
+  ({ "--pin-colour": colour, background: "var(--mantine-color-body)", border: `2.5px solid ${colour}` }) as CSSProperties;
+const pinClass = (connected: boolean) => `canvas-pin${connected ? " canvas-pin-connected" : ""}`;
 
 /** A pin's tip: shown promptly when pointed at or focused, never in the way of a drag. */
 function Tip({ tip, children }: { tip: PinTip; children: React.ReactElement }) {
@@ -116,12 +124,12 @@ function KeyPins({ node }: { node: CanvasNode }) {
       {(node.keyPins ?? []).map((pin, at, pins) => (
         <Tip key={at} tip={keyTip(pin)}>
         <div aria-label={`${pin.writes ? "Writes" : "Reads"} ${pin.keys.join(", ")}${pin.with ? ` ${pin.writes ? "to" : "from"} ${pin.with}` : ""}`}
-          tabIndex={0} className="canvas-pin"
+          tabIndex={0} className={pinClass(Boolean(pin.with))}
           style={{
             ...reach(reachOf(pins, at, KEY_PIN)),
             position: "absolute", left: pin.x, top: pin.y, width: KEY_PIN, height: KEY_PIN, transform: "translate(-50%, -50%)",
-            background: pin.missing ? "var(--mantine-color-red-6)" : "var(--mantine-color-body)",
-            border: `2px solid ${pin.missing ? "var(--mantine-color-red-6)" : pin.writes ? WRITE_PIN : EDGE_COLOURS.reads}`,
+            ...ring(pin.missing ? PIN_COLOURS.unfilled : pin.writes ? WRITE_PIN : READ_PIN),
+            ...(pin.missing ? { background: PIN_COLOURS.unfilled } : {}),
             borderRadius: 2, zIndex: 2,
           }} />
         </Tip>
@@ -132,11 +140,11 @@ function KeyPins({ node }: { node: CanvasNode }) {
 const KEY_PIN = 8;
 
 /** A node's "needs" pins, where the layout put them (down a step's and a
- * hook's sides, in the top half; along a resource's top): filled when wired,
- * hollow when filled as the session says (grey: by a component of its name;
- * cyan: by a role) or by nothing (red). And its outputs, a filled circle per
- * line out of it (in the bottom half; along a resource's bottom), and a
- * hollow one with a plus, what a new line is dragged from. */
+ * hook's sides, in the top half; along a resource's top): a ring whose colour
+ * says how it is filled (PIN_COLOURS), glowing unless nothing fills it. And
+ * its outputs, a glowing ring per line out of it (in the bottom half; along a
+ * resource's bottom), and an unlit one with a plus, what a new line is
+ * dragged from. */
 function Pins({ node }: { node: CanvasNode }) {
   const context = useContext(WiringContext);
   if (!context) return null;
@@ -155,7 +163,7 @@ function Pins({ node }: { node: CanvasNode }) {
         return (
         <Tip key={pin.name} tip={needsTip(pin)}>
         <Handle id={pinHandle(pin.name)} type="target" position={point ? SIDES[point.side] : Position.Top}
-          aria-label={`Pin ${node.id}.${pin.name}`} tabIndex={0} className="canvas-pin"
+          aria-label={`Pin ${node.id}.${pin.name}`} tabIndex={0} className={pinClass(pin.state !== "unfilled")}
           onClick={(event) => {
             event.stopPropagation();
             context.onPin(node.id, pin);
@@ -164,19 +172,18 @@ function Pins({ node }: { node: CanvasNode }) {
             ...reach(reachOf(points, at, PIN_SIZE)),
             ...(point ? alongSide(point) : { left: `${(100 * (at + 1)) / (pins.length + 1)}%` }),
             width: PIN_SIZE, height: PIN_SIZE, cursor: "pointer",
-            background: pin.state === "wired" ? PIN_COLOURS.wired : "var(--mantine-color-body)",
-            border: `2px ${pin.local ? "dotted" : "solid"} ${PIN_COLOURS[pin.state]}`,
+            ...ring(PIN_COLOURS[pin.state]),
           }} />
         </Tip>
         );
       })}
       {outs.map((point, at) => (
         <Tip key={`${point.to!.consumer}.${point.to!.pin}`} tip={linkTip(node.label, point.to!)}>
-        <div className="canvas-pin" tabIndex={0} aria-label={`Output ${node.id} to ${point.to!.consumer}.${point.to!.pin}`}
+        <div className={pinClass(true)} tabIndex={0} aria-label={`Output ${node.id} to ${point.to!.consumer}.${point.to!.pin}`}
           style={{
             ...reach(reachOf(points, pins.length + at, PIN_SIZE)),
             position: "absolute", left: point.x, top: point.y, width: PIN_SIZE, height: PIN_SIZE, transform: "translate(-50%, -50%)",
-            borderRadius: "50%", background: OUTPUT_COLOUR, border: "2px solid var(--mantine-color-body)", zIndex: 2,
+            borderRadius: "50%", ...ring(OUTPUT_COLOUR), zIndex: 2,
           }} />
         </Tip>
       ))}
@@ -234,24 +241,37 @@ function groupedChoices(choices: FillerChoice[], current: string | null, filler:
 const SIDES: Record<Side, Position> = { top: Position.Top, bottom: Position.Bottom, left: Position.Left, right: Position.Right };
 
 const FILL: Partial<Record<CanvasNode["kind"], string>> = {
-  step: "var(--mantine-color-blue-light)",
-  hook: "var(--mantine-color-grape-light)",
-  "session-hook": "var(--mantine-color-grape-light)",
-  resource: "var(--mantine-color-teal-light)",
+  step: "var(--fill-step)",
+  hook: `var(--mantine-color-${CATEGORY_COLOURS.hook}-light)`,
+  "session-hook": `var(--mantine-color-${CATEGORY_COLOURS.hook}-light)`,
+  resource: "var(--fill-resource)",
+};
+
+/** Each box's boundary: lit, as a neon line, in its category's colour (SessionCanvas.css, per colour scheme). */
+const EDGE_OF: Partial<Record<CanvasNode["kind"], string>> = {
+  step: "var(--edge-step)",
+  hook: "var(--edge-hook)",
+  "session-hook": "var(--edge-hook)",
+  resource: "var(--edge-resource)",
 };
 
 const PANEL_TINT: Record<string, string> = {
-  shared: "var(--mantine-color-violet-light)",
+  shared: "var(--mantine-color-gold-light)",
   own: "var(--mantine-color-blue-light)",
 };
 
 /** A write pin's border. */
-const WRITE_PIN = "var(--mantine-color-gray-5)";
+const WRITE_PIN = "var(--pin-write)";
+/** A read pin's border. */
+const READ_PIN = "var(--pin-read)";
+
+/** All needs lines share a colour (apart from a wired pin's gold); the pin shows how it is filled. */
+const NEEDS_COLOUR = "var(--line-needs)";
 
 const EDGE_COLOURS: Record<EdgeKind, string> = {
   reads: "var(--mantine-color-cyan-5)",
-  requires: "var(--mantine-color-orange-5)",
-  wraps: "var(--mantine-color-grape-4)",
+  requires: NEEDS_COLOUR,
+  wraps: "var(--edge-hook)",
   companion: "var(--mantine-color-teal-4)",
 };
 
@@ -260,8 +280,6 @@ const DASHES: Partial<Record<EdgeKind, string>> = { reads: "6 4", wraps: "2 4", 
 /** A line with no room to keep the routing rules (through a card, or a frame crossed again). */
 const PINCHED_COLOUR = "var(--mantine-color-red-6)";
 
-/** All needs lines share a colour; the pin shows how it is filled. */
-const NEEDS_COLOUR = "var(--mantine-color-orange-5)";
 const WIRE_LEGEND: [PinState, string][] = [
   ["wired", "wired here (this component's binding)"],
   ["role", "filled by a role"],
@@ -311,12 +329,17 @@ function RunOrder({ data }: NodeProps<Node<Data>>) {
   return (
     <div role="group" aria-label="Run order" className="run-ribbon" style={{ width: node.width, height: node.height }}>
       <Handles />
-      <span className="run-ribbon-title" aria-hidden style={{ top: 8 }}>Run<br />order</span>
+      <span className="run-ribbon-title run-ribbon-head" aria-hidden>Run<br />order</span>
       {firstPending && (
         <span className="run-ribbon-title" style={{ top: firstPending.y - firstPending.height / 2 - 30 }}>Order<br />pending</span>
       )}
     </div>
   );
+}
+
+/** The ribbon's glow and lit edges, one piece above the cards it cuts (behind them it would be cut off). */
+function RunOrderGlow({ data }: NodeProps<Node<Data>>) {
+  return <div aria-hidden className="run-ribbon-glow" style={{ width: data.node.width, height: data.node.height }} />;
 }
 
 /** A handle on every side, to and from (an edge picks its sides): never
@@ -338,7 +361,7 @@ function Chips({ node }: { node: CanvasNode }) {
   return (
     <Group gap={4} wrap="nowrap">
       {node.group === "shared" && (
-        <Badge size="xs" variant="light" color="violet">
+        <Badge size="xs" variant="light" color="gold">
           shared{node.sharedWith ? ` · ${node.sharedWith}` : ""}
         </Badge>
       )}
@@ -375,9 +398,12 @@ function Box({ data }: NodeProps<Node<Data>>) {
   const look: CSSProperties = {
     // A role nothing fills: its category's look (a resource's, a hook's, a step's).
     background: FILL[unfilledRole ? (node.component as CanvasNode["kind"]) : node.kind],
-    border: node.problems ? "2px solid var(--mantine-color-red-6)"
-      : node.role ? `3px double ${unfilledRole ? "var(--mantine-color-red-6)" : ROLE_COLOUR}`
-        : `1px solid var(--mantine-color-default-border)`,
+    border: node.problems ? FAULT_BORDER
+      : unfilledRole ? "3px double var(--mantine-color-red-6)"
+        : `2px solid ${EDGE_OF[node.kind] ?? "var(--mantine-color-default-border)"}`,
+    // What fills a role: a second line, inside its boundary.
+    ...(node.role && !unfilledRole && !node.problems
+      ? { boxShadow: `inset 0 0 0 2px var(--mantine-color-body), inset 0 0 0 4px ${ROLE_COLOUR}` } : {}),
   };
   return (
     <>
@@ -449,8 +475,8 @@ function Frame({ data }: NodeProps<Node<Data>>) {
     >
       {/* The border apart, so that the pins are placed from the frame's own edges. */}
       <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", borderRadius: "var(--mantine-radius-md)",
-        border: node.problems ? "2px solid var(--mantine-color-red-6)"
-          : node.role ? `4px double ${ROLE_COLOUR}` : "2px solid var(--mantine-color-grape-5)" }} />
+        border: node.problems ? FAULT_BORDER
+          : node.role ? `4px double ${ROLE_COLOUR}` : "2px solid var(--edge-hook)" }} />
       <Handles />
       <Pins node={node} />
       <KeyPins node={node} />
@@ -474,7 +500,7 @@ function Frame({ data }: NodeProps<Node<Data>>) {
 }
 
 /** A frame's before and after bars: tinted, an edge on the steps' side (where the key pins are). */
-const BAR = { background: "var(--mantine-color-grape-light)", borderBottom: "1px solid var(--mantine-color-grape-4)",
+const BAR = { background: FILL.hook, borderBottom: "1px solid var(--edge-hook)",
   borderRadius: "var(--mantine-radius-md) var(--mantine-radius-md) 0 0" } as const;
 
 /** A hook role's selector in its frame's title, on one line. */
@@ -503,7 +529,7 @@ function Area({ data }: NodeProps<Node<Data>>) {
         width: "100%",
         height: "100%",
         background: tier ? undefined : PANEL_TINT[node.group ?? "defaults"],
-        border: tier ? "1px dashed var(--mantine-color-gray-6)" : "1px solid var(--mantine-color-default-border)",
+        border: tier ? "1px dashed var(--edge-tier)" : `2px solid var(--edge-${node.group ?? "own"})`,
         borderRadius: "var(--mantine-radius-md)",
       }}
     >
@@ -514,7 +540,12 @@ function Area({ data }: NodeProps<Node<Data>>) {
   );
 }
 
-const NODE_TYPES = { box: Box, frame: Frame, area: Area, strip: RunOrder };
+const NODE_TYPES = { box: Box, frame: Frame, area: Area, strip: RunOrder, glow: RunOrderGlow };
+
+/** The glow's node: drawn with the ribbon, not one of the layout's. */
+const GLOW = `${RUN_ORDER}-glow`;
+/** Above every card, a chosen one too (React Flow raises it by 1000); below a lit line. */
+const GLOW_LEVEL = 1900;
 
 function typeOf(node: CanvasNode): keyof typeof NODE_TYPES {
   if (node.kind === "run-order") return "strip";
@@ -783,7 +814,7 @@ export function fittedPanels(nodes: CanvasNode[], moved: Moved): Map<string, { s
 function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => void): Node<Data>[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const panels = fittedPanels(nodes, moved);
-  return nodes.map((node) => {
+  return nodes.flatMap((node): Node<Data>[] => {
     const parent = node.parent ? byId.get(node.parent) : undefined;
     const area = node.kind === "tier" || node.kind === "panel" || typeOf(node) === "frame";
     const placed = moved[node.id];
@@ -791,7 +822,7 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
     // In a tightened panel: as far back as its origin moved.
     const back = parent ? panels.get(parent.id)?.shift ?? { x: 0, y: 0 } : { x: 0, y: 0 };
     const at = placed ? { x: placed.x, y: placed.y } : { x: node.x - (parent?.x ?? 0), y: node.y - (parent?.y ?? 0) };
-    return {
+    const item: Node<Data> = {
       id: node.id,
       type: typeOf(node),
       parentId: parent?.id,
@@ -809,6 +840,9 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       ...(node.kind === "run-order" ? { selectable: false } : {}),
       zIndex: area ? 0 : node.kind === "run-order" ? 5 : 10,
     };
+    if (node.kind !== "run-order") return [item];
+    const glow = { ...item, id: GLOW, type: "glow", zIndex: GLOW_LEVEL, focusable: false, style: { pointerEvents: "none" as const } };
+    return [item, glow];
   });
 }
 
@@ -875,6 +909,7 @@ export default function SessionCanvas({
   /** A user move, resize, or reset begins; the previous layout joins edit history. */
   onLayoutAction?: (before: string | null) => void;
 }) {
+  const neon = useShownScheme() === "neon";
   const [legend, setLegend] = useState(false);
   const [focus, setFocus] = useState<Focus>(null);
   // A key line clicked: every key it passes on.
@@ -1122,7 +1157,7 @@ export default function SessionCanvas({
           minZoom={0.1}
           proOptions={{ hideAttribution: true }}
         >
-          <Background gap={24} />
+          {neon ? <Background variant={BackgroundVariant.Lines} gap={32} color="var(--neon-grid)" /> : <Background gap={24} />}
           <Controls showInteractive={false} />
           <Panel position="top-left">
             <Button
@@ -1169,7 +1204,7 @@ export default function SessionCanvas({
                     {WIRE_LEGEND.map(([state, label]) => (
                       <Group key={state} gap={6} wrap="nowrap">
                         <svg width={28} height={8} aria-hidden style={{ flex: "none" }}>
-                          <circle cx={14} cy={4} r={3} fill={state === "wired" ? PIN_COLOURS[state] : "var(--mantine-color-body)"}
+                          <circle cx={14} cy={4} r={3} fill="var(--mantine-color-body)"
                             stroke={PIN_COLOURS[state]} strokeWidth={2} />
                         </svg>
                         <Text size="xs">{label}</Text>

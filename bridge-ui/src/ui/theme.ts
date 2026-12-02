@@ -1,0 +1,20 @@
+/** The control room's theme: the colours it adds, and the colour of each
+ * category of component, wherever one is shown. */
+
+import { Alert, createTheme, type MantineColorsTuple } from "@mantine/core";
+
+/** What is shared: yellower than the orange of what is needed. */
+const gold: MantineColorsTuple = ["#fff9e0", "#fff0b8", "#ffe485", "#ffd84d", "#ffce1f", "#f5bf00", "#e3b000", "#d9a400", "#a67d00", "#735700"];
+
+export const THEME = createTheme({
+  colors: { gold },
+  components: {
+    // The hue of a message, for its line and tint on a dark page (theme.css).
+    Alert: Alert.extend({ vars: (_theme, props) => ({ root: { "--alert-hue": `var(--mantine-color-${props.color ?? "blue"}-5)` } as Record<string, string> }) }),
+  },
+});
+
+export const CATEGORY_COLOURS = { step: "indigo", hook: "violet", resource: "teal" } as const;
+
+/** The border of what needs fixing: bright, thick and dashed, as no other is. */
+export const FAULT_BORDER = "3px dashed var(--mantine-color-red-5)";

@@ -794,7 +794,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
           <details><summary>Technical details</summary>
             <Text size="xs">{String((edited.error as { message?: string }).message ?? edited.error)}</Text>
             {notDrawn.map((item) => (
-              <Button key={item.instance} size="compact-xs" variant="light" color="red" ff="monospace" onClick={() => openInstance(item.instance)}>
+              <Button key={item.instance} size="compact-xs" variant="light" color="red" ff="monospace" tt="none" onClick={() => openInstance(item.instance)}>
                 {item.instance}
               </Button>
             ))}
@@ -806,7 +806,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
           aria-label="Fix the components marked red first">
           <Group gap={6}>
             {[...faulty.keys()].map((instance) => (
-              <Button key={instance} size="compact-xs" variant="light" color="red" ff="monospace"
+              <Button key={instance} size="compact-xs" variant="light" color="red" ff="monospace" tt="none"
                 onClick={() => openInstance(instance)}>
                 {fixName(instance)}
               </Button>

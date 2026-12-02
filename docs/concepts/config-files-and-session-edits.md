@@ -264,10 +264,10 @@ Every relation is drawn between **pins**:
 
 - **Needs** (what a component requires of a resource, a hook or a step): a
   circle per dependency, in the top half of a step's (and of a hook's before
-  bar's) left or right side, along the top of a resource, filled orange when
-  wired here, hollow when filled by a role (cyan) or by a component of its
-  name (grey). One nothing fills is red, with no line. The line comes from
-  what fills it, which has a filled blue **output** circle per line (in the
+  bar's) left or right side, along the top of a resource: a glowing ring,
+  gold when wired here, cyan when filled by a role, white (dark grey on a light
+  page) when filled by a component of its name. One nothing fills is red, unlit, with no line. The line comes from
+  what fills it, which has a glowing blue **output** ring per line (in the
   bottom half of its side; along a resource's bottom): a line never splits.
   Each line is on the side that leaves the fewest crossings, a line between
   two in the iteration on the same side of both; a drag does not change it.
