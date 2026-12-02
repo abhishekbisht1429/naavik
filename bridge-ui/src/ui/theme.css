@@ -18,3 +18,106 @@
   background-color: color-mix(in srgb, var(--alert-hue) 14%, var(--mantine-color-body));
   border: 1px solid color-mix(in srgb, var(--alert-hue) 75%, transparent);
 }
+
+/* Neon: the dark scheme, darker, its colours lit. A glow marks what is
+   active or the main thing to do; text to read is never blurred by one.
+   Red, amber and green keep meaning failed, warned and done. */
+:root[data-mantine-color-scheme="dark"][data-neon] {
+  --neon: #22e6ff;
+  --neon-line: rgba(34, 230, 255, 0.45);
+  --neon-glow: rgba(34, 230, 255, 0.4);
+  --mantine-color-dark-0: #d6e6ff;
+  --mantine-color-dark-1: #b4c8ea;
+  --mantine-color-dark-2: #8fa3c8;
+  --mantine-color-dark-3: #6b80a8;
+  --mantine-color-dark-4: #24385c;
+  --mantine-color-dark-5: #16233d;
+  --mantine-color-dark-6: #0e1424;
+  --mantine-color-dark-7: #07080f;
+  --mantine-color-dark-8: #05060b;
+  --mantine-color-dark-9: #030409;
+  --mantine-color-body: #07080f;
+  --mantine-color-text: #d6e6ff;
+  --mantine-color-dimmed: #8fa3c8;
+  --mantine-color-placeholder: #6b80a8;
+  --mantine-color-default: #0d101c;
+  --mantine-color-default-hover: #141a2c;
+  --mantine-color-default-border: #24466b;
+  --mantine-color-anchor: var(--neon);
+  --mantine-primary-color-filled: #00c8e6;
+  --mantine-primary-color-filled-hover: var(--neon);
+  --mantine-primary-color-contrast: #05070d;
+  --mantine-color-blue-4: #5cecff;
+  --mantine-color-blue-5: var(--neon);
+  --mantine-color-blue-6: #00c8e6;
+  --mantine-color-blue-9: #0b4f63;
+  --mantine-color-blue-filled: #00c8e6;
+  --mantine-color-blue-filled-hover: var(--neon);
+  --mantine-color-blue-light: rgba(34, 230, 255, 0.12);
+  --mantine-color-blue-light-hover: rgba(34, 230, 255, 0.2);
+  --mantine-color-blue-light-color: #5cecff;
+  --mantine-color-blue-outline: var(--neon);
+  --mantine-color-blue-text: #5cecff;
+  --mantine-primary-color-light: rgba(34, 230, 255, 0.12);
+  --mantine-primary-color-light-hover: rgba(34, 230, 255, 0.2);
+  --mantine-primary-color-light-color: #5cecff;
+  --mantine-color-red-light: rgba(255, 43, 78, 0.16);
+  --mantine-color-red-light-hover: rgba(255, 43, 78, 0.24);
+  --mantine-color-red-light-color: #ff8296;
+  --mantine-color-yellow-light: rgba(255, 190, 40, 0.14);
+  --mantine-color-yellow-light-color: #ffcf5c;
+  --mantine-color-orange-light: rgba(255, 106, 26, 0.16);
+  --mantine-color-orange-light-color: #ff9a5c;
+  --mantine-color-green-light: rgba(61, 255, 158, 0.13);
+  --mantine-color-green-light-color: #5cffb0;
+  --code-key: #5cecff;
+  --code-string: #ffb070;
+  --code-mark: #e08cff;
+  --code-selection: rgba(34, 230, 255, 0.25);
+}
+[data-neon][data-mantine-color-scheme="dark"] {
+  & header {
+    border-bottom-color: var(--neon-line) !important;
+  }
+  & .mantine-Button-root:is([data-variant="filled"], :not([data-variant])):not(:disabled, [data-disabled]) {
+    box-shadow: 0 0 12px var(--neon-glow);
+  }
+  /* Dark on cyan. */
+  & :is(.mantine-Button-root, .mantine-Badge-root, .mantine-ActionIcon-root):is([style*="primary-color-filled"], [style*="blue-filled"]):not(:disabled, [data-disabled]) {
+    color: #05070d;
+  }
+  & .mantine-Button-root:is([data-variant="light"], [data-variant="default"]):not(:disabled, [data-disabled]) {
+    border: 1px solid var(--neon-line);
+  }
+  & .mantine-Button-root[style*="-red-"]:not(:disabled, [data-disabled]) {
+    border-color: #ff2b4e99;
+    box-shadow: none;
+  }
+  & [role="tab"][aria-selected="true"] {
+    color: var(--neon);
+  }
+  & [aria-pressed="true"] {
+    color: var(--neon);
+    box-shadow: 0 0 10px var(--neon-glow);
+  }
+  & .mantine-Modal-content,
+  & .mantine-Menu-dropdown,
+  & .mantine-Popover-dropdown {
+    border: 1px solid var(--neon-line);
+  }
+  & .mantine-Modal-content {
+    box-shadow: 0 0 24px rgba(34, 230, 255, 0.18);
+  }
+  & .mantine-Paper-root[data-with-border] {
+    border-color: var(--neon-line);
+  }
+  & .mantine-Input-input:focus,
+  & .mantine-Input-input:focus-within {
+    border-color: var(--neon);
+  }
+  & .mantine-Tooltip-tooltip {
+    color: var(--mantine-color-text);
+    background: #0e1424;
+    border: 1px solid var(--neon-line);
+  }
+}

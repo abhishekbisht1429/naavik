@@ -8,6 +8,7 @@ import { Link } from "@tanstack/react-router";
 
 import { useDomain } from "../api/hooks";
 import { MissionWatches } from "../features/missions/notifications";
+import { AppearanceMenu } from "../ui/appearance";
 import { ErrorPanel } from "../ui/ErrorPanel";
 import { AnchorLink } from "../ui/links";
 import { ToolWindowFrame } from "../ui/ToolWindowFrame";
@@ -43,11 +44,14 @@ function TopBar({ repository, version }: { repository?: string; version?: string
           ))}
         </Group>
       </Group>
-      {repository && (
-        <Text size="xs" c="dimmed" truncate>
-          {repository} · naavik {version}
-        </Text>
-      )}
+      <Group gap="xs" wrap="nowrap" miw={0}>
+        {repository && (
+          <Text size="xs" c="dimmed" truncate>
+            {repository} · naavik {version}
+          </Text>
+        )}
+        <AppearanceMenu />
+      </Group>
     </Group>
   );
 }

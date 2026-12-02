@@ -313,7 +313,8 @@ height, **Changes** (a session edit's review: it opens by itself),
 experiments running now are on its page); at the foot of the left strip
 **Hosts** (each opening its page). Where each is, and which are open,
 is kept in this browser. **Starred & tagged** and **Comparisons**
-are links in the top bar.
+are links in the top bar, and its **Theme** button chooses System, Light,
+Dark or **Neon** (a dark theme in neon colours), kept in this browser.
 
 **Components** (`/components`) has **Configured**: the shared components
 of the repository or of a campaign, or a campaign's session with each of
