@@ -12,6 +12,7 @@ import { bridgeClient } from "./api/client";
 import { BridgeProvider } from "./api/hooks";
 import { bridgeToken } from "./api/token";
 import { router } from "./app/router";
+import { appearanceManager } from "./ui/appearance";
 import { styleNonce } from "./ui/nonce";
 import { THEME } from "./ui/theme";
 
@@ -27,7 +28,7 @@ const queries = new QueryClient({
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <MantineProvider theme={THEME} getStyleNonce={styleNonce} defaultColorScheme="auto">
+    <MantineProvider theme={THEME} getStyleNonce={styleNonce} colorSchemeManager={appearanceManager()} defaultColorScheme="dark">
       <QueryClientProvider client={queries}>
         <BridgeProvider bridge={{ client: bridgeClient(token), token }}>
           <RouterProvider router={router} />

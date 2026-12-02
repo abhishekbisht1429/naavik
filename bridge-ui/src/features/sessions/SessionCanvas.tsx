@@ -10,10 +10,12 @@ import "@xyflow/react/dist/style.css";
 import "./SessionCanvas.css";
 
 import { ActionIcon, Badge, Button, Group, List, Modal, Paper, Select, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { useShownScheme } from "../../ui/appearance";
 import { CATEGORY_COLOURS, FAULT_BORDER } from "../../ui/theme";
 import { IconPlus, IconRestore } from "@tabler/icons-react";
 import {
   Background,
+  BackgroundVariant,
   BaseEdge,
   ConnectionMode,
   Controls,
@@ -907,6 +909,7 @@ export default function SessionCanvas({
   /** A user move, resize, or reset begins; the previous layout joins edit history. */
   onLayoutAction?: (before: string | null) => void;
 }) {
+  const neon = useShownScheme() === "neon";
   const [legend, setLegend] = useState(false);
   const [focus, setFocus] = useState<Focus>(null);
   // A key line clicked: every key it passes on.
@@ -1154,7 +1157,7 @@ export default function SessionCanvas({
           minZoom={0.1}
           proOptions={{ hideAttribution: true }}
         >
-          <Background gap={24} />
+          {neon ? <Background variant={BackgroundVariant.Lines} gap={32} color="var(--neon-grid)" /> : <Background gap={24} />}
           <Controls showInteractive={false} />
           <Panel position="top-left">
             <Button

@@ -183,7 +183,7 @@ function Rows({ job, index, field, rows, places, problems, change }: {
         );
       })}
       <Group>
-        <Button size="compact-xs" variant="subtle" onClick={() => change((mission) => withRowAdded(mission, job, index, field))}>
+        <Button size="compact-xs" variant="subtle" tt="none" onClick={() => change((mission) => withRowAdded(mission, job, index, field))}>
           Add {field === "vary" ? "a vary row" : "an override"} to recipe {index + 1} in {job}
         </Button>
       </Group>
@@ -259,7 +259,7 @@ function JobForm({ name, mission, places, problems, change }: {
           </Paper>
         ))}
         <Group>
-          <Button size="xs" variant="light" onClick={() => change((current) => withRecipeAdded(current, name))}>
+          <Button size="xs" variant="light" tt="none" onClick={() => change((current) => withRecipeAdded(current, name))}>
             Add a recipe to {name}
           </Button>
         </Group>

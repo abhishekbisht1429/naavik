@@ -33,6 +33,7 @@ export function FollowLink({
           params={{ mission: at.mission, _splat: at.experiment }}
           variant={variant}
           size={size}
+          tt="none"
         >
           Open experiment {at.experiment}
         </ButtonLink>

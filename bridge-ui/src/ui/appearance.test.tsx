@@ -1,11 +1,11 @@
 import { MantineProvider } from "@mantine/core";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { AppearanceMenu } from "./appearance";
+import { AppearanceMenu, appearanceManager } from "./appearance";
 
 const show = () => render(
-  <MantineProvider defaultColorScheme="auto" env="test">
+  <MantineProvider colorSchemeManager={appearanceManager()} env="test">
     <AppearanceMenu />
   </MantineProvider>,
 );
@@ -22,7 +22,16 @@ afterEach(() => {
   root.removeAttribute("data-neon");
 });
 
-test("nothing chosen: the system's, without neon", () => {
+test("nothing chosen: Neon", () => {
+  show();
+  expect(root.hasAttribute("data-neon")).toBe(true);
+});
+
+test("System, once chosen, is kept: no neon", async () => {
+  show();
+  await choose("System");
+  await waitFor(() => expect(root.hasAttribute("data-neon")).toBe(false));
+  cleanup();
   show();
   expect(root.hasAttribute("data-neon")).toBe(false);
 });
@@ -47,4 +56,19 @@ test.each([["Light", "light"], ["Dark", "dark"]])("%s after Neon leaves no neon"
   await choose(label);
   await waitFor(() => expect(root.hasAttribute("data-neon")).toBe(false));
   expect(root.getAttribute("data-mantine-color-scheme")).toBe(scheme);
+});
+
+test("a theme chosen in another tab is followed, and never written back", async () => {
+  show();
+  for (const [theme, scheme, neon] of [["light", "light", false], ["neon", "dark", true], ["dark", "dark", false]] as const) {
+    localStorage.setItem("naavik-theme", theme);
+    const spy = vi.spyOn(Storage.prototype, "setItem");
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: "naavik-theme", newValue: theme, storageArea: localStorage }));
+    });
+    await waitFor(() => expect(root.getAttribute("data-mantine-color-scheme")).toBe(scheme));
+    expect(root.hasAttribute("data-neon")).toBe(neon);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  }
 });
