@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { keyTip, needsTip, outputTip, reachOf } from "./pinTips";
+import { keyTip, linkTip, needsTip, outputTip, reachOf } from "./pinTips";
 import type { Pin } from "./wiring";
 
 const pin = (extra: Partial<Pin> = {}): Pin =>
@@ -15,8 +15,8 @@ describe("what a pin says", () => {
   });
 
   it("an output: what its component provides", () => {
-    expect(outputTip("adam", "resource", false)).toEqual({ title: "adam", lines: ["provides a resource", "drag onto a pin it fits"] });
-    expect(outputTip("dataset", "resource", true)).toEqual({ title: "Role dataset", lines: ["nothing fills it yet"] });
+    expect(outputTip("adam", "resource")).toEqual({ title: "adam", lines: ["provides a resource", "drag onto a pin it fits"] });
+    expect(linkTip("adam", { consumer: "train", pin: "optimizer" })).toEqual({ title: "adam", lines: ["fills optimizer of train"] });
   });
 
   it("a key pin: the keys, headed Reads or Writes, and the other end when known", () => {

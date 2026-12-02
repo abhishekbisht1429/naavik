@@ -22,9 +22,13 @@ export function needsTip(pin: Pin): PinTip {
   };
 }
 
-/** A component's output: what it provides, dragged onto a pin it fits. */
-export function outputTip(name: string, category: Category | undefined, role: boolean): PinTip {
-  if (role) return { title: `Role ${name}`, lines: ["nothing fills it yet"] };
+/** A line out of a component: which dependency of which component it fills. */
+export function linkTip(name: string, to: { consumer: string; pin: string }): PinTip {
+  return { title: name, lines: [`fills ${to.pin} of ${to.consumer}`] };
+}
+
+/** A component's spare output: what it provides, dragged onto a pin it fits. */
+export function outputTip(name: string, category: Category | undefined): PinTip {
   return { title: name, lines: [category ? `provides a ${category}` : "provides itself", "drag onto a pin it fits"] };
 }
 

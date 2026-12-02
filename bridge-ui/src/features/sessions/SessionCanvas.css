@@ -16,17 +16,6 @@
 .react-flow__resize-control.canvas-grow:focus-visible {
   opacity: 1;
 }
-.canvas-output-tab::after {
-  content: "";
-  position: absolute;
-  width: 12px;
-  height: 8px;
-  right: 4px;
-  top: 6px;
-  border-radius: 2px;
-  background: var(--mantine-color-orange-5);
-  border: 1px solid var(--mantine-color-body);
-}
 /* A pin pointed at a little past its mark (never as far as a neighbour's):
    the mark, and where its wire meets it, stay as they are. */
 .canvas-pin::before {
@@ -40,4 +29,72 @@
 .session-canvas .react-flow__edge:not(.keys-line) *,
 .session-canvas .react-flow__edgelabel-renderer * {
   pointer-events: none !important;
+}
+/* Over the card's tab and the frame's border. */
+.session-canvas .canvas-pin {
+  z-index: 2;
+}
+.react-flow__handle.canvas-spare {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* The run order ribbon and where a step's card is cut by it: one dark colour, so a card in its place shows no seam. */
+.session-canvas {
+  --run-ribbon: var(--mantine-color-dark-7);
+  --run-number: var(--mantine-color-white);
+}
+[data-mantine-color-scheme="dark"] .session-canvas {
+  --run-ribbon: var(--mantine-color-black);
+}
+.run-ribbon {
+  position: relative;
+  background: var(--run-ribbon);
+  border-radius: var(--mantine-radius-sm);
+}
+.run-ribbon-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  color: var(--mantine-color-gray-5);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+  text-transform: uppercase;
+}
+button.run-number,
+button.run-place {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--run-number);
+  font-size: 24px;
+  font-weight: 800;
+  cursor: pointer;
+}
+button.run-number {
+  top: 0;
+  bottom: 0;
+  background: var(--run-ribbon);
+}
+button.run-number[data-lit] {
+  color: var(--mantine-color-yellow-4);
+}
+button.run-number[data-problem] {
+  box-shadow: inset 0 0 0 2px var(--mantine-color-red-6);
+}
+button.run-number:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--mantine-color-yellow-4);
+}
+/* A card's empty place, seen when it was dragged away. */
+button.run-place {
+  left: 4px;
+  right: 4px;
+  padding: 0;
+  background: transparent;
+  border: 1px dashed var(--mantine-color-gray-6);
+  border-radius: var(--mantine-radius-sm);
+  opacity: 0.55;
 }

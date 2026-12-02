@@ -35,10 +35,10 @@ import {
 import { type CSSProperties,
   createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
-import { keyTip, needsTip, outputTip, type PinTip, reachOf } from "./pinTips";
+import { keyTip, linkTip, needsTip, outputTip, type PinTip, reachOf } from "./pinTips";
 import { rerouteMoved, type RoutedWire } from "./orthogonal";
 import type { Point } from "./routes";
-import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, FRAME_INNER_GAP, isFrame, MARKER, routingShapes,
+import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_INNER_GAP, headOf, isFrame, RIBBON_TAB, RIBBON_WIDTH, routingShapes,
   type RunMarker, type Side } from "./canvas";
 import { type Category, type Pin, type PinState, type Wiring } from "./wiring";
 
@@ -85,16 +85,19 @@ export interface CanvasWiring {
 
 const WiringContext = createContext<CanvasWiring | null>(null);
 
-/** Where a node's pins are: its inputs (the dependencies it declares) on its left, its output on its right. */
+/** A node's handles: its spare output, what a new line is dragged from, and its inputs (the dependencies it declares). */
 export const OUT = "out";
 export const pinHandle = (pin: string) => `in-${pin}`;
 
 const PIN_COLOURS: Record<PinState, string> = {
-  wired: "var(--mantine-color-blue-6)",
+  wired: "var(--mantine-color-orange-5)",
   role: "var(--mantine-color-cyan-6)",
   auto: "var(--mantine-color-gray-6)",
   unfilled: "var(--mantine-color-red-6)",
 };
+
+/** What goes out of a component. */
+const OUTPUT_COLOUR = "var(--mantine-color-blue-6)";
 
 /** A role's own colour (its border, its wires). */
 const ROLE_COLOUR = "var(--mantine-color-cyan-6)";
@@ -144,32 +147,30 @@ function KeyPins({ node }: { node: CanvasNode }) {
 }
 const KEY_PIN = 8;
 
-/** A node's "needs" pins, where the layout put them (a step's and a hook's
- * down its right side, a resource's along its top), and the output what it
- * provides is dragged from (a resource's at its bottom, a step's or a hook's
- * on its right): filled when wired, hollow when filled as the session says
- * (grey: by a component of its name; cyan: by a role) or by nothing (red). */
+/** A node's "needs" pins, where the layout put them (down a step's and a
+ * hook's sides, in the top half; along a resource's top): filled when wired,
+ * hollow when filled as the session says (grey: by a component of its name;
+ * cyan: by a role) or by nothing (red). And its outputs, a filled circle per
+ * line out of it (in the bottom half; along a resource's bottom), and a
+ * hollow one with a plus, what a new line is dragged from. */
 function Pins({ node }: { node: CanvasNode }) {
   const context = useContext(WiringContext);
   if (!context) return null;
-  // A role nothing fills has no pins of its own; its wires start at its output.
+  // A role nothing fills has no pins of its own; its wires start at its outputs.
   const pins = node.kind === "role" ? [] : context.wiring.pins.get(node.id) ?? [];
-  const output = context.wiring.categories.has(node.id) || node.kind === "role";
-  // In the iteration (a step, or a hook drawn as its frame): pins and output on the right.
-  const inIteration = node.kind === "step" || (node.kind === "hook" && !node.parent?.startsWith("panel-"));
-  // Where each pin is along its side (one laid out by percent: far from the others).
-  const points = pins.map((pin, at) => {
-    const point = node.pinPoints?.find((item) => item.name === pin.name);
-    return point ? (point.side === "right" ? { x: 0, y: point.at } : { x: point.at, y: 0 }) : { x: 1e6 * (at + 1), y: 1e6 };
-  });
+  const spare = context.wiring.categories.has(node.id);
+  const outs = (node.outPoints ?? []).filter((point) => point.to);
+  // Where each pin is (one laid out by percent: far from the others), then each output.
+  const pointOf = (pin: Pin) => node.pinPoints?.find((item) => item.name === pin.name);
+  const spareAt = node.outPoints?.find((point) => !point.to);
+  const points = [...pins.map((pin, at) => pointOf(pin) ?? { x: 1e6 * (at + 1), y: 1e6 }), ...outs, ...(spareAt ? [spareAt] : [])];
   return (
     <>
       {pins.map((pin, at) => {
-        const point = node.pinPoints?.find((item) => item.name === pin.name);
-        const right = point?.side === "right";
+        const point = pointOf(pin);
         return (
         <Tip key={pin.name} tip={needsTip(pin)}>
-        <Handle id={pinHandle(pin.name)} type="target" position={right ? Position.Right : Position.Top}
+        <Handle id={pinHandle(pin.name)} type="target" position={point ? SIDES[point.side] : Position.Top}
           aria-label={`Pin ${node.id}.${pin.name}`} tabIndex={0} className="canvas-pin"
           onClick={(event) => {
             event.stopPropagation();
@@ -177,7 +178,7 @@ function Pins({ node }: { node: CanvasNode }) {
           }}
           style={{
             ...reach(reachOf(points, at, PIN_SIZE)),
-            ...(right ? { top: point.at } : { left: point ? point.at : `${(100 * (at + 1)) / (pins.length + 1)}%` }),
+            ...(point ? alongSide(point) : { left: `${(100 * (at + 1)) / (pins.length + 1)}%` }),
             width: PIN_SIZE, height: PIN_SIZE, cursor: "pointer",
             background: pin.state === "wired" ? PIN_COLOURS.wired : "var(--mantine-color-body)",
             border: `2px ${pin.local ? "dotted" : "solid"} ${PIN_COLOURS[pin.state]}`,
@@ -185,21 +186,33 @@ function Pins({ node }: { node: CanvasNode }) {
         </Tip>
         );
       })}
-      {output && (
-        <Tip tip={outputTip(node.kind === "role" ? node.label : node.id, context.wiring.categories.get(node.id), node.kind === "role")}>
-        <Handle id={OUT} type="source" position={inIteration ? Position.Right : Position.Bottom} isConnectable={node.kind !== "role"}
-          className={inIteration ? "canvas-output-tab canvas-pin" : "canvas-pin"} tabIndex={0}
-          aria-label={`Output ${node.id}`}
-          style={{ ...reach(4), width: inIteration ? 20 : PIN_SIZE, height: inIteration ? 20 : PIN_SIZE,
-            background: inIteration ? "transparent" : "var(--mantine-color-blue-6)",
-            border: inIteration ? "none" : "2px solid var(--mantine-color-body)",
-            // A step's or a hook's, low on its right (a hook's in its title band), clear of its pins.
-            ...(inIteration ? { top: node.kind === "hook" ? FRAME_HEAD - 6 : node.height - 6 } : {}) }} />
+      {outs.map((point, at) => (
+        <Tip key={`${point.to!.consumer}.${point.to!.pin}`} tip={linkTip(node.label, point.to!)}>
+        <div className="canvas-pin" tabIndex={0} aria-label={`Output ${node.id} to ${point.to!.consumer}.${point.to!.pin}`}
+          style={{
+            ...reach(reachOf(points, pins.length + at, PIN_SIZE)),
+            position: "absolute", left: point.x, top: point.y, width: PIN_SIZE, height: PIN_SIZE, transform: "translate(-50%, -50%)",
+            borderRadius: "50%", background: OUTPUT_COLOUR, border: "2px solid var(--mantine-color-body)", zIndex: 2,
+          }} />
+        </Tip>
+      ))}
+      {spare && (
+        <Tip tip={outputTip(node.id, context.wiring.categories.get(node.id))}>
+        <Handle id={OUT} type="source" position={spareAt ? SIDES[spareAt.side] : Position.Bottom}
+          className="canvas-pin canvas-spare" tabIndex={0} aria-label={`Output ${node.id}`}
+          style={{ ...reach(spareAt ? reachOf(points, points.length - 1, PIN_SIZE) : 4), ...(spareAt ? alongSide(spareAt) : {}),
+            width: PIN_SIZE, height: PIN_SIZE, background: "var(--mantine-color-body)", border: `1.5px solid ${OUTPUT_COLOUR}`, color: OUTPUT_COLOUR }}>
+          <IconPlus size={7} stroke={4} aria-hidden style={{ pointerEvents: "none" }} />
+        </Handle>
         </Tip>
       )}
     </>
   );
 }
+
+/** A handle's place along its side (the handle's own position puts it on the edge). */
+const alongSide = (point: { side: Side; x: number; y: number }): CSSProperties =>
+  point.side === "left" || point.side === "right" ? { top: point.y } : { left: point.x };
 
 /** A role's title and its selector. */
 function RoleSelector({ role, category, filler, onOpen }: {
@@ -249,13 +262,10 @@ const PANEL_TINT: Record<string, string> = {
   own: "var(--mantine-color-blue-light)",
 };
 
-/** Run order's own colour: no other wire, pin or edge on the canvas uses it. */
-const ORDER_COLOUR = "var(--mantine-color-pink-6)";
 /** A write pin's border. */
 const WRITE_PIN = "var(--mantine-color-gray-5)";
 
 const EDGE_COLOURS: Record<EdgeKind, string> = {
-  order: ORDER_COLOUR,
   reads: "var(--mantine-color-cyan-5)",
   requires: "var(--mantine-color-orange-5)",
   wraps: "var(--mantine-color-grape-4)",
@@ -277,101 +287,62 @@ const WIRE_LEGEND: [PinState, string][] = [
 ];
 
 const LEGEND: [EdgeKind, string][] = [
-  ["order", "run order: a step to its number on the strip (not values passed on)"],
   ["reads", "passes keys on (write pin to read pin; hover or click: which)"],
   ["companion", "brings along (while one end is pointed at)"],
 ];
 
-/** The run order strip's markers and the steps' order pins: which step is
- * pointed at (its wire, pin and marker lit), and pointing at or choosing one. */
+/** The run order's numbers: which step is pointed at (its card and number
+ * lit), and pointing at or choosing one. */
 const RunOrderContext = createContext<{ lit: string | null; point: (step: string | null) => void; choose: (step: string) => void } | null>(null);
 
 const ordinal = (number: number) => `${number}${["th", "st", "nd", "rd"][number % 100 >= 11 && number % 100 <= 13 ? 0 : Math.min(number % 10, 4) % 4] ?? "th"}`;
 
-/** The size of a step's order pin. */
-const ORDER_PIN = 10;
-
-/** A step's order pin, on its left: a dot where its wire to the strip leaves (the number is on the
- * strip's marker); none while its order is pending (no wire). */
-function OrderPin({ node }: { node: CanvasNode }) {
+/** Where a step's card is cut by the run order ribbon: its number (a "?"
+ * while its order is pending), ringed red when its step is. Dragged, it goes
+ * with its card. Pointed at it lights its card; chosen, it shows it. */
+function RunNumber({ marker }: { marker: RunMarker }) {
   const context = useContext(RunOrderContext);
-  if (node.runOrder === null || node.runOrder === undefined) return null;
-  const lit = context?.lit === node.id;
+  const lit = context?.lit === marker.step;
+  const tip = marker.number === null ? `${marker.step}: order pending. ${marker.reason ?? ""}`.trim() : `${marker.step} runs ${ordinal(marker.number)}`;
   return (
-    <div role="img" aria-label={`${node.id} runs ${ordinal(node.runOrder)}`}
-      style={{
-        position: "absolute", left: -ORDER_PIN / 2, top: node.height / 2, transform: "translateY(-50%)", zIndex: 3,
-        width: ORDER_PIN, height: ORDER_PIN, borderRadius: "50%", background: ORDER_COLOUR,
-        boxShadow: lit ? "0 0 0 3px var(--mantine-color-pink-2)" : undefined,
-      }} />
+    <Tooltip label={tip} openDelay={80} withinPortal multiline maw={280} events={{ hover: true, focus: true, touch: false }}>
+      <UnstyledButton aria-label={tip} className="run-number" data-lit={lit || undefined} data-problem={marker.problem || undefined}
+        style={{ left: RIBBON_TAB, width: RIBBON_WIDTH }}
+        onFocus={() => context?.point(marker.step)} onBlur={() => context?.point(null)}
+        onClick={(event) => {
+          event.stopPropagation();
+          context?.choose(marker.step);
+        }}>
+        {marker.number ?? "?"}
+      </UnstyledButton>
+    </Tooltip>
   );
 }
 
-/** The run order strip: a line down with a marker per step, numbered in the
+/** The run order ribbon, behind the steps' cards: down all of them, in the
  * order they run (from the graph's step list; never reordered here), the
- * steps whose order is pending under a break, hollow and unnumbered. Dragged
- * as one; a marker pointed at lights its step and wire, chosen shows it. */
+ * steps whose order is pending under a break. A card dragged away leaves its
+ * numbered place, which lights the card when pointed at and shows it when chosen. */
 function RunOrder({ data }: NodeProps<Node<Data>>) {
   const { node } = data;
   const context = useContext(RunOrderContext);
   const markers = node.markers ?? [];
-  const known = markers.filter((marker) => marker.number !== null);
-  const pending = markers.filter((marker) => marker.number === null);
-  const tip = (marker: RunMarker) => {
-    if (marker.number === null) return `${marker.step}: order pending. ${marker.reason ?? ""}`.trim();
-    const before = known[marker.number - 2]?.step;
-    const after = known[marker.number]?.step;
-    return `${marker.step} runs ${ordinal(marker.number)}${before ? `, after ${before}` : ""}${after ? `, before ${after}` : ""}`;
-  };
-  const dot = (marker: RunMarker) => {
-    const lit = context?.lit === marker.step;
-    return (
-      <li key={marker.step} style={{ position: "absolute", top: marker.y, left: "50%", transform: "translate(-50%, -50%)", listStyle: "none" }}>
-        <Tooltip label={tip(marker)} openDelay={80} withinPortal multiline maw={280} events={{ hover: true, focus: true, touch: false }}>
-          <UnstyledButton aria-label={tip(marker)}
-            onMouseEnter={() => context?.point(marker.step)} onMouseLeave={() => context?.point(null)}
-            onFocus={() => context?.point(marker.step)} onBlur={() => context?.point(null)}
-            onClick={(event) => {
-              event.stopPropagation();
-              context?.choose(marker.step);
-            }}
-            style={{
-              width: MARKER, height: MARKER, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
-              fontSize: 11, fontWeight: 700,
-              background: marker.number === null ? "var(--mantine-color-body)" : lit ? ORDER_COLOUR : "var(--mantine-color-body)",
-              color: marker.number === null ? "var(--mantine-color-dimmed)" : lit ? "white" : ORDER_COLOUR,
-              border: marker.number === null ? "2px dashed var(--mantine-color-gray-5)" : `2px solid ${ORDER_COLOUR}`,
-              boxShadow: marker.problem ? "0 0 0 2px var(--mantine-color-red-6)" : lit ? `0 0 0 3px var(--mantine-color-pink-2)` : undefined,
-            }}>
-            {marker.number ?? ""}
-          </UnstyledButton>
-        </Tooltip>
-      </li>
-    );
-  };
-  const breakAt = pending[0] ? pending[0].y - MARKER : null;
+  const firstPending = markers.find((marker) => marker.number === null);
   return (
-    <div role="group" aria-label="Run order" style={{ position: "relative", width: node.width, height: node.height }}>
+    <div role="group" aria-label="Run order" className="run-ribbon" style={{ width: node.width, height: node.height }}>
       <Handles />
-      <Text aria-hidden c="dimmed" fw={600} style={{ position: "absolute", top: 0, left: "50%", transform: "translateX(-50%)",
-        fontSize: 9, lineHeight: 1.15, textAlign: "center", textTransform: "uppercase", letterSpacing: 0.3 }}>
-        Run<br />order
-      </Text>
-      {/* The line down, through the numbered ones. */}
-      {known.length > 0 && (
-        <div aria-hidden style={{ position: "absolute", left: "50%", top: known[0]!.y, height: known.at(-1)!.y - known[0]!.y,
-          borderLeft: `2px solid ${ORDER_COLOUR}`, opacity: 0.5 }} />
+      <span className="run-ribbon-title" aria-hidden style={{ top: 8 }}>Run<br />order</span>
+      {firstPending && (
+        <span className="run-ribbon-title" style={{ top: firstPending.y - firstPending.height / 2 - 30 }}>Order<br />pending</span>
       )}
-      <ol aria-label="Steps in run order" style={{ margin: 0, padding: 0 }}>{known.map(dot)}</ol>
-      {breakAt !== null && (
-        <>
-          <Text size="xs" c="dimmed" aria-hidden style={{ position: "absolute", top: breakAt - 8, left: "50%", transform: "translateX(-50%)",
-            whiteSpace: "nowrap", borderTop: "1px dashed var(--mantine-color-gray-5)", lineHeight: 1.2, fontSize: 9 }}>
-            Order pending
-          </Text>
-          <ul aria-label="Steps whose order is pending" style={{ margin: 0, padding: 0 }}>{pending.map(dot)}</ul>
-        </>
-      )}
+      {markers.map((marker) => (
+        <button key={marker.step} type="button" aria-hidden tabIndex={-1} className="run-place nodrag"
+          style={{ top: marker.y - marker.height / 2, height: marker.height }}
+          onMouseEnter={() => context?.point(marker.step)} onMouseLeave={() => context?.point(null)}
+          onClick={() => context?.choose(marker.step)}>
+          {marker.number ?? "?"}
+        </button>
+      ))}
     </div>
   );
 }
@@ -427,26 +398,37 @@ function Box({ data }: NodeProps<Node<Data>>) {
   const { node, onOpen } = data;
   const unfilledRole = node.kind === "role";
   const filler = unfilledRole ? null : node.id;
+  // A step's card: a tab, where the run order ribbon cuts it, and what it says.
+  const cut = node.marker ? RIBBON_TAB + RIBBON_WIDTH : 0;
+  const look: CSSProperties = {
+    // A role nothing fills: its category's look (a resource's, a hook's, a step's).
+    background: FILL[unfilledRole ? (node.component as CanvasNode["kind"]) : node.kind],
+    border: node.problems ? "2px solid var(--mantine-color-red-6)"
+      : node.role ? `3px double ${unfilledRole ? "var(--mantine-color-red-6)" : ROLE_COLOUR}`
+        : `1px solid var(--mantine-color-default-border)`,
+  };
   return (
     <>
       <Handles />
       <Pins node={node} />
       <KeyPins node={node} />
-      {node.kind === "step" && node.runOrder !== undefined && <OrderPin node={node} />}
+      {node.marker && (
+        <>
+          <div aria-hidden style={{ ...look, position: "absolute", left: 0, top: 0, width: RIBBON_TAB, height: node.height,
+            borderRight: "none", borderRadius: "var(--mantine-radius-sm) 0 0 var(--mantine-radius-sm)" }} />
+          <RunNumber marker={node.marker} />
+        </>
+      )}
       <Stack
         gap={4}
-        w={node.width}
+        w={node.width - cut}
         h={node.height}
+        ml={cut}
+        justify={node.marker ? "center" : undefined}
         px="xs"
         py={6}
-        style={{
-          // A role nothing fills: its category's look (a resource's, a hook's, a step's).
-          background: FILL[unfilledRole ? (node.component as CanvasNode["kind"]) : node.kind],
-          border: node.problems ? "2px solid var(--mantine-color-red-6)"
-            : node.role ? `3px double ${unfilledRole ? "var(--mantine-color-red-6)" : ROLE_COLOUR}`
-              : `1px solid var(--mantine-color-default-border)`,
-          borderRadius: "var(--mantine-radius-sm)",
-        }}
+        style={{ ...look, ...(node.marker ? { borderLeft: "none", borderRadius: "0 var(--mantine-radius-sm) var(--mantine-radius-sm) 0" }
+          : { borderRadius: "var(--mantine-radius-sm)" }) }}
       >
         {!unfilledRole && (
           <UnstyledButton
@@ -489,17 +471,19 @@ function Frame({ data }: NodeProps<Node<Data>>) {
       style={{
         width: "100%",
         height: "100%",
-        border: node.problems ? "2px solid var(--mantine-color-red-6)"
-          : node.role ? `4px double ${ROLE_COLOUR}` : "2px solid var(--mantine-color-grape-5)",
         borderRadius: "var(--mantine-radius-md)",
         position: "relative",
       }}
     >
+      {/* The border apart, so that the pins are placed from the frame's own edges. */}
+      <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", borderRadius: "var(--mantine-radius-md)",
+        border: node.problems ? "2px solid var(--mantine-color-red-6)"
+          : node.role ? `4px double ${ROLE_COLOUR}` : "2px solid var(--mantine-color-grape-5)" }} />
       <Resizer data={data} />
       <Handles />
       <Pins node={node} />
       <KeyPins node={node} />
-      <Group gap={6} px={8} h={FRAME_HEAD} wrap="nowrap" align="center" style={BAR}>
+      <Group gap={6} px={8} h={headOf(node)} wrap="nowrap" align="center" style={BAR}>
         <UnstyledButton aria-label={`Open ${node.label}`} onClick={() => onOpen(node)}>
           <Text size="xs" fw={700} c="grape" style={{ whiteSpace: "nowrap" }}>
             {node.label} · before
@@ -675,14 +659,22 @@ export function keysSummary(keys: string[]): string {
 }
 const KEYS_SHOWN = 3;
 
+/** A line from just outside the circle it leaves to just outside the one it reaches. */
+function clearOfPins(points: Point[]): Point[] {
+  const back = (from: Point, to: Point): Point => {
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    const by = Math.min(PIN_SIZE / 2 + 2, length / 2) / (length || 1);
+    return { ...from, x: from.x + (to.x - from.x) * by, y: from.y + (to.y - from.y) * by };
+  };
+  return points.length < 2 ? points : [back(points[0]!, points[1]!), ...points.slice(1, -1), back(points.at(-1)!, points.at(-2)!)];
+}
+
 /** An edge drawn; a "needs" edge runs from what is needed into its consumer's pin. */
 function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, placed: RoutedWire | undefined): Edge {
   const needs = edge.kind === "requires";
   const colour = needs ? NEEDS_COLOUR : EDGE_COLOURS[edge.kind];
-  const order = edge.kind === "order";
-  const width = order ? 2.5 : 2;
   // Routed from what needs; drawn from what is needed into the pin.
-  const points = placed ? (needs ? [...placed.points].reverse() : placed.points) : undefined;
+  const points = placed ? (needs ? clearOfPins([...placed.points].reverse()) : placed.points) : undefined;
   const pinched = placed?.pinched ?? false;
   const route = points ? { points, colour: pinched ? PINCHED_COLOUR : colour, faded, lit, pinched } : undefined;
   const [source, target, from, to] = needs ? [edge.target, edge.source, edge.to, edge.from] : [edge.source, edge.target, edge.from, edge.to];
@@ -702,15 +694,13 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, placed: RoutedWi
     labelBgPadding: [4, 2],
     labelBgStyle: { fill: "var(--mantine-color-body)", opacity: faded ? 0.25 : 1 },
     labelStyle: { fill: colour, fontSize: 11, fontWeight: 600, opacity: faded ? 0.25 : 1 },
-    // A run order wire says which number a step is, not that anything flows: no arrowhead.
-    ...(order ? {} : { markerEnd: { type: MarkerType.ArrowClosed, color: colour, width: 18, height: 18 } }),
+    markerEnd: { type: MarkerType.ArrowClosed, color: colour, width: 12, height: 12 },
     style: {
       stroke: colour,
-      strokeWidth: width,
+      strokeWidth: 2,
       ...(pinched ? { stroke: PINCHED_COLOUR } : {}),
-      strokeDasharray: pinched || edge.uncertain ? "5 4" : needs ? undefined : DASHES[edge.kind],
-      // Run order wires light, but the pointed-at step's.
-      opacity: faded ? 0.2 : (edge.kind === "reads" || order) && !lit ? (order ? 0.4 : 0.6) : 1,
+      strokeDasharray: pinched ? "5 4" : needs ? undefined : DASHES[edge.kind],
+      opacity: faded ? 0.2 : edge.kind === "reads" && !lit ? 0.6 : 1,
     },
   };
 }
@@ -731,7 +721,7 @@ const INSET = { side: 10, top: 30 };
 function insideOf(parent: CanvasNode, width: number, height: number): [[number, number], [number, number]] {
   const frame = typeOf(parent) === "frame";
   return [
-    [frame ? FRAME_INNER_GAP : 2, frame ? FRAME_HEAD + FRAME_INNER_GAP : INSET.top - 4],
+    [frame ? FRAME_INNER_GAP : 2, frame ? headOf(parent) + FRAME_INNER_GAP : INSET.top - 4],
     [width - (frame ? FRAME_INNER_GAP : 2), height - (frame ? FOOT + FRAME_INNER_GAP : 2)],
   ];
 }
@@ -772,7 +762,7 @@ function freeSpot(added: CanvasNode, nodes: CanvasNode[], moved: Moved, preferre
     || y + added.height + 12 <= other.y || other.y + other.height + 12 <= y);
   if (preferred && clear(preferred.x, preferred.y)) return preferred;
   const left = parent ? INSET.side : 0;
-  const top = parent ? (typeOf(parent) === "frame" ? FRAME_HEAD + FRAME_INNER_GAP : INSET.top) : 0;
+  const top = parent ? (typeOf(parent) === "frame" ? headOf(parent) + FRAME_INNER_GAP : INSET.top) : 0;
   const right = parent ? Math.max(parent.width, moved[parent.id]?.width ?? 0) - INSET.side : Infinity;
   const rows = [top, ...siblings.map((item) => item.y + item.height + 16)].sort((a, b) => a - b);
   const columns = [left, ...siblings.map((item) => item.x + item.width + 16)].sort((a, b) => a - b);
@@ -855,7 +845,9 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       height: fit ? fit.height : Math.max(node.height, placed?.height ?? 0),
       // Only a component the session writes is removed (Delete), never a default, the settings or an area.
       deletable: node.entry !== undefined && node.kind !== "settings" && !area,
-      zIndex: area ? 0 : 10,
+      // The run order ribbon: under the cards it cuts, never moved on its own.
+      ...(node.kind === "run-order" ? { draggable: false, selectable: false } : {}),
+      zIndex: area ? 0 : node.kind === "run-order" ? 5 : 10,
     };
   });
 }
@@ -893,8 +885,6 @@ export default function SessionCanvas({
   onLayoutAction?: (before: string | null) => void;
 }) {
   const [legend, setLegend] = useState(false);
-  // The run order wires shown (hidden, the numbers on the steps and the strip stay).
-  const [orderWires, setOrderWires] = useState(true);
   const [focus, setFocus] = useState<Focus>(null);
   // A key line clicked: every key it passes on.
   const [keysOf, setKeysOf] = useState<CanvasEdge | null>(null);
@@ -1052,10 +1042,9 @@ export default function SessionCanvas({
     () =>
       edges.filter(
         // What is asked for, or shown while pointed at, shows with one of its ends pointed at.
-        (edge) => (orderWires || edge.kind !== "order")
-          && (edge.source === pointed || edge.target === pointed || (!edge.onRequest && !edge.whenPointed)),
+        (edge) => edge.source === pointed || edge.target === pointed || (!edge.onRequest && !edge.whenPointed),
       ),
-    [edges, pointed, orderWires],
+    [edges, pointed],
   );
   // What is pointed at: its edges, and the nodes at their ends.
   const lit = useMemo(() => {
@@ -1065,13 +1054,10 @@ export default function SessionCanvas({
     if ("node" in focus) ends.add(focus.node);
     return { edges: new Set(chosen.map((edge) => edge.id)), nodes: ends };
   }, [focus, visible]);
-  // The step whose run order is pointed at: its wire, order pin and marker lit; chosen, shown.
+  // The step whose card, or run order number, is pointed at: both lit; chosen, shown.
   const runOrder = useMemo(() => {
-    const step = focus && "edge" in focus && focus.edge.startsWith("order-") ? focus.edge.slice("order-".length)
-      : focus && "node" in focus && nodes.some((node) => node.id === focus.node && node.kind === "step") ? focus.node : null;
-    // Its wire when drawn (lighting the step at its end too), else the step itself.
-    const point = (name: string | null) => setFocus(name === null ? null
-      : orderWires && edges.some((edge) => edge.id === `order-${name}`) ? { edge: `order-${name}` } : { node: name });
+    const step = focus && "node" in focus && nodes.some((node) => node.id === focus.node && node.kind === "step") ? focus.node : null;
+    const point = (name: string | null) => setFocus(name === null ? null : { node: name });
     return {
       lit: step,
       point,
@@ -1080,7 +1066,7 @@ export default function SessionCanvas({
         void flow?.fitView({ nodes: [{ id: name }], duration: 200, maxZoom: flow.getZoom() });
       },
     };
-  }, [focus, nodes, edges, flow, orderWires]);
+  }, [focus, nodes, flow]);
   // Where each node is now against where the layout put it: a route's points move with theirs,
   // and a route whose shape that breaks is routed again.
   const follow = useMemo(() => {
@@ -1161,12 +1147,6 @@ export default function SessionCanvas({
           {bar}
         </Group>
         <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
-          <Tooltip label={orderWires ? "Hide run order wires (keep the numbers)" : "Show run order wires"}>
-            <Button size="compact-xs" variant={orderWires ? "light" : "default"} color="pink" aria-pressed={orderWires}
-              onClick={() => setOrderWires((shown) => !shown)}>
-              Order wires
-            </Button>
-          </Tooltip>
           <Tooltip label="Reset layout">
             <ActionIcon size="sm" variant="subtle" aria-label="Reset layout" onClick={reset} disabled={Object.keys(moved).length === 0}>
               <IconRestore size={16} />

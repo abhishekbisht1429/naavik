@@ -253,25 +253,26 @@ inside a frame per iteration hook (a **before** bar where its callback runs
 before the steps, an **after** bar where it runs after them; which hook
 wraps which, the frames show), the outermost frame the hook called first,
 the frames of each tier inside a band naming it. The run order is a
-**Run order** strip left of the steps, titled above its first marker: a
-numbered marker per step, in the order the graph runs them (never reordered
-on the canvas), each wired from a plain order pin on its step's left (the
-number is on the marker only). Order wires have a
-colour of their own and no arrowhead (they say which number a step is, not
-that a value passes on); they are drawn light until their step or marker is
-pointed at, and **Order wires** in the toolbar hides them, keeping the
-numbers. A marker says where its step runs and shows the step when clicked;
-a step whose order is known only once its config reads is under an **Order
-pending** break, unnumbered, with no wire or pin. The strip is dragged and kept
-like a step.
+**Run order** ribbon down behind the steps' cards, cutting each into a tab
+and what it says, with the step's number on the cut, in the order the graph
+runs them (never reordered on the canvas). A number says where its step
+runs, lights its card when pointed at and shows it when clicked; it is
+ringed red when its step is. A step whose order is known only once its
+config reads is under an **Order pending** break, with a "?". A card dragged
+away takes its cut and number along, and the ribbon keeps its numbered
+place, which finds the card again. The ribbon itself is not dragged.
 
 Every relation is drawn between **pins**:
 
 - **Needs** (what a component requires of a resource, a hook or a step): a
-  pin per dependency, down the right side of a step (and of a hook's before
-  bar), along the top of a resource; the line comes from what fills it
-  into the pin, coloured by how it is filled (wired here, by a role, by a
-  component of its name). A pin nothing fills is red, with no line.
+  circle per dependency, in the top half of a step's (and of a hook's before
+  bar's) left or right side, along the top of a resource, filled orange when
+  wired here, hollow when filled by a role (cyan) or by a component of its
+  name (grey). One nothing fills is red, with no line. The line comes from
+  what fills it, which has a filled blue **output** circle per line (in the
+  bottom half of its side; along a resource's bottom): a line never splits.
+  Each line is on the side that leaves the fewest crossings, a line between
+  two in the iteration on the same side of both; a drag does not change it.
 - **Keys** (`iteration_context`): what a step writes leaves from pins at
   its bottom, what it reads arrives at pins on its top; a hook writes under
   its before bar (its pre-iteration callback) and reads on its after bar
@@ -362,17 +363,17 @@ apply yet, a value still to be filled in, say):
   another, or across a frame's edge) is drawn dashed red. Where things were moved
   and how large they were made is kept per session until **Reset layout**.
 - Pointed at or focused, a pin says what it is: a needs pin its dependency,
-  category, what it is for and what fills it; an output what its component
-  provides; a key pin the keys it reads or writes and the component at the
+  category, what it is for and what fills it; a spare output what its component
+  provides; an output which dependency of which component it fills; a key pin the keys it reads or writes and the component at the
   other end.
 - Each dependency a component declares is a **needs pin** (above); what it
-  provides is dragged from its **output** (a resource's at its bottom, a
-  step's or a hook's on its right). A pin says how it is filled: wired here,
+  provides is dragged from its spare output, the hollow circle with a plus
+  after its outputs. A pin says how it is filled: wired here,
   by a role, automatically by a component of its name, or not at all (the
   session then refuses to build). There are no optional dependencies: every
   pin must be filled. The legend says what each line's look means. Key pins
   only show: what a component reads and writes is its code's.
-- Dragging an output onto a needs pin wires them: the consumer's
+- Dragging a spare output onto a needs pin wires them: the consumer's
   `dependency_bindings` entry names the filler. A pin takes any component
   of its category (resource, hook, step), as the framework checks a
   binding; a wire of another category is not made.

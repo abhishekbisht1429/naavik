@@ -28,6 +28,8 @@ export interface Rect {
   y: number;
   width: number;
   height: number;
+  /** Drawn behind the cards (the run order ribbon). */
+  behind?: boolean;
 }
 
 /** One end of a wire: a pin on `node`'s `side`, which the wire leaves (or enters) straight. */
@@ -46,6 +48,16 @@ export interface Wire {
   outOf: string[];
   /** The frames round its target and not its source: crossed once, inward. */
   into: string[];
+}
+
+/** The frames a wire between two ends crosses: those round one of them and not the other. A pin on a
+ * frame's own top or bottom is on one of its bars, inside it; on its left or right, outside it. */
+export function framesCrossed(from: Pick<WireEnd, "node" | "side">, to: Pick<WireEnd, "node" | "side">, frames: Rect[],
+  framesRound: (node: string) => string[]): Pick<Wire, "outOf" | "into"> {
+  const round = ({ node, side }: Pick<WireEnd, "node" | "side">) => [
+    ...((side === "top" || side === "bottom") && frames.some((frame) => frame.id === node) ? [node] : []), ...framesRound(node)];
+  const [source, target] = [round(from), round(to)];
+  return { outOf: source.filter((frame) => !target.includes(frame)), into: target.filter((frame) => !source.includes(frame)) };
 }
 
 export interface RouterInput {
@@ -364,7 +376,6 @@ function routeOne(wire: Wire, cards: Rect[], frames: Rect[], placed: Run[], marg
       }
     }
   }
-  if ((globalThis as any).DEBUG_ROUTER) console.log('  GRID', wire.id, region, nx, ny, 'pops', pops, 'costs', runCost.filter((v) => !Number.isNaN(v)).length);
   if (found < 0) return null;
   const path: Point[] = [];
   for (let state = found; state >= 0; state = previous[state]!) {
@@ -375,10 +386,10 @@ function routeOne(wire: Wire, cards: Rect[], frames: Rect[], placed: Run[], marg
   return { points, pinched: violations(points, wire, cards, walls) > 0 };
 }
 
-/** The cards a wire keeps off: all but one it joins inside of (its own pin within it, as the run
- * order strip's markers are). */
+/** The cards a wire keeps off: all but one its own pin is within, and one drawn behind the cards
+ * with either pin over it (a card dragged there: no way to that pin but across it). */
 const cardsFor = (wire: Wire, cards: Rect[]) => cards.filter((card) =>
-  ![wire.from, wire.to].some((end) => end.node === card.id && inside(end, card)));
+  ![wire.from, wire.to].some((end) => (end.node === card.id || card.behind) && inside(end, card)));
 
 /** Each wire routed, in the order given, clear of the cards, its frames
  * crossed once each, apart from the routes placed before it; then nudged
@@ -388,7 +399,6 @@ export function routeWires(input: RouterInput): Map<string, RoutedWire> {
   const spacing = input.spacing ?? 8;
   const placed = (input.placed ?? []).flatMap(runsOf);
   const routed = new Map<string, RoutedWire>();
-  const T0 = performance.now();
   for (const wire of input.wires) {
     const cards = cardsFor(wire, input.cards);
     // Near its ends first; the whole canvas when that finds no clear way.
@@ -403,9 +413,7 @@ export function routeWires(input: RouterInput): Map<string, RoutedWire> {
   }
   const all = [...(input.placed ?? []).map((points) => ({ points, movable: false })),
     ...[...routed.values()].map((item) => ({ points: item.points, movable: true }))];
-  const T1 = performance.now();
   nudge(all, [...input.cards, ...input.frames], spacing);
-  if ((globalThis as any).DEBUG_ROUTER) console.log('  TIME search', (T1 - T0).toFixed(1), 'nudge', (performance.now() - T1).toFixed(1), 'runs', all.reduce((n, r) => n + r.points.length, 0));
   return routed;
 }
 
@@ -539,7 +547,6 @@ export function rerouteMoved(routes: LaidRoute[], cards: Rect[], movedCards: Set
   if (again.length === 0) return drawn;
   const wires: Wire[] = [...again].sort((a, b) => (a.id < b.id ? -1 : 1)).map(({ id, laid, moved }) => {
     const [source, target] = [laid[0]!.anchor ?? "", laid.at(-1)!.anchor ?? ""];
-    const [aroundSource, aroundTarget] = [framesRound(source), framesRound(target)];
     const leaving = sideLeaving(laid[0]!, laid[1]!);
     const arriving = sideLeaving(laid.at(-2)!, laid.at(-1)!);
     const entered: PinSide = ({ right: "left", left: "right", bottom: "top", top: "bottom" } as const)[arriving];
@@ -547,8 +554,7 @@ export function rerouteMoved(routes: LaidRoute[], cards: Rect[], movedCards: Set
       id,
       from: { x: moved[0]!.x, y: moved[0]!.y, side: leaving, node: source },
       to: { x: moved.at(-1)!.x, y: moved.at(-1)!.y, side: entered, node: target },
-      outOf: aroundSource.filter((frame) => !aroundTarget.includes(frame)),
-      into: aroundTarget.filter((frame) => !aroundSource.includes(frame)),
+      ...framesCrossed({ node: source, side: leaving }, { node: target, side: entered }, frames, framesRound),
     };
   });
   const routed = routeWires({ cards, frames, wires, placed: [...drawn.values()].map((item) => item.points) });
