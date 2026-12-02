@@ -229,7 +229,11 @@ function ScalarField({ props, path, scalar }: { props: FormProps; path: Path; sc
   );
 }
 
-function YamlField({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode }) {
+function YamlField({ props, path, node, controls = true }: {
+  props: FormProps; path: Path; node: ConfigNode;
+  /** Reset and remove it (not for a whole component's entry, edited as YAML). */
+  controls?: boolean;
+}) {
   const address = addressOf(path);
   const override = props.overrides.find((item) => item.path === address);
   const errors = problemsAt(props.problems, path);
@@ -239,7 +243,7 @@ function YamlField({ props, path, node }: { props: FormProps; path: Path; node: 
         <Text size="sm" ff="monospace" fw={override ? 700 : 400}>
           {String(path[path.length - 1])} <Text span size="xs" c="dimmed">(YAML)</Text>
         </Text>
-        <Controls props={props} path={path} />
+        {controls && <Controls props={props} path={path} />}
       </Group>
       <Textarea
         size="xs"
@@ -427,7 +431,7 @@ function Unset({ props, path, node }: { props: FormProps; path: Path; node: Conf
 /** Add a named entry to an open mapping, such as optimizer.kwargs. */
 function AdditionalField({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode & { kind: "mapping" } }) {
   const schema = schemaFor(props, path);
-  if (!schema?.additionalProperties) return null;
+  if (!schema?.additionalProperties && !schema?.["x-naavik-untyped"]) return null;
   return <AdditionalFieldControls props={props} path={path} node={node} schema={schema} />;
 }
 
@@ -506,6 +510,22 @@ function Fields({ props, path, node }: { props: FormProps; path: Path; node: Con
   );
 }
 
+/** A component that declares no fields (no `config_schema`): it gets its
+ * mapping as written, so any key can be added, or the whole entry edited as YAML. */
+function Untyped({ asYaml, onAsYaml }: { asYaml: boolean; onAsYaml: (on: boolean) => void }) {
+  return (
+    <Paper withBorder p="xs" aria-label="No declared fields">
+      <Stack gap={6}>
+        <Text size="xs" c="dimmed">
+          This component declares no fields (no config_schema): it is handed its settings as written, so the editor
+          cannot know which keys it needs, their types, defaults or what they mean.
+        </Text>
+        <Switch size="xs" label="Edit as YAML" checked={asYaml} onChange={(event) => onAsYaml(event.currentTarget.checked)} />
+      </Stack>
+    </Paper>
+  );
+}
+
 export function Form(props: FormProps) {
   const path = props.selected;
   const node = nodeAt(props.session, path);
@@ -520,12 +540,21 @@ export function Form(props: FormProps) {
     )),
   ];
   const entry = props.components.find((component) => component.path.join(".") === path.join("."));
+  const untyped = entry !== undefined && schemaFor(props, path)?.["x-naavik-untyped"] === true;
+  // The whole entry edited as YAML (a component with no declared fields), by its address.
+  const [yamlAt, setYamlAt] = useState<string | null>(null);
+  const asYaml = untyped && node !== undefined && yamlAt === addressOf(path);
   return (
     <Stack aria-label="Form">
       <Breadcrumbs separator="›">{crumbs}</Breadcrumbs>
       {path.length === 0 && <RoleWiring props={props} />}
       {entry && <DependencyWiring props={props} entry={entry} />}
-      {node === undefined ? (
+      {untyped && (
+        <Untyped asYaml={asYaml} onAsYaml={(on) => setYamlAt(on ? addressOf(path) : null)} />
+      )}
+      {asYaml ? (
+        <YamlField props={props} path={path} node={node!} controls={false} />
+      ) : node === undefined ? (
         <Text size="sm" c="dimmed">
           {path.join(".")} is not in the session (removed by the edit?)
         </Text>

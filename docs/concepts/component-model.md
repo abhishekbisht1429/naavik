@@ -212,6 +212,13 @@ annotated as a `tuple` accepts a YAML list. Every failure is raised as
 `self._config` remains the raw mapping, because that is what a checkpoint
 replays to rebuild the component; `self._cfg` is a derived view.
 
+Without a `config_schema` the component is handed its mapping as written and
+nothing is checked: the catalog exports its config as untyped, and the bridge
+editor offers any key, or the whole entry as YAML, but cannot know which keys
+it needs, their types, defaults or meaning. Adding a schema later does not
+change the constructor: `__init__(self, config)` still receives the mapping,
+and `self._cfg` is added beside it.
+
 The annotations are the one declaration of each key's type: the parser
 checks every given value against them once `__post_init__` has accepted it,
 and the [component catalog](../reference/cli.md#naavik-components) exports
