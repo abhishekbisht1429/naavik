@@ -8,15 +8,15 @@
  *   crossing each gap between layers on a channel of its own, through the
  *   layers between at the place the layout kept for it, into the other;
  * - **between the iteration and a panel** (what a step or a hook needs):
- *   out of the step's left side, up a track of its own left of the
+ *   out of the step's right side, up a track of its own right of the
  *   iteration, along a lane of its own in the gap above it, and up into
  *   the component -- straight, or, where a box below it is in the way, up
  *   a column of its own in the panel's margin and along a channel in the
  *   gap under it.
  *
  * - **between two in the iteration** (a step needing a step or a hook):
- *   out of the one's left side, along a track of its own left of the
- *   iteration (beyond the lanes'), into the other's left side.
+ *   out of the one's right side, along a track of its own right of the
+ *   iteration (beyond the lanes'), into the other's right side.
  *
  * Every route starts at the box that needs (its pin) and ends at what it
  * needs. A pin nothing fills (`stubs`) gets its point on its side too, among
@@ -77,7 +77,7 @@ export interface SideLink {
 export interface Stub {
   id: string;
   node: string;
-  side: "left" | "top";
+  side: "right" | "top";
 }
 
 export interface RouteInput {
@@ -90,9 +90,9 @@ export interface RouteInput {
   lanes: LaneLink[];
   sideLinks?: SideLink[];
   stubs?: Stub[];
-  /** The top of the gap the lanes run in; the iteration's left side. */
+  /** The top of the gap the lanes run in; the iteration's right side. */
   laneTop: number;
-  iterationLeft: number;
+  iterationRight: number;
   /** What the tracks and lanes move with (the outermost band or frame). */
   iteration?: string;
   /** The room at a frame's top its title takes. */
@@ -171,7 +171,7 @@ export function overlaps(routes: Point[][]): number {
 
 // -- the routing -----------------------------------------------------------------------------
 
-type Side = "top" | "bottom" | "left";
+type Side = "top" | "bottom" | "right";
 
 const middle = (box: Box) => box.x + box.width / 2;
 
@@ -188,8 +188,9 @@ function blocked(input: RouteInput, member: string): boolean {
 }
 
 /** The routes for one ordering of the lanes (first: the top lane, on the
- * outermost track) and one rule for ordering a gap's channels. */
-function routed(input: RouteInput, lanes: LaneLink[], rule: number, indirect: Set<string>): Routed {
+ * outermost track), one rule for ordering a gap's channels, and the panels'
+ * margin the columns are in. */
+function routed(input: RouteInput, lanes: LaneLink[], rule: number, indirect: Set<string>, margin: "left" | "right"): Routed {
   const { boxes } = input;
   const panels = new Map(input.panels.map((shape) => [shape.id, shape]));
   const lane = new Map(lanes.map((link, at) => [link.id, at]));
@@ -217,17 +218,17 @@ function routed(input: RouteInput, lanes: LaneLink[], rule: number, indirect: Se
   for (const shape of shapes) {
     const { link, up, passing } = shape;
     attach(link.source, up ? "top" : "bottom", `${link.id}\u0000from`, passing[0] ?? middle(boxes.get(link.target)!));
-    attach(link.target, up ? "bottom" : "top", `${link.id}\u0000to`, 2e6 + (passing.at(-1) ?? middle(boxes.get(link.source)!)));
+    attach(link.target, up ? "bottom" : "top", `${link.id}\u0000to`, -2e6 + (passing.at(-1) ?? middle(boxes.get(link.source)!)));
   }
   for (const link of lanes) {
     const at = lane.get(link.id)!;
-    attach(link.framed, "left", `${link.id}\u0000from`, count - 1 - at);
-    attach(link.member, "bottom", `${link.id}\u0000to`, (indirect.has(link.id) ? 0 : 1e6) + at);
+    attach(link.framed, "right", `${link.id}\u0000from`, count - 1 - at);
+    attach(link.member, "bottom", `${link.id}\u0000to`, indirect.has(link.id) ? (margin === "right" ? 1e6 - at : -3e6 + at) : -1e6 - at);
   }
   const sideLinks = input.sideLinks ?? [];
   sideLinks.forEach((link, at) => {
-    attach(link.consumer, "left", `${link.id}\u0000from`, 1e6 + at);
-    attach(link.provider, "left", `${link.id}\u0000to`, 1e6 + at);
+    attach(link.consumer, "right", `${link.id}\u0000from`, 1e6 + at);
+    attach(link.provider, "right", `${link.id}\u0000to`, 1e6 + at);
   });
   for (const stub of input.stubs ?? []) attach(stub.node, stub.side, `${stub.id}\u0000stub`, 3e6);
   const ports = new Map<string, Point>();
@@ -235,9 +236,9 @@ function routed(input: RouteInput, lanes: LaneLink[], rule: number, indirect: Se
     const [node, side] = name.split("\u0000") as [string, Side];
     const box = boxes.get(node)!;
     list.sort((a, b) => a.order - b.order);
-    if (side === "left") {
+    if (side === "right") {
       const bottom = input.frames.has(node) ? box.y + input.head : box.y + box.height;
-      spread(box.y + 4, bottom - 4, list.length).forEach((y, at) => ports.set(list[at]!.key, { x: box.x, y, anchor: node }));
+      spread(box.y + 4, bottom - 4, list.length).forEach((y, at) => ports.set(list[at]!.key, { x: box.x + box.width, y, anchor: node }));
     } else {
       const y = side === "top" ? box.y : box.y + box.height;
       spread(box.x + 8, box.x + box.width - 8, list.length).forEach((x, at) => ports.set(list[at]!.key, { x, y, anchor: node }));
@@ -297,12 +298,14 @@ function routed(input: RouteInput, lanes: LaneLink[], rule: number, indirect: Se
     const at = lane.get(link.id)!;
     const start = ports.get(`${link.id}\u0000from`)!;
     const end = ports.get(`${link.id}\u0000to`)!;
-    const track = input.iterationLeft - TRACK_START - (count - 1 - at) * LANE_GAP;
+    const track = input.iterationRight + TRACK_START + (count - 1 - at) * LANE_GAP;
     const y = input.laneTop + at * LANE_GAP;
     const points: Point[] = [start, { x: track, y: start.y, anchor: input.iteration }, { x: track, y, anchor: input.iteration }];
     if (indirect.has(link.id)) {
       const panel = input.panelOf.get(link.member)!;
-      const column = panels.get(panel)!.box.x + 6 + columns.get(link.id)! * COLUMN_GAP;
+      const { box } = panels.get(panel)!;
+      const inset = 6 + columns.get(link.id)! * COLUMN_GAP;
+      const column = margin === "right" ? box.x + box.width - inset : box.x + inset;
       const channel = channels.get(`${link.id}\u0000lane`)!.y;
       points.push({ x: column, y, anchor: panel }, { x: column, y: channel, anchor: panel }, { x: end.x, y: channel, anchor: panel });
     } else {
@@ -314,7 +317,7 @@ function routed(input: RouteInput, lanes: LaneLink[], rule: number, indirect: Se
   sideLinks.forEach((link, at) => {
     const start = ports.get(`${link.id}\u0000from`)!;
     const end = ports.get(`${link.id}\u0000to`)!;
-    const track = input.iterationLeft - TRACK_START - (count + at) * LANE_GAP;
+    const track = input.iterationRight + TRACK_START + (count + at) * LANE_GAP;
     routes.set(link.id, [start, { x: track, y: start.y, anchor: input.iteration }, { x: track, y: end.y, anchor: input.iteration }, end]);
   });
   const stubs = new Map((input.stubs ?? []).map((stub) => [stub.id, ports.get(`${stub.id}\u0000stub`)!]));
@@ -352,11 +355,13 @@ export function routeEdges(input: RouteInput): Routed {
   const indirect = new Set(input.lanes.filter((link) => blocked(input, link.member)).map((link) => link.id));
   let best: { found: Routed; crossing: number } | undefined;
   for (const lanes of orderings(input)) {
-    for (const rule of [0, 1, 2, 3]) {
-      const found = routed(input, lanes, rule, indirect);
-      const crossing = crossings([...found.routes.values()]);
-      if (!best || crossing < best.crossing) best = { found, crossing };
+    for (const margin of ["right", "left"] as const) {
+      for (const rule of [0, 1, 2, 3]) {
+        const found = routed(input, lanes, rule, indirect, margin);
+        const crossing = crossings([...found.routes.values()]);
+        if (!best || crossing < best.crossing) best = { found, crossing };
+      }
     }
   }
-  return best?.found ?? routed(input, input.lanes, 0, indirect);
+  return best?.found ?? routed(input, input.lanes, 0, indirect, "right");
 }

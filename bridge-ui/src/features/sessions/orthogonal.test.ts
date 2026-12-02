@@ -60,6 +60,16 @@ describe("a line routed between two pins", () => {
     expect(clearance(routed.points, between)).toBeGreaterThanOrEqual(8);
   });
 
+  it("goes round a card that other wires join inside of, as the run order strip", () => {
+    const strip = rect("strip", 180, -100, 34, 400);
+    const routed = routeWires({ cards: [source, target, strip], frames: [], wires: [
+      wire("marker", { x: 100, y: 10, side: "right", node: "a" }, { x: 197, y: 10, side: "left", node: "strip" }),
+      wire("past", { x: 100, y: 30, side: "right", node: "a" }, { x: 300, y: 220, side: "left", node: "b" })] });
+    expect(routed.get("marker")).toEqual({ points: [{ x: 100, y: 10 }, { x: 197, y: 10 }], pinched: false });
+    expect(routed.get("past")!.pinched).toBe(false);
+    expect(clearance(routed.get("past")!.points, strip)).toBeGreaterThan(0);
+  });
+
   it("is at right angles exactly, wherever its pins are", () => {
     const routed = routeWires({ cards: [source, target], frames: [], wires: [
       wire("w", { x: 100, y: 20.3, side: "right", node: "a" }, { x: 351.333, y: 200, side: "top", node: "b" })] }).get("w")!;
@@ -106,6 +116,18 @@ describe("frames", () => {
     expect(routed.pinched).toBe(false);
     expect(crossings(routed.points, inner)).toBe(0);
     expect(crossings(routed.points, outer)).toBe(0);
+  });
+
+  it("keeps inside a frame it ends in, off its edges", () => {
+    // From the step down to the top of the outer frame's after bar, the inner frame (with its bar) near the outer's edges.
+    const near = rect("inner", 12, 140, 376, 240);
+    const bars = [{ ...near, y: 346, height: 34 }, { ...outer, y: 396, height: 34 }];
+    const tall = { ...outer, height: 330 };
+    const routed = routeWires({ cards: [step, ...bars], frames: [tall, near], wires: [
+      wire("keys", { x: 250, y: 260, side: "bottom", node: "step" }, { x: 200, y: 396, side: "top", node: "outer" },
+        ["inner", "outer"])] }).get("keys")!;
+    expect(routed.pinched).toBe(false);
+    expect(routed.points.every((point) => point.x > 5 && point.x < 395)).toBe(true);
   });
 
   it("goes round a frame round neither end rather than through it", () => {

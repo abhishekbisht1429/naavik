@@ -253,9 +253,9 @@ inside a frame per iteration hook (a **before** bar where its callback runs
 before the steps, an **after** bar where it runs after them; which hook
 wraps which, the frames show), the outermost frame the hook called first,
 the frames of each tier inside a band naming it. The run order is a
-**Run order** strip right of the steps, titled above its first marker: a
+**Run order** strip left of the steps, titled above its first marker: a
 numbered marker per step, in the order the graph runs them (never reordered
-on the canvas), each wired from a plain order pin on its step's right (the
+on the canvas), each wired from a plain order pin on its step's left (the
 number is on the marker only). Order wires have a
 colour of their own and no arrowhead (they say which number a step is, not
 that a value passes on); they are drawn light until their step or marker is
@@ -268,7 +268,7 @@ like a step.
 Every relation is drawn between **pins**:
 
 - **Needs** (what a component requires of a resource, a hook or a step): a
-  pin per dependency, down the left side of a step (and of a hook's before
+  pin per dependency, down the right side of a step (and of a hook's before
   bar), along the top of a resource; the line comes from what fills it
   into the pin, coloured by how it is filled (wired here, by a role, by a
   component of its name). A pin nothing fills is red, with no line.
@@ -367,7 +367,7 @@ apply yet, a value still to be filled in, say):
   other end.
 - Each dependency a component declares is a **needs pin** (above); what it
   provides is dragged from its **output** (a resource's at its bottom, a
-  step's or a hook's on its left). A pin says how it is filled: wired here,
+  step's or a hook's on its right). A pin says how it is filled: wired here,
   by a role, automatically by a component of its name, or not at all (the
   session then refuses to build). There are no optional dependencies: every
   pin must be filled. The legend says what each line's look means. Key pins

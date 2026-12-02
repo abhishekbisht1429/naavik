@@ -250,8 +250,9 @@ function routeOne(wire: Wire, cards: Rect[], frames: Rect[], placed: Run[], marg
   const back = VECTOR[wire.to.side];
   const start = { x: wire.from.x + out.x * STUB, y: wire.from.y + out.y * STUB };
   const goal = { x: wire.to.x + back.x * STUB, y: wire.to.y + back.y * STUB };
-  const ownFrames = new Set([wire.from.node, wire.to.node]);
-  const walls = frames.filter((frame) => !ownFrames.has(frame.id));
+  // A frame it joins is a wall only to a wire from inside it (which may leave it, for a pin on its outside, never come back).
+  const walls = frames.filter((frame) => (frame.id !== wire.from.node && frame.id !== wire.to.node)
+    || wire.outOf.includes(frame.id) || wire.into.includes(frame.id));
   const [left, right] = [Math.min(start.x, goal.x) - region, Math.max(start.x, goal.x) + region];
   const [top, bottom] = [Math.min(start.y, goal.y) - region, Math.max(start.y, goal.y) + region];
   const near = (rect: Rect) => rect.x < right && rect.x + rect.width > left && rect.y < bottom && rect.y + rect.height > top;
@@ -371,8 +372,13 @@ function routeOne(wire: Wire, cards: Rect[], frames: Rect[], placed: Run[], marg
     path.push({ x: xs[here % nx]!, y: ys[(here / nx) | 0]! });
   }
   const points = simplify([{ x: wire.from.x, y: wire.from.y }, ...path.reverse(), { x: wire.to.x, y: wire.to.y }]);
-  return { points, pinched: violations(points, wire, cards, frames.filter((frame) => !ownFrames.has(frame.id))) > 0 };
+  return { points, pinched: violations(points, wire, cards, walls) > 0 };
 }
+
+/** The cards a wire keeps off: all but one it joins inside of (its own pin within it, as the run
+ * order strip's markers are). */
+const cardsFor = (wire: Wire, cards: Rect[]) => cards.filter((card) =>
+  ![wire.from, wire.to].some((end) => end.node === card.id && inside(end, card)));
 
 /** Each wire routed, in the order given, clear of the cards, its frames
  * crossed once each, apart from the routes placed before it; then nudged
@@ -384,10 +390,11 @@ export function routeWires(input: RouterInput): Map<string, RoutedWire> {
   const routed = new Map<string, RoutedWire>();
   const T0 = performance.now();
   for (const wire of input.wires) {
+    const cards = cardsFor(wire, input.cards);
     // Near its ends first; the whole canvas when that finds no clear way.
-    let found = routeOne(wire, input.cards, input.frames, placed, margin, spacing, 160);
+    let found = routeOne(wire, cards, input.frames, placed, margin, spacing, 160);
     if (!found || found.pinched) {
-      const wide = routeOne(wire, input.cards, input.frames, placed, margin, spacing, 1e5);
+      const wide = routeOne(wire, cards, input.frames, placed, margin, spacing, 1e5);
       if (wide && (!found || !wide.pinched)) found = wide;
     }
     const result = found ?? { points: simplify([wire.from, wire.to]), pinched: true };

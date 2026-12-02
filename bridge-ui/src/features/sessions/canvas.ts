@@ -86,7 +86,7 @@ export interface CanvasNode {
   pins?: number;
   /** Where each of its "needs" pins is, by the dependency's name: on its
    * `side`, `at` from its top (left side) or its left (top side). */
-  pinPoints?: { name: string; side: "left" | "top"; at: number }[];
+  pinPoints?: { name: string; side: "right" | "top"; at: number }[];
   /** Its key pins, where they are in it: the keys it writes (`writes`) to one reader (`with`), or reads
    * from one writer; with no `with`, the keys it writes that nothing reads, or (`missing`) a key it
    * reads that nothing writes. */
@@ -267,7 +267,7 @@ const pair = (source: string, target: string) => JSON.stringify([source, target]
 export const isFrame = (node: CanvasNode) =>
   node.kind === "tier" || node.kind === "panel" || (node.kind === "hook" && !node.parent?.startsWith("panel-"));
 
-/** What lines are routed round, where `place` says each node is: the cards, and the before and
+/** What lines are routed round, where `place` says each node is: the cards and the run order strip, and the before and
  * after bars of each iteration hook's frame (as that hook); the frames, whose edges a line crosses
  * only round one of its ends; and the frames round a node, innermost first. */
 export function routingShapes(nodes: CanvasNode[], place: (node: CanvasNode) => Rect):
@@ -275,7 +275,6 @@ export function routingShapes(nodes: CanvasNode[], place: (node: CanvasNode) => 
   const cards: Rect[] = [];
   const frames: Rect[] = [];
   for (const node of nodes) {
-    if (node.kind === "run-order") continue;
     const rect = place(node);
     if (!isFrame(node)) cards.push(rect);
     else {
@@ -556,8 +555,9 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     parent = wrapper.id;
     y += FRAME_HEAD + (wrapper.kind === "hook" ? FRAME_INNER_GAP : 0);
   });
-  // The steps and their tracks in the middle, the run order strip right of them.
-  const x = around ? around.x + (around.width - stepsBlock) / 2 : shift;
+  // The run order strip, the steps right of it and their tracks right of those, in the middle.
+  const stripX = around ? around.x + (around.width - stepsBlock) / 2 : shift;
+  const x = stripX + STRIP_ROOM;
   // The strip from the top of the room above the steps (its title there), the steps under that room.
   const stripTop = y;
   y += roomAbove + titleRoom;
@@ -569,8 +569,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     nodes.push({ ...node, parent, x, y, width: stepWidth, height: nodeHeight, runOrder: number < 0 ? null : number + 1 });
     y += nodeHeight + (gapHeights[at] ?? 0);
   });
-  // The run order strip: right of the steps and their tracks, a marker level with each step's middle.
-  const stripX = x + stepWidth + trackRoom + STRIP_GAP;
+  // The run order strip: left of the steps, a marker level with each step's middle.
   const stepsBottom = Math.max(stepsTop + 2 * MARKER, ...nodes.filter((node) => node.kind === "step").map((node) => node.y + node.height));
   const middleOf = (name: string) => {
     const node = nodes.find((item) => item.id === name)!;
@@ -588,7 +587,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     });
   }
 
-  // The edges: a wire from each step whose place is known (its order pin, on its right) to its
+  // The edges: a wire from each step whose place is known (its order pin, on its left) to its
   // marker on the strip; none for a step whose order is pending.
   const shown = new Map(nodes.map((node) => [node.id, node]));
   const edges: CanvasEdge[] = known.map((name) => ({
@@ -596,10 +595,10 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     source: name,
     target: RUN_ORDER,
     kind: "order" as const,
-    from: "right" as const,
-    to: "left" as const,
+    from: "left" as const,
+    to: "right" as const,
     route: [
-      { x: x + stepWidth, y: middleOf(name), anchor: name },
+      { x, y: middleOf(name), anchor: name },
       { x: stripX + STRIP_WIDTH / 2, y: middleOf(name), anchor: RUN_ORDER },
     ],
     onRequest: false,
@@ -667,7 +666,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   }
   for (const [at, node] of nodes.entries()) if (keyPins.has(node.id)) nodes[at] = { ...node, keyPins: keyPins.get(node.id) };
 
-  // What a step needs of a step or a hook: along the iteration's left, as what it needs of a resource.
+  // What a step needs of a step or a hook: along the iteration's right, as what it needs of a resource.
   const sideLinks: SideLink[] = allEdges.flatMap((edge) => (edge.kind === "requires" && edge.source !== edge.target
     && framedNames.has(edge.source) && framedNames.has(edge.target) && nodes.some((node) => node.id === edge.target)
     ? [{ id: idOf(edge), consumer: edge.source, provider: edge.target }] : []));
@@ -675,7 +674,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   const filledPins = new Set(allEdges.filter((edge) => edge.kind === "requires").map((edge) => `${edge.source}\u0000${edge.asked}`));
   const stubs: Stub[] = [...(pinsOf ?? [])].flatMap(([consumer, names]) => names
     .filter((name) => !filledPins.has(`${consumer}\u0000${name}`))
-    .flatMap((name): Stub[] => framedNames.has(consumer) ? [{ id: `stub-${consumer}-${name}`, node: consumer, side: "left" }]
+    .flatMap((name): Stub[] => framedNames.has(consumer) ? [{ id: `stub-${consumer}-${name}`, node: consumer, side: "right" }]
       : panelOf.has(consumer) ? [{ id: `stub-${consumer}-${name}`, node: consumer, side: "top" }] : []));
   // The edges in a panel, between the iteration and a panel, and in the iteration: each on a route of its own.
   const { routes, stubs: stubPoints } = routeEdges({
@@ -688,7 +687,7 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     sideLinks,
     stubs,
     laneTop,
-    iterationLeft: 0,
+    iterationRight: around ? shift + sizes[0]!.width : shift + stepsBlock,
     iteration: wrappers[0]?.id,
     head: FRAME_HEAD,
   });
@@ -704,8 +703,8 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
       const [aroundConsumer, aroundProvider] = [framesRound(link.consumer), framesRound(link.provider)];
       return {
         id: link.id,
-        from: { x: from.x, y: from.y, side: "left" as const, node: link.consumer },
-        to: { x: to.x, y: to.y, side: "left" as const, node: link.provider },
+        from: { x: from.x, y: from.y, side: "right" as const, node: link.consumer },
+        to: { x: to.x, y: to.y, side: "right" as const, node: link.provider },
         outOf: aroundConsumer.filter((frame) => !aroundProvider.includes(frame)),
         into: aroundProvider.filter((frame) => !aroundConsumer.includes(frame)),
       };
@@ -724,9 +723,9 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   const pinAt = (consumer: string, name: string, point: Point) => {
     const node = nodes.find((item) => item.id === consumer);
     if (!node) return;
-    const left = Math.abs(point.x - node.x) < 1;
+    const right = Math.abs(point.x - node.x - node.width) < 1;
     pinPoints.set(consumer, [...(pinPoints.get(consumer) ?? []),
-      { name, side: left ? "left" : "top", at: left ? point.y - node.y : point.x - node.x }]);
+      { name, side: right ? "right" : "top", at: right ? point.y - node.y : point.x - node.x }]);
   };
   for (const edge of allEdges) {
     const route = edge.kind === "requires" ? routes.get(idOf(edge)) : undefined;

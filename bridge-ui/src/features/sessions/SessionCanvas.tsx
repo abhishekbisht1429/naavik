@@ -148,9 +148,9 @@ function KeyPins({ node }: { node: CanvasNode }) {
 const KEY_PIN = 8;
 
 /** A node's "needs" pins, where the layout put them (a step's and a hook's
- * down its left side, a resource's along its top), and the output what it
+ * down its right side, a resource's along its top), and the output what it
  * provides is dragged from (a resource's at its bottom, a step's or a hook's
- * on its left): filled when wired, hollow when filled as the session says
+ * on its right): filled when wired, hollow when filled as the session says
  * (grey: by a component of its name; cyan: by a role) or by nothing (red). */
 function Pins({ node }: { node: CanvasNode }) {
   const context = useContext(WiringContext);
@@ -158,21 +158,21 @@ function Pins({ node }: { node: CanvasNode }) {
   // A role nothing fills has no pins of its own; its wires start at its output.
   const pins = node.kind === "role" ? [] : context.wiring.pins.get(node.id) ?? [];
   const output = context.wiring.categories.has(node.id) || node.kind === "role";
-  // In the iteration (a step, or a hook drawn as its frame): pins and output on the left.
+  // In the iteration (a step, or a hook drawn as its frame): pins and output on the right.
   const inIteration = node.kind === "step" || (node.kind === "hook" && !node.parent?.startsWith("panel-"));
   // Where each pin is along its side (one laid out by percent: far from the others).
   const points = pins.map((pin, at) => {
     const point = node.pinPoints?.find((item) => item.name === pin.name);
-    return point ? (point.side === "left" ? { x: 0, y: point.at } : { x: point.at, y: 0 }) : { x: 1e6 * (at + 1), y: 1e6 };
+    return point ? (point.side === "right" ? { x: 0, y: point.at } : { x: point.at, y: 0 }) : { x: 1e6 * (at + 1), y: 1e6 };
   });
   return (
     <>
       {pins.map((pin, at) => {
         const point = node.pinPoints?.find((item) => item.name === pin.name);
-        const left = point?.side === "left";
+        const right = point?.side === "right";
         return (
         <Tip key={pin.name} tip={needsTip(pin)}>
-        <Handle id={pinHandle(pin.name)} type="target" position={left ? Position.Left : Position.Top}
+        <Handle id={pinHandle(pin.name)} type="target" position={right ? Position.Right : Position.Top}
           aria-label={`Pin ${node.id}.${pin.name}`} tabIndex={0} className="canvas-pin"
           onClick={(event) => {
             event.stopPropagation();
@@ -180,7 +180,7 @@ function Pins({ node }: { node: CanvasNode }) {
           }}
           style={{
             ...reach(reachOf(points, at, PIN_SIZE)),
-            ...(left ? { top: point.at } : { left: point ? point.at : `${(100 * (at + 1)) / (pins.length + 1)}%` }),
+            ...(right ? { top: point.at } : { left: point ? point.at : `${(100 * (at + 1)) / (pins.length + 1)}%` }),
             width: PIN_SIZE, height: PIN_SIZE, cursor: "pointer",
             background: pin.state === "wired" ? PIN_COLOURS.wired : "var(--mantine-color-body)",
             border: `2px ${pin.local ? "dotted" : "solid"} ${PIN_COLOURS[pin.state]}`,
@@ -190,13 +190,13 @@ function Pins({ node }: { node: CanvasNode }) {
       })}
       {output && (
         <Tip tip={outputTip(node.kind === "role" ? node.label : node.id, context.wiring.categories.get(node.id), node.kind === "role")}>
-        <Handle id={OUT} type="source" position={inIteration ? Position.Left : Position.Bottom} isConnectable={node.kind !== "role"}
+        <Handle id={OUT} type="source" position={inIteration ? Position.Right : Position.Bottom} isConnectable={node.kind !== "role"}
           className={inIteration ? "canvas-output-tab canvas-pin" : "canvas-pin"} tabIndex={0}
           aria-label={`Output ${node.id}`}
           style={{ ...reach(4), width: inIteration ? 20 : PIN_SIZE, height: inIteration ? 20 : PIN_SIZE,
             background: inIteration ? "transparent" : "var(--mantine-color-blue-6)",
             border: inIteration ? "none" : "2px solid var(--mantine-color-body)",
-            // A step's or a hook's, low on its left (a hook's in its title band), clear of its pins.
+            // A step's or a hook's, low on its right (a hook's in its title band), clear of its pins.
             ...(inIteration ? { top: node.kind === "hook" ? FRAME_HEAD - 6 : node.height - 6 } : {}) }} />
         </Tip>
       )}
@@ -300,7 +300,7 @@ const ordinal = (number: number) => `${number}${["th", "st", "nd", "rd"][number 
 /** The size of a step's order pin. */
 const ORDER_PIN = 10;
 
-/** A step's order pin, on its right: a dot where its wire to the strip leaves (the number is on the
+/** A step's order pin, on its left: a dot where its wire to the strip leaves (the number is on the
  * strip's marker); none while its order is pending (no wire). */
 function OrderPin({ node }: { node: CanvasNode }) {
   const context = useContext(RunOrderContext);
@@ -309,7 +309,7 @@ function OrderPin({ node }: { node: CanvasNode }) {
   return (
     <div role="img" aria-label={`${node.id} runs ${ordinal(node.runOrder)}`}
       style={{
-        position: "absolute", right: -ORDER_PIN / 2, top: node.height / 2, transform: "translateY(-50%)", zIndex: 3,
+        position: "absolute", left: -ORDER_PIN / 2, top: node.height / 2, transform: "translateY(-50%)", zIndex: 3,
         width: ORDER_PIN, height: ORDER_PIN, borderRadius: "50%", background: ORDER_COLOUR,
         boxShadow: lit ? "0 0 0 3px var(--mantine-color-pink-2)" : undefined,
       }} />
