@@ -23,6 +23,7 @@ import dagre from "@dagrejs/dagre";
 
 import type { Model } from "../../api/models";
 import { endsAt, type KeyLine, keyLines, type KeyPair, type Rows } from "./keylines";
+import { type Rect, routeWires } from "./orthogonal";
 import { gapFor, LANE_GAP, type LaneLink, type Link, type PanelShape, type Point, routeEdges, type SideLink, spread, type Stub } from "./routes";
 import { addressOf, componentAt, type ConfigNode, leaves, type Path, type Problem, type SessionComponent } from "../configs/session";
 
@@ -258,6 +259,38 @@ type Placed = Pick<CanvasNode, "group" | "entry" | "origin" | "sharedWith" | "ch
 type Unplaced = Omit<CanvasNode, "x" | "y" | "width" | "height" | "parent">;
 
 const pair = (source: string, target: string) => JSON.stringify([source, target]);
+
+/** Whether a node is drawn as a frame round others (lines cross its edges): an iteration hook's
+ * frame, a tier band, a panel. */
+export const isFrame = (node: CanvasNode) =>
+  node.kind === "tier" || node.kind === "panel" || (node.kind === "hook" && !node.parent?.startsWith("panel-"));
+
+/** What lines are routed round, where `place` says each node is: the cards, and the before and
+ * after bars of each iteration hook's frame (as that hook); the frames, whose edges a line crosses
+ * only round one of its ends; and the frames round a node, innermost first. */
+export function routingShapes(nodes: CanvasNode[], place: (node: CanvasNode) => Rect):
+  { cards: Rect[]; frames: Rect[]; framesRound: (id: string) => string[] } {
+  const cards: Rect[] = [];
+  const frames: Rect[] = [];
+  for (const node of nodes) {
+    if (node.kind === "run-order") continue;
+    const rect = place(node);
+    if (!isFrame(node)) cards.push(rect);
+    else {
+      frames.push(rect);
+      if (node.kind === "hook") {
+        cards.push({ ...rect, height: FRAME_HEAD }, { ...rect, y: rect.y + rect.height - FOOT, height: FOOT });
+      }
+    }
+  }
+  const frameIds = new Set(frames.map((frame) => frame.id));
+  const parentOf = new Map(nodes.map((node) => [node.id, node.parent]));
+  const framesRound = (id: string): string[] => {
+    const parent = parentOf.get(id);
+    return parent ? [...(frameIds.has(parent) ? [parent] : []), ...framesRound(parent)] : [];
+  };
+  return { cards, frames, framesRound };
+}
 
 export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
   const { graph, base, sessionFile, components, files, changed, roleOf, unfilledRoles = [], pinsOf } = input;
@@ -652,6 +685,33 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     iteration: wrappers[0]?.id,
     head: FRAME_HEAD,
   });
+  // A step needing a step or a hook: between the same pins, routed inside the frames both are in
+  // (never out of one and back in), round the cards, apart from every other line.
+  if (sideLinks.length) {
+    const { cards, frames: frameRects, framesRound } = routingShapes(nodes, ({ id, x, y, width, height }) => ({ id, x, y, width, height }));
+    const sideIds = new Set(sideLinks.map((link) => link.id));
+    const placed = [...edges.flatMap((edge) => (edge.route ? [edge.route] : [])),
+      ...[...routes].filter(([id]) => !sideIds.has(id)).map(([, route]) => route)];
+    const wires = sideLinks.map((link) => {
+      const [from, to] = [routes.get(link.id)![0]!, routes.get(link.id)!.at(-1)!];
+      const [aroundConsumer, aroundProvider] = [framesRound(link.consumer), framesRound(link.provider)];
+      return {
+        id: link.id,
+        from: { x: from.x, y: from.y, side: "left" as const, node: link.consumer },
+        to: { x: to.x, y: to.y, side: "left" as const, node: link.provider },
+        outOf: aroundConsumer.filter((frame) => !aroundProvider.includes(frame)),
+        into: aroundProvider.filter((frame) => !aroundConsumer.includes(frame)),
+      };
+    });
+    const routedSide = routeWires({ cards, frames: frameRects, wires, placed });
+    for (const link of sideLinks) {
+      const points = routedSide.get(link.id)!.points;
+      // Its bends move with the innermost frame round both ends.
+      const shared = framesRound(link.consumer).find((frame) => framesRound(link.provider).includes(frame)) ?? wrappers[0]?.id;
+      routes.set(link.id, points.map((point, at) => ({ ...point,
+        anchor: at === 0 ? link.consumer : at === points.length - 1 ? link.provider : shared })));
+    }
+  }
   // Each "needs" pin where its line starts (every route starts at what needs).
   const pinPoints = new Map<string, NonNullable<CanvasNode["pinPoints"]>>();
   const pinAt = (consumer: string, name: string, point: Point) => {

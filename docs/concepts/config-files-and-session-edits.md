@@ -284,7 +284,8 @@ Every relation is drawn between **pins**:
 Pointing at any node or line makes its lines glow and fades the rest. Every
 line has a route of its own (its own point on each box, its own track and
 lane), so no two run along one line; of the orderings tried, the canvas
-keeps the one with the fewest crossings. Every node can be dragged, but not out of the frame or
+keeps the one with the fewest crossings. A step needing a step runs inside
+the frames round both, never out of one and back in. Every node can be dragged, but not out of the frame or
 panel it is in (kept per session in the browser; **Reset layout** forgets
 it). Clicking a node opens its form: what is wrong with it (as its red
 badge says), where it is **Configured in** (the files its entry is read
@@ -350,10 +351,14 @@ apply yet, a value still to be filled in, say):
   smaller than laid out); a frame made larger, or dragged against the edge of the
   frame round it, takes the frames round it along (a component dragged right
   or down grows its panel or frame too, never passing its left, top or titles); one made smaller takes in
-  what is in it, a frame in it made smaller too. A line whose components are
-  dragged keeps its laid-out shape while that still runs clear, and is
-  otherwise routed afresh round the components, leaving and entering them as
-  before. Where things were moved
+  what is in it, a frame in it made smaller too. Lines are drawn as laid out
+  until a component at one of their ends is dragged, or one is dragged onto
+  them: those are routed again, at right angles, round the components where
+  they are now (never through one, keeping clear of it), leaving and entering
+  their pins as before, crossing only the frames round one of their ends and
+  each of those once, and kept a lane's width off every other line and off
+  the frames' edges. A line with no room for that (a component dropped onto
+  another, or across a frame's edge) is drawn dashed red. Where things were moved
   and how large they were made is kept per session until **Reset layout**.
 - Pointed at or focused, a pin says what it is: a needs pin its dependency,
   category, what it is for and what fills it; an output what its component

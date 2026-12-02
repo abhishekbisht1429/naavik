@@ -262,8 +262,17 @@ describe("the canvas laid out", () => {
       const route = linked.edges.find((edge) => edge.kind === "requires" && edge.source === "evaluate" && edge.target === provider)!.route!;
       expect(route[0]!.x).toBeCloseTo(at.get("evaluate")!.x);
       expect(route.at(-1)!.x).toBeCloseTo(at.get(provider)!.x);
-      // Out to the left of the iteration and back.
-      expect(Math.min(...route.map((point) => point.x))).toBeLessThan(at.get("tier-outermost")!.x);
+      // Inside every frame round both ends: never out of one and back in.
+      const parents = (id: string): string[] => {
+        const parent = at.get(id)?.parent;
+        return parent ? [parent, ...parents(parent)] : [];
+      };
+      const shared = parents("evaluate").filter((frame) => parents(provider).includes(frame));
+      expect(shared.length).toBeGreaterThan(0);
+      for (const frame of shared.map((id) => at.get(id)!)) {
+        expect(route.every((point) => point.x > frame.x && point.x < frame.x + frame.width
+          && point.y > frame.y && point.y < frame.y + frame.height)).toBe(true);
+      }
     }
     expect(at.get("evaluate")!.pinPoints!.map((pin) => pin.side)).toEqual(["left", "left"]);
   });

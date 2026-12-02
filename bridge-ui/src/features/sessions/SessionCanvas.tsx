@@ -36,10 +36,11 @@ import { type CSSProperties,
   createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { keyTip, needsTip, outputTip, type PinTip, reachOf } from "./pinTips";
-import { type Box, type Point, rerouted } from "./routes";
+import { rerouteMoved, type RoutedWire } from "./orthogonal";
+import type { Point } from "./routes";
 import { styleNonce } from "../../ui/nonce";
-import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, FRAME_INNER_GAP, MARKER, type RunMarker,
-  type Side } from "./canvas";
+import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, FRAME_INNER_GAP, isFrame, MARKER, routingShapes,
+  type RunMarker, type Side } from "./canvas";
 import { type Category, type Pin, type PinState, type Wiring } from "./wiring";
 
 type Data = {
@@ -271,6 +272,9 @@ const EDGE_COLOURS: Record<EdgeKind, string> = {
 };
 
 const DASHES: Partial<Record<EdgeKind, string>> = { reads: "6 4", wraps: "2 4", companion: "2 4" };
+
+/** A line with no room to keep the routing rules (through a card, or a frame crossed again). */
+const PINCHED_COLOUR = "var(--mantine-color-red-6)";
 
 /** All needs lines share a colour; the pin shows how it is filled. */
 const NEEDS_COLOUR = "var(--mantine-color-orange-5)";
@@ -623,7 +627,7 @@ function Label({ x, y, text, colour, faded, centred = false }: Style & { x: numb
   );
 }
 
-type RouteData = Style & { points: Point[] };
+type RouteData = Style & { points: Point[]; pinched?: boolean };
 
 /** A path through its points, its corners rounded. */
 function rounded(points: Point[], radius = 6): string {
@@ -679,13 +683,15 @@ export function keysSummary(keys: string[]): string {
 const KEYS_SHOWN = 3;
 
 /** An edge drawn; a "needs" edge runs from what is needed into its consumer's pin. */
-function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, place: (laid: Point[]) => Point[]): Edge {
+function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, placed: RoutedWire | undefined): Edge {
   const needs = edge.kind === "requires";
   const colour = needs ? NEEDS_COLOUR : EDGE_COLOURS[edge.kind];
   const order = edge.kind === "order";
   const width = order ? 2.5 : 2;
-  const laid = needs && edge.route ? [...edge.route].reverse() : edge.route;
-  const route = laid ? { points: place(laid), colour, faded, lit } : undefined;
+  // Routed from what needs; drawn from what is needed into the pin.
+  const points = placed ? (needs ? [...placed.points].reverse() : placed.points) : undefined;
+  const pinched = placed?.pinched ?? false;
+  const route = points ? { points, colour: pinched ? PINCHED_COLOUR : colour, faded, lit, pinched } : undefined;
   const [source, target, from, to] = needs ? [edge.target, edge.source, edge.to, edge.from] : [edge.source, edge.target, edge.from, edge.to];
   return {
     id: edge.id,
@@ -708,7 +714,8 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, place: (laid: Po
     style: {
       stroke: colour,
       strokeWidth: width,
-      strokeDasharray: edge.uncertain ? "5 4" : needs ? undefined : DASHES[edge.kind],
+      ...(pinched ? { stroke: PINCHED_COLOUR } : {}),
+      strokeDasharray: pinched || edge.uncertain ? "5 4" : needs ? undefined : DASHES[edge.kind],
       // Run order wires light, but the pointed-at step's.
       opacity: faded ? 0.2 : (edge.kind === "reads" || order) && !lit ? (order ? 0.4 : 0.6) : 1,
     },
@@ -1086,7 +1093,8 @@ export default function SessionCanvas({
       },
     };
   }, [focus, nodes, edges, flow, orderWires]);
-  // Where each node is now against where the layout put it: a route's points move with theirs.
+  // Where each node is now against where the layout put it: a route's points move with theirs,
+  // and a route whose shape that breaks is routed again.
   const follow = useMemo(() => {
     const laid = new Map(nodes.map((node) => [node.id, node]));
     const byId = new Map(shown.map((node) => [node.id, node]));
@@ -1108,18 +1116,29 @@ export default function SessionCanvas({
       const here = at(anchor.id);
       return { x: point.x + here.x - shift.x - anchor.x, y: point.y + here.y - shift.y - anchor.y };
     };
-    // The cards where they are now (not the frames and areas, which routes enter): what a
-    // route moved out of shape goes round. Found once, when one is.
-    let cards: Box[] | undefined;
-    const boxes = () => (cards ??= nodes.filter((node) => typeOf(node) === "box" && byId.has(node.id)).map((node) => {
-      const shownNode = byId.get(node.id)!;
-      return { id: node.id, ...at(node.id), width: shownNode.measured?.width ?? node.width, height: shownNode.measured?.height ?? node.height };
-    }));
-    return (route: Point[]): Point[] => rerouted(route, route.map(follow), boxes);
-  }, [nodes, shown]);
+    // Each route as laid out where nothing it joins moved; else routed again round the cards where
+    // they are now (at their laid-out size, which the pins are placed on), the frames as walls.
+    const placed = (): Map<string, RoutedWire> => {
+      const routes = visible.filter((edge) => edge.route).map((edge) => ({ id: edge.id, laid: edge.route!, moved: edge.route!.map(follow) }));
+      // Cards at their laid-out size (which the pins are placed on); frames as large as they are now.
+      const { cards, frames, framesRound } = routingShapes(nodes.filter((node) => byId.has(node.id)), (node) => {
+        const shownNode = byId.get(node.id)!;
+        return isFrame(node)
+          ? { id: node.id, ...at(node.id), width: shownNode.measured?.width ?? shownNode.width ?? node.width,
+            height: shownNode.measured?.height ?? shownNode.height ?? node.height }
+          : { id: node.id, ...at(node.id), width: node.width, height: node.height };
+      });
+      const movedCards = new Set(nodes.filter((node) => !isFrame(node) && byId.has(node.id)).filter((node) => {
+        const now = at(node.id);
+        return Math.abs(now.x - node.x) > 0.5 || Math.abs(now.y - node.y) > 0.5;
+      }).map((node) => node.id));
+      return rerouteMoved(routes, cards, movedCards, frames, framesRound);
+    };
+    return placed();
+  }, [nodes, shown, visible]);
   const lines = useMemo(
     () => [
-      ...visible.map((edge) => edgeOf(edge, lit?.edges.has(edge.id) ?? false, lit !== null && !lit.edges.has(edge.id), follow)),
+      ...visible.map((edge) => edgeOf(edge, lit?.edges.has(edge.id) ?? false, lit !== null && !lit.edges.has(edge.id), follow.get(edge.id))),
     ],
     [visible, lit, follow],
   );
