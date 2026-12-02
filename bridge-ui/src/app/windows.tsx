@@ -1,10 +1,10 @@
 /** The control room's tool windows (`ToolWindowFrame`), in the order of
  * their Alt+number. Placed by how often each is used: navigation on the
- * left, logs and what is long-running on the right (the full height), the
- * lists to watch at the bottom. A feature adds a window by one entry. */
+ * left (the hosts at its foot), what is long-running and what ran on the
+ * right (the full height). A feature adds a window by one entry. */
 
 import { Button, Group, Modal, Stack, Text } from "@mantine/core";
-import { IconActivity, IconFlag, IconListDetails, IconPuzzle } from "@tabler/icons-react";
+import { IconActivity, IconFlag, IconFolders, IconListDetails, IconPuzzle, IconServer } from "@tabler/icons-react";
 import { useState } from "react";
 
 import { useDomain } from "../api/hooks";
@@ -13,12 +13,11 @@ import { NewCampaign, SharedComponents } from "../features/campaigns/CampaignsPa
 import { NewComponent } from "../features/components/ComponentsPage";
 import { useComponentsPackage, useProjectCatalog } from "../features/components/projectCatalog";
 import { OperationsTable } from "../features/operations/OperationsPage";
+import { HostsList } from "../features/hosts/HostsPage";
 import { RunsPage } from "../features/runs/RunsPage";
 import { ErrorPanel } from "../ui/ErrorPanel";
-import { AnchorLink } from "../ui/links";
+import { AnchorLink, ButtonLink } from "../ui/links";
 import type { ToolWindow } from "../ui/ToolWindowFrame";
-
-/** The ids of the windows a page gives something to show. */
 
 /** The campaigns, each opening its page; New campaign. */
 function CampaignsWindow() {
@@ -49,9 +48,10 @@ function CampaignsWindow() {
             </Text>
           </Stack>
         ))}
-        <AnchorLink to="/campaigns" size="xs" c="dimmed">
-          all campaigns, shared components, files in none
-        </AnchorLink>
+        <ButtonLink to="/campaigns" size="xs" variant="default" fullWidth mt="xs" leftSection={<IconFolders size={16} />}
+          title="Every campaign, the shared components, and the files in no campaign">
+          Browse everything
+        </ButtonLink>
       </Stack>
     </Stack>
   );
@@ -87,5 +87,6 @@ export const TOOL_WINDOWS: ToolWindow[] = [
   { id: "campaigns", title: "Campaigns", icon: IconFlag, edge: "left", render: () => <CampaignsWindow /> },
   { id: "components", title: "Components", icon: IconPuzzle, edge: "left", render: () => <ComponentsWindow /> },
   { id: "operations", title: "Operations", icon: IconActivity, edge: "right", render: () => <OperationsTable /> },
-  { id: "runs", title: "Run records", icon: IconListDetails, edge: "bottom", render: () => <RunsPage /> },
+  { id: "runs", title: "Run records", icon: IconListDetails, edge: "right", render: () => <RunsPage /> },
+  { id: "hosts", title: "Hosts", icon: IconServer, edge: "left", atFoot: true, render: () => <HostsList /> },
 ];

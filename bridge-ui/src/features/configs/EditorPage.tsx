@@ -3,13 +3,14 @@
  * the bridge as typing settles). The repository's session files list. */
 
 import { Alert, Badge, Button, Center, Grid, Group, Loader, ScrollArea, SegmentedControl, Stack, Text, Title } from "@mantine/core";
+import { IconSitemap } from "@tabler/icons-react";
 import { lazy, Suspense, useMemo, useState } from "react";
 
 import { useDomain, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { AnchorLink } from "../../ui/links";
+import { AnchorLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { AddComponent } from "./AddComponent";
 import { useCatalog } from "./catalog";
@@ -72,9 +73,14 @@ function Editor({
             </Badge>
           )}
         </Group>
-        <AnchorLink to="/configs" size="sm">
-          all session files
-        </AnchorLink>
+        <Group gap="sm">
+          <ButtonLink to="/sessions/$" params={{ _splat: view.path }} size="xs" variant="light" leftSection={<IconSitemap size={16} />}>
+            Open canvas
+          </ButtonLink>
+          <AnchorLink to="/configs" size="sm">
+            all session files
+          </AnchorLink>
+        </Group>
       </Group>
       {current.conflict && (
         <Alert color="orange" title="The base changed since it was opened">

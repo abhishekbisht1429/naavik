@@ -1224,3 +1224,55 @@ test("a component says, at each line out of it, what the line fills", async () =
   fireEvent.focus(out);
   expect(within(await screen.findByRole("tooltip")).getByText("fills optimizer of train")).toBeTruthy();
 }, 20_000);
+
+test("launching a session asks what it runs with; the choices remembered (not the note) start the next launch, unless forgotten", async () => {
+  let hosts = ["cluster", "here"];
+  const answer = (url: URL, sent: Sent) =>
+    url.pathname === "/api/v1/hosts"
+      ? json({ warnings: [], items: hosts.map((name) => ({ name, transport: "local", scheduler: "host", problem: null })) })
+      : url.pathname === "/api/v1/operations/launch/prepare"
+        ? json({ code: "failed", message: "stop here", problems: [] }, 400)
+        : bridge()(url, sent);
+  const ask = async () => {
+    const view = renderAt(`/sessions/${FILE}`, answer);
+    await canvasNode("train");
+    const launch = await within(await screen.findByLabelText("Session bar")).findByRole("button", { name: "Launch" });
+    await waitFor(() => expect((launch as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(launch);
+    const dialog = await screen.findByRole("dialog", { name: "Launch with" });
+    await waitFor(() => expect((within(dialog).getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled).toBe(false));
+    // Nothing is prepared before the choices are made.
+    expect(posted(view.sent, "/api/v1/operations/launch/prepare")).toHaveLength(0);
+    return { dialog, ...view };
+  };
+  const go = async ({ dialog, sent }: Awaited<ReturnType<typeof ask>>) => {
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(posted(sent, "/api/v1/operations/launch/prepare")).toHaveLength(1));
+    cleanup();
+    return posted(sent, "/api/v1/operations/launch/prepare")[0]!.body;
+  };
+  const first = await ask();
+  fireEvent.click(within(first.dialog).getByLabelText("Host", { selector: "input" }));
+  fireEvent.click(await screen.findByRole("option", { name: "cluster", hidden: true }));
+  fireEvent.change(within(first.dialog).getByLabelText("GPUs"), { target: { value: "2" } });
+  fireEvent.change(within(first.dialog).getByLabelText("Walltime"), { target: { value: "02:00:00" } });
+  fireEvent.change(within(first.dialog).getByLabelText("Note"), { target: { value: "a try" } });
+  fireEvent.click(within(first.dialog).getByLabelText("Remember these choices"));
+  expect(await go(first)).toMatchObject({ host: "cluster", gpus: 2, walltime: "02:00:00", note: "a try", code_from: null, fresh_env: false });
+
+  // Remembered, less the note; a host no longer listed is said and not used.
+  hosts = ["here"];
+  const second = await ask();
+  expect(within(second.dialog).getByText(/cluster is no longer in the hosts file/)).toBeTruthy();
+  fireEvent.click(within(second.dialog).getByLabelText("Remember these choices"));
+  expect(await go(second)).toMatchObject({ host: null, gpus: 2, walltime: "02:00:00", note: null });
+
+  // Unticked: forgotten.
+  expect(await go(await ask())).toMatchObject({ host: null, gpus: null, walltime: null });
+}, 30_000);
+
+test("a component's dialog says which sessions use it", async () => {
+  renderAt(`/sessions/${FILE}`, bridge());
+  fireEvent.click(await canvasNode("optimizer"));
+  expect(within(await screen.findByRole("dialog")).getByLabelText("Where it is used").textContent).toBe("Shared by 2 sessions");
+}, 15_000);

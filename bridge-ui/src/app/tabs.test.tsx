@@ -110,11 +110,12 @@ test("a link opens in the tab it is in; Cmd/Ctrl or the middle button opens a ta
   );
 
   // A page already open: its tab shows.
-  fireEvent.click(pages().getByRole("link", { name: "Hosts" }), {
+  fireEvent.click(pages().getByRole("link", { name: "Starred & tagged" }), {
     metaKey: true,
   });
-  await waitFor(() => expect(showing()).toBe("Hosts"));
+  await waitFor(() => expect(showing()).toBe("Starred & tagged"));
   expect(titles()).toHaveLength(3);
+  fireEvent.click(tabs()[0]!);
   await waitFor(() => expect(router.state.location.pathname).toBe("/hosts"));
 
   fireEvent.click(tabs()[1]!);
@@ -156,4 +157,18 @@ test("a tab's menu opens on a right click, not on the click that selects the tab
   expect(screen.queryByText("Close others")).toBeNull();
   fireEvent.contextMenu(tab);
   expect(await screen.findByText("Close others")).toBeTruthy();
+});
+
+test("the hosts are a panel at the foot of the left strip; the run records are beside the operations", async () => {
+  renderAt("/comparisons");
+  const left = within(await screen.findByRole("navigation", { name: "left tool windows" })).getAllByRole("button");
+  expect(left.map((button) => button.getAttribute("aria-label"))).toEqual(["Campaigns", "Components", "Hosts"]);
+  expect(left[2]!.parentElement).not.toBe(left[0]!.parentElement);
+  const right = within(screen.getByRole("navigation", { name: "right tool windows" })).getAllByRole("button");
+  expect(right.map((button) => button.getAttribute("aria-label"))).toEqual(["Operations", "Run records"]);
+  fireEvent.click(left[2]!);
+  expect(await screen.findByRole("region", { name: "Hosts" })).toBeTruthy();
+  fireEvent.click(left[0]!);
+  const campaigns = await screen.findByRole("region", { name: "Campaigns" });
+  expect((await within(campaigns).findByRole("link", { name: "Browse everything" })).getAttribute("href")).toContain("/campaigns");
 });

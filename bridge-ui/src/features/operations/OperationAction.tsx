@@ -3,7 +3,7 @@
  * drawer follows it to its end. */
 
 import { Alert, Button, type ButtonProps, Code, Drawer, Group, List, Modal, Stack, Text } from "@mantine/core";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { type OperationKind, type OperationRequest, useOperation } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
@@ -19,6 +19,7 @@ export function OperationAction<K extends OperationKind>({
   variant = "light",
   size,
   disabled = false,
+  trigger,
   onSucceeded,
 }: {
   kind: K;
@@ -29,6 +30,8 @@ export function OperationAction<K extends OperationKind>({
   size?: ButtonProps["size"];
   /** Not offered now (what it would act on has problems). */
   disabled?: boolean;
+  /** Drawn instead of the button: asks for more first, then prepares. */
+  trigger?: (prepare: (request: OperationRequest<K>) => void, preparing: boolean) => ReactNode;
   /** Called when the operation it started has succeeded. */
   onSucceeded?: () => void;
 }) {
@@ -40,16 +43,19 @@ export function OperationAction<K extends OperationKind>({
     prepare.reset();
     run.reset();
   };
-  const ask = () => {
+  const ask = (asked: OperationRequest<K> = request) => {
     run.reset();
-    prepare.mutate(request);
+    prepare.mutate(asked);
   };
+  const preparing = prepare.isPending && !prepare.data;
   return (
     <>
-      <Button color={color} variant={variant}
-        size={size} onClick={ask} loading={prepare.isPending && !prepare.data} disabled={disabled}>
-        {label}
-      </Button>
+      {trigger ? trigger(ask, preparing) : (
+        <Button color={color} variant={variant}
+          size={size} onClick={() => ask()} loading={preparing} disabled={disabled}>
+          {label}
+        </Button>
+      )}
       <Modal opened={prepare.isSuccess || prepare.isError} onClose={close} title={label} size="lg">
         <Stack>
           {prepare.error && <ErrorPanel error={prepare.error} title="It cannot be done" />}
@@ -85,7 +91,7 @@ export function OperationAction<K extends OperationKind>({
               Close
             </Button>
             {run.error?.code === "prepared_gone" ? (
-              <Button onClick={ask} loading={prepare.isPending}>
+              <Button onClick={() => ask(prepare.variables)} loading={prepare.isPending}>
                 Prepare again
               </Button>
             ) : (

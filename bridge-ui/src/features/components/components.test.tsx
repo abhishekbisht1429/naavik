@@ -87,8 +87,8 @@ test("the components page lists the catalog by category and origin, and a sessio
   fireEvent.click(screen.getByRole("tab", { name: "Catalog" }));
   const catalog = await screen.findByLabelText("Registered components");
   expect(await within(catalog).findByText("timer")).toBeTruthy();
-  expect(within(within(catalog).getByLabelText("Hooks: Framework components")).getByText("timer")).toBeTruthy();
-  expect(within(within(catalog).getByLabelText("Resources: Project components")).getByText("my_data")).toBeTruthy();
+  expect(within(within(catalog).getByLabelText("Hooks: Naavik components")).getByText("timer")).toBeTruthy();
+  expect(within(within(catalog).getByLabelText("Resources: repo components")).getByText("my_data")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("tab", { name: "Configured" }));
   fireEvent.click((await screen.findAllByLabelText("Where"))[0]!);

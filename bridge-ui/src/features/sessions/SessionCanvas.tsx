@@ -35,7 +35,7 @@ import { type CSSProperties,
   createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { keyTip, linkTip, needsTip, outputTip, type PinTip, reachOf } from "./pinTips";
-import { rerouteMoved, type RoutedWire } from "./orthogonal";
+import { rerouteMoved, type RoutedWire, stretched } from "./orthogonal";
 import type { Point } from "./routes";
 import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, headOf, isFrame, RIBBON_TAB, RIBBON_WIDTH, routingShapes,
   type RunMarker, type Side } from "./canvas";
@@ -812,6 +812,34 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
   });
 }
 
+/** How long what is dragged rests before its lines are routed again. */
+const REST_MS = 120;
+
+/** Where each node of `shown` is (`at`), and where a laid-out route's point, anchored to a node, is with it (`follow`). */
+function following(nodes: CanvasNode[], shown: Node<Data>[]) {
+  const laid = new Map(nodes.map((node) => [node.id, node]));
+  const byId = new Map(shown.map((node) => [node.id, node]));
+  const now = new Map<string, { x: number; y: number }>();
+  const at = (id: string): { x: number; y: number } => {
+    const known = now.get(id);
+    if (known) return known;
+    const node = byId.get(id)!;
+    const parent = node.parentId ? at(node.parentId) : { x: 0, y: 0 };
+    const found = { x: parent.x + node.position.x, y: parent.y + node.position.y };
+    now.set(id, found);
+    return found;
+  };
+  const follow = (point: Point): Point => {
+    const anchor = point.anchor ? laid.get(point.anchor) : undefined;
+    if (!anchor || !byId.has(anchor.id)) return point;
+    // A panel's routes move with it, not with its tightening round what is in it.
+    const shift = byId.get(anchor.id)!.data.shift ?? { x: 0, y: 0 };
+    const here = at(anchor.id);
+    return { x: point.x + here.x - shift.x - anchor.x, y: point.y + here.y - shift.y - anchor.y };
+  };
+  return { byId, at, follow };
+}
+
 const LIT: CSSProperties = { outline: "3px solid var(--mantine-color-yellow-5)", outlineOffset: 2, borderRadius: "var(--mantine-radius-sm)" };
 
 export default function SessionCanvas({
@@ -961,55 +989,61 @@ export default function SessionCanvas({
       },
     };
   }, [focus, nodes, flow]);
-  // Where each node is now against where the layout put it: a route's points move with theirs,
-  // and a route whose shape that breaks is routed again.
-  const follow = useMemo(() => {
-    const laid = new Map(nodes.map((node) => [node.id, node]));
-    const byId = new Map(shown.map((node) => [node.id, node]));
-    const now = new Map<string, { x: number; y: number }>();
-    const at = (id: string): { x: number; y: number } => {
-      const known = now.get(id);
-      if (known) return known;
-      const node = byId.get(id)!;
-      const parent = node.parentId ? at(node.parentId) : { x: 0, y: 0 };
-      const found = { x: parent.x + node.position.x, y: parent.y + node.position.y };
-      now.set(id, found);
-      return found;
-    };
-    const follow = (point: Point): Point => {
-      const anchor = point.anchor ? laid.get(point.anchor) : undefined;
-      if (!anchor || !byId.has(anchor.id)) return point;
-      // A panel's routes move with it, not with its tightening round what is in it.
-      const shift = byId.get(anchor.id)!.data.shift ?? { x: 0, y: 0 };
-      const here = at(anchor.id);
-      return { x: point.x + here.x - shift.x - anchor.x, y: point.y + here.y - shift.y - anchor.y };
-    };
+  // While something is dragged its lines only stretch to it; they are routed again once it rests.
+  const dragging = shown.some((node) => node.dragging);
+  const [rested, setRested] = useState(shown);
+  useEffect(() => {
+    if (!dragging) {
+      setRested(shown);
+      return;
+    }
+    const timer = setTimeout(() => setRested(shown), REST_MS);
+    return () => clearTimeout(timer);
+  }, [dragging, shown]);
+  const basis = dragging ? rested : shown;
+  const routed = useMemo(() => {
+    const { byId, at, follow } = following(nodes, basis);
     // Each route as laid out where nothing it joins moved; else routed again round the cards where
     // they are now (at their laid-out size, which the pins are placed on), the frames as walls.
-    const placed = (): Map<string, RoutedWire> => {
-      const routes = visible.filter((edge) => edge.route).map((edge) => ({ id: edge.id, laid: edge.route!, moved: edge.route!.map(follow) }));
-      // Cards at their laid-out size (which the pins are placed on); frames as large as they are now.
-      const { cards, frames, framesRound } = routingShapes(nodes.filter((node) => byId.has(node.id)), (node) => {
-        const shownNode = byId.get(node.id)!;
-        return isFrame(node)
-          ? { id: node.id, ...at(node.id), width: shownNode.measured?.width ?? shownNode.width ?? node.width,
-            height: shownNode.measured?.height ?? shownNode.height ?? node.height }
-          : { id: node.id, ...at(node.id), width: node.width, height: node.height };
-      });
-      const movedCards = new Set(nodes.filter((node) => !isFrame(node) && byId.has(node.id)).filter((node) => {
-        const now = at(node.id);
-        return Math.abs(now.x - node.x) > 0.5 || Math.abs(now.y - node.y) > 0.5;
-      }).map((node) => node.id));
-      return rerouteMoved(routes, cards, movedCards, frames, framesRound);
+    const routes = visible.filter((edge) => edge.route).map((edge) => ({ id: edge.id, laid: edge.route!, moved: edge.route!.map(follow) }));
+    // Cards at their laid-out size (which the pins are placed on); frames as large as they are now.
+    const { cards, frames, framesRound } = routingShapes(nodes.filter((node) => byId.has(node.id)), (node) => {
+      const shownNode = byId.get(node.id)!;
+      return isFrame(node)
+        ? { id: node.id, ...at(node.id), width: shownNode.measured?.width ?? shownNode.width ?? node.width,
+          height: shownNode.measured?.height ?? shownNode.height ?? node.height }
+        : { id: node.id, ...at(node.id), width: node.width, height: node.height };
+    });
+    const movedCards = new Set(nodes.filter((node) => !isFrame(node) && byId.has(node.id)).filter((node) => {
+      const now = at(node.id);
+      return Math.abs(now.x - node.x) > 0.5 || Math.abs(now.y - node.y) > 0.5;
+    }).map((node) => node.id));
+    return rerouteMoved(routes, cards, movedCards, frames, framesRound);
+  }, [nodes, basis, visible]);
+  const follow = useMemo(() => {
+    if (basis === shown) return routed;
+    const [then, now] = [following(nodes, basis).follow, following(nodes, shown).follow];
+    const by = (pin: Point) => {
+      const [was, is] = [then(pin), now(pin)];
+      return { x: is.x - was.x, y: is.y - was.y };
     };
-    return placed();
-  }, [nodes, shown, visible]);
-  const lines = useMemo(
-    () => [
-      ...visible.map((edge) => edgeOf(edge, lit?.edges.has(edge.id) ?? false, lit !== null && !lit.edges.has(edge.id), follow.get(edge.id))),
-    ],
-    [visible, lit, follow],
-  );
+    const laid = new Map(visible.filter((edge) => edge.route?.length).map((edge) => [edge.id, edge.route!]));
+    return new Map([...routed].map(([id, wire]) => {
+      const route = laid.get(id);
+      const points = route ? stretched(wire.points, by(route[0]!), by(route.at(-1)!)) : wire.points;
+      return [id, points === wire.points ? wire : { ...wire, points }] as const;
+    }));
+  }, [nodes, basis, shown, routed, visible]);
+  // An edge drawn as before stays the same object, so that only those that changed are drawn again.
+  const drawnEdges = useRef(new Map<string, { of: CanvasEdge; wire: RoutedWire | undefined; lit: boolean; faded: boolean; edge: Edge }>());
+  const lines = useMemo(() => visible.map((of) => {
+    const [wire, isLit, faded] = [follow.get(of.id), lit?.edges.has(of.id) ?? false, lit !== null && !lit.edges.has(of.id)];
+    const before = drawnEdges.current.get(of.id);
+    if (before && before.of === of && before.wire === wire && before.lit === isLit && before.faded === faded) return before.edge;
+    const edge = edgeOf(of, isLit, faded, wire);
+    drawnEdges.current.set(of.id, { of, wire, lit: isLit, faded, edge });
+    return edge;
+  }), [visible, lit, follow]);
   // A drop only where it fits: an output onto an input pin of its category, of another component.
   const ends = (connection: Connection | Edge) => {
     const outFirst = connection.sourceHandle === OUT;

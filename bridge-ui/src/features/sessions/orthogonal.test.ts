@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { canvasLayout, type ExecutionGraph } from "./canvas";
-import { type LaidRoute, nudge, type Rect, rerouteMoved, routeWires, type Wire } from "./orthogonal";
+import { type LaidRoute, nudge, type Rect, rerouteMoved, routeWires, stretched, type Wire } from "./orthogonal";
 import { overlaps, type Point } from "./routes";
 
 const rect = (id: string, x: number, y: number, width: number, height: number): Rect => ({ id, x, y, width, height });
@@ -284,5 +284,30 @@ describe("a wire out of a wide frame", () => {
     expect(route.pinched).toBe(false);
     expect(Math.max(...route.points.map((point) => point.x))).toBeGreaterThan(720);
     expect(Math.min(...route.points.filter((point) => point.y > 0).map((point) => point.x))).toBeGreaterThanOrEqual(500);
+  });
+});
+
+describe("a route stretched while what it joins is dragged", () => {
+  const straight = (points: { x: number; y: number }[]) => points.slice(1).every((point, at) =>
+    Math.abs(point.x - points[at]!.x) < 0.01 || Math.abs(point.y - points[at]!.y) < 0.01);
+  const shapes = [
+    [{ x: 0, y: 0 }, { x: 100, y: 0 }],
+    [{ x: 0, y: 0 }, { x: 0, y: 100 }],
+    [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 80 }],
+    [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 80 }, { x: 120, y: 80 }],
+    [{ x: 0, y: 0 }, { x: 0, y: 30 }, { x: 50, y: 30 }, { x: 50, y: 80 }, { x: 120, y: 80 }],
+  ];
+  it("still ends where its ends are, every run straight", () => {
+    for (const points of shapes) for (const [start, end] of [[{ x: 13, y: -7 }, { x: 0, y: 0 }], [{ x: 0, y: 0 }, { x: -9, y: 21 }], [{ x: 5, y: 6 }, { x: -8, y: 3 }]] as const) {
+      const now = stretched(points, start, end);
+      expect(now[0]).toMatchObject({ x: points[0]!.x + start.x, y: points[0]!.y + start.y });
+      expect(now.at(-1)).toMatchObject({ x: points.at(-1)!.x + end.x, y: points.at(-1)!.y + end.y });
+      expect(straight(now)).toBe(true);
+    }
+  });
+  it("moves as it is with both ends, and is the same one when neither moved", () => {
+    const points = shapes[3]!;
+    expect(stretched(points, { x: 4, y: 5 }, { x: 4, y: 5 })).toEqual(points.map((point) => ({ x: point.x + 4, y: point.y + 5 })));
+    expect(stretched(points, { x: 0, y: 0 }, { x: 0, y: 0 })).toBe(points);
   });
 });

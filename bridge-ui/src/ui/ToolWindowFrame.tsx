@@ -43,6 +43,8 @@ export interface ToolWindow {
   icon: ComponentType<{ size?: number | string; stroke?: number | string }>;
   /** Where it docks until the user moves it. */
   edge: Edge;
+  /** Its icon at the foot of its edge's stripe, apart from the others. */
+  atFoot?: boolean;
   /** Shown only while a page gives it something to show; else always. */
   contextual?: boolean;
   /** What an always-there window shows. */
@@ -180,9 +182,9 @@ function Stripe({ edges, side }: { edges: Edge[]; side: "left" | "right" }) {
         [side === "left" ? "borderRight" : "borderLeft"]: "1px solid var(--mantine-color-default-border)",
       }}
     >
-      {edges.map((edge) => (
-        <Box key={edge} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {shown(edge).map((window) => {
+      {[false, true].map((foot) => (
+        <Box key={String(foot)} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {edges.flatMap((edge) => shown(edge).filter((window) => (edge === "bottom" || Boolean(window.atFoot)) === foot).map((window) => {
             const open = layout.open[edge] === window.id;
             const number = windows.indexOf(window) + 1;
             return (
@@ -199,7 +201,7 @@ function Stripe({ edges, side }: { edges: Edge[]; side: "left" | "right" }) {
                 </ActionIcon>
               </Tooltip>
             );
-          })}
+          }))}
         </Box>
       ))}
     </Box>

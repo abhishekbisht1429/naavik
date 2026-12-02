@@ -311,7 +311,7 @@ apply yet, a value still to be filled in, say):
 
 - **Insert** opens a dialog with its sources on the left: a **new
   component** (a tab per category: steps, hooks, resources; a card per
-  catalog component, Framework or Project) or a **shared** component file
+  catalog component, Naavik's or the project's, by its repository's name) or a **shared** component file
   of the session's campaign or of the repository (a card per file, with the
   components it defines). What is chosen is described on the right, a new
   component with its instance name: its registered name, fixed, and an
@@ -349,7 +349,8 @@ apply yet, a value still to be filled in, say):
   tighten it (below its laid-out size), moved apart grow it, nothing in it
   moving on the canvas. Lines are drawn as laid out
   until a component at one of their ends is dragged, or one is dragged onto
-  them: those are routed again, at right angles, round the components where
+  them: those stretch with it while it moves and, once it rests, are routed
+  again, at right angles, round the components where
   they are now (never through one, keeping clear of it), leaving and entering
   their pins as before, crossing only the frames round one of their ends and
   each of those once, and kept a lane's width off every other line and off

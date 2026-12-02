@@ -20,7 +20,7 @@ export function ErrorPanel({ error, title = "The bridge refused this" }: { error
   // A problem that only repeats the message, placed nowhere, says nothing more.
   const problems = error.problems.filter((problem) => problem.location || problem.message !== error.message);
   return (
-    <Alert color="red" title={title} role="alert">
+    <Alert color="red" title={title} role="alert" style={{ overflowWrap: "anywhere" }}>
       <Text size="sm">{error.message}</Text>
       {problems.length > 0 && (
         <List size="sm" mt="xs">
