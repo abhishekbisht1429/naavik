@@ -38,7 +38,8 @@ import { type CSSProperties,
 import { keyTip, needsTip, outputTip, type PinTip, reachOf } from "./pinTips";
 import { type Box, type Point, rerouted } from "./routes";
 import { styleNonce } from "../../ui/nonce";
-import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, FRAME_INNER_GAP, type Side } from "./canvas";
+import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, FRAME_INNER_GAP, MARKER, type RunMarker,
+  type Side } from "./canvas";
 import { type Category, type Pin, type PinState, type Wiring } from "./wiring";
 
 type Data = {
@@ -135,7 +136,7 @@ function KeyPins({ node }: { node: CanvasNode }) {
             ...reach(reachOf(pins, at, KEY_PIN)),
             position: "absolute", left: pin.x, top: pin.y, width: KEY_PIN, height: KEY_PIN, transform: "translate(-50%, -50%)",
             background: pin.missing ? "var(--mantine-color-red-6)" : "var(--mantine-color-body)",
-            border: `2px solid ${pin.missing ? "var(--mantine-color-red-6)" : pin.writes ? EDGE_COLOURS.order : EDGE_COLOURS.reads}`,
+            border: `2px solid ${pin.missing ? "var(--mantine-color-red-6)" : pin.writes ? WRITE_PIN : EDGE_COLOURS.reads}`,
             borderRadius: 2, zIndex: 2,
           }} />
         </Tip>
@@ -256,8 +257,13 @@ const PANEL_TINT: Record<string, string> = {
   own: "var(--mantine-color-blue-light)",
 };
 
+/** Run order's own colour: no other wire, pin or edge on the canvas uses it. */
+const ORDER_COLOUR = "var(--mantine-color-pink-6)";
+/** A write pin's border. */
+const WRITE_PIN = "var(--mantine-color-gray-5)";
+
 const EDGE_COLOURS: Record<EdgeKind, string> = {
-  order: "var(--mantine-color-gray-5)",
+  order: ORDER_COLOUR,
   reads: "var(--mantine-color-cyan-5)",
   requires: "var(--mantine-color-orange-5)",
   wraps: "var(--mantine-color-grape-4)",
@@ -276,10 +282,100 @@ const WIRE_LEGEND: [PinState, string][] = [
 ];
 
 const LEGEND: [EdgeKind, string][] = [
-  ["order", "runs next"],
+  ["order", "run order: a step to its number on the strip (not values passed on)"],
   ["reads", "passes keys on (write pin to read pin; hover or click: which)"],
   ["companion", "brings along (while one end is pointed at)"],
 ];
+
+/** The run order strip's markers and the steps' order pins: which step is
+ * pointed at (its wire, pin and marker lit), and pointing at or choosing one. */
+const RunOrderContext = createContext<{ lit: string | null; point: (step: string | null) => void; choose: (step: string) => void } | null>(null);
+
+const ordinal = (number: number) => `${number}${["th", "st", "nd", "rd"][number % 100 >= 11 && number % 100 <= 13 ? 0 : Math.min(number % 10, 4) % 4] ?? "th"}`;
+
+/** A step's order pin, on its right: its number (`?` while its order is pending). */
+function OrderPin({ node }: { node: CanvasNode }) {
+  const context = useContext(RunOrderContext);
+  const pending = node.runOrder === null;
+  const lit = context?.lit === node.id;
+  return (
+    <div aria-label={pending ? `${node.id}: order pending` : `${node.id} runs ${ordinal(node.runOrder!)}`}
+      style={{
+        position: "absolute", right: -MARKER / 2 + 2, top: node.height / 2, transform: "translateY(-50%)", zIndex: 3,
+        width: MARKER - 6, height: MARKER - 6, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
+        fontSize: 10, fontWeight: 700, background: pending ? "var(--mantine-color-body)" : lit ? ORDER_COLOUR : "var(--mantine-color-body)",
+        color: pending ? "var(--mantine-color-dimmed)" : lit ? "white" : ORDER_COLOUR,
+        border: `2px ${pending ? "dashed" : "solid"} ${pending ? "var(--mantine-color-gray-5)" : ORDER_COLOUR}`,
+      }}>
+      {pending ? "?" : node.runOrder}
+    </div>
+  );
+}
+
+/** The run order strip: a line down with a marker per step, numbered in the
+ * order they run (from the graph's step list; never reordered here), the
+ * steps whose order is pending under a break, hollow and unnumbered. Dragged
+ * as one; a marker pointed at lights its step and wire, chosen shows it. */
+function RunOrder({ data }: NodeProps<Node<Data>>) {
+  const { node } = data;
+  const context = useContext(RunOrderContext);
+  const markers = node.markers ?? [];
+  const known = markers.filter((marker) => marker.number !== null);
+  const pending = markers.filter((marker) => marker.number === null);
+  const tip = (marker: RunMarker) => {
+    if (marker.number === null) return `${marker.step}: order pending. ${marker.reason ?? ""}`.trim();
+    const before = known[marker.number - 2]?.step;
+    const after = known[marker.number]?.step;
+    return `${marker.step} runs ${ordinal(marker.number)}${before ? `, after ${before}` : ""}${after ? `, before ${after}` : ""}`;
+  };
+  const dot = (marker: RunMarker) => {
+    const lit = context?.lit === marker.step;
+    return (
+      <li key={marker.step} style={{ position: "absolute", top: marker.y, left: "50%", transform: "translate(-50%, -50%)", listStyle: "none" }}>
+        <Tooltip label={tip(marker)} openDelay={80} withinPortal multiline maw={280} events={{ hover: true, focus: true, touch: false }}>
+          <UnstyledButton aria-label={tip(marker)}
+            onMouseEnter={() => context?.point(marker.step)} onMouseLeave={() => context?.point(null)}
+            onFocus={() => context?.point(marker.step)} onBlur={() => context?.point(null)}
+            onClick={(event) => {
+              event.stopPropagation();
+              context?.choose(marker.step);
+            }}
+            style={{
+              width: MARKER, height: MARKER, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
+              fontSize: 11, fontWeight: 700,
+              background: marker.number === null ? "var(--mantine-color-body)" : lit ? ORDER_COLOUR : "var(--mantine-color-body)",
+              color: marker.number === null ? "var(--mantine-color-dimmed)" : lit ? "white" : ORDER_COLOUR,
+              border: marker.number === null ? "2px dashed var(--mantine-color-gray-5)" : `2px solid ${ORDER_COLOUR}`,
+              boxShadow: marker.problem ? "0 0 0 2px var(--mantine-color-red-6)" : lit ? `0 0 0 3px var(--mantine-color-pink-2)` : undefined,
+            }}>
+            {marker.number ?? ""}
+          </UnstyledButton>
+        </Tooltip>
+      </li>
+    );
+  };
+  const breakAt = pending[0] ? pending[0].y - MARKER : null;
+  return (
+    <div role="group" aria-label="Run order" style={{ position: "relative", width: node.width, height: node.height }}>
+      <Handles />
+      {/* The line down, through the numbered ones. */}
+      {known.length > 0 && (
+        <div aria-hidden style={{ position: "absolute", left: "50%", top: known[0]!.y, height: known.at(-1)!.y - known[0]!.y,
+          borderLeft: `2px solid ${ORDER_COLOUR}`, opacity: 0.5 }} />
+      )}
+      <ol aria-label="Steps in run order" style={{ margin: 0, padding: 0 }}>{known.map(dot)}</ol>
+      {breakAt !== null && (
+        <>
+          <Text size="xs" c="dimmed" aria-hidden style={{ position: "absolute", top: breakAt - 8, left: "50%", transform: "translateX(-50%)",
+            whiteSpace: "nowrap", borderTop: "1px dashed var(--mantine-color-gray-5)", lineHeight: 1.2, fontSize: 9 }}>
+            Order pending
+          </Text>
+          <ul aria-label="Steps whose order is pending" style={{ margin: 0, padding: 0 }}>{pending.map(dot)}</ul>
+        </>
+      )}
+    </div>
+  );
+}
 
 /** A handle on every side, to and from (an edge picks its sides): never
  * connected by hand (edit mode wires pins). */
@@ -337,6 +433,7 @@ function Box({ data }: NodeProps<Node<Data>>) {
       <Handles />
       <Pins node={node} />
       <KeyPins node={node} />
+      {node.kind === "step" && node.runOrder !== undefined && <OrderPin node={node} />}
       <Stack
         gap={4}
         w={node.width}
@@ -467,9 +564,10 @@ function Area({ data }: NodeProps<Node<Data>>) {
   );
 }
 
-const NODE_TYPES = { box: Box, frame: Frame, area: Area };
+const NODE_TYPES = { box: Box, frame: Frame, area: Area, strip: RunOrder };
 
 function typeOf(node: CanvasNode): keyof typeof NODE_TYPES {
+  if (node.kind === "run-order") return "strip";
   if (node.kind === "tier" || node.kind === "panel") return "area";
   if (node.kind === "hook" && !node.parent?.startsWith("panel-")) return "frame";
   return "box";
@@ -584,7 +682,8 @@ const KEYS_SHOWN = 3;
 function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, place: (laid: Point[]) => Point[]): Edge {
   const needs = edge.kind === "requires";
   const colour = needs ? NEEDS_COLOUR : EDGE_COLOURS[edge.kind];
-  const width = edge.kind === "order" ? 2.5 : 2;
+  const order = edge.kind === "order";
+  const width = order ? 2.5 : 2;
   const laid = needs && edge.route ? [...edge.route].reverse() : edge.route;
   const route = laid ? { points: place(laid), colour, faded, lit } : undefined;
   const [source, target, from, to] = needs ? [edge.target, edge.source, edge.to, edge.from] : [edge.source, edge.target, edge.from, edge.to];
@@ -604,12 +703,14 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, place: (laid: Po
     labelBgPadding: [4, 2],
     labelBgStyle: { fill: "var(--mantine-color-body)", opacity: faded ? 0.25 : 1 },
     labelStyle: { fill: colour, fontSize: 11, fontWeight: 600, opacity: faded ? 0.25 : 1 },
-    markerEnd: { type: MarkerType.ArrowClosed, color: colour, width: 18, height: 18 },
+    // A run order wire says which number a step is, not that anything flows: no arrowhead.
+    ...(order ? {} : { markerEnd: { type: MarkerType.ArrowClosed, color: colour, width: 18, height: 18 } }),
     style: {
       stroke: colour,
       strokeWidth: width,
       strokeDasharray: edge.uncertain ? "5 4" : needs ? undefined : DASHES[edge.kind],
-      opacity: faded ? 0.2 : edge.kind === "reads" && !lit ? 0.6 : 1,
+      // Run order wires light, but the pointed-at step's.
+      opacity: faded ? 0.2 : (edge.kind === "reads" || order) && !lit ? (order ? 0.4 : 0.6) : 1,
     },
   };
 }
@@ -797,6 +898,8 @@ export default function SessionCanvas({
   onLayoutAction?: (before: string | null) => void;
 }) {
   const [legend, setLegend] = useState(false);
+  // The run order wires shown (hidden, the numbers on the steps and the strip stay).
+  const [orderWires, setOrderWires] = useState(true);
   const [focus, setFocus] = useState<Focus>(null);
   // A key line clicked: every key it passes on.
   const [keysOf, setKeysOf] = useState<CanvasEdge | null>(null);
@@ -954,9 +1057,10 @@ export default function SessionCanvas({
     () =>
       edges.filter(
         // What is asked for, or shown while pointed at, shows with one of its ends pointed at.
-        (edge) => edge.source === pointed || edge.target === pointed || (!edge.onRequest && !edge.whenPointed),
+        (edge) => (orderWires || edge.kind !== "order")
+          && (edge.source === pointed || edge.target === pointed || (!edge.onRequest && !edge.whenPointed)),
       ),
-    [edges, pointed],
+    [edges, pointed, orderWires],
   );
   // What is pointed at: its edges, and the nodes at their ends.
   const lit = useMemo(() => {
@@ -966,6 +1070,22 @@ export default function SessionCanvas({
     if ("node" in focus) ends.add(focus.node);
     return { edges: new Set(chosen.map((edge) => edge.id)), nodes: ends };
   }, [focus, visible]);
+  // The step whose run order is pointed at: its wire, order pin and marker lit; chosen, shown.
+  const runOrder = useMemo(() => {
+    const step = focus && "edge" in focus && focus.edge.startsWith("order-") ? focus.edge.slice("order-".length)
+      : focus && "node" in focus && nodes.some((node) => node.id === focus.node && node.kind === "step") ? focus.node : null;
+    // Its wire when drawn (lighting the step at its end too), else the step itself.
+    const point = (name: string | null) => setFocus(name === null ? null
+      : orderWires && edges.some((edge) => edge.id === `order-${name}`) ? { edge: `order-${name}` } : { node: name });
+    return {
+      lit: step,
+      point,
+      choose: (name: string) => {
+        point(name);
+        void flow?.fitView({ nodes: [{ id: name }], duration: 200, maxZoom: flow.getZoom() });
+      },
+    };
+  }, [focus, nodes, edges, flow, orderWires]);
   // Where each node is now against where the layout put it: a route's points move with theirs.
   const follow = useMemo(() => {
     const laid = new Map(nodes.map((node) => [node.id, node]));
@@ -1034,6 +1154,12 @@ export default function SessionCanvas({
           {bar}
         </Group>
         <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
+          <Tooltip label={orderWires ? "Hide run order wires (keep the numbers)" : "Show run order wires"}>
+            <Button size="compact-xs" variant={orderWires ? "light" : "default"} color="pink" aria-pressed={orderWires}
+              onClick={() => setOrderWires((shown) => !shown)}>
+              Order wires
+            </Button>
+          </Tooltip>
           <Tooltip label="Reset layout">
             <ActionIcon size="sm" variant="subtle" aria-label="Reset layout" onClick={reset} disabled={Object.keys(moved).length === 0}>
               <IconRestore size={16} />
@@ -1047,6 +1173,7 @@ export default function SessionCanvas({
         role="figure"
         data-editing={editing || undefined}
       >
+        <RunOrderContext.Provider value={runOrder}>
         <WiringContext.Provider value={wiring ?? null}>
         {/* While editing, edges (drawn over the nodes, and more of them at the one pointed at) let the
             pointer through to the handles under them; the style takes the page's nonce, as the bridge's policy asks. */}
@@ -1065,7 +1192,7 @@ export default function SessionCanvas({
             if (line?.keys) setKeysOf(line);
           }}
           onEdgeMouseLeave={() => setFocus(null)}
-          onNodeMouseEnter={(_event, node) => node.type !== "area" && setFocus({ node: node.id })}
+          onNodeMouseEnter={(_event, node) => node.type !== "area" && node.type !== "strip" && setFocus({ node: node.id })}
           onNodeMouseLeave={() => setFocus(null)}
           onInit={(instance) => { flowRef.current = instance; setFlow(instance); }}
           nodesConnectable={editing}
@@ -1132,6 +1259,7 @@ export default function SessionCanvas({
           </Panel>
         </ReactFlow>
         </WiringContext.Provider>
+        </RunOrderContext.Provider>
       </div>
       {keysOf && (
         <Modal opened onClose={() => setKeysOf(null)} title={`${keysOf.source} passes on to ${keysOf.target}`}>

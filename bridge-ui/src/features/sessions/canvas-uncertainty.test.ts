@@ -18,5 +18,22 @@ test("a step with unknown reads is shown after steps whose order is known", () =
     sessionFile: "session.yaml", components: [], files: undefined, changed: [] });
   expect(layout.nodes.filter((node) => node.kind === "step").map((node) => node.id)).toEqual(["load", "forward"]);
   expect(layout.nodes.find((node) => node.id === "forward")?.orderUnknown).toContain("config reads");
-  expect(layout.edges.find((edge) => edge.kind === "order")?.uncertain).toBe(true);
+  // Its order pending: no number and no wire, under the strip's break.
+  expect(layout.nodes.find((node) => node.id === "forward")?.runOrder).toBeNull();
+  expect(layout.edges.filter((edge) => edge.kind === "order").map((edge) => edge.source)).toEqual(["load"]);
+  expect(layout.nodes.find((node) => node.id === "run-order")?.markers?.map((marker) => [marker.step, marker.number]))
+    .toEqual([["load", 1], ["forward", null]]);
+});
+
+test("a step marked red has its marker on the run order strip ringed red", () => {
+  const graph = {
+    session_type: "training", planned: true, problems: [], nodes: [step("load"), step("train")],
+    edges: [], role_bindings: [], consumer_bindings: [], imported: [], dataflow: [], setup: [],
+    pre_iteration: [], steps: [{ node: "load", method: "run" }, { node: "train", method: "run" }],
+    post_iteration: [], teardown: [], max_iterations: 1, epochs: null, text: "",
+  } as unknown as ExecutionGraph;
+  const layout = canvasLayout({ graph, base: { kind: "mapping", entries: [] } as never,
+    sessionFile: "session.yaml", components: [], files: undefined, changed: [], problemsOf: new Map([["train", ["missing lr"]]]) });
+  expect(layout.nodes.find((node) => node.id === "run-order")?.markers?.map((marker) => [marker.step, marker.number, marker.problem ?? false]))
+    .toEqual([["load", 1, false], ["train", 2, true]]);
 });

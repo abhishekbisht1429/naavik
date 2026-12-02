@@ -36,7 +36,21 @@ export const GROUP_TITLES: Record<Group, string> = {
   own: "This session",
 };
 
-export type CanvasKind = "settings" | "step" | "hook" | "session-hook" | "tier" | "panel" | "resource" | "role";
+export type CanvasKind = "settings" | "step" | "hook" | "session-hook" | "tier" | "panel" | "resource" | "role" | "run-order";
+
+/** The run order strip's id: an ordinary node beside the steps. */
+export const RUN_ORDER = "run-order";
+
+/** A step's marker on the run order strip: its number (null: its order is
+ * pending, `reason` says why), at `y` from the strip's top. */
+export interface RunMarker {
+  step: string;
+  number: number | null;
+  y: number;
+  reason?: string;
+  /** The step is drawn red: its marker is ringed red. */
+  problem?: boolean;
+}
 
 export interface CanvasNode {
   id: string;
@@ -57,6 +71,10 @@ export interface CanvasNode {
   keysUnknown?: string | null;
   /** Why the planner cannot place this step yet. */
   orderUnknown?: string | null;
+  /** A step's place in the run order, on its order pin (null: pending). */
+  runOrder?: number | null;
+  /** The run order strip's markers, a step each, in run order (the pending ones last). */
+  markers?: RunMarker[];
   /** A hook's tier (`outermost`, `default`); a tier band's own. */
   tier?: string | null;
   /** The node it is drawn inside (and cannot be dragged out of). */
@@ -85,6 +103,12 @@ export interface CanvasNode {
 
 export type EdgeKind = "order" | "reads" | "requires" | "wraps" | "companion";
 export type Side = "top" | "bottom" | "left" | "right";
+
+/** The run order strip: its width, its gap from the steps' tracks, the room both take, a marker's size. */
+export const STRIP_WIDTH = 34;
+const STRIP_GAP = 18;
+const STRIP_ROOM = STRIP_WIDTH + STRIP_GAP;
+export const MARKER = 22;
 
 /** A key line's track beside the steps: `TRACK_START + track * TRACK_GAP` right of them. */
 export const TRACK_START = 22;
@@ -466,8 +490,9 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   const stepsHeight = stepNodes.reduce((sum, node) => sum + boxHeight(node), 0) + gapHeights.reduce((sum, gap) => sum + gap, 0)
     + roomAbove + roomBelow;
   const sizes: { width: number; height: number }[] = [];
-  // The tracks' room on both sides, so that the steps are in the middle.
-  let width = stepWidth + 2 * trackRoom;
+  // The steps, their tracks right of them and the run order strip: what is in the middle.
+  const stepsBlock = stepWidth + trackRoom + STRIP_ROOM;
+  let width = stepsBlock;
   let height = stepsHeight;
   for (const wrapper of [...wrappers].reverse()) {
     // Its title on one line: the name (and "· before" for a hook) and its chips.
@@ -493,24 +518,50 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     parent = wrapper.id;
     y += FRAME_HEAD + (wrapper.kind === "hook" ? FRAME_INNER_GAP : 0);
   });
-  const x = around ? around.x + (around.width - stepWidth) / 2 : shift;
+  // The steps and their tracks in the middle, the run order strip right of them.
+  const x = around ? around.x + (around.width - stepsBlock) / 2 : shift;
   y += roomAbove;
+  const known = steps.filter((name) => !uncertain(name));
+  const stepsTop = y;
   stepNodes.forEach((node, at) => {
     const nodeHeight = boxHeight(node);
-    nodes.push({ ...node, parent, x, y, width: stepWidth, height: nodeHeight });
+    const number = known.indexOf(node.id);
+    nodes.push({ ...node, parent, x, y, width: stepWidth, height: nodeHeight, runOrder: number < 0 ? null : number + 1 });
     y += nodeHeight + (gapHeights[at] ?? 0);
   });
+  // The run order strip: right of the steps and their tracks, a marker level with each step's middle.
+  const stripX = x + stepWidth + trackRoom + STRIP_GAP;
+  const stepsBottom = Math.max(stepsTop + 2 * MARKER, ...nodes.filter((node) => node.kind === "step").map((node) => node.y + node.height));
+  const middleOf = (name: string) => {
+    const node = nodes.find((item) => item.id === name)!;
+    return node.y + node.height / 2;
+  };
+  if (steps.length) {
+    nodes.push({
+      id: RUN_ORDER, kind: "run-order", label: "Run order", changed: 0, parent,
+      x: stripX, y: stepsTop, width: STRIP_WIDTH, height: stepsBottom - stepsTop,
+      markers: steps.map((name) => ({
+        step: name, y: middleOf(name) - stepsTop,
+        ...(uncertain(name) ? { number: null, reason: (uncertainSteps.has(name) ? "Order known once its config reads." : byName.get(name)?.unplaced) ?? "" }
+          : { number: known.indexOf(name) + 1 }),
+      })),
+    });
+  }
 
-  // The edges: the run order down the lane (with what the next step reads).
+  // The edges: a wire from each step whose place is known (its order pin, on its right) to its
+  // marker on the strip; none for a step whose order is pending.
   const shown = new Map(nodes.map((node) => [node.id, node]));
-  const edges: CanvasEdge[] = steps.slice(1).map((name, at) => ({
-    id: `order-${steps[at]}-${name}`,
-    source: steps[at]!,
-    target: name,
+  const edges: CanvasEdge[] = known.map((name) => ({
+    id: `order-${name}`,
+    source: name,
+    target: RUN_ORDER,
     kind: "order" as const,
-    ...(uncertain(name) ? { uncertain: true } : {}),
-    from: "bottom" as const,
-    to: "top" as const,
+    from: "right" as const,
+    to: "left" as const,
+    route: [
+      { x: x + stepWidth, y: middleOf(name), anchor: name },
+      { x: stripX + STRIP_WIDTH / 2, y: middleOf(name), anchor: RUN_ORDER },
+    ],
     onRequest: false,
   }));
 
@@ -654,7 +705,9 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   }
   const problemsOf = input.problemsOf;
   const marked = problemsOf?.size
-    ? nodes.map((node) => (problemsOf.get(node.id)?.length ? { ...node, problems: problemsOf.get(node.id) } : node))
+    ? nodes.map((node) => (problemsOf.get(node.id)?.length ? { ...node, problems: problemsOf.get(node.id) }
+      : node.markers ? { ...node, markers: node.markers.map((marker) => (problemsOf.get(marker.step)?.length ? { ...marker, problem: true } : marker)) }
+        : node))
     : nodes;
   return { nodes: marked, edges };
 }
