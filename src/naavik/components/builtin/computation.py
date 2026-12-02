@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import inspect
 from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Annotated, Any, override
@@ -521,44 +522,124 @@ _FUNCTION_NAMESPACES = (
 )
 
 
-def _resolve_function(name: Any, init: Mapping[str, Any]):
+def _find_function(name: Any):
+    """What `compute.function` names, looked up only: a module of a dotted
+    path is imported, nothing is constructed or called."""
     if not isinstance(name, str) or not name:
         raise ValueError(f"function must be a name or dotted path; got {name!r}")
     if "." in name:
-        resolved = import_object(
-            name, "compute.function", example="torch.nn.functional.mse_loss",
-        )
-    else:
-        for _, namespace in _FUNCTION_NAMESPACES:
-            resolved = getattr(namespace, name, None)
-            if resolved is not None:
-                break
-        else:
-            searched = ", ".join(label for label, _ in _FUNCTION_NAMESPACES)
-            raise ValueError(
-                f"compute.function {name!r} is not in {searched}; give a "
-                "dotted path to your own function or class"
-            )
-    # A module (a loss, a small network) is built once and then called; so
-    # is any class given `init`, even an empty one. Any other class -- `int`,
-    # a result type -- is called directly, like a function. `init` absent
-    # (None) and `init: {}` therefore mean different things.
-    if isinstance(resolved, type) and (
-            issubclass(resolved, nn.Module) or init is not None
-    ):
         try:
-            resolved = resolved(**(init or {}))
-        except TypeError as error:
+            return import_object(
+                name, "compute.function", example="torch.nn.functional.mse_loss",
+            )
+        except ImportError as error:
             raise ValueError(
-                f"compute.init does not fit {name!r}: {error}"
+                f"compute.function {name!r} cannot be imported: {error}"
             ) from error
-    elif init is not None:
+    for _, namespace in _FUNCTION_NAMESPACES:
+        found = getattr(namespace, name, None)
+        if found is not None:
+            return found
+    searched = ", ".join(label for label, _ in _FUNCTION_NAMESPACES)
+    raise ValueError(
+        f"compute.function {name!r} is not in {searched}; give a "
+        "dotted path to your own function or class"
+    )
+
+
+def _constructed(found: Any, init: Mapping[str, Any] | None) -> bool:
+    """Whether the step constructs `found` once and calls the instance.
+
+    A module (a loss, a small network) is; so is any class given `init`,
+    even an empty one. Any other class -- `int`, a result type -- is called
+    directly, like a function. `init` absent (None) and `init: {}`
+    therefore mean different things."""
+    return isinstance(found, type) and (
+        issubclass(found, nn.Module) or init is not None
+    )
+
+
+def _defines_call(cls: type) -> bool:
+    return any("__call__" in vars(klass) for klass in cls.__mro__)
+
+
+def _signature(target: Any, *, drop_self: bool = False) -> inspect.Signature | None:
+    """`target`'s signature, or None when Python cannot tell it (a builtin
+    such as `torch.add`): what calling it takes is then checked only when
+    the step runs."""
+    try:
+        signature = inspect.signature(target)
+    except (TypeError, ValueError):
+        return None
+    if drop_self:
+        signature = signature.replace(parameters=list(signature.parameters.values())[1:])
+    return signature
+
+
+def _called_signature(found: Any, init: Mapping[str, Any] | None) -> inspect.Signature | None:
+    """The signature of what the step calls: a module's `forward`, a
+    constructed instance's `__call__`, or `found` itself."""
+    if _constructed(found, init):
+        method = "forward" if issubclass(found, nn.Module) else "__call__"
+        return _signature(getattr(found, method), drop_self=True)
+    return _signature(found)
+
+
+def _check_compute_call(config: ComputeConfig, found: Any) -> None:
+    """What the configuration asks of `found` that it definitely cannot do,
+    by its signatures; found without constructing or calling anything."""
+    name = config.function
+    constructed = _constructed(found, config.init)
+    if config.init is not None and not isinstance(found, type):
+        raise ValueError(f"compute.init is for a class, but {name!r} is not one")
+    module = isinstance(found, nn.Module) or (isinstance(found, type) and issubclass(found, nn.Module))
+    if config.training is not None and not module:
         raise ValueError(
-            f"compute.init is for a class, but {name!r} is not one"
+            f"compute.training sets the mode of an nn.Module, but {name!r} is "
+            "not an nn.Module, so it would do nothing. A function taking "
+            "`training` gets it through constants: {training: ...}."
         )
-    if not callable(resolved):
+    if constructed:
+        signature = _signature(found)
+        if signature is not None:
+            try:
+                signature.bind(**(config.init or {}))
+            except TypeError as error:
+                raise ValueError(f"compute.init does not fit {name!r}: {error}") from error
+        if not issubclass(found, nn.Module) and not _defines_call(found):
+            raise TypeError(f"compute.function {name!r} is constructed, but its instances are not callable")
+    elif not callable(found):
         raise TypeError(f"compute.function {name!r} is not callable")
-    return resolved
+    signature = _called_signature(found, config.init)
+    if signature is None:
+        return
+    parameters = signature.parameters
+    takes_any_keyword = any(item.kind is inspect.Parameter.VAR_KEYWORD for item in parameters.values())
+    by_keyword = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    for field_name, names in (("kwargs", config.kwargs), ("constants", config.constants)):
+        for parameter in names:
+            if not takes_any_keyword and (parameter not in parameters or parameters[parameter].kind not in by_keyword):
+                raise ValueError(
+                    f"{field_name}.{parameter}: compute.function {name!r} has no keyword parameter {parameter!r}"
+                )
+    keywords = {**config.kwargs, **config.constants}
+    try:
+        signature.bind(*([None] * len(config.args)), **dict.fromkeys(keywords))
+    except TypeError as error:
+        raise ValueError(
+            f"compute.function {name!r} cannot be called with what args, kwargs and constants give "
+            f"({len(config.args)} positional; keywords {sorted(keywords)}): {error}"
+        ) from error
+
+
+def _built_function(found: Any, name: str, init: Mapping[str, Any] | None):
+    """What the step calls: `found`, or the instance constructed from it."""
+    if not _constructed(found, init):
+        return found
+    try:
+        return found(**(init or {}))
+    except TypeError as error:
+        raise ValueError(f"compute.init does not fit {name!r}: {error}") from error
 
 
 @dataclass(kw_only=True)
@@ -578,6 +659,9 @@ class ComputeConfig(CallConfig):
             raise ValueError(
                 f"training must be a boolean; got {self.training!r}"
             )
+        # Settled while the config is read (planning, checks, the editor),
+        # not first when the step is built or called.
+        _check_compute_call(self, _find_function(self.function))
 
 
 @step("compute")
@@ -605,17 +689,10 @@ class Compute(_CallStep):
 
     def __init__(self, config=None):
         super().__init__(config)
-        self._function = _resolve_function(self._cfg.function, self._cfg.init)
+        self._function = _built_function(
+            _find_function(self._cfg.function), self._cfg.function, self._cfg.init,
+        )
         self._device = None
-        if self._cfg.training is not None and not isinstance(
-                self._function, nn.Module,
-        ):
-            raise ValueError(
-                f"compute.training sets the mode of an nn.Module, but "
-                f"{self._cfg.function!r} is not an nn.Module, so it would do "
-                "nothing. A function taking `training` gets it through "
-                "constants: {training: ...}."
-            )
 
     @override
     def run(self, session: Session, /, *args: Any, **inputs: Any) -> Any:
