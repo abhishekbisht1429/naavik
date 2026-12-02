@@ -4,13 +4,17 @@
  * session's campaign or of the repository -- a card per choice in the
  * middle, what is chosen on the right, Insert (or a double-click) at the
  * bottom. Search filters every source. Opened from a pin, only what fits it
- * is offered. */
+ * is offered. A new component is named before it is inserted: its registered
+ * name and a suffix (`InstanceNameField`). Without shared files (the
+ * configuration editor), only new components are offered. */
 
 import { Badge, Button, Group, Modal, NavLink, Paper, Radio, ScrollArea, SimpleGrid, Stack, Tabs, Text, TextInput, UnstyledButton } from "@mantine/core";
 import { useEffect, useMemo, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
 import type { CatalogComponent } from "../configs/catalog";
+import { freeInstanceName, freeSuffix, InstanceNameField, instanceName, instanceNameProblem } from "../configs/InstanceName";
+import type { SessionComponent } from "../configs/session";
 import { SharedFile } from "../components/SharedFile";
 import { type Category, categoryOf } from "./wiring";
 
@@ -72,18 +76,24 @@ function FileCard({ path, chosen, included, onChoose, onInsert }: {
   );
 }
 
-export function InsertPicker({ opened, catalog, only, shared, included, onPick, onPickShared, onClose }: {
+export function InsertPicker({ opened, catalog, components, only, shared, included = new Set(), onPick, onPickShared = () => {},
+  placement, onClose }: {
   opened: boolean;
   catalog: CatalogComponent[];
+  /** The session's components: their names are taken. */
+  components: SessionComponent[];
   /** Only this category (a pin's): new components of it, shared files defining one. */
   only?: Category;
-  /** The shared files the session may include. */
-  shared: SharedFiles;
+  /** The shared files the session may include; none: new components only. */
+  shared?: SharedFiles;
   /** The shared files the session includes (or is about to): shown, not offered again. */
-  included: Set<string>;
-  onPick: (component: CatalogComponent) => void;
+  included?: Set<string>;
+  /** A new `component`, under the instance name chosen for it. */
+  onPick: (component: CatalogComponent, instance: string) => void;
   /** A shared file to include; `instance`, its component a pin is wired to (opened from a pin). */
-  onPickShared: (file: string, instance?: string) => void;
+  onPickShared?: (file: string, instance?: string) => void;
+  /** Where a new instance goes in the session, in words. */
+  placement?: (component: CatalogComponent, instance: string) => string;
   onClose: () => void;
 }) {
   const [source, setSource] = useState<Source>("project");
@@ -91,30 +101,37 @@ export function InsertPicker({ opened, catalog, only, shared, included, onPick, 
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
   const [instance, setInstance] = useState<string | null>(null);
+  // The new component's instance suffix (after its fixed registered name).
+  const [suffix, setSuffix] = useState("");
   useEffect(() => {
     if (!opened) return;
-    setSource(catalog.some((component) => component.origin === "project" && categoryOf(component.kind) === (only ?? "step"))
+    // A pin's category, else the first one the catalog has.
+    const first = only ?? CATEGORIES.map(([kind]) => kind)
+      .find((kind) => catalog.some((component) => !component.deprecated && categoryOf(component.kind) === kind)) ?? "step";
+    setSource(catalog.some((component) => component.origin === "project" && categoryOf(component.kind) === first)
       ? "project" : "framework");
-    setCategory(only ?? "step");
+    setCategory(first);
     setSearch("");
     setChosen(null);
     setInstance(null);
+    setSuffix("");
   }, [opened, only]); // eslint-disable-line react-hooks/exhaustive-deps
   const words = search.trim().toLowerCase();
   const matches = (text: string) => !words || text.toLowerCase().includes(words);
   const found = useMemo(() => catalog.filter((component) => !component.deprecated && component.origin === source
     && categoryOf(component.kind) === category && matches(`${component.name} ${component.summary ?? ""}`)),
   [catalog, category, source, words]); // eslint-disable-line react-hooks/exhaustive-deps
-  const files = (source === "campaign" ? shared.campaign?.files ?? [] : source === "repository" ? shared.repository : []).filter(matches);
+  const files = (source === "campaign" ? shared?.campaign?.files ?? [] : source === "repository" ? shared?.repository ?? [] : [])
+    .filter(matches);
   const byName = useMemo(() => new Map(catalog.map((component) => [component.name, component])), [catalog]);
   // A shared file chosen: its components (the ones of the pin's category, opened from a pin).
   const fileComponents = useSharedComponents(!isCatalog(source) ? chosen : null)
     .filter((item) => !only || categoryOf(byName.get(item.component)?.kind) === only);
   const picked = isCatalog(source) ? catalog.find((component) => component.name === chosen) : undefined;
-  const fits = isCatalog(source) ? picked !== undefined
+  const fits = isCatalog(source) ? picked !== undefined && instanceNameProblem(picked.name, suffix, components) === null
     : chosen !== null && !included.has(chosen) && (!only || (fileComponents.length > 0 && (fileComponents.length === 1 || instance !== null)));
   const insert = () => {
-    if (isCatalog(source) && picked) onPick(picked);
+    if (isCatalog(source) && picked && fits) onPick(picked, instanceName(picked.name, suffix));
     else if (!isCatalog(source) && chosen && fits) onPickShared(chosen, only ? instance ?? fileComponents[0]?.instance : undefined);
   };
   const choose = (next: Source) => {
@@ -132,13 +149,15 @@ export function InsertPicker({ opened, catalog, only, shared, included, onPick, 
             <Text size="xs" fw={700} c="dimmed" tt="uppercase">Components</Text>
             <NavLink label="Project" active={source === "project"} onClick={() => choose("project")} />
             <NavLink label="Framework" active={source === "framework"} onClick={() => choose("framework")} />
-            <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="sm">Shared</Text>
-            {shared.campaign && (
+            {shared && <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="sm">Shared</Text>}
+            {shared?.campaign && (
               <NavLink label={`In campaign ${shared.campaign.name}`} active={source === "campaign"} onClick={() => choose("campaign")}
                 rightSection={<Badge size="xs" variant="light">{shared.campaign.files.length}</Badge>} />
             )}
-            <NavLink label="In the repository" active={source === "repository"} onClick={() => choose("repository")}
-              rightSection={<Badge size="xs" variant="light">{shared.repository.length}</Badge>} />
+            {shared && (
+              <NavLink label="In the repository" active={source === "repository"} onClick={() => choose("repository")}
+                rightSection={<Badge size="xs" variant="light">{shared.repository.length}</Badge>} />
+            )}
           </Stack>
           <Stack gap="xs" style={{ flex: 1, minWidth: 0 }}>
             {isCatalog(source) && (
@@ -161,7 +180,11 @@ export function InsertPicker({ opened, catalog, only, shared, included, onPick, 
               <SimpleGrid cols={{ base: 2, md: 3, lg: 4 }} spacing="xs" aria-label={isCatalog(source) ? `New ${category}s` : "Shared files"}>
                 {isCatalog(source) ? found.map((component) => (
                   <ComponentCard key={component.name} component={component} chosen={chosen === component.name}
-                    onChoose={() => setChosen(component.name)} onInsert={() => onPick(component)} />
+                    onChoose={() => {
+                      setChosen(component.name);
+                      setSuffix(freeSuffix(component.name, components));
+                    }}
+                    onInsert={() => onPick(component, freeInstanceName(component.name, components))} />
                 )) : files.map((path) => (
                   <FileCard key={path} path={path} chosen={chosen === path} included={included.has(path)}
                     onChoose={() => {
@@ -191,6 +214,8 @@ export function InsertPicker({ opened, catalog, only, shared, included, onPick, 
                 {picked.dependencies.length > 0 && (
                   <Text size="xs" c="dimmed">needs: {picked.dependencies.map((item) => item.name).join(", ")}</Text>
                 )}
+                <InstanceNameField component={picked.name} suffix={suffix} onSuffix={setSuffix} components={components} />
+                {placement && <Text size="xs" c="dimmed">{placement(picked, instanceName(picked.name, suffix))}</Text>}
               </>
             )}
             {!isCatalog(source) && chosen && (

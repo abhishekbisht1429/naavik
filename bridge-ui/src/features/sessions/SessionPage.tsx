@@ -16,7 +16,8 @@ import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ActionIconLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
-import { freeInstanceName, placeOf } from "../configs/AddComponent";
+import { placeOf } from "../configs/AddComponent";
+import { freeInstanceName } from "../configs/InstanceName";
 import { type CatalogComponent, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
 import { addressOf, changeText, nodeOf, type Override, type Path, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
@@ -571,8 +572,10 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
     if (item) onOverride({ path: addressOf(item.path), value_yaml: JSON.stringify(item.values) });
     return item;
   };
-  const insert = (component: CatalogComponent) => {
-    const added = insertion(component, current.components, current.session, placeOf, freeInstanceName);
+  /** Add `component` under `instance` (named in the picker), else the first free name. */
+  const insert = (component: CatalogComponent, instance?: string) => {
+    const added = insertion(component, current.components, current.session, placeOf,
+      instance === undefined ? freeInstanceName : () => instance);
     apply(added.changes);
     setAddedFor((items) => ({ ...items, [added.instance]: "" }));
     return added.instance;
@@ -898,8 +901,9 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
           setPicker(null);
         }}
         onClose={() => setPicker(null)}
-        onPick={(component) => {
-          const instance = insert(component);
+        components={current.components}
+        onPick={(component, named) => {
+          const instance = insert(component, named);
           const into = picker?.into && writing(picker.into.consumer);
           if (into) {
             apply(wire(into, picker!.into!.pin, instance));

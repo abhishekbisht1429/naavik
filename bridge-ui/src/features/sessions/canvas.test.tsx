@@ -1019,3 +1019,24 @@ test("a component's dialog says which files configure it and which file implemen
   expect(within(unplaced).getByText(/No source file/)).toBeTruthy();
   expect(within(unplaced).getByText("x.train_step")).toBeTruthy();
 }, 15_000);
+
+test("a component inserted from a pin is named in the picker, and the pin is wired to that name", async () => {
+  const { sent } = renderAt(`/sessions/${FILE}`, editingBridge());
+  await canvasNode("train");
+  fireEvent.click(await screen.findByLabelText("Pin train.optimizer"));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "train needs optimizer" }))
+    .getByRole("button", { name: /Insert a new resource/ }));
+  const picker = await screen.findByRole("dialog", { name: "Insert a resource" });
+  fireEvent.click(within(picker).getByRole("button", { name: "adam" }));
+  const suffix = within(picker).getByLabelText("Instance suffix");
+  fireEvent.change(suffix, { target: { value: "imported_fast" } });
+  expect((within(picker).getByRole("button", { name: "Insert" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(suffix, { target: { value: "fast" } });
+  expect(within(picker).getByLabelText("Instance name").textContent).toBe("Added as adam#fast");
+  fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
+  await waitFor(() => {
+    const overrides = (posted(sent, "/api/v1/session-edits/execution-graph").at(-1)?.body as { overrides: { path: string }[] }).overrides;
+    expect(overrides).toContainEqual({ path: "adam#fast", value_yaml: "{}" });
+    expect(JSON.stringify(overrides.filter((item) => item.path.startsWith("train.dependency_bindings")))).toContain("adam#fast");
+  }, { timeout: 4000 });
+}, 20_000);

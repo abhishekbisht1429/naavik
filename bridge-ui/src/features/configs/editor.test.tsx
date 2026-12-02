@@ -265,10 +265,10 @@ test("a component written with an empty entry offers its schema's fields", async
 
 const ROLES = [{ name: "data_manager", kind: "resource", description: null, deprecated: null }];
 const WIRED_CATALOG = [
-  { ...CATALOG[0], name: "evaluator", kind: "hook", group: "hooks", dependencies: [{ name: "data_manager", kind: "resource", local: false, description: null }], config_schema: { type: "object" } },
-  { ...CATALOG[0], name: "data_manager", group: "resources", config_schema: { type: "object" } },
-  { ...CATALOG[0], name: "fast_loader", group: "resources", summary: "loads fast", config_schema: { type: "object" } },
-  { ...CATALOG[0], group: "resources" },
+  { ...CATALOG[0], origin: "project", name: "evaluator", kind: "hook", group: "hooks", dependencies: [{ name: "data_manager", kind: "resource", local: false, description: null }], config_schema: { type: "object" } },
+  { ...CATALOG[0], origin: "project", name: "data_manager", group: "resources", config_schema: { type: "object" } },
+  { ...CATALOG[0], origin: "project", name: "fast_loader", group: "resources", summary: "loads fast", config_schema: { type: "object" } },
+  { ...CATALOG[0], origin: "project", group: "resources" },
 ];
 const WIRED = {
   ...VIEW,
@@ -330,34 +330,48 @@ test("a role is bound, for the session, to a component of its kind", async () =>
   expect(await within(screen.getByLabelText("Changes")).findByText("role_bindings.data_manager = fast_loader (str)")).toBeTruthy();
 });
 
-test("a component is added from the catalog under a name the session does not have", async () => {
+test("a component is added from the catalog, named by a suffix the framework accepts", async () => {
   renderAt(`/configs/${FILE}`, wired());
   const add = await screen.findByRole("button", { name: "Add component" });
   await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(add);
   const dialog = await screen.findByRole("dialog");
-  fireEvent.change(within(dialog).getByLabelText("Search the catalog"), { target: { value: "fast" } });
-  expect(within(dialog).queryByText("evaluator")).toBeNull();
-  fireEvent.click(within(dialog).getByText("fast_loader"));
-  fireEvent.change(within(dialog).getByLabelText("Instance name"), { target: { value: "evaluator" } });
-  expect(within(dialog).getByText("the session has a component by this name")).toBeTruthy();
-  fireEvent.change(within(dialog).getByLabelText("Instance name"), { target: { value: "fast_loader" } });
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Resources" }));
+  fireEvent.change(within(dialog).getByLabelText("Search components"), { target: { value: "fast" } });
+  expect(within(dialog).queryByRole("button", { name: "data_manager" })).toBeNull();
+  fireEvent.click(within(dialog).getByRole("button", { name: "fast_loader" }));
+  // Its own name is free: no suffix suggested.
+  const suffix = within(dialog).getByLabelText("Instance suffix");
+  expect(suffix).toHaveProperty("value", "");
+  const insert = within(dialog).getByRole("button", { name: "Insert" }) as HTMLButtonElement;
+  fireEvent.change(suffix, { target: { value: "imported" } });
+  expect(within(dialog).getByText(/reserved for what import_components brings in/)).toBeTruthy();
+  expect(insert.disabled).toBe(true);
+  fireEvent.change(suffix, { target: { value: "for-train" } });
+  expect(within(dialog).getByText("letters, digits or underscores only")).toBeTruthy();
+  fireEvent.change(suffix, { target: { value: "train" } });
+  expect(within(dialog).getByLabelText("Instance name").textContent).toBe("Added as fast_loader#train");
   expect(within(dialog).getByText("goes at the top level (the session has no resources: group)")).toBeTruthy();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
-  expect(await within(screen.getByLabelText("Changes")).findByText("fast_loader = {}")).toBeTruthy();
+  fireEvent.click(insert);
+  expect(await within(screen.getByLabelText("Changes")).findByText("fast_loader#train = {}")).toBeTruthy();
 });
 
-test("a component is added under its group when the session lists that group", async () => {
+test("a component is added under its group when the session lists that group, never under a name it has", async () => {
   const grouped = { ...WIRED, session: { kind: "mapping", entries: [...WIRED.session.entries, { key: "hooks", node: { kind: "mapping", entries: [] } }] } };
   renderAt(`/configs/${FILE}`, (url, sent) => (url.pathname === `/api/v1/configs/${FILE}` ? json(grouped) : wired()(url, sent)));
   const add = await screen.findByRole("button", { name: "Add component" });
   await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(add);
   const dialog = await screen.findByRole("dialog");
-  fireEvent.click(within(dialog).getByText("evaluator"));
-  expect(within(dialog).getByLabelText("Instance name")).toHaveProperty("value", "evaluator#2");
+  fireEvent.click(within(dialog).getByRole("button", { name: "evaluator" }));
+  // Its own name is taken: the first free number is suggested.
+  const suffix = within(dialog).getByLabelText("Instance suffix");
+  expect(suffix).toHaveProperty("value", "2");
+  fireEvent.change(suffix, { target: { value: "" } });
+  expect(within(dialog).getByText("the session has a component by this name")).toBeTruthy();
+  fireEvent.change(suffix, { target: { value: "2" } });
   expect(within(dialog).getByText("goes under hooks:, as the session lists its hooks there")).toBeTruthy();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Insert" }));
   expect(await within(screen.getByLabelText("Changes")).findByText("hooks.evaluator#2 = {}")).toBeTruthy();
 });
 
