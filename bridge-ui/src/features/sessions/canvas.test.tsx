@@ -1060,3 +1060,22 @@ test("a panel is drawn round what is in it, which stays where it was put; only a
   await waitFor(() => expect(position("optimizer")).toMatchObject({ x: member.x + 40, y: member.y + 30 }));
   expect(position("panel-shared")).toMatchObject({ x: panel.x + 40, y: panel.y + 30, width: panel.width, height: panel.height });
 }, 20_000);
+
+test("a pin says what it needs, an output what it provides, pointed at or focused; its mark stays the size it was", async () => {
+  renderAt(`/sessions/${FILE}`, editingBridge());
+  await canvasNode("train");
+  const needs = await screen.findByLabelText("Pin train.optimizer");
+  expect(needs.style.width).toBe("10px");
+  fireEvent.mouseEnter(needs);
+  const tip = await screen.findByRole("tooltip");
+  expect(within(tip).getByText("Needs optimizer")).toBeTruthy();
+  expect(within(tip).getByText("a resource")).toBeTruthy();
+  expect(within(tip).getByText(/filled by the role optimizer/)).toBeTruthy();
+  fireEvent.mouseLeave(needs);
+  await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  // By keyboard: an output says what it provides.
+  const output = screen.getByLabelText("Output optimizer");
+  fireEvent.focus(output);
+  const provides = await screen.findByRole("tooltip");
+  expect(within(provides).getByText("provides a resource")).toBeTruthy();
+}, 20_000);

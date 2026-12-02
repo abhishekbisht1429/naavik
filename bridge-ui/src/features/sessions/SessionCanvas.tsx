@@ -35,10 +35,11 @@ import {
 import { type CSSProperties,
   createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
+import { keyTip, needsTip, outputTip, type PinTip, reachOf } from "./pinTips";
 import { type Box, type Point, rerouted } from "./routes";
 import { styleNonce } from "../../ui/nonce";
 import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_HEAD, FRAME_INNER_GAP, type Side } from "./canvas";
-import { type Category, describePin, type Pin, type PinState, type Wiring } from "./wiring";
+import { type Category, type Pin, type PinState, type Wiring } from "./wiring";
 
 type Data = {
   node: CanvasNode;
@@ -101,6 +102,24 @@ const ROLE_COLOUR = "var(--mantine-color-cyan-6)";
 
 const PIN_SIZE = 10;
 
+/** A pin's tip: shown promptly when pointed at or focused, never in the way of a drag. */
+function Tip({ tip, children }: { tip: PinTip; children: React.ReactElement }) {
+  return (
+    <Tooltip openDelay={80} withinPortal multiline maw={300} events={{ hover: true, focus: true, touch: false }}
+      label={
+        <Stack gap={0}>
+          <Text size="xs" fw={700}>{tip.title}</Text>
+          {tip.lines.map((line, at) => <Text key={at} size="xs">{line}</Text>)}
+        </Stack>
+      }>
+      {children}
+    </Tooltip>
+  );
+}
+
+/** How far past its mark a pin is pointed at (`.canvas-pin::before`). */
+const reach = (pixels: number) => ({ "--pin-reach": `${pixels}px` }) as CSSProperties;
+
 /** A node's key pins, where the layout put them: what it writes along its
  * bottom (a hook's under its before bar), what it reads along its top (a
  * hook's on its after bar), a pin per component at the other end; a key it
@@ -108,16 +127,18 @@ const PIN_SIZE = 10;
 function KeyPins({ node }: { node: CanvasNode }) {
   return (
     <>
-      {(node.keyPins ?? []).map((pin, at) => (
-        <div key={at} aria-label={`${pin.writes ? "Writes" : "Reads"} ${pin.keys.join(", ")}${pin.with ? ` ${pin.writes ? "to" : "from"} ${pin.with}` : ""}`}
-          title={`${pin.writes ? "writes" : "reads"} ${pin.keys.join(", ")}${pin.with ? ` (${pin.writes ? "read by" : "written by"} ${pin.with})`
-            : pin.missing ? " -- nothing writes it" : pin.writes ? " -- nothing reads it" : ""}`}
+      {(node.keyPins ?? []).map((pin, at, pins) => (
+        <Tip key={at} tip={keyTip(pin)}>
+        <div aria-label={`${pin.writes ? "Writes" : "Reads"} ${pin.keys.join(", ")}${pin.with ? ` ${pin.writes ? "to" : "from"} ${pin.with}` : ""}`}
+          tabIndex={0} className="canvas-pin"
           style={{
+            ...reach(reachOf(pins, at, KEY_PIN)),
             position: "absolute", left: pin.x, top: pin.y, width: KEY_PIN, height: KEY_PIN, transform: "translate(-50%, -50%)",
             background: pin.missing ? "var(--mantine-color-red-6)" : "var(--mantine-color-body)",
             border: `2px solid ${pin.missing ? "var(--mantine-color-red-6)" : pin.writes ? EDGE_COLOURS.order : EDGE_COLOURS.reads}`,
             borderRadius: 2, zIndex: 2,
           }} />
+        </Tip>
       ))}
     </>
   );
@@ -137,37 +158,45 @@ function Pins({ node }: { node: CanvasNode }) {
   const output = context.wiring.categories.has(node.id) || node.kind === "role";
   // In the iteration (a step, or a hook drawn as its frame): pins and output on the left.
   const inIteration = node.kind === "step" || (node.kind === "hook" && !node.parent?.startsWith("panel-"));
+  // Where each pin is along its side (one laid out by percent: far from the others).
+  const points = pins.map((pin, at) => {
+    const point = node.pinPoints?.find((item) => item.name === pin.name);
+    return point ? (point.side === "left" ? { x: 0, y: point.at } : { x: point.at, y: 0 }) : { x: 1e6 * (at + 1), y: 1e6 };
+  });
   return (
     <>
       {pins.map((pin, at) => {
         const point = node.pinPoints?.find((item) => item.name === pin.name);
         const left = point?.side === "left";
         return (
-        <Handle key={pin.name} id={pinHandle(pin.name)} type="target" position={left ? Position.Left : Position.Top}
-          title={`${pin.name} (${pin.category}${pin.local ? ", local" : ""}): ${describePin(pin)}`}
-          aria-label={`Pin ${node.id}.${pin.name}`}
+        <Tip key={pin.name} tip={needsTip(pin)}>
+        <Handle id={pinHandle(pin.name)} type="target" position={left ? Position.Left : Position.Top}
+          aria-label={`Pin ${node.id}.${pin.name}`} tabIndex={0} className="canvas-pin"
           onClick={(event) => {
             event.stopPropagation();
             context.onPin(node.id, pin);
           }}
           style={{
+            ...reach(reachOf(points, at, PIN_SIZE)),
             ...(left ? { top: point.at } : { left: point ? point.at : `${(100 * (at + 1)) / (pins.length + 1)}%` }),
             width: PIN_SIZE, height: PIN_SIZE, cursor: "pointer",
             background: pin.state === "wired" ? PIN_COLOURS.wired : "var(--mantine-color-body)",
             border: `2px ${pin.local ? "dotted" : "solid"} ${PIN_COLOURS[pin.state]}`,
           }} />
+        </Tip>
         );
       })}
       {output && (
+        <Tip tip={outputTip(node.kind === "role" ? node.label : node.id, context.wiring.categories.get(node.id), node.kind === "role")}>
         <Handle id={OUT} type="source" position={inIteration ? Position.Left : Position.Bottom} isConnectable={node.kind !== "role"}
-          className={inIteration ? "canvas-output-tab" : undefined}
-          title={node.kind === "role" ? `${node.label}: nothing fills it yet` : `${node.id}: drag onto a pin it fits`}
+          className={inIteration ? "canvas-output-tab canvas-pin" : "canvas-pin"} tabIndex={0}
           aria-label={`Output ${node.id}`}
-          style={{ width: inIteration ? 20 : PIN_SIZE, height: inIteration ? 20 : PIN_SIZE,
+          style={{ ...reach(4), width: inIteration ? 20 : PIN_SIZE, height: inIteration ? 20 : PIN_SIZE,
             background: inIteration ? "transparent" : "var(--mantine-color-blue-6)",
             border: inIteration ? "none" : "2px solid var(--mantine-color-body)",
             // A step's or a hook's, low on its left (a hook's in its title band), clear of its pins.
             ...(inIteration ? { top: node.kind === "hook" ? FRAME_HEAD - 6 : node.height - 6 } : {}) }} />
+        </Tip>
       )}
     </>
   );

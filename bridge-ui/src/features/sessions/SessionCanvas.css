@@ -27,3 +27,10 @@
   background: var(--mantine-color-orange-5);
   border: 1px solid var(--mantine-color-body);
 }
+/* A pin pointed at a little past its mark (never as far as a neighbour's):
+   the mark, and where its wire meets it, stay as they are. */
+.canvas-pin::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--pin-reach, 4px));
+}
