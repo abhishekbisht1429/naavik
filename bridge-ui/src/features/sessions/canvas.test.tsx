@@ -179,11 +179,12 @@ describe("the canvas laid out", () => {
     expect(plain.nodes.find((item) => item.id === "train")!.parent).toBe("ema");
   });
 
-  it("puts a hook that runs only around the session above the iteration, and the settings first", () => {
+  it("puts a hook that runs only around the session above the iteration, and draws no node for the settings", () => {
     expect(byId.get("timer")).toMatchObject({ kind: "session-hook" });
     expect(byId.get("timer")!.parent).toBeUndefined();
     expect(byId.get("timer")!.y + byId.get("timer")!.height).toBeLessThan(byId.get("tier-outermost")!.y);
-    expect(byId.get(SETTINGS)).toMatchObject({ kind: "settings", entry: ["session_config"], y: 0 });
+    expect(byId.has(SETTINGS)).toBe(false);
+    expect(layout.settings).toMatchObject({ kind: "settings", entry: ["session_config"] });
   });
 
   it("draws a role nothing fills in this session's panel, above what needs it, with a line from it", () => {
@@ -1131,7 +1132,7 @@ test("a component inserted from a pin is named in the picker, and the pin is wir
   }, { timeout: 4000 });
 }, 20_000);
 
-test("a panel is drawn round what is in it, which stays where it was put; only a tier's band is resized by hand", async () => {
+test("a panel is drawn round what is in it, which stays where it was put", async () => {
   localStorage.clear();
   const position = (id: string) => {
     const node = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
@@ -1183,20 +1184,37 @@ test("each step's card carries its number in the run order; pointed at, it light
   await waitFor(() => expect(card().style.outline).toContain("yellow"));
   fireEvent.blur(numbers[1]!);
   await waitFor(() => expect(card().style.outline).toBe(""));
-  // The ribbon's own place, seen when the card was dragged away, lights it too.
-  fireEvent.mouseEnter(within(ribbon).getByText("2"));
-  await waitFor(() => expect(card().style.outline).toContain("yellow"));
   expect(screen.queryByRole("button", { name: "Order wires" })).toBeNull();
 }, 20_000);
 
-test("a card dragged away takes its number along, the ribbon keeping its place", async () => {
+test("the iteration is laid out: an earlier place of a step or an inner frame is not used, the whole is moved as one", async () => {
+  const at = (id: string) => {
+    const [, x, y] = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(
+      document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!.style.transform)!;
+    return { x: Number(x), y: Number(y) };
+  };
+  const ids = ["tier-outermost", "checkpointer", "ema", "train", "evaluate"];
   localStorage.clear();
-  localStorage.setItem(`naavik.canvas.v1:${FILE}`, JSON.stringify({ evaluate: { x: 500, y: 90 } }));
   renderAt(`/sessions/${FILE}`, bridge());
   await canvasNode("train");
-  const card = document.querySelector<HTMLElement>('.react-flow__node[data-id="evaluate"]')!;
-  expect(within(card).getByRole("button", { name: "evaluate runs 2nd" })).toBeTruthy();
-  expect(within(screen.getByRole("group", { name: "Run order" })).getByText("2")).toBeTruthy();
+  const laid = new Map(ids.map((id) => [id, at(id)]));
+  const widthOf = () => document.querySelector<HTMLElement>('.react-flow__node[data-id="tier-outermost"]')!.style.width;
+  const width = widthOf();
+  expect(screen.queryByLabelText(/^Resize /)).toBeNull();
+  expect(document.querySelector('.react-flow__node[data-id="tier-outermost"]')!.className).toContain("draggable");
+  for (const id of ids.slice(1)) expect(document.querySelector(`.react-flow__node[data-id="${id}"]`)!.className).not.toContain("draggable");
+  cleanup();
+  localStorage.setItem(`naavik.canvas.v1:${FILE}`, JSON.stringify({ evaluate: { x: 500, y: 90 }, ema: { x: 300, y: 80, width: 2000, height: 2000 },
+    "tier-outermost": { x: 700, y: 900, width: 3000, height: 3000 } }));
+  renderAt(`/sessions/${FILE}`, bridge());
+  await canvasNode("train");
+  expect(at("tier-outermost")).toEqual({ x: 700, y: 900 });
+  expect(widthOf()).toBe(width);
+  const by = { x: 700 - laid.get("tier-outermost")!.x, y: 900 - laid.get("tier-outermost")!.y };
+  for (const id of ids) {
+    expect(at(id).x, id).toBeCloseTo(laid.get(id)!.x + by.x);
+    expect(at(id).y, id).toBeCloseTo(laid.get(id)!.y + by.y);
+  }
 }, 20_000);
 
 test("a component says, at each line out of it, what the line fills", async () => {

@@ -1,7 +1,7 @@
 /** The session canvas, laid out. Pure, so it is tested apart from the
  * drawing (`SessionCanvas`).
  *
- * Top to bottom: the Session settings and the hooks that run only around
+ * Top to bottom: the hooks that run only around
  * the session; a panel per group of the other components -- **This
  * session** first, above the steps (with what the session gets without
  * writing it: a default instance, or what a dependency pulls in), then
@@ -284,7 +284,7 @@ export function routingShapes(nodes: CanvasNode[], place: (node: CanvasNode) => 
   const frames: Rect[] = [];
   for (const node of nodes) {
     const rect = place(node);
-    if (!isFrame(node)) cards.push(node.kind === "run-order" ? { ...rect, behind: true } : rect);
+    if (!isFrame(node)) cards.push(rect);
     else {
       frames.push(rect);
       if (node.kind === "hook") {
@@ -301,13 +301,13 @@ export function routingShapes(nodes: CanvasNode[], place: (node: CanvasNode) => 
   return { cards, frames, framesRound };
 }
 
-export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: CanvasEdge[] } {
+export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: CanvasEdge[]; settings: CanvasNode } {
   // Once to choose each line's side, then as tall as each side's pins need.
   return laidOut(input, laidOut(input).sides);
 }
 
 function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
-  { nodes: CanvasNode[]; edges: CanvasEdge[]; sides: Map<string, FlankSide> } {
+  { nodes: CanvasNode[]; edges: CanvasEdge[]; settings: CanvasNode; sides: Map<string, FlankSide> } {
   const { graph, base, sessionFile, components, files, changed, roleOf, unfilledRoles = [], pinsOf } = input;
   const entries = new Map(components.map((component) => [component.instance, component.path]));
   const byName = new Map(graph.nodes.map((node) => [node.name, node]));
@@ -343,18 +343,19 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   };
   const nodes: CanvasNode[] = [];
 
-  // The settings and the hooks around the session, in a row.
-  nodes.push({
+  // The session's settings: opened from a button, not drawn among the nodes.
+  const settings: CanvasNode = {
     id: SETTINGS,
     kind: "settings",
     label: "Session settings",
     entry: ["session_config"],
     changed: changedUnder(changed, ["session_config"]) + changedUnder(changed, ["role_bindings"]),
+    problems: input.problemsOf?.get(SETTINGS),
     x: 0,
     y: 0,
-    width: MIN_WIDTH,
-    height: 40,
-  });
+    width: 0,
+    height: 0,
+  };
   const inRunOrder = unique(graph.steps.map((call) => call.node));
   const stepNames = new Set(inRunOrder);
   const placedByStep = new Set(graph.edges.filter((edge) =>
@@ -368,8 +369,9 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   const sessionHooks = unique(graph.setup.map((call) => call.node)).filter(
     (name) => byName.get(name)?.category === "hook" && !iterationHooks.includes(name),
   );
-  let rowX = MIN_WIDTH + 24;
-  let rowHeight = 40;
+  // The hooks around the session, in a row.
+  let rowX = 0;
+  let rowHeight = 0;
   for (const name of sessionHooks) {
     const node = component(name, "session-hook");
     const width = boxWidth(node.label, node.component);
@@ -377,7 +379,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     nodes.push({ ...node, x: rowX, y: 0, width, height: boxHeight(node) });
     rowX += width + 16;
   }
-  let top = rowHeight + ROW_GAP;
+  let top = rowHeight ? rowHeight + ROW_GAP : 0;
 
   // The panels in a row, this session's first: above the steps.
   const others = graph.nodes.filter(
@@ -582,8 +584,12 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   // (in each wrapper from the hook's inwards), and under the hook's tab or over its after bar.
   const wrapperAt = new Map(wrappers.map((wrapper, at) => [wrapper.id, at]));
   const depthOf = (name: string) => wrapperAt.get(name) ?? wrappers.length - 1;
-  const sideRoom = (at: number) => KEY_ROOM * roundLines.filter((line) =>
-    Math.min(depthOf(line.writer), depthOf(line.reader)) <= at && at < Math.max(depthOf(line.writer), depthOf(line.reader))).length;
+  // A needs line to or from a hook's tab runs beside that hook's frame, in the wrapper round it.
+  const tabLines = (at: number, side: FlankSide) => sideLinks.filter((link) => (sides?.get(link.id) ?? "right") === side
+    && Math.min(...[link.consumer, link.provider].flatMap((name) => wrapperAt.get(name) ?? [])) - 1 === at).length;
+  const sideRoom = (at: number) => KEY_ROOM * (roundLines.filter((line) =>
+    Math.min(depthOf(line.writer), depthOf(line.reader)) <= at && at < Math.max(depthOf(line.writer), depthOf(line.reader))).length
+    + Math.max(tabLines(at, "left"), tabLines(at, "right")));
   const levelRoom = (name: string, end: "writer" | "reader") => KEY_ROOM * roundLines.filter((line) => line[end] === name).length;
 
   // From the inside out: the steps and their tracks, then each wrapper.
@@ -600,8 +606,8 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   // The steps and their tracks right of them: what is in the middle.
   // Both sides alike: room for the lines between steps, beside each other where they pass the same step.
   const passing = (side: FlankSide) => Math.max(0, ...steps.map((_, at) => sideLinks.filter((link) => {
-    const ends = [link.consumer, link.provider].map((name) => (wrapperAt.has(name) ? -1 : steps.indexOf(name)));
-    return (sides?.get(link.id) ?? "right") === side && Math.min(...ends) <= at && at <= Math.max(...ends);
+    const ends = [link.consumer, link.provider].map((name) => steps.indexOf(name));
+    return !ends.includes(-1) && (sides?.get(link.id) ?? "right") === side && Math.min(...ends) <= at && at <= Math.max(...ends);
   }).length));
   const beside = Math.max(passing("left"), passing("right"));
   const stepsBlock = stepWidth + trackRoom + 2 * (STEP_SIDE + KEY_ROOM * Math.max(0, beside - 1));
@@ -871,7 +877,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
       : node.markers ? { ...node, markers: node.markers.map((marker) => (problemsOf.get(marker.step)?.length ? { ...marker, problem: true } : marker)) }
         : node)).map((node) => (node.marker && node.problems ? { ...node, marker: { ...node.marker, problem: true } } : node))
     : nodes;
-  return { nodes: marked, edges, sides: chosen };
+  return { nodes: marked, edges, settings, sides: chosen };
 }
 
 /** What is wrong with each component of an edit, by instance: what its

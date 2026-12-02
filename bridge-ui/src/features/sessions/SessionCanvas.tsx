@@ -23,7 +23,6 @@ import {
   getSmoothStepPath,
   Handle,
   MarkerType,
-  NodeResizeControl,
   type Node,
   type NodeProps,
   Panel,
@@ -38,7 +37,7 @@ import { type CSSProperties,
 import { keyTip, linkTip, needsTip, outputTip, type PinTip, reachOf } from "./pinTips";
 import { rerouteMoved, type RoutedWire } from "./orthogonal";
 import type { Point } from "./routes";
-import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, FRAME_INNER_GAP, headOf, isFrame, RIBBON_TAB, RIBBON_WIDTH, routingShapes,
+import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, headOf, isFrame, RIBBON_TAB, RIBBON_WIDTH, routingShapes,
   type RunMarker, type Side } from "./canvas";
 import { type Category, type Pin, type PinState, type Wiring } from "./wiring";
 
@@ -47,22 +46,7 @@ type Data = {
   /** A panel drawn tightened round what is in it: how far its origin moved for that. */
   shift?: { x: number; y: number };
   onOpen: (node: CanvasNode) => void;
-  /** A frame or an area made larger: kept, as a drag is. */
-  onResized?: (id: string, placed: Placed) => void;
 };
-
-/** A frame's or an area's control to make it larger (never smaller than
- * laid out, so what is inside it stays inside), kept when let go: a plus
- * at its bottom-right corner, shown while the pointer is over it. */
-function Resizer({ data }: { data: Data }) {
-  const { node, onResized } = data;
-  return (
-    <NodeResizeControl position="bottom-right" className="canvas-grow" minWidth={node.width} minHeight={node.height}
-      onResizeEnd={(_event, size) => onResized?.(node.id, size)}>
-      <IconPlus size={14} stroke={2.5} aria-label={`Resize ${node.label}`} />
-    </NodeResizeControl>
-  );
-}
 
 /** A role's filler, as its selector offers it: an instance of the session
  * (`instance:`), a catalog component to add (`component:`), or none. */
@@ -254,7 +238,6 @@ const FILL: Partial<Record<CanvasNode["kind"], string>> = {
   hook: "var(--mantine-color-grape-light)",
   "session-hook": "var(--mantine-color-grape-light)",
   resource: "var(--mantine-color-teal-light)",
-  settings: "var(--mantine-color-gray-light)",
 };
 
 const PANEL_TINT: Record<string, string> = {
@@ -298,8 +281,8 @@ const RunOrderContext = createContext<{ lit: string | null; point: (step: string
 const ordinal = (number: number) => `${number}${["th", "st", "nd", "rd"][number % 100 >= 11 && number % 100 <= 13 ? 0 : Math.min(number % 10, 4) % 4] ?? "th"}`;
 
 /** Where a step's card is cut by the run order ribbon: its number (a "?"
- * while its order is pending), ringed red when its step is. Dragged, it goes
- * with its card. Pointed at it lights its card; chosen, it shows it. */
+ * while its order is pending), ringed red when its step is. Pointed at, it
+ * lights its card; chosen, it shows it. */
 function RunNumber({ marker }: { marker: RunMarker }) {
   const context = useContext(RunOrderContext);
   const lit = context?.lit === marker.step;
@@ -321,13 +304,10 @@ function RunNumber({ marker }: { marker: RunMarker }) {
 
 /** The run order ribbon, behind the steps' cards: down all of them, in the
  * order they run (from the graph's step list; never reordered here), the
- * steps whose order is pending under a break. A card dragged away leaves its
- * numbered place, which lights the card when pointed at and shows it when chosen. */
+ * steps whose order is pending under a break. */
 function RunOrder({ data }: NodeProps<Node<Data>>) {
   const { node } = data;
-  const context = useContext(RunOrderContext);
-  const markers = node.markers ?? [];
-  const firstPending = markers.find((marker) => marker.number === null);
+  const firstPending = (node.markers ?? []).find((marker) => marker.number === null);
   return (
     <div role="group" aria-label="Run order" className="run-ribbon" style={{ width: node.width, height: node.height }}>
       <Handles />
@@ -335,14 +315,6 @@ function RunOrder({ data }: NodeProps<Node<Data>>) {
       {firstPending && (
         <span className="run-ribbon-title" style={{ top: firstPending.y - firstPending.height / 2 - 30 }}>Order<br />pending</span>
       )}
-      {markers.map((marker) => (
-        <button key={marker.step} type="button" aria-hidden tabIndex={-1} className="run-place nodrag"
-          style={{ top: marker.y - marker.height / 2, height: marker.height }}
-          onMouseEnter={() => context?.point(marker.step)} onMouseLeave={() => context?.point(null)}
-          onClick={() => context?.choose(marker.step)}>
-          {marker.number ?? "?"}
-        </button>
-      ))}
     </div>
   );
 }
@@ -479,20 +451,19 @@ function Frame({ data }: NodeProps<Node<Data>>) {
       <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", borderRadius: "var(--mantine-radius-md)",
         border: node.problems ? "2px solid var(--mantine-color-red-6)"
           : node.role ? `4px double ${ROLE_COLOUR}` : "2px solid var(--mantine-color-grape-5)" }} />
-      <Resizer data={data} />
       <Handles />
       <Pins node={node} />
       <KeyPins node={node} />
       <Group gap={6} px={8} h={headOf(node)} wrap="nowrap" align="center" style={BAR}>
         <UnstyledButton aria-label={`Open ${node.label}`} onClick={() => onOpen(node)}>
-          <Text size="xs" fw={700} c="grape" style={{ whiteSpace: "nowrap" }}>
+          <Text size="xs" fw={700} c="var(--mantine-color-bright)" style={{ whiteSpace: "nowrap" }}>
             {node.label} · before
           </Text>
         </UnstyledButton>
         <Chips node={node} />
         {node.role && <FrameRole role={node.role} filler={node.id} />}
       </Group>
-      <Text size="xs" c="dimmed" fw={600} px={8}
+      <Text size="xs" c="var(--mantine-color-bright)" fw={600} px={8}
         style={{ ...BAR, borderBottom: undefined, borderTop: BAR.borderBottom, borderRadius: "0 0 var(--mantine-radius-md) var(--mantine-radius-md)",
           position: "absolute", bottom: 0, left: 0, right: 0,
           height: FOOT, lineHeight: `${FOOT}px` }}>
@@ -536,8 +507,6 @@ function Area({ data }: NodeProps<Node<Data>>) {
         borderRadius: "var(--mantine-radius-md)",
       }}
     >
-      {/* A panel is sized by what is in it; a tier's band is made larger by hand. */}
-      {tier && <Resizer data={data} />}
       <Text size="xs" fw={700} c="dimmed" tt="uppercase" px={10} py={6}>
         {node.label}
       </Text>
@@ -717,15 +686,10 @@ const ABOVE = 40;
 /** How far from its parent's edges (below its title) a node is kept. */
 const INSET = { side: 10, top: 30 };
 
-/** Where in `parent` (sized `width` x `height`) what is in it may be: clear
- * of a frame's title and its `· after` line, or an area's title. */
-function insideOf(parent: CanvasNode, width: number, height: number): [[number, number], [number, number]] {
-  const frame = typeOf(parent) === "frame";
-  return [
-    [frame ? FRAME_INNER_GAP : 2, frame ? headOf(parent) + FRAME_INNER_GAP : INSET.top - 4],
-    [width - (frame ? FRAME_INNER_GAP : 2), height - (frame ? FOOT + FRAME_INNER_GAP : 2)],
-  ];
-}
+/** Whether a node is where the layout puts it: the steps, their ribbon, and what is inside the iteration's outermost
+ * frame, which is dragged as one. */
+const fixed = (node: CanvasNode) =>
+  node.kind === "step" || node.kind === "run-order" || (node.parent !== undefined && !node.parent.startsWith("panel-"));
 
 /** Where `added`, a dependency just added for `consumer`, is drawn (in its
  * parent, as `Placed`): above the outermost frame or area round the
@@ -763,7 +727,7 @@ function freeSpot(added: CanvasNode, nodes: CanvasNode[], moved: Moved, preferre
     || y + added.height + 12 <= other.y || other.y + other.height + 12 <= y);
   if (preferred && clear(preferred.x, preferred.y)) return preferred;
   const left = parent ? INSET.side : 0;
-  const top = parent ? (typeOf(parent) === "frame" ? headOf(parent) + FRAME_INNER_GAP : INSET.top) : 0;
+  const top = parent ? INSET.top : 0;
   const right = parent ? Math.max(parent.width, moved[parent.id]?.width ?? 0) - INSET.side : Infinity;
   const rows = [top, ...siblings.map((item) => item.y + item.height + 16)].sort((a, b) => a - b);
   const columns = [left, ...siblings.map((item) => item.x + item.width + 16)].sort((a, b) => a - b);
@@ -814,10 +778,9 @@ export function fittedPanels(nodes: CanvasNode[], moved: Moved): Map<string, { s
 }
 
 /** The nodes React Flow draws: positions relative to their parent, or
- * where they were moved to; never dragged out of their parent; a panel
+ * where they were moved to; never dragged out of their panel; a panel
  * round what is in it (`fittedPanels`). */
-function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => void,
-  onResized?: (id: string, placed: Placed) => void): Node<Data>[] {
+function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => void): Node<Data>[] {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const panels = fittedPanels(nodes, moved);
   return nodes.map((node) => {
@@ -832,22 +795,18 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       id: node.id,
       type: typeOf(node),
       parentId: parent?.id,
-      // A component: never past its parent's left, top or titles. Dragged
-      // (`onNodeDragStart`), what is dragged grows its parent as it goes; let
-      // go, every frame or area round it holds it, every way (`withGrown`).
-      extent: parent && !area
-        ? [insideOf(parent, Math.max(parent.width, moved[parent.id]?.width ?? 0), Math.max(parent.height, moved[parent.id]?.height ?? 0))[0],
-          [Infinity, Infinity]]
-        : undefined,
+      // In a panel: never past its left or top; dragged (`onNodeDragStart`), it grows the panel as it goes.
+      extent: parent && !fixed(node) ? [[2, INSET.top - 4], [Infinity, Infinity]] : undefined,
       position: fit ? { x: at.x + fit.shift.x, y: at.y + fit.shift.y } : { x: at.x - back.x, y: at.y - back.y },
-      data: { node, onOpen, onResized, ...(fit ? { shift: fit.shift } : {}) },
+      data: { node, onOpen, ...(fit ? { shift: fit.shift } : {}) },
       // A panel as large as what is in it; a frame or tier keeps the size it was made (never below its laid-out one).
       width: fit ? fit.width : Math.max(node.width, placed?.width ?? 0),
       height: fit ? fit.height : Math.max(node.height, placed?.height ?? 0),
       // Only a component the session writes is removed (Delete), never a default, the settings or an area.
-      deletable: node.entry !== undefined && node.kind !== "settings" && !area,
-      // The run order ribbon: under the cards it cuts, never moved on its own.
-      ...(node.kind === "run-order" ? { draggable: false, selectable: false } : {}),
+      deletable: node.entry !== undefined && !area,
+      ...(fixed(node) ? { draggable: false } : {}),
+      // The run order ribbon: under the cards it cuts.
+      ...(node.kind === "run-order" ? { selectable: false } : {}),
       zIndex: area ? 0 : node.kind === "run-order" ? 5 : 10,
     };
   });
@@ -859,6 +818,7 @@ export default function SessionCanvas({
   session,
   nodes,
   edges,
+  settings,
   onOpen,
   bar,
   wiring,
@@ -873,6 +833,8 @@ export default function SessionCanvas({
   bar?: ReactNode;
   nodes: CanvasNode[];
   edges: CanvasEdge[];
+  /** The session's settings, opened from a button at the canvas's top left. */
+  settings: CanvasNode;
   onOpen: (node: CanvasNode) => void;
   /** Each component's pins and the roles. */
   wiring?: CanvasWiring;
@@ -889,12 +851,22 @@ export default function SessionCanvas({
   const [focus, setFocus] = useState<Focus>(null);
   // A key line clicked: every key it passes on.
   const [keysOf, setKeysOf] = useState<CanvasEdge | null>(null);
-  const [moved, setMoved] = useState<Moved>(() => readMoved(session));
-  const keep = useCallback((change: (items: Moved) => Moved) => setMoved((items) => {
-    const next = change(items);
+  const [kept, setMoved] = useState<Moved>(() => readMoved(session));
+  // What may be moved, where it was: an earlier place of what is fixed, or size of a frame, is not used.
+  const moved = useMemo(() => {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    return Object.fromEntries(Object.entries(kept).flatMap(([id, placed]) => {
+      const node = byId.get(id);
+      if (!node || fixed(node)) return [];
+      return [[id, node.kind === "panel" ? placed : { x: placed.x, y: placed.y }]];
+    })) as Moved;
+  }, [kept, nodes]);
+  // Written at once, not when React next renders: a page left right after a drag keeps it.
+  const keep = useCallback((change: (items: Moved) => Moved) => {
+    const next = change(readMoved(session));
     localStorage.setItem(storageKey(session), JSON.stringify(next));
-    return next;
-  }), [session]);
+    setMoved(next);
+  }, [session]);
   // A new component gets free space once; then its saved position takes over.
   const placedAbove = useRef(new Set<string>());
   useEffect(() => {
@@ -907,7 +879,7 @@ export default function SessionCanvas({
       const index = counts.get(consumer) ?? 0;
       counts.set(consumer, index + 1);
       // Only a box: what has members (a frame) stays where they are.
-      if (!added || placedAbove.current.has(instance) || nodes.some((node) => node.parent === instance)) continue;
+      if (!added || fixed(added) || placedAbove.current.has(instance) || nodes.some((node) => node.parent === instance)) continue;
       placedAbove.current.add(instance);
       const position = freeSpot(added, nodes, moved, into ? above(added, into, byId, index, moved) : undefined);
       placing[instance] = position;
@@ -918,99 +890,20 @@ export default function SessionCanvas({
         const next = {
           x: old?.x ?? parent.x - (outer?.x ?? 0), y: old?.y ?? parent.y - (outer?.y ?? 0),
           width: Math.max(parent.width, old?.width ?? 0, position.x + added.width + INSET.side),
-          height: Math.max(parent.height, old?.height ?? 0, position.y + added.height + (typeOf(parent) === "frame" ? FOOT + FRAME_INNER_GAP : INSET.side)),
+          height: Math.max(parent.height, old?.height ?? 0, position.y + added.height + INSET.side),
         };
         if (next.width > Math.max(parent.width, old?.width ?? 0) || next.height > Math.max(parent.height, old?.height ?? 0)) placing[parent.id] = next;
       }
     }
     if (Object.keys(placing).length) keep((items) => ({ ...items, ...placing }));
   }, [addedFor, nodes, keep, moved]);
-  // What React Flow moved or made larger besides what was dragged (a parent grown
-  // round a frame, its members shifted with it): kept too, or a redraw undoes it.
   const flowRef = useRef<ReactFlowInstance<Node<Data>> | null>(null);
-  // `shrunk`: a frame or area just made smaller, which takes in what is in it first.
-  const withGrown = useCallback((items: Moved, shrunk?: string): Moved => {
-    const expected = new Map(drawn(nodes, items, onOpen).map((item) => [item.id, item]));
-    const now = new Map((flowRef.current?.getNodes() ?? []).filter((item) => expected.has(item.id)).map((item) => [item.id, {
-      x: item.position.x, y: item.position.y,
-      width: item.measured?.width ?? item.width ?? 0, height: item.measured?.height ?? item.height ?? 0 }]));
-    const byId = new Map(nodes.map((node) => [node.id, node]));
-    // Made smaller: what is in it moves back inside, a frame or area in it made smaller too (never below its
-    // laid-out size), from the outermost in.
-    const contract = (id: string) => {
-      const outer = now.get(id);
-      const frame = byId.get(id);
-      if (!outer || !frame) return;
-      const [[left, top], [right, bottom]] = insideOf(frame, outer.width, outer.height);
-      for (const member of nodes.filter((item) => item.parent === id)) {
-        const inner = now.get(member.id);
-        if (!inner) continue;
-        const area = typeOf(member) !== "box";
-        if (area) {
-          inner.width = Math.max(member.width, Math.min(inner.width, right - left));
-          inner.height = Math.max(member.height, Math.min(inner.height, bottom - top));
-        }
-        inner.x = Math.min(Math.max(inner.x, left), Math.max(left, right - inner.width));
-        inner.y = Math.min(Math.max(inner.y, top), Math.max(top, bottom - inner.height));
-        if (area) contract(member.id);
-      }
-    };
-    if (shrunk) contract(shrunk);
-    // Every frame or area holds what is in it, clear of its titles: grown from the innermost out.
-    const depth = (node: CanvasNode): number => (node.parent && byId.has(node.parent) ? 1 + depth(byId.get(node.parent)!) : 0);
-    for (const node of [...nodes].sort((a, b) => depth(b) - depth(a))) {
-      const parent = node.parent ? byId.get(node.parent) : undefined;
-      const inner = now.get(node.id);
-      const outer = parent && now.get(parent.id);
-      // A panel is drawn round what is in it (`fittedPanels`): never grown here.
-      if (!parent || !inner || !outer || parent.kind === "panel") continue;
-      const [[left, top], [right, bottom]] = insideOf(parent, outer.width, outer.height);
-      // Past its left or top: the parent grows that way, what is in it staying where it is on the canvas.
-      const dx = Math.max(0, left - inner.x);
-      const dy = Math.max(0, top - inner.y);
-      if (dx || dy) {
-        outer.x -= dx;
-        outer.y -= dy;
-        outer.width += dx;
-        outer.height += dy;
-        for (const member of nodes) {
-          const placed = member.parent === parent.id ? now.get(member.id) : undefined;
-          if (placed) {
-            placed.x += dx;
-            placed.y += dy;
-          }
-        }
-      }
-      outer.width += Math.max(0, inner.x + inner.width - (right + dx));
-      outer.height += Math.max(0, inner.y + inner.height - (bottom + dy));
-    }
-    const next = { ...items };
-    for (const [id, item] of now) {
-      // A panel and what is in it: kept only as dragged (`onNodeDragStop`), the panel sized from them.
-      const node = byId.get(id);
-      if (node?.kind === "panel" || (node?.parent && byId.get(node.parent)?.kind === "panel")) continue;
-      const was = expected.get(id)!;
-      const resized = Math.abs(item.width - (was.width ?? 0)) > 0.5 || Math.abs(item.height - (was.height ?? 0)) > 0.5;
-      const shifted = Math.abs(item.x - was.position.x) > 0.5 || Math.abs(item.y - was.position.y) > 0.5;
-      if (resized || shifted) next[id] = { ...next[id], x: item.x, y: item.y, ...(resized ? { width: item.width, height: item.height } : {}) };
-    }
-    return next;
-  }, [nodes, onOpen]);
-  const onResized = useCallback((id: string, placed: Placed) => {
-    onLayoutAction?.(localStorage.getItem(storageKey(session)));
-    keep((items) => {
-    const node = nodes.find((item) => item.id === id);
-    const before = { width: Math.max(node?.width ?? 0, items[id]?.width ?? 0), height: Math.max(node?.height ?? 0, items[id]?.height ?? 0) };
-    const smaller = (placed.width ?? before.width) < before.width - 0.5 || (placed.height ?? before.height) < before.height - 0.5;
-    return withGrown({ ...items, [id]: placed }, smaller ? id : undefined);
-    });
-  }, [keep, withGrown, nodes, onLayoutAction, session]);
-  const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen, onResized));
-  useEffect(() => setShown(drawn(nodes, moved, onOpen, onResized)), [nodes, moved, onOpen, onResized, setShown]);
+  const [shown, setShown, onNodesChange] = useNodesState(drawn(nodes, moved, onOpen));
+  useEffect(() => setShown(drawn(nodes, moved, onOpen)), [nodes, moved, onOpen, setShown]);
   // Only while dragged: a parent cannot be made smaller than a child that grows it.
   const onNodeDragStart = useCallback((_event: unknown, node: Node<Data>, dragged: Node<Data>[]) => {
     const ids = new Set([node.id, ...dragged.map((item) => item.id)]);
-    setShown((items) => items.map((item) => (ids.has(item.id) && item.parentId ? { ...item, expandParent: true } : item)));
+    setShown((items) => items.map((item) => (ids.has(item.id) && item.parentId && item.draggable !== false ? { ...item, expandParent: true } : item)));
   }, [setShown]);
   const onNodeDragStop = useCallback(
     (_event: unknown, node: Node<Data>, dragged: Node<Data>[]) => {
@@ -1022,13 +915,13 @@ export default function SessionCanvas({
       for (const each of dragged.length ? dragged : [node]) {
         const own = shiftOf(each.id);
         const parent = shiftOf(each.parentId);
-        // Moved, a frame or area keeps the size it was made.
+        // Moved, a panel keeps its size.
         next[each.id] = { ...next[each.id], x: each.position.x - own.x + parent.x, y: each.position.y - own.y + parent.y };
       }
-      return withGrown(next);
+      return next;
       });
     },
-    [keep, withGrown, onLayoutAction, session],
+    [keep, onLayoutAction, session],
   );
   const [flow, setFlow] = useState<ReactFlowInstance<Node<Data>> | null>(null);
   const reset = () => {
@@ -1197,6 +1090,19 @@ export default function SessionCanvas({
         >
           <Background gap={24} />
           <Controls showInteractive={false} />
+          <Panel position="top-left">
+            <Button
+              size="compact-xs"
+              variant="default"
+              aria-label="Open Session settings"
+              title={settings.problems?.join("\n")}
+              style={settings.problems ? { borderColor: "var(--mantine-color-red-6)" } : undefined}
+              rightSection={settings.problems || settings.changed > 0 ? <Chips node={settings} /> : undefined}
+              onClick={() => onOpen(settings)}
+            >
+              Session settings
+            </Button>
+          </Panel>
           <Panel position="top-right">
             <Button
               size="compact-xs"

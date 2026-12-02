@@ -679,7 +679,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
   const fixName = (instance: string) => (instance === SETTINGS ? "session settings" : instance);
   // A component opened by its instance: its node, or (not drawn) one standing for it.
   const openInstance = (instance: string) => {
-    const drawn = layout?.nodes.find((item) => item.id === instance);
+    const drawn = instance === SETTINGS ? layout?.settings : layout?.nodes.find((item) => item.id === instance);
     const item = current.components.find((component) => component.instance === instance);
     if (drawn) setOpen(drawn);
     else if (item) setOpen({ id: instance, kind: categoryOf(catalog.components.get(item.component)?.kind) ?? "resource",
@@ -687,7 +687,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
   };
   // The component open in its dialog, as drawn now (written since it was opened, say); one not written:
   // its entry as it would be, with the values it starts from.
-  const openNode = open && (layout?.nodes.find((item) => item.id === open.id) ?? open);
+  const openNode = open && ((open.id === SETTINGS ? layout?.settings : layout?.nodes.find((item) => item.id === open.id)) ?? open);
   const openEntry = useMemo(() => {
     const item = openNode && !openNode.entry ? unwritten.find((each) => each.instance === openNode.id) : undefined;
     if (!openNode || !item) return undefined;
@@ -833,7 +833,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
           }
         >
           <Group align="stretch" wrap="nowrap" style={{ flex: 1, minHeight: 0 }}>
-          <div style={{ flex: 1, minWidth: 0 }}><SessionCanvas key={canvasRevision} session={view.path} nodes={layout.nodes} edges={layout.edges} onOpen={(node) => (node.kind === "role" && node.role ? setRoleOpen(node.role) : setOpen(node))} bar={bar}
+          <div style={{ flex: 1, minWidth: 0 }}><SessionCanvas key={canvasRevision} session={view.path} nodes={layout.nodes} edges={layout.edges} settings={layout.settings} onOpen={(node) => (node.kind === "role" && node.role ? setRoleOpen(node.role) : setOpen(node))} bar={bar}
             wiring={canvasWiring}
             addedFor={addedFor}
             onLayoutAction={(before) => checkpoint(before)}

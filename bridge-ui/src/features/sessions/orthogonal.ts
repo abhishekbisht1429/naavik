@@ -28,8 +28,6 @@ export interface Rect {
   y: number;
   width: number;
   height: number;
-  /** Drawn behind the cards (the run order ribbon). */
-  behind?: boolean;
 }
 
 /** One end of a wire: a pin on `node`'s `side`, which the wire leaves (or enters) straight. */
@@ -392,10 +390,9 @@ function routeOne(wire: Wire, cards: Rect[], frames: Rect[], placed: Run[], marg
   return { points, pinched: violations(points, wire, cards, walls) > 0 };
 }
 
-/** The cards a wire keeps off: all but one its own pin is within, and one drawn behind the cards
- * with either pin over it (a card dragged there: no way to that pin but across it). */
+/** The cards a wire keeps off: all but one it joins inside of (its own pin within it). */
 const cardsFor = (wire: Wire, cards: Rect[]) => cards.filter((card) =>
-  ![wire.from, wire.to].some((end) => (end.node === card.id || card.behind) && inside(end, card)));
+  ![wire.from, wire.to].some((end) => end.node === card.id && inside(end, card)));
 
 /** Each wire routed, in the order given, clear of the cards, its frames
  * crossed once each, apart from the routes placed before it; then nudged

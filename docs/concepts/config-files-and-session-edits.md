@@ -241,8 +241,8 @@ room's **New session** uses `new_session_file`.
 ## In the control room
 
 The control room shows the three as a **session canvas** (`/sessions/PATH`).
-At the top, a **Session settings** node and the hooks that run only around
-the session. Below them, a panel per group of the other components (**This
+Its settings open from **Session settings**, at its top left. At the top,
+the hooks that run only around the session. Below them, a panel per group of the other components (**This
 session** first, right above the steps, with what the session gets without
 writing it: a default instance such as `checkpointer`, or a component a
 dependency pulls in; **Shared**: their entry comes from a fragment, with how
@@ -258,9 +258,7 @@ and what it says, with the step's number on the cut, in the order the graph
 runs them (never reordered on the canvas). A number says where its step
 runs, lights its card when pointed at and shows it when clicked; it is
 ringed red when its step is. A step whose order is known only once its
-config reads is under an **Order pending** break, with a "?". A card dragged
-away takes its cut and number along, and the ribbon keeps its numbered
-place, which finds the card again. The ribbon itself is not dragged.
+config reads is under an **Order pending** break, with a "?".
 
 Every relation is drawn between **pins**:
 
@@ -287,9 +285,11 @@ Pointing at any node or line makes its lines glow and fades the rest. Every
 line has a route of its own (its own point on each box, its own track and
 lane), so no two run along one line; of the orderings tried, the canvas
 keeps the one with the fewest crossings. A step needing a step runs inside
-the frames round both, never out of one and back in. Every node can be dragged, but not out of the frame or
-panel it is in (kept per session in the browser; **Reset layout** forgets
-it). Clicking a node opens its form: what is wrong with it (as its red
+the frames round both, never out of one and back in. The steps and the frames round them
+are laid out with the room their pins and lines need, and not moved one by
+one; the iteration is dragged as one, by its outermost frame. The panels, what
+is in them (never out of its panel) and the hooks around the session are
+dragged (kept per session in the browser; **Reset layout** forgets it). Clicking a node opens its form: what is wrong with it (as its red
 badge says), where it is **Configured in** (the files its entry is read
 from, at its key, or where its first change will write it) and
 **Implemented in** (the Python file defining its class, relative to the
@@ -342,26 +342,20 @@ apply yet, a value still to be filled in, say):
   (the review says the session does not build yet); opened again, it is
   drawn the same way. **Launch** and **New mission** wait until nothing is
   red, naming what to fix.
-- A component never leaves its panel or frame, nor covers a frame's
-  `· before` and `· after` lines. One inserted from a pin (**Insert a new
+- A component never leaves its panel. One inserted from a pin (**Insert a new
   ...** in the pin's dialog: Insert, opened on the pin's category; inserting
   wires the pin) is drawn as near above what it was added for as its panel
   lets it. A panel is sized by what is in it: components moved closer
   tighten it (below its laid-out size), moved apart grow it, nothing in it
-  moving on the canvas. Frames and tier bands are resized by the **+** at
-  their bottom-right corner, shown while the pointer is over them (never
-  smaller than laid out); a frame made larger, or dragged against the edge of the
-  frame round it, takes the frames round it along (a component dragged right
-  or down grows its panel or frame too, never passing its left, top or titles); one made smaller takes in
-  what is in it, a frame in it made smaller too. Lines are drawn as laid out
+  moving on the canvas. Lines are drawn as laid out
   until a component at one of their ends is dragged, or one is dragged onto
   them: those are routed again, at right angles, round the components where
   they are now (never through one, keeping clear of it), leaving and entering
   their pins as before, crossing only the frames round one of their ends and
   each of those once, and kept a lane's width off every other line and off
   the frames' edges. A line with no room for that (a component dropped onto
-  another, or across a frame's edge) is drawn dashed red. Where things were moved
-  and how large they were made is kept per session until **Reset layout**.
+  another, or over the iteration) is drawn dashed red. Where things were moved
+  is kept per session until **Reset layout**.
 - Pointed at or focused, a pin says what it is: a needs pin its dependency,
   category, what it is for and what fills it; a spare output what its component
   provides; an output which dependency of which component it fills; a key pin the keys it reads or writes and the component at the

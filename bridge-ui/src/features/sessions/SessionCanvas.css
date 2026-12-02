@@ -1,21 +1,3 @@
-/* A frame's or panel's resize control: a plus at its bottom-right corner,
-   shown only while the pointer is over it. */
-.react-flow__resize-control.canvas-grow {
-  opacity: 0;
-  transition: opacity 120ms;
-  background: transparent;
-  border: none;
-  width: 18px;
-  height: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--mantine-color-dimmed);
-}
-.react-flow__node:hover .react-flow__resize-control.canvas-grow,
-.react-flow__resize-control.canvas-grow:focus-visible {
-  opacity: 1;
-}
 /* A pin pointed at a little past its mark (never as far as a neighbour's):
    the mark, and where its wire meets it, stay as they are. */
 .canvas-pin::before {
@@ -68,8 +50,7 @@
   text-align: center;
   text-transform: uppercase;
 }
-button.run-number,
-button.run-place {
+button.run-number {
   position: absolute;
   display: flex;
   align-items: center;
@@ -92,14 +73,4 @@ button.run-number[data-problem] {
 }
 button.run-number:focus-visible {
   box-shadow: inset 0 0 0 2px var(--run-number-lit);
-}
-/* A card's empty place, seen when it was dragged away. */
-button.run-place {
-  left: 4px;
-  right: 4px;
-  padding: 0;
-  background: transparent;
-  border: 1px dashed var(--mantine-color-gray-6);
-  border-radius: var(--mantine-radius-sm);
-  opacity: 0.55;
 }
