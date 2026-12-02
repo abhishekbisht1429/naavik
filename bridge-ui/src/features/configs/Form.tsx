@@ -101,13 +101,13 @@ function Meta({ props, path, scalar, schema }: { props: FormProps; path: Path; s
           from {from}
         </Badge>
       )}
-      {schema?.description && (
-        <Text size="xs" c="dimmed">
-          {schema.description}
-        </Text>
-      )}
     </Group>
   );
+}
+
+/** What a field means (its schema's `description`), where no input carries it. */
+function FieldHelp({ text }: { text?: string }) {
+  return text ? <Text size="xs" c="dimmed">{text}</Text> : null;
 }
 
 function Controls({ props, path }: { props: FormProps; path: Path }) {
@@ -149,6 +149,7 @@ function ScalarField({ props, path, scalar }: { props: FormProps; path: Path; sc
   const error = errors.length ? errors.map((problem) => problem.message).join("; ") : undefined;
   const choices = choicesOf(schema);
   const name = String(path[path.length - 1]);
+  const help = schema?.description;
   let widget;
   if (choices) {
     const options = choices.map((choice) => scalarOf(choice)).filter((option) => option !== null);
@@ -156,6 +157,7 @@ function ScalarField({ props, path, scalar }: { props: FormProps; path: Path; sc
       <Select
         size="xs"
         aria-label={address}
+        description={help}
         data={options.map((option) => option.text)}
         value={text}
         error={error}
@@ -169,6 +171,7 @@ function ScalarField({ props, path, scalar }: { props: FormProps; path: Path; sc
     widget = (
       <Switch
         aria-label={address}
+        description={help}
         checked={text.toLowerCase() === "true"}
         error={error}
         onChange={(event) => set(String(event.currentTarget.checked), "bool")}
@@ -181,6 +184,7 @@ function ScalarField({ props, path, scalar }: { props: FormProps; path: Path; sc
           size="xs"
           ff="monospace"
           aria-label={address}
+          description={help}
           value={text}
           error={error}
           style={{ flex: 1 }}
@@ -243,6 +247,7 @@ function YamlField({ props, path, node }: { props: FormProps; path: Path; node: 
         autosize
         minRows={1}
         aria-label={address}
+        description={schemaFor(props, path)?.description}
         value={override?.value_yaml ?? yamlOf(node)}
         error={errors.length ? errors.map((problem) => problem.message).join("; ") : undefined}
         onChange={(event) => props.onOverride({ path: address, value_yaml: event.currentTarget.value })}
@@ -268,6 +273,7 @@ function Field({ props, path, node }: { props: FormProps; path: Path; node: Conf
       <Paper withBorder p="xs">
         <Stack gap={4}>
           <Text size="sm" ff="monospace" fw={600}>{String(path[path.length - 1])}</Text>
+          <FieldHelp text={schema.description} />
           <Text size="xs" c="dimmed">
             {empty ? "No settings added yet." : `This value is ${yamlOf(node)}; its settings need named fields.`}
           </Text>
@@ -304,6 +310,7 @@ function UnsetField({ props, path, field, required, focus = false }: {
   const structured = "properties" in field || (field.default !== undefined && scalarOf(field.default) === null);
   const shown = field.default === undefined ? "" : scalarOf(field.default)?.text ?? JSON.stringify(field.default);
   const error = required ? "required" : undefined;
+  const help = resolvedField.description ?? field.description;
   const label = (
     <Group gap={6}>
       <Text size="xs" ff="monospace" fw={600}>{name}</Text>
@@ -318,7 +325,7 @@ function UnsetField({ props, path, field, required, focus = false }: {
         onClick={() => props.onOverride({ path: address, value_yaml: "{}" })}>
         Add fields
       </Button>
-      {field.description && <Text size="xs" c="dimmed">{field.description}</Text>}
+      <FieldHelp text={help} />
     </Stack>
   );
   const choices = choicesOf(field)?.map((choice) => scalarOf(choice)).filter((option) => option !== null)
@@ -327,13 +334,12 @@ function UnsetField({ props, path, field, required, focus = false }: {
     return (
       <Stack gap={2}>
         {label}
-        <Select size="xs" aria-label={address} data={choices.map((option) => option.text)} value={null} placeholder={shown} error={error}
-          autoFocus={focus}
+        <Select size="xs" aria-label={address} description={help} data={choices.map((option) => option.text)} value={null}
+          placeholder={shown} error={error} autoFocus={focus}
           onChange={(value) => {
             const chosen = choices.find((option) => option.text === value);
             if (chosen) setScalar(chosen.text, chosen.tag as Tag);
           }} />
-        {field.description && <Text size="xs" c="dimmed">{field.description}</Text>}
       </Stack>
     );
   }
@@ -347,15 +353,16 @@ function UnsetField({ props, path, field, required, focus = false }: {
     <Stack gap={2}>
       {label}
       {structured ? (
-        <Textarea size="xs" ff="monospace" autosize minRows={1} aria-label={address} value={text} placeholder={shown} error={error}
+        <Textarea size="xs" ff="monospace" autosize minRows={1} aria-label={address} description={help} value={text}
+          placeholder={shown} error={error}
           autoFocus={focus}
           onChange={(event) => setText(event.currentTarget.value)} {...keys} />
       ) : (
-        <TextInput size="xs" ff="monospace" aria-label={address} value={text} placeholder={shown} error={error}
+        <TextInput size="xs" ff="monospace" aria-label={address} description={help} value={text}
+          placeholder={shown} error={error}
           autoFocus={focus}
           onChange={(event) => setText(event.currentTarget.value)} {...keys} />
       )}
-      {field.description && <Text size="xs" c="dimmed">{field.description}</Text>}
     </Stack>
   );
 }
@@ -390,12 +397,13 @@ function Unset({ props, path, node }: { props: FormProps; path: Path; node: Conf
           <Group gap={6}>
             {offered.map(([key, field]) => {
               const target = [...path, key];
-              return (
+              const add = (
                 <Button
                   key={key}
                   size="compact-xs"
                   variant="default"
                   ff="monospace"
+                  aria-description={field.description}
                   onClick={() =>
                     "properties" in field
                       ? props.onOverride({ path: addressOf(target), value_yaml: "{}" })
@@ -405,6 +413,9 @@ function Unset({ props, path, node }: { props: FormProps; path: Path; node: Conf
                   + {key}
                 </Button>
               );
+              return field.description
+                ? <Tooltip key={key} label={field.description} multiline w={280} openDelay={150}>{add}</Tooltip>
+                : add;
             })}
           </Group>
         </Stack>
@@ -475,6 +486,7 @@ function Section({ props, path, node }: { props: FormProps; path: Path; node: Co
           <Controls props={props} path={path} />
         </Group>
       </Group>
+      <FieldHelp text={schemaFor(props, path)?.description} />
       <Collapse expanded={open}>
         <Fields props={props} path={path} node={node} />
       </Collapse>
