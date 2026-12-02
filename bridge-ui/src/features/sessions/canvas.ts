@@ -110,6 +110,8 @@ export const STRIP_WIDTH = 34;
 const STRIP_GAP = 18;
 const STRIP_ROOM = STRIP_WIDTH + STRIP_GAP;
 export const MARKER = 22;
+/** The room at the strip's top its title ("Run", "order", a line each) takes, above the first marker. */
+export const STRIP_TITLE = 24;
 
 /** A key line's track beside the steps: `TRACK_START + track * TRACK_GAP` right of them. */
 export const TRACK_START = 22;
@@ -520,8 +522,11 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
     orderUnknown: uncertainSteps.has(name) ? "Order known once its config reads." : byName.get(name)?.unplaced }));
   const stepWidth = Math.max(MIN_WIDTH, ...stepNodes.map((node) => boxWidth(node.label, node.component)));
   const trackRoom = tracksCount ? TRACK_START + (tracksCount - 1) * TRACK_GAP + 14 : 0;
+  // The strip's title above its first marker, level with the first step's middle: the steps lower
+  // when the room above them is short of it.
+  const titleRoom = stepNodes.length ? Math.max(0, STRIP_TITLE + MARKER / 2 + 4 - roomAbove - boxHeight(stepNodes[0]!) / 2) : 0;
   const stepsHeight = stepNodes.reduce((sum, node) => sum + boxHeight(node), 0) + gapHeights.reduce((sum, gap) => sum + gap, 0)
-    + roomAbove + roomBelow;
+    + roomAbove + titleRoom + roomBelow;
   const sizes: { width: number; height: number }[] = [];
   // The steps, their tracks right of them and the run order strip: what is in the middle.
   const stepsBlock = stepWidth + trackRoom + STRIP_ROOM;
@@ -553,7 +558,9 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   });
   // The steps and their tracks in the middle, the run order strip right of them.
   const x = around ? around.x + (around.width - stepsBlock) / 2 : shift;
-  y += roomAbove;
+  // The strip from the top of the room above the steps (its title there), the steps under that room.
+  const stripTop = y;
+  y += roomAbove + titleRoom;
   const known = steps.filter((name) => !uncertain(name));
   const stepsTop = y;
   stepNodes.forEach((node, at) => {
@@ -572,9 +579,9 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
   if (steps.length) {
     nodes.push({
       id: RUN_ORDER, kind: "run-order", label: "Run order", changed: 0, parent,
-      x: stripX, y: stepsTop, width: STRIP_WIDTH, height: stepsBottom - stepsTop,
+      x: stripX, y: stripTop, width: STRIP_WIDTH, height: stepsBottom - stripTop,
       markers: steps.map((name) => ({
-        step: name, y: middleOf(name) - stepsTop,
+        step: name, y: middleOf(name) - stripTop,
         ...(uncertain(name) ? { number: null, reason: (uncertainSteps.has(name) ? "Order known once its config reads." : byName.get(name)?.unplaced) ?? "" }
           : { number: known.indexOf(name) + 1 }),
       })),

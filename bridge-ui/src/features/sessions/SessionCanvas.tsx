@@ -297,22 +297,22 @@ const RunOrderContext = createContext<{ lit: string | null; point: (step: string
 
 const ordinal = (number: number) => `${number}${["th", "st", "nd", "rd"][number % 100 >= 11 && number % 100 <= 13 ? 0 : Math.min(number % 10, 4) % 4] ?? "th"}`;
 
-/** A step's order pin, on its right: its number (`?` while its order is pending). */
+/** The size of a step's order pin. */
+const ORDER_PIN = 10;
+
+/** A step's order pin, on its right: a dot where its wire to the strip leaves (the number is on the
+ * strip's marker); none while its order is pending (no wire). */
 function OrderPin({ node }: { node: CanvasNode }) {
   const context = useContext(RunOrderContext);
-  const pending = node.runOrder === null;
+  if (node.runOrder === null || node.runOrder === undefined) return null;
   const lit = context?.lit === node.id;
   return (
-    <div aria-label={pending ? `${node.id}: order pending` : `${node.id} runs ${ordinal(node.runOrder!)}`}
+    <div role="img" aria-label={`${node.id} runs ${ordinal(node.runOrder)}`}
       style={{
-        position: "absolute", right: -MARKER / 2 + 2, top: node.height / 2, transform: "translateY(-50%)", zIndex: 3,
-        width: MARKER - 6, height: MARKER - 6, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center",
-        fontSize: 10, fontWeight: 700, background: pending ? "var(--mantine-color-body)" : lit ? ORDER_COLOUR : "var(--mantine-color-body)",
-        color: pending ? "var(--mantine-color-dimmed)" : lit ? "white" : ORDER_COLOUR,
-        border: `2px ${pending ? "dashed" : "solid"} ${pending ? "var(--mantine-color-gray-5)" : ORDER_COLOUR}`,
-      }}>
-      {pending ? "?" : node.runOrder}
-    </div>
+        position: "absolute", right: -ORDER_PIN / 2, top: node.height / 2, transform: "translateY(-50%)", zIndex: 3,
+        width: ORDER_PIN, height: ORDER_PIN, borderRadius: "50%", background: ORDER_COLOUR,
+        boxShadow: lit ? "0 0 0 3px var(--mantine-color-pink-2)" : undefined,
+      }} />
   );
 }
 
@@ -362,6 +362,10 @@ function RunOrder({ data }: NodeProps<Node<Data>>) {
   return (
     <div role="group" aria-label="Run order" style={{ position: "relative", width: node.width, height: node.height }}>
       <Handles />
+      <Text aria-hidden c="dimmed" fw={600} style={{ position: "absolute", top: 0, left: "50%", transform: "translateX(-50%)",
+        fontSize: 9, lineHeight: 1.15, textAlign: "center", textTransform: "uppercase", letterSpacing: 0.3 }}>
+        Run<br />order
+      </Text>
       {/* The line down, through the numbered ones. */}
       {known.length > 0 && (
         <div aria-hidden style={{ position: "absolute", left: "50%", top: known[0]!.y, height: known.at(-1)!.y - known[0]!.y,

@@ -14,7 +14,7 @@ import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
 import { keysSummary } from "./SessionCanvas";
-import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, FOOT, FRAME_HEAD, sessionsSharing, SETTINGS, tierTitle, componentProblems } from "./canvas";
+import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, FOOT, FRAME_HEAD, MARKER, sessionsSharing, SETTINGS, STRIP_TITLE, tierTitle, componentProblems } from "./canvas";
 import { crossings, overlaps, type Point } from "./routes";
 import { scopeOf } from "./SessionPage";
 import { sessionConfigSchema } from "../configs/catalog";
@@ -131,6 +131,8 @@ describe("the canvas laid out", () => {
     expect(strip).toMatchObject({ kind: "run-order", parent: byId.get("train")!.parent });
     expect(strip.x).toBeGreaterThan(steps[0]!.x + steps[0]!.width);
     expect(strip.markers!.map((marker) => [marker.step, marker.number])).toEqual([["train", 1], ["evaluate", 2]]);
+    // Its title above the first marker, with room of its own.
+    expect(strip.markers![0]!.y - MARKER / 2).toBeGreaterThanOrEqual(STRIP_TITLE);
     expect(steps.map((item) => item.runOrder)).toEqual([1, 2]);
     // Each wire leaves its step's right side level with its marker.
     for (const [at, step] of steps.entries()) {
@@ -1109,12 +1111,12 @@ test("the run order strip numbers the steps as they run; a marker pointed at lig
   localStorage.clear();
   renderAt(`/sessions/${FILE}`, bridge());
   await canvasNode("train");
-  // The markers: a list in run order, each focusable, saying where its step runs; the same number on each step's pin.
+  // The markers: a list in run order, each focusable, saying where its step runs, numbered; each step's pin a plain dot.
   const markers = within(screen.getByRole("list", { name: "Steps in run order" })).getAllByRole("button");
   expect(markers.map((marker) => marker.getAttribute("aria-label"))).toEqual(["train runs 1st, before evaluate", "evaluate runs 2nd, after train"]);
   expect(markers.map((marker) => marker.textContent)).toEqual(["1", "2"]);
-  expect(screen.getByLabelText("train runs 1st").textContent).toBe("1");
-  expect(screen.getByLabelText("evaluate runs 2nd").textContent).toBe("2");
+  expect(screen.getByLabelText("train runs 1st").textContent).toBe("");
+  expect(screen.getByLabelText("evaluate runs 2nd").textContent).toBe("");
   const card = () => document.querySelector<HTMLElement>('.react-flow__node[data-id="evaluate"]')!;
   fireEvent.mouseEnter(markers[1]!);
   await waitFor(() => expect(card().style.outline).toContain("yellow"));

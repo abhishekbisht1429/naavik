@@ -253,15 +253,16 @@ inside a frame per iteration hook (a **before** bar where its callback runs
 before the steps, an **after** bar where it runs after them; which hook
 wraps which, the frames show), the outermost frame the hook called first,
 the frames of each tier inside a band naming it. The run order is a
-**Run order** strip right of the steps: a numbered marker per step, in the
-order the graph runs them (never reordered on the canvas), each wired from an
-order pin on its step's right showing the same number. Order wires have a
+**Run order** strip right of the steps, titled above its first marker: a
+numbered marker per step, in the order the graph runs them (never reordered
+on the canvas), each wired from a plain order pin on its step's right (the
+number is on the marker only). Order wires have a
 colour of their own and no arrowhead (they say which number a step is, not
 that a value passes on); they are drawn light until their step or marker is
 pointed at, and **Order wires** in the toolbar hides them, keeping the
 numbers. A marker says where its step runs and shows the step when clicked;
 a step whose order is known only once its config reads is under an **Order
-pending** break, unnumbered, with no wire. The strip is dragged and kept
+pending** break, unnumbered, with no wire or pin. The strip is dragged and kept
 like a step.
 
 Every relation is drawn between **pins**:
