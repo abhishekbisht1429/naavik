@@ -254,6 +254,7 @@ function Review({
   saving,
   saveError,
   onSave,
+  reloadFailed,
   fixFirst = [],
   onDiscard,
   onReset,
@@ -273,6 +274,8 @@ function Review({
   saving: boolean;
   saveError: Parameters<typeof ErrorPanel>[0]["error"] | null;
   onSave: () => void;
+  /** Saved, but the session could not be read again: to read it again. */
+  reloadFailed?: () => void;
   /** Components marked red: saved as they are, said so. */
   fixFirst?: string[];
   onDiscard: () => void;
@@ -358,6 +361,14 @@ function Review({
         </Stack>
       )}
       {saveError && <ErrorPanel error={saveError} title="Nothing was saved" />}
+      {reloadFailed && (
+        <Alert color="orange" title="Saved, but the session could not be read again">
+          <Group justify="space-between">
+            <Text size="sm">The canvas shows the saved edit until the session is read again.</Text>
+            <Button size="xs" variant="light" onClick={reloadFailed}>Read again</Button>
+          </Group>
+        </Alert>
+      )}
       {plan?.writable && !waiting && (fixFirst.length > 0 || !plan.saveable) && (
         <Text size="sm" c="orange" aria-label="Saved with problems">
           You can save this unfinished session. Fix its issues before launching.
@@ -366,10 +377,10 @@ function Review({
       <Group justify="space-between">
         <Switch size="xs" label="Show source" checked={source} onChange={(event) => setSource(event.currentTarget.checked)} />
         <Group gap="xs">
-          <Button size="xs" variant="default" onClick={onDiscard}>
+          <Button size="xs" variant="default" onClick={onDiscard} disabled={saving || reloadFailed !== undefined}>
             Discard
           </Button>
-          <Button size="xs" onClick={onSave} loading={saving} disabled={waiting || !plan?.writable}>
+          <Button size="xs" onClick={onSave} loading={saving} disabled={waiting || !plan?.writable || reloadFailed !== undefined}>
             Save
           </Button>
         </Group>
@@ -387,7 +398,15 @@ function Review({
   );
 }
 
-function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
+/** The changes one save wrote: taken out of the edit once the session is read again. */
+interface SavedEdit {
+  overrides: Override[];
+  scopes: Record<string, Scope>;
+  moves: Move[];
+  includes: string[];
+}
+
+function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{ isError: boolean }> }) {
   const [changesOpen, setChangesOpen] = useState(true);
   const [overrides, setOverrides] = useState<Override[]>([]);
   const [scopes, setScopes] = useState<Record<string, Scope>>({});
@@ -397,6 +416,12 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const [addedFor, setAddedFor] = useState<Record<string, string>>({});
   const [history, setHistory] = useState<{ past: EditSnapshot[]; future: EditSnapshot[] }>({ past: [], future: [] });
   const [canvasRevision, setCanvasRevision] = useState(0);
+  // After a save: its edit stays drawn until the saved session's view and graph are both read again.
+  // `from`: the view it was saved from, which the edit's requests keep until then (none asked again).
+  const [reloading, setReloading] = useState<{ saved: SavedEdit; from: ConfigView; failed: boolean } | null>(null);
+  // The edit as it is now, read once a save's reload ends (what was changed meanwhile is kept).
+  const latest = useRef<SavedEdit>({ overrides, scopes, moves, includes });
+  latest.current = { overrides, scopes, moves, includes };
   const checkpointQueued = useRef(false);
   const layoutKey = `naavik.canvas.v1:${view.path}`;
   const snapshot = (layout = localStorage.getItem(layoutKey)): EditSnapshot =>
@@ -470,7 +495,8 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const { catalog } = useCatalog(view.session);
   const queries = useQueryClient();
 
-  const sources = useMemo(() => view.sources.map(({ path, sha256 }) => ({ path, sha256 })), [view]);
+  const sourcesFrom = reloading?.from ?? view;
+  const sources = useMemo(() => sourcesFrom.sources.map(({ path, sha256 }) => ({ path, sha256 })), [sourcesFrom]);
   const edit = useMemo(() => ({ base_file: view.path, sources, overrides, includes }), [view, sources, overrides, includes]);
   const request = useMemo(
     () => ({
@@ -493,6 +519,8 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
   const edited = useDomainPost("/api/v1/session-edits/execution-graph", editing ? settledEdit : null);
   const drawnGraph = editing && edited.data && resolved.data ? edited.data : graph.data;
   const drawnFrom = drawnGraph === graph.data ? view : current;
+  // The saved session's graph not read: the canvas says so only while it would draw that graph (not an edit's).
+  const graphError = drawnGraph === graph.data ? graph.error : null;
 
   const onOverride = (override: Override) => { checkpoint(); setOverrides((items) => withOverride(items, override)); };
   const onReset = (address: string) => { checkpoint(); setOverrides((items) => withoutOverride(items, address)); };
@@ -566,17 +594,34 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
     setMoves([]);
     setIncludes([]);
   };
-  const onSave = () =>
+  /** Read the saved session again, its view and graph together; then take what `saved` wrote out of the
+   * edit. Until then the edit stays drawn; a failed read keeps it, to be read again. */
+  const reload = async (saved: SavedEdit, from: ConfigView) => {
+    setReloading({ saved, from, failed: false });
+    for (const key of FILE_QUERIES) void queries.invalidateQueries({ queryKey: [key] });
+    // Other sessions' graphs (a saved file may be shared): read again when next shown.
+    void queries.invalidateQueries({ queryKey: ["/api/v1/sessions/{path}/execution-graph"], refetchType: "none" });
+    const [read, drawn] = await Promise.all([onSaved(), graph.refetch()]);
+    if (read.isError || drawn.isError) {
+      setReloading({ saved, from, failed: true });
+      return;
+    }
+    const now = latest.current;
+    const left = now.overrides.filter((item) => !saved.overrides.includes(item));
+    setOverrides(left);
+    // A scope stays while a change left is under it, or it was chosen after the save.
+    setScopes(Object.fromEntries(Object.entries(now.scopes).filter(([entry, scope]) =>
+      saved.scopes[entry] !== scope || left.some((item) => under(item.path, entry)))));
+    setMoves(now.moves.filter((item) => !saved.moves.includes(item)));
+    setIncludes(now.includes.filter((file) => !saved.includes.includes(file)));
+    setHistory({ past: [], future: [] });
+    setReloading(null);
+  };
+  const onSave = () => {
+    const saved = { overrides, scopes, moves, includes };
     // Saved whatever the checks say: a session may be finished later.
-    save.mutate({ ...request, allow_invalid_sessions: true }, {
-      onSuccess: () => {
-        discard();
-        setHistory({ past: [], future: [] });
-        for (const key of FILE_QUERIES) void queries.invalidateQueries({ queryKey: [key] });
-        void queries.invalidateQueries({ queryKey: ["/api/v1/sessions/{path}/execution-graph"] });
-        onSaved();
-      },
-    });
+    save.mutate({ ...request, allow_invalid_sessions: true }, { onSuccess: () => void reload(saved, view) });
+  };
 
   // The edit's components not drawn: only while the edit cannot be planned at all (drawn as last planned).
   const notDrawn = useMemo(
@@ -648,9 +693,10 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
         plan={planned.error ? undefined : planned.data}
         waiting={waiting}
         refused={planned.error}
-        saving={save.isPending}
+        saving={save.isPending || (reloading !== null && !reloading.failed)}
         saveError={save.error}
         onSave={onSave}
+        reloadFailed={reloading?.failed ? () => void reload(reloading.saved, reloading.from) : undefined}
         fixFirst={[...faulty.keys()].map(fixName)}
         onDiscard={discard}
         onReset={onReset}
@@ -749,15 +795,15 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
           </Group>
         </Alert>
       )}
-      {graph.error ? (
+      {graphError ? (
         <>
           <Group gap="sm">{bar}</Group>
           <Alert color="red" title="Could not open the canvas">
-            <Text size="sm">{issueSummary(graph.error.message)}</Text>
-            {(issueSummary(graph.error.message) !== graph.error.message || graph.error.problems.length > 0) && (
+            <Text size="sm">{issueSummary(graphError.message)}</Text>
+            {(issueSummary(graphError.message) !== graphError.message || graphError.problems.length > 0) && (
               <details><summary>Technical details</summary>
-                {issueSummary(graph.error.message) !== graph.error.message && <Text size="xs">{graph.error.message}</Text>}
-                {graph.error.problems.map((problem, index) => <Text key={index} size="xs">{problem.message}</Text>)}
+                {issueSummary(graphError.message) !== graphError.message && <Text size="xs">{graphError.message}</Text>}
+                {graphError.problems.map((problem, index) => <Text key={index} size="xs">{problem.message}</Text>)}
               </details>
             )}
           </Alert>
@@ -900,5 +946,5 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => void }) {
 
 export function SessionPage({ file }: { file: string }) {
   const view = useDomain("/api/v1/configs/{path}", { params: { path: { path: file } } }, { refetchOnWindowFocus: false });
-  return <Loading query={view}>{(data) => <Session view={data} onSaved={() => void view.refetch()} />}</Loading>;
+  return <Loading query={view}>{(data) => <Session view={data} onSaved={() => view.refetch()} />}</Loading>;
 }

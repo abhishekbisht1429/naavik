@@ -462,7 +462,7 @@ const VIEW = {
 
 const posted = (sent: (Sent & { url: URL })[], path: string) => sent.filter((item) => item.method === "POST" && item.url.pathname === path);
 
-function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | undefined) {
+function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | Promise<Response> | undefined) {
   const bridge = fakeBridge((url, sent) => (url.pathname === "/api/v1/meta" ? json(META) : answer(url, sent)));
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -700,6 +700,76 @@ test("the session settings offer what a session_config may hold: how long it run
       { override: { path: "session_config.max_iterations", value: { text: "1000", tag: "int" } }, scope: "this_session" },
     ]),
   );
+}, 15_000);
+
+/** A component the edit adds to the graph (drawn only from the edit's graph, or once saved). */
+const WITH_PROBE = { ...GRAPH, nodes: [...GRAPH.nodes, node("probe", "hook", "probe_hook", { tier: "default" })] };
+
+/** The bridge for a save: the edit's graph draws `probe`; once saved, the session's view and graph are
+ * read again only when `reread` lets them (or answered by `failed` first, once each, when given). */
+function savingBridge(reread: Promise<void>, failed?: Response) {
+  let saved = false;
+  let failing = failed !== undefined;
+  const base = describing();
+  return (url: URL, sent: Sent): Response | Promise<Response> | undefined => {
+    if (url.pathname === "/api/v1/session-edits/execution-graph") return json(WITH_PROBE);
+    if (url.pathname === "/api/v1/session-edits" && sent.method === "POST") saved = true;
+    const after = (answer: () => Response) => reread.then(() => {
+      if (failing && url.pathname.endsWith("/execution-graph")) { failing = false; return failed!.clone(); }
+      return answer();
+    });
+    if (saved && url.pathname === `/api/v1/configs/${FILE}`) return after(() => json(VIEW));
+    if (saved && url.pathname === `/api/v1/sessions/${FILE}/execution-graph`) return after(() => json(WITH_PROBE));
+    return base(url, sent);
+  };
+}
+
+/** Edit the session settings so the Changes window opens, and wait for the edit's graph to be drawn. */
+async function editAndSeeProbe() {
+  fireEvent.click(await canvasNode("Session settings"));
+  const settings = await screen.findByRole("dialog");
+  fireEvent.click(await within(settings).findByRole("button", { name: "+ max_iterations" }));
+  const iterations = await within(settings).findByLabelText("session_config.max_iterations");
+  fireEvent.change(iterations, { target: { value: "1000" } });
+  fireEvent.blur(iterations);
+  fireEvent.click(within(settings).getByRole("button", { name: "Done" }));
+  await canvasNode("probe");
+  const changes = await screen.findByRole("region", { name: "Changes" });
+  await waitFor(() => expect((within(changes).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false));
+  return changes;
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 600));
+
+test("a saved edit stays drawn until the saved session is read again, then its changes are gone", async () => {
+  let reread!: () => void;
+  const { sent } = renderAt(`/sessions/${FILE}`, savingBridge(new Promise((resolve) => { reread = resolve; })));
+  const changes = await editAndSeeProbe();
+  fireEvent.click(within(changes).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(posted(sent, "/api/v1/session-edits")).toHaveLength(1));
+  await tick();
+  // Saved, the session not read again yet: the edit is still drawn, its Changes waiting.
+  expect(screen.getByLabelText("Open probe", { selector: "button" })).toBeTruthy();
+  expect((within(changes).getByRole("button", { name: "Discard" }) as HTMLButtonElement).disabled).toBe(true);
+  reread();
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Changes" })).toBeNull());
+  expect(screen.getByLabelText("Open probe", { selector: "button" })).toBeTruthy();
+  expect(posted(sent, "/api/v1/session-edits")).toHaveLength(1);
+}, 15_000);
+
+test("a saved session that cannot be read again keeps the edit drawn until it is read again", async () => {
+  const { sent } = renderAt(`/sessions/${FILE}`,
+    savingBridge(Promise.resolve(), json({ code: "internal", message: "busy", problems: [] }, 500)));
+  const changes = await editAndSeeProbe();
+  fireEvent.click(within(changes).getByRole("button", { name: "Save" }));
+  const failed = await within(changes).findByText("Saved, but the session could not be read again", {}, { timeout: 4000 });
+  expect(failed).toBeTruthy();
+  expect(screen.getByLabelText("Open probe", { selector: "button" })).toBeTruthy();
+  expect((within(changes).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(within(changes).getByRole("button", { name: "Read again" }));
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Changes" })).toBeNull());
+  expect(screen.getByLabelText("Open probe", { selector: "button" })).toBeTruthy();
+  expect(posted(sent, "/api/v1/session-edits")).toHaveLength(1);
 }, 15_000);
 
 describe("a session_config's schema", () => {
