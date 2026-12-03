@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { type OperationRequest, useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
+import { WalltimeInput } from "../../ui/DurationInputs";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { OperationAction } from "../operations/OperationAction";
 import { keepChoices, type LaunchChoices, NO_CHOICES, readChoices } from "./launchChoices";
@@ -71,14 +72,12 @@ function Choices({ repository, session, onLaunch, onClose }: {
       <Select label="Host" placeholder={defaults?.host ?? pending} clearable searchable
         description={chosen.host ? undefined : defaults && HOST_FROM[defaults.host_from]} inputWrapperOrder={["label", "input", "description"]} data={names ?? (choices.host ? [choices.host] : [])}
         value={chosen.host} onChange={(host) => change({ host })} />
-      <Group grow align="start">
-        <NumberInput label="GPUs" placeholder={gpus} description={defaults && source(chosen.gpus !== null, gpus, defaults.gpus === null ? "all of it is held until the session ends" : projects(true))}
+      <NumberInput label="GPUs" placeholder={gpus} description={defaults && source(chosen.gpus !== null, gpus, defaults.gpus === null ? "all of it is held until the session ends" : projects(true))}
           inputWrapperOrder={["label", "input", "description"]} min={0} allowDecimal={false} allowNegative={false}
           value={chosen.gpus ?? ""} onChange={(value) => change({ gpus: typeof value === "number" ? value : null })} />
-        <TextInput label="Walltime" placeholder={walltime}
-          description={defaults && `${source(chosen.walltime !== null, walltime, projects(defaults.walltime !== null))} (HH:MM:SS)`} inputWrapperOrder={["label", "input", "description"]}
-          value={chosen.walltime ?? ""} onChange={(event) => change({ walltime: event.currentTarget.value.trim() || null })} />
-      </Group>
+      <WalltimeInput label="Time limit" unlimited={walltime}
+        description={defaults && `The longest it may run. ${source(chosen.walltime !== null, walltime, projects(defaults.walltime !== null))}`}
+        value={chosen.walltime} onChange={(value) => change({ walltime: value ?? null })} />
       <Select label="Code" placeholder={code} clearable value={chosen.code_from}
         description={defaults && source(chosen.code_from !== null, code, "code_to_run of the project, unless the host still says it")} inputWrapperOrder={["label", "input", "description"]}
         data={Object.entries(CODE).map(([value, label]) => ({ value, label }))}

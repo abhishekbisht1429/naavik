@@ -4,11 +4,12 @@
  * YAML (`code`, `code_transfer`, ...). Each changes the draft through
  * `draft`'s pure functions; what is wrong with it is preview's to say. */
 
-import { Accordion, ActionIcon, Button, Group, MultiSelect, NumberInput, Select, Stack, Text, TextInput, Textarea } from "@mantine/core";
+import { Accordion, Button, Group, MultiSelect, NumberInput, Stack, Text, TextInput, Textarea } from "@mantine/core";
 import { lazy, Suspense, useState } from "react";
 import { parse, stringify } from "yaml";
 
 import { useDomain } from "../../api/hooks";
+import { AmountInput, WalltimeInput } from "../../ui/DurationInputs";
 import {
   engineOptionsOf,
   type Job,
@@ -16,6 +17,8 @@ import {
   type Recipe,
   RESOURCE_KEYS,
   recipeSessionsOf,
+  valueOf,
+  valueText,
   withBaseKey,
   withJobKey,
   withJobRemoved,
@@ -37,6 +40,7 @@ export function MissionFields({ mission, change }: { mission: Mission; change: C
     <Group align="start" grow aria-label="The mission">
       <TextInput
         label="Name"
+        withAsterisk
         description="mission ids are <name>-<time>-<commit>"
         defaultValue={String(mission.name ?? "")}
         onChange={(event) => {
@@ -58,73 +62,163 @@ export function MissionFields({ mission, change }: { mission: Mission; change: C
   );
 }
 
-/** A job's name, resources and limits; removing it. */
-export function JobFields({ name, job, change }: { name: string; job: Job; change: Change }) {
-  const resources = job.per_experiment ?? {};
-  const missing = RESOURCE_KEYS.filter((key) => !(key in resources));
+/** A job's name and limits; removing it. */
+export function JobFields({ name, change }: { name: string; change: Change }) {
   const [renamed, setRenamed] = useState(name);
   return (
-    <Stack gap="xs">
-      <Group gap="xs" align="end">
-        <TextInput
-          size="xs"
-          label="job"
-          value={renamed}
-          onChange={(event) => setRenamed(event.currentTarget.value)}
-          onBlur={() => change((current) => withJobRenamed(current, name, renamed.trim()))}
-        />
-        <NumberInput
-          size="xs"
-          w={170}
-          label="At most at once"
-          placeholder="no limit"
-          min={1}
-          allowDecimal={false}
-          value={typeof job.max_parallel_experiments === "number" ? job.max_parallel_experiments : ""}
-          onChange={(value) => change((current) => withJobKey(current, name, "max_parallel_experiments", value === "" ? undefined : Number(value)))}
-        />
-        <TextInput
-          size="xs"
-          w={150}
-          label="Stop grace period"
-          placeholder="120s"
-          defaultValue={typeof job.stop_grace_period === "string" ? job.stop_grace_period : ""}
-          onChange={(event) => {
-            const text = event.currentTarget.value;
-            change((current) => withJobKey(current, name, "stop_grace_period", text === "" ? undefined : text));
-          }}
-        />
-        <Button size="compact-xs" variant="subtle" color="red" tt="none" onClick={() => change((current) => withJobRemoved(current, name))}>
-          Remove job {name}
-        </Button>
-      </Group>
-      {missing.length > 0 && (
-        <Select
-          size="xs"
-          w={200}
-          aria-label={`Give each experiment of ${name}`}
-          placeholder="+ a resource"
-          data={[...missing]}
-          value={null}
-          onChange={(key) => key && change((current) => withPerExperiment(current, name, key, ""))}
-        />
-      )}
-    </Stack>
+    <Group justify="space-between" align="end">
+      <TextInput
+        size="xs"
+        label="Job name"
+        description="experiments are named job/recipe/000"
+        withAsterisk
+        value={renamed}
+        onChange={(event) => setRenamed(event.currentTarget.value)}
+        onBlur={() => change((current) => withJobRenamed(current, name, renamed.trim()))}
+      />
+      <Button size="compact-xs" variant="subtle" color="red" tt="none" onClick={() => change((current) => withJobRemoved(current, name))}>
+        Remove job {name}
+      </Button>
+    </Group>
   );
 }
 
-/** Taking a resource away from a job's experiments. */
-export function RemoveResource({ job, resource, change }: { job: string; resource: string; change: Change }) {
+const MEMORY_UNITS = { M: "MiB", G: "GiB", T: "TiB" };
+const DURATION_UNITS = { s: "seconds", m: "minutes", h: "hours" };
+
+const textOf = (value: unknown) => (value === undefined || value === null ? null : String(value));
+
+/** A count, as a number; one written some other way is shown as its text. */
+function CountInput({ label, description, required, error, placeholder, min, value, onChange }: {
+  label: string;
+  description: string;
+  required?: boolean;
+  error?: string;
+  placeholder: string;
+  min: number;
+  value: unknown;
+  onChange: (value: unknown) => void;
+}) {
+  const shared = { size: "xs", label, description, withAsterisk: required, error } as const;
+  if (value !== undefined && typeof value !== "number") {
+    return <TextInput {...shared} value={textOf(value) ?? ""} onChange={(event) => onChange(event.currentTarget.value || undefined)} />;
+  }
   return (
-    <ActionIcon
-      size="xs"
-      variant="subtle"
-      color="gray"
-      aria-label={`Remove ${resource} from ${job}`}
-      onClick={() => change((current) => withPerExperiment(current, job, resource, undefined))}
-    >
-      ×
-    </ActionIcon>
+    <NumberInput
+      {...shared}
+      placeholder={placeholder}
+      min={min}
+      allowDecimal={false}
+      allowNegative={false}
+      value={value ?? ""}
+      onChange={(next) => onChange(typeof next === "number" ? next : undefined)}
+    />
+  );
+}
+
+/** What each of a job's experiments gets, those its host requires marked;
+ * then the job's own limits. `slurm`: whether its host is a Slurm one (null:
+ * not known yet). */
+export function ResourceFields({ name, job, slurm, change }: { name: string; job: Job; slurm: boolean | null; change: Change }) {
+  const resources = job.per_experiment ?? {};
+  const set = (key: string) => (value: unknown) => change((current) => withPerExperiment(current, name, key, value));
+  const limit = (key: string) => (value: unknown) => change((current) => withJobKey(current, name, key, value));
+  const required = slurm === true;
+  const error = (key: string) => (required && resources[key] === undefined ? "required on a Slurm host" : undefined);
+  const otherwise = slurm === false ? "no limit" : undefined;
+  const optional = slurm === false ? " Optional on this host." : slurm === null ? " Required on Slurm hosts." : "";
+  const others = Object.keys(resources).filter((key) => !(RESOURCE_KEYS as readonly string[]).includes(key));
+  return (
+    <Stack gap="sm">
+      <Stack gap="sm" role="group" aria-label={`Each experiment of ${name} gets`}>
+        <Text size="sm" fw={600}>
+          Each experiment gets
+        </Text>
+        <WalltimeInput
+          label="Time limit"
+          description={`The longest an experiment may run; it is told to stop and save a checkpoint shortly before. A shorter one often starts sooner on Slurm, and a run that hits it can be resumed.${optional}`}
+          required={required}
+          error={error("walltime")}
+          unlimited={otherwise}
+          value={textOf(resources.walltime)}
+          onChange={set("walltime")}
+        />
+        <Group align="start" gap="md">
+          <Stack w={230} gap={0}>
+            <CountInput
+              label="CPU cores"
+              description={`For all of its processes, data loader workers included.${optional}`}
+              required={required}
+              error={error("cpus")}
+              placeholder={otherwise ?? "e.g. 8"}
+              min={1}
+              value={resources.cpus}
+              onChange={set("cpus")}
+            />
+          </Stack>
+          <Stack w={230} gap={0}>
+            <AmountInput
+              label="Memory"
+              description={`Main memory on its node, not GPU memory.${optional}`}
+              required={required}
+              error={error("memory")}
+              placeholder={otherwise ?? "e.g. 32"}
+              units={MEMORY_UNITS}
+              initialUnit="G"
+              value={textOf(resources.memory)}
+              onChange={set("memory")}
+            />
+          </Stack>
+          <Stack w={230} gap={0}>
+            <CountInput
+              label="GPUs"
+              description="On one node. Must equal the session's ddp.world_size with the nccl backend; 0 runs on CPUs."
+              placeholder="0"
+              min={0}
+              value={resources.gpus}
+              onChange={set("gpus")}
+            />
+          </Stack>
+          {others.map((key) => (
+            <TextInput
+              key={key}
+              size="xs"
+              label={key}
+              value={valueText(resources[key])}
+              onChange={(event) => set(key)(event.currentTarget.value === "" ? undefined : valueOf(event.currentTarget.value))}
+            />
+          ))}
+        </Group>
+      </Stack>
+      <Stack gap="xs" role="group" aria-label={`Limits of ${name}`}>
+        <Text size="sm" fw={600}>
+          Optional
+        </Text>
+        <Group align="start" gap="md">
+          <Stack w={230} gap={0}>
+            <CountInput
+              label="At most at once"
+              description="How many of its experiments run at the same time."
+              placeholder="no limit"
+              min={1}
+              value={job.max_parallel_experiments}
+              onChange={limit("max_parallel_experiments")}
+            />
+          </Stack>
+          <Stack w={260} gap={0}>
+            <AmountInput
+              label="Stop grace period"
+              description="How long before its time limit an experiment is told to stop, to save a checkpoint."
+              placeholder="120"
+              units={DURATION_UNITS}
+              initialUnit="s"
+              value={textOf(job.stop_grace_period)}
+              onChange={limit("stop_grace_period")}
+            />
+          </Stack>
+        </Group>
+      </Stack>
+    </Stack>
   );
 }
 

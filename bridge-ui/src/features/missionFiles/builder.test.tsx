@@ -131,9 +131,9 @@ test("the mission, its jobs and their recipes' sessions are edited as forms", as
 
   const run = screen.getByLabelText("Job run");
   fireEvent.change(within(run).getByLabelText(/^At most at once/), { target: { value: "3" } });
-  fireEvent.change(within(run).getByLabelText(/^Stop grace period/), { target: { value: "300s" } });
-  fireEvent.click(within(run).getByRole("button", { name: "Remove cpus from run" }));
-  const job = within(run).getByLabelText(/^job/);
+  fireEvent.change(within(run).getByLabelText("Stop grace period: amount"), { target: { value: "300" } });
+  fireEvent.change(within(run).getByLabelText(/^CPU cores/), { target: { value: "" } });
+  const job = within(run).getByLabelText(/^Job name/);
   fireEvent.change(job, { target: { value: "train" } });
   fireEvent.blur(job);
   fireEvent.click(within(screen.getByLabelText("Job probe")).getByRole("button", { name: "Remove job probe" }));

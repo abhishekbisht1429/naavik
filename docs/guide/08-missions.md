@@ -278,8 +278,9 @@ Then, as forms:
 
 - the mission's `name` and `note`;
 - jobs, added, renamed and removed, each with its `per_experiment` resources
-  (one added or taken away), `max_parallel_experiments` and
-  `stop_grace_period`;
+  first (those the host picked requires are marked; a time limit is picked,
+  or typed as days, hours and minutes), then, optional,
+  `max_parallel_experiments` and `stop_grace_period`;
 - each recipe's sessions: none runs the mission's base, one is written as
   its `config_file`, two or more as its `config_files`;
 - recipes, added and removed, each with its `overrides` (set in each of its
