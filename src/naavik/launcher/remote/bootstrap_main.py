@@ -10,6 +10,7 @@ package must stay on single lines; the bundler removes them.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -42,6 +43,13 @@ def _run(argv, what, capture=False):
     return result
 
 
+def _with_pip(conda_packages):
+    """`conda_packages` and pip, which installs the requirements: conda adds
+    it with Python only when its configuration says so."""
+    named = [re.split(r"[^A-Za-z0-9_.-]", package.strip().rpartition("::")[2])[0] for package in conda_packages]
+    return list(conda_packages) + ([] if "pip" in [name.lower() for name in named] else ["pip"])
+
+
 def build_environment(environment, source_dir):
     location = environment["location"]
     log("creating the {} environment at {}".format(environment["backend"], location))
@@ -49,7 +57,7 @@ def build_environment(environment, source_dir):
         # (A plan from before hosts could say where conda is has none.)
         _run([environment.get("conda_executable") or "conda", "create", "--yes", "--quiet", "-p", location, "-c", "conda-forge",
               "--override-channels", "python={}".format(environment["python"])]
-             + list(environment["conda_packages"]), "conda create")
+             + _with_pip(environment["conda_packages"]), "conda create")
     else:
         _run([sys.executable, "-m", "venv", location], "venv")
     python = os.path.join(location, "bin", "python")
