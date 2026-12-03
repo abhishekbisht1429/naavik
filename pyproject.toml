@@ -54,6 +54,11 @@ bridge = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
 ]
+# `naavik update-requirements` resolves with uv where it is installed (else
+# with pip, for the Python running on Linux x86_64 only).
+requirements = [
+    "uv",
+]
 # The test suite's own needs: jsonschema validates the component catalog's
 # exported schemas against the built-ins' defaults and documented examples.
 test = [

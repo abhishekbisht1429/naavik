@@ -246,6 +246,9 @@ commit SHA (or an archive hash); the only option lines allowed are
 `--index-url`, `--extra-index-url`, `--find-links`, and `--hash` after a
 requirement. Anything else is reported with its line number by `validate`.
 
+[`naavik update-requirements`](10-mission-projects.md#making-it-naavik-update-requirements)
+makes such a file; by hand:
+
 - **`framework_from: this_repository`** (this repository): the file must
   *not* contain `naavik`; it comes from the staged commit.
 

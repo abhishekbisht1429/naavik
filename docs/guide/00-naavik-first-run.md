@@ -108,6 +108,10 @@ It prints what it detected and writes two files:
   (`python_environment.existing`, which must stay available), and absolute
   directories under `~/.local/share/naavik/`.
 
+`naavik init` also makes the pinned requirements file from `pyproject.toml`
+when it can, for hosts that build their environment; this machine does not
+need it.
+
 `naavik init` never overwrites a file. If you already have a hosts file, it
 shows the host and asks before adding it (keeping your comments and a
 `.bak` copy); without a terminal it only prints the host to add. `--dry-run`

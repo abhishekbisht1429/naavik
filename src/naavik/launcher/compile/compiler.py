@@ -45,6 +45,7 @@ from naavik.launcher.config.python_rules import (
     parse_requires_python,
 )
 from naavik.launcher.ports.repository import RepositoryReader, Snapshot
+from naavik.launcher.config.generated_requirements import COMMAND, PYPROJECT, out_of_date
 from naavik.launcher.config.requirements import (
     Requirements,
     RequirementsError,
@@ -429,7 +430,7 @@ def compile_plan(
     if manifest.session_index_given:
         notes.append("base.session_index is no longer needed: a config file is one "
                      "session; remove it")
-    requirements = _requirements(manifest, repository, sha, managed, profile, problems)
+    requirements = _requirements(manifest, repository, sha, managed, profile, problems, notes)
     conda_packages = _conda_packages(manifest, profile, managed, problems, notes)
     if not managed and (manifest.requirements or manifest.python_pin):
         notes.append(f"host '{profile.name}' uses an existing environment: python_packages is checked, "
@@ -714,7 +715,7 @@ def _builds(profile) -> str:
             f"hosts.{profile.name}.python_environment.{profile.env.backend})")
 
 
-def _requirements(manifest, repository, sha, managed, profile, problems) -> Requirements | None:
+def _requirements(manifest, repository, sha, managed, profile, problems, notes) -> Requirements | None:
     if managed and profile.roots["envs"] is None:
         problems.add(f"host '{profile.name}' has no python_environment (hosts.yaml): set existing, venv or "
                      "conda there to launch on it")
@@ -724,13 +725,21 @@ def _requirements(manifest, repository, sha, managed, profile, problems) -> Requ
             problems.add(
                 f"{_builds(profile)}, which needs python_packages.requirements_file and "
                 "python_packages.python_version in naavik-project.yaml (or the mission file); set them, or "
-                "use an existing environment on the host (python_environment.existing)"
+                "use an existing environment on the host (python_environment.existing). "
+                f"`{COMMAND}` makes the file and names it in naavik-project.yaml"
             )
         return None
     raw = repository.read(sha, manifest.requirements)
     if raw is None:
-        problems.add(f"python_packages.requirements_file '{manifest.requirements}' does not exist at {sha[:12]}")
+        problems.add(f"python_packages.requirements_file '{manifest.requirements}' does not exist at {sha[:12]}; "
+                     f"`{COMMAND}` makes it")
         return None
+    if reason := out_of_date(raw.decode(), repository.read(sha, PYPROJECT), manifest.python_pin):
+        stale = f"{manifest.requirements} is out of date at {sha[:12]}: {reason}; run: {COMMAND}"
+        if managed:
+            problems.add(stale)
+            return None
+        notes.append(stale)
     try:
         return parse_requirements(raw.decode(), manifest.requirements)
     except RequirementsError as error:

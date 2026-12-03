@@ -16,7 +16,8 @@ You can also use `navik` or `python -m naavik.cli`:
 
 | Command | Does | Guide |
 |---|---|---|
-| `naavik init [--host NAME] [--hosts-file PATH] [--gpus all\|none\|N\|0,1] [--python-paths P] [--dry-run] [--yes]` | write the project file and a host for this machine, for `naavik launch` (never overwrites; asks before adding to an existing hosts file) | [Your first run](../guide/00-naavik-first-run.md#launch-it-as-a-mission) |
+| `naavik init [--host NAME] [--hosts-file PATH] [--gpus all\|none\|N\|0,1] [--python-paths P] [--dry-run] [--yes]` | write the project file, a host for this machine, and the requirements file, for `naavik launch` (never overwrites; asks before adding to an existing hosts file) | [Your first run](../guide/00-naavik-first-run.md#launch-it-as-a-mission) |
+| `naavik update-requirements [--upgrade] [--extra NAME] [--extra-index-url URL] [--dry-run] [--yes]` | make or refresh the pinned requirements file from `pyproject.toml` | [Setting up a project](../guide/10-mission-projects.md#making-it-naavik-update-requirements) |
 | `naavik migrate-settings [--write] [--choose ID=VALUE] [--hosts-file PATH]` | show (or write) the hosts, project and mission files in their current form | [Earlier names](earlier-names.md#naavik-migrate-settings) |
 | `naavik validate / render / launch MISSION_FILE` | check, preview, or launch a mission | [Running missions](../guide/08-missions.md) |
 | `naavik run CONFIG [--override PATH=VALUE] [--note TEXT] [--debug]` | run the session of CONFIG here, in this process: one run, no mission | [Running a config](../guide/04-configuration.md#running-a-config) |

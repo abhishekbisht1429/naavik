@@ -305,6 +305,12 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
     return MissionPreview(tuple(compiled.plan.tasks), launch_only, code_from, snapshot)
 
 
+def session_host(session_file: Path, selection: HostSelection, report: Reporter):
+    """The host profile a session file is launched on."""
+    _, _, project = _session_project(session_file, "naavik launch --session")
+    return _session_host(project, selection, report)
+
+
 def _session_host(project, selection: HostSelection, report: Reporter):
     """The host a session is launched on: the selected one, else the
     project's earlier `quick_run_defaults.host`, else the hosts file's

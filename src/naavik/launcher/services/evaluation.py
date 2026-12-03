@@ -108,7 +108,7 @@ def framework_mismatch(manifest, sha, managed, repository, framework: dict, tree
                     f"framework here is {(mine.get('sha') or 'not a Git checkout')[:12]}"
                     f"{' with uncommitted changes' if mine.get('dirty') else ''} "
                     f"({mine.get('location')}); install the pinned framework here "
-                    "(guide 10, step 5)")
+                    "(guide 10, step 5), or pin the one here: naavik update-requirements")
         return None
     if pin.version is not None and mine.get("version") != pin.version:
         if mine.get("version") is None and _checkout_version(mine.get("location")) == pin.version:

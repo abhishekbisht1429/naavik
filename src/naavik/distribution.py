@@ -11,6 +11,8 @@ are read the same way everywhere.
 from __future__ import annotations
 
 import importlib.metadata
+import json
+from dataclasses import dataclass
 from pathlib import Path
 
 #: The distribution's name.
@@ -48,6 +50,28 @@ def distribution_of(package_dir: Path) -> importlib.metadata.Distribution | None
             if located.parent == package_dir:
                 return distribution
     return None
+
+
+@dataclass(frozen=True)
+class GitOrigin:
+    """Where a distribution installed from Git came from."""
+
+    url: str
+    commit: str
+    subdirectory: str | None = None
+
+
+def git_origin(distribution: importlib.metadata.Distribution) -> GitOrigin | None:
+    """The Git address and commit `distribution` was installed from, as its
+    installer recorded them (`direct_url.json`); None when it was not."""
+    try:
+        recorded = json.loads(distribution.read_text("direct_url.json") or "{}")
+        info = recorded.get("vcs_info") or {}
+        if info.get("vcs") != "git":
+            return None
+        return GitOrigin(recorded["url"], info["commit_id"], recorded.get("subdirectory"))
+    except (ValueError, KeyError, AttributeError):
+        return None
 
 
 def framework_pins(requirements) -> list:
