@@ -21,12 +21,14 @@ from naavik.launcher.ports.targets import Target, target_of_receipt
 from naavik.launcher.scheduler import LEGACY_SCHEDULER
 from naavik.launcher.services.status import (
     Row,
+    experiment_states,
     fetch_batches,
     missing_files,
     receipt_problem,
     format_rows,
     has_active_jobs,
     is_task,
+    mission_state,
     summarize,
     task_rows,
 )
@@ -54,6 +56,23 @@ class BatchView:
             return datetime.fromisoformat(self.receipt["created"])
         except (KeyError, TypeError, ValueError):
             return None
+
+    # What a live listing found, typed (None: it was not asked, or cannot be known).
+
+    @property
+    def state(self) -> str | None:
+        """How it stands (`status.mission_state`)."""
+        return None if self.rows is None else mission_state(self.receipt, self.rows)
+
+    @property
+    def active(self) -> bool | None:
+        """Whether a job of it is queued or running."""
+        return None if self.rows is None else has_active_jobs(self.rows)
+
+    @property
+    def experiment_states(self) -> dict[str, int] | None:
+        """How many of its experiments are in each state."""
+        return None if self.rows is None else experiment_states(self.receipt, self.rows)
 
     # What a receipt records, typed (`status.receipt_problem` checked it).
 

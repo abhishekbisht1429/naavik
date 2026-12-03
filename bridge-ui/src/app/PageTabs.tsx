@@ -1,6 +1,8 @@
-/** The main area's page tabs. A link opens its page in the tab it is
- * clicked in (a tool window's or the top bar's: in the tab showing);
- * with Cmd or Ctrl held, or with the middle button, in a tab of its own.
+/** The main area's page tabs. A link to another kind of page (a page's, a
+ * tool window's or the top bar's) opens it in a tab of its own, or shows the
+ * tab it is open in; one to a page of the same kind opens in the tab
+ * showing, unless that has unsaved changes (`followed`). With Cmd or Ctrl
+ * held, or with the middle button, always in a tab of its own.
  *
  * Each tab is a router of its own on the control room's routes (its own
  * history: back and forward move in it), kept while hidden (React's
@@ -40,6 +42,7 @@ import {
   closed,
   closedAll,
   closedOthers,
+  followed,
   navigated,
   opened,
   type PageTab,
@@ -53,8 +56,10 @@ import { LeaveDialog, UnsavedContext } from "../ui/unsaved";
  * control room's frame, with the tabs in it). */
 export const InPageTab = createContext(false);
 
-/** A route's title in its tab, said by the route (`staticData.title`). */
+/** What a route says of its page (`staticData`): its tab's title, and its
+ * kind of view (pages of one kind follow each other in a tab). */
 export interface RouteTitle {
+  kind?: string;
   title: (match: {
     params: Record<string, string>;
     search: Record<string, unknown>;
@@ -77,6 +82,29 @@ export function titleOf(router: AnyRouter, href: string): string {
     if (title) return title({ params, search });
   }
   return href;
+}
+
+/** The kind of view of the page at `href` (undefined: no page is there). */
+export function kindOf(router: AnyRouter, href: string): string | undefined {
+  const [routes] = router.getMatchedRoutes(
+    new URL(href, "http://control.room").pathname,
+  );
+  const data = routes.at(-1)?.options.staticData as
+    | Partial<RouteTitle>
+    | undefined;
+  return data?.kind;
+}
+
+/** Whether a click on a link only follows it. */
+function follows(event: MouseEvent): boolean {
+  return (
+    event.type === "click" &&
+    event.button === 0 &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+  );
 }
 
 /** Whether a click on a link asks for a tab of its own. */
@@ -102,6 +130,19 @@ export function PageTabs() {
   const [menu, setMenu] = useState<string | null>(null);
   const current = useRef(state);
   current.current = state;
+  const unsavedNow = useRef(unsaved);
+  unsavedNow.current = unsaved;
+  // The tabs as they would be after a link to `href` is followed.
+  const follow = useCallback(
+    (href: string) => {
+      const now = current.current;
+      return followed(now, href, {
+        kindOf: (page) => kindOf(outer, page),
+        unsaved: unsavedNow.current.has(activeTab(now).id),
+      });
+    },
+    [outer],
+  );
 
   // Each tab's router, made when it is first shown.
   const routers = useRef(
@@ -155,36 +196,57 @@ export function PageTabs() {
     saveTabs(state);
   }, [state]);
 
-  // The address bar is the tab showing.
+  // The address bar is the tab showing. (The tabs' own changes of it are
+  // marked: they are not followed, below.)
   const active = activeTab(state);
+  const ownChange = useRef(false);
   useEffect(() => {
-    if (outer.history.location.href !== active.href)
-      outer.history.push(active.href);
+    if (outer.history.location.href === active.href) return;
+    ownChange.current = true;
+    outer.history.push(active.href);
+    ownChange.current = false;
   }, [outer, active.id, active.href]);
 
-  // An address from outside the tabs (a tool window's link, back and
-  // forward): the tab already at it shows, else the tab showing goes there.
-  useEffect(() => {
-    const now = activeTab(current.current);
-    if (href === now.href) return;
-    const open = current.current.tabs.find((tab) => tab.href === href);
-    if (open) {
-      setState((state) => activated(state, open.id));
-      return;
-    }
-    const { router } = tabOf(now);
-    void router.navigate({ href }).then(() => {
-      // Not left (its unsaved changes kept): the address bar says so again.
-      const there = router.history.location.href;
-      if (there !== href && activeTab(current.current).id === now.id)
-        outer.history.replace(there);
-    });
-  }, [href, outer, tabOf]);
+  // An address from outside the tabs: the tab already at it shows. Else a
+  // page followed (a tool window made it) is as a link to it; back and
+  // forward move the tab showing.
+  useEffect(
+    () =>
+      outer.history.subscribe(({ location, action }) => {
+        if (ownChange.current) return;
+        const href = location.href;
+        const now = activeTab(current.current);
+        if (href === now.href) return;
+        const next =
+          action.type === "PUSH"
+            ? follow(href)
+            : current.current.tabs.some((tab) => tab.href === href)
+              ? opened(current.current, href)
+              : current.current;
+        if (next.active !== now.id) {
+          setState(next);
+          return;
+        }
+        const { router } = tabOf(now);
+        void router.navigate({ href }).then(() => {
+          // Not left (its unsaved changes kept): the address bar says so again.
+          const there = router.history.location.href;
+          if (there !== href && activeTab(current.current).id === now.id) {
+            ownChange.current = true;
+            outer.history.replace(there);
+            ownChange.current = false;
+          }
+        });
+      }),
+    [outer, tabOf, follow],
+  );
 
-  // Cmd/Ctrl-click or a middle click on a link of the control room: a tab of its own.
+  // A click on a link of the control room: where its page shows. One that
+  // shows in the tab showing is left to the link.
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
-      if (!wantsTab(event)) return;
+      const inOwnTab = wantsTab(event);
+      if (!inOwnTab && !follows(event)) return;
       const link = (event.target as Element | null)?.closest?.(
         "a[href]",
       ) as HTMLAnchorElement | null;
@@ -192,11 +254,15 @@ export function PageTabs() {
         return;
       const url = new URL(link.href, window.location.href);
       if (url.origin !== window.location.origin) return;
+      const to = `${url.pathname}${url.search}${url.hash}`;
+      const now = current.current;
+      // Not a page of the control room (a file the bridge serves, say).
+      if (kindOf(outer, to) === undefined) return;
+      const next = inOwnTab ? opened(now, to) : follow(to);
+      if (!inOwnTab && next.active === now.active) return;
       event.preventDefault();
       event.stopPropagation();
-      setState((state) =>
-        opened(state, `${url.pathname}${url.search}${url.hash}`),
-      );
+      setState(next);
     };
     window.addEventListener("click", onClick, true);
     window.addEventListener("auxclick", onClick, true);
@@ -204,7 +270,7 @@ export function PageTabs() {
       window.removeEventListener("click", onClick, true);
       window.removeEventListener("auxclick", onClick, true);
     };
-  }, []);
+  }, [outer, follow]);
 
   // Closing or reloading the control room with unsaved changes asks first.
   useEffect(() => {

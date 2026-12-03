@@ -1,9 +1,10 @@
 /** The hosts of the hosts file, and what one is doing now for this user
  * (`naavik hosts`): its GPUs (memory, which experiment holds each, or busy
  * outside naavik) and this user's queued and running jobs, with why those
- * waiting wait. Read-only; a host's page refreshes while it is open. */
+ * waiting wait. A host's page refreshes while it is open. */
 
-import { Alert, Badge, Code, Group, Progress, Stack, Text, Title } from "@mantine/core";
+import { Alert, Badge, Button, Code, Group, Modal, Progress, Stack, Text, Title } from "@mantine/core";
+import { useState } from "react";
 
 import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
@@ -11,6 +12,7 @@ import { DataTable, columnsOf } from "../../ui/DataTable";
 import { Loading } from "../../ui/Loading";
 import { AnchorLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
+import { AddHost } from "../settings/AddHost";
 
 type Host = Model<"HostEntryView">;
 type Gpu = Model<"GpuUsageView">;
@@ -38,6 +40,15 @@ function hostColumns() {
         </AnchorLink>
       ),
     }),
+    column.display({
+      id: "settings",
+      header: "",
+      cell: (cell) => (
+        <AnchorLink to="/hosts/$host/settings" params={{ host: cell.row.original.name }} size="sm">
+          Settings
+        </AnchorLink>
+      ),
+    }),
     column.accessor((host) => host.transport ?? "", { id: "transport", header: "Reached by" }),
     column.accessor((host) => host.scheduler ?? "", { id: "scheduler", header: "Scheduler" }),
     column.accessor((host) => host.problem ?? "", { id: "problem", header: "Problem" }),
@@ -47,8 +58,17 @@ function hostColumns() {
 /** The hosts, each opening its page (the Hosts tool window's, and the page's). */
 export function HostsList() {
   const hosts = useDomain("/api/v1/hosts", {});
+  const [adding, setAdding] = useState(false);
   return (
     <Stack>
+      <Group>
+        <Button size="compact-xs" variant="light" onClick={() => setAdding(true)}>
+          Add host
+        </Button>
+      </Group>
+      <Modal opened={adding} onClose={() => setAdding(false)} title="Add a host" size="lg">
+        <AddHost onClose={() => setAdding(false)} />
+      </Modal>
       <Loading query={hosts}>
         {(data) => (
           <>
@@ -160,9 +180,14 @@ export function HostPage({ host }: { host: string }) {
   const usage = useDomain("/api/v1/hosts/{host}/usage", { params: { path: { host } } }, { refetchInterval: HOST_REFRESH_MS });
   return (
     <Stack>
-      <Title order={3}>
-        <Code fz="inherit">{host}</Code>
-      </Title>
+      <Group justify="space-between">
+        <Title order={3}>
+          <Code fz="inherit">{host}</Code>
+        </Title>
+        <AnchorLink to="/hosts/$host/settings" params={{ host }} size="sm">
+          Settings
+        </AnchorLink>
+      </Group>
       <Loading query={usage}>
         {(data) => (
           <Stack>

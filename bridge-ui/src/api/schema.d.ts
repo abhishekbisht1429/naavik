@@ -441,6 +441,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hosts/{host}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Host Settings
+         * @description Host `host`'s entries of the hosts file.
+         */
+        get: operations["host_settings_api_v1_hosts__host__settings_get"];
+        put?: never;
+        /**
+         * Save Host Settings
+         * @description Change host `host`.
+         */
+        post: operations["save_host_settings_api_v1_hosts__host__settings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosts/{host}/settings/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Host Settings
+         * @description What changing host `host` would write; nothing is written.
+         */
+        post: operations["plan_host_settings_api_v1_hosts__host__settings_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/new-host/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Host
+         * @description What adding a host would write; nothing is written.
+         */
+        post: operations["plan_host_api_v1_new_host_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/new-host": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Host
+         * @description Add a host to the hosts file as it was when the addition was planned.
+         */
+        post: operations["add_host_api_v1_new_host_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/project-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Settings
+         * @description The project file's entries.
+         */
+        get: operations["project_settings_api_v1_project_settings_get"];
+        put?: never;
+        /**
+         * Save Project Settings
+         * @description Change the project file.
+         */
+        post: operations["save_project_settings_api_v1_project_settings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/project-settings/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Project Settings
+         * @description What changing the project file would write; nothing is written.
+         */
+        post: operations["plan_project_settings_api_v1_project_settings_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalog/components": {
         parameters: {
             query?: never;
@@ -583,6 +711,27 @@ export interface paths {
          *     session file makes (its includes merged).
          */
         get: operations["session_addresses_api_v1_session_addresses__path__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/launch-defaults/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Launch Defaults
+         * @description What launching the session file would run with on `host` (None: the
+         *     project's, else the default one) where nothing else is chosen.
+         */
+        get: operations["launch_defaults_api_v1_launch_defaults__path__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1487,6 +1636,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AddHost */
+        AddHost: {
+            host: components["schemas"]["NewHostRequest"];
+            /** Expected Sha256 */
+            expected_sha256: string | null;
+        };
         /**
          * AfterMissionView
          * @description A mission another runs after, and the jobs of it that one waited for
@@ -2535,6 +2690,27 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** HostChanges */
+        HostChanges: {
+            /** Expected Sha256 */
+            expected_sha256: string;
+            /** Changes */
+            changes: components["schemas"]["SettingChange"][];
+            /**
+             * Make Default
+             * @default false
+             */
+            make_default?: boolean;
+        };
+        /** HostDirectories */
+        HostDirectories: {
+            /** Missions */
+            missions: string;
+            /** Python Environments */
+            python_environments: string;
+            /** Datasets */
+            datasets: string;
+        };
         /**
          * HostEntryView
          * @description A host of the hosts file (`actions.hosts.HostEntry`).
@@ -2654,6 +2830,40 @@ export interface components {
             kind: "keep_in_this_session";
             /** Entry */
             entry: string;
+        };
+        /**
+         * LaunchDefaults
+         * @description What launching a session runs with where nothing is chosen
+         *     (`actions.missions.SessionLaunchDefaults`).
+         */
+        LaunchDefaults: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Host */
+            host: string;
+            /**
+             * Host From
+             * @enum {string}
+             */
+            host_from: "chosen" | "project" | "hosts_file";
+            /** Scheduler */
+            scheduler: string;
+            /**
+             * Code From
+             * @enum {string}
+             */
+            code_from: "commit" | "working_tree";
+            /** Gpus */
+            gpus: number;
+            /** Walltime */
+            walltime: string | null;
+            /** Cpus */
+            cpus: number | null;
+            /** Memory */
+            memory: string | null;
         };
         /**
          * LaunchDone
@@ -2860,6 +3070,14 @@ export interface components {
             submitted_from: string | null;
             /** Now */
             now: string | null;
+            /** State */
+            state: string | null;
+            /** Active */
+            active: boolean | null;
+            /** Experiment States */
+            experiment_states: {
+                [key: string]: number;
+            } | null;
             /** Problem */
             problem: string | null;
             /** Attempts */
@@ -3055,6 +3273,23 @@ export interface components {
              * @default
              */
             description?: string;
+        };
+        /**
+         * NewHostRequest
+         * @description A host to add (`settings.NewHost`).
+         */
+        NewHostRequest: {
+            /** Name */
+            name: string;
+            /** Ssh */
+            ssh: string | null;
+            /** Scheduler */
+            scheduler: string;
+            directories: components["schemas"]["HostDirectories"];
+            /** Python Environment */
+            python_environment: string;
+            /** Max Array Size */
+            max_array_size?: number | null;
         };
         /**
          * NewMission
@@ -3965,6 +4200,96 @@ export interface components {
             edit: components["schemas"]["Edit"];
             /** Yaml */
             yaml: string;
+        };
+        /**
+         * SettingChange
+         * @description Set the entry at `path` to `value`, or take it out (`remove`).
+         */
+        SettingChange: {
+            /** Path */
+            path: string;
+            /** Value */
+            value?: unknown;
+            /**
+             * Remove
+             * @default false
+             */
+            remove?: boolean;
+        };
+        /**
+         * SettingChanges
+         * @description Changes of the file with content `expected_sha256`.
+         */
+        SettingChanges: {
+            /** Expected Sha256 */
+            expected_sha256: string;
+            /** Changes */
+            changes: components["schemas"]["SettingChange"][];
+        };
+        /**
+         * SettingEntryView
+         * @description An entry (`settings.Entry`); one that is not `editable` says why, and
+         *     how it is changed by hand.
+         */
+        SettingEntryView: {
+            /** Path */
+            path: string;
+            /** Editable */
+            editable: boolean;
+            /** Is Set */
+            is_set: boolean;
+            /** Value */
+            value: unknown;
+            /** Reason */
+            reason: string | null;
+            /** Example */
+            example: string | null;
+            /** Command */
+            command: string | null;
+            /** Default */
+            default: unknown;
+            /** Unset Means */
+            unset_means: string | null;
+        };
+        /**
+         * SettingsPlanView
+         * @description A change before it is made (`settings.SettingsPlan`).
+         */
+        SettingsPlanView: {
+            /** File */
+            file: string;
+            /** Sha256 */
+            sha256: string | null;
+            /** Diff */
+            diff: string;
+        };
+        /** SettingsSaved */
+        SettingsSaved: {
+            /** File */
+            file: string;
+            /** Sha256 */
+            sha256: string;
+        };
+        /**
+         * SettingsView
+         * @description The entries of a host or of the project file (`settings.Settings`).
+         */
+        SettingsView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** File */
+            file: string;
+            /** Sha256 */
+            sha256: string;
+            /** Entries */
+            entries: components["schemas"]["SettingEntryView"][];
+            /** Is Default */
+            is_default: boolean;
+            /** Problem */
+            problem: string | null;
         };
         /**
          * ShareComponentView
@@ -4927,6 +5252,268 @@ export interface operations {
             };
         };
     };
+    host_settings_api_v1_hosts__host__settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    save_host_settings_api_v1_hosts__host__settings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostChanges"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsSaved"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plan_host_settings_api_v1_hosts__host__settings_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostChanges"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsPlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plan_host_api_v1_new_host_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewHostRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsPlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_host_api_v1_new_host_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddHost"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsSaved"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    project_settings_api_v1_project_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    save_project_settings_api_v1_project_settings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingChanges"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsSaved"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plan_project_settings_api_v1_project_settings_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingChanges"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsPlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_components_api_v1_catalog_components_get: {
         parameters: {
             query?: {
@@ -5168,6 +5755,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionAddresses"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    launch_defaults_api_v1_launch_defaults__path__get: {
+        parameters: {
+            query?: {
+                host?: string | null;
+            };
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaunchDefaults"];
                 };
             };
             /** @description an error, in the one shape */

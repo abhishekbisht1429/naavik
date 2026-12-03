@@ -238,3 +238,20 @@ def test_a_mission_is_extended_and_its_chain_shown_in_a_browser(tmp_path, here, 
     attempt = _json.loads((batch_dir / "receipt.json").read_text())["attempts"][-1]
     assert (attempt["attempt"], attempt["kind"], attempt["overrides"]) == (2, "extend", ["session_config.max_iterations=80"])
     wait_for(lambda: left_the_queue(mission), "the extension to end")
+
+
+def test_a_hosts_and_the_projects_settings_are_changed_in_a_browser(tmp_path, bridge_repository, monkeypatch):
+    folder = tmp_path / "config" / "naavik"
+    folder.mkdir(parents=True)
+    hosts_file = folder / "hosts.yaml"
+    hosts_file.write_text("default_host: box\nhosts:\n  box:   # mine\n    connection: local\n"
+                          "    scheduler: {kind: builtin, gpus: 1}\n"
+                          "    directories: {missions: /d/m, python_environments: /d/e, datasets: /d/s}\n")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    project_file = bridge_repository / "naavik-project.yaml"
+    project_file.write_text("code: {}   # kept\n")
+    run_flows(bridge_repository, "settings.spec.ts")
+    text = hosts_file.read_text()
+    assert "# mine" in text and "gpus: 2" in text and "other-login" in text
+    assert "# kept" in project_file.read_text() and "host: box" in project_file.read_text()

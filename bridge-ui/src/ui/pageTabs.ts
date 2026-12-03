@@ -43,6 +43,43 @@ export function opened(state: PageTabState, href: string): PageTabState {
   };
 }
 
+function pathOf(href: string): string {
+  return href.split(/[?#]/, 1)[0]!;
+}
+
+/** The tab already showing `href`: at that address, else (an address without
+ * search or hash) at that page, whatever its search has become. */
+function tabAt(state: PageTabState, href: string): PageTab | undefined {
+  return (
+    state.tabs.find((tab) => tab.href === href) ??
+    (pathOf(href) === href
+      ? state.tabs.find((tab) => pathOf(tab.href) === href)
+      : undefined)
+  );
+}
+
+/** A link to `href` followed from the active tab: whether its page shows in
+ * that tab, or in one of its own (so that what the tab holds stays). In
+ * that tab when only the search or hash differs, or the page is of the same
+ * kind and the tab has no unsaved changes; a page already open shows in its
+ * tab. `kindOf` says a page's kind of view. */
+export function followed(
+  state: PageTabState,
+  href: string,
+  {
+    kindOf,
+    unsaved,
+  }: { kindOf: (href: string) => string | undefined; unsaved: boolean },
+): PageTabState {
+  const from = activeTab(state);
+  if (pathOf(from.href) === pathOf(href)) return navigated(state, from.id, href);
+  const open = tabAt(state, href);
+  if (open) return activated(state, open.id);
+  return !unsaved && kindOf(from.href) === kindOf(href)
+    ? navigated(state, from.id, href)
+    : opened(state, href);
+}
+
 export function activated(state: PageTabState, id: string): PageTabState {
   return state.tabs.some((tab) => tab.id === id)
     ? { ...state, active: id }

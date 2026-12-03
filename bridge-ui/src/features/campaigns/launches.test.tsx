@@ -1,0 +1,77 @@
+/** A campaign's launches: at once as recorded, then as their hosts answer. */
+import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test } from "vitest";
+
+import { bridgeClient } from "../../api/client";
+import { BridgeProvider } from "../../api/hooks";
+import { json } from "../../api/testing";
+import { routeTree } from "../../app/router";
+
+beforeEach(() => localStorage.clear());
+afterEach(cleanup);
+
+const launch = (mission: string, more: object = {}) => ({
+  mission, status: "submitted", created: new Date(Date.now() - 3 * 3600_000).toISOString(), host: null, launched_with_host: "box",
+  batch_dir: null, description: null, experiment_count: 2, error: null, origin: "local", submitted_from: null, now: null, problem: null,
+  attempts: [], campaign: "vit", state: null, active: null, experiment_states: null, ...more,
+});
+const IDS = ["a", "b", "c"];
+const LIVE = [
+  launch("a", { state: "running", active: true, experiment_states: { running: 1, done: 1 } }),
+  launch("b", { state: "failed", active: false, experiment_states: { failed: 2 } }),
+  launch("c", { problem: "cannot read box: no route" }),
+];
+
+async function openLaunches(live: () => Promise<Response>) {
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
+    void init;
+    if (url.pathname === "/api/v1/meta") return json({ naavik_version: "0.9", api_version: 1, repository: "/r" });
+    if (url.pathname === "/api/v1/campaigns/vit") {
+      return json({ name: "vit", description: "", folder: "campaigns/vit", missions: [], sessions: [], shared_components: [], other_files: [], problem: null });
+    }
+    if (url.pathname === "/api/v1/missions") {
+      return url.searchParams.get("live") ? live() : json({ items: IDS.map((id) => launch(id)), next_cursor: null, warnings: [], unreachable_hosts: [] });
+    }
+    return json({ items: [], files: [], references: [], warnings: [], next_cursor: null });
+  }) as typeof fetch;
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ["/campaigns/vit"] }) });
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <BridgeProvider bridge={{ client: bridgeClient("t", fetcher), token: "t", fetcher }}>
+          <RouterProvider router={router} />
+        </BridgeProvider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  fireEvent.click(await screen.findByRole("tab", { name: "Launches" }));
+}
+
+test("those running are apart from those that are not, each with its state, experiments and time", async () => {
+  await openLaunches(async () => json({ items: LIVE, next_cursor: null, warnings: [], unreachable_hosts: [] }));
+  const running = await screen.findByRole("table", { name: "Running or queued" });
+  expect(within(running).getByRole("link", { name: "a" })).toBeTruthy();
+  expect(within(running).getByText("1 running, 1 done")).toBeTruthy();
+  expect(within(running).getByText("3 hours ago")).toBeTruthy();
+  const ended = screen.getByRole("table", { name: "Not running" });
+  expect(within(ended).getByRole("link", { name: "b" })).toBeTruthy();
+  expect(within(ended).getByText("failed")).toBeTruthy();
+  const unknown = screen.getByRole("table", { name: "State not known" });
+  expect(within(unknown).getByText("not known")).toBeTruthy();
+});
+
+test("the launches show before their hosts answer", async () => {
+  await openLaunches(() => new Promise<Response>(() => {}));
+  const table = await screen.findByRole("table", { name: "State not known" });
+  expect(within(table).getAllByText("asking its host…")).toHaveLength(3);
+});
+
+test("states that cannot be read leave the launches", async () => {
+  await openLaunches(async () => json({ code: "failed", message: "no hosts file", problems: [] }, 400));
+  expect(await screen.findByText("no hosts file")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "a" })).toBeTruthy();
+});

@@ -304,6 +304,51 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
     return MissionPreview(tuple(compiled.plan.tasks), launch_only, code_from, snapshot)
 
 
+def _session_host(project, selection: HostSelection, report: Reporter):
+    """The host a session is launched on: the selected one, else the
+    project's, else the hosts file's default."""
+    if selection.host is None and project.run_defaults.target:
+        selection = replace(selection, host=project.run_defaults.target)
+    return load_host(selection, report)
+
+
+@dataclass(frozen=True)
+class SessionLaunchDefaults:
+    """What launching a session runs with where nothing is chosen. A
+    `walltime`, `cpus` or `memory` of None: no limit (with `scheduler:
+    slurm`, refused when it is launched)."""
+
+    host: str
+    #: Who says the host: `chosen`, `project` or `hosts_file`.
+    host_from: str
+    scheduler: str
+    #: `commit` or `working_tree` (the host's `run_code_from`).
+    code_from: str
+    gpus: int
+    walltime: str | None
+    cpus: int | None
+    memory: str | None
+
+
+def session_launch_defaults(session_file: Path, selection: HostSelection, report: Reporter) -> SessionLaunchDefaults:
+    """What launching the session file would run with on the selected host
+    where nothing else is chosen, as `compile_session_mission` resolves it;
+    nothing is compiled and no host is asked."""
+    from naavik.launcher.config.schema import PROJECT_FILE, parse_resources
+    from naavik.launcher.errors import Problems
+
+    _, _, project = _session_project(session_file, "naavik launch --session")
+    profile = _session_host(project, selection, report)
+    problems = Problems()
+    resources = parse_resources(project.run_defaults.resources,
+                                f"{PROJECT_FILE}.quick_run_defaults.per_experiment", problems)
+    problems.raise_if_any()
+    host_from = "chosen" if selection.host else "project" if project.run_defaults.target else "hosts_file"
+    return SessionLaunchDefaults(
+        profile.name, host_from, profile.scheduler, "working_tree" if profile.worktree == "snapshot" else "commit",
+        resources.gpus, resources.walltime, resources.cpus, resources.memory)
+
+
 def compile_session_mission(session_file: Path, selection: HostSelection, *,
                             facts_for: FactsFactory, report: Reporter,
                             overrides: Sequence[str] = (), note: str | None = None,
@@ -329,9 +374,7 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     # Before any host is asked: a campaign's session reads only its own
     # campaign's and the repository's shared components.
     refuse_crossing_campaigns(root, config.relative_to(root).as_posix())
-    if selection.host is None and project.run_defaults.target:
-        selection = replace(selection, host=project.run_defaults.target)
-    profile = load_host(selection, report)
+    profile = _session_host(project, selection, report)
     require_tools(*target_of_profile(profile).tools(transfer=True))
     relative = config.relative_to(root).as_posix()
     manifest = quick_run.run_manifest(

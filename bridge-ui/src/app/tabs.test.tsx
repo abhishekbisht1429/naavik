@@ -1,6 +1,7 @@
-/** The main area's page tabs: a link opens its page in the tab it is in;
- * with Cmd or Ctrl held, or the middle button, in a tab of its own; every
- * route says its tab's title. */
+/** The main area's page tabs: a link to another kind of page opens it in a
+ * tab of its own, one to the same kind in the tab it is in; with Cmd or
+ * Ctrl held, or the middle button, always in a tab of its own; every route
+ * says its tab's title and its kind. */
 
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -72,7 +73,7 @@ const pages = () => within(screen.getByRole("navigation", { name: "Pages" }));
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
-test("every route says its tab's title", () => {
+test("every route says its tab's title, and its kind of page", () => {
   const router = createRouter({ routeTree });
   for (const route of Object.values(router.routesById)) {
     expect(
@@ -80,10 +81,15 @@ test("every route says its tab's title", () => {
         ?.title,
       route.id,
     ).toBe("function");
+    if (route.id !== "__root__")
+      expect(
+        typeof (route.options.staticData as { kind?: unknown }).kind,
+        route.id,
+      ).toBe("string");
   }
 });
 
-test("a link opens in the tab it is in; Cmd/Ctrl or the middle button opens a tab of its own", async () => {
+test("a link to another kind of page opens a tab of its own, as Cmd/Ctrl or the middle button always do", async () => {
   const router = renderAt("/hosts");
   await waitFor(() => expect(titles()).toEqual(["Hosts"]));
 
@@ -96,29 +102,34 @@ test("a link opens in the tab it is in; Cmd/Ctrl or the middle button opens a ta
     expect(router.state.location.pathname).toBe("/comparisons"),
   );
 
-  // A plain click: the page in the tab showing.
+  // A plain click, to another kind of page.
   fireEvent.click(pages().getByRole("link", { name: "Starred & tagged" }));
-  await waitFor(() => expect(titles()).toEqual(["Hosts", "Starred & tagged"]));
-  expect(router.state.location.pathname).toBe("/annotations");
+  await waitFor(() =>
+    expect(titles()).toEqual(["Hosts", "Comparisons", "Starred & tagged"]),
+  );
+  await waitFor(() => expect(showing()).toBe("Starred & tagged"));
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/annotations"),
+  );
 
+  fireEvent.click(pages().getByRole("link", { name: "Comparisons" }));
+  // Already open: its tab shows.
+  await waitFor(() => expect(showing()).toBe("Comparisons"));
+  expect(titles()).toHaveLength(3);
+
+  // The middle button opens a page that is not open in a tab of its own.
   fireEvent(
-    pages().getByRole("link", { name: "Comparisons" }),
+    within(await screen.findByRole("banner")).getByRole("link", { name: "naavik control room" }),
     new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
   );
-  await waitFor(() =>
-    expect(titles()).toEqual(["Hosts", "Starred & tagged", "Comparisons"]),
-  );
-
-  // A page already open: its tab shows.
-  fireEvent.click(pages().getByRole("link", { name: "Starred & tagged" }), {
-    metaKey: true,
-  });
-  await waitFor(() => expect(showing()).toBe("Starred & tagged"));
-  expect(titles()).toHaveLength(3);
+  await waitFor(() => expect(showing()).toBe("Campaigns"));
+  expect(titles()).toHaveLength(4);
+  fireEvent.click(screen.getByRole("button", { name: "Close Campaigns" }));
+  await waitFor(() => expect(titles()).toHaveLength(3));
   fireEvent.click(tabs()[0]!);
   await waitFor(() => expect(router.state.location.pathname).toBe("/hosts"));
 
-  fireEvent.click(tabs()[1]!);
+  fireEvent.click(tabs()[2]!);
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/annotations"),
   );
@@ -129,7 +140,7 @@ test("a link opens in the tab it is in; Cmd/Ctrl or the middle button opens a ta
   expect(showing()).toBe("Comparisons");
 }, 15_000);
 
-test("the open tabs are there again after a reload, and an address from outside moves the tab showing", async () => {
+test("the open tabs are there again after a reload, and an address from outside opens as a link to it does; back returns", async () => {
   const first = renderAt("/hosts");
   await waitFor(() => expect(titles()).toEqual(["Hosts"]));
   fireEvent.click(pages().getByRole("link", { name: "Comparisons" }), {
@@ -143,11 +154,27 @@ test("the open tabs are there again after a reload, and an address from outside 
   await waitFor(() => expect(titles()).toEqual(["Hosts", "Comparisons"]));
   expect(showing()).toBe("Hosts");
   await router.navigate({ to: "/runs" });
-  await waitFor(() => expect(titles()).toEqual(["Run records", "Comparisons"]));
+  await waitFor(() =>
+    expect(titles()).toEqual(["Hosts", "Run records", "Comparisons"]),
+  );
+  expect(showing()).toBe("Run records");
   await router.navigate({ href: "/comparisons" });
   await waitFor(() => expect(showing()).toBe("Comparisons"));
-  expect(titles()).toEqual(["Run records", "Comparisons"]);
+  expect(titles()).toHaveLength(3);
+  router.history.back();
+  await waitFor(() => expect(showing()).toBe("Run records"));
+  expect(titles()).toHaveLength(3);
 }, 15_000);
+
+test("a page of the same kind opens in the tab showing", async () => {
+  const router = renderAt("/campaigns/one");
+  await waitFor(() => expect(titles()).toEqual(["Campaign · one"]));
+  await router.navigate({ href: "/campaigns/two" });
+  await waitFor(() => expect(titles()).toEqual(["Campaign · two"]));
+  await router.navigate({ href: "/campaigns/two#x" });
+  await waitFor(() => expect(router.state.location.href).toContain("#x"));
+  expect(titles()).toEqual(["Campaign · two"]);
+});
 
 test("a tab's menu opens on a right click, not on the click that selects the tab", async () => {
   renderAt("/hosts");
@@ -162,7 +189,7 @@ test("a tab's menu opens on a right click, not on the click that selects the tab
 test("the hosts are a panel at the foot of the left strip; the run records are beside the operations", async () => {
   renderAt("/comparisons");
   const left = within(await screen.findByRole("navigation", { name: "left tool windows" })).getAllByRole("button");
-  expect(left.map((button) => button.getAttribute("aria-label"))).toEqual(["Campaigns", "Components", "Hosts"]);
+  expect(left.map((button) => button.getAttribute("aria-label"))).toEqual(["Campaigns", "Components", "Hosts", "Project settings"]);
   expect(left[2]!.parentElement).not.toBe(left[0]!.parentElement);
   const right = within(screen.getByRole("navigation", { name: "right tool windows" })).getAllByRole("button");
   expect(right.map((button) => button.getAttribute("aria-label"))).toEqual(["Operations", "Run records"]);

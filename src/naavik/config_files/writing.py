@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import shutil
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
@@ -72,6 +73,8 @@ def replace_file(path: str, data: bytes, expected_sha256: str | None) -> str:
     temporary = f"{path}.{os.getpid()}.tmp"
     with open(temporary, "wb") as handle:
         handle.write(data)
+    if os.path.exists(path):
+        shutil.copymode(path, temporary)      # a private file stays private
     try:
         check_target_file(path, expected_sha256)
     except PlanError:
