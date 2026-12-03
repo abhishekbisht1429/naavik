@@ -1,29 +1,25 @@
-/** One experiment of a mission: its state, what its session says now, its
- * metrics, raw output (Logs), record, config, attempts and checkpoints. */
+/** One experiment of a mission: its state and stages, what its session says
+ * now, its metrics, logs, checkpoints, attempts and records; its config,
+ * fixed at launch, in a side panel. */
 
-import { Group, Select, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
+import { Button, Drawer, Group, Stack, Tabs, Text, Title } from "@mantine/core";
 import { useState } from "react";
 
 import { NOT_FOUND_RETRY_MS, useDomain, useStream } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { streamUrl } from "../../api/stream";
 import { DataTable, columnsOf } from "../../ui/DataTable";
-import { ErrorPanel } from "../../ui/ErrorPanel";
 import { valueText } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
-import { foldOutput, NO_OUTPUT } from "../../ui/output";
 import { StateBadge } from "../../ui/StateBadge";
-import { Terminal } from "../../ui/Terminal";
 import { TextBlock } from "../../ui/TextBlock";
 import { isActive } from "../missions/status";
 import { REFRESH_MS } from "../missions/MissionsPage";
 import { foldLive, LIVE_TYPES, type Metrics, NOT_LIVE, valueNames } from "./live";
 import { LivePanel } from "./LivePanel";
+import { RUN, StageLogs, stageLabel, Stages, stagesOf } from "./stages";
 import { AnnotationBar } from "../annotations/Annotations";
-
-/** How much of a long output is shown at first: its last 256 KiB. */
-export const OUTPUT_TAIL_BYTES = 256 * 1024;
 
 function metricColumns(names: string[]) {
   const column = columnsOf<Metrics>();
@@ -60,40 +56,12 @@ const checkpointColumns = [
   checkpointColumn.accessor("path", { header: "Path", enableSorting: false }),
 ];
 
-function Output({ mission, experiment, attempts }: { mission: string; experiment: string; attempts: Model<"Attempt">[] }) {
-  const latest = attempts.at(-1)?.attempt ?? null;
-  const [attempt, setAttempt] = useState<number | null>(null);
-  const [whole, setWhole] = useState(false);
-  const shown = attempt ?? latest;
-  const url = streamUrl("/api/v1/missions/{mission}/experiments/{experiment}/output", {
-    path: { mission, experiment },
-    query: { attempt: shown ?? undefined, tail: whole ? undefined : OUTPUT_TAIL_BYTES },
-  });
-  const output = useStream(url, foldOutput, NO_OUTPUT);
+/** One record under its own heading. */
+function RecordSection({ title, record, empty }: { title: string; record: unknown; empty: string }) {
   return (
-    <Stack gap="xs">
-      <Group>
-        {attempts.length > 1 && (
-          <Select
-            label="Attempt"
-            data={attempts.map((item) => String(item.attempt))}
-            value={shown === null ? null : String(shown)}
-            onChange={(value) => setAttempt(value === null ? null : Number(value))}
-            w={120}
-            allowDeselect={false}
-          />
-        )}
-        <Switch
-          label="From its start (else its last 256 KiB)"
-          checked={whole}
-          onChange={(event) => setWhole(event.currentTarget.checked)}
-        />
-      </Group>
-      {output.error ? (
-        <ErrorPanel error={output.error} title="Its output could not be read" />
-      ) : (
-        <Terminal output={output.state} />
-      )}
+    <Stack gap={4} component="section" aria-label={`Record of ${title}`}>
+      <Title order={5}>{title}</Title>
+      <TextBlock value={record} empty={empty} />
     </Stack>
   );
 }
@@ -113,104 +81,129 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
     NOT_LIVE,
     detail.data && !isActive(detail.data.experiment) ? null : NOT_FOUND_RETRY_MS,
   );
+  // Null until chosen: the page opens on what matters in its state.
+  const [tab, setTab] = useState<string | null>(null);
+  const [stage, setStage] = useState<string | null>(null);
+  const [configShown, setConfigShown] = useState(false);
+  const openLog = (name: string) => {
+    setStage(name);
+    setTab("logs");
+  };
   return (
     <Loading query={detail}>
-      {(data) => (
-        <Stack>
-          <AnchorLink to="/missions/$mission" params={{ mission }} size="sm" ff="monospace">
-            ← {mission}
-          </AnchorLink>
-          <Group justify="space-between">
-            <Title order={3} ff="monospace">
-              {data.experiment.name}
-            </Title>
-            <StateBadge state={data.experiment.state} />
-          </Group>
-          <AnnotationBar target={{ mission, experiment }} />
-          <Text size="sm" c="dimmed">
-            {data.experiment.values && <>{data.experiment.values} · </>}
-            on <b>{data.host.name}</b>
-            {data.experiment.attempt != null && <> · attempt {data.experiment.attempt}</>}
-            {(data.experiment.waiting ?? data.experiment.detail) && <> · {data.experiment.waiting ?? data.experiment.detail}</>}
-          </Text>
-          {data.warnings.map((warning) => (
-            <Text key={warning} size="sm" c="yellow">
-              {warning}
-            </Text>
-          ))}
-          <LivePanel
-            live={live}
-            retrySeconds={NOT_FOUND_RETRY_MS / 1000}
-            ended={isActive(data.experiment) ? null : [data.experiment.state, data.experiment.detail].filter(Boolean).join(": ")}
-          />
-          <Tabs defaultValue="metrics" keepMounted={false}>
-            <Tabs.List>
-              <Tabs.Tab value="metrics">Metrics ({live.state.metrics.length})
-              </Tabs.Tab>
-              <Tabs.Tab value="logs">Logs</Tabs.Tab>
-              <Tabs.Tab value="record">Record</Tabs.Tab>
-              <Tabs.Tab value="config">Config</Tabs.Tab>
-              <Tabs.Tab value="attempts">
-                Attempts and checkpoints ({data.attempts.length}, {data.checkpoints.length})
-              </Tabs.Tab>
-            </Tabs.List>
-            <Tabs.Panel value="metrics" pt="sm">
-              <DataTable
-                rows={[...live.state.metrics].reverse()}
-                columns={metricColumns(valueNames(live.state.metrics))}
-                rowKey={(row) => String(row.iteration)}
-                label="Metrics"
-                empty="no metrics recorded yet"
-              />
-            </Tabs.Panel>
-            <Tabs.Panel value="logs" pt="sm">
-              {/* Its output: read only while this tab shows. */}
-              {data.experiment.blocked_by ? (
-                <Stack gap="xs">
-                  <Text size="sm">It never started: this is the log of {data.experiment.blocked_by}, which did not complete.</Text>
-                  <Output mission={mission} experiment={data.experiment.blocked_by} attempts={[]} />
-                </Stack>
-              ) : data.attempts.length > 0 ? (
-                <Output
+      {(data) => {
+        const row = data.experiment;
+        const stages = stagesOf(data);
+        const succeeded = row.state === "done";
+        const endedUnstarted = !isActive(row) && !succeeded && live.error?.code === "not_found";
+        // Said once: in the panel below when it ended before its session.
+        const said = endedUnstarted ? null : (row.waiting ?? row.detail);
+        const facts = [row.attempt != null && `attempt ${row.attempt}`, row.values, said].filter(Boolean);
+        return (
+          <Stack>
+            <AnchorLink to="/missions/$mission" params={{ mission }} size="sm" ff="monospace">
+              ← {mission}
+            </AnchorLink>
+            <Group justify="space-between" align="flex-start">
+              <Stack gap={4}>
+                <Group gap="sm">
+                  <Title order={3} ff="monospace">
+                    {row.name}
+                  </Title>
+                  <StateBadge state={row.state} />
+                  <AnnotationBar target={{ mission, experiment }} compact />
+                </Group>
+                <Text size="sm" c="dimmed">
+                  on <b>{data.host.name}</b>
+                  {facts.map((fact) => ` · ${fact}`)}
+                </Text>
+              </Stack>
+              <Button variant="light" size="xs" onClick={() => setConfigShown(true)}>
+                Config
+              </Button>
+            </Group>
+            {data.warnings.map((warning) => (
+              <Text key={warning} size="sm" c="yellow">
+                {warning}
+              </Text>
+            ))}
+            <Stages stages={stages} onOpen={openLog} />
+            <LivePanel
+              live={live}
+              retrySeconds={NOT_FOUND_RETRY_MS / 1000}
+              ended={isActive(row) ? null : [row.state, row.detail].filter(Boolean).join(": ")}
+              succeeded={succeeded}
+              action={
+                row.blocked_by && (
+                  <Button variant="light" color="red" size="xs" onClick={() => openLog(row.blocked_by!)}>
+                    Show {row.blocked_by} log
+                  </Button>
+                )
+              }
+            />
+            <Tabs value={tab ?? (endedUnstarted || row.blocked_by ? "logs" : "metrics")} onChange={setTab} keepMounted={false}>
+              <Tabs.List>
+                <Tabs.Tab value="metrics">Metrics ({live.state.metrics.length})</Tabs.Tab>
+                <Tabs.Tab value="logs">Logs</Tabs.Tab>
+                <Tabs.Tab value="attempts">
+                  Checkpoints and attempts ({data.checkpoints.length}, {data.attempts.length})
+                </Tabs.Tab>
+                <Tabs.Tab value="record">Record</Tabs.Tab>
+              </Tabs.List>
+              <Tabs.Panel value="metrics" pt="sm">
+                <DataTable
+                  rows={[...live.state.metrics].reverse()}
+                  columns={metricColumns(valueNames(live.state.metrics))}
+                  rowKey={(item) => String(item.iteration)}
+                  label="Metrics"
+                  empty="no metrics recorded yet"
+                />
+              </Tabs.Panel>
+              <Tabs.Panel value="logs" pt="sm">
+                {/* Read only while this tab shows. */}
+                <StageLogs
                   mission={mission}
                   experiment={experiment}
-                  attempts={data.attempts}
+                  stages={stages}
+                  shown={stage ?? row.blocked_by ?? RUN}
+                  onShow={setStage}
                 />
-              ) : (
-                <Text size="sm" c="dimmed">
-                  not submitted yet: no output
-                </Text>
-              )}
-            </Tabs.Panel>
-            <Tabs.Panel value="record" pt="sm">
-              <TextBlock value={data.record} empty="no record yet: its run has not finished" />
-            </Tabs.Panel>
-            <Tabs.Panel value="config" pt="sm">
+              </Tabs.Panel>
+              <Tabs.Panel value="attempts" pt="sm">
+                <Stack>
+                  <DataTable
+                    rows={data.checkpoints}
+                    columns={checkpointColumns}
+                    rowKey={(item) => item.path}
+                    label="Checkpoints"
+                    empty="no checkpoints yet"
+                  />
+                  <DataTable rows={data.attempts} columns={attemptColumns} rowKey={(item) => String(item.attempt)} label="Attempts" />
+                </Stack>
+              </Tabs.Panel>
+              <Tabs.Panel value="record" pt="sm">
+                <Stack>
+                  <RecordSection title="Run" record={data.record} empty="no record yet: its run has not finished" />
+                  {data.steps.map((item) => (
+                    <RecordSection key={item.step.name} title={stageLabel(item.step.name)} record={item.record} empty="it wrote no record" />
+                  ))}
+                </Stack>
+              </Tabs.Panel>
+            </Tabs>
+            <Drawer opened={configShown} onClose={() => setConfigShown(false)} position="right" size="lg" title="Config, fixed at launch">
               <Stack gap="xs">
                 <Text size="xs" c="dimmed">
                   <Text span ff="monospace" inherit>
-                    tasks/{data.experiment.name}/config.yaml
+                    tasks/{row.name}/config.yaml
                   </Text>{" "}
                   on {data.host.name}, as the launcher compiled it for this experiment
                 </Text>
-                <TextBlock value={data.config_text ?? data.config} empty="its session config is not on its host yet" />
+                <TextBlock value={data.config_text ?? data.config} empty="its session config is not on its host yet" maxHeight={900} />
               </Stack>
-            </Tabs.Panel>
-            <Tabs.Panel value="attempts" pt="sm">
-              <Stack>
-                <DataTable rows={data.attempts} columns={attemptColumns} rowKey={(row) => String(row.attempt)} label="Attempts" />
-                <DataTable
-                  rows={data.checkpoints}
-                  columns={checkpointColumns}
-                  rowKey={(row) => row.path}
-                  label="Checkpoints"
-                  empty="no checkpoints yet"
-                />
-              </Stack>
-            </Tabs.Panel>
-          </Tabs>
-        </Stack>
-      )}
+            </Drawer>
+          </Stack>
+        );
+      }}
     </Loading>
   );
 }

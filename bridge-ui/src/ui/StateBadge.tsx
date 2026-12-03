@@ -21,12 +21,19 @@ const COLOURS: Record<string, string> = {
   submit_failed: "red",
   submit_interrupted: "orange",
   needs_reconciliation: "orange",
+  "not started": "red",
+  "ended without a record": "red",
+  built: "green",
+  prepared: "green",
+  "already ready": "green",
+  "made ready meanwhile": "green",
+  "ran on login": "green",
   cancelled: "gray",
 };
 
 export function StateBadge({ state }: { state: string }) {
   return (
-    <Badge color={COLOURS[state] ?? "gray"} variant="light" tt="none">
+    <Badge color={COLOURS[state] ?? (state.startsWith("failed") ? "red" : "gray")} variant="light" tt="none">
       {state.replace(/_/g, " ")}
     </Badge>
   );

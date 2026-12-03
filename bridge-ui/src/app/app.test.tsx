@@ -176,6 +176,7 @@ const DETAIL = {
   config_text: "# the learning rate\nlr: 0.1\n",
   attempts: [],
   checkpoints: [],
+  steps: [],
   warnings: [],
 };
 
@@ -203,7 +204,11 @@ test("an experiment that ended before its session started says so, with the log 
   const asked: string[] = [];
   renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) => {
     asked.push(url.pathname);
-    if (url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001") return json({ ...DETAIL, experiment: experimentState });
+    if (url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001") return json({
+        ...DETAIL,
+        experiment: experimentState,
+        steps: [{ step: experiment("setup", { state: "failed", in_queue: false, attempt: null }), record: null, log: "logs/setup/7.out" }],
+      });
     return url.pathname.endsWith("/events") || url.pathname.endsWith("/output")
       ? json({ code: "not_found", message: "not there", problems: [] }, 404)
       : undefined;
@@ -211,8 +216,8 @@ test("an experiment that ended before its session started says so, with the log 
   expect(await screen.findByText("It ended before its session started")).toBeTruthy();
   expect(screen.getByText(/^not started: setup failed \(conda create exited 1\)/)).toBeTruthy();
   expect(screen.queryByText("Waiting for its session to start")).toBeNull();
-  fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
-  expect(await screen.findByText(/this is the log of setup/)).toBeTruthy();
+  // It opens on the log that says why.
+  expect(screen.getByRole("tab", { name: "Logs", selected: true })).toBeTruthy();
   await waitFor(() => expect(asked.some((path) => path.endsWith("/experiments/setup/output"))).toBe(true));
 });
 
@@ -257,7 +262,7 @@ test("an experiment's session events show its progress, metrics and output", asy
   fireEvent.click(screen.getByRole("tab", { name: /Metrics/ }));
   const metrics = await screen.findByRole("table", { name: "Metrics" });
   expect(within(metrics).getByText("acc")).toBeTruthy();
-  fireEvent.click(screen.getByRole("tab", { name: /Attempts and checkpoints/ }));
+  fireEvent.click(screen.getByRole("tab", { name: /Checkpoints and attempts/ }));
   expect(within(await screen.findByRole("table", { name: "Checkpoints" })).getByText("ckpt/10")).toBeTruthy();
 });
 
@@ -341,7 +346,7 @@ test("an experiment's config is its file as written on its host", async () => {
   renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) =>
     url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001" ? json(DETAIL) : undefined,
   );
-  fireEvent.click(await screen.findByRole("tab", { name: "Config" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Config" }));
   const text = await screen.findByText((_, element) => element?.tagName === "PRE" && element.textContent === DETAIL.config_text);
   expect(text).toBeTruthy();
   expect(screen.getByText("tasks/probes/frozen/001/config.yaml")).toBeTruthy();
@@ -351,7 +356,7 @@ test("without the file's text, the config is shown as its parsed value", async (
   renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) =>
     url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001" ? json({ ...DETAIL, config_text: null }) : undefined,
   );
-  fireEvent.click(await screen.findByRole("tab", { name: "Config" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Config" }));
   expect(await screen.findByText((_, element) => element?.tagName === "PRE" && element.textContent === '{\n  "lr": 0.1\n}')).toBeTruthy();
 });
 

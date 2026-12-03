@@ -1,0 +1,139 @@
+import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
+
+import { bridgeClient } from "../../api/client";
+import { BridgeProvider } from "../../api/hooks";
+import type { Model } from "../../api/models";
+import { fakeBridge, json } from "../../api/testing";
+import { routeTree } from "../../app/router";
+
+afterEach(cleanup);
+
+const NAME = "run/demo/000";
+const BASE = `/api/v1/missions/m/experiments/${NAME}`;
+
+function state(name: string, more: Partial<Model<"ExperimentState">> = {}): Model<"ExperimentState"> {
+  return {
+    name, values: "", variant: null, state: "done", detail: "", attempt: null, live: false, in_queue: false,
+    waiting: null, config_file: null, blocked_by: null, ...more,
+  };
+}
+
+const SETUP: Model<"ExperimentStep"> = { step: state("setup", { state: "built" }), record: { status: "built", node: "setup" }, log: "logs/setup/1.out" };
+const PREPARE: Model<"ExperimentStep"> = { step: state("prepare-d", { state: "prepared" }), record: null, log: null };
+
+const DETAIL: Model<"ExperimentDetail"> = {
+  warnings: [],
+  host: { transport: "ssh", name: "cluster" } as Model<"Host">,
+  experiment: state(NAME, { attempt: 2, values: "lr=0.1" }),
+  record: { exit_status: 0 },
+  config: { lr: 0.1 },
+  config_text: "lr: 0.1\n",
+  attempts: [1, 2].map((attempt) => ({ attempt, job_ref: String(attempt), log: `logs/${attempt}.out` })),
+  checkpoints: [],
+  steps: [SETUP, PREPARE],
+};
+
+const NOT_STARTED: Model<"ExperimentDetail"> = {
+  ...DETAIL,
+  experiment: state(NAME, { state: "not started", detail: "setup failed (no conda); see: naavik logs m setup", blocked_by: "setup", attempt: 1 }),
+  record: null,
+  steps: [{ ...SETUP, step: state("setup", { state: "failed" }), record: null }],
+};
+
+function show(detail: Model<"ExperimentDetail">) {
+  const bridge = fakeBridge((url) => {
+    if (url.pathname === "/api/v1/meta") return json({ naavik_version: "1", api_version: 1, repository: "/r" });
+    if (url.pathname === "/api/v1/annotations") return json({ warnings: [], items: [] });
+    if (url.pathname === BASE) return json(detail);
+    return json({ code: "not_found", message: "not there", problems: [] }, 404);
+  });
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/missions/m/experiments/${NAME}`] }) });
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
+          <RouterProvider router={router} />
+        </BridgeProvider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  const outputs = () => bridge.asked.filter((url) => url.pathname.endsWith("/output"));
+  return { outputs };
+}
+
+const selectedTab = (name: string | RegExp) => screen.getByRole("tab", { name, selected: true });
+
+test("its stages are shown in order with their states, each opening its own log", async () => {
+  const { outputs } = show(DETAIL);
+  const stages = await screen.findByRole("group", { name: "Stages" });
+  expect(within(stages).getAllByRole("button").map((item) => item.getAttribute("aria-label"))).toEqual([
+    "Setup: built; show its log", "Prepare-d: prepared; show its log", "Run: done; show its log",
+  ]);
+  fireEvent.click(within(stages).getByRole("button", { name: /^Setup/ }));
+  expect(selectedTab("Logs")).toBeTruthy();
+  await waitFor(() => expect(outputs().map((url) => url.pathname)).toEqual(["/api/v1/missions/m/experiments/setup/output"]));
+  expect(outputs()[0]!.searchParams.get("attempt")).toBeNull();
+
+  fireEvent.click(screen.getByRole("radio", { name: "Run" }));
+  await waitFor(() => expect(outputs().at(-1)!.pathname).toBe(`${BASE}/output`));
+  expect(outputs().at(-1)!.searchParams.get("attempt")).toBe("2");
+  fireEvent.click(within(stages).getByRole("button", { name: /^Prepare-d/ }));
+  expect(await screen.findByText("it did not run as a job: it has no log")).toBeTruthy();
+});
+
+test("an experiment that never started opens on the log of the step that kept it from starting", async () => {
+  const { outputs } = show(NOT_STARTED);
+  const reason = await screen.findByText(/setup failed \(no conda\)/);
+  expect(selectedTab("Logs")).toBeTruthy();
+  await waitFor(() => expect(outputs()[0]!.pathname).toBe("/api/v1/missions/m/experiments/setup/output"));
+  // Why is said once.
+  expect(screen.getAllByText(/setup failed \(no conda\)/)).toEqual([reason]);
+
+  fireEvent.click(screen.getByRole("radio", { name: "Run" }));
+  expect(await screen.findByText("it never started: setup did not complete")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: /Metrics/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Show setup log" }));
+  expect(selectedTab("Logs")).toBeTruthy();
+  expect((screen.getByRole("radio", { name: "Setup" }) as HTMLInputElement).checked).toBe(true);
+});
+
+test("one that succeeded without events is not said to have ended before its session", async () => {
+  show(DETAIL);
+  expect(await screen.findByText("its session recorded no events")).toBeTruthy();
+  expect(screen.queryByText("It ended before its session started")).toBeNull();
+  expect(selectedTab(/Metrics/)).toBeTruthy();
+});
+
+test("an experiment without steps shows only its run's log", async () => {
+  show({ ...DETAIL, steps: [] });
+  expect((await screen.findByRole("group", { name: "Stages" })).querySelectorAll("button")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
+  expect(screen.queryByRole("radio", { name: "Run" })).toBeNull();
+});
+
+test("the run's record and each step's are under their own headings", async () => {
+  show(DETAIL);
+  fireEvent.click(await screen.findByRole("tab", { name: "Record" }));
+  expect(within(await screen.findByRole("region", { name: "Record of Run" })).getByText(/exit_status/)).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Record of Setup" })).getByText(/"node": "setup"/)).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Record of Prepare-d" })).getByText("it wrote no record")).toBeTruthy();
+});
+
+test("its config is apart from the tabs of what changes", async () => {
+  show(DETAIL);
+  fireEvent.click(await screen.findByRole("button", { name: "Config" }));
+  expect(await screen.findByRole("dialog", { name: "Config, fixed at launch" })).toBeTruthy();
+  expect(screen.queryByRole("tab", { name: "Config" })).toBeNull();
+});
+
+test("its note's editor shows only when asked for", async () => {
+  show(DETAIL);
+  fireEvent.click(await screen.findByRole("button", { name: "Add note" }));
+  expect(screen.getByLabelText("Note")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.queryByLabelText("Note")).toBeNull();
+});
