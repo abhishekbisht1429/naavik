@@ -43,14 +43,20 @@ Python API stay plain `DeprecationWarning`s.
 | `slurm.defaults`, `slurm.partitions {gpu, cpu}` | `sbatch_options`, `partitions {gpu_jobs, cpu_jobs}` |
 | `host.busy_gpus: wait\|use` | `when_gpus_busy: wait\|use_anyway` |
 | `scheduler.gpus` left out: no GPUs | left out: `all`; write `gpus: []` for none |
-| `roots {batches, envs, data}` | `directories {missions, python_environments, datasets}` |
-| `hooks {common, setup, prepare, task}` | `shell_commands_before {everything, environment_build, data_preparation, experiments}` |
-| `env {existing, python_source, site_python_identity, backend, conda_packages, conda_run, bootstrap_python}` | `python_environment {use_existing, interpreter_from, site_interpreter, kind, conda_packages, activate_with_conda_run, bootstrap_interpreter}` |
-| `setup_location: job\|login` + `setup_resources` | `environment_build {on: compute_node\|login_node, allocation}` |
-| `prepare_location: job\|login` | `data_preparation {on: compute_node\|login_node, allocation}` |
+| `roots {batches, data}` | `missions_directory`, `datasets_directory` |
+| `roots.envs` | `directory` of the environment (`python_environment.venv` or `.conda`) |
+| `hooks {common, prepare, task}` | `shell_commands_before {everything, data_preparation, experiments}` |
+| `hooks.setup` | `shell_commands_before_build` of the environment |
+| `env {existing, conda_run}` | `python_environment {existing: {path, activate_with_conda_run}}` |
+| `env {backend: venv, python_source: uv}` | `python_environment {venv: {base_python: uv}}` |
+| `env {python_source: site, site_python_identity, bootstrap_python}` | `python_environment {venv: {base_python: {on_host: {identity, interpreter}}}}` |
+| `env {backend: conda, conda_run, bootstrap_python}` | `python_environment {conda: {activate_with_conda_run, bootstrap_interpreter}}` |
+| `env.conda_packages` | `python_packages.conda_packages` of the project file |
+| `setup_location: job\|login` + `setup_resources` | `build_on` of the environment: `{compute_node: {...}}` or `login_node` |
+| `prepare_location: job\|login` | `data_preparation_runs_on: {compute_node: {...}}` or `login_node` |
 | `path_map` | `local_to_host_paths` |
 | `upload_limit` | `confirm_uploads_over` |
-| `worktree: commit\|snapshot`, `snapshot_limit` | `run_code_from: commit\|working_tree`, `working_tree_untracked_limit` |
+| `worktree: commit\|snapshot`, `snapshot_limit` | `code_to_run` of the project or mission file: `{commit: {...}}` or `{working_tree: {untracked_limit}}` |
 | `data_modes: fetch\|upload\|present` | `dataset_delivery: download_on_host\|copy_from_here\|already_on_host` |
 
 ## naavik migrate-settings
@@ -75,7 +81,31 @@ launching: older versions do not know the current form.
 | `already_on_host.path` in the project file | `local_to_host_paths` says it for each host |
 | `python_packages` without `requirements_file` or `python_version` | the value is not known |
 
+`--write` saves what keeps its meaning at once, so a file can be part in its
+earlier form and part in its current one until every choice is made. Such a
+file works, with its warning. Run the command again with the choices it
+listed:
+
+```
+naavik migrate-settings                                  # shows; lists what is left
+naavik migrate-settings --write \
+  --choose 'box:python_environment=/opt/envs/train' \
+  --choose 'box:run_code_from=drop'
+naavik migrate-settings                                  # "... in their current form"
+```
+
+After `run_code_from=drop`, a project that says no `code_to_run` runs its
+commit on that host. For one that should keep running uncommitted work, write
+this in its `naavik-project.yaml` (or launch with `--code-from working_tree`):
+
+```yaml
+code_to_run:
+  working_tree: {}
+```
+
 ## Forms of this release
+
+These were current until this release.
 
 | Earlier | Current |
 |---|---|
@@ -101,7 +131,7 @@ launching: older versions do not know the current form.
 | a config file `sessions: [entry]` (one entry) | the entry's keys at the top of the file; a file is one session (several entries are refused) |
 | `--override sessions[0].a.b=V` | `--override a.b=V` (the earlier form still works on an earlier-form file) |
 | `base.session_index` | not needed: `0` is noted, anything else refused |
-| `source {strategy: bundle\|fetch, ref, url}` | `code_transfer {method: git_bundle\|git_clone, commit, clone_url}` |
+| `source {strategy: bundle\|fetch, ref, url}` | `code_to_run {commit: {ref, transfer}}`, `transfer`: `git_bundle` or `{git_clone: {url}}` |
 | `code {framework: dependency\|checkout, paths}` | `code {framework_from: installed\|this_repository, python_paths}` |
 | `environment {requirements, python}` | `python_packages {requirements_file, python_version}` |
 | `training {config, session, engine_options}` | `base {config_file, session_index, engine_options}` |
@@ -110,7 +140,7 @@ launching: older versions do not know the current form.
 | `version`, `inputs`, `resources` (in a source) | `content_version`, `rerun_when_changed`, `allocation` |
 | `groups {G: {resources, max_parallel, stop_grace, experiments}}` | `jobs {J: {per_experiment, max_parallel_experiments, stop_grace_period, recipes}}` |
 | experiment `config`, `matrix` | recipe `config_file`, `vary` |
-| `run_defaults {resources, max_parallel, target}` | `quick_run_defaults {per_experiment, max_parallel_experiments, host}` |
+| `run_defaults {resources, max_parallel, target}` | none: `--host` or `default_host`, and the GPU pool |
 
 ## Components and session files
 
