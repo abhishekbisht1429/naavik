@@ -14,14 +14,18 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import Field, model_validator
 
 from naavik.bridge.api.errors import ApiError, ErrorProblem
 from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.paths import ConfinedFiles, confined
-from naavik.bridge.api.v1.routing import FromDomain, domain_route
+from naavik.bridge.api.v1.routing import FromDomain, Reading, Reported, domain_route
 from naavik.config_files import edits
+
+#: How a launch takes the code (`naavik launch --code-from`): the commit
+#: made, or the working tree as a snapshot commit on HEAD.
+CodeFrom = Literal["commit", "working_tree"]
 
 router = APIRouter(tags=["configs"])
 
@@ -250,6 +254,32 @@ def session_addresses(path: str, request: Request):
     return SessionAddresses(path=_shown(str(file), root), places=places)
 
 
+class LaunchDefaults(Reported):
+    """What launching a session runs with where nothing is chosen
+    (`actions.missions.SessionLaunchDefaults`)."""
+
+    host: str
+    host_from: Literal["chosen", "project", "hosts_file"]
+    scheduler: str
+    code_from: CodeFrom
+    gpus: int
+    walltime: str | None
+    cpus: int | None
+    memory: str | None
+
+
+@domain_route(router, "/launch-defaults/{path:path}", LaunchDefaults)
+def launch_defaults(path: str, request: Request, host: str | None = None, reading: Reading = Depends()):
+    """What launching the session file would run with on `host` (None: the
+    project's, else the default one) where nothing else is chosen."""
+    from dataclasses import replace
+
+    from naavik.launcher.actions.missions import session_launch_defaults
+
+    file = _existing(_config_file(path, _root(request)), path)
+    return session_launch_defaults(file, replace(reading.arguments["selection"], host=host), reading.arguments["report"])
+
+
 # -- edits -----------------------------------------------------------------------------------
 
 
@@ -419,9 +449,6 @@ def checked_edit(edit: Edit, root: Path) -> edits.ConfigEdit:
     return domain
 
 
-#: How a launch takes the code (`naavik launch --code-from`): the commit
-#: made, or the working tree as a snapshot commit on HEAD.
-CodeFrom = Literal["commit", "working_tree"]
 
 
 class LaunchRequest(ApiModel):
@@ -489,7 +516,6 @@ class Checked(ApiModel):
 def check_edit(request: LaunchRequest, http: Request) -> Any:
     """Check an edit as `launch` would, launching nothing (no data is
     fetched)."""
-    from naavik.bridge.api.v1.routing import Reading
     from naavik.launcher.errors import PlanError
 
     root = _root(http)

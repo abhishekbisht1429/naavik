@@ -2417,6 +2417,65 @@
         }
       }
     },
+    "/api/v1/launch-defaults/{path}": {
+      "get": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Launch Defaults",
+        "description": "What launching the session file would run with on `host` (None: the\nproject's, else the default one) where nothing else is chosen.",
+        "operationId": "launch_defaults_api_v1_launch_defaults__path__get",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          },
+          {
+            "name": "host",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Host"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaunchDefaults"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/configs/resolve": {
       "post": {
         "tags": [
@@ -7569,6 +7628,94 @@
         "title": "KeepInThisSessionView",
         "description": "Write a component's entry into the session's own file as the session\ngets it now (`session_edit.KeepInThisSession`)."
       },
+      "LaunchDefaults": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "host_from": {
+            "type": "string",
+            "enum": [
+              "chosen",
+              "project",
+              "hosts_file"
+            ],
+            "title": "Host From"
+          },
+          "scheduler": {
+            "type": "string",
+            "title": "Scheduler"
+          },
+          "code_from": {
+            "type": "string",
+            "enum": [
+              "commit",
+              "working_tree"
+            ],
+            "title": "Code From"
+          },
+          "gpus": {
+            "type": "integer",
+            "title": "Gpus"
+          },
+          "walltime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Walltime"
+          },
+          "cpus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpus"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "host",
+          "host_from",
+          "scheduler",
+          "code_from",
+          "gpus",
+          "walltime",
+          "cpus",
+          "memory"
+        ],
+        "title": "LaunchDefaults",
+        "description": "What launching a session runs with where nothing is chosen\n(`actions.missions.SessionLaunchDefaults`)."
+      },
       "LaunchDone": {
         "properties": {
           "kind": {
@@ -8183,6 +8330,42 @@
             ],
             "title": "Now"
           },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          },
+          "experiment_states": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiment States"
+          },
           "problem": {
             "anyOf": [
               {
@@ -8228,6 +8411,9 @@
           "origin",
           "submitted_from",
           "now",
+          "state",
+          "active",
+          "experiment_states",
           "problem",
           "attempts",
           "campaign"

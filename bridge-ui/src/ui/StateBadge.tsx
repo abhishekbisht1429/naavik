@@ -18,6 +18,9 @@ const COLOURS: Record<string, string> = {
   node_fail: "red",
   preempted: "orange",
   interrupted: "orange",
+  submit_failed: "red",
+  submit_interrupted: "orange",
+  needs_reconciliation: "orange",
   cancelled: "gray",
 };
 

@@ -435,34 +435,72 @@ def has_active_jobs(rows: list[Row]) -> bool:
     return bool(_active_states(rows))
 
 
-def summarize(receipt: dict, rows: list[Row]) -> str:
-    """One phrase for a batch: what its tasks are doing now."""
+def experiment_states(receipt: dict, rows: list[Row]) -> dict[str, int]:
+    """How many experiments are in each state (a failure's reason left out)."""
+    return dict(Counter(_short(row.state) for row in rows if is_task(row, receipt)))
+
+
+def _unsubmitted(receipt: dict) -> str | None:
+    """Why no job of it can be running, from its receipt alone; else None."""
     status = receipt.get("status")
     if status == "staged":
-        return "not submitted"
+        return "not_submitted"
     if status == "failed" and not any(n.get("job_ref") for n in receipt["nodes"].values()):
-        return "submit failed"
+        return "submit_failed"
     if status == "submitting":
-        return "submit interrupted (no final status)"
-    tasks = [row for row in rows if is_task(row, receipt)]
-    counts = Counter(_short(row.state) for row in tasks)
-    steps_failed = [row.name for row in rows
-                    if not is_task(row, receipt) and _short(row.state) == "failed"]
+        return "submit_interrupted"
+    return None
+
+
+def _phase(receipt: dict, rows: list[Row]) -> str:
     active = _active_states(rows)
-    if status == "needs reconciliation":
+    if receipt.get("status") == "needs reconciliation":
         # A submission had an uncertain outcome: never call this batch finished.
-        phase = "needs reconciliation"
-    elif not active:
-        phase = "finished"
-    elif all(state in WAITING_STATES for state in active):
-        phase = "queued"
-    else:
-        phase = "running"
-    ordered = sorted(counts.items(), key=lambda item: (
+        return "needs reconciliation"
+    if not active:
+        return "finished"
+    return "queued" if all(state in WAITING_STATES for state in active) else "running"
+
+
+def _failed_steps(receipt: dict, rows: list[Row]) -> list[str]:
+    return [row.name for row in rows if not is_task(row, receipt) and _short(row.state) == "failed"]
+
+
+def mission_state(receipt: dict, rows: list[Row]) -> str:
+    """How a mission stands, as one word: `not_submitted`, `submit_failed`,
+    `submit_interrupted`, `needs_reconciliation`, `queued`, `running`, or
+    how it finished: `succeeded` (every experiment done), `failed` (an
+    experiment or a step failed, or ended without a record), `cancelled`,
+    `interrupted`, or `finished` (anything else)."""
+    if unsubmitted := _unsubmitted(receipt):
+        return unsubmitted
+    phase = _phase(receipt, rows)
+    if phase != "finished":
+        return phase.replace(" ", "_")
+    states = set(experiment_states(receipt, rows))
+    if _failed_steps(receipt, rows) or states & {"failed", "ended without a record"}:
+        return "failed"
+    if states == {"done"}:
+        return "succeeded"
+    for state in ("interrupted", "cancelled"):
+        if state in states and states <= {"done", "interrupted", "cancelled"}:
+            return state
+    return "finished"
+
+
+_UNSUBMITTED_TEXT = {"not_submitted": "not submitted", "submit_failed": "submit failed",
+                     "submit_interrupted": "submit interrupted (no final status)"}
+
+
+def summarize(receipt: dict, rows: list[Row]) -> str:
+    """One phrase for a batch: what its tasks are doing now."""
+    if unsubmitted := _unsubmitted(receipt):
+        return _UNSUBMITTED_TEXT[unsubmitted]
+    ordered = sorted(experiment_states(receipt, rows).items(), key=lambda item: (
         _SUMMARY_ORDER.index(item[0]) if item[0] in _SUMMARY_ORDER else len(_SUMMARY_ORDER),
         item[0]))
-    text = f"{phase}: " + ", ".join(f"{count} {state}" for state, count in ordered)
-    if steps_failed:
+    text = f"{_phase(receipt, rows)}: " + ", ".join(f"{count} {state}" for state, count in ordered)
+    if steps_failed := _failed_steps(receipt, rows):
         text += f" ({', '.join(steps_failed)} failed)"
     return text
 

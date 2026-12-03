@@ -53,6 +53,12 @@ class Mission(FromDomain):
     submitted_from: str | None
     #: What it is doing now (a live listing), or why that is unknown.
     now: str | None
+    #: Of a live listing (None: not asked, or not known): how it stands
+    #: (`status.mission_state`), whether a job of it is queued or running,
+    #: and how many experiments are in each state.
+    state: str | None
+    active: bool | None
+    experiment_states: dict[str, int] | None
     problem: str | None
     #: Every `resume` of it: attempt, status, and its experiments.
     attempts: list[dict[str, Any]]

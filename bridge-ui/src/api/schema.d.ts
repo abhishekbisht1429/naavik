@@ -719,6 +719,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/launch-defaults/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Launch Defaults
+         * @description What launching the session file would run with on `host` (None: the
+         *     project's, else the default one) where nothing else is chosen.
+         */
+        get: operations["launch_defaults_api_v1_launch_defaults__path__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/configs/resolve": {
         parameters: {
             query?: never;
@@ -2811,6 +2832,40 @@ export interface components {
             entry: string;
         };
         /**
+         * LaunchDefaults
+         * @description What launching a session runs with where nothing is chosen
+         *     (`actions.missions.SessionLaunchDefaults`).
+         */
+        LaunchDefaults: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Host */
+            host: string;
+            /**
+             * Host From
+             * @enum {string}
+             */
+            host_from: "chosen" | "project" | "hosts_file";
+            /** Scheduler */
+            scheduler: string;
+            /**
+             * Code From
+             * @enum {string}
+             */
+            code_from: "commit" | "working_tree";
+            /** Gpus */
+            gpus: number;
+            /** Walltime */
+            walltime: string | null;
+            /** Cpus */
+            cpus: number | null;
+            /** Memory */
+            memory: string | null;
+        };
+        /**
          * LaunchDone
          * @description What a launch did (`actions.missions.LaunchResult`): the mission,
          *     whether its jobs were submitted, and why not.
@@ -3015,6 +3070,14 @@ export interface components {
             submitted_from: string | null;
             /** Now */
             now: string | null;
+            /** State */
+            state: string | null;
+            /** Active */
+            active: boolean | null;
+            /** Experiment States */
+            experiment_states: {
+                [key: string]: number;
+            } | null;
             /** Problem */
             problem: string | null;
             /** Attempts */
@@ -5688,6 +5751,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionAddresses"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    launch_defaults_api_v1_launch_defaults__path__get: {
+        parameters: {
+            query?: {
+                host?: string | null;
+            };
+            header?: never;
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaunchDefaults"];
                 };
             };
             /** @description an error, in the one shape */

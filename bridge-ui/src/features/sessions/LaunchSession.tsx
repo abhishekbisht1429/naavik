@@ -1,18 +1,36 @@
 /** Launch a session: first asked what it runs with (host, GPUs, walltime,
  * the code, a note), then shown what that would do, as any operation. */
 
-import { Alert, Button, Checkbox, Group, Modal, NumberInput, Select, Stack, TextInput } from "@mantine/core";
+import { Alert, Button, Checkbox, Group, Modal, NumberInput, Select, Stack, Text, TextInput } from "@mantine/core";
 import { useState } from "react";
 
 import { type OperationRequest, useDomain } from "../../api/hooks";
+import type { Model } from "../../api/models";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { OperationAction } from "../operations/OperationAction";
 import { keepChoices, type LaunchChoices, NO_CHOICES, readChoices } from "./launchChoices";
 
 type Edit = OperationRequest<"launch">["edit"];
 
-function Choices({ repository, onLaunch, onClose }: {
+type Defaults = Model<"LaunchDefaults">;
+
+const CODE = { commit: "the commit", working_tree: "the working tree, as a snapshot" } as const;
+const HOST_FROM = { chosen: "", project: "the project's host", hosts_file: "the hosts file's default" } as const;
+
+/** A limit nothing sets: none, but Slurm refuses a launch without one. */
+function noLimit(defaults: Defaults): string {
+  return defaults.scheduler === "slurm" ? "not set: Slurm needs one" : "no limit";
+}
+
+/** Where a value comes from, under its field: chosen here (and what it
+ * would be otherwise), else who says it. */
+function source(chosen: boolean, otherwise: string, from: string): string {
+  return chosen ? `chosen here; otherwise ${otherwise}` : from;
+}
+
+function Choices({ repository, session, onLaunch, onClose }: {
   repository: string;
+  session: string;
   onLaunch: (choices: LaunchChoices, note: string | null) => void;
   onClose: () => void;
 }) {
@@ -26,23 +44,42 @@ function Choices({ repository, onLaunch, onClose }: {
   // A host kept from before that the hosts file no longer lists.
   const gone = names && choices.host !== null && !names.includes(choices.host) ? choices.host : null;
   const chosen = { ...choices, host: gone ? null : choices.host };
+  // What this launch runs with where nothing is chosen, on the host chosen.
+  const found = useDomain("/api/v1/launch-defaults/{path}",
+    { params: { path: { path: session }, query: chosen.host ? { host: chosen.host } : {} } }, { enabled: !hosts.isPending });
+  const defaults = found.data;
+  const pending = found.error ? "not known" : "reading…";
+  const gpus = defaults ? String(defaults.gpus) : pending;
+  const walltime = defaults ? defaults.walltime ?? noLimit(defaults) : pending;
+  const code = defaults ? CODE[defaults.code_from] : pending;
+  const projects = (set: boolean) => (set ? "the project's default" : "the project sets none");
   return (
     <Stack gap="sm">
       {hosts.error && <ErrorPanel error={hosts.error} title="The hosts cannot be read" />}
+      {found.error && <ErrorPanel error={found.error} title="What it would run with cannot be read" />}
       {gone && (
         <Alert color="yellow" p="xs">The remembered host {gone} is no longer in the hosts file; the default host is used unless you pick one.</Alert>
       )}
-      <Select label="Host" placeholder="the default host" clearable searchable data={names ?? (choices.host ? [choices.host] : [])}
+      <Select label="Host" placeholder={defaults?.host ?? pending} clearable searchable
+        description={chosen.host ? undefined : defaults && HOST_FROM[defaults.host_from]} inputWrapperOrder={["label", "input", "description"]} data={names ?? (choices.host ? [choices.host] : [])}
         value={chosen.host} onChange={(host) => change({ host })} />
-      <Group grow>
-        <NumberInput label="GPUs" placeholder="the project's default" min={0} allowDecimal={false} allowNegative={false}
+      <Group grow align="start">
+        <NumberInput label="GPUs" placeholder={gpus} description={defaults && source(chosen.gpus !== null, gpus, projects(defaults.gpus > 0))}
+          inputWrapperOrder={["label", "input", "description"]} min={0} allowDecimal={false} allowNegative={false}
           value={chosen.gpus ?? ""} onChange={(value) => change({ gpus: typeof value === "number" ? value : null })} />
-        <TextInput label="Walltime" placeholder="the project's default" description="HH:MM:SS" inputWrapperOrder={["label", "input", "description"]}
+        <TextInput label="Walltime" placeholder={walltime}
+          description={defaults && `${source(chosen.walltime !== null, walltime, projects(defaults.walltime !== null))} (HH:MM:SS)`} inputWrapperOrder={["label", "input", "description"]}
           value={chosen.walltime ?? ""} onChange={(event) => change({ walltime: event.currentTarget.value.trim() || null })} />
       </Group>
-      <Select label="Code" placeholder="as the host says" clearable value={chosen.code_from}
-        data={[{ value: "commit", label: "the commit" }, { value: "working_tree", label: "the working tree, as a snapshot" }]}
+      <Select label="Code" placeholder={code} clearable value={chosen.code_from}
+        description={defaults && source(chosen.code_from !== null, code, `the setting of host ${defaults.host}`)} inputWrapperOrder={["label", "input", "description"]}
+        data={Object.entries(CODE).map(([value, label]) => ({ value, label }))}
         onChange={(value) => change({ code_from: value as LaunchChoices["code_from"] })} />
+      {defaults && (
+        <Text size="xs" c="dimmed">
+          Also: {defaults.cpus === null ? `CPUs ${noLimit(defaults)}` : `${defaults.cpus} CPUs`}, {defaults.memory === null ? `memory ${noLimit(defaults)}` : `${defaults.memory} memory`}
+        </Text>
+      )}
       <TextInput label="Note" placeholder="what this launch is for" value={note} onChange={(event) => setNote(event.currentTarget.value)} />
       <Checkbox label="Build a fresh environment" checked={chosen.fresh_env} onChange={(event) => change({ fresh_env: event.currentTarget.checked })} />
       <Checkbox label="Remember these choices" description="for the next launch, in this browser (not the note)" checked={remember}
@@ -71,7 +108,7 @@ export function LaunchSession({ edit, disabled = false }: { edit: Edit; disabled
           Launch
         </Button>
         <Modal opened={asking} onClose={() => setAsking(false)} title="Launch with" overlayProps={{ blur: 2 }}>
-          <Choices repository={meta.data?.repository ?? ""} onClose={() => setAsking(false)}
+          <Choices repository={meta.data?.repository ?? ""} session={edit?.base_file ?? ""} onClose={() => setAsking(false)}
             onLaunch={(choices, note) => {
               setAsking(false);
               prepare({ edit, ...choices, note });

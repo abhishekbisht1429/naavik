@@ -111,3 +111,13 @@ def test_settings_need_the_token(api, hosts_file):
     api.headers.pop("Authorization")
     assert api.get("/api/v1/hosts/box/settings").status_code == 401
     assert api.post("/api/v1/new-host", json={"host": NEW, "expected_sha256": None}).status_code == 401
+
+
+def test_a_sessions_launch_defaults_are_served(api, hosts_file, bridge_repository):
+    (bridge_repository / "session.yaml").write_text("session_config: {}\n")
+    (bridge_repository / "naavik-project.yaml").write_text("quick_run_defaults: {per_experiment: {gpus: 1}}\n")
+    served = api.get("/api/v1/launch-defaults/session.yaml").json()
+    assert (served["host"], served["host_from"], served["gpus"], served["walltime"]) == ("box", "hosts_file", 1, None)
+    assert served["code_from"] == "commit"
+    assert api.get("/api/v1/launch-defaults/session.yaml?host=nowhere").status_code == 422
+    assert api.get("/api/v1/launch-defaults/nothing.yaml").status_code == 404

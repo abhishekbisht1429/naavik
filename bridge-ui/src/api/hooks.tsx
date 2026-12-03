@@ -74,10 +74,13 @@ type PagedPath = {
   [P in GetPath]: GetData<P> extends { items: unknown[]; next_cursor?: string | null } ? P : never;
 }[GetPath];
 
+type PagedItem<P extends PagedPath> = GetData<P> extends { items: (infer Item)[] } ? Item : never;
+
 /** A paged listing: its pages so far (each the route's whole answer),
  * their items, and `more` for the next page. */
-export function usePaged<P extends PagedPath>(path: P, init: GetInit<P>, options: { refetchInterval?: number; enabled?: boolean } = {}) {
+export function usePaged<P extends PagedPath>(path: P, init: GetInit<P>, options: { refetchInterval?: number | ((items: PagedItem<P>[]) => number); enabled?: boolean } = {}) {
   const { client } = useBridge();
+  const { refetchInterval } = options;
   const query = useInfiniteQuery<GetData<P>, ApiError>({
     queryKey: [path, init, "paged"],
     initialPageParam: null,
@@ -87,7 +90,10 @@ export function usePaged<P extends PagedPath>(path: P, init: GetInit<P>, options
       const params = { ...given.params, query: { ...given.params?.query, cursor: pageParam ?? undefined } };
       return get(client, path, { ...given, params } as GetInit<P>);
     },
-    ...options,
+    ...(options.enabled === undefined ? {} : { enabled: options.enabled }),
+    refetchInterval: typeof refetchInterval === "function"
+      ? (asked) => refetchInterval((asked.state.data?.pages ?? []).flatMap((page) => (page as { items: PagedItem<P>[] }).items))
+      : refetchInterval ?? false,
   });
   const pages: GetData<P>[] = query.data?.pages ?? [];
   const items = pages.flatMap((page) => (page as { items: unknown[] }).items) as GetData<P> extends {
