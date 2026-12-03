@@ -80,11 +80,10 @@ def interpreter_expectation(
         # it is never the site interpreter preflight would compare it with,
         # and 'site' does not require the pin conda needs.
         problems.append(
-            "python_environment.kind 'conda' installs its own Python "
-            "(conda create python=<python_packages.python_version>), so it cannot use "
-            "interpreter_from 'site'; set python_environment.interpreter_from to "
-            "'conda' (or 'uv') and python_packages.python_version in the mission file, or "
-            "use kind 'venv' with the site interpreter"
+            "a conda environment installs its own Python "
+            "(conda create python=<python_packages.python_version>), so it cannot use the host's: write "
+            "python_environment as {conda: {directory: ...}} and set python_packages.python_version in "
+            "naavik-project.yaml, or use {venv: {directory: ..., base_python: {on_host: ...}}}"
         )
         return InterpreterExpectation("site", None, None), problems
 
@@ -92,15 +91,15 @@ def interpreter_expectation(
         identity = env.site_python_identity
         if identity is None:
             problems.append(
-                "python_environment.site_interpreter is required for a managed "
-                "environment with interpreter_from 'site' (run "
-                "`naavik probe-python` and paste its output)"
+                "python_environment.venv.base_python is required to build an environment: uv, or the "
+                "host's own Python as {on_host: {identity: ...}} (run `naavik show-site-interpreter` "
+                "and paste its output)"
             )
             return InterpreterExpectation("site", None, None), problems
         if pin is not None and not _matches_pin(identity.version, pin):
             problems.append(
                 f"python_packages.python_version pins {pin}, but the host's "
-                f"site_interpreter is Python {identity.version}"
+                f"own Python (base_python.on_host) is {identity.version}"
             )
         if requires_python is not None and not requires_python.contains(
                 identity.version, prereleases=True,
@@ -113,9 +112,9 @@ def interpreter_expectation(
 
     if pin is None:
         problems.append(
-            f"python_packages.python_version is required with interpreter_from "
-            f"'{env.python_source}' (the interpreter it installs must be "
-            "known offline)"
+            "python_packages.python_version is required in naavik-project.yaml (or the mission file): the "
+            f"host's environment takes its Python from {env.python_source}, and which one must be "
+            "known offline"
         )
         return InterpreterExpectation(env.python_source, None, None), problems
     if requires_python is not None:

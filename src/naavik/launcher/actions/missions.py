@@ -135,7 +135,7 @@ def _report_compiled(compiled, repository, report: Reporter) -> None:
                         if path.is_relative_to(Path.cwd().resolve()) else str(path))
         verb = "uses" if len(here) == 1 else "use"
         report.warning(f"{', '.join(here)} {verb} earlier names ({'; '.join(compiled.renamed)}); "
-                       "rename them by hand (old -> new)")
+                       "change them with `naavik migrate-settings`, or by hand (old -> new)")
     for note in compiled.code_facts.notes if compiled.code_facts is not None else ():
         report.note(note)
 
@@ -188,7 +188,7 @@ def _session_project(session_file: Path, needed_by: str):
     project_file = repository.root.resolve() / PROJECT_FILE
     if not project_file.is_file():
         raise HpcError(f"{needed_by} needs a project file: {project_file} does not exist "
-                       "(it holds the code, python_packages, and quick_run_defaults of the project)")
+                       "(it holds the code, code_to_run and python_packages of the project)")
     try:
         project = parse_project(yaml.safe_load(project_file.read_text()), PROJECT_FILE)
     except yaml.YAMLError as error:
@@ -197,9 +197,8 @@ def _session_project(session_file: Path, needed_by: str):
 
 
 def mission_draft(session_file: Path) -> dict:
-    """A mission file's mapping that runs the session file as it is: the
-    mission `naavik launch --session` makes of it (its project's
-    `quick_run_defaults`), for a person to grow into a sweep."""
+    """A mission file's mapping that runs the session file as it is, for a
+    person to grow into a sweep (its job says no resources yet)."""
     from naavik.launcher.config.schema import PROJECT_FILE
     from naavik.launcher.services import quick_run
 
@@ -247,7 +246,7 @@ class MissionPreview:
     experiments: tuple
     problems: tuple
     #: How a launch would take the code: `commit` or `working_tree` (the
-    #: host's `run_code_from`, or the selection's `code_from`).
+    #: selection's `code_from`, else `schema.code_source`).
     code_from: str = "commit"
     #: What the working tree's snapshot would take, when it would run one
     #: and differs from HEAD (`Snapshot.note`); None otherwise.
@@ -264,14 +263,16 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
     problems, nothing written or staged."""
     from naavik.config_files import read_yaml, writing
     from naavik.config_files.campaigns import mission_draft_problems
-    from naavik.launcher.compile.compiler import Selection, compile_plan, repository_problem
+    from naavik.launcher.compile.compiler import Selection, compile_plan, declared_on_disk, repository_problem
+    from naavik.launcher.config.schema import code_source
     from naavik.launcher.errors import PlanError, Problem, ProblemKind
 
     check(cancellation, "checking the mission")
     profile = load_host(selection, report)
     repository = GitRepository(Path(repository_root))
     data = writing.mapping_text(mission)
-    code_from = "working_tree" if profile.worktree == "snapshot" else "commit"
+    code = code_source(profile, declared_on_disk(repository, path, data))
+    code_from = code.written
     blocked = []
     # A commit runs the mission file as committed; a snapshot, as saved.
     if code_from == "commit":
@@ -282,7 +283,7 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
         elif read_yaml(committed) != read_yaml(data):
             blocked.append(f"{path} differs from its committed version; save and commit it to launch "
                            "it, or launch a snapshot of the working tree")
-    if problem := repository_problem(repository, profile):
+    if problem := repository_problem(repository, code):
         blocked.append(problem)
     launch_only = tuple(Problem(message, ProblemKind.LAUNCH_ONLY) for message in blocked)
     # What a launch refuses before compiling (`refuse_crossing_campaigns`).
@@ -306,7 +307,8 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
 
 def _session_host(project, selection: HostSelection, report: Reporter):
     """The host a session is launched on: the selected one, else the
-    project's, else the hosts file's default."""
+    project's earlier `quick_run_defaults.host`, else the hosts file's
+    default."""
     if selection.host is None and project.run_defaults.target:
         selection = replace(selection, host=project.run_defaults.target)
     return load_host(selection, report)
@@ -315,29 +317,49 @@ def _session_host(project, selection: HostSelection, report: Reporter):
 @dataclass(frozen=True)
 class SessionLaunchDefaults:
     """What launching a session runs with where nothing is chosen. A
-    `walltime`, `cpus` or `memory` of None: no limit (with `scheduler:
-    slurm`, refused when it is launched)."""
+    `walltime`, `cpus` or `memory` of None: no limit. `gpus` of None: the
+    host's whole GPU pool (`gpu_pool`). `refused`: why it cannot be launched
+    on the host as a session (a scheduler that needs an allocation)."""
 
     host: str
-    #: Who says the host: `chosen`, `project` or `hosts_file`.
+    #: Who says the host: `chosen`, `project` (an earlier
+    #: `quick_run_defaults.host`) or `hosts_file`.
     host_from: str
     scheduler: str
-    #: `commit` or `working_tree` (the host's `run_code_from`).
+    #: `commit` or `working_tree` (`schema.code_source`).
     code_from: str
-    gpus: int
+    gpus: int | None
     walltime: str | None
     cpus: int | None
     memory: str | None
+    #: The builtin host's pool as written: `all`, a count or the indices.
+    gpu_pool: str | None = None
+    refused: str | None = None
+
+
+def _needs_allocation(profile, project, session: str) -> str | None:
+    """Why a session is not launched directly on the host: its scheduler
+    needs an allocation, which a mission file says. (A project file that
+    still has `quick_run_defaults.per_experiment` is taken at its word.)"""
+    if profile.scheduler == "host" or project.run_defaults.resources:
+        return None
+    return (f"host '{profile.name}' runs jobs with {profile.scheduler}, which needs an allocation: write a mission "
+            f"file whose job says it, and launch that:\n"
+            f"  base: {{config_file: {session}}}\n"
+            "  jobs:\n"
+            "    run:\n"
+            '      per_experiment: {walltime: "02:00:00", gpus: 1, cpus: 8, memory: 64G}\n'
+            f"      recipes: [{{name: session}}]")
 
 
 def session_launch_defaults(session_file: Path, selection: HostSelection, report: Reporter) -> SessionLaunchDefaults:
     """What launching the session file would run with on the selected host
     where nothing else is chosen, as `compile_session_mission` resolves it;
     nothing is compiled and no host is asked."""
-    from naavik.launcher.config.schema import PROJECT_FILE, parse_resources
+    from naavik.launcher.config.schema import PROJECT_FILE, code_source, declared_code, parse_resources
     from naavik.launcher.errors import Problems
 
-    _, _, project = _session_project(session_file, "naavik launch --session")
+    config, repository, project = _session_project(session_file, "naavik launch --session")
     profile = _session_host(project, selection, report)
     problems = Problems()
     resources = parse_resources(project.run_defaults.resources,
@@ -345,8 +367,17 @@ def session_launch_defaults(session_file: Path, selection: HostSelection, report
     problems.raise_if_any()
     host_from = "chosen" if selection.host else "project" if project.run_defaults.target else "hosts_file"
     return SessionLaunchDefaults(
-        profile.name, host_from, profile.scheduler, "working_tree" if profile.worktree == "snapshot" else "commit",
-        resources.gpus, resources.walltime, resources.cpus, resources.memory)
+        profile.name, host_from, profile.scheduler, code_source(profile, declared_code(project.mission_file_keys)).written,
+        None if _whole_pool(profile, project) else resources.gpus,
+        resources.walltime, resources.cpus, resources.memory,
+        gpu_pool=profile.scheduler_settings.describe_gpus() if profile.scheduler == "host" else None,
+        refused=_needs_allocation(profile, project, config.relative_to(repository.root.resolve()).as_posix()))
+
+
+def _whole_pool(profile, project) -> bool:
+    """Whether a session launched with no number of GPUs chosen gets the
+    host's whole pool."""
+    return profile.scheduler == "host" and not project.run_defaults.resources
 
 
 def compile_session_mission(session_file: Path, selection: HostSelection, *,
@@ -377,6 +408,8 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     profile = _session_host(project, selection, report)
     require_tools(*target_of_profile(profile).tools(transfer=True))
     relative = config.relative_to(root).as_posix()
+    if refused := _needs_allocation(profile, project, relative):
+        raise HpcError(refused)
     manifest = quick_run.run_manifest(
         config=relative, project=PROJECT_FILE, run_defaults=project.run_defaults,
         overrides=list(overrides), note=note, gpus=gpus, walltime=walltime,
@@ -386,9 +419,14 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
         manifest_path=label, repository=repository, profile=profile,
         facts=facts_for(repository.root), clock=datetime.now(timezone.utc),
         fresh_env=fresh_env, manifest_data=quick_run.manifest_bytes(manifest),
+        whole_gpu_pool=gpus is None and _whole_pool(profile, project),
         code_facts=code_check(repository, profile, report, fetch_here=fetch_here,
                               cancellation=cancellation))
     _report_compiled(compiled, repository, report)
+    where = ("--host" if selection.host else "quick_run_defaults.host of the project file, an earlier key"
+             if project.run_defaults.target else "default_host")
+    (group,) = compiled.manifest.groups
+    report.info(f"host: {profile.name} ({where}); {group.resources.describe()}")
     return CompiledMission(compiled, repository, label), profile
 
 
@@ -416,7 +454,7 @@ class LaunchPlan:
         for node in plan.nodes:
             resources = node.resources
             shown = ("" if resources is None else
-                     f": {resources.gpus} GPU(s), {resources.cpus or '-'} CPU(s), "
+                     f": {resources.describe_gpus()}, {resources.cpus or '-'} CPU(s), "
                      f"{resources.memory or '-'} memory, {resources.walltime or '-'} walltime")
             jobs.append(f"job {node.id}{shown}")
         return (f"code {plan.sha}", f"on {plan.profile}", f"mission file {plan.manifest_hash}",
@@ -661,6 +699,8 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
     plan = mission.plan
     for note in plan.notes:
         report.note(note)
+    if mission.compiled.code is not None:
+        report.info(mission.compiled.code.describe())
     ports = host_ports(profile, report)
     bundle = get_scheduler(profile.scheduler)
     if bundle.target_check is not None:

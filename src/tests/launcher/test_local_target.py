@@ -129,7 +129,7 @@ def launched(fake_cluster, tmp_path, monkeypatch, capsys):
     targets = tmp_path / "targets.yaml"
     targets.write_text(yaml.safe_dump(data))
     assert naavik_cli(["probe-python", "--targets", str(targets)]) == 0
-    identity = yaml.safe_load(capsys.readouterr().out)["env"]["site_python_identity"]
+    identity = yaml.safe_load(capsys.readouterr().out)["base_python"]["on_host"]["identity"]
     data["profiles"]["cluster"]["env"]["site_python_identity"] = identity
     targets.write_text(yaml.safe_dump(data))
 

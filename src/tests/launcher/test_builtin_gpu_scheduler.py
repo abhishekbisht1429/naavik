@@ -184,7 +184,7 @@ def test_a_request_the_pool_can_never_satisfy_fails_at_once_with_the_reason_in_t
     assert data["elements"] == {"0": "failed", "1": "failed"}
     assert "requests 3 GPU(s) per experiment, but at most 2" in data["error"]
     log = (batch / "logs" / "g" / f"{ref}_0.out").read_text()
-    assert "[host runner] requests 3 GPU(s)" in log and "scheduler.gpus: all" in log
+    assert "[host runner] requests 3 GPU(s)" in log and "scheduler.builtin.gpus: all" in log
     assert not intervals(batch)                             # never started
 
 

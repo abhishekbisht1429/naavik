@@ -9,7 +9,7 @@ Experiments need a Python environment on the cluster. There are two ways to
 get one, and the stages below use both:
 
 - **Existing**: an environment you made yourself; the host points at it
-  (`python_environment.use_existing`). Nothing is built. Quickest for a
+  (`python_environment.existing`). Nothing is built. Quickest for a
   first run.
 - **Managed**: naavik builds an environment from your pinned requirements
   file, once, and every later mission with the same inputs reuses it.
@@ -56,7 +56,7 @@ which rsync; echo /N/scratch/$USER               # rsync, scratch path
 ### Finding your Slurm account
 
 `--account` (`-A`) names the allocation a job is charged to; it is set once
-on the host (`scheduler.sbatch_options.account`) and added to every job. At
+on the host (`scheduler.slurm.sbatch_options.account`) and added to every job. At
 IU, Slurm accounts come from RT Projects (projects.rt.iu.edu): a PI's
 project with a Big Red 200 allocation, which you must be added to. Names
 usually look like `r00123`.
@@ -75,7 +75,7 @@ sbatch --test-only -p general -A <candidate> -t 00:05:00 --wrap="true"  # valid 
 `--test-only` checks a job without submitting it.
 
 - An account shown by `sshare` or `sacct`: put it in
-  `scheduler.sbatch_options.account`.
+  `scheduler.slurm.sbatch_options.account`.
 - The test without `-A` succeeds: you have a default account, and
   `sbatch_options: {}` works; setting the account explicitly is still safer.
 - `Invalid account or account/partition combination specified`: you need an
@@ -102,20 +102,17 @@ hosts:
   bigred200:
     connection: {ssh: bigred200}
     scheduler:
-      kind: slurm
-      sbatch_options: {account: <your-account>}
-      partitions: {gpu_jobs: gpu, cpu_jobs: general}
-      max_array_size: <MaxArraySize>
-    directories:
-      missions: /N/scratch/<user>/naavik/missions
-      python_environments: /N/slate/<user>/naavik/envs   # managed environments (or scratch)
-      datasets: /N/scratch/<user>/naavik/datasets
+      slurm:
+        sbatch_options: {account: <your-account>}
+        partitions: {gpu_jobs: gpu, cpu_jobs: general}
+        max_array_size: <MaxArraySize>
+    missions_directory: /N/scratch/<user>/naavik/missions
+    datasets_directory: /N/scratch/<user>/naavik/datasets
     shell_commands_before:
       everything: ["module load python/<version>"]       # from `module avail python`
     python_environment:
-      use_existing: /N/u/<user>/BigRed200/envs/tf        # stages A-C; section 5 replaces this
-    environment_build: {on: login_node}
-    data_preparation: {on: login_node}
+      existing: {path: /N/u/<user>/BigRed200/envs/tf}    # stages A-C; section 5 replaces this
+    data_preparation_runs_on: login_node
 ```
 
 An existing environment needs torch and the framework's dependencies. With
@@ -196,22 +193,20 @@ directory. `launch` shows rsync's progress; a second mission skips the copy.
 
 ### Choose the interpreter
 
-`python_environment.interpreter_from` says where the environment's Python
-comes from; `python_environment.kind` (`venv`, default, or `conda`) says
-what kind of environment is built from it. A `venv` uses that interpreter
-itself; a `conda` environment installs its own Python at
-`python_packages.python_version`, so it is refused with `interpreter_from:
-site`. Usual pairs: `site` + `venv` (the default), `uv` + `venv`, and
-`conda` + `conda`.
+`python_environment` says which: a `venv` made from its `base_python`, or a
+`conda` environment, which installs its own Python.
 
-| `interpreter_from` | Python from | Needs |
+| `python_environment` | Python from | Needs |
 |---|---|---|
-| `site` (default) | the site module (`module load python/...` in `shell_commands_before.everything`) | `python_environment.site_interpreter`, from `show-site-interpreter` |
-| `uv` | `uv python install <python_version>` | `uv` on `PATH` (via a shell command), `python_packages.python_version` in the mission or project file |
-| `conda` | conda's base interpreter | conda on `PATH` (via a shell command, e.g. `module load conda`), `python_version` |
+| `venv: {base_python: {on_host: {identity}}}` | the site module (`module load python/...` in `shell_commands_before.everything`) | `identity`, from `show-site-interpreter` |
+| `venv: {base_python: uv}` | `uv python install <python_version>` | `uv` on `PATH` (via a shell command) |
+| `conda: {...}` | `conda create python=<python_version>` | conda on `PATH` (via a shell command, e.g. `module load conda`) |
 
-Start with `site`. Record the interpreter's identity once and paste the
-printed block into the host (it replaces `use_existing`):
+Each also needs `python_packages` (`requirements_file` and `python_version`)
+in the project file.
+
+Start with `on_host`. Record the interpreter's identity once and paste the
+printed block into the host (it replaces `existing`):
 
 ```bash
 naavik show-site-interpreter
@@ -219,9 +214,13 @@ naavik show-site-interpreter
 
 ```yaml
     python_environment:
-      interpreter_from: site
-      site_interpreter: {implementation: cpython, version: "3.12.x",
-                         executable: /N/soft/.../python3.12, platform: linux-x86_64}
+      venv:
+        directory: /N/slate/<user>/naavik/envs           # or scratch
+        build_on: login_node
+        base_python:
+          on_host:
+            identity: {implementation: cpython, version: "3.12.x",
+                       executable: /N/soft/.../python3.12, platform: linux-x86_64}
 ```
 
 If the site later changes that Python, `launch` stops and prints the new
@@ -274,7 +273,7 @@ Commit the requirements file with the mission file.
 
 ### D1. Build on the login node
 
-With `environment_build: {on: login_node}`, `launch` builds the environment
+With `build_on: login_node`, `launch` builds the environment
 on the login node before submitting (installing torch takes several
 minutes), then preflights it:
 
@@ -291,7 +290,7 @@ shows a `setup` row. Then repeat stages A and B.
 
 Launch the mission again (or another mission with the same requirements):
 `launch` prints `environment: ready` and builds nothing. The environment
-lives at `<directories.python_environments>/<key>`; the key is a hash of the
+lives at `<venv.directory>/<key>`; the key is a hash of the
 pinned requirements, the kind, the interpreter's identity, and the
 environment build's shell commands. Changing any of them gives a new
 environment next to the old one; old ones are never deleted automatically.
@@ -300,12 +299,12 @@ environment next to the old one; old ones are never deleted automatically.
 ### D3. Build in a job
 
 Login nodes are shared; a large build is better in a job. Switch to
-`environment_build.on: compute_node` and give the build job its allocation:
+`compute_node` and give the build job its allocation:
 
 ```yaml
-    environment_build:
-      on: compute_node
-      allocation: {walltime: "01:00:00", cpus: 4, memory: 16G}
+    python_environment:
+      venv:
+        build_on: {compute_node: {walltime: "01:00:00", cpus: 4, memory: 16G}}
 ```
 
 Change a pin (or use `--fresh-env`) so there is something to build. The
@@ -350,7 +349,7 @@ environment meanwhile`.
 - A failed environment build ends its log with `FAILED: ...`; the pip output
   above it says why. It leaves no ready marker, so the next launch rebuilds.
 - Clean up: `scancel -u $USER --name=<mission-id>.group-<job>`, then remove
-  the mission directory. Environments under `directories.python_environments`
+  the mission directory. Environments under that directory
   are shared by missions; remove one only when no mission uses it.
 
 Not yet verified on Big Red 200 itself: its `squeue` output as read by

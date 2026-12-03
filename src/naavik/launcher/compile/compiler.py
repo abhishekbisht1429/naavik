@@ -52,15 +52,20 @@ from naavik.launcher.config.requirements import (
 )
 from naavik.launcher.config.names import mission_file_from_earlier
 from naavik.launcher.config.schema import (
+    WHOLE_POOL,
+    CodeSource,
+    CodeToRun,
     MissionFile,
     Profile,
+    code_source,
+    declared_code,
     parse_mission_file,
     parse_project,
     with_project,
 )
 from naavik.launcher.ports.shell import exec_script
 from naavik.launcher.scheduler import get_scheduler
-from naavik.launcher.config.topology import check_topology, parse_engine_options
+from naavik.launcher.config.topology import check_topology, gpus_needed, parse_engine_options
 
 UNSET_VARIABLES = ("WORLD_SIZE", "MASTER_ADDR", "MASTER_PORT")
 SET_VARIABLES = (("PYTHONNOUSERSITE", "1"),)
@@ -79,8 +84,10 @@ class Compiled:
     #: Earlier names the mission and project files were written with
     #: (`file: old -> new`), for one warning.
     renamed: tuple[str, ...] = ()
-    #: The working tree taken as a commit (`run_code_from: working_tree`); None: HEAD runs.
+    #: The working tree taken as a commit; None: HEAD runs.
     snapshot: Snapshot | None = None
+    #: How the code is taken, and who says so.
+    code: CodeSource | None = None
 
 
 @dataclass(frozen=True)
@@ -211,14 +218,37 @@ def _load_yaml(data: bytes, source: str, problems: Problems, *, as_session_file:
         return None
 
 
-def repository_problem(repository: RepositoryReader, profile: Profile) -> str | None:
+def repository_problem(repository: RepositoryReader, code: CodeSource) -> str | None:
     """Why a mission cannot run the repository as it is now: uncommitted
-    changes, unless the host runs from the working tree."""
-    if profile.worktree == "snapshot" or repository.is_clean():
+    changes, unless the working tree runs."""
+    if code.mode == "snapshot" or repository.is_clean():
         return None
     return ("the repository has uncommitted changes or untracked files; "
-            "commit or ignore them (missions run an exact commit), or set "
-            "run_code_from: working_tree on the host (hosts.yaml)")
+            "commit or ignore them (missions run an exact commit), or launch the working tree: "
+            "--code-from working_tree (code_to_run says what runs without it)")
+
+
+def declared_on_disk(repository: RepositoryReader, manifest_path: str,
+                     manifest_data: bytes | None = None) -> CodeToRun | None:
+    """The `code_to_run` the mission file and its project file declare, as
+    they are on disk (`manifest_data`: a mission given as data). It decides
+    which commit is made or taken, so it cannot be read from that commit."""
+    data = manifest_data if manifest_data is not None else repository.read_working_tree(manifest_path)
+    mission = _tolerant(data, lambda raw: mission_file_from_earlier(raw, manifest_path)[0])
+    path = mission.get("project_file") if isinstance(mission, Mapping) else None
+    project = _tolerant(repository.read_working_tree(path), lambda raw: raw) if isinstance(path, str) and path else None
+    return declared_code(mission, project)
+
+
+def _tolerant(data: bytes | None, read) -> Any:
+    """`data` as YAML through `read`; None when it is not YAML (compiling
+    the file says so)."""
+    if data is None:
+        return None
+    try:
+        return read(yaml.safe_load(data))
+    except (yaml.YAMLError, UnicodeDecodeError):
+        return None
 
 
 def compile_plan(
@@ -234,6 +264,7 @@ def compile_plan(
         selection: Selection | None = None,
         checkpoint_facts: CheckpointFactsPort | None = None,
         preview: bool = False,
+        whole_gpu_pool: bool = False,
 ) -> Compiled:
     """`manifest_data`: a manifest given as data rather than read from the
     repository (`naavik run` builds one); `manifest_path` then only names
@@ -244,21 +275,25 @@ def compile_plan(
     `checkpoint_facts`: lists the checkpoints of the missions recipes take
     theirs from (`from_mission`); needed only when one does. `preview`:
     what only a launch needs is not checked (`repository_problem`; the
-    caller says it, as `actions.missions.preview_mission` does)."""
+    caller says it, as `actions.missions.preview_mission` does).
+    `whole_gpu_pool`: each experiment gets every GPU of the builtin host's
+    pool (a session launched directly), whatever its job says."""
     problems = Problems()
 
-    # The batch runs one exact tree: HEAD (worktree: commit, which must then
-    # be clean), or the working tree made into a commit on HEAD (snapshot).
+    # The batch runs one exact tree: HEAD (which must then be clean), or the
+    # working tree made into a commit on HEAD (snapshot).
+    declared = declared_on_disk(repository, manifest_path, manifest_data)
+    code = code_source(profile, declared)
     snapshot = None
-    if profile.worktree == "snapshot":
+    if code.mode == "snapshot":
         try:
-            snapshot = repository.snapshot(profile.snapshot_limit)
+            snapshot = repository.snapshot(code.limit)
         except HpcError as error:
             problems.add(str(error))
             problems.raise_if_any()
         head = snapshot.sha
     else:
-        if not preview and (problem := repository_problem(repository, profile)):
+        if not preview and (problem := repository_problem(repository, code)):
             problems.add(problem)
         head = repository.resolve("HEAD")
     head_bytes = manifest_data if manifest_data is not None else repository.read(head, manifest_path)
@@ -293,14 +328,33 @@ def compile_plan(
         renamed += [f"{project_path}: {item}" for item in project.renamed]
         raw_manifest = with_project(raw_manifest, project, manifest_path, project_path)
     manifest = parse_mission_file(raw_manifest, manifest_path)
+    early_notes: list[str] = list(manifest.advice)
+    if whole_gpu_pool:
+        manifest = dataclasses.replace(manifest, groups=tuple(
+            dataclasses.replace(group, resources=dataclasses.replace(group.resources, gpus=WHOLE_POOL))
+            for group in manifest.groups))
 
-    if snapshot is not None:
+    # Before any `--code-from`: what is declared must be what the commit that
+    # runs declares, so a change of it is never half used. (A preview's
+    # commit is not the one a launch would run while files are uncommitted.)
+    if manifest.code_to_run != declared and not (preview and snapshot is None):
+        problems.add(
+            f"code_to_run is {_code_written(declared)} on disk, but {_code_written(manifest.code_to_run)} in "
+            f"the commit that would run ({head[:12]}); commit the change (or undo it) and launch again")
+    if profile.host_worktree is not None and declared is not None and declared.mode != profile.host_worktree:
+        early_notes.append(f"host '{profile.name}' says run_code_from: {_written(profile.host_worktree)}, an "
+                           f"earlier key that is not used: code_to_run says {declared.written}")
+    if manifest.code_to_run is not None and manifest.code_to_run.mode != code.mode:
+        # The command chose the other way of taking the code: that one has its defaults.
+        manifest = dataclasses.replace(manifest, source_ref="HEAD", source_strategy="bundle", source_url=None)
+    if manifest.code_to_run is None and snapshot is not None:
         if manifest.source_ref != "HEAD":
             problems.add(f"code_transfer.commit '{manifest.source_ref}' cannot be used with "
-                         "run_code_from: working_tree (the working tree is taken on HEAD)")
+                         "the working tree (it is taken on HEAD)")
         if manifest.source_strategy == "fetch":
             problems.add("code_transfer.method 'git_clone' cannot stage a working tree (it "
                          "exists only in this repository); use 'git_bundle'")
+    if snapshot is not None:
         sha = head
     else:
         sha = repository.resolve(manifest.source_ref)
@@ -361,6 +415,7 @@ def compile_plan(
     managed = profile.env.existing is None
     requires_python, problem = _requires_python(repository, sha)
     notes: list[str] = [snapshot.note()] if snapshot is not None and snapshot.snapshot else []
+    notes += early_notes
     if problem:
         problems.add(problem)
     if requires_python is None and not problem:
@@ -374,7 +429,11 @@ def compile_plan(
     if manifest.session_index_given:
         notes.append("base.session_index is no longer needed: a config file is one "
                      "session; remove it")
-    requirements = _requirements(manifest, repository, sha, managed, problems)
+    requirements = _requirements(manifest, repository, sha, managed, profile, problems)
+    conda_packages = _conda_packages(manifest, profile, managed, problems, notes)
+    if not managed and (manifest.requirements or manifest.python_pin):
+        notes.append(f"host '{profile.name}' uses an existing environment: python_packages is checked, "
+                     "and nothing of it is installed")
     expectation, python_problems = interpreter_expectation(
         profile.env, manifest.python_pin, requires_python, managed,
     )
@@ -390,11 +449,11 @@ def compile_plan(
     if profile.env.conda_run and profile.env.existing is None and profile.env.backend != "conda":
         problems.add(
             "python_environment.activate_with_conda_run needs a conda environment "
-            "(python_environment.kind: conda, or use_existing pointing to one); with a "
+            "(python_environment.conda, or existing pointing to one); with a "
             "venv it would have no effect"
         )
     environment, setup_context = _environment(
-        manifest, profile, requirements, expectation, batch_id, batch_dir, fresh_env,
+        manifest, profile, requirements, expectation, batch_id, batch_dir, fresh_env, conda_packages,
     )
     timeout, option_problems = parse_engine_options(manifest.engine_options)
     for problem in option_problems:
@@ -421,7 +480,7 @@ def compile_plan(
         problems.raise_if_any()
 
     sessions = [session for _, _, _, _, session, *_ in tasks_raw]
-    sources = data_module.parse_sources(manifest.data_sources, problems, profile)
+    sources = data_module.parse_sources(manifest.data_sources, problems, profile, notes)
     problems.raise_if_any()
 
     def code_identity(inputs):
@@ -491,6 +550,10 @@ def compile_plan(
             resources=source.resources, artifact=artifact.key,
         ))
     for group in manifest.groups:
+        if group.resources is not None and group.resources.gpus == WHOLE_POOL:
+            group = dataclasses.replace(group, resources=dataclasses.replace(
+                group.resources, min_gpus=max((gpus_needed(raw[4]) for raw in tasks_raw if raw[0].name == group.name),
+                                              default=0)))
         indices = {i for i, raw in enumerate(tasks_raw) if raw[0].name == group.name}
         prepares = tuple(
             node_id for node_id, users in sorted(data.users.items()) if users & indices
@@ -505,7 +568,7 @@ def compile_plan(
 
     for node in nodes:
         if node.kind != "task_set" and node.resources is not None:
-            where = ("environment_build.allocation" if node.kind == "setup"
+            where = (f"python_environment.{profile.env.backend}.build_on.compute_node" if node.kind == "setup"
                      else f"data preparation step {node.id}")
             for problem in dialect.check_resources(node.resources, where):
                 problems.add(problem)
@@ -582,7 +645,7 @@ def compile_plan(
         description=manifest.description,
         selection=selection.as_json() if selection else None,
     )
-    return Compiled(plan, manifest, suggestions, facts_found, tuple(renamed), snapshot)
+    return Compiled(plan, manifest, suggestions, facts_found, tuple(renamed), snapshot, code)
 
 
 # Helpers -----------------------------------------------------------------------
@@ -638,12 +701,30 @@ def _requires_python(repository, sha):
     return parse_requires_python(project.get("requires-python"))
 
 
-def _requirements(manifest, repository, sha, managed, problems) -> Requirements | None:
+def _code_written(code: CodeToRun | None) -> str:
+    return "not set" if code is None else code.written
+
+
+def _written(mode: str) -> str:
+    return "working_tree" if mode == "snapshot" else "commit"
+
+
+def _builds(profile) -> str:
+    return (f"host '{profile.name}' builds its environment (hosts.yaml: "
+            f"hosts.{profile.name}.python_environment.{profile.env.backend})")
+
+
+def _requirements(manifest, repository, sha, managed, profile, problems) -> Requirements | None:
+    if managed and profile.roots["envs"] is None:
+        problems.add(f"host '{profile.name}' has no python_environment (hosts.yaml): set existing, venv or "
+                     "conda there to launch on it")
+        return None
     if manifest.requirements is None:
         if managed:
             problems.add(
-                "python_packages.requirements_file is required for a managed "
-                "environment (or set python_environment.use_existing on the host)"
+                f"{_builds(profile)}, which needs python_packages.requirements_file and "
+                "python_packages.python_version in naavik-project.yaml (or the mission file); set them, or "
+                "use an existing environment on the host (python_environment.existing)"
             )
         return None
     raw = repository.read(sha, manifest.requirements)
@@ -686,7 +767,22 @@ def _framework_expectation(manifest, requirements, managed, problems) -> dict:
     return {"location": "environment", "distribution": version}
 
 
-def _environment(manifest, profile, requirements, expectation, batch_id, batch_dir, fresh_env):
+def _conda_packages(manifest, profile, managed, problems, notes) -> tuple[str, ...]:
+    """What a conda environment is created with: the project's (or
+    mission's) `python_packages.conda_packages`, else the host's earlier one."""
+    wanted = manifest.conda_packages
+    if wanted and profile.env.conda_packages:
+        problems.add("python_packages.conda_packages and the earlier python_environment.conda_packages of host "
+                     f"'{profile.name}' are the same setting; keep python_packages.conda_packages")
+    if wanted and not managed:
+        notes.append(f"host '{profile.name}' uses an existing environment: python_packages.conda_packages "
+                     "are not installed")
+    elif wanted and profile.env.backend != "conda":
+        problems.add(f"python_packages.conda_packages needs a conda environment, but {_builds(profile)}")
+    return wanted or profile.env.conda_packages
+
+
+def _environment(manifest, profile, requirements, expectation, batch_id, batch_dir, fresh_env, conda_packages):
     env = profile.env
     hooks_setup = tuple(profile.hooks["common"]) + tuple(profile.hooks["setup"])
     if env.existing is not None:
@@ -702,7 +798,7 @@ def _environment(manifest, profile, requirements, expectation, batch_id, batch_d
         "hooks": list(hooks_setup),
     }
     if env.backend == "conda":
-        key_parts["conda"] = {"packages": list(env.conda_packages), "python": manifest.python_pin}
+        key_parts["conda"] = {"packages": list(conda_packages), "python": manifest.python_pin}
     key = hash_value(key_parts)
     name = f"{key}-{batch_id}" if fresh_env else key
     location = f"{profile.roots['envs']}/{name}"
@@ -710,7 +806,7 @@ def _environment(manifest, profile, requirements, expectation, batch_id, batch_d
         "managed": True, "key": key, "location": location,
         "interpreter": f"{location}/bin/python", "fresh": fresh_env,
         "backend": env.backend, "python_source": env.python_source,
-        "python": manifest.python_pin, "conda_packages": list(env.conda_packages),
+        "python": manifest.python_pin, "conda_packages": list(conda_packages),
         "requirements": manifest.requirements,
     }
     bootstrap, resolve_hooks = bootstrap_interpreter(env, manifest.python_pin, batch_dir)
@@ -942,6 +1038,8 @@ def _expand(manifest, session_of, dialect, problems, chosen=None, files_of=None)
     variant} for a checkpoint, None otherwise."""
     chosen = chosen or {}
     files_of = files_of or (lambda experiment: (manifest.training_config,))
+    # A scheduler without a pool of naavik's (any but the builtin one) says none.
+    pool = getattr(dialect, "gpu_pool", None)
     tasks = []
     for group in manifest.groups:
         where = f"jobs.{group.name}"
@@ -1015,7 +1113,7 @@ def _expand(manifest, session_of, dialect, problems, chosen=None, files_of=None)
                             check_no_interpolation(task_session, f"{group.name}/{experiment.name}/{number:03d}")
                         except ConfigFileError as error:
                             problems.add(str(error))
-                        for problem in check_topology(task_session, group.resources):
+                        for problem in check_topology(task_session, group.resources, pool):
                             problems.add(f"{group.name}/{experiment.name}/{number:03d}: {problem}")
                         tasks.append((group, experiment, number, array_index, task_session, variant,
                                       source, path))

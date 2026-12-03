@@ -2,7 +2,7 @@
  * may be changed is the bridge's answer (`editable`); an entry it adds that
  * is not here is a field of JSON. */
 
-export type FieldKind = "text" | "integer" | "gpus" | "lines" | "json" | { choices: string[] };
+export type FieldKind = "text" | "integer" | "gpus" | "lines" | "place" | "code" | "json" | { choices: string[] };
 
 export interface Field {
   label: string;
@@ -10,32 +10,23 @@ export interface Field {
   kind: FieldKind;
 }
 
-const SETUP = { choices: ["compute_node", "login_node"] };
-const ALLOCATION = { kind: "lines" as const, help: "one per line: walltime: 01:00:00, cpus: 4, memory: 16G" };
+const PLACE = { kind: "place" as const, help: "login_node, or a compute node's allocation, one per line: walltime: 01:00:00, cpus: 4, memory: 16G" };
 
 const FIELDS: Record<string, Field> = {
-  run_code_from: { label: "Run code from", kind: { choices: ["commit", "working_tree"] } },
-  "scheduler.gpus": { label: "GPU pool", kind: "gpus", help: "all, a count (4), or indices in brackets ([0, 1])" },
-  "scheduler.when_gpus_busy": { label: "When GPUs are busy", kind: { choices: ["wait", "use_anyway"] } },
-  "scheduler.partitions.gpu_jobs": { label: "Partition for GPU jobs", kind: "text" },
-  "scheduler.partitions.cpu_jobs": { label: "Partition for CPU jobs", kind: "text" },
-  "scheduler.max_array_size": { label: "Largest job array", kind: "integer", help: "the cluster's MaxArraySize" },
-  "scheduler.sbatch_options.account": { label: "Slurm account", kind: "text" },
-  "scheduler.sbatch_options.qos": { label: "Slurm QOS", kind: "text" },
-  "environment_build.on": { label: "Build environments on", kind: SETUP },
-  "environment_build.allocation": { label: "Environment build's allocation", ...ALLOCATION },
-  "data_preparation.on": { label: "Prepare data on", kind: SETUP },
-  "data_preparation.allocation": { label: "Data preparation's allocation", ...ALLOCATION },
+  "scheduler.builtin.gpus": { label: "GPU pool", kind: "gpus", help: "all, a count (4), or indices in brackets ([0, 1])" },
+  "scheduler.builtin.when_gpus_busy": { label: "When GPUs are busy", kind: { choices: ["wait", "use_anyway"] } },
+  "scheduler.slurm.partitions.gpu_jobs": { label: "Partition for GPU jobs", kind: "text" },
+  "scheduler.slurm.partitions.cpu_jobs": { label: "Partition for CPU jobs", kind: "text" },
+  "scheduler.slurm.max_array_size": { label: "Largest job array", kind: "integer", help: "the cluster's MaxArraySize" },
+  "scheduler.slurm.sbatch_options.account": { label: "Slurm account", kind: "text" },
+  "scheduler.slurm.sbatch_options.qos": { label: "Slurm QOS", kind: "text" },
+  "python_environment.venv.build_on": { label: "Build environments on", ...PLACE },
+  "python_environment.conda.build_on": { label: "Build environments on", ...PLACE },
+  data_preparation_runs_on: { label: "Prepare data on", ...PLACE },
   dataset_delivery: { label: "Dataset delivery", kind: "lines",
     help: "one per line: default or a dataset, then download_on_host, copy_from_here or already_on_host" },
   confirm_uploads_over: { label: "Confirm uploads over", kind: "text", help: "a size, such as 20G" },
-  working_tree_untracked_limit: { label: "Untracked files limit", kind: "text", help: "a size, such as 50M" },
-  "quick_run_defaults.host": { label: "Host", kind: "text", help: "a host of the hosts file" },
-  "quick_run_defaults.max_parallel_experiments": { label: "Most experiments at once", kind: "integer" },
-  "quick_run_defaults.per_experiment.gpus": { label: "GPUs per experiment", kind: "integer" },
-  "quick_run_defaults.per_experiment.cpus": { label: "CPUs per experiment", kind: "integer" },
-  "quick_run_defaults.per_experiment.memory": { label: "Memory per experiment", kind: "text", help: "a size, such as 64G" },
-  "quick_run_defaults.per_experiment.walltime": { label: "Walltime per experiment", kind: "text", help: "such as 02:00:00" },
+  code_to_run: { label: "Code to run", kind: "code", help: "commit, or working_tree (a snapshot of it); options in JSON, such as {\"working_tree\": {\"untracked_limit\": \"50M\"}}" },
 };
 
 export function fieldOf(path: string): Field {
@@ -45,6 +36,9 @@ export function fieldOf(path: string): Field {
 /** A value as its field's text ("" when it is not set). */
 export function textOf(kind: FieldKind, value: unknown): string {
   if (value === null || value === undefined) return "";
+  if (kind === "place" && typeof value === "object" && "compute_node" in value) {
+    return textOf("lines", value.compute_node ?? {}) || "compute_node";
+  }
   if (kind === "lines" && typeof value === "object" && !Array.isArray(value)) {
     return Object.entries(value).map(([key, item]) => `${key}: ${String(item)}`).join("\n");
   }
@@ -70,6 +64,14 @@ export function valueOf(kind: FieldKind, text: string): unknown {
     const items = listed[1]!.split(",").map((item) => item.trim()).filter((item) => item !== "");
     if (!items.every((item) => WHOLE.test(item))) throw new Error("GPU indices are whole numbers");
     return items.map(Number);
+  }
+  if (kind === "place") {
+    if (trimmed === "login_node") return trimmed;
+    return { compute_node: trimmed === "compute_node" ? {} : valueOf("lines", trimmed) };
+  }
+  if (kind === "code") {
+    if (trimmed === "commit" || trimmed === "working_tree") return { [trimmed]: {} };
+    return valueOf("json", trimmed);
   }
   if (kind === "lines") {
     const pairs = trimmed.split("\n").map((line) => line.trim()).filter((line) => line !== "").map((line): [string, unknown] => {

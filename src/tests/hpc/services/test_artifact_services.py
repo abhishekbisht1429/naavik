@@ -91,7 +91,7 @@ def run(compiled, tmp_path, submitter=None, executor=None, **kwargs):
 def test_an_identity_mismatch_fails_before_any_cache_lookup(tmp_path):
     compiled = compiled_for(tmp_path)
     other = dict(IDENTITY, version="3.12.9")
-    with pytest.raises(HpcError, match="does not match its python_environment.site_interpreter") as error:
+    with pytest.raises(HpcError, match="does not match its python_environment.venv.base_python") as error:
         run(compiled, tmp_path, executor=ScriptedExecutor(compiled.plan, identity=other))
     assert 'version: "3.12.9"' in str(error.value)          # the block to paste
     assert not Path(compiled.plan.batch_dir).exists()        # nothing created
@@ -245,7 +245,7 @@ def test_a_pending_prepare_job_feeds_the_groups(tmp_path):
 
 def test_prepare_on_the_login_node_needs_the_environment_ready_first(tmp_path):
     compiled = prepare_batch(tmp_path, prepare_location="login")
-    with pytest.raises(HpcError, match="setup_location: login"):
+    with pytest.raises(HpcError, match="build_on: login_node"):
         run(compiled, tmp_path)
     compiled = prepare_batch(tmp_path / "2", prepare_location="login", setup_location="login")
     receipt, submitter = run(compiled, tmp_path / "2")

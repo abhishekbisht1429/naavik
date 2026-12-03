@@ -98,7 +98,7 @@ class Draft(ApiModel):
     repository's), previewed for `host` (None: the default one); `jobs` /
     `recipes` select part of it, as `naavik launch --job/--recipe` do;
     `code_from` takes the code as `naavik launch --code-from` does (None:
-    as the host's `run_code_from` says)."""
+    as `code_to_run` says)."""
 
     path: str
     mission: dict[str, Any]

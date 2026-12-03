@@ -61,7 +61,7 @@ type Experiment = Model<"PreviewedExperiment">;
 type Change = (change: (mission: Mission) => Mission) => void;
 
 /** The keys of the Advanced part, whose problems are shown under it. */
-const YAML_PROBLEM_KEYS = ["project_file", "base", "code", "code_transfer", "python_packages", "data_sources"];
+const YAML_PROBLEM_KEYS = ["project_file", "base", "code", "code_to_run", "code_transfer", "python_packages", "data_sources"];
 
 function Problems({ problems }: { problems: Problem[] }) {
   return problems.map((problem) => (
@@ -392,7 +392,7 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
       )}
       {saved && !unsaved && snapshotHost && (
         <Text size="sm" c="dimmed" aria-label="How it runs the code">
-          This host runs the working tree as it is (<Code>run_code_from: working_tree</Code>):{" "}
+          A launch runs the working tree as it is (<Code>code_to_run</Code>):{" "}
           {preview.data?.snapshot ?? "nothing uncommitted, so HEAD itself"}
         </Text>
       )}

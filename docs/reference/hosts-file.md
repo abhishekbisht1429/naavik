@@ -20,7 +20,22 @@ The file is strict: an unknown key, a wrong type, or a key that belongs in a
 mission file is an error that `validate` reports with its location. Sizes,
 walltimes, and durations are written as in [mission
 files](mission-files.md#values). Files written with [earlier
-names](earlier-names.md#the-hosts-file) are still read.
+names](earlier-names.md#the-hosts-file) are still read this release;
+[`naavik migrate-settings`](earlier-names.md#naavik-migrate-settings) rewrites them.
+
+## Which file does a setting belong in?
+
+| The question | The file |
+|---|---|
+| What does the code need: its packages, its Python, its data, which code runs? | [`naavik-project.yaml`](mission-files.md#the-project-file) (committed) |
+| What does a machine offer: how it is reached, its scheduler, its directories, how Python is made there? | `hosts.yaml` (yours, never committed) |
+| What does one mission run, and with what resources? | the [mission file](mission-files.md) (committed) |
+
+Neither file names a thing of the other, and each is valid or not by itself.
+Only `validate` and `launch` put them together, and say what does not fit,
+naming both files. Keys beside each other do not depend on each other: where
+there is a choice (`scheduler`, `python_environment`, `build_on`), it is one
+value with its own options inside it.
 
 ## Where it is
 
@@ -32,9 +47,10 @@ default_host: here            # used when --host is not given
 hosts:
   here:                       # this machine
     connection: local
-    scheduler: {kind: builtin, gpus: [0, 1]}
-    directories: {missions: /data/me/naavik/missions, python_environments: /data/me/naavik/envs, datasets: /data/me/naavik/datasets}
-    python_environment: {use_existing: current}
+    scheduler: {builtin: {gpus: [0, 1]}}
+    missions_directory: /data/me/naavik/missions
+    datasets_directory: /data/me/naavik/datasets
+    python_environment: {existing: {path: /data/me/envs/training}}
   bigred200: {...}            # one entry per machine or cluster account
 ```
 
@@ -47,48 +63,35 @@ hosts:
 
 The Hosts window adds a host, and a host's **Settings** changes the entries
 that cannot name a command, a program, a machine or a place to write:
-`run_code_from`; the builtin scheduler's `gpus` and `when_gpus_busy`; Slurm's
+the builtin scheduler's `gpus` and `when_gpus_busy`; Slurm's
 `partitions`, `max_array_size` and, of `sbatch_options`, `account` and `qos`;
-`environment_build`, `data_preparation`, `dataset_delivery`,
-`confirm_uploads_over` and `working_tree_untracked_limit`; and
-`default_host`. The difference in the file is shown before it is saved; the
-rest of the file, comments included, is kept, and a file changed meanwhile is
-not overwritten.
+`build_on` of the Python environment, `data_preparation_runs_on`,
+`dataset_delivery` and `confirm_uploads_over`; and `default_host`. The
+difference in the file is shown before it is saved; the rest of the file,
+comments included, is kept, and a file changed meanwhile is not overwritten.
+A file in an [earlier form](earlier-names.md#the-hosts-file) is migrated first.
 
-`connection`, `scheduler.kind`, `directories` and a choice of
-`python_environment` are set when a host is added, and later only by hand, as
+`connection`, which `scheduler`, the directories and `python_environment` are set when a host is added, and later only by hand, as
 are `shell_commands_before`, `local_to_host_paths` and the other
 `sbatch_options`: the page shows each one's value, why, and how to change it.
 
 The gear at the bottom left does the same for the project file's
-`quick_run_defaults`; its other entries are changed by hand.
+`code_to_run` (except `git_clone`); its other entries are changed by hand.
 
 ## Host keys
 
 | Key | Required | Default | Meaning |
 |---|---|---|---|
 | `connection` | yes | | How the host is reached: `local` (this machine; commands run here, without `ssh` or `rsync`) or `{ssh: <name>}` (a host name or an alias from `~/.ssh/config`, which supplies user, key, and connection sharing). |
-| `scheduler` | yes | | What runs the jobs, and its settings: `{kind: builtin, ...}` (naavik's own, for a machine without a scheduler; see [builtin](#scheduler-builtin)) or `{kind: slurm, ...}` (see [slurm](#scheduler-slurm)). |
-| `directories` | yes | | Absolute directories on the host; see [directories](#directories). |
-| `run_code_from` | no | `commit` | What a mission runs: `commit` (HEAD; the working tree must be clean) or `working_tree` (the working tree as it is, made into a commit on HEAD); see the guide's [Uncommitted work](../guide/08-missions.md#uncommitted-work-run_code_from-working_tree). |
-| `working_tree_untracked_limit` | no | `50M` | With `run_code_from: working_tree`: most bytes of untracked files it may take into Git; above it the launch is refused, naming the largest files. |
+| `scheduler` | yes | | What runs the jobs, with its settings inside: `{builtin: {...}}` (naavik's own, for a machine without a scheduler; see [builtin](#scheduler-builtin)) or `{slurm: {...}}` (see [slurm](#scheduler-slurm)). |
+| `missions_directory` | yes | | Absolute directory on the host with one directory per launched mission: source checkout, plan, experiment configs, records, runs, logs. |
+| `datasets_directory` | yes | | Absolute directory of uploaded datasets, stored by content key and reused by later missions (unless `local_to_host_paths` places them). |
 | `shell_commands_before` | no | none | Shell lines run before commands; see [shell_commands_before](#shell_commands_before). |
-| `python_environment` | no | managed venv from the site Python | Where experiments' Python environment comes from; see [python_environment](#python_environment). |
-| `environment_build` | no | `{on: compute_node}` | Where a managed environment is built; see [Where setup steps run](#where-setup-steps-run). |
-| `data_preparation` | no | `{on: compute_node}` | The same for data preparation steps (`prepare_on_host` sources, and fetches of declared datasets). |
+| `python_environment` | to launch | | Where experiments' Python environment comes from; see [python_environment](#python_environment). |
+| `data_preparation_runs_on` | no | `compute_node` | Where data preparation steps run (`prepare_on_host` sources, and fetches of declared datasets); see [Where setup steps run](#where-setup-steps-run). |
 | `local_to_host_paths` | no | none | Local path prefix → path prefix on the host; see [local_to_host_paths](#local_to_host_paths). |
 | `confirm_uploads_over` | no | `20G` | Total size of new uploads above which `launch` asks for explicit confirmation (`--yes` also accepts it). |
 | `dataset_delivery` | no | not managed | How declared datasets reach this host: `{default: MODE, <requirement name>: MODE}`, MODE one of `download_on_host`, `copy_from_here`, `already_on_host` (`default` defaults to `download_on_host`); see the guide's [Declared data](../guide/08-missions.md#declared-data-dataset_delivery-on-the-host). Without it, declared data is not managed. |
-
-### directories
-
-All three are required, absolute paths on the host.
-
-| Key | Holds |
-|---|---|
-| `missions` | One directory per launched mission: source checkout, plan, experiment configs, records, runs, logs. |
-| `python_environments` | Managed environments, one directory per environment key, shared by missions. Prefer a filesystem that is not purged. |
-| `datasets` | Uploaded datasets, stored by content key and reused by later missions (unless `local_to_host_paths` places them). |
 
 ### Schedulers
 
@@ -98,7 +101,7 @@ same on every host.
 
 #### Scheduler: builtin
 
-`scheduler: {kind: builtin, ...}`: naavik's own scheduler, for a machine
+`scheduler: {builtin: {gpus, when_gpus_busy}}`: naavik's own scheduler, for a machine
 without one (this machine, or a machine over SSH). Each job is a runner
 process started detached on the host. The runner decides what runs when: at
 most `max_parallel_experiments` experiments of the job at a time, each with
@@ -111,7 +114,9 @@ at the walltime; an experiment without a walltime runs until it ends.
 | `gpus` | `all` | The GPU pool, which is also the limit on GPUs in use at once by all your experiments on the machine, in every mission: `all` (every GPU of the machine), a count (`4`: any 4 at once, whichever are free), or a list of `nvidia-smi` indices (`[0, 1]`: only those). Which GPUs an experiment gets is decided when it starts. Each GPU is given to one experiment at a time. `[]` or `0` allows none. |
 | `when_gpus_busy` | `wait` | `wait`: skip a pool GPU someone else is using (a compute process `nvidia-smi` lists, or 256 MiB or more of memory in use, which also shows other containers' processes) until it is free; `use_anyway`: only the pool decides. |
 
-How many GPUs each experiment gets is the mission file's
+A session launched directly (`naavik launch --session`) gets the whole pool:
+it waits until all of it is free and holds it until it ends (`--gpus N`: only
+N). How many GPUs an experiment of a mission file gets is the mission file's
 [`per_experiment.gpus`](mission-files.md#per_experiment) (default 0). A
 request the pool can never satisfy is refused before anything is staged:
 by `validate` for a count or a list, by `launch` (which counts the machine's
@@ -133,7 +138,7 @@ only when a job asks for GPUs or the pool lists indices.
 
 #### Scheduler: slurm
 
-`scheduler: {kind: slurm, ...}`: a Slurm cluster. Each job is a Slurm job
+`scheduler: {slurm: {...}}`: a Slurm cluster. Each job is a Slurm job
 array.
 
 | Key | Required | Meaning |
@@ -147,16 +152,16 @@ no value can add an extra `#SBATCH` line.
 
 ### Where setup steps run
 
-`environment_build` and `data_preparation` take the same two keys:
+`data_preparation_runs_on`, and `build_on` of a Python environment, are one of
 
-| Key | Default | Meaning |
-|---|---|---|
-| `on` | `compute_node` | `compute_node`: a job of the host's scheduler, which the experiments depend on. `login_node`: run directly on the host during `launch` (on a cluster, the login node; use it when compute nodes have no internet). |
-| `allocation` | `{walltime: "01:00:00", cpus: 4, memory: 16G}` | [Resources](mission-files.md#per_experiment) of that job, with `on: compute_node`. On a cluster, make `memory` fit the CPU partition's nodes. |
+| Value | Meaning |
+|---|---|
+| `login_node` | Run directly on the host during `launch` (on a cluster, the login node; use it when compute nodes have no internet). |
+| `{compute_node: {walltime, cpus, memory, gpus}}` (default) | A job of the host's scheduler, which the experiments depend on, with those [resources](mission-files.md#per_experiment). Keys left out are `walltime: "01:00:00"`, `cpus: 4`, `memory: 16G`, `gpus: 0`. On a cluster, make `memory` fit the CPU partition's nodes. |
 
 A data preparation step on `login_node` needs the environment built on
-`login_node` too, unless it is already built. A `prepare_on_host` source
-gives its own `allocation`; see [data_sources](mission-files.md#data_sources).
+`login_node` too, unless it is already built. A `prepare_on_host` source may
+give its own `allocation`; see [data_sources](mission-files.md#data_sources).
 
 ### shell_commands_before
 
@@ -167,22 +172,56 @@ changing them gives a new environment or prepared dataset.
 
 | Key | Runs before |
 |---|---|
-| `everything` | everything below |
-| `environment_build` | building a managed environment, and `show-site-interpreter` |
+| `everything` | everything below, building an environment, and `show-site-interpreter` |
 | `data_preparation` | data preparation steps |
 | `experiments` | each experiment |
 
 ### python_environment
 
-| Key | Default | Meaning |
+One of `existing`, `venv` and `conda`. Without one the host can be read, but
+nothing is launched on it. A `venv` or `conda` environment is built once per
+distinct input (the project's `python_packages`, the interpreter, the shell
+commands) and shared by later missions.
+
+```yaml
+python_environment:
+  existing: {path: /data/me/envs/training}
+---
+python_environment:
+  venv: {directory: /data/me/envs, base_python: uv}
+---
+python_environment:
+  venv:
+    directory: /data/me/envs
+    base_python:
+      on_host:
+        interpreter: python3
+        identity: {implementation: cpython, version: "3.12.4", executable: /usr/bin/python3, platform: linux-x86_64}
+---
+python_environment:
+  conda: {directory: /data/me/envs, build_on: login_node}
+```
+
+| `existing` | Default | Meaning |
 |---|---|---|
-| `use_existing` | | Absolute path of an environment you manage yourself on the host. Experiments use `<use_existing>/bin/python`; nothing is built and the other keys below (except `activate_with_conda_run`) do not apply. With `framework_from: installed` it must contain `naavik`. With `connection: local`, `current` means the environment of the interpreter running `naavik` (e.g. your IDE's project interpreter), resolved into the plan. |
-| `interpreter_from` | `site` | Where a managed environment's interpreter comes from: `site` (`python3` after the shell commands, e.g. a module), `uv` (`uv python install <python_version>`), or `conda` (conda's base Python). `uv` and `conda` need `python_packages.python_version` in the mission or project file. |
-| `site_interpreter` | | Required with `interpreter_from: site`: the site interpreter's `{implementation, version, executable, platform}`, printed by `naavik show-site-interpreter`. `launch` checks it against the host and stops with the new block if the site changed it. |
-| `kind` | `venv` | Kind of managed environment: `venv` (from the interpreter above) or `conda` (`conda create -p <env> -c conda-forge python=<python_version>`). A `conda` environment installs its own Python, so it needs `interpreter_from: conda` (or `uv`) and `python_version`; with `site` it is refused. |
-| `conda_packages` | `[]` | With `kind: conda`: extra conda packages for `conda create` (e.g. `["cudatoolkit=11.8"]`); part of the environment key. |
-| `activate_with_conda_run` | `false` | Run every command through `conda run --no-capture-output -p <env>` (for conda environments that need activation). Needs a conda environment. |
-| `bootstrap_interpreter` | | Path of the interpreter that runs the environment build's bootstrap (and is the base of a `venv`), instead of the one chosen by `interpreter_from`. For sites whose default Python lacks `venv`/`ensurepip`. |
+| `path` | required | Absolute path of an environment you manage yourself on the host. Experiments use `<path>/bin/python`; nothing is built, and the project's `python_packages` is checked but not installed. With `framework_from: installed` it must contain `naavik`. |
+| `activate_with_conda_run` | `false` | Run every command through `conda run --no-capture-output -p <path>` (for conda environments that need activation). |
+
+| `venv` | Default | Meaning |
+|---|---|---|
+| `directory` | required | Absolute directory of the environments, one directory per environment key. Prefer a filesystem that is not purged. |
+| `base_python` | needed to launch | `uv` (`uv python install <python_version>`; `uv` must be on `PATH`), or `{on_host: {interpreter, identity}}`: the host's own Python, `interpreter` (default `python3`, after the shell commands) with the `identity` `{implementation, version, executable, platform}` that `naavik show-site-interpreter` prints. `launch` checks it against the host and stops with the new block if the host changed it. |
+| `build_on` | `compute_node` | Where it is built; see [Where setup steps run](#where-setup-steps-run). |
+| `shell_commands_before_build` | `[]` | Shell lines before building (and before `show-site-interpreter`), after `shell_commands_before.everything`; part of the environment key. |
+
+| `conda` | Default | Meaning |
+|---|---|---|
+| `directory`, `build_on`, `shell_commands_before_build` | | As for `venv`. The environment is created with `conda create -p <env> -c conda-forge python=<python_version>` and the project's `python_packages.conda_packages`. |
+| `bootstrap_interpreter` | conda's base Python | Path of the interpreter that runs the build's bootstrap, for a host whose own lacks what it needs. |
+| `activate_with_conda_run` | `false` | As for `existing`. |
+
+A host that builds its environment needs `python_packages.requirements_file`
+and `python_version` in the project file (or mission file); a launch says so.
 
 All environments put their `bin` first on `PATH` for experiments, preflight,
 and data preparation.
@@ -199,4 +238,4 @@ matching prefix wins. Used to translate config values of [data
 sources](mission-files.md#data_sources): an `already_on_host` source's local
 path becomes its path on the host, a `prepare_on_host` source is prepared at
 the mapped path, and a `copy_from_here` goes to the mapped path instead of
-`directories.datasets/<key>/...`.
+`<datasets_directory>/<key>/...`.

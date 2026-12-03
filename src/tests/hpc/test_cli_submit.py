@@ -41,7 +41,7 @@ def setup(tmp_path, monkeypatch, identity=None):
 
 def probed_identity(path, capsys):
     assert main(["probe-python", "--profiles", str(path)]) == 0
-    return yaml.safe_load(capsys.readouterr().out)["env"]["site_python_identity"]
+    return yaml.safe_load(capsys.readouterr().out)["base_python"]["on_host"]["identity"]
 
 
 def test_probe_python_then_submit_runs_the_whole_protocol(fake_cluster, tmp_path, monkeypatch, capsys):
@@ -71,8 +71,8 @@ def test_an_identity_mismatch_stops_submit_with_the_block_to_paste(fake_cluster,
     root, path = setup(tmp_path / "second", monkeypatch, stale)
     assert main(["submit", str(root / "batch.yaml"), "--profiles", str(path), "--yes"]) == 2
     error = capsys.readouterr().err
-    assert "does not match its python_environment.site_interpreter" in error
-    assert "site_python_identity:" in error
+    assert "does not match its python_environment.venv.base_python" in error
+    assert "base_python:" in error
     assert not submitted_jobs(fake_cluster)
 
 

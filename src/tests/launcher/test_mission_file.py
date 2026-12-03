@@ -116,10 +116,12 @@ def test_data_sources_in_their_current_names(tmp_path):
 def test_the_project_file_in_its_current_names():
     project = parse_project({
         "code": {"framework_from": "installed", "python_paths": ["."]},
-        "quick_run_defaults": {"per_experiment": {"gpus": 1}, "max_parallel_experiments": 2,
-                               "host": "workstation"}}, "naavik-project.yaml")
-    assert project.run_defaults == RunDefaults({"gpus": 1}, 2, "workstation")
+        "code_to_run": {"working_tree": {}}}, "naavik-project.yaml")
     assert project.renamed == ()
+    old = parse_project({"quick_run_defaults": {
+        "per_experiment": {"gpus": 1}, "max_parallel_experiments": 2, "host": "workstation"}}, "naavik-project.yaml")
+    assert old.run_defaults == RunDefaults({"gpus": 1}, 2, "workstation")
+    assert "quick_run_defaults -> nothing" in "; ".join(old.renamed)
     earlier = parse_project({"run_defaults": {"target": "x"}}, "naavik-project.yaml")
     assert earlier.run_defaults.target == "x" and "run_defaults -> quick_run_defaults" in earlier.renamed
 
@@ -138,7 +140,7 @@ def test_earlier_names_are_warned_about_once_with_the_fix(tmp_path, capsys, monk
     assert len(warnings) == 1 and "groups -> jobs" in warnings[0]
     # The file is named as it is from where naavik runs, to open and edit.
     assert warnings[0].startswith("warning: repo/batch.yaml uses earlier names")
-    assert warnings[0].endswith("rename them by hand (old -> new)")
+    assert warnings[0].endswith("or by hand (old -> new)")
 
 
 def test_a_project_file_in_earlier_names_is_part_of_the_warning(tmp_path):

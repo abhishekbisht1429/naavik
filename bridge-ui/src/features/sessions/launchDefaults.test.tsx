@@ -12,7 +12,7 @@ import { LaunchSession } from "./LaunchSession";
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
-const DEFAULTS = { warnings: [], host: "box", host_from: "project", scheduler: "host", code_from: "commit", gpus: 1, walltime: null, cpus: 4, memory: null };
+const DEFAULTS = { warnings: [], host: "box", host_from: "project", scheduler: "host", code_from: "commit", gpus: 1, walltime: null, cpus: 4, memory: null, gpu_pool: "all", refused: null };
 
 async function open(answer: (host: string | null) => Response) {
   const fetcher = (async (input: RequestInfo | URL) => {
@@ -40,9 +40,9 @@ async function open(answer: (host: string | null) => Response) {
 
 test("the values that apply are shown with who says them, and follow the host chosen", async () => {
   const dialog = await open((host) => json(host === "cluster"
-    ? { ...DEFAULTS, host: "cluster", host_from: "chosen", scheduler: "slurm", code_from: "working_tree" } : DEFAULTS));
+    ? { ...DEFAULTS, host: "cluster", host_from: "chosen", code_from: "working_tree", gpus: null, gpu_pool: "[0, 1]" } : DEFAULTS));
   expect(await dialog.findByPlaceholderText("box")).toBeTruthy();
-  expect(dialog.getByText("the project's host")).toBeTruthy();
+  expect(dialog.getAllByText("the project file's earlier quick_run_defaults").length > 0).toBeTruthy();
   expect((dialog.getByLabelText("GPUs") as HTMLInputElement).placeholder).toBe("1");
   expect((dialog.getByLabelText("Walltime") as HTMLInputElement).placeholder).toBe("no limit");
   expect(dialog.getByPlaceholderText("the commit")).toBeTruthy();
@@ -53,7 +53,13 @@ test("the values that apply are shown with who says them, and follow the host ch
   fireEvent.click(dialog.getByLabelText("Host", { selector: "input" }));
   fireEvent.click(await screen.findByRole("option", { name: "cluster", hidden: true }));
   expect(await dialog.findByPlaceholderText("the working tree, as a snapshot")).toBeTruthy();
-  expect((dialog.getByLabelText("Walltime") as HTMLInputElement).placeholder).toBe("not set: Slurm needs one");
+  expect((dialog.getByLabelText("GPUs") as HTMLInputElement).placeholder).toBe("the host's pool ([0, 1])");
+});
+
+test("a host that needs an allocation takes no session: a mission file is offered", async () => {
+  const dialog = await open(() => json({ ...DEFAULTS, scheduler: "slurm", gpus: null, gpu_pool: null, refused: "write a mission file" }));
+  expect(await dialog.findByText("write a mission file")).toBeTruthy();
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Continue" }).disabled).toBe(true);
 });
 
 test("values that cannot be known say why", async () => {

@@ -23,8 +23,9 @@ HOSTS = {
     "hosts": {
         "cluster": {
             "connection": {"ssh": "cluster"},
-            "directories": {"missions": "/m", "python_environments": "/e", "datasets": "/d"},
-            "scheduler": {"kind": "builtin"},
+            "missions_directory": "/m",
+            "datasets_directory": "/d",
+            "scheduler": {"builtin": {}},
         },
     },
 }
@@ -32,7 +33,7 @@ HOSTS = {
 MISSION = {
     "format_version": 1,
     "name": "sweep",
-    "code_transfer": {"method": "git_clone", "clone_url": "https://example.org/r.git"},
+    "code_to_run": {"commit": {"transfer": {"git_clone": {"url": "https://example.org/r.git"}}}},
     "code": {"framework_from": "installed", "python_paths": ["."]},
     "base": {"config_file": "configs/train.yaml"},
     "jobs": {"probes": {"per_experiment": {"walltime": "01:00:00", "gpus": 1},
@@ -71,13 +72,13 @@ def test_ordinary_ssh_hosts_are_still_accepted(value):
 @pytest.mark.parametrize("value", UNSAFE)
 def test_an_unsafe_clone_url_in_a_mission_file_is_refused_at_its_field(value):
     raw = copy.deepcopy(MISSION)
-    raw["code_transfer"]["clone_url"] = value
+    raw["code_to_run"]["commit"]["transfer"]["git_clone"]["url"] = value
     with pytest.raises(PlanError) as raised:
         parse_mission_file(raw, "m.yaml")
 
     [problem] = raised.value.located
     assert problem.kind is ProblemKind.INVALID_VALUE
-    assert problem.location.as_json()["path"] == ["code_transfer", "clone_url"]
+    assert problem.location.as_json()["path"] == ["code_to_run", "commit", "transfer", "git_clone", "url"]
 
 
 def test_an_ordinary_clone_url_is_still_accepted():

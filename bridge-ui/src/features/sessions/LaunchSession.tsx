@@ -15,11 +15,12 @@ type Edit = OperationRequest<"launch">["edit"];
 type Defaults = Model<"LaunchDefaults">;
 
 const CODE = { commit: "the commit", working_tree: "the working tree, as a snapshot" } as const;
-const HOST_FROM = { chosen: "", project: "the project's host", hosts_file: "the hosts file's default" } as const;
+const HOST_FROM = { chosen: "", project: "the project file's earlier quick_run_defaults", hosts_file: "the hosts file's default" } as const;
 
-/** A limit nothing sets: none, but Slurm refuses a launch without one. */
-function noLimit(defaults: Defaults): string {
-  return defaults.scheduler === "slurm" ? "not set: Slurm needs one" : "no limit";
+/** The GPUs where no number is chosen: the project's earlier one, or the
+ * host's whole pool. */
+function gpusOf(defaults: Defaults): string {
+  return defaults.gpus !== null ? String(defaults.gpus) : `the host's pool (${defaults.gpu_pool ?? "none"})`;
 }
 
 /** Where a value comes from, under its field: chosen here (and what it
@@ -49,10 +50,10 @@ function Choices({ repository, session, onLaunch, onClose }: {
     { params: { path: { path: session }, query: chosen.host ? { host: chosen.host } : {} } }, { enabled: !hosts.isPending });
   const defaults = found.data;
   const pending = found.error ? "not known" : "reading…";
-  const gpus = defaults ? String(defaults.gpus) : pending;
-  const walltime = defaults ? defaults.walltime ?? noLimit(defaults) : pending;
+  const gpus = defaults ? gpusOf(defaults) : pending;
+  const walltime = defaults ? defaults.walltime ?? "no limit" : pending;
   const code = defaults ? CODE[defaults.code_from] : pending;
-  const projects = (set: boolean) => (set ? "the project's default" : "the project sets none");
+  const projects = (set: boolean) => (set ? "the project file's earlier quick_run_defaults" : "naavik sets none");
   return (
     <Stack gap="sm">
       {hosts.error && <ErrorPanel error={hosts.error} title="The hosts cannot be read" />}
@@ -60,11 +61,17 @@ function Choices({ repository, session, onLaunch, onClose }: {
       {gone && (
         <Alert color="yellow" p="xs">The remembered host {gone} is no longer in the hosts file; the default host is used unless you pick one.</Alert>
       )}
+      {defaults?.refused && (
+        <Alert color="yellow" title="This host needs a mission file">
+          <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>{defaults.refused}</Text>
+          <Text size="sm">New mission from it, beside Launch, makes one.</Text>
+        </Alert>
+      )}
       <Select label="Host" placeholder={defaults?.host ?? pending} clearable searchable
         description={chosen.host ? undefined : defaults && HOST_FROM[defaults.host_from]} inputWrapperOrder={["label", "input", "description"]} data={names ?? (choices.host ? [choices.host] : [])}
         value={chosen.host} onChange={(host) => change({ host })} />
       <Group grow align="start">
-        <NumberInput label="GPUs" placeholder={gpus} description={defaults && source(chosen.gpus !== null, gpus, projects(defaults.gpus > 0))}
+        <NumberInput label="GPUs" placeholder={gpus} description={defaults && source(chosen.gpus !== null, gpus, defaults.gpus === null ? "all of it is held until the session ends" : projects(true))}
           inputWrapperOrder={["label", "input", "description"]} min={0} allowDecimal={false} allowNegative={false}
           value={chosen.gpus ?? ""} onChange={(value) => change({ gpus: typeof value === "number" ? value : null })} />
         <TextInput label="Walltime" placeholder={walltime}
@@ -72,12 +79,12 @@ function Choices({ repository, session, onLaunch, onClose }: {
           value={chosen.walltime ?? ""} onChange={(event) => change({ walltime: event.currentTarget.value.trim() || null })} />
       </Group>
       <Select label="Code" placeholder={code} clearable value={chosen.code_from}
-        description={defaults && source(chosen.code_from !== null, code, `the setting of host ${defaults.host}`)} inputWrapperOrder={["label", "input", "description"]}
+        description={defaults && source(chosen.code_from !== null, code, "code_to_run of the project, unless the host still says it")} inputWrapperOrder={["label", "input", "description"]}
         data={Object.entries(CODE).map(([value, label]) => ({ value, label }))}
         onChange={(value) => change({ code_from: value as LaunchChoices["code_from"] })} />
       {defaults && (
         <Text size="xs" c="dimmed">
-          Also: {defaults.cpus === null ? `CPUs ${noLimit(defaults)}` : `${defaults.cpus} CPUs`}, {defaults.memory === null ? `memory ${noLimit(defaults)}` : `${defaults.memory} memory`}
+          Also: {defaults.cpus === null ? "CPUs no limit" : `${defaults.cpus} CPUs`}, {defaults.memory === null ? "memory no limit" : `${defaults.memory} memory`}
         </Text>
       )}
       <TextInput label="Note" placeholder="what this launch is for" value={note} onChange={(event) => setNote(event.currentTarget.value)} />
@@ -87,7 +94,7 @@ function Choices({ repository, session, onLaunch, onClose }: {
       <Group justify="flex-end">
         <Button variant="default" onClick={onClose}>Cancel</Button>
         {/* A remembered host is checked against the hosts file first. */}
-        <Button disabled={hosts.isPending} onClick={() => {
+        <Button disabled={hosts.isPending || Boolean(defaults?.refused)} onClick={() => {
           keepChoices(repository, remember ? chosen : null);
           onLaunch(chosen, note.trim() || null);
         }}>

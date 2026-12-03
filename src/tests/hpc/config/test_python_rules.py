@@ -31,8 +31,8 @@ def test_different_declared_identities_give_different_key_parts():
 
 def test_site_without_a_declared_identity_is_refused():
     _, problems = expect(EnvSettings())
-    assert "python_environment.site_interpreter is required" in problems[0]
-    assert "probe-python" in problems[0]
+    assert "python_environment.venv.base_python is required" in problems[0]
+    assert "show-site-interpreter" in problems[0]
 
 
 def test_site_identity_must_satisfy_requires_python_and_the_pin():
@@ -74,9 +74,9 @@ def test_an_invalid_requires_python_is_reported():
 def test_a_conda_backend_cannot_use_the_site_interpreter():
     env = EnvSettings(backend="conda", python_source="site", site_python_identity=IDENTITY)
     _, problems = expect(env, pin="3.12")
-    assert len(problems) == 1 and "cannot use interpreter_from 'site'" in problems[0]
+    assert len(problems) == 1 and "cannot use the host's" in problems[0]
     _, problems = expect(EnvSettings(backend="conda"))      # nor without a pin
-    assert "cannot use interpreter_from 'site'" in problems[0]
+    assert "cannot use the host's" in problems[0]
 
 
 @pytest.mark.parametrize("source", ["uv", "conda"])

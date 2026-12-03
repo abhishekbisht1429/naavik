@@ -20,14 +20,14 @@ const entry = (path: string, more: Partial<Model<"SettingEntryView">> = {}): Mod
 const HOST: Model<"SettingsView"> = {
   warnings: [], file: "/home/me/.config/naavik/hosts.yaml", sha256: "s1", is_default: false, problem: null,
   entries: [
-    entry("scheduler.gpus", { is_set: true, value: [0, 1] }),
-    entry("run_code_from", { is_set: true, value: "commit" }),
+    entry("scheduler.builtin.gpus", { is_set: true, value: [0, 1] }),
+    entry("data_preparation_runs_on", { is_set: true, value: "login_node" }),
     entry("shell_commands_before", { editable: false, is_set: true, value: { everything: ["module load x"] }, reason: "These commands run on the host.",
       example: "shell_commands_before: {}" }),
     entry("python_environment", { editable: false, reason: "It names programs.", example: "python_environment: {}", command: "naavik show-site-interpreter --host box" }),
   ],
 };
-const PROJECT: Model<"SettingsView"> = { ...HOST, file: "/repo/naavik-project.yaml", entries: [entry("quick_run_defaults.per_experiment.gpus")] };
+const PROJECT: Model<"SettingsView"> = { ...HOST, file: "/repo/naavik-project.yaml", entries: [entry("code_to_run")] };
 
 function renderAt(path: string, answers: Record<string, () => Response>) {
   const posted: { path: string; body: unknown }[] = [];
@@ -69,7 +69,7 @@ test("a safe entry is changed after its difference is shown", async () => {
   fireEvent.change(gpus, { target: { value: "4" } });
   expect(await screen.findByLabelText("unsaved changes")).toBeTruthy();
   fireEvent.click(review);
-  const body = { expected_sha256: "s1", changes: [{ path: "scheduler.gpus", value: 4, remove: false }], make_default: false };
+  const body = { expected_sha256: "s1", changes: [{ path: "scheduler.builtin.gpus", value: 4, remove: false }], make_default: false };
   const dialog = await screen.findByRole("dialog", { name: "What will change" });
   expect(within(dialog).getByText(/\+gpus: 4/)).toBeTruthy();
   expect(posted).toEqual([{ path: `${HOST_PATH}/plan`, body }]);
@@ -86,7 +86,7 @@ test("an emptied entry is taken out, and the host made the default", async () =>
   fireEvent.click(screen.getByLabelText("Make it the default host"));
   fireEvent.click(screen.getByRole("button", { name: "Review the change" }));
   await waitFor(() => expect(posted[0]?.body).toEqual({
-    expected_sha256: "s1", changes: [{ path: "scheduler.gpus", value: null, remove: true }], make_default: true }));
+    expected_sha256: "s1", changes: [{ path: "scheduler.builtin.gpus", value: null, remove: true }], make_default: true }));
 });
 
 test("the other entries are only shown, with how each is changed by hand", async () => {
@@ -118,10 +118,10 @@ test("the gear at the bottom left shows the project's safe entries", async () =>
     "POST /api/v1/project-settings/plan": () => json({ file: PROJECT.file, sha256: "s1", diff: "x" }),
   });
   fireEvent.click(await screen.findByRole("button", { name: "Project settings" }));
-  fireEvent.change(await screen.findByLabelText("GPUs per experiment"), { target: { value: "2" } });
+  fireEvent.change(await screen.findByLabelText("Code to run"), { target: { value: "working_tree" } });
   fireEvent.click(screen.getByRole("button", { name: "Review the change" }));
   await waitFor(() => expect(posted).toEqual([{ path: "/api/v1/project-settings/plan",
-    body: { expected_sha256: "s1", changes: [{ path: "quick_run_defaults.per_experiment.gpus", value: 2, remove: false }] } }]));
+    body: { expected_sha256: "s1", changes: [{ path: "code_to_run", value: { working_tree: {} }, remove: false }] } }]));
 });
 
 test("a host is added with what it needs, after the addition is shown", async () => {
@@ -145,8 +145,9 @@ test("a host is added with what it needs, after the addition is shown", async ()
 
 test("a value is written as its field's text and read back", () => {
   for (const [path, value] of [
-    ["scheduler.gpus", "all"], ["scheduler.gpus", 4], ["scheduler.gpus", [0, 2]], ["scheduler.gpus", []], ["scheduler.max_array_size", 1000],
-    ["environment_build.allocation", { walltime: "01:00:00", cpus: 4, memory: "16G" }], ["dataset_delivery", { default: "copy_from_here" }],
+    ["scheduler.builtin.gpus", "all"], ["scheduler.builtin.gpus", 4], ["scheduler.builtin.gpus", [0, 2]], ["scheduler.builtin.gpus", []], ["scheduler.slurm.max_array_size", 1000],
+    ["data_preparation_runs_on", { compute_node: { walltime: "01:00:00", cpus: 4, memory: "16G" } }], ["data_preparation_runs_on", "login_node"],
+    ["python_environment.venv.build_on", { compute_node: {} }], ["code_to_run", { commit: { ref: "HEAD", transfer: "git_bundle" } }], ["dataset_delivery", { default: "copy_from_here" }],
     ["confirm_uploads_over", "20G"], ["something.new", { a: [1, true] }],
   ] as const) {
     const { kind } = fieldOf(path);
@@ -161,17 +162,15 @@ test("a value is written as its field's text and read back", () => {
 test("an empty field shows the value that holds, or what leaving it empty means", async () => {
   renderAt("/hosts/box/settings", {
     [`GET ${HOST_PATH}`]: () => json({ ...HOST, entries: [
-      entry("run_code_from", { default: "commit" }),
+      entry("code_to_run", { default: { commit: { ref: "HEAD" } } }),
       entry("confirm_uploads_over", { default: "20G" }),
-      entry("quick_run_defaults.per_experiment.gpus", { default: 0 }),
-      entry("environment_build.allocation", { default: { walltime: "01:00:00", cpus: 4 } }),
-      entry("quick_run_defaults.max_parallel_experiments", { unset_means: "no limit" }),
+      entry("data_preparation_runs_on", { default: { compute_node: { walltime: "01:00:00", cpus: 4 } } }),
+      entry("dataset_delivery", { unset_means: "not managed" }),
     ] }),
   });
   const placeholder = async (label: string) => (await screen.findByLabelText<HTMLInputElement>(label, { selector: "input, textarea" })).placeholder;
-  expect(await placeholder("Run code from")).toBe("commit");
+  expect(await placeholder("Code to run")).toBe('{"commit":{"ref":"HEAD"}}');
   expect(await placeholder("Confirm uploads over")).toBe("20G");
-  expect(await placeholder("GPUs per experiment")).toBe("0");
-  expect(await placeholder("Environment build's allocation")).toBe("walltime: 01:00:00\ncpus: 4");
-  expect(await placeholder("Most experiments at once")).toBe("no limit");
+  expect(await placeholder("Prepare data on")).toBe("walltime: 01:00:00\ncpus: 4");
+  expect(await placeholder("Dataset delivery")).toBe("not managed");
 });

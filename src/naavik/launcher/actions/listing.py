@@ -121,7 +121,7 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
 
     if remote:
         if profile is None:
-            raise HpcError("--remote needs a host (it lists the host's directories.missions)")
+            raise HpcError("--remote needs a host (it lists the host's missions_directory)")
         known = {view.batch_id for view in views}
         require_tools(*target_of_profile(profile).tools(transfer=False))
         executor = target_ports(target_of_profile(profile), report).executor

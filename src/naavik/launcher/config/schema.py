@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from naavik.launcher.config.names import EarlierForm
 from naavik.launcher.errors import Item, Location, ProblemKind, Problems
 from naavik.launcher.names import check_command_argument, check_name
 
@@ -26,14 +27,17 @@ _DURATION_FACTORS = {"s": 1, "m": 60, "h": 3600}
 
 #: The keys of one host in the hosts file (`hosts.yaml`).
 HOST_KEYS = frozenset({
-    "connection", "scheduler", "directories", "shell_commands_before",
-    "python_environment", "environment_build", "data_preparation",
-    "local_to_host_paths", "confirm_uploads_over", "run_code_from",
-    "working_tree_untracked_limit", "dataset_delivery",
+    "connection", "scheduler", "missions_directory", "datasets_directory",
+    "python_environment", "data_preparation_runs_on", "shell_commands_before",
+    "local_to_host_paths", "confirm_uploads_over", "dataset_delivery",
 })
+#: A host's earlier keys that are still read as they are: how the code is
+#: taken where neither the mission nor the project says it.
+EARLIER_HOST_KEYS = frozenset({"run_code_from", "working_tree_untracked_limit"})
 #: Every key a host has had, current and earlier: a mission file refuses
 #: them all (they are site settings).
-PROFILE_KEYS = HOST_KEYS | frozenset({
+PROFILE_KEYS = HOST_KEYS | EARLIER_HOST_KEYS | frozenset({
+    "directories", "environment_build", "data_preparation",
     "ssh_host", "local", "roots", "slurm", "hooks", "env", "setup_location",
     "prepare_location", "path_map", "upload_limit", "setup_resources",
     "worktree", "snapshot_limit", "data_modes",
@@ -43,7 +47,7 @@ PROFILE_KEYS = HOST_KEYS | frozenset({
 DATASET_DELIVERY = {"download_on_host": "fetch", "copy_from_here": "upload",
                     "already_on_host": "present"}
 DATA_MODES = tuple(DATASET_DELIVERY.values())
-#: `environment_build.on` / `data_preparation.on`, and the launcher's names.
+#: `build_on` / `data_preparation_runs_on`, and the launcher's names.
 STEP_LOCATIONS = {"compute_node": "job", "login_node": "login"}
 #: `run_code_from`, and the launcher's names.
 CODE_FROM = {"commit": "commit", "working_tree": "snapshot"}
@@ -57,15 +61,18 @@ DEFAULT_SNAPSHOT_LIMIT = "50M"
 DEFAULT_SETUP_RESOURCES = {"walltime": "01:00:00", "cpus": 4, "memory": "16G"}
 #: The keys of a mission file (`missions/*.yaml`).
 MISSION_FILE_KEYS = frozenset({
-    "format_version", "name", "note", "project_file", "code_transfer", "code",
+    "format_version", "name", "note", "project_file", "code_to_run", "code_transfer", "code",
     "python_packages", "base", "data_sources", "jobs", "after",
 })
+#: `gpus` of a session launched directly on a builtin host: its whole pool.
+WHOLE_POOL = "all"
 #: The project file (`naavik-project.yaml`): what a project's batches share.
 PROJECT_FILE = "naavik-project.yaml"
 #: Keys a project file shares with mission files (a mission file naming the
 #: project file may not repeat them: one setting has one place).
-PROJECT_MISSION_FILE_KEYS = ("code_transfer", "code", "python_packages", "data_sources")
-PROJECT_KEYS = frozenset(PROJECT_MISSION_FILE_KEYS) | {"quick_run_defaults", "layout"}
+PROJECT_MISSION_FILE_KEYS = ("code_to_run", "code_transfer", "code", "python_packages", "data_sources")
+EARLIER_PROJECT_KEYS = frozenset({"quick_run_defaults", "code_transfer"})
+PROJECT_KEYS = (frozenset(PROJECT_MISSION_FILE_KEYS) | {"layout"}) - EARLIER_PROJECT_KEYS
 HOOK_PHASES = ("common", "setup", "prepare", "task")
 LOCATIONS = ("job", "login")
 
@@ -217,21 +224,20 @@ class _Reader:
 
 # Profile ------------------------------------------------------------------
 
-#: `python_environment.use_existing: current`: the environment of the
-#: interpreter running the command (e.g. an IDE's project interpreter), for a
-#: host on this machine.
+#: The earlier `python_environment.use_existing: current`: the environment of
+#: the interpreter running the command, for a host on this machine.
 CURRENT_ENVIRONMENT = "current"
 
 
 def _existing_environment(env_reader, local: bool, where: str, problems) -> str | None:
-    if env_reader.raw.get("use_existing") != CURRENT_ENVIRONMENT:
-        return env_reader.absolute_path("use_existing")
+    if env_reader.raw.get("path") != CURRENT_ENVIRONMENT or not isinstance(env_reader.raw, EarlierForm):
+        return env_reader.absolute_path("path", required=True)
     if not local:
         problems.add(f"{where}.python_environment.use_existing: 'current' (this interpreter's "
                      "environment) needs a host on this machine (connection: local)")
         return None
     # Resolved now, so the plan records the path the tasks will use.
-    return sys.prefix
+    return current_environment()
 
 
 @dataclass(frozen=True)
@@ -266,7 +272,9 @@ class Profile:
     name: str
     #: The SSH alias of the target, or None for `local: true` (this machine).
     ssh_host: str | None
-    roots: dict[str, str]
+    #: Where missions, managed environments (None: the host builds none) and
+    #: datasets are on the host.
+    roots: dict[str, str | None]
     scheduler: str
     #: The selected scheduler's own settings, parsed by its bundle.
     scheduler_settings: Any
@@ -279,8 +287,15 @@ class Profile:
     setup_resources: "Resources | None" = None
     #: True for a target that is this machine (`local: true`).
     local: bool = False
-    #: `commit` (a clean tree; batches run HEAD) or `snapshot`.
+    #: How the code is taken where neither the mission nor the project says
+    #: it: `commit` (a clean tree; batches run HEAD) or `snapshot`; with
+    #: `code_from_command`, how it is taken whatever they say.
     worktree: str = "commit"
+    #: `worktree` is the command's (`--code-from`).
+    code_from_command: bool = False
+    #: The host's own earlier `run_code_from` (the launcher's name of it);
+    #: None: it says none.
+    host_worktree: str | None = None
     #: Most bytes of untracked files a snapshot may take into Git.
     snapshot_limit: int = 50 * 1024 ** 2
     #: How data requirements reach this host; None: not managed.
@@ -386,7 +401,7 @@ def _parse_profile(raw, where, name, problems) -> Profile:
     into these)."""
     from naavik.launcher.scheduler import SCHEDULERS
 
-    reader = _Reader(raw, where, problems, HOST_KEYS)
+    reader = _Reader(raw, where, problems, HOST_KEYS | EARLIER_HOST_KEYS)
     # How the host is reached.
     connection = reader.get("connection", required=True)
     ssh_host, local = None, False
@@ -402,73 +417,28 @@ def _parse_profile(raw, where, name, problems) -> Profile:
         problems.add(f"{where}.connection must be `local` (this machine) or "
                      f"{{ssh: <host or ~/.ssh/config alias>}}; got {connection!r}")
 
-    directories = _Reader(reader.get("directories", {}, required=True), _child(where, "directories"),
-                          problems, {"missions", "python_environments", "datasets"})
-    roots = {inside: directories.absolute_path(written, required=True)
-             for written, inside in (("missions", "batches"), ("python_environments", "envs"),
-                                     ("datasets", "data"))}
+    roots = {"batches": reader.absolute_path("missions_directory", required=True),
+             "data": reader.absolute_path("datasets_directory", required=True)}
 
-    # `scheduler.kind` as written -> the scheduler's id (builtin -> host).
+    # The scheduler as written -> its id (builtin -> host).
     kinds = {_kind_name(scheduler): scheduler for scheduler in SCHEDULERS}
-    scheduler_raw = reader.get("scheduler", required=True)
     scheduler = settings = None
-    if scheduler_raw is not None and not isinstance(scheduler_raw, Mapping):
-        problems.add(f"{where}.scheduler must be a mapping: {{kind: {' | '.join(sorted(kinds))}, ...}}")
-    elif scheduler_raw is not None:
-        kind = scheduler_raw.get("kind")
-        if kind not in kinds:
-            problems.add(f"{where}.scheduler.kind must be one of {', '.join(sorted(kinds))}; got {kind!r}")
-        else:
-            scheduler = kinds[kind]
-            settings = SCHEDULERS[scheduler].parse_settings(
-                {key: value for key, value in scheduler_raw.items() if key != "kind"},
-                _child(where, "scheduler"), problems, _Reader)
+    chosen = _choice(reader, "scheduler", tuple(sorted(kinds)), required=True)
+    if chosen is not None:
+        kind, raw_settings = chosen
+        scheduler = kinds[kind]
+        settings = SCHEDULERS[scheduler].parse_settings(
+            raw_settings if raw_settings is not None else {}, _child(where, "scheduler", kind), problems, _Reader)
 
     shell = _Reader(reader.get("shell_commands_before", {}), _child(where, "shell_commands_before"),
-                    problems, {"everything", "environment_build", "data_preparation", "experiments"})
+                    problems, {"everything", "data_preparation", "experiments"})
     hooks = {inside: shell.strings(written) for written, inside in (
-        ("everything", "common"), ("environment_build", "setup"),
-        ("data_preparation", "prepare"), ("experiments", "task"))}
+        ("everything", "common"), ("data_preparation", "prepare"), ("experiments", "task"))}
 
-    env_reader = _Reader(
-        reader.get("python_environment", {}), _child(where, "python_environment"), problems,
-        {"kind", "interpreter_from", "site_interpreter", "use_existing",
-         "conda_packages", "activate_with_conda_run", "bootstrap_interpreter"},
-    )
-    identity = None
-    if "site_interpreter" in env_reader.raw:
-        id_reader = _Reader(
-            env_reader.raw["site_interpreter"],
-            _child(where, "python_environment", "site_interpreter"), problems,
-            {"implementation", "version", "executable", "platform"},
-        )
-        fields = {
-            key: id_reader.string(key, required=True)
-            for key in ("implementation", "version", "executable", "platform")
-        }
-        if all(fields.values()):
-            identity = PythonIdentity(**fields)
-    env = EnvSettings(
-        backend=env_reader.choice("kind", ("venv", "conda"), "venv"),
-        python_source=env_reader.choice("interpreter_from", ("site", "uv", "conda"), "site"),
-        site_python_identity=identity,
-        existing=_existing_environment(env_reader, local, where, problems),
-        conda_packages=env_reader.strings("conda_packages"),
-        conda_run=env_reader.boolean("activate_with_conda_run", False),
-        bootstrap_python=env_reader.string("bootstrap_interpreter"),
-    )
-
-    def step(key):
-        """(location, resources) of `environment_build` / `data_preparation`."""
-        step_reader = _Reader(reader.get(key, {}), _child(where, key), problems, {"on", "allocation"})
-        location = STEP_LOCATIONS[step_reader.choice("on", tuple(STEP_LOCATIONS), "compute_node")
-                                  or "compute_node"]
-        resources = parse_resources(step_reader.get("allocation", DEFAULT_SETUP_RESOURCES),
-                                    _child(where, key, "allocation"), problems)
-        return location, resources
-
-    setup_location, setup_resources = step("environment_build")
-    prepare_location, preparation_resources = step("data_preparation")
+    environment = _python_environment(reader, local, where, problems)
+    env, roots["envs"], hooks["setup"], setup_location, setup_resources = environment
+    prepare_location, preparation_resources = _runs_on(
+        reader.get("data_preparation_runs_on"), _child(where, "data_preparation_runs_on"), problems)
 
     path_map_raw = reader.get("local_to_host_paths", {})
     path_map = []
@@ -508,11 +478,115 @@ def _parse_profile(raw, where, name, problems) -> Profile:
         setup_resources=setup_resources,
         local=local,
         worktree=CODE_FROM[code_from],
+        host_worktree=CODE_FROM[code_from] if "run_code_from" in reader.raw else None,
         snapshot_limit=snapshot_limit or 0,
         data=_parse_data_modes(reader.get("dataset_delivery"), _child(where, "dataset_delivery"),
                                problems),
         preparation_resources=preparation_resources,
     )
+
+
+def _choice(reader: _Reader, key: str, choices: tuple[str, ...], *, required: bool = False,
+            plain: tuple[str, ...] = ()) -> tuple[str, Any] | None:
+    """A value that is one of `choices`, its options inside it: (the choice,
+    its options). `{choice: options}`, or the name alone for `plain` ones
+    (None: no options). None, with the problem added, when it is neither."""
+    value = reader.get(key, required=required)
+    if key not in reader.raw:
+        return None
+    if isinstance(value, str) and value in plain:
+        return value, None
+    if isinstance(value, Mapping) and len(value) == 1 and next(iter(value)) in choices:
+        ((name, options),) = value.items()
+        return name, options
+    ways = ", ".join([*plain, *(f"{{{name}: {{...}}}}" for name in choices)])
+    reader._add(f"{reader.where}.{key} must be exactly one of {ways}; got {value!r}", _INVALID, key)
+    return None
+
+
+def _allocation(raw: Any, where, problems: Problems) -> "Resources | None":
+    """What a step's job is given; a key left out has its default (in an
+    earlier form: no limit)."""
+    if isinstance(raw, Mapping) and not isinstance(raw, EarlierForm):
+        raw = {**DEFAULT_SETUP_RESOURCES, **raw}
+    return parse_resources(raw, where, problems)
+
+
+def _runs_on(raw: Any, where, problems: Problems) -> tuple[str, "Resources | None"]:
+    """`login_node`, or `{compute_node: {walltime, cpus, memory, gpus}}`
+    (the default): (the launcher's name of it, the job's resources)."""
+    if raw == "login_node":
+        place, options = raw, None
+    elif raw is None or raw == "compute_node":
+        place, options = "compute_node", {}
+    elif isinstance(raw, Mapping) and set(raw) == {"compute_node"}:
+        place, options = "compute_node", raw["compute_node"]
+    else:
+        problems.add(f"{where} must be login_node or {{compute_node: {{walltime, cpus, memory, gpus}}}}; "
+                     f"got {raw!r}", kind=_INVALID, at=_location(where))
+        return "job", None
+    if options is None:
+        options = {}
+    return STEP_LOCATIONS[place], _allocation(options, _child(where, "compute_node"), problems)
+
+
+def _identity(raw: Any, where, problems: Problems) -> PythonIdentity | None:
+    names = ("implementation", "version", "executable", "platform")
+    reader = _Reader(raw, where, problems, set(names))
+    fields = {key: reader.string(key, required=True) for key in names}
+    return PythonIdentity(**fields) if all(fields.values()) else None
+
+
+def _python_environment(reader: _Reader, local: bool, where, problems: Problems):
+    """`python_environment`: (the environment, the directory of the ones
+    naavik builds, shell lines before building, where it is built, with what
+    resources). None of it: the host can be read, and launches nothing."""
+    at = _child(where, "python_environment")
+    chosen = _choice(reader, "python_environment", ("existing", "venv", "conda"))
+    nothing = (EnvSettings(), None, (), *_runs_on(None, at, problems))
+    if chosen is None:
+        return nothing
+    kind, raw = chosen
+    at = _child(at, kind)
+    earlier = isinstance(raw, EarlierForm)
+    raw = raw if raw is not None else {}
+    if kind == "existing":
+        existing = _Reader(raw, at, problems, {"path", "activate_with_conda_run"})
+        return (EnvSettings(existing=_existing_environment(existing, local, where, problems),
+                            conda_run=existing.boolean("activate_with_conda_run", False)), *nothing[1:])
+    allowed = {"directory", "build_on", "shell_commands_before_build"}
+    if kind == "venv":
+        allowed |= {"base_python"} | ({"bootstrap_interpreter", "activate_with_conda_run"} if earlier else set())
+    else:
+        allowed |= {"bootstrap_interpreter", "activate_with_conda_run"}
+        allowed |= {"conda_packages", "interpreter_from", "site_interpreter"} if earlier else set()
+    built = _Reader(raw, at, problems, allowed)
+    source, identity, bootstrap = "conda", None, built.string("bootstrap_interpreter")
+    if kind == "conda":
+        source = built.choice("interpreter_from", ("site", "uv", "conda"), "conda")
+    else:
+        source = "site"
+        base = built.get("base_python")
+        if base == "uv" or (earlier and base == "conda"):
+            source = base
+        elif isinstance(base, Mapping) and set(base) == {"on_host"}:
+            on_host = _Reader(base["on_host"] if base["on_host"] is not None else {},
+                              _child(at, "base_python", "on_host"), problems, {"interpreter", "identity"})
+            bootstrap = on_host.string("interpreter")
+            if "identity" in on_host.raw:
+                identity = _identity(on_host.raw["identity"], on_host.at("identity"), problems)
+        elif base is not None:
+            built._add(f"{at}.base_python must be uv or {{on_host: {{interpreter, identity}}}}; got {base!r}",
+                       _INVALID, "base_python")
+    env = EnvSettings(
+        backend=kind, python_source=source, site_python_identity=identity,
+        conda_packages=built.strings("conda_packages"),
+        conda_run=built.boolean("activate_with_conda_run", False), bootstrap_python=bootstrap)
+    # Required when it is written so; a host in the earlier form without one
+    # can still be read (and says so when it is launched on).
+    directory = built.absolute_path("directory", required=not earlier)
+    location, resources = _runs_on(built.get("build_on"), built.at("build_on"), problems)
+    return env, directory, built.strings("shell_commands_before_build"), location, resources
 
 
 def _kind_name(scheduler: str) -> str:
@@ -533,15 +607,21 @@ class Resources:
 
     walltime: str | None
     walltime_seconds: int | None
-    gpus: int
+    #: A number, or `WHOLE_POOL` (a session launched directly).
+    gpus: int | str
     cpus: int | None
     memory: str | None
     scheduler_options: dict
+    #: With the whole pool: the fewest GPUs its session runs with.
+    min_gpus: int = 0
+
+    def describe_gpus(self) -> str:
+        return "the host's GPU pool" if self.gpus == WHOLE_POOL else f"{self.gpus} GPU(s)"
 
     def describe(self) -> str:
         """`walltime 02:00:00, 1 GPU(s), 8 CPU(s), 64G` ("no limit" for
         what is not given)."""
-        return (f"walltime {self.walltime or 'no limit'}, {self.gpus} GPU(s), "
+        return (f"walltime {self.walltime or 'no limit'}, {self.describe_gpus()}, "
                 f"{'no limit on' if self.cpus is None else self.cpus} CPU(s), "
                 f"{'no limit on memory' if self.memory is None else self.memory}")
 
@@ -599,6 +679,125 @@ class Group:
 
 
 @dataclass(frozen=True)
+class CodeToRun:
+    """`code_to_run`: `{commit: {ref, transfer}}` or `{working_tree:
+    {untracked_limit}}`."""
+
+    #: `commit` or `snapshot` (the launcher's name of `working_tree`).
+    mode: str
+    ref: str = "HEAD"
+    strategy: str = "bundle"
+    url: str | None = None
+    limit: int = 50 * 1024 ** 2
+
+    @property
+    def written(self) -> str:
+        return "working_tree" if self.mode == "snapshot" else "commit"
+
+
+def parse_code_to_run(file: _Reader, problems: Problems) -> CodeToRun | None:
+    """The `code_to_run` of a mission or project file; None: it has none."""
+    chosen = _choice(file, "code_to_run", ("commit", "working_tree"))
+    if chosen is None:
+        return None
+    name, options = chosen
+    at = _child(file.at("code_to_run"), name)
+    options = options if options is not None else {}
+    if name == "working_tree":
+        reader = _Reader(options, at, problems, {"untracked_limit"})
+        limit = parse_size(reader.get("untracked_limit", DEFAULT_SNAPSHOT_LIMIT))
+        if limit is None:
+            reader._add(f"{at}.untracked_limit must be a size such as 50M", _INVALID, "untracked_limit")
+        return CodeToRun("snapshot", limit=limit or 0)
+    reader = _Reader(options, at, problems, {"ref", "transfer"})
+    ref = reader.string("ref", "HEAD")
+    transfer = _choice(reader, "transfer", ("git_clone",), plain=("git_bundle",))
+    if transfer is None or transfer[0] == "git_bundle":
+        return CodeToRun("commit", ref)
+    clone = _Reader(transfer[1] if transfer[1] is not None else {}, _child(at, "transfer", "git_clone"),
+                    problems, {"url"})
+    url = clone.string("url", required=True)
+    if url is not None and (problem := check_command_argument(url, f"{clone.where}.url")):
+        problems.add(problem, kind=_INVALID, at=_location(clone.where, "url"))
+        url = None
+    return CodeToRun("commit", ref, "fetch", url)
+
+
+def parse_code_transfer(reader: _Reader, source: str, at, problems: Problems) -> tuple[str, str, str | None]:
+    """The earlier `code_transfer` of a file: (commit, strategy, clone URL)."""
+    transfer = _Reader(reader.get("code_transfer", {}), _child(at, "code_transfer"), problems,
+                       {"method", "commit", "clone_url"})
+    method = transfer.choice("method", tuple(TRANSFER_METHODS), "git_bundle")
+    strategy = TRANSFER_METHODS[method or "git_bundle"]
+    ref = transfer.string("commit", "HEAD")
+    url = transfer.string("clone_url")
+    if url is not None and (problem := check_command_argument(
+            url, f"{source}.code_transfer.clone_url")):
+        problems.add(problem, kind=_INVALID, at=_location(at, "code_transfer", "clone_url"))
+        url = None
+    elif strategy == "fetch" and url is None:
+        problems.add(f"{source}.code_transfer.clone_url is required with method 'git_clone'")
+    if strategy == "bundle" and url is not None:
+        problems.add(f"{source}.code_transfer.clone_url is only used with method 'git_clone'")
+    return ref, strategy, url
+
+
+def earlier_code_transfer(raw: Mapping, source: str) -> tuple[str, str | None]:
+    """(commit, the URL hosts clone or None) of a file's `code_transfer`;
+    PlanError when it is not one."""
+    problems = Problems()
+    ref, _, url = parse_code_transfer(_Reader(raw, source, problems, frozenset(raw)), source, source, problems)
+    problems.raise_if_any()
+    return ref, url
+
+
+def declared_code(*files: Any) -> CodeToRun | None:
+    """The `code_to_run` the first of `files` (a mission file, then its
+    project file, as written) that has one says. One that does not read is
+    none: the file's own check says why."""
+    for raw in files:
+        if isinstance(raw, Mapping) and "code_to_run" in raw:
+            problems = Problems()
+            found = parse_code_to_run(_Reader(raw, "", problems, frozenset(raw)), problems)
+            return None if len(problems) else found
+    return None
+
+
+@dataclass(frozen=True)
+class CodeSource:
+    """How a launch takes the code, and who says so."""
+
+    #: `commit` or `snapshot`.
+    mode: str
+    #: Most bytes of untracked files a snapshot may take into Git.
+    limit: int
+    origin: str
+
+    @property
+    def written(self) -> str:
+        return "working_tree" if self.mode == "snapshot" else "commit"
+
+    def describe(self) -> str:
+        taken = "the working tree, as a snapshot" if self.mode == "snapshot" else "the commit"
+        return f"code: {taken} ({self.origin})"
+
+
+def code_source(profile: Profile, declared: CodeToRun | None) -> CodeSource:
+    """The command's choice, else the declared one, else the host's earlier
+    `run_code_from`, else the commit."""
+    if profile.code_from_command:
+        mode, origin = profile.worktree, "--code-from"
+    elif declared is not None:
+        mode, origin = declared.mode, "code_to_run"
+    elif profile.host_worktree is not None:
+        mode, origin = profile.worktree, f"host '{profile.name}': run_code_from, an earlier key"
+    else:
+        mode, origin = profile.worktree, "the default"
+    limit = declared.limit if declared is not None and declared.mode == "snapshot" else profile.snapshot_limit
+    return CodeSource(mode, limit, origin)
+
+
+@dataclass(frozen=True)
 class MissionFile:
     version: int
     name: str
@@ -609,6 +808,10 @@ class MissionFile:
     code_paths: tuple[str, ...]
     requirements: str | None
     python_pin: str | None
+    #: What a conda environment is created with besides Python.
+    conda_packages: tuple[str, ...]
+    #: `code_to_run` as declared (the mission's, or its project's); None: not.
+    code_to_run: "CodeToRun | None"
     training_config: str
     #: `base.session_index` was written (it can only be 0: a config file is
     #: one session); compiling notes that it is no longer needed.
@@ -617,6 +820,8 @@ class MissionFile:
     data_sources: tuple[Any, ...]
     groups: tuple[Group, ...]
     raw: dict = field(repr=False)
+    #: What the sections are to say from the next release on.
+    advice: tuple[str, ...] = ()
     #: Free text: why this mission runs (`note`; `naavik run --note`).
     description: str | None = None
     #: Earlier names it was written with (`old -> new`), for one warning.
@@ -629,6 +834,11 @@ class MissionFile:
 _PROFILE_KEY_MESSAGE = (
     "is a site setting: it belongs in hosts.yaml, not in the committed mission file"
 )
+
+
+def current_environment() -> str:
+    """The environment of the interpreter running the command."""
+    return sys.prefix
 
 
 def parse_resources(raw, where, problems) -> Resources | None:
@@ -675,7 +885,8 @@ def _scheduler_options(raw, where, problems) -> dict:
 
 @dataclass(frozen=True)
 class RunDefaults:
-    """`run_defaults` of a project file: what `naavik run` uses unless told."""
+    """`quick_run_defaults` of a project file (earlier; no longer a setting):
+    what a session's launch uses unless told."""
 
     resources: dict
     max_parallel: int | None
@@ -709,11 +920,11 @@ class Layout:
 
 
 def parse_project(raw: Any, source: str) -> Project:
-    """A project file: `code_transfer`, `code`, `python_packages`,
-    `data_sources` (as in a mission file), `quick_run_defaults:
-    {per_experiment, max_parallel_experiments, host}` and `layout:
-    {sessions, missions, campaigns, shared_components}` (`Layout`). Earlier names are read too
-    (`config/names.py`)."""
+    """A project file: `code`, `code_to_run`, `python_packages`,
+    `data_sources` (as in a mission file) and `layout: {sessions, missions,
+    campaigns, shared_components}` (`Layout`). Earlier names and forms are
+    read too (`config/names.py`), and the earlier `quick_run_defaults:
+    {per_experiment, max_parallel_experiments, host}`."""
     from naavik.launcher.config.names import project_file_from_earlier
 
     problems = Problems()
@@ -724,7 +935,7 @@ def parse_project(raw: Any, source: str) -> Project:
     # Locations are in the current names: a file written with earlier ones
     # gets none (they would point at keys it does not have).
     at = Location(source) if not renamed else source
-    reader = _Reader(raw, at, problems, PROJECT_KEYS)
+    reader = _Reader(raw, at, problems, PROJECT_KEYS | EARLIER_PROJECT_KEYS)
     defaults = _Reader(reader.get("quick_run_defaults", {}), _child(at, "quick_run_defaults"),
                        problems, {"per_experiment", "max_parallel_experiments", "host"})
     resources = defaults.get("per_experiment", {})
@@ -740,6 +951,9 @@ def parse_project(raw: Any, source: str) -> Project:
     layout = _layout(_Reader(reader.get("layout", {}), _child(at, "layout"), problems,
                              {"sessions", "missions", "campaigns", "shared_components"}),
                      source, problems)
+    parse_code_to_run(reader, problems)
+    if {"code_to_run", "code_transfer"} <= set(reader.raw):
+        problems.add(f"{source}: code_transfer is an earlier form of code_to_run; keep code_to_run")
     problems.raise_if_any()
     return Project(
         mission_file_keys={key: reader.raw[key] for key in PROJECT_MISSION_FILE_KEYS
@@ -792,6 +1006,9 @@ def with_project(raw_mission: Any, project: Project, mission_source: str,
     if not isinstance(raw_mission, Mapping):
         return raw_mission
     both = sorted(key for key in project.mission_file_keys if key in raw_mission)
+    code = {"code_to_run", "code_transfer"}
+    if not both and code & set(project.mission_file_keys) and code & set(raw_mission):
+        both = sorted(code)
     if both:
         problems = Problems()
         problems.add(f"{mission_source} and its project file {project_source} both set "
@@ -827,20 +1044,14 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
     if name is not None and (problem := check_name(name, _child(at, "name"))):
         problems.add(problem)
 
-    transfer = _Reader(reader.get("code_transfer", {}), _child(at, "code_transfer"), problems,
-                       {"method", "commit", "clone_url"})
-    method = transfer.choice("method", tuple(TRANSFER_METHODS), "git_bundle")
-    strategy = TRANSFER_METHODS[method or "git_bundle"]
-    ref = transfer.string("commit", "HEAD")
-    url = transfer.string("clone_url")
-    if url is not None and (problem := check_command_argument(
-            url, f"{source}.code_transfer.clone_url")):
-        problems.add(problem, kind=_INVALID, at=_location(at, "code_transfer", "clone_url"))
-        url = None
-    elif strategy == "fetch" and url is None:
-        problems.add(f"{source}.code_transfer.clone_url is required with method 'git_clone'")
-    if strategy == "bundle" and url is not None:
-        problems.add(f"{source}.code_transfer.clone_url is only used with method 'git_clone'")
+    ref, strategy, url = parse_code_transfer(reader, source, at, problems)
+    code_to_run = None
+    if "code_to_run" in reader.raw:
+        code_to_run = parse_code_to_run(reader, problems)
+        if "code_transfer" in reader.raw:
+            problems.add(f"{source}: code_transfer is an earlier form of code_to_run; keep code_to_run")
+        if code_to_run is not None:
+            ref, strategy, url = code_to_run.ref, code_to_run.strategy, code_to_run.url
 
     code = _Reader(reader.get("code", {}, required=True), _child(at, "code"),
                    problems, {"framework_from", "python_paths"})
@@ -862,8 +1073,14 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
             code_paths = tuple(posixpath.normpath(path) for path in paths)
 
     packages = _Reader(reader.get("python_packages", {}), _child(at, "python_packages"), problems,
-                       {"requirements_file", "python_version"})
+                       {"requirements_file", "python_version", "conda_packages"})
     requirements = packages.string("requirements_file")
+    conda_packages = packages.strings("conda_packages")
+    missing = [key for key in ("requirements_file", "python_version") if key not in packages.raw]
+    advice = ()
+    if "python_packages" in reader.raw and missing:
+        advice = (f"python_packages needs {' and '.join(missing)} from the next release on "
+                  "(requirements_file and python_version are given together)",)
     python_pin = packages.get("python_version")
     if python_pin is not None:
         if isinstance(python_pin, (int, float)) and not isinstance(python_pin, bool):
@@ -922,6 +1139,9 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
         code_paths=code_paths,
         requirements=requirements,
         python_pin=python_pin,
+        conda_packages=conda_packages,
+        code_to_run=code_to_run,
+        advice=advice,
         training_config=config,
         session_index_given=session_index_given,
         engine_options=engine_options,

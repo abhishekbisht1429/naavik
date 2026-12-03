@@ -11,7 +11,8 @@ launcher](../guide/08-missions.md) reads:
   mission files share. It is committed too.
 
 What is specific to a machine (how it is reached, its scheduler, its
-directories) belongs in the [hosts file](hosts-file.md), which is not
+directories) belongs in the [hosts file](hosts-file.md) ([which file does a
+setting belong in?](hosts-file.md#which-file-does-a-setting-belong-in)), which is not
 committed. Both files are strict: an unknown key, a wrong type, or a key in
 the wrong file is an error that `validate` reports with its location;
 nothing is silently ignored. Files written with [earlier
@@ -30,15 +31,15 @@ they become directory and job names.
 
 A YAML file committed in your repository; its path is the argument of
 `validate`, `render`, and `launch`. Host settings (`connection`,
-`directories`, `account`, `partition`, `qos`, ...) are refused here.
+`missions_directory`, `account`, `partition`, `qos`, ...) are refused here.
 
 | Key | Required | Default | Meaning |
 |---|---|---|---|
 | `format_version` | yes | | Mission file format version; must be `1`. |
 | `name` | yes | | Mission name; mission ids are `<name>-<UTC time>-<short commit>`. |
 | `note` | no | | Why the mission runs; kept in the receipt and each experiment's run record (`naavik launch --session --note`). |
-| `project_file` | no | | A project file (a path in the repository) adding `code_transfer`, `code`, `python_packages`, and `data_sources`; see [The project file](#the-project-file). |
-| `code_transfer` | no | bundle of `HEAD` | Which commit runs and how it reaches the host; see [code_transfer](#code_transfer). |
+| `project_file` | no | | A project file (a path in the repository) adding `code_to_run`, `code`, `python_packages`, and `data_sources`; see [The project file](#the-project-file). |
+| `code_to_run` | no | bundle of `HEAD` | Whether a commit or the working tree runs, and how a commit reaches the host; see [code_to_run](#code_to_run). |
 | `code` | yes | | How experiments find the framework and your code; see [code](#code). |
 | `python_packages` | no | | What a managed environment installs; see [python_packages](#python_packages). |
 | `base` | yes | | The session config the experiments start from, and engine options; see [base](#base). |
@@ -52,46 +53,57 @@ A YAML file committed in your repository; its path is the argument of
 
 `naavik-project.yaml` at the repository root (any path, when a mission file
 names it with `project_file:`): what a project's missions share. Read from
-the mission's commit; it must be identical at `code_transfer.commit`. A key in
+the mission's commit; it must be identical at `code_to_run.commit.ref`. A key in
 both the mission file and the project file is an error.
 
 | Key | Meaning |
 |---|---|
-| `code_transfer`, `code`, `python_packages`, `data_sources` | As in a mission file. |
-| `quick_run_defaults.per_experiment` | [Resources](#per_experiment) of a `naavik launch --session` experiment (`--gpus`, `--walltime` override). |
-| `quick_run_defaults.max_parallel_experiments` | For `naavik launch --session` (a positive integer). |
-| `quick_run_defaults.host` | The host `naavik launch --session` uses when no `--host` is given. |
+| `code`, `code_to_run`, `python_packages`, `data_sources` | As in a mission file. It says nothing about a host. |
 | `layout.campaigns` | Where the campaigns are: a folder inside the repository, written from its root with `/` (default `campaigns`), one folder per campaign. |
 | `layout.shared_components` | The name of the folder of shared component configurations: the repository's, at its root, and each campaign's, in the campaign's folder (default `shared-components`). One folder name, without `/`; not `sessions` or `missions` (a campaign's own folders), and not the campaigns folder. |
 | `layout.sessions`, `layout.missions` | Where session and mission files outside campaigns are: a folder inside the repository, written from its root with `/` (defaults `configs` and `missions`). |
 
-### code_transfer
+### code_to_run
+
+One of:
+
+```yaml
+code_to_run: {commit: {ref: HEAD, transfer: git_bundle}}                    # the default
+code_to_run: {commit: {transfer: {git_clone: {url: "https://..."}}}}
+code_to_run: {working_tree: {untracked_limit: 50M}}
+```
 
 | Key | Default | Meaning |
 |---|---|---|
-| `method` | `git_bundle` | `git_bundle`: a Git bundle of the commit is copied to the host (no Git credentials needed there). `git_clone`: the host clones `clone_url` itself. |
-| `commit` | `HEAD` | The commit to run (branch, tag, or SHA), resolved on your machine. The mission file must be identical at `HEAD` and at this commit. |
-| `clone_url` | | Repository URL the host clones from; required with `git_clone`, refused with `git_bundle`. |
+| `commit.ref` | `HEAD` | The commit to run (branch, tag, or SHA), resolved on your machine. The mission file must be identical at `HEAD` and at this commit. The working tree must be clean (uncommitted or untracked files are an error). |
+| `commit.transfer` | `git_bundle` | `git_bundle`: a Git bundle of the commit is copied to the host (no Git credentials needed there). `{git_clone: {url}}`: the host clones `url` itself. |
+| `working_tree.untracked_limit` | `50M` | The working tree as it is runs, made into a commit on HEAD; see [Uncommitted work](../guide/08-missions.md#uncommitted-work-code_to_run-working_tree). Above this many bytes of untracked files the launch is refused, naming the largest. |
 
-The working tree must be clean (uncommitted or untracked files are an error),
-unless the host has [`run_code_from: working_tree`](hosts-file.md#host-keys).
+What runs is `--code-from`, else what the mission file says, else what the
+project file says, else the commit. It is read from the files on disk, and
+must be the same in the commit that would run: commit a change of it before
+launching the commit. A launch prints which code runs and who says so.
 
 ### code
 
 | Key | Required | Meaning |
 |---|---|---|
-| `framework_from` | yes | `this_repository`: this repository *is* naavik; it runs from the staged commit and the requirements must not contain it. `installed`: naavik is installed in the environment: with a managed environment the requirements must pin it exactly once; with [`python_environment.use_existing`](hosts-file.md#python_environment) the environment must already contain it (no requirements file is needed). |
+| `framework_from` | yes | `this_repository`: this repository *is* naavik; it runs from the staged commit and the requirements must not contain it. `installed`: naavik is installed in the environment: with a managed environment the requirements must pin it exactly once; with [`python_environment.existing`](hosts-file.md#python_environment) the environment must already contain it (no requirements file is needed). |
 | `python_paths` | yes | Relative directories of the repository put on `PYTHONPATH` for experiments (e.g. `["."]`, `["src"]`). Your code is never pip-installed. |
 
 ### python_packages
 
-Used only for managed environments (no `python_environment.use_existing` on
-the host).
+Used by a host that builds its environment (`venv` or `conda`); on an
+`existing` one the requirements file is checked, and nothing is installed.
+Give `requirements_file` and `python_version` together (the next release
+requires it). The requirements file is installed as it is, so it is not
+replaced by the ranges of `pyproject.toml`.
 
 | Key | Meaning |
 |---|---|
 | `requirements_file` | Repository path of a fully pinned requirements file; required for a managed environment. It is installed with `pip install --no-deps`, so it must list every package, transitive ones included (generate it with `uv pip compile`; see [Setting up a project](../guide/10-mission-projects.md)). Each line is `name==X.Y.Z`, or a direct reference with a full 40-character commit SHA or an archive hash; the only options are `--index-url`, `--extra-index-url`, `--find-links`, and `--hash=` after a requirement. |
-| `python_version` | Python version `"X.Y"` or `"X.Y.Z"`, quoted (YAML reads `3.12` as a number). Required with `interpreter_from: uv` or `conda`; with `site` it must match the identity. It must satisfy `requires-python` in your `pyproject.toml`. |
+| `python_version` | Python version `"X.Y"` or `"X.Y.Z"`, quoted (YAML reads `3.12` as a number). What `uv` or conda installs; with `base_python: {on_host: ...}` it must match the identity. It must satisfy `requires-python` in your `pyproject.toml`. |
+| `conda_packages` | Conda packages for `conda create` on a host with a `conda` environment (e.g. `["cudatoolkit=11.8"]`); part of the environment key. Refused on a `venv` host; an `existing` one gets a note. |
 
 ### base
 
@@ -144,7 +156,7 @@ before the experiments run, at the value's (mapped) path.
 | `command` | Required. Argument list run from the staged source; `{path}` is replaced by the path (`{{`/`}}` for literal braces). It must create the path and be safe to run again. |
 | `content_version` | Required. Change it to prepare again. |
 | `rerun_when_changed` | Optional repository paths; the step is redone only when these change. Without it, any new commit prepares again. |
-| `allocation` | [Resources](#per_experiment) of the preparation job; required with the host's [`data_preparation.on: compute_node`](hosts-file.md#where-setup-steps-run), refused with `login_node`. |
+| `allocation` | [Resources](#per_experiment) of the preparation job (default: the host's [`data_preparation_runs_on`](hosts-file.md#where-setup-steps-run)); not used, with a note, on a host that prepares data on its login node. |
 
 ### jobs
 
@@ -171,8 +183,8 @@ job array); all its experiments get the same allocation (`per_experiment`: GPUs,
 #### per_experiment
 
 Used by jobs, `prepare_on_host` sources (`allocation`), and the host's
-[`environment_build` / `data_preparation`](hosts-file.md#where-setup-steps-run)
-(`allocation`).
+[`build_on` / `data_preparation_runs_on`](hosts-file.md#where-setup-steps-run)
+(`compute_node`).
 
 | Key | Required | Default | Meaning |
 |---|---|---|---|

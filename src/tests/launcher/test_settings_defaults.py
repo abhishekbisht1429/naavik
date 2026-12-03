@@ -9,13 +9,14 @@ import yaml
 from naavik.launcher.actions.hosts import HostSelection, load_host
 from naavik.launcher.actions.reporting import RecordingReporter
 from naavik.launcher.actions.settings import host_settings, project_settings
-from naavik.launcher.config.schema import parse_project, parse_resources
-from naavik.launcher.errors import Problems
+from naavik.launcher.config.schema import code_source, declared_code, parse_profiles, parse_project
 
-DIRECTORIES = {"missions": "/m", "python_environments": "/e", "datasets": "/d"}
-HOSTS = {"builtin": {"connection": "local", "scheduler": {"kind": "builtin"}, "directories": DIRECTORIES},
-         "slurm": {"connection": {"ssh": "c"}, "scheduler": {"kind": "slurm", "max_array_size": 10},
-                   "directories": DIRECTORIES}}
+DIRECTORIES = {"missions_directory": "/m", "datasets_directory": "/d"}
+HOSTS = {"builtin": {"connection": "local", "scheduler": {"builtin": {}}, **DIRECTORIES,
+                     "python_environment": {"venv": {"directory": "/e"}}},
+         "slurm": {"connection": {"ssh": "c"}, "scheduler": {"slurm": {"max_array_size": 10}}, **DIRECTORIES,
+                   "python_environment": {"conda": {"directory": "/e"}}}}
+PROFILE = parse_profiles({"hosts": HOSTS}, "builtin", "hosts.yaml")
 
 
 def write(path, hosts, default="builtin"):
@@ -56,38 +57,12 @@ def project(tmp_path):
     return root
 
 
-def defaults(root, selection=None):
-    found = project_settings(root, selection, RecordingReporter() if selection else None)
-    return {entry.path: entry for entry in found.entries if entry.editable}
-
-
 def test_writing_the_projects_defaults_changes_nothing(tmp_path, project):
-    def resources(raw):
-        problems = Problems()
-        found = parse_resources(parse_project(raw, "p").run_defaults.resources, "p", problems)
-        problems.raise_if_any()
-        return found
-
-    found = defaults(project, write(tmp_path / "hosts.yaml", HOSTS))
-    for path, entry in found.items():
-        assert (entry.default is None) != (entry.unset_means is None), path
-        if entry.default is not None and "per_experiment" in path:
-            assert resources(with_value({}, path, entry.default)) == resources({}), path
-    assert found["quick_run_defaults.per_experiment.gpus"].default == 0
-
-
-@pytest.mark.parametrize("hosts, default", [(HOSTS, "slurm"), ({"builtin": HOSTS["builtin"]}, None)])
-def test_the_projects_host_is_the_one_a_launch_takes(tmp_path, project, hosts, default):
-    selection = write(tmp_path / "hosts.yaml", hosts, default)
-    try:
-        taken = load_host(selection, RecordingReporter()).name
-    except Exception:
-        taken = None
-    assert defaults(project, selection)["quick_run_defaults.host"].default == taken
-
-
-def test_a_default_host_that_cannot_be_known_says_why(tmp_path, project):
-    entry = defaults(project, HostSelection(tmp_path / "none.yaml", None))["quick_run_defaults.host"]
-    assert entry.default is None and "does not exist" in entry.unset_means
-    entry = defaults(project, write(tmp_path / "hosts.yaml", HOSTS, None))["quick_run_defaults.host"]
-    assert entry.default is None and "default_host" in entry.unset_means
+    entries = [entry for entry in project_settings(project).entries if entry.editable]
+    assert entries
+    for entry in entries:
+        assert (entry.default is None) != (entry.unset_means is None), entry.path
+        if entry.default is not None:
+            written = parse_project(with_value({}, entry.path, entry.default), "p")
+            assert code_source(PROFILE, declared_code(written.mission_file_keys)).written \
+                == code_source(PROFILE, declared_code(parse_project({}, "p").mission_file_keys)).written

@@ -58,12 +58,12 @@ def test_owned_directives_and_foreign_schedulers_are_refused():
 
 def test_missing_partitions_are_reported():
     dialect = SlurmDialect(SlurmSettings({}, {}, 10))
-    assert any("no scheduler.partitions.gpu_jobs" in p for p in dialect.check_resources(resources(), "g"))
+    assert any("no scheduler.slurm.partitions.gpu_jobs" in p for p in dialect.check_resources(resources(), "g"))
 
 
 def test_owned_directives_are_refused_in_profile_defaults():
     dialect = SlurmDialect(SlurmSettings({"time": "1:00:00", "account": "lab"}, {}, 10))
-    assert dialect.check_profile() == ["scheduler.sbatch_options: 'time' is not allowed"]
+    assert dialect.check_profile() == ["scheduler.slurm.sbatch_options: 'time' is not allowed"]
 
 
 def test_the_signal_lead_covers_the_join_timeout_and_grace():

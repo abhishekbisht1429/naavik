@@ -25,7 +25,7 @@ class HostSelection:
 
     hosts_file: Path | None = None
     host: str | None = None
-    #: How this command takes the code, over the host's `run_code_from`
+    #: How this command takes the code, over the declared `code_to_run`
     #: (`--code-from`): `commit` or `working_tree`; None: as the host says.
     code_from: str | None = None
 
@@ -62,8 +62,8 @@ def hosts_file_path(report: Reporter) -> Path:
 
 
 def load_host(selection: HostSelection, report: Reporter) -> Profile:
-    """The selected host of the hosts file, taking the code as the
-    selection's `code_from` says (else as the host's `run_code_from`)."""
+    """The selected host of the hosts file; the selection's `code_from`, if
+    any, decides how the code is taken (`schema.code_source`)."""
     path = selection.hosts_file or hosts_file_path(report)
     if not path.exists():
         if selection.hosts_file is None:
@@ -74,10 +74,10 @@ def load_host(selection: HostSelection, report: Reporter) -> Profile:
     if selection.code_from is not None:
         if selection.code_from not in CODE_FROM:
             raise HpcError(f"--code-from must be one of {', '.join(CODE_FROM)}, not '{selection.code_from}'")
-        profile = replace(profile, worktree=CODE_FROM[selection.code_from])
+        profile = replace(profile, worktree=CODE_FROM[selection.code_from], code_from_command=True)
     if profile.renamed:
         report.warning(f"{path} uses earlier names ({'; '.join(profile.renamed)}); "
-                       "rename them by hand (old -> new)")
+                       "change them with `naavik migrate-settings`, or by hand (old -> new)")
     return profile
 
 

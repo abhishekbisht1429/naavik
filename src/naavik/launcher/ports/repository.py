@@ -52,6 +52,8 @@ class RepositoryReader(Protocol):
 
     def resolve(self, ref: str) -> str: ...
 
+    def read_working_tree(self, path: str) -> bytes | None: ...
+
     def is_clean(self) -> bool: ...
 
     def snapshot(self, limit: int) -> Snapshot: ...
@@ -105,6 +107,16 @@ class GitRepository:
         path = path.strip("/")
         return f"{sha}:" if path in ("", ".") else f"{sha}:{path}"
 
+    def read_working_tree(self, path: str) -> bytes | None:
+        """The file at `path` as it is on disk (what decides whether a commit
+        or the working tree runs); None when it is not a file inside."""
+        root = os.path.realpath(self.root)
+        real = os.path.realpath(os.path.join(root, path))
+        if not real.startswith(root + os.sep) or not os.path.isfile(real):
+            return None
+        with open(real, "rb") as handle:
+            return handle.read()
+
     def exists(self, sha: str, path: str) -> bool:
         return self._run(["cat-file", "-e", self._spec(sha, path)]).returncode == 0
 
@@ -144,7 +156,7 @@ class GitRepository:
         problems = self._submodule_changes()
         if problems:
             raise HpcError("a snapshot cannot take submodule changes: " + "; ".join(problems)
-                           + " (commit them, or set run_code_from: commit on the host)")
+                           + " (commit them, or launch the commit: --code-from commit)")
         untracked = [name for name in self._must(
             ["ls-files", "--others", "--exclude-standard", "-z"], "git ls-files").split("\0") if name]
         sizes = {name: os.path.getsize(self.root / name) for name in untracked
@@ -153,7 +165,8 @@ class GitRepository:
         if total > limit:
             largest = sorted(sizes.items(), key=lambda item: -item[1])[:5]
             raise HpcError(
-                f"untracked files ({_human_size(total)}) exceed working_tree_untracked_limit "
+                f"untracked files ({_human_size(total)}) exceed code_to_run.working_tree."
+                f"untracked_limit "
                 f"({_human_size(limit)}); add them to .gitignore or raise the limit. Largest: "
                 + ", ".join(f"{name} ({_human_size(size)})" for name, size in largest))
         index = self._must(["rev-parse", "--git-path", "index"], "git rev-parse").strip()

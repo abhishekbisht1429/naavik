@@ -5,8 +5,8 @@ like any batch.
 The manifest is made here as data (never written into the repository):
 the project file's keys through `project:`, `training.config` = CONFIG,
 and one group `run` with one experiment named after the config file, whose
-overrides are the `--override`s. Resources are the project's
-`run_defaults.resources` with `--gpus` / `--walltime` on top.
+overrides are the `--override`s. Resources are `--gpus` / `--walltime` (on top
+of the project's earlier `quick_run_defaults.per_experiment`).
 """
 
 from __future__ import annotations

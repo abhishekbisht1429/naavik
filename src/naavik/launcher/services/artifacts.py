@@ -60,8 +60,10 @@ def probe_identity(executor, context) -> dict:
 
 
 def identity_block(identity: dict) -> str:
-    lines = ["env:", "  site_python_identity:"]
-    lines += [f"    {field}: {json.dumps(identity.get(field))}" for field in IDENTITY_FIELDS]
+    """The host's own Python, as hosts.yaml says it (inside
+    `python_environment: {venv: ...}`)."""
+    lines = ["base_python:", "  on_host:", "    identity:"]
+    lines += [f"      {field}: {json.dumps(identity.get(field))}" for field in IDENTITY_FIELDS]
     return "\n".join(lines)
 
 
@@ -87,7 +89,7 @@ class EnvironmentCache:
         if any(found.get(field) != declared.get(field) for field in IDENTITY_FIELDS):
             raise HpcError(
                 "the host's site interpreter does not match its "
-                f"python_environment.site_interpreter:\n"
+                f"python_environment.venv.base_python.on_host.identity:\n"
                 f"  declared: {json.dumps(declared, sort_keys=True)}\n"
                 f"  found:    {json.dumps(found, sort_keys=True)}\n"
                 "If the site changed its Python, update the host with:\n"

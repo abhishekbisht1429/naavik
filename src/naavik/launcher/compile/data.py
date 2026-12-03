@@ -63,7 +63,9 @@ class DataResult:
     rows: list[dict]
 
 
-def parse_sources(raw: tuple, problems: Problems, profile: Profile) -> list[Source]:
+def parse_sources(raw: tuple, problems: Problems, profile: Profile, notes: list[str] | None = None) -> list[Source]:
+    """`notes`: what is worth saying about them is added to it."""
+    notes = notes if notes is not None else []
     sources: list[Source] = []
     names = set()
     for index, item in enumerate(raw):
@@ -99,13 +101,13 @@ def parse_sources(raw: tuple, problems: Problems, profile: Profile) -> list[Sour
             continue
         kind = WRITTEN_KINDS[written]
         inside = {WRITTEN_SPEC[key]: value for key, value in spec.items()}
-        resources = _check_spec(kind, inside, f"{where}.{written}", problems, profile)
+        resources = _check_spec(kind, inside, f"{where}.{written}", problems, profile, notes)
         if target is not None:
             sources.append(Source(name, target, kind, inside, resources))
     return sources
 
 
-def _check_spec(kind, spec, where, problems, profile) -> Resources | None:
+def _check_spec(kind, spec, where, problems, profile, notes) -> Resources | None:
     allowed = {
         "upload": {"version"},
         "cluster": {"path"},
@@ -144,16 +146,13 @@ def _check_spec(kind, spec, where, problems, profile) -> Resources | None:
         problems.add(f"{where}.rerun_when_changed must be a non-empty list of repository paths")
     resources = None
     if "resources" in spec:
+        resources = parse_resources(spec["resources"], f"{where}.allocation", problems)
         if profile.prepare_location == "login":
-            problems.add(
-                f"{where}.allocation: the host prepares data on the login node "
-                "(data_preparation.on: login_node), where resources mean nothing"
-            )
-        else:
-            resources = parse_resources(spec["resources"], f"{where}.allocation", problems)
+            notes.append(f"{where}.allocation is not used: host '{profile.name}' prepares data on its login "
+                         "node (data_preparation_runs_on)")
+            resources = None
     elif profile.prepare_location == "job":
-        problems.add(f"{where}.allocation is required when data preparation runs on compute "
-                     "nodes (data_preparation.on: compute_node)")
+        resources = profile.preparation_resources
     return resources
 
 

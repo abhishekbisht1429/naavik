@@ -189,10 +189,10 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                                       "says it as `after:`)")
             command.add_argument("--gpus", type=int,
                                  help="with --session: GPUs for the experiment "
-                                      "(default: quick_run_defaults)")
+                                      "(default: the builtin host's whole GPU pool)")
             command.add_argument("--walltime",
                                  help="with --session: walltime of the experiment, "
-                                      "[D-]HH:MM:SS (default: quick_run_defaults)")
+                                      "[D-]HH:MM:SS (default: no limit)")
             command.add_argument("--detach", action="store_true",
                                  help="with --session: return once launched; do not follow")
         else:
@@ -201,8 +201,8 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
         host_options(command)
         command.add_argument("--code-from", choices=("commit", "working_tree"), default=None,
                              help="run the commit you made (a clean tree), or the working tree as "
-                                  "it is, taken as a snapshot commit on HEAD (default: the host's "
-                                  "run_code_from)")
+                                  "it is, taken as a snapshot commit on HEAD (default: code_to_run "
+                                  "of the mission or project file, else the commit)")
         command.add_argument("--job", action="append", default=[], metavar="JOB",
                              help="only this job's experiments (repeatable)")
         command.add_argument("--recipe", action="append", default=[], metavar="JOB/RECIPE",
@@ -247,6 +247,16 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                          **({"action": "store"} if takes_value
                             else {"action": "store_const", "const": True}),
                          help=argparse.SUPPRESS)
+    migrate = add(
+        "migrate-settings", help="write the hosts file, project file and mission files in their current form",
+        description="Show (--write: write) the hosts file, and this repository's project file and mission "
+                    "files, in their current form. Only what keeps its meaning is changed; what needs a "
+                    "choice is listed with what each choice changes, and the exit status is then 1.")
+    migrate.add_argument("--write", action="store_true", help="write the files (default: show the differences)")
+    migrate.add_argument("--choose", action="append", default=[], metavar="ID=VALUE",
+                         help="settle what was listed as left to choose (repeatable; VALUE is YAML)")
+    migrate.add_argument("--hosts-file", dest="profiles", type=Path, metavar="PATH",
+                         help="the hosts file (default: the one launches use)")
     init = add(
         "init", help="write the project file and a host for this machine, for naavik run",
         description="Write naavik-project.yaml at the repository root and a host for this "
@@ -479,7 +489,7 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     listing.add_argument("--json", action="store_true", help="print JSON instead of lines")
     probe = add("show-site-interpreter",
                 help="print the site interpreter's identity on the host, for "
-                     "python_environment.site_interpreter")
+                     "python_environment.venv.base_python")
     host_options(probe)
     return parser
 
@@ -702,19 +712,15 @@ def _init(args) -> int:
 
     # The project file: written when absent, never changed.
     if project_path.exists():
-        existing = yaml.safe_load(project_path.read_text()) or {}
-        named = ((existing.get("quick_run_defaults") or {}).get("host")
-                 if isinstance(existing, dict) else None)
-        print(f"{project_path} exists; left as is"
-              + ("" if named == name else
-                 f" (it does not name host '{name}': add `quick_run_defaults: {{host: {name}}}` "
-                 f"or pass --host {name} to naavik run)"))
+        print(f"{project_path} exists; left as is")
         project = None
     else:
-        project = initializing.project_text(detected, name)
+        project = initializing.project_text(detected)
 
     # The host: a new hosts file, or added to the existing one when asked.
+    default_host = None
     if hosts_path.exists():
+        default_host = initializing.default_host(hosts_path.read_text())
         insertion = initializing.insert_host(hosts_path.read_text(), name, gpus, directories,
                                              str(hosts_path))
         block = "\n".join(initializing.host_lines(name, gpus, directories, 2))
@@ -750,7 +756,52 @@ def _init(args) -> int:
         print(first_commit)
     hosts_flag = "" if args.profiles is None else f" --hosts-file {hosts_path}"
     print(f"next: naavik run <config.yaml>{hosts_flag}")
+    host_flag = f" --host {name}" if default_host not in (None, name) else ""
+    print(f"local edits without a commit: naavik launch --session <config.yaml> --code-from working_tree"
+          f"{host_flag}{hosts_flag}")
+    if host_flag:
+        print(f"(the default host of {hosts_path} is '{default_host}'; --host {name} chooses this one)")
     return 0
+
+
+def _migrate_settings(args) -> int:
+    """`naavik migrate-settings`: see `actions/migration.py`. Its exit status
+    is 1 while something is left to choose."""
+    from naavik.launcher.actions.migration import plan_migration
+
+    choices = {}
+    for item in args.choose:
+        identity, separator, value = item.partition("=")
+        if not separator or identity in choices:
+            raise HpcError(f"--choose takes ID=VALUE, once for each ID; got {item!r}")
+        try:
+            choices[identity] = yaml.safe_load(value)
+        except yaml.YAMLError as error:
+            raise HpcError(f"--choose {identity}: {value!r} is not YAML: {error}") from None
+    hosts_path = Path(os.path.realpath((args.profiles or hosts_file_path(_REPORT)).expanduser()))
+    try:
+        root = GitRepository(Path.cwd()).root
+    except HpcError:
+        root = None
+        print("not in a git repository: only the hosts file is migrated")
+    migration = plan_migration(hosts_path if hosts_path.exists() else None, root, choices)
+    for plan in migration.plans:
+        print(f"# {plan.file}\n{plan.diff}")
+    for note in migration.notes:
+        print(f"note: {note}")
+    if args.write:
+        for plan in migration.plans:
+            plan.save()
+            print(f"wrote {plan.file}")
+    elif migration.plans:
+        print("nothing was written; --write writes it")
+    for item in migration.pending:
+        print(f"left to choose: {item.id}: {item.why}")
+        for value, effect in item.choices:
+            print(f"  --choose '{item.id}={value}': {effect}")
+    if not migration.plans and not migration.pending:
+        print("the settings are in their current form")
+    return 1 if migration.pending else 0
 
 
 def _confirmed(question: str, yes: bool) -> bool:
@@ -1250,7 +1301,7 @@ def _probe_python(profile) -> int:
     from naavik.launcher.services.artifacts import identity_block, probe_identity
 
     if profile.env.python_source != "site":
-        raise HpcError("probe-python reports a 'site' interpreter; uv and conda "
+        raise HpcError("show-site-interpreter reports the host's own Python (base_python: {on_host: ...}); uv and conda "
                        "identities come from python_packages.python_version")
     interpreter, _ = bootstrap_interpreter(profile.env, None, ".")
     context = ExecutionContext(
@@ -1312,6 +1363,8 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                            "as its top-level `after:` list")
         if args.command == "init":
             return _init(args)
+        if args.command == "migrate-settings":
+            return _migrate_settings(args)
         profile = _profile(args)
         if args.command == "show-site-interpreter":
             from naavik.launcher.ports.targets import target_of_profile

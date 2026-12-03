@@ -42,9 +42,9 @@ A mission file was called an *experiment file*, and before that a
 different thing.
 
 Missions always run one exact tree. By default it is a commit you made, so
-uncommitted or untracked files are an error; with `run_code_from:
-working_tree` it is your working tree as it is (see
-[Uncommitted work](#uncommitted-work-run_code_from-working_tree)).
+uncommitted or untracked files are an error; with `code_to_run:
+{working_tree: {}}` it is your working tree as it is (see
+[Uncommitted work](#uncommitted-work-code_to_run-working_tree)).
 
 For a first run on Big Red 200, follow the staged checklist in
 [First runs on Big Red 200](09-big-red-200.md).
@@ -66,12 +66,10 @@ default_host: here
 hosts:
   here:
     connection: local
-    scheduler: {kind: builtin}   # gpus: all, the default: any free GPU of the machine
-    directories:
-      missions: /data/me/naavik/missions
-      python_environments: /data/me/naavik/envs
-      datasets: /data/me/naavik/datasets
-    python_environment: {use_existing: current}
+    scheduler: {builtin: {}}   # gpus: all, the default: any free GPU of the machine
+    missions_directory: /data/me/naavik/missions
+    datasets_directory: /data/me/naavik/datasets
+    python_environment: {existing: {path: /data/me/envs/training}}
 ```
 
 ### Hosts: this machine, an SSH machine, or a cluster
@@ -83,29 +81,32 @@ default_host: here
 hosts:
   here:                          # this machine
     connection: local
-    scheduler: {kind: builtin, gpus: 4}   # at most 4 GPUs at once, whichever are free
-    run_code_from: working_tree  # run uncommitted work (below)
-    directories: {missions: /data/me/naavik/missions, python_environments: /data/me/naavik/envs, datasets: /data/me/naavik/datasets}
-    python_environment: {use_existing: current}   # the environment running naavik (e.g. the IDE's interpreter)
+    scheduler: {builtin: {gpus: 4}}   # at most 4 GPUs at once, whichever are free
+    missions_directory: /data/me/naavik/missions
+    datasets_directory: /data/me/naavik/datasets
+    python_environment: {existing: {path: /data/me/envs/training}}   # e.g. the IDE's interpreter's
   gpubox:                        # a machine reached over SSH
     connection: {ssh: gpubox}
-    scheduler: {kind: builtin, gpus: [0, 1, 2, 3]}   # only these GPUs
-    directories: {...}
-    python_environment: {use_existing: /opt/envs/train}
+    scheduler: {builtin: {gpus: [0, 1, 2, 3]}}   # only these GPUs
+    missions_directory: /data/me/missions
+    datasets_directory: /data/me/datasets
+    python_environment: {existing: {path: /opt/envs/train}}
   bigred200:                     # a Slurm cluster
     connection: {ssh: bigred200}  # an alias from ~/.ssh/config
     scheduler:
-      kind: slurm
-      sbatch_options: {account: r00000}
-      partitions: {gpu_jobs: gpu, cpu_jobs: general}
-      max_array_size: 1000        # the site's MaxArraySize
-    directories: {...}
+      slurm:
+        sbatch_options: {account: r00000}
+        partitions: {gpu_jobs: gpu, cpu_jobs: general}
+        max_array_size: 1000      # the site's MaxArraySize
+    missions_directory: /scratch/me/missions
+    datasets_directory: /scratch/me/datasets
     shell_commands_before:        # shell lines, per phase
       everything: ["module load python/3.12"]
     python_environment:
-      interpreter_from: site      # a managed environment from the site's Python
-      site_interpreter: ...       # printed by show-site-interpreter (below)
-    environment_build: {on: login_node}   # when compute nodes lack internet
+      venv:                       # a managed environment from the site's Python
+        directory: /scratch/me/envs
+        base_python: {on_host: {identity: ...}}   # printed by show-site-interpreter (below)
+        build_on: login_node      # when compute nodes lack internet
 ```
 
 [First runs on Big Red 200](09-big-red-200.md) walks through a complete
@@ -114,7 +115,7 @@ cluster host.
 - **How it is reached:** `connection: {ssh: ...}` (over SSH and rsync) or
   `connection: local` (this machine: no `ssh` or `rsync` needed, nothing is
   copied to fetch).
-- **What runs the jobs:** `kind: slurm`, or `kind: builtin` for a machine
+- **What runs the jobs:** `slurm`, or `builtin` for a machine
   without a scheduler. With `builtin`, each job is a small runner process
   started detached on the host (it outlives your SSH connection), and it is
   the scheduler: it runs a job's experiments at most
@@ -122,7 +123,7 @@ cluster host.
   asks for (`per_experiment.gpus`) when they are free, sends the same early
   stop signal before the walltime that Slurm does, and kills an experiment
   at the walltime. Without a walltime an experiment runs until it ends.
-- **The GPU pool:** `scheduler.gpus` is `all` (the default: any free GPU of
+- **The GPU pool:** `scheduler.builtin.gpus` is `all` (the default: any free GPU of
   the machine), a count (`4`: any 4 at once, whichever are free), or a list
   of indices (only those). It is also the limit on GPUs in use at once by
   all your experiments on the machine. A job asking for more than the pool
@@ -161,7 +162,7 @@ credentials are stored and MFA is never automated (`BatchMode=yes` fails fast
 instead of prompting). Open a control connection first if your site needs MFA.
 
 For a managed environment built from the host's own Python
-(`interpreter_from: site`), record that interpreter's identity once and
+(`base_python: {on_host: ...}`), record that interpreter's identity once and
 paste the output into the host:
 
 ```bash
@@ -175,10 +176,10 @@ Results, logs, `status`, `resume`, `cancel`, and `fetch` are the same on
 every host. A mission that ran on this machine is already here: `fetch`
 prints its directory (`--dest` copies it).
 
-### Uncommitted work: `run_code_from: working_tree`
+### Uncommitted work: `code_to_run: working_tree`
 
-With `run_code_from: working_tree` on a host, `validate`, `render`, and
-`launch` take your working tree as it is: tracked changes, and untracked
+With `code_to_run: {working_tree: {}}` in the project or mission file,
+`validate`, `render`, and `launch` take your working tree as it is: tracked changes, and untracked
 files that `.gitignore` does not exclude (the mission file and configs too).
 They become a commit on HEAD, made with a temporary index, so your index,
 branch, and files are untouched; the same tree on the same HEAD always gives
@@ -186,8 +187,9 @@ the same commit. Before confirming, `launch` prints `note: snapshot of the
 working tree on <HEAD>: N modified, M untracked file(s)`.
 
 `--code-from working_tree` on `validate`, `render` or `launch` does the same
-for that command whatever the host says, and `--code-from commit` runs the
-commit on a host that would take the working tree.
+for that command whatever `code_to_run` says, and `--code-from commit` runs
+the commit of a project that takes the working tree. Every launch prints
+which code runs and who says so.
 
 `launch` keeps the commit as `refs/naavik/snapshots/<mission-id>`, so what
 ran stays in your repository: `git diff <HEAD> refs/naavik/snapshots/<mission-id>`.
@@ -195,10 +197,8 @@ ran stays in your repository: `git diff <HEAD> refs/naavik/snapshots/<mission-id
 records carry `base_sha` (the HEAD it was taken on) besides `sha`.
 
 Refused, with the reason: untracked files above
-`working_tree_untracked_limit` (default `50M`; the error names the largest,
-so a stray dataset never goes into Git), changed submodules, a
-`code_transfer.commit` other than HEAD, and `code_transfer.method:
-git_clone`.
+`code_to_run.working_tree.untracked_limit` (default `50M`; the error names the largest,
+so a stray dataset never goes into Git), and changed submodules.
 
 ## 2. The mission file (committed)
 
@@ -213,13 +213,13 @@ sessions outside them, as before.
 ```yaml
 format_version: 1
 name: vit-fine-tuning
-code_transfer: {method: git_bundle, commit: HEAD}   # or git_clone, with clone_url:
+code_to_run: {commit: {ref: HEAD, transfer: git_bundle}}   # or working_tree
 code:
   framework_from: installed             # this_repository when this repo *is* naavik
   python_paths: ["."]                   # PYTHONPATH entries in the checkout
 python_packages:
   requirements_file: requirements/missions.txt   # fully pinned (see section 4)
-  python_version: "3.12"                # optional pin; required for uv/conda
+  python_version: "3.12"
 base:
   config_file: configs/fine-tuning.yaml   # one session per file
 jobs:
@@ -273,8 +273,7 @@ jobs:
 launched and, under **Mission files**, the repository's mission files and
 its session files. **New mission** asks for the session to start from, by
 name; so does a session's **New mission from it**. A new mission file begins as
-the mission `naavik launch --session` makes of it: one job with the project's
-`quick_run_defaults` resources, one recipe running the session as it is.
+one job that says no resources yet (0 GPUs, no limits), one recipe running the session as it is.
 Then, as forms:
 
 - the mission's `name` and `note`;
@@ -290,7 +289,7 @@ Then, as forms:
   in a group); a value is typed as JSON (`2`, `0.1`, `[1, 2]`), a plain word
   as a string (`relu`), and a vary row's values separated by commas.
 - under **Advanced**: the project file, `base.engine_options` (one a line),
-  and `code`, `code_transfer`, `python_packages` and `data_sources`, each
+  and `code`, `code_to_run`, `python_packages` and `data_sources`, each
   written as YAML (said when it does not read as YAML yet).
 
 As typing settles, the page shows the experiments the mission would launch
@@ -302,8 +301,8 @@ as you opened it. A saved file is launched once it is committed: the
 control room never commits, and until then the page says so (**Launch**
 stays off) and offers **Launch a snapshot**, which runs the working tree as
 it is (`naavik launch MISSION_FILE --code-from working_tree`, see
-[Uncommitted work](#uncommitted-work-run_code_from-working_tree)). On a host
-that runs the working tree already, **Launch** is on and the page says what
+[Uncommitted work](#uncommitted-work-code_to_run-working_tree)). Where
+`code_to_run` is the working tree already, **Launch** is on and the page says what
 the snapshot takes. Launching runs `naavik launch MISSION_FILE` as the
 command line does.
 
@@ -396,7 +395,7 @@ ok: 6 experiment(s) in 1 job(s); commit ...
 
 ### Sharing settings: the project file
 
-`code_transfer`, `code`, `python_packages`, and `data_sources` are usually
+`code_to_run`, `code`, `python_packages`, and `data_sources` are usually
 the same for every mission of a project. Put them once in
 `naavik-project.yaml` at the root of the repository, and name it from each
 mission file:
@@ -406,10 +405,7 @@ mission file:
 code: {framework_from: installed, python_paths: ["."]}
 python_packages: {requirements_file: requirements/missions.txt, python_version: "3.12"}
 data_sources: [...]
-quick_run_defaults:           # what `naavik launch --session` uses (see below)
-  per_experiment: {walltime: "04:00:00", gpus: 1, cpus: 8, memory: 64G}
-  max_parallel_experiments: 1
-  host: workstation
+code_to_run: {commit: {ref: HEAD, transfer: git_bundle}}
 ```
 
 ```yaml
@@ -422,12 +418,11 @@ jobs: {...}
 ```
 
 The project file is read from the mission's commit, like the mission file,
-and must be identical at `code_transfer.commit`. A key set in both files is
+and must be identical at `code_to_run.commit.ref`. A key set in both files is
 an error (each setting has one place). The staged `mission.yaml` is the two
 merged, in the current names (missions before this release staged
 `experiments.yaml` or `manifest.yaml`), and the mission's hash of its
-mission file (`manifest_hash`) covers both. `quick_run_defaults` is only
-read by `naavik launch --session`.
+mission file (`manifest_hash`) covers both.
 
 ## 3. Data
 
@@ -453,7 +448,7 @@ hosts:
 
 - `download_on_host`: downloaded on the host, once, by a data preparation
   step before the experiments (on the login node or as a job:
-  `data_preparation.on`, with `data_preparation.allocation`), at the
+  `data_preparation_runs_on`), at the
   config's path mapped through `local_to_host_paths`. The data is keyed by
   what it is (name, version, split), never by the commit: a new commit or
   working tree finds it ready. Data obtained by hand (ImageNet, Stanford
@@ -500,7 +495,7 @@ data_sources:
 
 `validate --suggest-data` prints `copy_from_here: {}` entries for absolute
 local paths found in your configs. Copies are keyed by content and stored
-once (under `directories.datasets`, or the `local_to_host_paths` target);
+once (under `datasets_directory`, or the `local_to_host_paths` target);
 later missions reuse them. A ready artifact is never modified. Keep
 `download: false` for copied or prepared datasets; ImageNet must be copied
 or placed on the host. Sources whose values are the same local path (for
@@ -509,7 +504,7 @@ once.
 
 ## 4. Environments
 
-With `python_environment.use_existing` on the host, experiments use your own
+With `python_environment.existing` on the host, experiments use your own
 environment as is. Otherwise a managed environment is built once per
 distinct input (pinned requirements, kind, interpreter identity, shell
 commands) by an environment build step and shared by later missions. The
@@ -550,13 +545,13 @@ instead of stopping at the first. In order, it checks:
    a Slurm host, its settings (no options naavik owns, no control characters).
 2. **The repository**: the working tree is clean (no uncommitted or
    untracked files), the mission file is committed and identical at `HEAD`
-   and `code_transfer.commit`, and the commit resolves to one. Everything
+   and `code_to_run.commit.ref`, and the commit resolves to one. Everything
    after this is read from that commit, not from your working files.
 3. **The mission file**: every key strictly; host settings (`account`,
    `partition`, ...) are refused; `code.python_paths` exist in the commit.
-4. **The environment**: the interpreter (`site_interpreter` or
-   `python_version`) against `requires-python`; a valid
-   `interpreter_from`/`kind` pair; the requirements file fully pinned, with
+4. **The environment**: the interpreter (the host's own or
+   `python_version`) against `requires-python`; what a host that builds its
+   environment needs from the project; the requirements file fully pinned, with
    the framework rule for `framework_from`; the environment key.
 5. **The experiments**: every job, recipe, and combination of `vary` values
    becomes an experiment config; every override and `vary` address must
@@ -581,7 +576,7 @@ instead of stopping at the first. In order, it checks:
    you have not committed does not hide a broken commit.
 
 The check runs with the host's environment when the host is this machine
-with `python_environment.use_existing`, else with the interpreter running
+with `python_environment.existing`, else with the interpreter running
 `naavik`; its framework must be the one the host will run. With
 `framework_from: this_repository` it is the mission's own (it must be in
 `code.python_paths`). With a managed environment, a `git+...@<commit>` pin
@@ -690,9 +685,12 @@ naavik launch --session configs/model/vit-attnpool.yaml \
 from the project file at the root of the repository holding `CONFIG` (it is
 required; [`naavik init`](00-naavik-first-run.md#launch-it-as-a-mission)
 writes one, and a host for this machine): job `run`, one recipe named after the file
-(`run/vit-attnpool/000`), with `quick_run_defaults.per_experiment` (`--gpus`
-and `--walltime` override them). The host is `--host`, else
-`quick_run_defaults.host`, else the hosts file's `default_host`. Everything
+(`run/vit-attnpool/000`), with every GPU of the host's pool and no
+limits (`--gpus N`: only N, `--walltime`: a limit). It waits until the whole
+pool is free and holds it until it ends; `ddp.world_size` decides how many
+workers start, and needs at most the pool. A Slurm host needs an allocation,
+so it takes a mission file instead. The host is `--host`, else the hosts
+file's `default_host`. Everything
 else is `launch`: the same checks, the same staging, a receipt, a run record.
 It asks only when the copies exceed `confirm_uploads_over` (`--yes` skips
 that too).
@@ -715,7 +713,7 @@ ends `interrupted`); a **second Ctrl-C** stops following, and prints the
 `naavik logs <mission-id> <experiment> --follow` command to resume.
 `--detach` returns once the experiment is launched.
 
-With `run_code_from: working_tree` on the host, `naavik launch --session` runs your
+With `--code-from working_tree`, `naavik launch --session` runs your
 working tree as it is: no commit is needed for a quick try, and the snapshot
 keeps exactly what ran.
 
@@ -893,7 +891,7 @@ experiment by experiment.
 
 Receipts are per machine: a mission launched from your laptop is not in the
 list on a workstation. `--remote` also reads the receipts kept in the
-mission directories on the host (under its `directories.missions`) and adds
+mission directories on the host (under its `missions_directory`) and adds
 the missions that are missing here, with a `from` column naming the machine
 that launched them:
 
@@ -916,7 +914,7 @@ arch-20261118T090500Z-...   2026-11-18 09:05  cluster      laptop        8      
 ```
 
 Every host of the hosts file, one connection each: the missions in its
-`directories.missions` beside the receipts here (each mission once), with
+`missions_directory` beside the receipts here (each mission once), with
 the `from` column of `--remote`. A host that cannot be listed (out of reach,
 a mistake in its settings) is one `?` row giving the reason and an `error:`
 line; the others are listed all the same, and the exit status is 1. It
@@ -1116,7 +1114,7 @@ cancelled: `status` shows an experiment cancelled with `--experiment` as
 ## 8. Results
 
 ```
-<directories.missions>/<mission-id>/
+<missions_directory>/<mission-id>/
   groups/<job>/tasks.tsv          # array index -> experiment, varied values, config
   tasks/<job>/<recipe>/<NNN>/
     config.yaml  variant.json  record.json
