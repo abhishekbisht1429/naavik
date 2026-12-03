@@ -46,12 +46,13 @@ function missionStatus(status: string, active: boolean) {
     host: { transport: "local", name: "this-machine" },
     problem: null,
     experiments: [{ name: "run/seeds/000", values: "", variant: null, state: active ? "running" : "completed", detail: "",
-                    attempt: 1, live: active, in_queue: active, waiting: null, config_file: null }],
+                    attempt: 1, live: active, in_queue: active, waiting: null, config_file: null, blocked_by: null }],
     steps: [],
   };
 }
 
 const HOURS: Model<"MissionGpuHoursView"> = {
+  warnings: [],
   mission: MISSION, gpu_hours: 6.5, experiments_with_runs: 1, experiment_count: 2, registry: "/home/me/.local/share/naavik/runs",
   runs: [{ run_id: RUN, experiment: "run/seeds/000", attempt: 2, gpus: 2, state: "running", gpu_hours: 6.5, open_ended: true }],
 };
@@ -88,7 +89,7 @@ test("a mission's page shows its GPU time, what is not synced, and its disk use 
   });
   const hours = await screen.findByRole("table", { name: "GPU time" });
   expect(within(hours).getByText("6.50 (so far: running)")).toBeTruthy();
-  expect(within(hours).getByRole("link", { name: RUN }).getAttribute("href")).toBe(`/runs/${RUN}`);
+  expect(within(hours).getByRole("link", { name: RUN }).getAttribute("href")).toBe(`/missions/${MISSION}/runs/${RUN}`);
   expect(screen.getByText("6.50 GPU-hours")).toBeTruthy();
   expect(screen.getByText("1 experiment has no run here")).toBeTruthy();
 

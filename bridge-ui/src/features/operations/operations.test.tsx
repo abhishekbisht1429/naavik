@@ -261,11 +261,7 @@ test("an operation opens where what it acted on is followed, from its page and f
       .getByRole("link", { name: "Open experiment probes/frozen/001" })
       .getAttribute("href"),
   ).toBe("/missions/sweep-1/experiments/probes/frozen/001");
-  expect(
-    within(table)
-      .getByRole("link", { name: "Open run records" })
-      .getAttribute("href"),
-  ).toBe("/runs");
+  expect(within(table).queryByRole("link", { name: "Open run records" })).toBeNull();
 });
 
 test("a mission's page lists its own operations", async () => {

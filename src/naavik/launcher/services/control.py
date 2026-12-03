@@ -59,6 +59,13 @@ def _steps(receipt: dict) -> dict[str, dict]:
 # logs ----------------------------------------------------------------------------------
 
 
+def step_log(receipt: dict, name: str) -> str | None:
+    """The log of step `name`, relative to the batch directory; None when it
+    did not run as a job."""
+    ref = _steps(receipt)[name].get("job_ref")
+    return f"logs/{name}/{ref}.out" if ref else None
+
+
 def log_path(receipt: dict, tables: dict[str, str], name: str, attempt: int | None = None) -> str:
     """The log of task (or step) `name`, relative to the batch directory: its
     latest attempt's, or attempt `attempt`'s."""
@@ -66,10 +73,10 @@ def log_path(receipt: dict, tables: dict[str, str], name: str, attempt: int | No
     if name in steps:
         if attempt not in (None, 1):
             raise HpcError(f"{name} is a step; it has no attempt {attempt}")
-        ref = steps[name].get("job_ref")
-        if not ref:
+        log = step_log(receipt, name)
+        if log is None:
             raise HpcError(f"{name} did not run as a job ({steps[name].get('status')}); it has no log")
-        return f"logs/{name}/{ref}.out"
+        return log
     jobs = task_jobs(receipt, tables)
     if name not in jobs:
         known = sorted(jobs) + sorted(steps)

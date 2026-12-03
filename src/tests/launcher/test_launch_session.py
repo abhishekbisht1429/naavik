@@ -173,10 +173,10 @@ def test_a_run_is_followed_to_its_end(tmp_path, here, capsys):
 def test_the_note_reaches_the_runs_record(tmp_path, here, capsys):
     root = project(tmp_path)
     assert run(root, here, "--yes", "--note", "attention pooling") == 0
-    capsys.readouterr()
-    assert naavik_cli(["runs", "list"]) == 0
+    mission = batch_dir_of(capsys.readouterr().out).name
+    assert naavik_cli(["runs", "list", "--mission", mission]) == 0
     run_id = capsys.readouterr().out.splitlines()[1].split()[0]
-    assert naavik_cli(["runs", "show", run_id]) == 0
+    assert naavik_cli(["runs", "show", run_id, "--mission", mission]) == 0
     assert "note     attention pooling" in capsys.readouterr().out
 
 

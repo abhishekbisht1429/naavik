@@ -43,7 +43,7 @@ snapshot was kept (see [The code](#the-code)).
 | `--since 30m` / `12h` / `7d` / `2w` | runs started within that time |
 | `--state S` | runs in this state (repeatable) |
 | `--host H` | runs on this host (repeatable) |
-| `--mission TEXT` | experiments of missions whose id contains `TEXT` |
+| `--mission MISSION` | the runs of this mission, read on its host (see [A mission's runs](#a-missions-runs)); of no mission launched from here: runs in the registry of missions whose id contains the text |
 | `--where KEY=VALUE` | runs whose config has `KEY` (a dotted path, e.g. `optimizer.optimizer.kwargs.lr`) equal to `VALUE` (read as YAML, so `0.2` is a number); repeatable, all must hold |
 | `--json` | the records as JSON |
 | `--registry PATH` | another registry than this machine's |
@@ -141,10 +141,32 @@ A run or mission launched with a note (`naavik run --note TEXT`, `naavik launch
 file's `note`) keeps it in each experiment's record; `naavik runs
 show` prints it as `note`.
 
+## A mission's runs
+
+A mission's runs are recorded in its directory on its host, in
+`run_records/` (laid out as a registry), not in the host's registry:
+
+```bash
+naavik runs list --mission <mission-id>
+naavik runs show RUN --mission <mission-id>
+naavik runs diff A B --mission <mission-id>
+```
+
+They are read on the host each time, with one command and nothing copied
+here for later. Runs of that mission an earlier naavik put in a registry are
+listed with them, when they are in this machine's. A host that cannot be
+reached is said, and only those are listed. `naavik fetch` copies
+`run_records/` with the results. `NAAVIK_RUNS=off` on the host turns
+recording off for missions too; a path there is not used for them (the
+experiment's log says so). Without `--mission`, every `naavik runs` command
+reads the registry: direct runs, and missions' from before.
+
+In the control room, an experiment's **Record** tab lists its runs; pick two
+to compare them. Direct runs are listed by `naavik runs list` only.
+
 ## Across machines
 
-Each machine has its own registry. A mission's experiment records on the machine it
-runs on; copy those runs here with:
+Each machine has its own registry of its direct runs. Copy those runs here with:
 
 ```bash
 naavik runs sync --host gpubox     # repeatable

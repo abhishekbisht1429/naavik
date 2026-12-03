@@ -71,7 +71,7 @@ stopped. `naavik run CONFIG` starts a session as a run; `naavik run
 --resume-session SESSION_DIR` continues one as another run, from its latest
 checkpoint. Every run gets a **run id** and leaves a **run record** (what
 ran, where, on which devices, how it ended) in the **run registry** of the
-machine it ran on. See [Every run is recorded](../guide/13-run-registry.md).
+machine it ran on; a mission's run leaves it in the mission, on its host. See [Every run is recorded](../guide/13-run-registry.md).
 (A program of your own can register several sessions with one engine; that
 launch is then one run of all of them.)
 
@@ -185,7 +185,7 @@ it (when the session writes TensorBoard scalars, as reports need).
 |---|---|---|
 | mission | its mission directory on the host; its receipt on your machine | `naavik missions`, `naavik status` |
 | experiment, attempt | `<mission dir>/tasks/<experiment>/` (its config, `record.json`, `sessions/`) and `logs/` | `naavik status`, `naavik logs` |
-| run | the run registry of the machine that ran it (`~/.local/share/naavik/runs`) | `naavik runs list`, `show`, `diff`; `naavik runs sync` copies |
+| run | a mission's: `<mission dir>/run_records/`; any other: the run registry of the machine that ran it (`~/.local/share/naavik/runs`) | `naavik runs list`, `show`, `diff` (`--mission ID` for a mission's); `naavik runs sync` copies a registry |
 | session | its session directory | `naavik summarize` |
 | checkpoint | `<session dir>/checkpoints/` | `naavik runs show`, `naavik resume` |
 

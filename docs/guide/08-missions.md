@@ -736,8 +736,8 @@ cancelled (Slurm) or end without running (`host`), and `status` shows it.
 `launch` checks first: each mission named was launched from this machine
 (it has its receipt), on the same host (job references mean nothing on
 another), and none of its experiments ended without succeeding (one
-`failed`, `interrupted`, `cancelled`, or `ended without a record` would
-never let it run: resume or fix it first). A mission that has ended
+`failed`, `interrupted`, `cancelled`, `not started`, or `ended without a
+record` would never let it run: resume or fix it first). A mission that has ended
 successfully is waited for by nothing. The receipt records what it waited
 for (`after`: each mission and its jobs).
 
@@ -868,7 +868,8 @@ Experiment states:
 | `done` | exited 0 | its run directory |
 | `failed (exit N)` | exited non-zero | the last line of the error |
 | `interrupted` | stopped by the early-stop signal before the time limit, or by `scancel --signal=USR1` | |
-| `ended without a record` | the job ended without writing its record: killed for memory or time, or the node failed | the log to read |
+| `ended without a record` | the job (a step's too) ended without writing its record: killed for memory or time, the node failed, or a command before it failed | the log to read, or the builtin scheduler's own reason |
+| `not started` | a step it waits for (`setup`, `prepare-...`) did not complete, so it never ran; `resume` has nothing to continue: correct the cause and launch again | the step, its error, and the `naavik logs MISSION STEP` that shows its log |
 | `cancelled` | cancelled before it ran (for example, its environment build failed) | |
 | `built`, `already ready`, `prepared`, `ran on login` | (steps) the environment or data step's outcome | its location |
 
@@ -1033,24 +1034,24 @@ experiments (each linking to its page and log), and an example error.
 
 ```text
 $ naavik gpu-hours arch-20261118T090000Z-9e04101571a2
-arch-20261118T090000Z-9e04101571a2: 14.20 GPU-hours, from the runs of 5 of 6 experiments in ~/.local/share/naavik/runs
+arch-20261118T090000Z-9e04101571a2: 14.20 GPU-hours, from the runs of 5 of 6 experiments in gpubox:/data/naavik/batches/arch-20261118T090000Z-9e04101571a2/run_records
   long/full/000  attempt 1  2 GPUs  3.10 GPU-hours  01JDX...
   long/full/000  attempt 2  2 GPUs  6.40 GPU-hours  01JDY...
   short/base/001  attempt 1  1 GPU  1.20 GPU-hours (so far: running)  01JDZ...
   ...
-1 experiments have no run here; `naavik runs sync` brings a host's runs
+1 experiments have no run here; `naavik runs sync` brings those an earlier naavik recorded on a host
 ```
 
-A mission's GPU time, from the run records of its experiments' runs in this
-machine's run registry: every attempt, each its run, the distinct GPUs its
+A mission's GPU time, from the run records of its experiments' runs, read
+on its host: every attempt, each its run, the distinct GPUs its
 workers used (two ranks on one GPU count once; a run on CPUs counts none)
 times its hours, from its start to its end. A run still going counts to now
 and one that ended without its end recorded counts to its last event, each
-marked `so far`. A host's runs arrive with `naavik runs sync`, so it says
-how many of the mission's experiments have a run here: one not synced is
-never counted as none. `--json` gives each run.
+marked `so far`. It says how many of the mission's experiments have a
+run, so one that could not be read is never counted as none. Runs an earlier
+naavik recorded are in the host's own registry and arrive with `naavik runs sync`. `--json` gives each run.
 In the control room, a mission's page has a **Usage** section: its GPU
-time by run (each linking to the run), what is not synced yet, and its disk
+time by run (each linking to the run), which experiments have none, and its disk
 use when you click **Measure its disk use** (read on its host, so only when
 asked).
 
@@ -1257,9 +1258,9 @@ extend, and submits it once confirmed.
 
 ## 11. Getting results back
 
-Every experiment also has a [run record](13-run-registry.md) on the machine
-it ran on (its `record.json` names it as `run_id`); `naavik runs sync`
-brings those records here, without the run files.
+Every experiment also has a [run record](13-run-registry.md) in its mission's
+`run_records/` (its `record.json` names it as `run_id`): `naavik runs list
+--mission <mission-id>` reads them on the host, and `fetch` copies them.
 
 ```bash
 naavik fetch <mission-id>            # into ./hpc-results/<mission-id>/

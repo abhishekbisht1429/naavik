@@ -142,7 +142,8 @@ def discover_sessions(
                 )
             located[session_dir] = entry
 
-    recorded_code = _recorded_code()
+    recorded_code = _recorded_code({mission for entry in located.values() if entry.task_dir is not None
+                                    for mission in _missions_above(entry.task_dir)})
     ids, notes = _session_ids(located, len(resolved) > 1)
     session_problems: dict[str, list[str]] = {}
     for message, session_dir in notes:
@@ -314,17 +315,25 @@ def _task_facts(task_dir: str | None, problems: list[str]) -> tuple:
             note if isinstance(note, str) else None, source if isinstance(source, dict) else None)
 
 
-def _recorded_code() -> dict[str, dict]:
-    """`{"code", "note"}` of every run in this machine's run registry, by
-    (real) session directory; empty when the registry is off or empty."""
-    from naavik.runs.registry import list_runs, registry_dir
+def _missions_above(task_dir: str) -> list[str]:
+    """The mission directory (with run records) that holds a task directory
+    (`<mission>/tasks/...`), if any."""
+    parts = os.path.abspath(task_dir).split(os.sep)
+    above = [os.sep.join(parts[:i]) or os.sep for i, part in enumerate(parts) if part == "tasks"]
+    from naavik.runs.registry import RUN_RECORDS
 
-    root = registry_dir()
-    if root is None:
-        return {}
+    return [path for path in above[-1:] if os.path.isdir(os.path.join(path, RUN_RECORDS))]
+
+
+def _recorded_code(missions: Iterable[str] = ()) -> dict[str, dict]:
+    """`{"code", "note"}` of every run in this machine's run registry and in
+    the mission directories `missions`, by (real) session directory."""
+    from naavik.runs.registry import RUN_RECORDS, list_runs, registry_dir
+
+    roots = [root for root in (registry_dir(), *(os.path.join(mission, RUN_RECORDS) for mission in sorted(missions)))
+             if root is not None]
     found = {}
-    runs, _ = list_runs(root)
-    for run in runs:
+    for run in (run for root in roots for run in list_runs(root)[0]):
         for session_dir in run.session_dirs:
             found[os.path.realpath(session_dir)] = {
                 "code": run.record.get("code"),

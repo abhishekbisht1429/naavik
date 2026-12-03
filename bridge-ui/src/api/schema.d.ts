@@ -239,8 +239,8 @@ export interface paths {
         };
         /**
          * Mission Gpu Hours
-         * @description The GPU time of every run of the mission in this machine's run
-         *     registry, as `naavik gpu-hours` prints it.
+         * @description The GPU time of every run of the mission, as `naavik gpu-hours`
+         *     prints it.
          */
         get: operations["mission_gpu_hours_api_v1_missions__mission__gpu_hours_get"];
         put?: never;
@@ -325,6 +325,67 @@ export interface paths {
          * @description One run, by its id or the start of it.
          */
         get: operations["show_run_api_v1_runs__run__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/missions/{mission}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Mission Runs
+         * @description The mission's runs (every attempt of its experiments), newest first,
+         *     as `naavik runs list --mission` reads them on its host.
+         */
+        get: operations["list_mission_runs_api_v1_missions__mission__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/missions/{mission}/runs/{run}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show Mission Run
+         * @description One run of the mission, by its id or the start of it.
+         */
+        get: operations["show_mission_run_api_v1_missions__mission__runs__run__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/missions/{mission}/runs/{left}/diff/{right}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Diff Mission Runs
+         * @description What differs between two runs of the mission (`/runs/.../diff/...`).
+         */
+        get: operations["diff_mission_runs_api_v1_missions__mission__runs__left__diff__right__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2390,6 +2451,8 @@ export interface components {
             attempts: components["schemas"]["Attempt"][];
             /** Checkpoints */
             checkpoints: components["schemas"]["ExperimentCheckpoint"][];
+            /** Steps */
+            steps: components["schemas"]["ExperimentStep"][];
         };
         /** ExperimentDiskUseView */
         ExperimentDiskUseView: {
@@ -2425,6 +2488,21 @@ export interface components {
             waiting: string | null;
             /** Config File */
             config_file: string | null;
+            /** Blocked By */
+            blocked_by: string | null;
+        };
+        /**
+         * ExperimentStep
+         * @description A step an experiment runs after (`actions.experiments.ExperimentStep`).
+         */
+        ExperimentStep: {
+            step: components["schemas"]["ExperimentState"];
+            /** Record */
+            record: {
+                [key: string]: unknown;
+            } | null;
+            /** Log */
+            log: string | null;
         };
         /**
          * ExtendDone
@@ -3202,10 +3280,15 @@ export interface components {
         };
         /**
          * MissionGpuHoursView
-         * @description A mission's GPU time from this machine's run registry
+         * @description A mission's GPU time from the runs recorded with it
          *     (`actions.experiments.MissionGpuHours`).
          */
         MissionGpuHoursView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
             /** Mission */
             mission: string;
             /** Gpu Hours */
@@ -3232,6 +3315,23 @@ export interface components {
             next_cursor: string | null;
             /** Unreachable Hosts */
             unreachable_hosts: components["schemas"]["UnreachableHost"][];
+        };
+        /**
+         * MissionRunList
+         * @description A mission's runs (`actions.mission_runs.MissionRuns`).
+         */
+        MissionRunList: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Items */
+            items: components["schemas"]["RunSummary"][];
+            /** Where */
+            where: string;
+            /** Problems */
+            problems: string[];
         };
         /**
          * MissionSourceView
@@ -5041,6 +5141,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunDetail"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_mission_runs_api_v1_missions__mission__runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mission: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionRunList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_mission_run_api_v1_missions__mission__runs__run__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mission: string;
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDetail"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    diff_mission_runs_api_v1_missions__mission__runs__left__diff__right__get: {
+        parameters: {
+            query?: {
+                all_keys?: boolean;
+            };
+            header?: never;
+            path: {
+                mission: string;
+                left: string;
+                right: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDifferences"];
                 };
             };
             /** @description an error, in the one shape */

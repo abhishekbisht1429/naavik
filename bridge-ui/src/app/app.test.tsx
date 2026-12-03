@@ -52,7 +52,7 @@ function experiment(name: string, overrides: Partial<Model<"ExperimentState">> =
     live: true,
     in_queue: true,
     waiting: null,
-    config_file: null,
+    config_file: null, blocked_by: null,
     ...overrides,
   };
 }
@@ -176,6 +176,7 @@ const DETAIL = {
   config_text: "# the learning rate\nlr: 0.1\n",
   attempts: [],
   checkpoints: [],
+  steps: [],
   warnings: [],
 };
 
@@ -191,6 +192,33 @@ test("an experiment whose session has not started waits for it", async () => {
   expect(screen.getByText(/has not started a session on cluster yet\. Asked again every 10 s\./)).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
   expect(await screen.findByText("not submitted yet: no output")).toBeTruthy();
+});
+
+test("an experiment that ended before its session started says so, with the log of the step it waited for", async () => {
+  const experimentState = experiment("probes/frozen/001", {
+    state: "not started",
+    in_queue: false,
+    detail: "setup failed (conda create exited 1); see: naavik logs sweep-1 setup",
+    blocked_by: "setup",
+  });
+  const asked: string[] = [];
+  renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) => {
+    asked.push(url.pathname);
+    if (url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001") return json({
+        ...DETAIL,
+        experiment: experimentState,
+        steps: [{ step: experiment("setup", { state: "failed", in_queue: false, attempt: null }), record: null, log: "logs/setup/7.out" }],
+      });
+    return url.pathname.endsWith("/events") || url.pathname.endsWith("/output")
+      ? json({ code: "not_found", message: "not there", problems: [] }, 404)
+      : undefined;
+  });
+  expect(await screen.findByText("It ended before its session started")).toBeTruthy();
+  expect(screen.getByText(/^not started: setup failed \(conda create exited 1\)/)).toBeTruthy();
+  expect(screen.queryByText("Waiting for its session to start")).toBeNull();
+  // It opens on the log that says why.
+  expect(screen.getByRole("tab", { name: "Logs", selected: true })).toBeTruthy();
+  await waitFor(() => expect(asked.some((path) => path.endsWith("/experiments/setup/output"))).toBe(true));
 });
 
 test("an experiment's session events show its progress, metrics and output", async () => {
@@ -234,60 +262,8 @@ test("an experiment's session events show its progress, metrics and output", asy
   fireEvent.click(screen.getByRole("tab", { name: /Metrics/ }));
   const metrics = await screen.findByRole("table", { name: "Metrics" });
   expect(within(metrics).getByText("acc")).toBeTruthy();
-  fireEvent.click(screen.getByRole("tab", { name: /Attempts and checkpoints/ }));
+  fireEvent.click(screen.getByRole("tab", { name: /Checkpoints and attempts/ }));
   expect(within(await screen.findByRole("table", { name: "Checkpoints" })).getByText("ckpt/10")).toBeTruthy();
-});
-
-function run(id: string, state = "finished"): Model<"RunSummary"> {
-  return { run_id: id, started: "2026-11-27T09:00:00Z", host: "node-1", state, code: null, launch: {} };
-}
-
-/** The runs a listing answers: those in `?state=`, as the bridge filters them. */
-function byState<T extends { state: string }>(url: URL, runs: T[]): T[] {
-  const state = url.searchParams.get("state");
-  return state ? runs.filter((item) => item.state === state) : runs;
-}
-
-test("the runs going now are listed again above all of them", async () => {
-  renderAt("/runs", (url) =>
-    url.pathname === "/api/v1/runs"
-      ? json({ items: byState(url, [run("r1", "running"), run("r2")]), next_cursor: null, registry: "/r", problems: [] })
-      : undefined,
-  );
-  const going = await screen.findByRole("table", { name: "In progress" });
-  expect(within(going).getByText("r1")).toBeTruthy();
-  expect(within(going).queryByText("r2")).toBeNull();
-  expect(within(screen.getByRole("table", { name: "Runs" })).getByText("r2")).toBeTruthy();
-});
-
-test("two runs picked on the runs page are compared", async () => {
-  const { router } = renderAt("/runs", (url) => {
-    if (url.pathname === "/api/v1/runs") {
-      return json({ items: byState(url, [run("r1"), run("r2"), run("r3", "failed")]), next_cursor: null, registry: "/runs", problems: [] });
-    }
-    if (url.pathname === "/api/v1/runs/r2/diff/r3") {
-      return json({
-        left: "r2",
-        right: "r3",
-        code: null,
-        config: [{ key: "optimizer.lr", left: 0.1, right: null, in_left: true, in_right: false }],
-        environment: [],
-        ranks: [],
-        not_compared: ["seed"],
-      });
-    }
-    return undefined;
-  });
-  await screen.findByLabelText("compare r1");
-  const compare = screen.getByRole("link", { name: "Compare" });
-  for (const id of ["r1", "r2", "r3"]) fireEvent.click(screen.getByLabelText(`compare ${id}`));
-  await waitFor(() => expect(compare.getAttribute("href")).toBe("/runs/r2/diff/r3"));
-  fireEvent.click(compare);
-  const config = await screen.findByRole("table", { name: "Config" });
-  expect(within(config).getByText("(absent)")).toBeTruthy();
-  expect(screen.getByText("the same commit")).toBeTruthy();
-  expect(screen.getByText("not compared: seed")).toBeTruthy();
-  expect(router.state.location.pathname).toBe("/runs/r2/diff/r3");
 });
 
 test("a bridge refusal shows its located problems", async () => {
@@ -318,7 +294,7 @@ test("an experiment's config is its file as written on its host", async () => {
   renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) =>
     url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001" ? json(DETAIL) : undefined,
   );
-  fireEvent.click(await screen.findByRole("tab", { name: "Config" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Config" }));
   const text = await screen.findByText((_, element) => element?.tagName === "PRE" && element.textContent === DETAIL.config_text);
   expect(text).toBeTruthy();
   expect(screen.getByText("tasks/probes/frozen/001/config.yaml")).toBeTruthy();
@@ -328,20 +304,8 @@ test("without the file's text, the config is shown as its parsed value", async (
   renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) =>
     url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001" ? json({ ...DETAIL, config_text: null }) : undefined,
   );
-  fireEvent.click(await screen.findByRole("tab", { name: "Config" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Config" }));
   expect(await screen.findByText((_, element) => element?.tagName === "PRE" && element.textContent === '{\n  "lr": 0.1\n}')).toBeTruthy();
-});
-
-test("runs picked are compared session by session", async () => {
-  const { router } = renderAt("/runs", (url) =>
-    url.pathname === "/api/v1/runs" ? json({ items: byState(url, [run("r1"), run("r2")]), next_cursor: null, registry: "/r", problems: [] }) : undefined,
-  );
-  const link = await screen.findByRole("link", { name: "Compare sessions" });
-  expect(link.getAttribute("data-disabled") ?? link.getAttribute("aria-disabled")).toBeTruthy();
-  fireEvent.click(await screen.findByLabelText("compare r2"));
-  fireEvent.click(screen.getByRole("link", { name: "Compare sessions" }));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/comparisons"));
-  expect(router.state.location.search).toMatchObject({ run: ["r2"] });
 });
 
 test("the missions in progress are listed again above all of them, unless only the active ones are asked for", async () => {
@@ -366,4 +330,9 @@ test("the missions in progress are listed again above all of them, unless only t
   fireEvent.click(screen.getByLabelText("Only active"));
   await waitFor(() => expect(screen.queryByRole("table", { name: "In progress" })).toBeNull());
   expect(asked.some((url) => url.pathname === "/api/v1/missions" && url.searchParams.get("active") === "true")).toBe(true);
+});
+
+test("there is no page of every run record", async () => {
+  renderAt("/runs", () => undefined);
+  expect(await screen.findByRole("heading", { name: "No such page" })).toBeTruthy();
 });

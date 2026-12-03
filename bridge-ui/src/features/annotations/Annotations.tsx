@@ -47,13 +47,19 @@ export function TagBadges({ target }: { target: Target }) {
   );
 }
 
-/** Its star, tags (added and removed) and note (saved and cleared). */
-export function AnnotationBar({ target }: { target: Target }) {
+/** Its star, tags (added and removed) and note (saved and cleared).
+ * `compact`: the note's editor only when it is asked for. */
+export function AnnotationBar({ target, compact = false }: { target: Target; compact?: boolean }) {
   const now = annotationsOf(useAnnotations(), target);
   const change = useAnnotate();
   const [tag, setTag] = useState("");
   const [note, setNote] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const shownNote = note ?? now.note ?? "";
+  const close = () => {
+    setNote(null);
+    setEditing(false);
+  };
   const addTag = () => {
     if (tag.trim()) void change.annotate(target, "tag", tag.trim(), true).then(() => setTag(""));
   };
@@ -80,8 +86,16 @@ export function AnnotationBar({ target }: { target: Target }) {
           onKeyDown={(event) => event.key === "Enter" && addTag()}
           w={160}
         />
+        {compact && !editing && (
+          <>
+            {now.note && <Text size="sm">{now.note}</Text>}
+            <Button size="xs" variant="subtle" onClick={() => setEditing(true)}>
+              {now.note ? "Edit note" : "Add note"}
+            </Button>
+          </>
+        )}
       </Group>
-      <Group align="end" gap="xs">
+      {(!compact || editing) && <Group align="end" gap="xs">
         <Textarea
           size="xs"
           rows={2}
@@ -95,16 +109,21 @@ export function AnnotationBar({ target }: { target: Target }) {
           size="xs"
           variant="light"
           disabled={note === null || !note.trim() || note === now.note}
-          onClick={() => void change.annotate(target, "note", note, true).then(() => setNote(null))}
+          onClick={() => void change.annotate(target, "note", note, true).then(close)}
         >
           Save note
         </Button>
         {now.note && (
-          <Button size="xs" variant="subtle" color="red" onClick={() => void change.annotate(target, "note", null, false).then(() => setNote(null))}>
+          <Button size="xs" variant="subtle" color="red" onClick={() => void change.annotate(target, "note", null, false).then(close)}>
             Clear note
           </Button>
         )}
-      </Group>
+        {compact && (
+          <Button size="xs" variant="subtle" color="gray" onClick={close}>
+            Close
+          </Button>
+        )}
+      </Group>}
       {change.error && <ErrorPanel error={change.error} />}
       {now.changed && (
         <Text size="xs" c="dimmed">

@@ -98,7 +98,7 @@ def _states(executor, refs: list[str] | None) -> LiveStates:
     if result.status != 0:
         raise RuntimeError(f"reading the host jobs failed: {result.stderr.strip()}")
     data = json.loads(result.stdout or "{}")
-    return LiveStates(data.get("states") or {}, data.get("details") or {})
+    return LiveStates(data.get("states") or {}, data.get("details") or {}, data.get("ended") or {})
 
 
 def job_states(executor):

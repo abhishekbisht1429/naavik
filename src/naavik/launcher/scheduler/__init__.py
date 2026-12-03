@@ -43,6 +43,8 @@ class SchedulerBundle:
     #: (RemoteExecutor, settings, ExecutionPlan) -> problems found on the
     #: target itself before anything is staged (None: nothing to check).
     target_check: Callable[[Any, Any, Any], list[str]] | None = None
+    #: Its jobs run on the machine the host is reached at (no compute nodes).
+    jobs_run_on_target: bool = False
     #: ExecutionPlan -> {path relative to the batch directory: content} the
     #: scheduler needs staged with the plan (None: nothing).
     extra_files: Callable[[Any], dict[str, str]] | None = None
@@ -128,6 +130,7 @@ def _host() -> SchedulerBundle:
         usage=host_submitter.usage,
         reconcile_hint=host_submitter.reconcile_hint,
         target_check=host_submitter.target_check,
+        jobs_run_on_target=True,
         extra_files=host_submitter.extra_files,
     )
 

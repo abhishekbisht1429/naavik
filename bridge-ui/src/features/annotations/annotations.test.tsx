@@ -102,7 +102,7 @@ function missionPage(store: (url: URL, sent: Sent) => Response | undefined, fail
         host: { transport: "local", name: "this-machine" },
         problem: null,
         experiments: [{ name: "run/seeds/000", values: "", variant: null, state: "failed (exit 1)", detail: "", attempt: 1,
-                        live: false, in_queue: false, waiting: null, config_file: null }],
+                        live: false, in_queue: false, waiting: null, config_file: null, blocked_by: null }],
         steps: [],
       });
     }

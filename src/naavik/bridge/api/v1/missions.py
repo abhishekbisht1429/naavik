@@ -17,7 +17,6 @@ from naavik.bridge.api.v1.routing import (
     Reading,
     Reported,
     domain_route,
-    run_registry,
     StreamFrom,
     domain_stream,
 )
@@ -94,6 +93,8 @@ class ExperimentState(FromDomain):
     in_queue: bool
     waiting: str | None
     config_file: str | None
+    #: The step that did not complete, so that it never started.
+    blocked_by: str | None
 
 
 class MissionStatus(Reported):
@@ -123,6 +124,17 @@ class ExperimentCheckpoint(FromDomain):
     total_iterations: int | None
 
 
+class ExperimentStep(FromDomain):
+    """A step an experiment runs after (`actions.experiments.ExperimentStep`)."""
+
+    step: ExperimentState = Field(validation_alias="row")
+    #: The record it wrote, when there is one.
+    record: dict[str, Any] | None
+    #: Its log, relative to the mission's directory; None when it did not
+    #: run as a job.
+    log: str | None
+
+
 class ExperimentDetail(Reported):
     host: Host
     experiment: ExperimentState = Field(validation_alias="row")
@@ -135,6 +147,8 @@ class ExperimentDetail(Reported):
     config_text: str | None
     attempts: list[Attempt]
     checkpoints: list[ExperimentCheckpoint]
+    #: The steps it runs after, the first to run first.
+    steps: list[ExperimentStep]
 
 
 @domain_route(router, "/missions", MissionList)
@@ -304,14 +318,14 @@ class RunGpuHoursView(FromDomain):
     open_ended: bool
 
 
-class MissionGpuHoursView(FromDomain):
-    """A mission's GPU time from this machine's run registry
+class MissionGpuHoursView(Reported):
+    """A mission's GPU time from the runs recorded with it
     (`actions.experiments.MissionGpuHours`)."""
 
     mission: str
     gpu_hours: float
     runs: list[RunGpuHoursView]
-    #: Its experiments with a run here (a host's arrive with `naavik runs sync`).
+    #: Its experiments with a recorded run.
     experiments_with_runs: int
     #: How many experiments it has; None without its receipt here.
     experiment_count: int | None
@@ -319,12 +333,12 @@ class MissionGpuHoursView(FromDomain):
 
 
 @domain_route(router, "/missions/{mission}/gpu-hours", MissionGpuHoursView)
-def mission_gpu_hours(mission: str, registry: Path = Depends(run_registry)):
-    """The GPU time of every run of the mission in this machine's run
-    registry, as `naavik gpu-hours` prints it."""
+def mission_gpu_hours(mission: str, reading: Reading = Depends()):
+    """The GPU time of every run of the mission, as `naavik gpu-hours`
+    prints it."""
     from naavik.launcher.actions.experiments import mission_gpu_hours as counted
 
-    return counted(mission, receipts_dir=None, registry=registry)
+    return counted(mission, **reading.arguments)
 
 
 class ExperimentDiskUseView(FromDomain):

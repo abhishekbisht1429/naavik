@@ -111,7 +111,8 @@ HOST_BY_HAND = (
     ByHand((*_SLURM, "sbatch_options"), "Options other than account and qos can change how and what "
            "Slurm runs.", "scheduler:\n  slurm:\n    sbatch_options: {account: r00000, constraint: a100}", within=_SLURM),
     ByHand(("python_environment",), "It names the programs that run your experiments.",
-           "python_environment:\n  existing: {path: /data/me/envs/training}",
+           "python_environment:\n  existing: {path: /data/me/envs/training}\n"
+           "# or: conda: {directory: /data/me/envs, conda_executable: /opt/miniconda3/bin/conda}",
            "naavik show-site-interpreter --host {host}"),
     ByHand(("shell_commands_before",), "These commands run on the host.",
            "shell_commands_before:\n  everything: [module load python]"),

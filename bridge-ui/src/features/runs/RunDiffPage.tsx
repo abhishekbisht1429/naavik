@@ -3,6 +3,9 @@
 
 import { Group, SimpleGrid, Stack, Switch, Text, Title } from "@mantine/core";
 
+import type { UseQueryResult } from "@tanstack/react-query";
+
+import type { ApiError } from "../../api/client";
 import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { DataTable, columnsOf } from "../../ui/DataTable";
@@ -34,29 +37,48 @@ const SECTIONS = [
   ["ranks", "Ranks"],
 ] as const;
 
-export function RunDiffPage({
-  left,
-  right,
-  allKeys,
-  onAllKeys,
-}: {
+interface Compared {
   left: string;
   right: string;
   allKeys: boolean;
   onAllKeys: (allKeys: boolean) => void;
-}) {
+}
+
+/** Two runs of this machine's registry. */
+export function RunDiffPage(compared: Compared) {
+  const { left, right, allKeys } = compared;
   const differences = useDomain("/api/v1/runs/{left}/diff/{right}", {
     params: { path: { left, right }, query: { all_keys: allKeys } },
   });
+  return <Difference {...compared} differences={differences} />;
+}
+
+/** Two runs of one mission. */
+export function MissionRunDiffPage({ mission, ...compared }: Compared & { mission: string }) {
+  const { left, right, allKeys } = compared;
+  const differences = useDomain("/api/v1/missions/{mission}/runs/{left}/diff/{right}", {
+    params: { path: { mission, left, right }, query: { all_keys: allKeys } },
+  });
+  return <Difference {...compared} differences={differences} mission={mission} />;
+}
+
+function Difference({
+  allKeys,
+  onAllKeys,
+  differences,
+  mission,
+}: Compared & { mission?: string; differences: UseQueryResult<Model<"RunDifferences">, ApiError> }) {
   return (
     <Loading query={differences}>
       {(data) => {
         const columns = changeColumns(data.left, data.right);
         return (
           <Stack>
-            <AnchorLink to="/runs" size="sm">
-              ← Run records
-            </AnchorLink>
+            {mission && (
+              <AnchorLink to="/missions/$mission" params={{ mission }} size="sm" ff="monospace">
+                ← {mission}
+              </AnchorLink>
+            )}
             <Group justify="space-between">
               <Title order={3} ff="monospace">
                 {data.left} ↔ {data.right}

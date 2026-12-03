@@ -115,7 +115,7 @@ def test_a_real_missions_runs_are_found_and_the_experiments_without_one_counted(
     assert all(item["gpus"] == 0 and item["gpu_hours"] == 0 and not item["open_ended"] for item in found["runs"])
     assert (found["experiments_with_runs"], found["experiment_count"]) == (2, 2)
 
-    runs, _ = list_runs(root)
+    runs, _ = list_runs(batch_dir / "run_records")
     for each in runs:                                                   # as if it ran on a host not synced
         if each.launch.get("task") == "cpu/seeds/001":
             shutil.rmtree(each.directory)

@@ -42,3 +42,13 @@ test("the missions to fetch are those a not_fetched refusal locates in the reque
   expect(missionsToFetch(refusal("not_fetched", [problem(["mission", 9]), problem(["run", 0])]), missions)).toEqual([]);
   expect(missionsToFetch(null, missions)).toEqual([]);
 });
+
+test("experiments picked are compared alone, beside the whole of the other missions", () => {
+  const one = comparisonSearch({ mission: "a", experiment: ["a/run/x/000", "z/run/x/000"] });
+  expect(one.experiment).toEqual(["a/run/x/000"]);                     // of a mission not compared: dropped
+  expect(comparisonQuery(one).include).toEqual(["run/x/000", "run/x/000/session_*"]);
+  const two = comparisonSearch({ mission: ["a", "b"], experiment: "a/run/x/000" });
+  expect(comparisonQuery(two).include).toEqual(["a/run/x/000", "a/run/x/000/session_*", "b/*"]);
+  expect(comparisonQuery(comparisonSearch({ mission: "a" }))).not.toHaveProperty("include");
+  expect(comparisonSearch({ mission: "a", run: "r", experiment: "a/x" }).experiment).toBeUndefined();
+});

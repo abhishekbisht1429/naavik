@@ -265,6 +265,24 @@ class EnvSettings:
     conda_packages: tuple[str, ...] = ()
     conda_run: bool = False
     bootstrap_python: str | None = None
+    #: The conda program (an absolute path); None: `conda`, on PATH.
+    conda_executable: str | None = None
+
+    @property
+    def conda(self) -> str:
+        return self.conda_executable or "conda"
+
+    @property
+    def build_tools(self) -> tuple[str, ...]:
+        """The programs building this environment needs on the host."""
+        if self.existing is not None:
+            return ()
+        tools = []
+        if self.backend == "conda" or (self.python_source == "conda" and not self.bootstrap_python):
+            tools.append(self.conda)
+        if self.python_source == "uv" and not self.bootstrap_python:
+            tools.append("uv")
+        return tuple(tools)
 
 
 @dataclass(frozen=True)
@@ -551,14 +569,19 @@ def _python_environment(reader: _Reader, local: bool, where, problems: Problems)
     earlier = isinstance(raw, EarlierForm)
     raw = raw if raw is not None else {}
     if kind == "existing":
-        existing = _Reader(raw, at, problems, {"path", "activate_with_conda_run"})
+        existing = _Reader(raw, at, problems, {"path", "activate_with_conda_run", "conda_executable"})
+        conda_run = existing.boolean("activate_with_conda_run", False)
+        executable = existing.absolute_path("conda_executable")
+        if executable is not None and not conda_run:
+            existing._add(f"{at}.conda_executable has no effect without activate_with_conda_run: true",
+                          _INVALID, "conda_executable")
         return (EnvSettings(existing=_existing_environment(existing, local, where, problems),
-                            conda_run=existing.boolean("activate_with_conda_run", False)), *nothing[1:])
+                            conda_run=conda_run, conda_executable=executable), *nothing[1:])
     allowed = {"directory", "build_on", "shell_commands_before_build"}
     if kind == "venv":
         allowed |= {"base_python"} | ({"bootstrap_interpreter", "activate_with_conda_run"} if earlier else set())
     else:
-        allowed |= {"bootstrap_interpreter", "activate_with_conda_run"}
+        allowed |= {"bootstrap_interpreter", "activate_with_conda_run", "conda_executable"}
         allowed |= {"conda_packages", "interpreter_from", "site_interpreter"} if earlier else set()
     built = _Reader(raw, at, problems, allowed)
     source, identity, bootstrap = "conda", None, built.string("bootstrap_interpreter")
@@ -581,7 +604,8 @@ def _python_environment(reader: _Reader, local: bool, where, problems: Problems)
     env = EnvSettings(
         backend=kind, python_source=source, site_python_identity=identity,
         conda_packages=built.strings("conda_packages"),
-        conda_run=built.boolean("activate_with_conda_run", False), bootstrap_python=bootstrap)
+        conda_run=built.boolean("activate_with_conda_run", False), bootstrap_python=bootstrap,
+        conda_executable=built.absolute_path("conda_executable") if kind == "conda" else None)
     # Required when it is written so; a host in the earlier form without one
     # can still be read (and says so when it is launched on).
     directory = built.absolute_path("directory", required=not earlier)

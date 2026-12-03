@@ -17,7 +17,7 @@ import json
 import socket
 
 from naavik.launcher import task_module
-from naavik.launcher.compile.plan import Artifact, ExecutionPlan
+from naavik.launcher.compile.plan import Artifact, ExecutionContext, ExecutionPlan
 from naavik.launcher.errors import HpcError
 from naavik.launcher.ports import Owner
 from naavik.launcher.remote import runtime
@@ -65,6 +65,29 @@ def identity_block(identity: dict) -> str:
     lines = ["base_python:", "  on_host:", "    identity:"]
     lines += [f"      {field}: {json.dumps(identity.get(field))}" for field in IDENTITY_FIELDS]
     return "\n".join(lines)
+
+
+#: Printed when a program is not there: commands before may print too.
+_MISSING = "naavik: not found:"
+
+
+def missing_build_tools(profile, executor) -> list[str]:
+    """What building the host's environment needs and the host does not
+    have, looked for after the shell commands the build runs after. (A
+    command among them that fails is reported by the build itself.)"""
+    from naavik.launcher.compile.compiler import missing_build_tool
+
+    context = ExecutionContext(
+        phase="setup", interpreter="python3", environment=None, working_directory=".", pythonpath=(),
+        set_variables=(), unset_variables=(),
+        hooks=tuple(profile.hooks["common"]) + tuple(profile.hooks["setup"]))
+    problems = []
+    for tool in profile.env.build_tools:
+        result = executor.run(
+            ["sh", "-c", f'command -v "$1" >/dev/null 2>&1 || echo "{_MISSING} $1"', "sh", tool], context)
+        if f"{_MISSING} {tool}" in result.stdout.splitlines():
+            problems.append(missing_build_tool(tool))
+    return problems
 
 
 class EnvironmentCache:

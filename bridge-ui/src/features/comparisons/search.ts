@@ -7,7 +7,10 @@ import type { ApiError } from "../../api/client";
 export interface ComparisonSearch {
   /** Missions, by id. */
   mission: string[];
-  /** Recorded runs, by id or its start. */
+  /** Only these experiments of their missions (`<mission>/<experiment>`); a
+   * mission with none here: all of its. */
+  experiment?: string[];
+  /** Recorded runs, by id or its start (from an address; the page picks missions). */
   run: string[];
   /** Tags to report, `tag[:min|:max]`; none: every tag. */
   metric: string[];
@@ -33,6 +36,9 @@ export function comparisonSearch(search: Record<string, unknown>): ComparisonSea
     metric: texts(search.metric),
     seed_groups: !(search.seed_groups === false || search.seed_groups === "0" || search.seed_groups === "false"),
   };
+  // Only of the missions compared, and not beside runs (their sessions have no mission's name).
+  const experiment = texts(search.experiment).filter((name) => found.mission.some((mission) => name.startsWith(`${mission}/`)));
+  if (experiment.length && !found.run.length) found.experiment = experiment;
   const curve = texts(search.curve);
   if (curve.length) found.curve = curve;
   const lastN = Number(search.last_n);
@@ -45,6 +51,20 @@ export function hasSources(search: ComparisonSearch): boolean {
   return search.mission.length + search.run.length > 0;
 }
 
+/** The globs of the session ids of the experiments picked: an experiment's
+ * name (and its sessions, when it has several), after its mission's when
+ * several are compared. */
+function included(search: ComparisonSearch): string[] {
+  const picked = search.experiment ?? [];
+  if (!picked.length) return [];
+  const several = search.mission.length > 1;
+  return search.mission.flatMap((mission) => {
+    const mine = picked.filter((name) => name.startsWith(`${mission}/`));
+    if (!mine.length) return [`${mission}/*`];
+    return mine.map((name) => (several ? name : name.slice(mission.length + 1))).flatMap((id) => [id, `${id}/session_*`]);
+  });
+}
+
 /** The query `/comparisons/summary` (and `/curves`) takes for it. */
 export function comparisonQuery(search: ComparisonSearch) {
   return {
@@ -52,6 +72,7 @@ export function comparisonQuery(search: ComparisonSearch) {
     run: search.run,
     metric: search.metric,
     seed_groups: search.seed_groups,
+    ...(search.experiment?.length ? { include: included(search) } : {}),
     ...(search.last_n !== undefined ? { last_n: search.last_n } : {}),
   };
 }

@@ -157,7 +157,7 @@ test("an operation is followed where what it acted on is: its one experiment, it
       summary: sync,
       result: { kind: "sync", hosts: [] },
     }),
-  ).toEqual([{ page: "run-records" }]);
+  ).toEqual([]);
   expect(followedAt({ mission: null, summary: sync, result: null })).toEqual(
     [],
   );

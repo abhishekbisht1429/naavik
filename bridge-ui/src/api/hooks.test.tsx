@@ -84,6 +84,23 @@ test("useStream asks again for what does not exist yet, and starts over for anot
   expect(asked.map((request) => new URL(request.url, "http://x").pathname)).toEqual(["/s", "/s", "/other"]);
 });
 
+test("useStream asks again for what was not found only while it is told to", async () => {
+  const { wrapper, asked } = bridgeWith([
+    json({ code: "not_found", message: "not started", problems: [] }, 404),
+    eventStream(message("events", "c1", { events: [event("a", 1)], reset: false }), message("end", "c1", {})),
+  ]);
+  const { result, rerender } = renderHook(({ retry }) => useStream("/s", types, [] as string[], retry), {
+    wrapper,
+    initialProps: { retry: null as number | null },
+  });
+  await waitFor(() => expect(result.current.error?.code).toBe("not_found"));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(asked).toHaveLength(1);
+  rerender({ retry: 20 });
+  await waitFor(() => expect(result.current.state).toEqual(["a"]));
+  expect(asked).toHaveLength(2);
+});
+
 test("useStream without an address opens nothing", () => {
   const { wrapper, asked } = bridgeWith([]);
   const { result } = renderHook(() => useStream(null, types, ["kept"]), { wrapper });

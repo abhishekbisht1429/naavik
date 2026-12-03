@@ -120,12 +120,13 @@ export interface Streamed<State> {
 export const NOT_FOUND_RETRY_MS = 10_000;
 
 /** A stream's events folded into `State` (`fold` also sees `reset`); `url`
- * null: nothing yet. Opened again when `url` changes. */
+ * null: nothing yet. Opened again when `url` changes; `retryNotFoundMs` null:
+ * what was not found is not asked for again (until it is a number). */
 export function useStream<State>(
   url: string | null,
   fold: (state: State, batch: StreamBatch) => State,
   initial: State,
-  retryNotFoundMs = NOT_FOUND_RETRY_MS,
+  retryNotFoundMs: number | null = NOT_FOUND_RETRY_MS,
 ): Streamed<State> {
   const { token, fetcher } = useBridge();
   // Each opening starts from `initial`: another url is another stream.
@@ -145,8 +146,7 @@ export function useStream<State>(
     setEnded(false);
     setDropped(null);
     if (url === null) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const close = openStream({
+    return openStream({
       url,
       token,
       ...(fetcher ? { fetcher } : {}),
@@ -157,16 +157,16 @@ export function useStream<State>(
       },
       onEnd: () => setEnded(true),
       onDrop: setDropped,
-      onError: (refused) => {
-        setError(refused);
-        if (refused.code === "not_found") timer = setTimeout(askAgain, retryNotFoundMs);
-      },
+      onError: setError,
     });
-    return () => {
-      close();
-      clearTimeout(timer);
-    };
-  }, [url, token, fetcher, asked, retryNotFoundMs]);
+  }, [url, token, fetcher, asked]);
+
+  // Each refusal is another `error`.
+  useEffect(() => {
+    if (error?.code !== "not_found" || retryNotFoundMs === null) return;
+    const timer = setTimeout(askAgain, retryNotFoundMs);
+    return () => clearTimeout(timer);
+  }, [error, retryNotFoundMs]);
 
   return { state, error, dropped, ended };
 }
