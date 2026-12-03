@@ -1088,8 +1088,15 @@ def _expand(manifest, session_of, dialect, problems, chosen=None, files_of=None)
     tasks = []
     for group in manifest.groups:
         where = f"jobs.{group.name}"
-        for problem in dialect.check_resources(group.resources, f"{where}.resources"):
-            problems.add(problem)
+        for problem in dialect.check_resources(group.resources, where):
+            # The check names the job, or one of its keys beside per_experiment.
+            at = Location(path=("jobs", group.name), file_in_text=False)
+            if problem.startswith(f"{where}: "):
+                problems.add(f"{where}.per_experiment{problem[len(where):]}", at=at / "per_experiment")
+            elif problem.startswith(f"{where}.scheduler_options"):
+                problems.add(problem, at=at / "scheduler_options")
+            else:
+                problems.add(problem)
         array_index = 0
         for recipe_index, experiment in enumerate(group.experiments):
             e_where = f"{where}.recipes[{experiment.name}]"
