@@ -11347,6 +11347,20 @@
               }
             ],
             "title": "Command"
+          },
+          "default": {
+            "title": "Default"
+          },
+          "unset_means": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unset Means"
           }
         },
         "type": "object",
@@ -11357,7 +11371,9 @@
           "value",
           "reason",
           "example",
-          "command"
+          "command",
+          "default",
+          "unset_means"
         ],
         "title": "SettingEntryView",
         "description": "An entry (`settings.Entry`); one that is not `editable` says why, and\nhow it is changed by hand."

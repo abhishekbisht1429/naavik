@@ -86,14 +86,16 @@ function ByHand({ entry, file, host, onCheck }: { entry: Entry; file: string; ho
 function EntryField({ entry, text, problem, onText }: { entry: Entry; text: string; problem: string | undefined; onText: (text: string) => void }) {
   const field = fieldOf(entry.path);
   const common = { label: field.label, description: field.help, error: problem, "aria-label": field.label };
+  // What holds while it is empty: the value itself, or what that means.
+  const placeholder = entry.default === null || entry.default === undefined ? entry.unset_means ?? "not set" : textOf(field.kind, entry.default);
   if (typeof field.kind === "object") {
     const choices = text === "" || field.kind.choices.includes(text) ? field.kind.choices : [text, ...field.kind.choices];
-    return <Select {...common} data={choices} value={text === "" ? null : text} clearable placeholder="the default" onChange={(value) => onText(value ?? "")} />;
+    return <Select {...common} data={choices} value={text === "" ? null : text} clearable placeholder={placeholder} onChange={(value) => onText(value ?? "")} />;
   }
   if (field.kind === "lines") {
-    return <Textarea {...common} autosize minRows={2} value={text} placeholder="the default" onChange={(event) => onText(event.currentTarget.value)} />;
+    return <Textarea {...common} autosize minRows={2} value={text} placeholder={placeholder} onChange={(event) => onText(event.currentTarget.value)} />;
   }
-  return <TextInput {...common} value={text} placeholder="the default" onChange={(event) => onText(event.currentTarget.value)} />;
+  return <TextInput {...common} value={text} placeholder={placeholder} onChange={(event) => onText(event.currentTarget.value)} />;
 }
 
 function SettingsFields({

@@ -4246,6 +4246,10 @@ export interface components {
             example: string | null;
             /** Command */
             command: string | null;
+            /** Default */
+            default: unknown;
+            /** Unset Means */
+            unset_means: string | null;
         };
         /**
          * SettingsPlanView

@@ -19,7 +19,7 @@ import difflib
 import hashlib
 import os
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +29,8 @@ from naavik.launcher.actions.hosts import HostSelection, hosts_file_path
 from naavik.launcher.actions.reporting import Reporter
 from naavik.launcher.config.names import hosts_file_from_earlier, project_file_from_earlier
 from naavik.launcher.config.schema import (
+    DEFAULT_SETUP_RESOURCES,
+    DEFAULT_SNAPSHOT_LIMIT,
     HOST_KEYS,
     PROJECT_FILE,
     PROJECT_KEYS,
@@ -44,11 +46,15 @@ from naavik.launcher.names import check_name
 
 @dataclass(frozen=True)
 class Safe:
-    """An entry that may be changed: its keys from the settings' top, and
-    the `scheduler.kind` it is for (None: any)."""
+    """An entry that may be changed: its keys from the settings' top, the
+    `scheduler.kind` it is for (None: any), and what holds where the file
+    does not set it: the value `default`, as the file would write it, or
+    (None: no value stands for it) what `unset_means`."""
 
     path: tuple[str, ...]
     scheduler: str | None = None
+    default: Any = None
+    unset_means: str | None = None
 
 
 @dataclass(frozen=True)
@@ -65,21 +71,21 @@ class ByHand:
 
 
 HOST_SAFE = (
-    Safe(("run_code_from",)),
-    Safe(("scheduler", "gpus"), "builtin"),
-    Safe(("scheduler", "when_gpus_busy"), "builtin"),
-    Safe(("scheduler", "partitions", "gpu_jobs"), "slurm"),
-    Safe(("scheduler", "partitions", "cpu_jobs"), "slurm"),
-    Safe(("scheduler", "max_array_size"), "slurm"),
-    Safe(("scheduler", "sbatch_options", "account"), "slurm"),
-    Safe(("scheduler", "sbatch_options", "qos"), "slurm"),
-    Safe(("environment_build", "on")),
-    Safe(("environment_build", "allocation")),
-    Safe(("data_preparation", "on")),
-    Safe(("data_preparation", "allocation")),
-    Safe(("dataset_delivery",)),
-    Safe(("confirm_uploads_over",)),
-    Safe(("working_tree_untracked_limit",)),
+    Safe(("run_code_from",), default="commit"),
+    Safe(("scheduler", "gpus"), "builtin", default="all"),
+    Safe(("scheduler", "when_gpus_busy"), "builtin", default="wait"),
+    Safe(("scheduler", "partitions", "gpu_jobs"), "slurm", unset_means="none: jobs with GPUs are refused"),
+    Safe(("scheduler", "partitions", "cpu_jobs"), "slurm", unset_means="none: jobs without GPUs are refused"),
+    Safe(("scheduler", "max_array_size"), "slurm", unset_means="required"),
+    Safe(("scheduler", "sbatch_options", "account"), "slurm", unset_means="none: Slurm decides"),
+    Safe(("scheduler", "sbatch_options", "qos"), "slurm", unset_means="none: Slurm decides"),
+    Safe(("environment_build", "on"), default="compute_node"),
+    Safe(("environment_build", "allocation"), default=DEFAULT_SETUP_RESOURCES),
+    Safe(("data_preparation", "on"), default="compute_node"),
+    Safe(("data_preparation", "allocation"), default=DEFAULT_SETUP_RESOURCES),
+    Safe(("dataset_delivery",), unset_means="declared data is not managed"),
+    Safe(("confirm_uploads_over",), default="20G"),
+    Safe(("working_tree_untracked_limit",), default=DEFAULT_SNAPSHOT_LIMIT),
 )
 
 HOST_BY_HAND = (
@@ -102,13 +108,16 @@ HOST_BY_HAND = (
            "local_to_host_paths:\n  /home/me/datasets: /data/me/datasets"),
 )
 
+_NO_LIMIT = "no limit (a Slurm host needs one)"
+_PROJECT_HOST = ("quick_run_defaults", "host")
+
 PROJECT_SAFE = (
-    Safe(("quick_run_defaults", "host")),
-    Safe(("quick_run_defaults", "max_parallel_experiments")),
-    Safe(("quick_run_defaults", "per_experiment", "gpus")),
-    Safe(("quick_run_defaults", "per_experiment", "cpus")),
-    Safe(("quick_run_defaults", "per_experiment", "memory")),
-    Safe(("quick_run_defaults", "per_experiment", "walltime")),
+    Safe(_PROJECT_HOST),     # its default is the hosts file's (`project_settings`)
+    Safe(("quick_run_defaults", "max_parallel_experiments"), unset_means="no limit"),
+    Safe(("quick_run_defaults", "per_experiment", "gpus"), default=0),
+    Safe(("quick_run_defaults", "per_experiment", "cpus"), unset_means=_NO_LIMIT),
+    Safe(("quick_run_defaults", "per_experiment", "memory"), unset_means=_NO_LIMIT),
+    Safe(("quick_run_defaults", "per_experiment", "walltime"), unset_means=_NO_LIMIT),
 )
 
 PROJECT_BY_HAND = (
@@ -148,6 +157,9 @@ class Entry:
     reason: str | None = None
     example: str | None = None
     command: str | None = None
+    #: What holds where the file does not set it (`Safe`).
+    default: Any = None
+    unset_means: str | None = None
 
 
 @dataclass(frozen=True)
@@ -231,7 +243,8 @@ def _entries(raw: Any, safe: Sequence[Safe], by_hand: Sequence[ByHand], keys: fr
     entries = []
     for item in safe:
         is_set, value = _value_at(raw, item.path)
-        entries.append(Entry(".".join(item.path), True, is_set, _plain(value)))
+        entries.append(Entry(".".join(item.path), True, is_set, _plain(value),
+                             default=_plain(item.default), unset_means=item.unset_means))
     for item in by_hand:
         is_set, value = _value_at(raw, item.path)
         entries.append(Entry(".".join(item.path), False, is_set, _plain(value), item.reason, item.example,
@@ -345,15 +358,33 @@ def _read_project(root: str | os.PathLike) -> tuple[Path, str, str, dict]:
     return path, text, sha256, raw
 
 
-def project_settings(root: str | os.PathLike) -> Settings:
-    """The entries of the project file of the repository at `root`."""
+def _default_host(selection: HostSelection | None, report: Reporter | None) -> tuple[Any, str | None]:
+    """(the hosts file's default host, or why there is none to name)."""
+    if selection is None or report is None:
+        return None, "the hosts file's default host"
+    try:
+        path, _, _, raw = _read_hosts(selection, report)
+    except HpcError as error:
+        return None, str(error)
+    name = raw.get("default_host")
+    return name, None if name is not None else f"none: {path} names no default_host"
+
+
+def project_settings(root: str | os.PathLike, selection: HostSelection | None = None,
+                     report: Reporter | None = None) -> Settings:
+    """The entries of the project file of the repository at `root`.
+    `selection`: whose hosts file's default host is said where the project
+    names none."""
     path, _, sha256, raw = _read_project(root)
     try:
         _check_project(raw)
         problem = None
     except HpcError as error:
         problem = str(error)
-    return Settings(str(path), sha256, _entries(raw, PROJECT_SAFE, PROJECT_BY_HAND, PROJECT_KEYS), problem=problem)
+    host, unset_means = _default_host(selection, report)
+    safe = [replace(item, default=host, unset_means=unset_means) if item.path == _PROJECT_HOST else item
+            for item in PROJECT_SAFE]
+    return Settings(str(path), sha256, _entries(raw, safe, PROJECT_BY_HAND, PROJECT_KEYS), problem=problem)
 
 
 def _check_project(raw: Any) -> None:

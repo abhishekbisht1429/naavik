@@ -26,6 +26,10 @@ class SettingEntryView(FromDomain):
     reason: str | None
     example: str | None
     command: str | None
+    #: What holds where the file does not set it: the value, or (None) what
+    #: leaving it out means.
+    default: Any
+    unset_means: str | None
 
 
 class SettingsView(Reported):
@@ -164,11 +168,11 @@ def add_host(body: AddHost, reading: Reading = Depends()) -> Any:
 
 
 @domain_route(router, "/project-settings", SettingsView)
-def project_settings(request: Request):
+def project_settings(request: Request, reading: Reading = Depends()):
     """The project file's entries."""
     from naavik.launcher.actions.settings import project_settings as settings
 
-    return settings(request.app.state.settings.repository)
+    return settings(request.app.state.settings.repository, reading.arguments["selection"], reading.arguments["report"])
 
 
 @router.post("/project-settings/plan", response_model=SettingsPlanView)

@@ -15,7 +15,7 @@ beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
 const entry = (path: string, more: Partial<Model<"SettingEntryView">> = {}): Model<"SettingEntryView"> => ({
-  path, editable: true, is_set: false, value: null, reason: null, example: null, command: null, ...more,
+  path, editable: true, is_set: false, value: null, reason: null, example: null, command: null, default: null, unset_means: null, ...more,
 });
 const HOST: Model<"SettingsView"> = {
   warnings: [], file: "/home/me/.config/naavik/hosts.yaml", sha256: "s1", is_default: false, problem: null,
@@ -156,4 +156,22 @@ test("a value is written as its field's text and read back", () => {
   expect(() => valueOf("lines", "alone")).toThrow("name: value");
   expect(() => valueOf("integer", "1.5")).toThrow("whole number");
   expect(() => valueOf("json", "{")).toThrow("JSON");
+});
+
+test("an empty field shows the value that holds, or what leaving it empty means", async () => {
+  renderAt("/hosts/box/settings", {
+    [`GET ${HOST_PATH}`]: () => json({ ...HOST, entries: [
+      entry("run_code_from", { default: "commit" }),
+      entry("confirm_uploads_over", { default: "20G" }),
+      entry("quick_run_defaults.per_experiment.gpus", { default: 0 }),
+      entry("environment_build.allocation", { default: { walltime: "01:00:00", cpus: 4 } }),
+      entry("quick_run_defaults.max_parallel_experiments", { unset_means: "no limit" }),
+    ] }),
+  });
+  const placeholder = async (label: string) => (await screen.findByLabelText<HTMLInputElement>(label, { selector: "input, textarea" })).placeholder;
+  expect(await placeholder("Run code from")).toBe("commit");
+  expect(await placeholder("Confirm uploads over")).toBe("20G");
+  expect(await placeholder("GPUs per experiment")).toBe("0");
+  expect(await placeholder("Environment build's allocation")).toBe("walltime: 01:00:00\ncpus: 4");
+  expect(await placeholder("Most experiments at once")).toBe("no limit");
 });
