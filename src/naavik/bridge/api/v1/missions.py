@@ -125,6 +125,17 @@ class ExperimentCheckpoint(FromDomain):
     total_iterations: int | None
 
 
+class ExperimentStep(FromDomain):
+    """A step an experiment runs after (`actions.experiments.ExperimentStep`)."""
+
+    step: ExperimentState = Field(validation_alias="row")
+    #: The record it wrote, when there is one.
+    record: dict[str, Any] | None
+    #: Its log, relative to the mission's directory; None when it did not
+    #: run as a job.
+    log: str | None
+
+
 class ExperimentDetail(Reported):
     host: Host
     experiment: ExperimentState = Field(validation_alias="row")
@@ -137,6 +148,8 @@ class ExperimentDetail(Reported):
     config_text: str | None
     attempts: list[Attempt]
     checkpoints: list[ExperimentCheckpoint]
+    #: The steps it runs after, the first to run first.
+    steps: list[ExperimentStep]
 
 
 @domain_route(router, "/missions", MissionList)

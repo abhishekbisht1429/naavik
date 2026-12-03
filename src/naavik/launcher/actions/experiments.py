@@ -526,6 +526,22 @@ def experiment_events(mission: str, experiment: str, *, receipts_dir: Path | Non
 
 
 @dataclass(frozen=True)
+class ExperimentStep:
+    """A step (setup, prepare-...) an experiment runs after."""
+
+    #: Its state (`services.status.Row`), with its record.
+    row: Any
+    #: Its log, relative to the mission's directory; None when it did not
+    #: run as a job.
+    log: str | None
+
+    @property
+    def record(self) -> dict | None:
+        """The record it wrote, when there is one."""
+        return self.row.record
+
+
+@dataclass(frozen=True)
 class ExperimentDetail:
     """One experiment of a launched mission, as its host has it."""
 
@@ -542,6 +558,8 @@ class ExperimentDetail:
     attempts: list
     #: Its complete checkpoints (`services.checkpoints.FoundCheckpoint`).
     checkpoints: list
+    #: The steps it runs after, the first to run first.
+    steps: list[ExperimentStep]
 
     @property
     def record(self) -> dict | None:
@@ -556,7 +574,7 @@ def experiment_detail(mission: str, experiment: str, *, receipts_dir: Path | Non
     experiment."""
     from naavik.launcher.services import control
     from naavik.launcher.services.checkpoints import find_checkpoints
-    from naavik.launcher.services.status import task_rows
+    from naavik.launcher.services.status import steps_before, task_rows
 
     _, data = load_receipt(mission, receipts_dir)
     found = mission_on_host(data, selection, report)
@@ -565,11 +583,14 @@ def experiment_detail(mission: str, experiment: str, *, receipts_dir: Path | Non
         raise NotFound(f"'{experiment}' is not an experiment of this mission "
                        f"(have: {', '.join(sorted(jobs))})")
     live = queued_states(found.scheduler, found.ports.executor, data)
-    row = next(row for row in task_rows(data, found.files, live) if row.name == experiment)
+    rows = {row.name: row for row in task_rows(data, found.files, live)}
+    # An experiment is named <job>/<recipe>/<NNN>.
+    before = steps_before(data["nodes"], f"group-{experiment.split('/', 1)[0]}")
+    steps = [ExperimentStep(rows[name], control.step_log(data, name)) for name in before]
     checkpoints, configs = find_checkpoints(found.ports.executor, data["batch_dir"], [experiment])
-    return ExperimentDetail(found.target, row, configs.get(experiment),
+    return ExperimentDetail(found.target, rows[experiment], configs.get(experiment),
                             configs.texts.get(experiment), jobs[experiment],
-                            checkpoints[experiment])
+                            checkpoints[experiment], steps)
 
 
 @dataclass(frozen=True)

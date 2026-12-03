@@ -2390,6 +2390,8 @@ export interface components {
             attempts: components["schemas"]["Attempt"][];
             /** Checkpoints */
             checkpoints: components["schemas"]["ExperimentCheckpoint"][];
+            /** Steps */
+            steps: components["schemas"]["ExperimentStep"][];
         };
         /** ExperimentDiskUseView */
         ExperimentDiskUseView: {
@@ -2427,6 +2429,19 @@ export interface components {
             config_file: string | null;
             /** Blocked By */
             blocked_by: string | null;
+        };
+        /**
+         * ExperimentStep
+         * @description A step an experiment runs after (`actions.experiments.ExperimentStep`).
+         */
+        ExperimentStep: {
+            step: components["schemas"]["ExperimentState"];
+            /** Record */
+            record: {
+                [key: string]: unknown;
+            } | null;
+            /** Log */
+            log: string | null;
         };
         /**
          * ExtendDone

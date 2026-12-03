@@ -271,20 +271,30 @@ def _no_record_detail(node, group, index, live) -> str:
     return live.ended.get(node["job_ref"]) or f"see logs/{group}/{node['job_ref']}_{index}.out"
 
 
+def steps_before(nodes: dict, node_id: str) -> list[str]:
+    """The steps (receipt nodes) `node_id` runs after, directly or not, each
+    after the ones it runs after itself. None in a receipt from before
+    receipts recorded them."""
+    found: list[str] = []
+    visited = {node_id}
+
+    def visit(current):
+        for step in nodes[current].get("depends_on") or ():
+            if step in nodes and step not in visited:
+                visited.add(step)
+                visit(step)
+                found.append(step)
+
+    visit(node_id)
+    return found
+
+
 def _blocked(row: Row, nodes: dict, steps: dict[str, Row], receipt: dict, node_id: str | None = None) -> Row:
     """`row`, which left no record, as one that never started when a step it
     runs after (directly or not) did not complete; else as it is."""
-    waiting, seen = list(nodes[node_id or row.name].get("depends_on") or ()), set()
-    blocking = None
-    while waiting:
-        step = waiting.pop(0)
-        if step in seen or step not in steps:
-            continue
-        seen.add(step)
-        # The furthest back one is the cause.
-        if _short(steps[step].state) in ("failed", NO_RECORD, "not started", "cancelled"):
-            blocking = steps[step]
-        waiting += nodes[step].get("depends_on") or ()
+    # The earliest one that did not complete is the cause.
+    blocking = next((steps[step] for step in steps_before(nodes, node_id or row.name) if step in steps
+                     and _short(steps[step].state) in ("failed", NO_RECORD, "not started", "cancelled")), None)
     if blocking is None:
         return row
     error = ((blocking.record or {}).get("error") or "").strip().splitlines()

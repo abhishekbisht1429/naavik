@@ -6424,6 +6424,13 @@
             },
             "type": "array",
             "title": "Checkpoints"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ExperimentStep"
+            },
+            "type": "array",
+            "title": "Steps"
           }
         },
         "type": "object",
@@ -6435,7 +6442,8 @@
           "config",
           "config_text",
           "attempts",
-          "checkpoints"
+          "checkpoints",
+          "steps"
         ],
         "title": "ExperimentDetail"
       },
@@ -6559,6 +6567,44 @@
         ],
         "title": "ExperimentState",
         "description": "How one experiment, or setup step, stands (`services.status.Row`)."
+      },
+      "ExperimentStep": {
+        "properties": {
+          "step": {
+            "$ref": "#/components/schemas/ExperimentState"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record"
+          },
+          "log": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "record",
+          "log"
+        ],
+        "title": "ExperimentStep",
+        "description": "A step an experiment runs after (`actions.experiments.ExperimentStep`)."
       },
       "ExtendDone": {
         "properties": {
