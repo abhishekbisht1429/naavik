@@ -42,7 +42,7 @@ function runColumns(mission: string) {
       header: "Run",
       enableSorting: false,
       cell: (cell) => (
-        <AnchorLink to="/runs/$run" params={{ run: cell.getValue() }} ff="monospace" size="sm">
+        <AnchorLink to="/missions/$mission/runs/$run" params={{ mission, run: cell.getValue() }} ff="monospace" size="sm">
           {cell.getValue()}
         </AnchorLink>
       ),

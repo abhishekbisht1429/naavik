@@ -20,9 +20,8 @@ import { missionFilters } from "../features/missions/filters";
 import { MissionPage } from "../features/missions/MissionPage";
 import { MissionsPage } from "../features/missions/MissionsPage";
 import { OperationPage, OperationsPage } from "../features/operations/OperationsPage";
-import { RunDiffPage } from "../features/runs/RunDiffPage";
-import { RunPage } from "../features/runs/RunPage";
-import { RunsPage } from "../features/runs/RunsPage";
+import { MissionRunDiffPage, RunDiffPage } from "../features/runs/RunDiffPage";
+import { MissionRunPage, RunPage } from "../features/runs/RunPage";
 import { HostSettingsPage } from "../features/settings/SettingsForm";
 import { SessionPage } from "../features/sessions/SessionPage";
 import { InPageTab } from "./PageTabs";
@@ -100,8 +99,6 @@ const components = createRoute({
   getParentRoute: () => root, path: "/components", staticData: { title: () => "Components", kind: "components" }, component: ComponentsPage,
 });
 
-const runs = createRoute({ getParentRoute: () => root, path: "/runs", staticData: { title: () => "Run records", kind: "runs" }, component: RunsPage });
-
 const run = createRoute({
   getParentRoute: () => root,
   path: "/runs/$run", staticData: { title: ({ params }) => `Run record · ${params.run}`, kind: "run" },
@@ -110,11 +107,40 @@ const run = createRoute({
   },
 });
 
+const missionRun = createRoute({
+  getParentRoute: () => root,
+  path: "/missions/$mission/runs/$run", staticData: { title: ({ params }) => `Run record · ${params.run}`, kind: "run" },
+  component: function MissionRun() {
+    const { mission: of, run: shown } = missionRun.useParams();
+    return <MissionRunPage mission={of} run={shown} />;
+  },
+});
+
+const diffSearch = (search: Record<string, unknown>): { all_keys?: true } =>
+  search.all_keys === true || search.all_keys === "1" || search.all_keys === "true" ? { all_keys: true } : {};
+
+const missionDiff = createRoute({
+  getParentRoute: () => root,
+  path: "/missions/$mission/runs/$left/diff/$right",
+  staticData: { title: ({ params }) => `Diff · ${params.left} ↔ ${params.right}`, kind: "run-diff" },
+  validateSearch: diffSearch,
+  component: function MissionDiff() {
+    const params = missionDiff.useParams();
+    const navigate = missionDiff.useNavigate();
+    return (
+      <MissionRunDiffPage
+        {...params}
+        allKeys={!!missionDiff.useSearch().all_keys}
+        onAllKeys={(allKeys) => navigate({ search: allKeys ? { all_keys: true } : {} })}
+      />
+    );
+  },
+});
+
 const diff = createRoute({
   getParentRoute: () => root,
   path: "/runs/$left/diff/$right", staticData: { title: ({ params }) => `Diff · ${params.left} ↔ ${params.right}`, kind: "run-diff" },
-  validateSearch: (search: Record<string, unknown>): { all_keys?: true } =>
-    search.all_keys === true || search.all_keys === "1" || search.all_keys === "true" ? { all_keys: true } : {},
+  validateSearch: diffSearch,
   component: function Diff() {
     const { left, right } = diff.useParams();
     const navigate = diff.useNavigate();
@@ -236,7 +262,7 @@ export const routeTree = root.addChildren([
   annotated,
   mission,
   experiment,
-  runs,
+  missionRun, missionDiff,
   run,
   diff,
   compare,

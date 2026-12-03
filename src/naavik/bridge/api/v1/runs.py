@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 
 from naavik.bridge.api.paging import page
-from naavik.bridge.api.v1.routing import FromDomain, Page, Reading, domain_route, run_registry
+from naavik.bridge.api.v1.routing import FromDomain, Page, Reading, Reported, domain_route, run_registry
 
 router = APIRouter(tags=["runs"])
 
@@ -65,7 +65,7 @@ class Change(FromDomain):
     in_right: bool
 
 
-class MissionRunList(FromDomain):
+class MissionRunList(Reported):
     """A mission's runs (`actions.mission_runs.MissionRuns`)."""
 
     items: list[RunSummary]

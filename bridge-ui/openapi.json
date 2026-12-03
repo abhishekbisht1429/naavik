@@ -9038,6 +9038,14 @@
       },
       "MissionRunList": {
         "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/RunSummary"
@@ -9059,6 +9067,7 @@
         },
         "type": "object",
         "required": [
+          "warnings",
           "items",
           "where",
           "problems"

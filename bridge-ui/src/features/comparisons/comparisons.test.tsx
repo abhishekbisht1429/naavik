@@ -59,7 +59,6 @@ function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | und
   const bridge = fakeBridge((url, sent) => {
     if (url.pathname === "/api/v1/meta") return json(META);
     if (url.pathname === "/api/v1/missions") return json({ items: [{ mission: "sweep-1" }, { mission: "sweep-2" }], next_cursor: null, unreachable_hosts: [], warnings: [] });
-    if (url.pathname === "/api/v1/runs") return json({ items: [], next_cursor: null, registry: "/r", problems: [] });
     return answer(url, sent);
   });
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
@@ -80,7 +79,7 @@ const summaries = (sent: Asked[]) => sent.filter((request) => request.url.pathna
 
 test("with nothing picked the page says what to pick and asks nothing", async () => {
   const { sent } = renderAt("/comparisons", () => undefined);
-  expect(await screen.findByText("Pick missions or runs to compare their sessions.")).toBeTruthy();
+  expect(await screen.findByText("Pick missions to compare their sessions.")).toBeTruthy();
   expect(summaries(sent)).toHaveLength(0);
 });
 

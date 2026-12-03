@@ -1051,7 +1051,7 @@ marked `so far`. It says how many of the mission's experiments have a
 run, so one that could not be read is never counted as none. Runs an earlier
 naavik recorded are in the host's own registry and arrive with `naavik runs sync`. `--json` gives each run.
 In the control room, a mission's page has a **Usage** section: its GPU
-time by run (each linking to the run), what is not synced yet, and its disk
+time by run (each linking to the run), which experiments have none, and its disk
 use when you click **Measure its disk use** (read on its host, so only when
 asked).
 

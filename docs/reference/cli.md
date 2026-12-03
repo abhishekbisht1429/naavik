@@ -299,8 +299,8 @@ length in iterations or epochs as the bridge describes a `session_config`),
 **Shared components** (each file's components, their values in short,
 and the sessions and missions using it, by name) and **Launches** (its
 launched missions). A list of config files shows those changed in the last
-week; **Load older** shows the rest. The missions list and the run records
-show those in progress apart, above all of them.
+week; **Load older** shows the rest. The missions list shows
+those in progress apart, above all of them.
 
 The UI is a page in the middle and **tool windows** on its edges, opened
 as they are needed: nothing is open at first, and a strip on each edge
@@ -310,9 +310,7 @@ another edge). On the left **Campaigns** (each campaign, opening its page;
 **New campaign**) and **Components** (the components shared by every
 campaign; **New component**); on the right, the full
 height, **Changes** (a session edit's review: it opens by itself),
-**Operations** and **Run records** (the runs the
-[run registry](../guide/13-run-registry.md) recorded; a mission's
-experiments running now are on its page); at the foot of the left strip
+and **Operations**; at the foot of the left strip
 **Hosts** (each opening its page). Where each is, and which are open,
 is kept in this browser. **Starred & tagged** and **Comparisons**
 are links in the top bar, and its **Theme** button chooses System, Light,
@@ -379,13 +377,12 @@ what it runs after and what runs after it; Resume, Resume or restart
 (those without a checkpoint run again from their config), Extend (the
 overrides, one PATH=VALUE a line, and which finished experiments), Fetch
 and Cancel), an experiment (its live progress and metrics,
-raw output from its last 256 KiB in its **Logs** tab, record, its config file as written on
-its host, attempts, checkpoints), the run records (Sync), a run record, two run records
-compared, sessions compared (`/comparisons?mission=..&run=..&metric=loss:min`: seed groups
+raw output from its last 256 KiB in its **Logs** tab, record, its [runs](../guide/13-run-registry.md#a-missions-runs) (each its page; two compared; a notice when one says otherwise than the mission how it ended), its config file as written on
+its host, attempts, checkpoints), a recorded run of this machine by its address (`/runs/RUN`), sessions compared (`/comparisons?mission=..&experiment=MISSION/EXPERIMENT&metric=loss:min`: seed groups
 with each metric's mean ± std, the sessions with the hyperparameters that differ, a
 metric column ordered best first by its direction, the config they share, problems; the curves of
 the tags picked, a line per session and each seed group's mean with its ±std and min-max
-bands, refreshed while sessions run; a mission's and the picked runs' **Compare sessions**), the session files and the editor of one (`/configs/PATH`: an
+bands, refreshed while sessions run; a mission's **Compare sessions**), the session files and the editor of one (`/configs/PATH`: an
 outline of the session, marking what the edit changed, values from an
 include and problems; a form of the selected part, each value typed from
 its component's schema with its base value, default and reset, a field

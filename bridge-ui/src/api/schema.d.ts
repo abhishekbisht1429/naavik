@@ -3321,6 +3321,11 @@ export interface components {
          * @description A mission's runs (`actions.mission_runs.MissionRuns`).
          */
         MissionRunList: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
             /** Items */
             items: components["schemas"]["RunSummary"][];
             /** Where */

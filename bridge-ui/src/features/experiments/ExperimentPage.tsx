@@ -19,6 +19,7 @@ import { REFRESH_MS } from "../missions/MissionsPage";
 import { foldLive, LIVE_TYPES, type Metrics, NOT_LIVE, valueNames } from "./live";
 import { LivePanel } from "./LivePanel";
 import { RUN, StageLogs, stageLabel, Stages, stagesOf } from "./stages";
+import { ExperimentRuns } from "../runs/MissionRuns";
 import { AnnotationBar } from "../annotations/Annotations";
 
 function metricColumns(names: string[]) {
@@ -183,6 +184,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
               </Tabs.Panel>
               <Tabs.Panel value="record" pt="sm">
                 <Stack>
+                  <ExperimentRuns mission={mission} experiment={{ name: row.name, state: row.state, attempt: row.attempt ?? null, active: isActive(row) }} />
                   <RecordSection title="Run" record={data.record} empty="no record yet: its run has not finished" />
                   {data.steps.map((item) => (
                     <RecordSection key={item.step.name} title={stageLabel(item.step.name)} record={item.record} empty="it wrote no record" />

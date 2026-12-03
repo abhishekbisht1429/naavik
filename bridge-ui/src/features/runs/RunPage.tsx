@@ -1,5 +1,7 @@
-/** One run of the registry: its summary, problems, record, ranks, config,
+/** One run, a mission's or one of this machine's registry: its summary, problems, record, ranks, config,
  * checkpoints and events. */
+
+import type { ReactNode } from "react";
 
 import { Alert, Group, Stack, Tabs, Text, Title } from "@mantine/core";
 
@@ -12,6 +14,7 @@ import { Loading } from "../../ui/Loading";
 import { StateBadge } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";
 import { AnnotationBar } from "../annotations/Annotations";
+import { launchOf } from "./launch";
 
 const checkpointColumn = columnsOf<Model<"RunCheckpoint">>();
 const checkpointColumns = [
@@ -21,20 +24,47 @@ const checkpointColumns = [
 
 export function RunPage({ run }: { run: string }) {
   const detail = useDomain("/api/v1/runs/{run}", { params: { path: { run } } });
+  return <Loading query={detail}>{(data) => <RunRecord data={data} head={<AnnotationBar target={{ run }} />} />}</Loading>;
+}
+
+/** A run of a mission, read on its host. It is annotated through its experiment. */
+export function MissionRunPage({ mission, run }: { mission: string; run: string }) {
+  const detail = useDomain("/api/v1/missions/{mission}/runs/{run}", { params: { path: { mission, run } } });
   return (
     <Loading query={detail}>
-      {(data) => (
+      {(data) => {
+        const { task } = launchOf(data.summary);
+        return (
+          <RunRecord
+            data={data}
+            head={
+              task ? (
+                <AnchorLink to="/missions/$mission/experiments/$" params={{ mission, _splat: task }} size="sm" ff="monospace">
+                  ← {mission} {task}
+                </AnchorLink>
+              ) : (
+                <AnchorLink to="/missions/$mission" params={{ mission }} size="sm" ff="monospace">
+                  ← {mission}
+                </AnchorLink>
+              )
+            }
+          />
+        );
+      }}
+    </Loading>
+  );
+}
+
+function RunRecord({ data, head }: { data: Model<"RunDetail">; head: ReactNode }) {
+  return (
         <Stack>
-          <AnchorLink to="/runs" size="sm">
-            ← Run records
-          </AnchorLink>
+          {head}
           <Group justify="space-between">
             <Title order={3} ff="monospace">
               {data.summary.run_id}
             </Title>
             <StateBadge state={data.summary.state} />
           </Group>
-          <AnnotationBar target={{ run }} />
           <Text size="sm" c="dimmed">
             started {at(data.summary.started)}
             {data.summary.host && <> on {data.summary.host}</>}
@@ -82,7 +112,5 @@ export function RunPage({ run }: { run: string }) {
             </Tabs.Panel>
           </Tabs>
         </Stack>
-      )}
-    </Loading>
   );
 }

@@ -44,11 +44,21 @@ const NOT_STARTED: Model<"ExperimentDetail"> = {
   steps: [{ ...SETUP, step: state("setup", { state: "failed" }), record: null }],
 };
 
+const RUNS: Model<"RunSummary">[] = [
+  ["r2", "failed", NAME, 2] as const, ["r1", "failed", NAME, 1] as const, ["r0", "done", "run/other/000", 1] as const,
+].map(([run_id, runState, task, attempt]) => ({
+  run_id, state: runState, started: "2026-12-03T09:00:00Z", host: "cluster", code: null, launch: { task, attempt },
+}));
+
 function show(detail: Model<"ExperimentDetail">) {
   const bridge = fakeBridge((url) => {
     if (url.pathname === "/api/v1/meta") return json({ naavik_version: "1", api_version: 1, repository: "/r" });
     if (url.pathname === "/api/v1/annotations") return json({ warnings: [], items: [] });
     if (url.pathname === BASE) return json(detail);
+    if (url.pathname === "/api/v1/missions/m/runs") return json({ warnings: [], items: RUNS, where: "cluster:/m/run_records", problems: ["one could not be read"] });
+    if (url.pathname === "/api/v1/missions/m/runs/r2") return json({ summary: RUNS[0], record: {}, events: [], ranks: {}, config: { lr: 0.1 }, checkpoints: [], problems: [] });
+    if (url.pathname === "/api/v1/missions/m/runs/r1/diff/r2")
+      return json({ left: "r1", right: "r2", code: null, config: [{ key: "lr", left: 0.1, right: 0.2, in_left: true, in_right: true }], environment: [], ranks: [], not_compared: [] });
     return json({ code: "not_found", message: "not there", problems: [] }, 404);
   });
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/missions/m/experiments/${NAME}`] }) });
@@ -136,4 +146,24 @@ test("its note's editor shows only when asked for", async () => {
   expect(screen.getByLabelText("Note")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.queryByLabelText("Note")).toBeNull();
+});
+
+test("its record tab lists its runs, says where they disagree with the mission, and compares two", async () => {
+  show(DETAIL);
+  fireEvent.click(await screen.findByRole("tab", { name: "Record" }));
+  const table = await screen.findByRole("table", { name: "Run records" });
+  expect(within(table).queryByText("r0")).toBeNull();                      // another experiment's
+  expect(within(table).getByRole("link", { name: "r2" }).getAttribute("href")).toBe("/missions/m/runs/r2");
+  expect(screen.getByText("the mission says it is done; the run record r2 says failed")).toBeTruthy();
+  expect(screen.getByText("one could not be read")).toBeTruthy();
+  for (const id of ["r1", "r2"]) fireEvent.click(screen.getByLabelText(`compare ${id}`));
+  fireEvent.click(screen.getByRole("link", { name: "Compare" }));
+  expect(within(await screen.findByRole("table", { name: "Config" })).getByText("lr")).toBeTruthy();
+});
+
+test("a run of a mission links back to its experiment", async () => {
+  show(DETAIL);
+  fireEvent.click(await screen.findByRole("tab", { name: "Record" }));
+  fireEvent.click(await screen.findByRole("link", { name: "r2" }));
+  expect((await screen.findByRole("link", { name: `← m ${NAME}` })).getAttribute("href")).toBe(`/missions/m/experiments/${NAME}`);
 });

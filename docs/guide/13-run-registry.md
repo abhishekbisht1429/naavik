@@ -161,6 +161,9 @@ recording off for missions too; a path there is not used for them (the
 experiment's log says so). Without `--mission`, every `naavik runs` command
 reads the registry: direct runs, and missions' from before.
 
+In the control room, an experiment's **Record** tab lists its runs; pick two
+to compare them. Direct runs are listed by `naavik runs list` only.
+
 ## Across machines
 
 Each machine has its own registry of its direct runs. Copy those runs here with:

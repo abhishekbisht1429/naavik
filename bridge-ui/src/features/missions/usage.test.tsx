@@ -89,7 +89,7 @@ test("a mission's page shows its GPU time, what is not synced, and its disk use 
   });
   const hours = await screen.findByRole("table", { name: "GPU time" });
   expect(within(hours).getByText("6.50 (so far: running)")).toBeTruthy();
-  expect(within(hours).getByRole("link", { name: RUN }).getAttribute("href")).toBe(`/runs/${RUN}`);
+  expect(within(hours).getByRole("link", { name: RUN }).getAttribute("href")).toBe(`/missions/${MISSION}/runs/${RUN}`);
   expect(screen.getByText("6.50 GPU-hours")).toBeTruthy();
   expect(screen.getByText("1 experiment has no run here")).toBeTruthy();
 

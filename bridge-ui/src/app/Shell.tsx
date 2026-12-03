@@ -80,7 +80,6 @@ export function NotFound() {
       <Title order={3}>No such page</Title>
       <Text size="sm">
         The control room has <Link to="/campaigns">campaigns</Link>, <Link to="/missions">missions</Link>,{" "}
-        <Link to="/runs">run records</Link>,{" "}
         <Link to="/configs">session files</Link> and <Link to="/operations">operations</Link>; the tool windows on the
         edges open them too.
       </Text>

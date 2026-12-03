@@ -49,12 +49,6 @@ export function FollowLink({
           Open mission
         </ButtonLink>
       );
-    case "run-records":
-      return (
-        <ButtonLink to="/runs" variant={variant} size={size}>
-          Open run records
-        </ButtonLink>
-      );
   }
 }
 

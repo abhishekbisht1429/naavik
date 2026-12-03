@@ -17,7 +17,7 @@ import { Loading } from "../../ui/Loading";
 import { REFRESH_MS } from "../missions/MissionsPage";
 import { OperationAction } from "../operations/OperationAction";
 import { CurvesSection } from "./CurvesSection";
-import { type ComparisonSearch, comparisonQuery, hasSources, missionsToFetch } from "./search";
+import { type ComparisonSearch, comparisonQuery, comparisonSearch, hasSources, missionsToFetch } from "./search";
 import {
   type GroupRow,
   type SessionRow,
@@ -81,12 +81,38 @@ function groupColumns(summary: Summary) {
   ];
 }
 
+/** Which of a mission's experiments to compare; none picked: all. */
+function Experiments({ mission, search, onSearch }: { mission: string } & Searched) {
+  const status = useDomain("/api/v1/missions/{mission}", { params: { path: { mission } } });
+  const chosen = search.experiment ?? [];
+  const mine = chosen.filter((name) => name.startsWith(`${mission}/`)).map((name) => name.slice(mission.length + 1));
+  const names = [...new Set([...mine, ...(status.data?.experiments ?? []).map((item) => item.name)])];
+  return (
+    <MultiSelect
+      label={`Experiments of ${mission}`}
+      placeholder={mine.length ? undefined : "all of them"}
+      error={status.error ? `its experiments could not be read: ${status.error.message}` : undefined}
+      data={names}
+      value={mine}
+      onChange={(picked) =>
+        onSearch(
+          comparisonSearch({
+            ...search,
+            experiment: [...chosen.filter((name) => !name.startsWith(`${mission}/`)), ...picked.map((name) => `${mission}/${name}`)],
+          }),
+        )
+      }
+      searchable
+      clearable
+      miw={240}
+    />
+  );
+}
+
 function Sources({ search, onSearch }: { search: ComparisonSearch; onSearch: (search: ComparisonSearch) => void }) {
   const missions = usePaged("/api/v1/missions", {});
-  const runs = usePaged("/api/v1/runs", {});
   // What is picked stays offered, though it is not on the lists' first pages.
   const missionIds = [...new Set([...search.mission, ...missions.items.map((item) => item.mission)])];
-  const runIds = [...new Set([...search.run, ...runs.items.map((item) => item.run_id)])];
   return (
     <Group align="flex-end" wrap="wrap">
       <MultiSelect
@@ -94,21 +120,24 @@ function Sources({ search, onSearch }: { search: ComparisonSearch; onSearch: (se
         placeholder={search.mission.length ? undefined : "pick missions"}
         data={missionIds}
         value={search.mission}
-        onChange={(mission) => onSearch({ ...search, mission })}
+        onChange={(mission) => onSearch(comparisonSearch({ ...search, mission }))}
         searchable
         clearable
         miw={280}
       />
-      <MultiSelect
-        label="Run records"
-        placeholder={search.run.length ? undefined : "pick run records"}
-        data={runIds}
-        value={search.run}
-        onChange={(run) => onSearch({ ...search, run })}
-        searchable
-        clearable
-        miw={240}
-      />
+      {/* Runs named in the address can be taken out; experiments are picked without them. */}
+      {search.run.length > 0 ? (
+        <MultiSelect
+          label="Run records"
+          data={search.run}
+          value={search.run}
+          onChange={(run) => onSearch({ ...search, run })}
+          clearable
+          miw={240}
+        />
+      ) : (
+        search.mission.map((mission) => <Experiments key={mission} mission={mission} search={search} onSearch={onSearch} />)
+      )}
       <TagsInput
         label="Metrics"
         description="tag, or tag:min / tag:max for its best"
@@ -285,7 +314,7 @@ export function ComparisonsPage({ search, onSearch }: { search: ComparisonSearch
         <Summarized search={search} onSearch={onSearch} />
       ) : (
         <Text size="sm" c="dimmed">
-          Pick missions or runs to compare their sessions.
+          Pick missions to compare their sessions.
         </Text>
       )}
     </Stack>

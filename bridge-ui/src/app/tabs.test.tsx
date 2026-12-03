@@ -153,16 +153,16 @@ test("the open tabs are there again after a reload, and an address from outside 
   const router = renderAt("/hosts");
   await waitFor(() => expect(titles()).toEqual(["Hosts", "Comparisons"]));
   expect(showing()).toBe("Hosts");
-  await router.navigate({ to: "/runs" });
+  await router.navigate({ to: "/operations" });
   await waitFor(() =>
-    expect(titles()).toEqual(["Hosts", "Run records", "Comparisons"]),
+    expect(titles()).toEqual(["Hosts", "Operations", "Comparisons"]),
   );
-  expect(showing()).toBe("Run records");
+  expect(showing()).toBe("Operations");
   await router.navigate({ href: "/comparisons" });
   await waitFor(() => expect(showing()).toBe("Comparisons"));
   expect(titles()).toHaveLength(3);
   router.history.back();
-  await waitFor(() => expect(showing()).toBe("Run records"));
+  await waitFor(() => expect(showing()).toBe("Operations"));
   expect(titles()).toHaveLength(3);
 }, 15_000);
 
@@ -192,7 +192,7 @@ test("the hosts are a panel at the foot of the left strip; the run records are b
   expect(left.map((button) => button.getAttribute("aria-label"))).toEqual(["Campaigns", "Components", "Hosts", "Project settings"]);
   expect(left[2]!.parentElement).not.toBe(left[0]!.parentElement);
   const right = within(screen.getByRole("navigation", { name: "right tool windows" })).getAllByRole("button");
-  expect(right.map((button) => button.getAttribute("aria-label"))).toEqual(["Operations", "Run records"]);
+  expect(right.map((button) => button.getAttribute("aria-label"))).toEqual(["Operations"]);
   fireEvent.click(left[2]!);
   expect(await screen.findByRole("region", { name: "Hosts" })).toBeTruthy();
   fireEvent.click(left[0]!);
