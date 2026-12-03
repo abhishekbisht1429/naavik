@@ -44,6 +44,9 @@ class Row:
     attempt: int | None = None
     #: The record the state was read from, when there is one.
     record: dict | None = None
+    #: The step (setup, prepare-...) that did not complete, so that this
+    #: never started; its log says why.
+    blocked_by: str | None = None
 
     @property
     def in_queue(self) -> bool:
@@ -59,9 +62,11 @@ TERMINAL_STATES = frozenset({"completed", "cancelled", "failed", "timeout", "nod
 #: Active states in which nothing has started yet.
 WAITING_STATES = frozenset({"pending", "requeued", "requeue_hold", "requeue_fed",
                             "resv_del_hold", "special_exit"})
+#: The state of what left the queue and wrote nothing.
+NO_RECORD = "ended without a record"
 #: Task states counted together in summaries ("failed (exit 1)" -> "failed").
 _SUMMARY_ORDER = ("running", "pending", "done", "interrupted", "failed",
-                  "ended without a record", "cancelled")
+                  "not started", "ended without a record", "cancelled")
 
 
 def _variant_text(variant: list) -> str:
@@ -153,7 +158,7 @@ def expand_ranges(live: dict) -> dict:
             if first.isdigit() and (not last or last.isdigit()):
                 for index in range(int(first), int(last or first) + 1):
                     expanded.setdefault(f"{job}_{index}", state)
-    return LiveStates(expanded, getattr(live, "details", None))
+    return LiveStates(expanded, getattr(live, "details", None), getattr(live, "ended", None))
 
 
 def _live_row(name: str, values: str, live: dict, key: str, suffix: str = "") -> Row:
@@ -212,8 +217,7 @@ def _attempt_row(task, values, group, index, attempt, node, record, live,
     if node.get("job_ref") in live:
         return _live_row(task, values, live, node["job_ref"], suffix)
     if node["status"] == "submitted":
-        return Row(task, values, "ended without a record",
-                   f"see logs/{group}/{node['job_ref']}_{index}.out{suffix}")
+        return Row(task, values, NO_RECORD, _no_record_detail(node, group, index, live) + suffix)
     return Row(task, values, node["status"], suffix.strip(" ()"))
 
 
@@ -235,9 +239,13 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
             continue
         if record:
             state, detail = _record_state(record)
+        elif node["status"] == "submitted":
+            state, detail = NO_RECORD, live.ended.get(node.get("job_ref")) or f"see logs/{node_id}/{node['job_ref']}.out"
         else:
             state, detail = node["status"], ""
         rows.append(Row(node_id, "", state, detail, record=record))
+    steps = {row.name: row for row in rows}
+    rows = [_blocked(row, nodes, steps, receipt) if row.state == NO_RECORD else row for row in rows]
     for node_id, node in nodes.items():
         if not _is_group(node_id, node):
             continue
@@ -249,11 +257,42 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
         for line in table.splitlines()[1:]:
             start = len(rows)
             _task_row(line, group, files, receipt, attempts, live, node, rows)
+            if rows[start].state == NO_RECORD and (rows[start].attempt or 1) == 1:
+                rows[start] = _blocked(rows[start], nodes, steps, receipt, node_id)
             # A table of 6 columns names each experiment's config file.
             config_file = (line.split("\t")[5:6] or [""])[0] or None
             if config_file:
                 rows[start:] = [dataclasses.replace(row, config_file=config_file) for row in rows[start:]]
     return rows
+
+
+def _no_record_detail(node, group, index, live) -> str:
+    """Why its job ran nothing, when its scheduler says; else where its log is."""
+    return live.ended.get(node["job_ref"]) or f"see logs/{group}/{node['job_ref']}_{index}.out"
+
+
+def _blocked(row: Row, nodes: dict, steps: dict[str, Row], receipt: dict, node_id: str | None = None) -> Row:
+    """`row`, which left no record, as one that never started when a step it
+    runs after (directly or not) did not complete; else as it is."""
+    waiting, seen = list(nodes[node_id or row.name].get("depends_on") or ()), set()
+    blocking = None
+    while waiting:
+        step = waiting.pop(0)
+        if step in seen or step not in steps:
+            continue
+        seen.add(step)
+        # The furthest back one is the cause.
+        if _short(steps[step].state) in ("failed", NO_RECORD, "not started", "cancelled"):
+            blocking = steps[step]
+        waiting += nodes[step].get("depends_on") or ()
+    if blocking is None:
+        return row
+    error = ((blocking.record or {}).get("error") or "").strip().splitlines()
+    reason = f" ({error[-1]})" if error else ""
+    return dataclasses.replace(
+        row, state="not started", blocked_by=blocking.name,
+        detail=f"{blocking.name} {'failed' if _short(blocking.state) == 'failed' else blocking.state}{reason}; "
+               f"see: naavik logs {receipt['batch_id']} {blocking.name}")
 
 
 def _task_row(line, group, files, receipt, attempts, live, node, rows) -> None:
@@ -298,7 +337,7 @@ def _task_state_row(task, values, index, group, record, receipt, attempts, live,
     elif node["status"] in ("cancelled", "unknown", "refused", "cancel failed"):
         state, detail = node["status"], ""
     elif node["status"] == "submitted":
-        state, detail = "ended without a record", f"see logs/{group}/{node['job_ref']}_{index}.out"
+        state, detail = NO_RECORD, _no_record_detail(node, group, index, live)
     else:
         state, detail = node["status"], ""
     rows.append(Row(task, values, state, detail))
@@ -463,14 +502,14 @@ def _phase(receipt: dict, rows: list[Row]) -> str:
 
 
 def _failed_steps(receipt: dict, rows: list[Row]) -> list[str]:
-    return [row.name for row in rows if not is_task(row, receipt) and _short(row.state) == "failed"]
+    return [row.name for row in rows if not is_task(row, receipt) and _short(row.state) in ("failed", NO_RECORD)]
 
 
 def mission_state(receipt: dict, rows: list[Row]) -> str:
     """How a mission stands, as one word: `not_submitted`, `submit_failed`,
     `submit_interrupted`, `needs_reconciliation`, `queued`, `running`, or
     how it finished: `succeeded` (every experiment done), `failed` (an
-    experiment or a step failed, or ended without a record), `cancelled`,
+    experiment or a step failed, ended without a record, or did not start), `cancelled`,
     `interrupted`, or `finished` (anything else)."""
     if unsubmitted := _unsubmitted(receipt):
         return unsubmitted
@@ -478,7 +517,7 @@ def mission_state(receipt: dict, rows: list[Row]) -> str:
     if phase != "finished":
         return phase.replace(" ", "_")
     states = set(experiment_states(receipt, rows))
-    if _failed_steps(receipt, rows) or states & {"failed", "ended without a record"}:
+    if _failed_steps(receipt, rows) or states & {"failed", NO_RECORD, "not started"}:
         return "failed"
     if states == {"done"}:
         return "succeeded"

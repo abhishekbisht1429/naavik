@@ -736,8 +736,8 @@ cancelled (Slurm) or end without running (`host`), and `status` shows it.
 `launch` checks first: each mission named was launched from this machine
 (it has its receipt), on the same host (job references mean nothing on
 another), and none of its experiments ended without succeeding (one
-`failed`, `interrupted`, `cancelled`, or `ended without a record` would
-never let it run: resume or fix it first). A mission that has ended
+`failed`, `interrupted`, `cancelled`, `not started`, or `ended without a
+record` would never let it run: resume or fix it first). A mission that has ended
 successfully is waited for by nothing. The receipt records what it waited
 for (`after`: each mission and its jobs).
 
@@ -868,7 +868,8 @@ Experiment states:
 | `done` | exited 0 | its run directory |
 | `failed (exit N)` | exited non-zero | the last line of the error |
 | `interrupted` | stopped by the early-stop signal before the time limit, or by `scancel --signal=USR1` | |
-| `ended without a record` | the job ended without writing its record: killed for memory or time, or the node failed | the log to read |
+| `ended without a record` | the job (a step's too) ended without writing its record: killed for memory or time, the node failed, or a command before it failed | the log to read, or the builtin scheduler's own reason |
+| `not started` | a step it waits for (`setup`, `prepare-...`) did not complete, so it never ran; `resume` has nothing to continue: correct the cause and launch again | the step, its error, and the `naavik logs MISSION STEP` that shows its log |
 | `cancelled` | cancelled before it ran (for example, its environment build failed) | |
 | `built`, `already ready`, `prepared`, `ran on login` | (steps) the environment or data step's outcome | its location |
 

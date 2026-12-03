@@ -676,7 +676,7 @@ class MissionFailures:
 def _failed(state: str) -> bool:
     from naavik.launcher.services.status import TERMINAL_STATES
 
-    return (state.startswith("failed") or state == "ended without a record"
+    return (state.startswith("failed") or state in ("ended without a record", "not started")
             or state in TERMINAL_STATES - {"completed", "cancelled"})
 
 

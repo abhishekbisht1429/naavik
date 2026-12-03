@@ -111,6 +111,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
     }),
     foldLive,
     NOT_LIVE,
+    detail.data && !isActive(detail.data.experiment) ? null : NOT_FOUND_RETRY_MS,
   );
   return (
     <Loading query={detail}>
@@ -137,7 +138,11 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
               {warning}
             </Text>
           ))}
-          <LivePanel live={live} retrySeconds={NOT_FOUND_RETRY_MS / 1000} />
+          <LivePanel
+            live={live}
+            retrySeconds={NOT_FOUND_RETRY_MS / 1000}
+            ended={isActive(data.experiment) ? null : [data.experiment.state, data.experiment.detail].filter(Boolean).join(": ")}
+          />
           <Tabs defaultValue="metrics" keepMounted={false}>
             <Tabs.List>
               <Tabs.Tab value="metrics">Metrics ({live.state.metrics.length})
@@ -160,7 +165,12 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
             </Tabs.Panel>
             <Tabs.Panel value="logs" pt="sm">
               {/* Its output: read only while this tab shows. */}
-              {data.attempts.length > 0 ? (
+              {data.experiment.blocked_by ? (
+                <Stack gap="xs">
+                  <Text size="sm">It never started: this is the log of {data.experiment.blocked_by}, which did not complete.</Text>
+                  <Output mission={mission} experiment={data.experiment.blocked_by} attempts={[]} />
+                </Stack>
+              ) : data.attempts.length > 0 ? (
                 <Output
                   mission={mission}
                   experiment={experiment}

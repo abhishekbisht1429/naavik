@@ -46,7 +46,7 @@ function missionStatus(status: string, active: boolean) {
     host: { transport: "local", name: "this-machine" },
     problem: null,
     experiments: [{ name: "run/seeds/000", values: "", variant: null, state: active ? "running" : "completed", detail: "",
-                    attempt: 1, live: active, in_queue: active, waiting: null, config_file: null }],
+                    attempt: 1, live: active, in_queue: active, waiting: null, config_file: null, blocked_by: null }],
     steps: [],
   };
 }

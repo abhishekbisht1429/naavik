@@ -6530,6 +6530,17 @@
               }
             ],
             "title": "Config File"
+          },
+          "blocked_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked By"
           }
         },
         "type": "object",
@@ -6543,7 +6554,8 @@
           "live",
           "in_queue",
           "waiting",
-          "config_file"
+          "config_file",
+          "blocked_by"
         ],
         "title": "ExperimentState",
         "description": "How one experiment, or setup step, stands (`services.status.Row`)."

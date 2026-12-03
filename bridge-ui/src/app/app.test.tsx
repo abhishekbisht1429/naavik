@@ -52,7 +52,7 @@ function experiment(name: string, overrides: Partial<Model<"ExperimentState">> =
     live: true,
     in_queue: true,
     waiting: null,
-    config_file: null,
+    config_file: null, blocked_by: null,
     ...overrides,
   };
 }
@@ -191,6 +191,29 @@ test("an experiment whose session has not started waits for it", async () => {
   expect(screen.getByText(/has not started a session on cluster yet\. Asked again every 10 s\./)).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
   expect(await screen.findByText("not submitted yet: no output")).toBeTruthy();
+});
+
+test("an experiment that ended before its session started says so, with the log of the step it waited for", async () => {
+  const experimentState = experiment("probes/frozen/001", {
+    state: "not started",
+    in_queue: false,
+    detail: "setup failed (conda create exited 1); see: naavik logs sweep-1 setup",
+    blocked_by: "setup",
+  });
+  const asked: string[] = [];
+  renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) => {
+    asked.push(url.pathname);
+    if (url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001") return json({ ...DETAIL, experiment: experimentState });
+    return url.pathname.endsWith("/events") || url.pathname.endsWith("/output")
+      ? json({ code: "not_found", message: "not there", problems: [] }, 404)
+      : undefined;
+  });
+  expect(await screen.findByText("It ended before its session started")).toBeTruthy();
+  expect(screen.getByText(/^not started: setup failed \(conda create exited 1\)/)).toBeTruthy();
+  expect(screen.queryByText("Waiting for its session to start")).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
+  expect(await screen.findByText(/this is the log of setup/)).toBeTruthy();
+  await waitFor(() => expect(asked.some((path) => path.endsWith("/experiments/setup/output"))).toBe(true));
 });
 
 test("an experiment's session events show its progress, metrics and output", async () => {

@@ -567,6 +567,16 @@ def live_states(refs=None):
     return states
 
 
+def ended_reasons(refs):
+    """{ref: why it ran nothing} of the finished jobs among `refs` that say."""
+    found = {}
+    for ref in refs:
+        data = read_job(job_dir(ref), ref) or {}
+        if data.get("final") and data.get("error"):
+            found[ref] = data["error"]
+    return found
+
+
 def live_details(refs=None):
     """{ref_index: why it waits} of the pending elements of live runners
     that say (jobs written before runners recorded it say nothing)."""
@@ -681,7 +691,8 @@ def main(argv=None):
         # The launcher passes this program itself (`python3 -c`), so it reads
         # the shape it prints, whatever runner wrote the job files.
         print(json.dumps({"states": live_states(argv or None),
-                          "details": live_details(argv or None)}, sort_keys=True))
+                          "details": live_details(argv or None),
+                          "ended": ended_reasons(argv)}, sort_keys=True))
         return 0
     if command == "cancel":
         print(request_cancel(argv[0], [int(i) for i in argv[1:]]))

@@ -21,7 +21,15 @@ function Figure({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function LivePanel({ live, retrySeconds }: { live: Streamed<Live>; retrySeconds: number }) {
+/** `ended`: how it ended, where it has (its session will not start). */
+export function LivePanel({ live, retrySeconds, ended }: { live: Streamed<Live>; retrySeconds: number; ended: string | null }) {
+  if (live.error?.code === "not_found" && ended !== null) {
+    return (
+      <Alert color="red" title="It ended before its session started">
+        <Text size="sm">{ended}</Text>
+      </Alert>
+    );
+  }
   if (live.error?.code === "not_found") {
     return (
       <Alert color="gray" title="Waiting for its session to start" icon={<Loader size="xs" />}>

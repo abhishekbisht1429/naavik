@@ -94,6 +94,8 @@ class ExperimentState(FromDomain):
     in_queue: bool
     waiting: str | None
     config_file: str | None
+    #: The step that did not complete, so that it never started.
+    blocked_by: str | None
 
 
 class MissionStatus(Reported):
