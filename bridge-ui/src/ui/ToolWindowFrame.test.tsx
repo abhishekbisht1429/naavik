@@ -8,9 +8,9 @@ import { IconFileSettings, IconListDetails, IconTerminal2 } from "@tabler/icons-
 import { type ToolWindow, ToolWindowFrame, useToolWindowContent } from "./ToolWindowFrame";
 
 const WINDOWS: ToolWindow[] = [
-  { id: "sessions", title: "Sessions", icon: IconFileSettings, edge: "left", render: () => <p>the sessions</p> },
-  { id: "logs", title: "Logs", icon: IconTerminal2, edge: "right", contextual: true },
-  { id: "runs", title: "Runs", icon: IconListDetails, edge: "bottom", render: () => <p>the runs</p> },
+  { id: "sessions", title: "Sessions", icon: IconFileSettings, corner: "left-top", render: () => <p>the sessions</p> },
+  { id: "logs", title: "Logs", icon: IconTerminal2, corner: "right-top", contextual: true },
+  { id: "runs", title: "Runs", icon: IconListDetails, corner: "left-bottom", render: () => <p>the runs</p> },
 ];
 
 function Page({ logs }: { logs?: string }) {
@@ -99,11 +99,11 @@ test("Alt and a window's number opens it", () => {
   expect(screen.getByRole("region", { name: "Runs" })).toBeTruthy();
 });
 
-test("a window moved to another edge stays there, as does what is open, in this browser", async () => {
+test("a window moved to another corner stays there, as does what is open, in this browser", async () => {
   renderFrame();
   fireEvent.click(stripeButton("Runs"));
   fireEvent.click(screen.getByRole("button", { name: "Runs options" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Move to the right" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Move to the top right" }));
   expect(within(screen.getByRole("navigation", { name: "right tool windows" })).getByRole("button", { name: "Runs" })).toBeTruthy();
   expect(screen.getByRole("region", { name: "Runs" })).toBeTruthy();
   cleanup();
@@ -114,4 +114,15 @@ test("a window moved to another edge stays there, as does what is open, in this 
 
 test("a tool window used outside a frame says so", () => {
   expect(() => render(<Page logs="x" />)).toThrow("outside the ToolWindowFrame");
+});
+
+test("two windows on a side split it, top above bottom; closing one leaves the other", () => {
+  renderFrame();
+  fireEvent.click(stripeButton("Runs"));
+  expect(screen.queryByRole("separator", { name: "Resize the left windows" })).toBeNull();
+  fireEvent.click(stripeButton("Sessions"));
+  expect(screen.getAllByRole("region").map((box) => box.getAttribute("aria-label"))).toEqual(["Sessions", "Runs"]);
+  expect(screen.getByRole("separator", { name: "Resize the left windows" })).toBeTruthy();
+  fireEvent.click(stripeButton("Sessions"));
+  expect(screen.getAllByRole("region").map((box) => box.getAttribute("aria-label"))).toEqual(["Runs"]);
 });

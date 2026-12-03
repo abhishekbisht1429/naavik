@@ -43,6 +43,26 @@ hosts:
 | `default_host` | no | The host to use without `--host`. With neither, commands stop. |
 | `hosts` | yes | Mapping of host name to its settings. |
 
+## Changing it in the control room
+
+The Hosts window adds a host, and a host's **Settings** changes the entries
+that cannot name a command, a program, a machine or a place to write:
+`run_code_from`; the builtin scheduler's `gpus` and `when_gpus_busy`; Slurm's
+`partitions`, `max_array_size` and, of `sbatch_options`, `account` and `qos`;
+`environment_build`, `data_preparation`, `dataset_delivery`,
+`confirm_uploads_over` and `working_tree_untracked_limit`; and
+`default_host`. The difference in the file is shown before it is saved; the
+rest of the file, comments included, is kept, and a file changed meanwhile is
+not overwritten.
+
+`connection`, `scheduler.kind`, `directories` and a choice of
+`python_environment` are set when a host is added, and later only by hand, as
+are `shell_commands_before`, `local_to_host_paths` and the other
+`sbatch_options`: the page shows each one's value, why, and how to change it.
+
+The gear at the bottom left does the same for the project file's
+`quick_run_defaults`; its other entries are changed by hand.
+
 ## Host keys
 
 | Key | Required | Default | Meaning |

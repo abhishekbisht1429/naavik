@@ -1,0 +1,216 @@
+/** The settings of a host or the project: the safe ones as fields, changed
+ * after their difference in the file is shown; the others as they are, with
+ * how each is changed by hand. */
+
+import { Accordion, Alert, Badge, Button, Checkbox, Code, CopyButton, Group, Modal, Select, Stack, Text, Textarea, TextInput } from "@mantine/core";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+
+import { useDomain, useDomainChange } from "../../api/hooks";
+import type { Model } from "../../api/models";
+import { ErrorPanel } from "../../ui/ErrorPanel";
+import { Loading } from "../../ui/Loading";
+import { TextBlock } from "../../ui/TextBlock";
+import { useUnsavedChanges } from "../../ui/unsaved";
+import { fieldOf, textOf, valueOf } from "./fields";
+
+type Settings = Model<"SettingsView">;
+type Entry = Model<"SettingEntryView">;
+type Change = Model<"SettingChange">;
+type Body = { expected_sha256: string; changes: Change[]; make_default: boolean };
+
+/** Every query that shows what the hosts file or project file says. */
+const SETTINGS_QUERIES = ["/api/v1/hosts", "/api/v1/hosts/{host}/settings", "/api/v1/hosts/{host}/usage", "/api/v1/project-settings"];
+
+export function useSettingsChanged(): () => void {
+  const queries = useQueryClient();
+  return () => {
+    for (const key of SETTINGS_QUERIES) void queries.invalidateQueries({ queryKey: [key] });
+  };
+}
+
+/** What is about to be written, as the file's difference, to confirm. */
+export function ConfirmChange({ file, diff, saving, onSave, onClose }: { file: string; diff: string; saving: boolean; onSave: () => void; onClose: () => void }) {
+  return (
+    <Modal opened onClose={onClose} title="What will change" size="xl">
+      <Stack>
+        <Code style={{ overflowWrap: "anywhere" }}>{file}</Code>
+        <TextBlock value={diff || "nothing"} />
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>Cancel</Button>
+          <Button onClick={onSave} loading={saving} disabled={diff === ""}>Save</Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+function ByHand({ entry, file, host, onCheck }: { entry: Entry; file: string; host: string | null; onCheck: () => void }) {
+  return (
+    <Accordion.Item value={entry.path}>
+      <Accordion.Control>
+        <Group gap="xs">
+          <Code>{entry.path}</Code>
+          <Text size="xs" c="dimmed">{entry.is_set ? "set" : "not set"}</Text>
+        </Group>
+      </Accordion.Control>
+      <Accordion.Panel>
+        <Stack gap="xs">
+          {entry.is_set && <TextBlock value={entry.value} />}
+          <Text size="sm">{entry.reason}</Text>
+          <Text size="sm">
+            To change it, edit <Code style={{ overflowWrap: "anywhere" }}>{file}</Code>
+            {host ? <>, under <Code>hosts: {host}:</Code></> : null}
+            {entry.example ? ", for example:" : "."}
+          </Text>
+          {entry.example && <TextBlock value={entry.example} />}
+          {entry.command && (
+            <Text size="sm">
+              This prints the value: <Code>{entry.command}</Code>
+            </Text>
+          )}
+          <Group gap="xs">
+            {entry.example && (
+              <CopyButton value={entry.example}>
+                {({ copied, copy }) => <Button size="compact-xs" variant="default" onClick={copy}>{copied ? "Copied" : "Copy the example"}</Button>}
+              </CopyButton>
+            )}
+            <Button size="compact-xs" variant="default" onClick={onCheck}>Check again</Button>
+          </Group>
+        </Stack>
+      </Accordion.Panel>
+    </Accordion.Item>
+  );
+}
+
+function EntryField({ entry, text, problem, onText }: { entry: Entry; text: string; problem: string | undefined; onText: (text: string) => void }) {
+  const field = fieldOf(entry.path);
+  const common = { label: field.label, description: field.help, error: problem, "aria-label": field.label };
+  if (typeof field.kind === "object") {
+    const choices = text === "" || field.kind.choices.includes(text) ? field.kind.choices : [text, ...field.kind.choices];
+    return <Select {...common} data={choices} value={text === "" ? null : text} clearable placeholder="the default" onChange={(value) => onText(value ?? "")} />;
+  }
+  if (field.kind === "lines") {
+    return <Textarea {...common} autosize minRows={2} value={text} placeholder="the default" onChange={(event) => onText(event.currentTarget.value)} />;
+  }
+  return <TextInput {...common} value={text} placeholder="the default" onChange={(event) => onText(event.currentTarget.value)} />;
+}
+
+function SettingsFields({
+  settings,
+  host,
+  plan,
+  save,
+  onDirty,
+  onCheck,
+}: {
+  settings: Settings;
+  host: string | null;
+  plan: { mutate: (body: Body) => void; data?: Model<"SettingsPlanView"> | undefined; error: Parameters<typeof ErrorPanel>[0]["error"] | null; isPending: boolean; reset: () => void };
+  save: { mutate: (body: Body) => void; error: Parameters<typeof ErrorPanel>[0]["error"] | null; isPending: boolean };
+  onDirty: (dirty: boolean) => void;
+  onCheck: () => void;
+}) {
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  const [makeDefault, setMakeDefault] = useState(false);
+  const editable = settings.entries.filter((entry) => entry.editable);
+  const byHand = settings.entries.filter((entry) => !entry.editable);
+  const problems: Record<string, string> = {};
+  const changes: Change[] = [];
+  for (const entry of editable) {
+    const text = texts[entry.path];
+    const { kind } = fieldOf(entry.path);
+    if (text === undefined || text === textOf(kind, entry.value)) continue;
+    if (text.trim() === "") {
+      if (entry.is_set) changes.push({ path: entry.path, remove: true, value: null });
+      continue;
+    }
+    try {
+      changes.push({ path: entry.path, value: valueOf(kind, text), remove: false });
+    } catch (error) {
+      problems[entry.path] = (error as Error).message;
+    }
+  }
+  const wrong = Object.keys(problems).length > 0;
+  const dirty = changes.length > 0 || wrong || makeDefault;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  useEffect(() => () => onDirty(false), [onDirty]);
+  const body: Body = { expected_sha256: settings.sha256, changes, make_default: makeDefault };
+  return (
+    <Stack>
+      {settings.problem && (
+        <Alert color="yellow" title="It is not accepted as it is">
+          <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>{settings.problem}</Text>
+        </Alert>
+      )}
+      {editable.map((entry) => (
+        <EntryField key={entry.path} entry={entry} text={texts[entry.path] ?? textOf(fieldOf(entry.path).kind, entry.value)} problem={problems[entry.path]}
+          onText={(text) => setTexts((all) => ({ ...all, [entry.path]: text }))} />
+      ))}
+      {host !== null && (settings.is_default
+        ? <Group><Badge variant="light">the default host</Badge></Group>
+        : <Checkbox label="Make it the default host" checked={makeDefault} onChange={(event) => setMakeDefault(event.currentTarget.checked)} />)}
+      {plan.error && <ErrorPanel error={plan.error} title="This cannot be saved" />}
+      {save.error && <ErrorPanel error={save.error} title="It was not saved" />}
+      <Group>
+        <Button onClick={() => plan.mutate(body)} disabled={!dirty || wrong} loading={plan.isPending}>Review the change</Button>
+        <Button variant="default" disabled={!dirty} onClick={() => { setTexts({}); setMakeDefault(false); plan.reset(); }}>Undo</Button>
+      </Group>
+      {plan.data && (
+        <ConfirmChange file={plan.data.file} diff={plan.data.diff} saving={save.isPending} onClose={plan.reset}
+          onSave={() => { save.mutate(body); plan.reset(); }} />
+      )}
+      <Text size="sm" fw={600}>Changed by hand</Text>
+      <Text size="xs" c="dimmed">These can make commands run or move where things go, so they are only shown here.</Text>
+      <Accordion variant="contained" multiple>
+        {byHand.map((entry) => <ByHand key={entry.path} entry={entry} file={settings.file} host={host} onCheck={onCheck} />)}
+      </Accordion>
+    </Stack>
+  );
+}
+
+function nothing() {}
+
+export function HostSettingsForm({ host, onDirty = nothing }: { host: string; onDirty?: (dirty: boolean) => void }) {
+  const query = useDomain("/api/v1/hosts/{host}/settings", { params: { path: { host } } }, { refetchOnWindowFocus: false });
+  const plan = useDomainChange("/api/v1/hosts/{host}/settings/plan", { host });
+  const save = useDomainChange("/api/v1/hosts/{host}/settings", { host });
+  const changed = useSettingsChanged();
+  return (
+    <Loading query={query}>
+      {(settings) => (
+        <SettingsFields key={settings.sha256} settings={settings} host={host} plan={plan} onDirty={onDirty} onCheck={() => void query.refetch()}
+          save={{ ...save, mutate: (body) => save.mutate(body, { onSuccess: changed }) }} />
+      )}
+    </Loading>
+  );
+}
+
+export function ProjectSettingsForm() {
+  const query = useDomain("/api/v1/project-settings", {}, { refetchOnWindowFocus: false });
+  const plan = useDomainChange("/api/v1/project-settings/plan");
+  const save = useDomainChange("/api/v1/project-settings");
+  const changed = useSettingsChanged();
+  return (
+    <Loading query={query}>
+      {(settings) => (
+        <SettingsFields key={settings.sha256} settings={settings} host={null} onDirty={nothing} onCheck={() => void query.refetch()}
+          plan={{ ...plan, mutate: ({ expected_sha256, changes }) => plan.mutate({ expected_sha256, changes }) }}
+          save={{ ...save, mutate: ({ expected_sha256, changes }) => save.mutate({ expected_sha256, changes }, { onSuccess: changed }) }} />
+      )}
+    </Loading>
+  );
+}
+
+/** A host's settings as a page: leaving it with changes not saved asks first. */
+export function HostSettingsPage({ host }: { host: string }) {
+  const [dirty, setDirty] = useState(false);
+  const leaving = useUnsavedChanges(dirty);
+  return (
+    <Stack maw={720}>
+      <Text size="lg" fw={600}>Settings of <Code fz="inherit">{host}</Code></Text>
+      {leaving}
+      <HostSettingsForm host={host} onDirty={setDirty} />
+    </Stack>
+  );
+}

@@ -193,10 +193,10 @@ export function useDomainPost<P extends PostPath>(path: P, body: PostBody<P> | n
   });
 }
 
-/** A POST route that changes something. */
-export function useDomainChange<P extends PostPath>(path: P) {
+/** A POST route that changes something (`params`: its address's). */
+export function useDomainChange<P extends PostPath>(path: P, params: Record<string, string> = {}) {
   const { client } = useBridge();
-  return useMutation<PostData<P>, ApiError, PostBody<P>>({ mutationFn: (body) => post(client, path, { body }) });
+  return useMutation<PostData<P>, ApiError, PostBody<P>>({ mutationFn: (body) => post(client, path, { body, params: { path: params } }) });
 }
 
 /** The kinds of operation the bridge prepares (`/operations/{kind}/prepare`). */

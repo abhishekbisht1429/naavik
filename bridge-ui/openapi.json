@@ -1633,6 +1633,351 @@
         }
       }
     },
+    "/api/v1/hosts/{host}/settings": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Host Settings",
+        "description": "Host `host`'s entries of the hosts file.",
+        "operationId": "host_settings_api_v1_hosts__host__settings_get",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Host"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Save Host Settings",
+        "description": "Change host `host`.",
+        "operationId": "save_host_settings_api_v1_hosts__host__settings_post",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Host"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostChanges"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsSaved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hosts/{host}/settings/plan": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Plan Host Settings",
+        "description": "What changing host `host` would write; nothing is written.",
+        "operationId": "plan_host_settings_api_v1_hosts__host__settings_plan_post",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Host"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostChanges"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsPlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/new-host/plan": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Plan Host",
+        "description": "What adding a host would write; nothing is written.",
+        "operationId": "plan_host_api_v1_new_host_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewHostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsPlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/new-host": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Add Host",
+        "description": "Add a host to the hosts file as it was when the addition was planned.",
+        "operationId": "add_host_api_v1_new_host_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddHost"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsSaved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/project-settings": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Project Settings",
+        "description": "The project file's entries.",
+        "operationId": "project_settings_api_v1_project_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Save Project Settings",
+        "description": "Change the project file.",
+        "operationId": "save_project_settings_api_v1_project_settings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsSaved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/project-settings/plan": {
+      "post": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Plan Project Settings",
+        "description": "What changing the project file would write; nothing is written.",
+        "operationId": "plan_project_settings_api_v1_project_settings_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsPlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/catalog/components": {
       "get": {
         "tags": [
@@ -4021,6 +4366,30 @@
   },
   "components": {
     "schemas": {
+      "AddHost": {
+        "properties": {
+          "host": {
+            "$ref": "#/components/schemas/NewHostRequest"
+          },
+          "expected_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "host",
+          "expected_sha256"
+        ],
+        "title": "AddHost"
+      },
       "AfterMissionView": {
         "properties": {
           "mission": {
@@ -6806,6 +7175,55 @@
         "title": "Host",
         "description": "A machine missions run on (`launcher.ports.targets.Target`)."
       },
+      "HostChanges": {
+        "properties": {
+          "expected_sha256": {
+            "type": "string",
+            "title": "Expected Sha256"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/SettingChange"
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "make_default": {
+            "type": "boolean",
+            "title": "Make Default",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_sha256",
+          "changes"
+        ],
+        "title": "HostChanges"
+      },
+      "HostDirectories": {
+        "properties": {
+          "missions": {
+            "type": "string",
+            "title": "Missions"
+          },
+          "python_environments": {
+            "type": "string",
+            "title": "Python Environments"
+          },
+          "datasets": {
+            "type": "string",
+            "title": "Datasets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "missions",
+          "python_environments",
+          "datasets"
+        ],
+        "title": "HostDirectories"
+      },
       "HostEntryView": {
         "properties": {
           "name": {
@@ -8287,6 +8705,57 @@
         ],
         "title": "NewCampaign",
         "description": "A new campaign: `<layout.campaigns>/<name>/campaign.yaml`."
+      },
+      "NewHostRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "ssh": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssh"
+          },
+          "scheduler": {
+            "type": "string",
+            "title": "Scheduler"
+          },
+          "directories": {
+            "$ref": "#/components/schemas/HostDirectories"
+          },
+          "python_environment": {
+            "type": "string",
+            "title": "Python Environment"
+          },
+          "max_array_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Array Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "ssh",
+          "scheduler",
+          "directories",
+          "python_environment"
+        ],
+        "title": "NewHostRequest",
+        "description": "A host to add (`settings.NewHost`)."
       },
       "NewMission": {
         "properties": {
@@ -10598,6 +11067,216 @@
         ],
         "title": "SessionText",
         "description": "A whole session as YAML text (as the editor's YAML view has it),\nedited over `edit`'s base: the overrides `edit` has are not used, the\ntext is the session."
+      },
+      "SettingChange": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "value": {
+            "title": "Value"
+          },
+          "remove": {
+            "type": "boolean",
+            "title": "Remove",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "title": "SettingChange",
+        "description": "Set the entry at `path` to `value`, or take it out (`remove`)."
+      },
+      "SettingChanges": {
+        "properties": {
+          "expected_sha256": {
+            "type": "string",
+            "title": "Expected Sha256"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/SettingChange"
+            },
+            "type": "array",
+            "title": "Changes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_sha256",
+          "changes"
+        ],
+        "title": "SettingChanges",
+        "description": "Changes of the file with content `expected_sha256`."
+      },
+      "SettingEntryView": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "editable": {
+            "type": "boolean",
+            "title": "Editable"
+          },
+          "is_set": {
+            "type": "boolean",
+            "title": "Is Set"
+          },
+          "value": {
+            "title": "Value"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "example": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "editable",
+          "is_set",
+          "value",
+          "reason",
+          "example",
+          "command"
+        ],
+        "title": "SettingEntryView",
+        "description": "An entry (`settings.Entry`); one that is not `editable` says why, and\nhow it is changed by hand."
+      },
+      "SettingsPlanView": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "diff": {
+            "type": "string",
+            "title": "Diff"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "sha256",
+          "diff"
+        ],
+        "title": "SettingsPlanView",
+        "description": "A change before it is made (`settings.SettingsPlan`)."
+      },
+      "SettingsSaved": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "sha256"
+        ],
+        "title": "SettingsSaved"
+      },
+      "SettingsView": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/SettingEntryView"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "file",
+          "sha256",
+          "entries",
+          "is_default",
+          "problem"
+        ],
+        "title": "SettingsView",
+        "description": "The entries of a host or of the project file (`settings.Settings`)."
       },
       "ShareComponentView": {
         "properties": {

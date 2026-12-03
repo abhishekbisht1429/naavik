@@ -1,12 +1,12 @@
 /** The frame of tool windows (`toolWindows`): the main area in the
- * centre, a window docked on each edge that has one open, and the stripes
- * of their buttons. The left and right windows take the full height; the
- * bottom one spans the main area between them.
+ * centre, the windows open at the corners on its sides, and the stripes of
+ * their buttons. A window alone on its side takes the full height; two on
+ * a side share it, the top corner's above the bottom corner's.
  *
  * Minimal, and opened on use: a stripe shows a window that is always there
  * (`contextual` false) or one the open page gives something to show
  * (`useToolWindowContent`); such a window opens by itself the first time it
- * has something, if its edge is free and the user has not closed it. */
+ * has something, if its corner is free and the user has not closed it. */
 
 import { ActionIcon, Box, Group, Menu, Text, Tooltip } from "@mantine/core";
 import {
@@ -25,13 +25,16 @@ import { Group as PanelGroup, Panel, Separator } from "react-resizable-panels";
 
 import {
   closed,
-  type Edge,
-  EDGES,
-  edgeOf,
+  type Corner,
+  CORNER_NAMES,
+  cornerOf,
+  CORNERS,
+  CORNERS_OF,
   moved,
   openedIfFree,
   readLayout,
   saveLayout,
+  type Side,
   type ToolWindowLayout,
   toggled,
 } from "./toolWindows";
@@ -42,9 +45,7 @@ export interface ToolWindow {
   /** What its stripe shows (its title is its name, and its tooltip). */
   icon: ComponentType<{ size?: number | string; stroke?: number | string }>;
   /** Where it docks until the user moves it. */
-  edge: Edge;
-  /** Its icon at the foot of its edge's stripe, apart from the others. */
-  atFoot?: boolean;
+  corner: Corner;
   /** Shown only while a page gives it something to show; else always. */
   contextual?: boolean;
   /** What an always-there window shows. */
@@ -90,8 +91,8 @@ interface FrameState {
   layout: ToolWindowLayout;
   store: ContentStore;
   toggle: (id: string) => void;
-  close: (edge: Edge) => void;
-  move: (id: string, to: Edge) => void;
+  close: (corner: Corner) => void;
+  move: (id: string, to: Corner) => void;
   openIfFree: (id: string) => void;
 }
 
@@ -117,12 +118,12 @@ function useStoreVersion(store: ContentStore): number {
   return useSyncExternalStore(store.subscribe, store.snapshot);
 }
 
-function WindowBox({ window, edge }: { window: ToolWindow; edge: Edge }) {
+function WindowBox({ window, corner }: { window: ToolWindow; corner: Corner }) {
   const { store, toggle, close, move } = useFrame();
   useStoreVersion(store);
   const body = window.contextual ? store.get(window.id) : window.render?.();
   const onKeyDown = (event: ReactKeyboardEvent) => {
-    if (event.key === "Escape" && !event.defaultPrevented) close(edge);
+    if (event.key === "Escape" && !event.defaultPrevented) close(corner);
   };
   return (
     <Box
@@ -144,9 +145,9 @@ function WindowBox({ window, edge }: { window: ToolWindow; edge: Edge }) {
               </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
-              {EDGES.filter((other) => other !== edge).map((other) => (
+              {CORNERS.filter((other) => other !== corner).map((other) => (
                 <Menu.Item key={other} onClick={() => move(window.id, other)}>
-                  Move to the {other}
+                  Move to the {CORNER_NAMES[other]}
                 </Menu.Item>
               ))}
             </Menu.Dropdown>
@@ -163,11 +164,33 @@ function WindowBox({ window, edge }: { window: ToolWindow; edge: Edge }) {
   );
 }
 
-function Stripe({ edges, side }: { edges: Edge[]; side: "left" | "right" }) {
+/** A side's window, or its two, split. */
+function SideWindows({ side, windows }: { side: Side; windows: Record<Corner, ToolWindow | null> }) {
+  const [top, bottom] = CORNERS_OF[side];
+  const topWindow = windows[top];
+  const bottomWindow = windows[bottom];
+  return (
+    <PanelGroup orientation="vertical" id={`naavik-${side}`}>
+      {topWindow && (
+        <Panel id={top} minSize="15%">
+          <WindowBox key={topWindow.id} window={topWindow} corner={top} />
+        </Panel>
+      )}
+      {topWindow && bottomWindow && <Separator aria-label={`Resize the ${side} windows`} style={{ height: 4, background: "var(--mantine-color-default-border)" }} />}
+      {bottomWindow && (
+        <Panel id={bottom} minSize="15%">
+          <WindowBox key={bottomWindow.id} window={bottomWindow} corner={bottom} />
+        </Panel>
+      )}
+    </PanelGroup>
+  );
+}
+
+function Stripe({ side }: { side: Side }) {
   const { windows, layout, store, toggle } = useFrame();
   useStoreVersion(store);
-  const shown = (edge: Edge) =>
-    windows.filter((window) => edgeOf(layout, window.id, window.edge) === edge && (!window.contextual || store.has(window.id)));
+  const shown = (corner: Corner) =>
+    windows.filter((window) => cornerOf(layout, window.id, window.corner) === corner && (!window.contextual || store.has(window.id)));
   return (
     <Box
       component="nav"
@@ -182,10 +205,10 @@ function Stripe({ edges, side }: { edges: Edge[]; side: "left" | "right" }) {
         [side === "left" ? "borderRight" : "borderLeft"]: "1px solid var(--mantine-color-default-border)",
       }}
     >
-      {[false, true].map((foot) => (
-        <Box key={String(foot)} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {edges.flatMap((edge) => shown(edge).filter((window) => (edge === "bottom" || Boolean(window.atFoot)) === foot).map((window) => {
-            const open = layout.open[edge] === window.id;
+      {CORNERS_OF[side].map((corner) => (
+        <Box key={corner} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {shown(corner).map((window) => {
+            const open = layout.open[corner] === window.id;
             const number = windows.indexOf(window) + 1;
             return (
               <Tooltip key={window.id} label={`${window.title} (Alt+${number})`} position={side === "left" ? "right" : "left"} openDelay={300}>
@@ -201,14 +224,14 @@ function Stripe({ edges, side }: { edges: Edge[]; side: "left" | "right" }) {
                 </ActionIcon>
               </Tooltip>
             );
-          }))}
+          })}
         </Box>
       ))}
     </Box>
   );
 }
 
-/** The frame: `windows` on the edges, `children` (the page) in the main
+/** The frame: `windows` at the corners, `children` (the page) in the main
  * area, `header` above it all. */
 export function ToolWindowFrame({ windows, header, children }: { windows: ToolWindow[]; header: ReactNode; children: ReactNode }) {
   const [layout, setLayout] = useState<ToolWindowLayout>(() => readLayout());
@@ -221,8 +244,8 @@ export function ToolWindowFrame({ windows, header, children }: { windows: ToolWi
     });
   }, []);
   const byId = useMemo(() => new Map(windows.map((window) => [window.id, window])), [windows]);
-  const edgeOfId = useCallback(
-    (current: ToolWindowLayout, id: string) => edgeOf(current, id, byId.get(id)?.edge ?? "left"),
+  const cornerOfId = useCallback(
+    (current: ToolWindowLayout, id: string) => cornerOf(current, id, byId.get(id)?.corner ?? "left-top"),
     [byId],
   );
   const frame = useMemo<FrameState>(
@@ -230,12 +253,12 @@ export function ToolWindowFrame({ windows, header, children }: { windows: ToolWi
       windows,
       layout,
       store,
-      toggle: (id) => change((current) => toggled(current, id, edgeOfId(current, id))),
-      close: (edge) => change((current) => closed(current, edge)),
-      move: (id, to) => change((current) => moved(current, id, edgeOfId(current, id), to)),
-      openIfFree: (id) => change((current) => openedIfFree(current, id, edgeOfId(current, id))),
+      toggle: (id) => change((current) => toggled(current, id, cornerOfId(current, id))),
+      close: (corner) => change((current) => closed(current, corner)),
+      move: (id, to) => change((current) => moved(current, id, cornerOfId(current, id), to)),
+      openIfFree: (id) => change((current) => openedIfFree(current, id, cornerOfId(current, id))),
     }),
-    [windows, layout, store, change, edgeOfId],
+    [windows, layout, store, change, cornerOfId],
   );
 
   // Alt+1..9: the window of that number, as IntelliJ.
@@ -252,61 +275,48 @@ export function ToolWindowFrame({ windows, header, children }: { windows: ToolWi
     return () => document.removeEventListener("keydown", onKey);
   }, [windows, store, frame]);
 
-  // A window open on an edge it is no longer on, or one that has nothing
+  // A window open at a corner it is no longer at, or one that has nothing
   // to show now, is not drawn (its place is kept until it has again).
   useStoreVersion(store);
-  const openOn = (edge: Edge): ToolWindow | null => {
-    const window = byId.get(layout.open[edge] ?? "");
-    if (!window || edgeOf(layout, window.id, window.edge) !== edge) return null;
+  const openAt = (corner: Corner): ToolWindow | null => {
+    const window = byId.get(layout.open[corner] ?? "");
+    if (!window || cornerOf(layout, window.id, window.corner) !== corner) return null;
     return window.contextual && !store.has(window.id) ? null : window;
   };
-  const left = openOn("left");
-  const right = openOn("right");
-  const bottom = openOn("bottom");
+  const shown = Object.fromEntries(CORNERS.map((corner) => [corner, openAt(corner)])) as Record<Corner, ToolWindow | null>;
+  const isOpen = (side: Side) => CORNERS_OF[side].some((corner) => shown[corner]);
 
   return (
     <Frame.Provider value={frame}>
       <Box h="100vh" style={{ display: "flex", flexDirection: "column" }}>
         {header}
         <Box style={{ display: "flex", flex: 1, minHeight: 0 }}>
-          <Stripe edges={["left", "bottom"]} side="left" />
+          <Stripe side="left" />
           <PanelGroup orientation="horizontal" id="naavik-frame" style={{ flex: 1, minWidth: 0 }}>
-            {left && (
+            {isOpen("left") && (
               <>
                 <Panel id="left" defaultSize="24%" minSize="12%">
-                  <WindowBox window={left} edge="left" />
+                  <SideWindows side="left" windows={shown} />
                 </Panel>
                 <Separator style={{ width: 4, background: "var(--mantine-color-default-border)" }} />
               </>
             )}
             <Panel id="centre" minSize="30%">
-              <PanelGroup orientation="vertical" id="naavik-centre">
-                <Panel id="main">
-                  {/* What is in it scrolls on its own (each page tab does). */}
-                  <Box component="main" h="100%" style={{ display: "flex", flexDirection: "column", overflow: "hidden" }}>
-                    {children}
-                  </Box>
-                </Panel>
-                {bottom && (
-                  <>
-                    <Separator style={{ height: 4, background: "var(--mantine-color-default-border)" }} />
-                    <Panel id="bottom" defaultSize="32%" minSize="10%">
-                      <WindowBox window={bottom} edge="bottom" />
-                    </Panel>
-                  </>
-                )}
-              </PanelGroup>
+              {/* What is in it scrolls on its own (each page tab does). */}
+              <Box component="main" h="100%" style={{ display: "flex", flexDirection: "column", overflow: "hidden" }}>
+                {children}
+              </Box>
             </Panel>
-            {right && (
+            {isOpen("right") && (
               <>
                 <Separator style={{ width: 4, background: "var(--mantine-color-default-border)" }} />
                 <Panel id="right" defaultSize="36%" minSize="15%">
-                  <WindowBox window={right} edge="right" />
+                  <SideWindows side="right" windows={shown} />
                 </Panel>
               </>
             )}
           </PanelGroup>
-          <Stripe edges={["right"]} side="right" />
+          <Stripe side="right" />
         </Box>
       </Box>
     </Frame.Provider>

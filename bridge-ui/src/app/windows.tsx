@@ -1,10 +1,10 @@
 /** The control room's tool windows (`ToolWindowFrame`), in the order of
  * their Alt+number. Placed by how often each is used: navigation on the
  * left (the hosts at its foot), what is long-running and what ran on the
- * right (the full height). A feature adds a window by one entry. */
+ * right. A feature adds a window by one entry. */
 
 import { Button, Group, Modal, Stack, Text } from "@mantine/core";
-import { IconActivity, IconFlag, IconFolders, IconListDetails, IconPuzzle, IconServer } from "@tabler/icons-react";
+import { IconActivity, IconFlag, IconFolders, IconListDetails, IconPuzzle, IconServer, IconSettings } from "@tabler/icons-react";
 import { useState } from "react";
 
 import { useDomain } from "../api/hooks";
@@ -15,6 +15,7 @@ import { useComponentsPackage, useProjectCatalog } from "../features/components/
 import { OperationsTable } from "../features/operations/OperationsPage";
 import { HostsList } from "../features/hosts/HostsPage";
 import { RunsPage } from "../features/runs/RunsPage";
+import { ProjectSettingsForm } from "../features/settings/SettingsForm";
 import { ErrorPanel } from "../ui/ErrorPanel";
 import { AnchorLink, ButtonLink } from "../ui/links";
 import type { ToolWindow } from "../ui/ToolWindowFrame";
@@ -84,9 +85,10 @@ function ComponentsWindow() {
 }
 
 export const TOOL_WINDOWS: ToolWindow[] = [
-  { id: "campaigns", title: "Campaigns", icon: IconFlag, edge: "left", render: () => <CampaignsWindow /> },
-  { id: "components", title: "Components", icon: IconPuzzle, edge: "left", render: () => <ComponentsWindow /> },
-  { id: "operations", title: "Operations", icon: IconActivity, edge: "right", render: () => <OperationsTable /> },
-  { id: "runs", title: "Run records", icon: IconListDetails, edge: "right", render: () => <RunsPage /> },
-  { id: "hosts", title: "Hosts", icon: IconServer, edge: "left", atFoot: true, render: () => <HostsList /> },
+  { id: "campaigns", title: "Campaigns", icon: IconFlag, corner: "left-top", render: () => <CampaignsWindow /> },
+  { id: "components", title: "Components", icon: IconPuzzle, corner: "left-top", render: () => <ComponentsWindow /> },
+  { id: "operations", title: "Operations", icon: IconActivity, corner: "right-top", render: () => <OperationsTable /> },
+  { id: "runs", title: "Run records", icon: IconListDetails, corner: "right-top", render: () => <RunsPage /> },
+  { id: "hosts", title: "Hosts", icon: IconServer, corner: "left-bottom", render: () => <HostsList /> },
+  { id: "project-settings", title: "Project settings", icon: IconSettings, corner: "left-bottom", render: () => <ProjectSettingsForm /> },
 ];

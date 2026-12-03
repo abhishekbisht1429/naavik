@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { activated, activeTab, closed, closedAll, closedOthers, HOME, navigated, opened, type PageTabState, readTabs, saveTabs } from "./pageTabs";
+import { activated, activeTab, closed, closedAll, closedOthers, followed, HOME, navigated, opened, type PageTabState, readTabs, saveTabs } from "./pageTabs";
 
 const hrefs = (state: PageTabState) => state.tabs.map((tab) => tab.href);
 const start = readTabs("/runs", { getItem: () => null });
@@ -62,5 +62,35 @@ describe("page tabs", () => {
     for (const text of ["{", "null", '{"tabs":[{"id":1}]}', '{"tabs":"x"}']) {
       expect(readTabs("/runs", { getItem: () => text })).toEqual({ tabs: [{ id: "tab-1", href: "/runs" }], active: "tab-1" });
     }
+  });
+});
+
+describe("a link followed", () => {
+  const kindOf = (href: string) => href.split("/")[1]!.split(/[?#]/)[0];
+  const at = (...hrefs: string[]) => ({ tabs: hrefs.map((href, index) => ({ id: `tab-${index + 1}`, href })), active: "tab-1" });
+  const after = (state: ReturnType<typeof at>, href: string, unsaved = false) => {
+    const next = followed(state, href, { kindOf, unsaved });
+    return { hrefs: next.tabs.map((tab) => tab.href), shows: next.tabs.find((tab) => tab.id === next.active)!.href };
+  };
+
+  it("to another kind of page opens a tab right of the one showing", () => {
+    expect(after(at("/sessions/a", "/runs"), "/campaigns/x")).toEqual({ hrefs: ["/sessions/a", "/campaigns/x", "/runs"], shows: "/campaigns/x" });
+  });
+
+  it("to the same kind stays in the tab, unless it has unsaved changes", () => {
+    expect(after(at("/missions/a"), "/missions/b").hrefs).toEqual(["/missions/b"]);
+    expect(after(at("/missions/a"), "/missions/b", true)).toEqual({ hrefs: ["/missions/a", "/missions/b"], shows: "/missions/b" });
+  });
+
+  it("to a page already open shows its tab", () => {
+    expect(after(at("/sessions/a", "/campaigns/x"), "/campaigns/x")).toEqual({ hrefs: ["/sessions/a", "/campaigns/x"], shows: "/campaigns/x" });
+  });
+
+  it("without a search shows the page's tab, whatever its search has become", () => {
+    expect(after(at("/sessions/a", "/missions?x=1"), "/missions")).toEqual({ hrefs: ["/sessions/a", "/missions?x=1"], shows: "/missions?x=1" });
+  });
+
+  it("that changes only the search or hash stays in the tab, unsaved or not", () => {
+    expect(after(at("/missions?x=1"), "/missions?x=2", true).hrefs).toEqual(["/missions?x=2"]);
   });
 });
