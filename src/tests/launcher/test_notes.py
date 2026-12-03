@@ -129,7 +129,7 @@ def test_a_note_is_seen_everywhere(tmp_path, here, capsys):
     assert naavik_cli(["batches"]) == 0
     listing = capsys.readouterr().out
     assert "note" in listing.splitlines()[0] and "attention pooling" in listing
-    assert naavik_cli(["runs", "list"]) == 0
+    assert naavik_cli(["runs", "list", "--mission", batch_id]) == 0
     assert "attention pooling" in capsys.readouterr().out
     (run,) = discover_sessions(batch_dir / "tasks").sessions
     assert run.note == "attention pooling"

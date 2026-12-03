@@ -10,10 +10,11 @@ import json
 import os
 import socket
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Mapping, NamedTuple
+from typing import Any, Callable, Iterator, Mapping, NamedTuple, Sequence
 
 import yaml
 
@@ -30,6 +31,8 @@ EVENTS_FILE = "events.jsonl"
 #: The record of a run from before launch events (read only).
 RUN_FILE = "run.json"
 CONFIGS = "configs"
+#: A mission's registry of its own runs, in its directory.
+RUN_RECORDS = "run_records"
 
 #: Run states, derived (never stored): from the `finished` event, else from
 #: whether the launching process still runs.
@@ -48,6 +51,28 @@ def registry_dir() -> Path | None:
     if configured:
         return Path(configured)
     return app_dir("data") / "runs"
+
+
+@contextmanager
+def recording_in(directory: Path) -> Iterator[bool]:
+    """Runs of this process are recorded in the registry `directory`, unless
+    recording is turned off (yields whether they are)."""
+    from naavik.paths import EARLIER_VARIABLE_PREFIX, VARIABLE_PREFIX
+
+    if registry_dir() is None:
+        yield False
+        return
+    # Both names are one setting: the earlier one would contradict this.
+    names = (VARIABLE_PREFIX + ENV_NAME, EARLIER_VARIABLE_PREFIX + ENV_NAME)
+    before = {name: os.environ.pop(name, None) for name in names}
+    os.environ[names[0]] = str(directory)
+    try:
+        yield True
+    finally:
+        for name, value in before.items():
+            os.environ.pop(name, None)
+            if value is not None:
+                os.environ[name] = value
 
 
 def now() -> str:
@@ -384,6 +409,24 @@ def find_run(root: Path, prefix: str) -> Run:
         found = f"{len(matches)} runs ({', '.join(sorted(p.name for p in matches)[:5])})"
         raise Ambiguous(f"{found} with an id starting with {prefix!r} in {root}")
     return read_run(matches[0])
+
+
+def find_run_in(roots: Sequence[Path], prefix: str) -> Run:
+    """The one run of the registries `roots` whose id starts with `prefix`."""
+    from naavik.launcher.errors import Ambiguous, NotFound
+
+    found, missing = {}, []
+    for root in roots:
+        try:
+            run = find_run(root, prefix)
+            found[run.run_id] = run
+        except NotFound as error:
+            missing.append(error)
+    if len(found) > 1:
+        raise Ambiguous(f"{len(found)} runs ({', '.join(sorted(found)[:5])}) with an id starting with {prefix!r}")
+    if not found:
+        raise missing[0]
+    return next(iter(found.values()))
 
 
 def parent_of(run: Run, runs: list[Run]) -> Run | None:

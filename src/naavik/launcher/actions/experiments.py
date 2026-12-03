@@ -31,7 +31,7 @@ from naavik.launcher.actions.receipts import (
     receipt_host,
 )
 from naavik.launcher.actions.reporting import Reporter
-from naavik.launcher.errors import HpcError, NotFound
+from naavik.launcher.errors import HpcError, NotFound, RegistryOff
 
 
 def _prepared_again(plan, report: Reporter):
@@ -756,11 +756,11 @@ class MissionGpuHours:
     #: The sum of its runs' known GPU-hours.
     gpu_hours: float
     runs: list[RunGpuHours]
-    #: Its experiments with at least one run in this machine's registry.
+    #: Its experiments with at least one recorded run.
     experiments_with_runs: int
     #: How many experiments it has (its receipt here); None without one.
     experiment_count: int | None
-    #: The registry read (runs of other hosts arrive with `naavik runs sync`).
+    #: Where its runs were read: the mission's records, else this machine's registry.
     registry: str
 
 
@@ -793,38 +793,43 @@ def _hours_of(run) -> tuple[float | None, bool]:
     return ((max(times) - start).total_seconds() / 3600, True) if times else (None, True)
 
 
-def mission_gpu_hours(mission: str, *, receipts_dir: Path | None, registry: Path | None = None) -> MissionGpuHours:
-    """The GPU time of every run of `mission` in this machine's run
-    registry (every attempt; a host's runs after `naavik runs sync`): per
-    run, the distinct GPUs its workers used x its hours. It says how many
-    of the mission's experiments have a run here, so one not synced is
-    never counted as none."""
+def mission_gpu_hours(mission: str, *, receipts_dir: Path | None, registry: Path | None = None,
+                      selection: HostSelection | None = None, report: Reporter | None = None) -> MissionGpuHours:
+    """The GPU time of every run of `mission` (every attempt: those recorded
+    with it on its host, and those in this machine's run registry,
+    `mission_runs`): per run, the distinct GPUs its workers used x its
+    hours. It says how many of the mission's experiments have a run, so one
+    that could not be read is never counted as none."""
+    from naavik.launcher.actions.mission_runs import mission_runs
+    from naavik.launcher.actions.reporting import OperationReporter
     from naavik.launcher.names import check_mission_id
-    from naavik.runs.registry import list_runs, registry_dir
 
     if problem := check_mission_id(mission, "the mission"):
         raise HpcError(problem)
-    root = registry if registry is not None else registry_dir()
-    if root is None:
-        raise HpcError("the run registry is turned off on this machine, so no run's GPU time is recorded")
+    report = report if report is not None else OperationReporter()
+    count = None
     try:
-        _, receipt = load_receipt(mission, receipts_dir)
-        count = receipt.get("task_count")
+        count = load_receipt(mission, receipts_dir)[1].get("task_count")
     except (NotFound, HpcError):
-        count = None
-    runs, _ = list_runs(root) if Path(root).is_dir() else ([], [])
+        from naavik.runs.registry import registry_dir
+
+        if registry is None and registry_dir() is None:
+            raise RegistryOff("the run registry is turned off on this machine, so no run's GPU time is recorded") from None
     found = []
-    for run in runs:
-        launch = run.launch
-        if launch.get("batch_id") != mission:
-            continue
-        hours, open_ended = _hours_of(run)
-        gpus = _gpus_used(run)
-        found.append(RunGpuHours(run.run_id, launch.get("task"), int(launch.get("attempt") or 1), gpus, run.state,
-                                 None if hours is None else gpus * hours, open_ended))
+    with mission_runs(mission, receipts_dir=receipts_dir, selection=selection or HostSelection(), report=report,
+                      registry=registry) as recorded:
+        for problem in recorded.problems:
+            report.warning(problem)
+        for run in recorded.runs:
+            launch = run.launch
+            hours, open_ended = _hours_of(run)
+            gpus = _gpus_used(run)
+            found.append(RunGpuHours(run.run_id, launch.get("task"), int(launch.get("attempt") or 1), gpus, run.state,
+                                     None if hours is None else gpus * hours, open_ended))
+        where = recorded.where
     found.sort(key=lambda item: (item.experiment or "", item.attempt, item.run_id))
     return MissionGpuHours(mission, sum(item.gpu_hours or 0.0 for item in found), found,
-                           len({item.experiment for item in found}), count if isinstance(count, int) else None, str(root))
+                           len({item.experiment for item in found}), count if isinstance(count, int) else None, where)
 
 
 # Disk use -------------------------------------------------------------------------------------

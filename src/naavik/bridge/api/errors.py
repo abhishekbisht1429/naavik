@@ -25,6 +25,7 @@ from naavik.launcher.errors import (
     PlanError,
     Problem,
     ProblemKind,
+    RegistryOff,
 )
 
 
@@ -102,6 +103,7 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
         return 422, "invalid", message, tuple(error.located)
     by_type = [
         (PreparedGone, 410, "prepared_gone"),
+        (RegistryOff, 404, "registry_off"),
         (NotFound, 404, "not_found"),
         (Ambiguous, 409, "ambiguous"),
         (PlanChanged, 409, "plan_changed"),

@@ -111,15 +111,16 @@ def _recorded_session_dirs(prefixes: list[str]) -> list[str]:
     """The session directories of recorded runs (`naavik runs`)."""
     if not prefixes:
         return []
-    from naavik.runs.registry import find_run, registry_dir
+    from naavik.launcher.actions.mission_runs import local_registries
+    from naavik.runs.registry import find_run_in
 
-    root = registry_dir()
-    if root is None:
+    roots = local_registries()
+    if not roots:
         raise ReportError("--runs needs the run registry, which is turned off")
     directories = []
     for prefix in prefixes:
         try:
-            run = find_run(root, prefix)
+            run = find_run_in(roots, prefix)
         except LookupError as error:
             raise ReportError(str(error)) from None
         if not run.session_dirs:

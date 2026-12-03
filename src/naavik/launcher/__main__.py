@@ -465,10 +465,10 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     receipts(failures)
     host_options(failures)
     hours = add("gpu-hours", help="the GPU time of a mission's runs",
-                description="The GPU time of every run (every attempt) of a mission in this machine's "
-                            "run registry: the distinct GPUs its workers used x its hours. A host's runs "
-                            "arrive here with `naavik runs sync`; how many experiments have a run here "
-                            "is said, so one not synced is not counted as none.")
+                description="The GPU time of every run (every attempt) of a mission, read on its "
+                            "host and in this machine's run registry: the distinct GPUs its workers used "
+                            "x its hours. How many experiments have a run is said, so one that could "
+                            "not be read is not counted as none.")
     hours.add_argument("batch_id", metavar="MISSION", help="a mission id")
     hours.add_argument("--json", action="store_true", help="print JSON instead of lines")
     receipts(hours)
@@ -1195,7 +1195,7 @@ def gpu_hours_json(found) -> dict:
 def _gpu_hours(args) -> int:
     from naavik.launcher.actions.experiments import mission_gpu_hours
 
-    found = mission_gpu_hours(args.batch_id, receipts_dir=args.receipts)
+    found = mission_gpu_hours(args.batch_id, receipts_dir=args.receipts, report=_REPORT)
     if args.json:
         print(json.dumps(gpu_hours_json(found), indent=2))
         return 0
@@ -1209,7 +1209,7 @@ def _gpu_hours(args) -> int:
               f"{hours} GPU-hours{mark}  {item.run_id}")
     if found.experiment_count is not None and found.experiments_with_runs < found.experiment_count:
         print(f"{found.experiment_count - found.experiments_with_runs} experiments have no run here; "
-              "`naavik runs sync` brings a host's runs")
+              "`naavik runs sync` brings those an earlier naavik recorded on a host")
     return 0
 
 

@@ -1034,22 +1034,22 @@ experiments (each linking to its page and log), and an example error.
 
 ```text
 $ naavik gpu-hours arch-20261118T090000Z-9e04101571a2
-arch-20261118T090000Z-9e04101571a2: 14.20 GPU-hours, from the runs of 5 of 6 experiments in ~/.local/share/naavik/runs
+arch-20261118T090000Z-9e04101571a2: 14.20 GPU-hours, from the runs of 5 of 6 experiments in gpubox:/data/naavik/batches/arch-20261118T090000Z-9e04101571a2/run_records
   long/full/000  attempt 1  2 GPUs  3.10 GPU-hours  01JDX...
   long/full/000  attempt 2  2 GPUs  6.40 GPU-hours  01JDY...
   short/base/001  attempt 1  1 GPU  1.20 GPU-hours (so far: running)  01JDZ...
   ...
-1 experiments have no run here; `naavik runs sync` brings a host's runs
+1 experiments have no run here; `naavik runs sync` brings those an earlier naavik recorded on a host
 ```
 
-A mission's GPU time, from the run records of its experiments' runs in this
-machine's run registry: every attempt, each its run, the distinct GPUs its
+A mission's GPU time, from the run records of its experiments' runs, read
+on its host: every attempt, each its run, the distinct GPUs its
 workers used (two ranks on one GPU count once; a run on CPUs counts none)
 times its hours, from its start to its end. A run still going counts to now
 and one that ended without its end recorded counts to its last event, each
-marked `so far`. A host's runs arrive with `naavik runs sync`, so it says
-how many of the mission's experiments have a run here: one not synced is
-never counted as none. `--json` gives each run.
+marked `so far`. It says how many of the mission's experiments have a
+run, so one that could not be read is never counted as none. Runs an earlier
+naavik recorded are in the host's own registry and arrive with `naavik runs sync`. `--json` gives each run.
 In the control room, a mission's page has a **Usage** section: its GPU
 time by run (each linking to the run), what is not synced yet, and its disk
 use when you click **Measure its disk use** (read on its host, so only when
@@ -1258,9 +1258,9 @@ extend, and submits it once confirmed.
 
 ## 11. Getting results back
 
-Every experiment also has a [run record](13-run-registry.md) on the machine
-it ran on (its `record.json` names it as `run_id`); `naavik runs sync`
-brings those records here, without the run files.
+Every experiment also has a [run record](13-run-registry.md) in its mission's
+`run_records/` (its `record.json` names it as `run_id`): `naavik runs list
+--mission <mission-id>` reads them on the host, and `fetch` copies them.
 
 ```bash
 naavik fetch <mission-id>            # into ./hpc-results/<mission-id>/

@@ -32,7 +32,7 @@ You can also use `navik` or `python -m naavik.cli`:
 | `naavik hosts [HOST] [--hosts-file PATH] [--json]` | the hosts of the hosts file; with HOST, what it is doing now for you: its GPUs (memory, which of your experiments holds each, or busy outside naavik; a Slurm host lists none) and your queued and running jobs, with why those waiting wait | [Hosts](../guide/08-missions.md#hosts-this-machine-an-ssh-machine-or-a-cluster) |
 | `naavik checkpoints MISSION [--experiment GLOB] [--fetched-copy [DIR]] [--json]` | every complete checkpoint of a mission's experiments (its iteration, the run's iterations, when it was written; from its manifest, no tensor read), with what each experiment varied; read on the mission's host, read-only, or from its copy fetched into DIR (default `hpc-results`) | [Choosing checkpoints](../guide/08-missions.md#analysing-another-missions-checkpoints-from_mission) |
 | `naavik failures MISSION [--json]` | a mission's failed experiments, grouped by the last line of each one's recorded error with numbers, paths and hex ids masked, or by state when it has none (killed, no record); read with its status, no log read | [What failed](../guide/08-missions.md#what-failed-and-how-failures) |
-| `naavik gpu-hours MISSION [--json]` | a mission's GPU time from the runs of its experiments (every attempt) in this machine's run registry: per run, the distinct GPUs its workers used x its hours (a run still going: to now; one without its end: to its last event, each marked); how many experiments have a run here (`naavik runs sync` brings a host's) |
+| `naavik gpu-hours MISSION [--json]` | a mission's GPU time from the runs of its experiments (every attempt), read on its host and in this machine's run registry: per run, the distinct GPUs its workers used x its hours (a run still going: to now; one without its end: to its last event, each marked); how many experiments have a run |
 | `naavik disk-use MISSION [--json]` | how much disk a mission takes on its host: its directory and each experiment's, the largest first, from one read-only `du -sk` there (exit 1 when its directory is gone) |
 | `naavik annotate TARGET [EXPERIMENT] (--star \| --unstar \| --tag TAG \| --untag TAG \| --note TEXT \| --clear-note) [--json]` | change one annotation of a mission (TARGET its id), one of its experiments, or a run (TARGET its run id): a star, a tag, or its one note; kept on this machine, records unchanged | [Stars, tags and notes](../guide/08-missions.md#stars-tags-and-notes-annotate) |
 | `naavik annotations [--starred] [--tag TAG] [--json]` | every mission, experiment and run annotated here, with its star, tags and note | [Stars, tags and notes](../guide/08-missions.md#stars-tags-and-notes-annotate) |
@@ -71,9 +71,9 @@ record. Also `python -m naavik.runs`.
 
 | Command | Does |
 |---|---|
-| `naavik runs list [--since AGE] [--state S] [--host H] [--mission TEXT] [--where KEY=VALUE] [--limit N] [--json]` | recorded runs, newest first (at most 50 by default; `--limit 0`: all) |
-| `naavik runs show RUN [--json]` | one run in detail: launch, code, environment, devices, sessions, checkpoints, outcome |
-| `naavik runs diff A B [--all-keys]` | what differs in code, config, environment, and devices (`--all-keys`: also `sessions_dir` and the rendezvous address and port) |
+| `naavik runs list [--since AGE] [--state S] [--host H] [--mission MISSION] [--where KEY=VALUE] [--limit N] [--json]` | recorded runs, newest first (at most 50 by default; `--limit 0`: all); `--mission`: that mission's, [read on its host](../guide/13-run-registry.md#a-missions-runs) |
+| `naavik runs show RUN [--mission MISSION] [--json]` | one run in detail: launch, code, environment, devices, sessions, checkpoints, outcome |
+| `naavik runs diff A B [--mission MISSION] [--all-keys]` | what differs in code, config, environment, and devices (`--all-keys`: also `sessions_dir` and the rendezvous address and port) |
 | `naavik runs sync [--host H ... \| --all-hosts] [--hosts-file FILE]` | copy runs recorded on SSH hosts (default: the hosts file's `default_host`); see [Across machines](../guide/13-run-registry.md#across-machines) |
 
 `RUN`, `A`, `B`: a run id or any unique beginning of one. Every command takes
@@ -167,7 +167,8 @@ So far the API reads (`GET`; the OpenAPI description is
 | `/missions/MISSION/experiments/NAME/output?attempt&tail` | an experiment's raw output as `output.text` events, terminal codes kept; with `tail=BYTES`, from a line's start in about its last `BYTES` |
 | `/missions/MISSION/checkpoints?fetched_copy` | every complete checkpoint of its experiments (iteration, the run's iterations, when written; from the manifests), with what each varied, read where it ran or (`fetched_copy`) from its copy in `hpc-results/`, as `naavik checkpoints` |
 | `/missions/MISSION/failures` | its failed experiments grouped by how they failed (`signature`, each experiment's state, detail and whole `error`), the largest group first, as `naavik failures` |
-| `/missions/MISSION/gpu-hours` | its GPU time from this machine's run registry (each run: `gpus`, `gpu_hours`, `open_ended`; `experiments_with_runs` of `experiment_count`), as `naavik gpu-hours` (`404` `registry_off` when the registry is turned off) |
+| `/missions/MISSION/gpu-hours` | its GPU time from its recorded runs (each run: `gpus`, `gpu_hours`, `open_ended`; `experiments_with_runs` of `experiment_count`), as `naavik gpu-hours` |
+| `/missions/MISSION/runs`, `/missions/MISSION/runs/RUN`, `/missions/MISSION/runs/A/diff/B?all_keys` | the mission's runs, read on its host (`where`, `problems`: what could not be read), as `naavik runs list / show / diff --mission` |
 | `/missions/MISSION/chain` | the missions it runs after (`after`: each `mission` and the `jobs` of it it waited for when launched) and those launched from here that run after it (`runs_after_it`, newest first), from the receipts here |
 | `/missions/MISSION/disk-use` | its disk use on its host (`kib`, each experiment's, the largest first; `problem` when its directory is gone), as `naavik disk-use` |
 | `/hosts`, `/hosts/HOST/usage` | the hosts of the hosts file, and what one is doing now for you, as `naavik hosts [HOST] --json` (a host not in the hosts file `422 invalid`) |

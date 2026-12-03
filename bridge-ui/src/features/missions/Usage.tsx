@@ -60,11 +60,16 @@ function GpuHours({ mission }: { mission: string }) {
           <Stack gap="xs">
             <Text size="sm">
               <b>{hoursText(data.gpu_hours)} GPU-hours</b> from the runs of {data.experiments_with_runs}
-              {data.experiment_count === null ? "" : ` of ${data.experiment_count}`} experiments recorded on this machine
+              {data.experiment_count === null ? "" : ` of ${data.experiment_count}`} experiments
             </Text>
+            {data.warnings.map((warning) => (
+              <Alert key={warning} color="yellow">
+                {warning}
+              </Alert>
+            ))}
             {missing > 0 && (
               <Alert color="yellow" title={`${missing} experiment${missing === 1 ? " has" : "s have"} no run here`}>
-                Their runs are on the host until <code>naavik runs sync</code> brings them; until then they are not counted.
+                Runs an earlier naavik recorded are in the host's own registry until <code>naavik runs sync</code> brings them; until then they are not counted.
               </Alert>
             )}
             <DataTable rows={data.runs} columns={runColumns(mission)} rowKey={(row) => row.run_id} label="GPU time" empty="no run of it recorded here" />

@@ -808,7 +808,7 @@
           "missions"
         ],
         "summary": "Mission Gpu Hours",
-        "description": "The GPU time of every run of the mission in this machine's run\nregistry, as `naavik gpu-hours` prints it.",
+        "description": "The GPU time of every run of the mission, as `naavik gpu-hours`\nprints it.",
         "operationId": "mission_gpu_hours_api_v1_missions__mission__gpu_hours_get",
         "parameters": [
           {
@@ -1033,6 +1033,172 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RunDetail"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/missions/{mission}/runs": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "List Mission Runs",
+        "description": "The mission's runs (every attempt of its experiments), newest first,\nas `naavik runs list --mission` reads them on its host.",
+        "operationId": "list_mission_runs_api_v1_missions__mission__runs_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionRunList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/missions/{mission}/runs/{run}": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Show Mission Run",
+        "description": "One run of the mission, by its id or the start of it.",
+        "operationId": "show_mission_run_api_v1_missions__mission__runs__run__get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          },
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDetail"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/missions/{mission}/runs/{left}/diff/{right}": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Diff Mission Runs",
+        "description": "What differs between two runs of the mission (`/runs/.../diff/...`).",
+        "operationId": "diff_mission_runs_api_v1_missions__mission__runs__left__diff__right__get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          },
+          {
+            "name": "left",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Left"
+            }
+          },
+          {
+            "name": "right",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Right"
+            }
+          },
+          {
+            "name": "all_keys",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "All Keys"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDifferences"
                 }
               }
             }
@@ -8769,6 +8935,14 @@
       },
       "MissionGpuHoursView": {
         "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
           "mission": {
             "type": "string",
             "title": "Mission"
@@ -8806,6 +8980,7 @@
         },
         "type": "object",
         "required": [
+          "warnings",
           "mission",
           "gpu_hours",
           "runs",
@@ -8814,7 +8989,7 @@
           "registry"
         ],
         "title": "MissionGpuHoursView",
-        "description": "A mission's GPU time from this machine's run registry\n(`actions.experiments.MissionGpuHours`)."
+        "description": "A mission's GPU time from the runs recorded with it\n(`actions.experiments.MissionGpuHours`)."
       },
       "MissionList": {
         "properties": {
@@ -8860,6 +9035,36 @@
           "unreachable_hosts"
         ],
         "title": "MissionList"
+      },
+      "MissionRunList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "where": {
+            "type": "string",
+            "title": "Where"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "where",
+          "problems"
+        ],
+        "title": "MissionRunList",
+        "description": "A mission's runs (`actions.mission_runs.MissionRuns`)."
       },
       "MissionSourceView": {
         "properties": {

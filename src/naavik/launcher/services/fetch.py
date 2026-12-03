@@ -29,7 +29,7 @@ CHECKPOINTS = ("latest", "all", "none")
 CONFIRM_BYTES = 1 << 30
 #: Batch-level files fetched with any selection (globs relative to the batch).
 BATCH_FILES = ("plan.json", "receipt.json", "data.tsv", "groups/*/tasks.tsv",
-               "groups/*/resume-*.tsv")
+               "groups/*/resume-*.tsv", "run_records/*/*")
 
 
 @dataclass

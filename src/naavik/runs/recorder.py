@@ -74,7 +74,9 @@ class RunRecorder:
             _warn(f"cannot start a record in {root} ({type(error).__name__}: {error}); "
                   "the run goes on unrecorded")
             return cls()
-        print(f"run {writer.run_id} (naavik runs show {writer.run_id})", file=sys.stderr, flush=True)
+        mission = record["launch"].get("batch_id")
+        show = f"naavik runs show {writer.run_id}" + (f" --mission {mission}" if mission else "")
+        print(f"run {writer.run_id} ({show})", file=sys.stderr, flush=True)
         return cls(writer)
 
     @staticmethod

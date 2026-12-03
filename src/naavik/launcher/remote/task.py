@@ -213,9 +213,17 @@ def run_task(config_path: str, record_path: str, plan_path: str,
             # purpose: every framework version a mission may run reads it.
             warnings.simplefilter("ignore", SessionsListWarning)
             configurator = Configurator()
-        engine = TrainingEngine(configurator)
-        with engine:
-            engine.start_session()
+        from naavik.runs.registry import RUN_RECORDS, recording_in
+
+        # A mission's runs are recorded with it.
+        from naavik.paths import env, variable_name
+
+        if env("RUNS") not in (None, "", "off"):
+            log(f"{variable_name('RUNS')} is set, but a mission's runs are recorded in its {RUN_RECORDS}")
+        with recording_in(os.path.join(plan["batch_dir"], RUN_RECORDS)):
+            engine = TrainingEngine(configurator)
+            with engine:
+                engine.start_session()
     except KeyboardInterrupt:
         interrupted = True
     except BaseException as caught:  # recorded, then reported by the exit status

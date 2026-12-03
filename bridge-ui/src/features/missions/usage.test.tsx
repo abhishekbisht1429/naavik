@@ -52,6 +52,7 @@ function missionStatus(status: string, active: boolean) {
 }
 
 const HOURS: Model<"MissionGpuHoursView"> = {
+  warnings: [],
   mission: MISSION, gpu_hours: 6.5, experiments_with_runs: 1, experiment_count: 2, registry: "/home/me/.local/share/naavik/runs",
   runs: [{ run_id: RUN, experiment: "run/seeds/000", attempt: 2, gpus: 2, state: "running", gpu_hours: 6.5, open_ended: true }],
 };

@@ -36,6 +36,10 @@ class NotFound(HpcError, LookupError):
     type, never by its message."""
 
 
+class RegistryOff(NotFound):
+    """There is no run registry on this machine: it is turned off."""
+
+
 class Ambiguous(HpcError, LookupError):
     """What was asked for names more than one thing (a run id's prefix
     shared by several runs); a longer name picks one."""
