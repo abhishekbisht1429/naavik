@@ -47,21 +47,28 @@ def framework_facts() -> dict:
     """The framework this process imported: where from, the installed
     distribution's version only when that installation is the imported
     code (an older install beside a source checkout says nothing about
-    it), and the checkout's commit when it is one (never snapshotted)."""
+    it), and its commit: the one it was installed from, else the checkout's
+    when it is one (never snapshotted)."""
     import naavik
 
     location = Path(naavik.__file__).resolve().parent
     facts = {"location": str(location), "version": None}
-    from naavik.distribution import distribution_of
+    from naavik.distribution import distribution_of, git_origin
 
     distribution = distribution_of(location)
     if distribution is not None:
         facts["version"] = distribution.version
+        origin = git_origin(distribution)
+        if origin is not None:
+            return {**facts, "sha": origin.commit, "dirty": False}
     from naavik.launcher.errors import HpcError
     from naavik.launcher.ports.repository import GitRepository
 
     try:
         repository = GitRepository(location)
+        initial = (location / "__init__.py").relative_to(repository.root.resolve()).as_posix()
+        if not repository.exists("HEAD", initial):
+            return facts                  # an environment inside another repository
         facts.update(sha=repository.resolve("HEAD"), dirty=not repository.is_clean())
     except (HpcError, OSError):
         pass

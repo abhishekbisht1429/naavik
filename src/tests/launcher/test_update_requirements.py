@@ -16,6 +16,7 @@ import yaml
 
 import naavik
 from naavik.cli import main as naavik_cli
+from naavik.launcher.actions.requirements_file import needs_update
 from naavik.launcher.config.requirements import parse_requirements
 from naavik.launcher.config.schema import parse_project
 from naavik.launcher.services import init as initializing
@@ -591,3 +592,42 @@ def test_a_mission_file_is_offered_it_too(committed, launch, tools, tmp_path, mo
 def test_a_missing_file_names_the_command(committed, launch, tools, capsys):
     git(committed, "rm", "-q", "requirements/missions.txt"), git(committed, "commit", "-qm", "gone")
     assert launch() == 2 and "`naavik update-requirements` makes it" in capsys.readouterr().err
+
+
+# The naavik running changes ---------------------------------------------------------------
+
+
+def stale_framework(root, tools, tmp_path, monkeypatch, pyproject="[project]\nname='p'\ndependencies=['naavik']\n"):
+    installed(tmp_path, monkeypatch, GIT)
+    (root / "pyproject.toml").write_text(pyproject)
+    tools.answer(pins=[f"naavik @ git+{GIT['url']}@{SHA}"])
+    assert update("--yes") == 0
+    other = json.dumps({**GIT, "vcs_info": {"vcs": "git", "commit_id": "c" * 40}})
+    (tmp_path / "site" / "naavik-0.5.0.dist-info" / "direct_url.json").write_text(other)
+    tools.answer(pins=[f"naavik @ git+{GIT['url']}@{'c' * 40}"])
+
+
+def test_a_naavik_installed_since_is_out_of_date_and_pinned_by_an_update(root, tools, tmp_path, monkeypatch):
+    stale_framework(root, tools, tmp_path, monkeypatch)
+    assert "another naavik than the one running (cccccccccccc)" in needs_update(root)
+    assert update("--yes") == 0 and "c" * 40 in made(root).read_text() and SHA not in made(root).read_text()
+    assert needs_update(root) is None
+
+
+def test_an_address_in_pyproject_is_not_called_out_of_date(root, tools, tmp_path, monkeypatch):
+    stale_framework(root, tools, tmp_path, monkeypatch,
+                    f"[project]\nname='p'\ndependencies=['naavik @ git+{GIT['url']}@{SHA}']\n")
+    assert needs_update(root) is None
+
+
+@pytest.mark.parametrize("change", ["hand", "broken", "not git"])
+def test_where_nothing_can_be_compared_it_is_not_called_out_of_date(root, tools, tmp_path, monkeypatch, change):
+    stale_framework(root, tools, tmp_path, monkeypatch)
+    text = made(root).read_text()
+    if change == "hand":
+        made(root).write_text("\n".join(text.splitlines()[2:]) + "\n")
+    elif change == "broken":
+        made(root).write_text(text + "x>=1\n")
+    else:
+        (tmp_path / "site" / "naavik-0.5.0.dist-info" / "direct_url.json").unlink()
+    assert needs_update(root) is None

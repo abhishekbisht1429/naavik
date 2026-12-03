@@ -31,7 +31,7 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
 import naavik
-from naavik.distribution import DESCRIBED, NAMES, distribution_of, framework_pins
+from naavik.distribution import DESCRIBED, NAMES, GitOrigin, distribution_of, framework_pins, git_origin
 from naavik.launcher.actions.reporting import Reporter
 from naavik.launcher.actions.settings import SettingsPlan, _check_project, _planned, _read_project
 from naavik.launcher.config.generated_requirements import (
@@ -94,7 +94,10 @@ def needs_update(root: Path) -> str | None:
     data = _bytes(_inside(root, name))
     if data is None:
         return f"{name} does not exist"
-    reason = out_of_date(data.decode(), _bytes(Path(root) / PYPROJECT), _packages(raw).get("python_version"))
+    pyproject = _bytes(Path(root) / PYPROJECT)
+    reason = out_of_date(data.decode(), pyproject, _packages(raw).get("python_version"))
+    if reason is None:
+        reason = _another_framework(data.decode(), pyproject)
     return None if reason is None else f"{name} is out of date: {reason}"
 
 
@@ -199,6 +202,35 @@ def _with_framework(dependencies: tuple[str, ...], notes: list[str]) -> tuple[st
     return (*others, _address(name, extras, url))
 
 
+def _another_framework(text: str, pyproject: bytes | None) -> str | None:
+    """Why a made file's naavik is not the one running, where making it again
+    would pin that one (`pyproject.toml` gives no address of naavik)."""
+    running = _running_origin()
+    try:
+        header = read_header(text)
+        if header is None or running is None:
+            return None
+        mine = [item for item in map(Requirement, declared_dependencies(pyproject, header.extras))
+                if _is_framework(item)]
+        pins = framework_pins(parse_requirements(text, ""))
+    except RequirementsError:
+        return None                                  # compiling says what is wrong with it
+    if any(item.url is not None for item in mine) or len(pins) != 1 or running.commit in (pins[0].url or ""):
+        return None
+    return f"it pins another naavik than the one running ({running.commit[:12]})"
+
+
+def _running_distribution():
+    return distribution_of(Path(naavik.__file__).resolve().parent)
+
+
+def _running_origin() -> GitOrigin | None:
+    """The Git address a host could install the naavik running from."""
+    distribution = _running_distribution()
+    origin = git_origin(distribution) if distribution is not None else None
+    return None if origin is None or urlsplit(origin.url).scheme in ("", "file") else origin
+
+
 def _address(name: str, extras: list[str], url: str) -> str:
     return f"{name}{'[' + ','.join(extras) + ']' if extras else ''} @ {url}"
 
@@ -206,20 +238,14 @@ def _address(name: str, extras: list[str], url: str) -> str:
 def _running_framework() -> tuple[str, str, str]:
     """(name, version, pinned address) of the naavik running, from how it
     was installed."""
-    distribution = distribution_of(Path(naavik.__file__).resolve().parent)
-    recorded = distribution.read_text("direct_url.json") if distribution is not None else None
-    try:
-        origin = json.loads(recorded) if recorded else {}
-    except ValueError:
-        origin = {}
-    vcs = origin.get("vcs_info") or {}
-    url = origin.get("url", "")
-    if distribution is None or vcs.get("vcs") != "git" or urlsplit(url).scheme in ("", "file"):
+    origin = _running_origin()
+    if origin is None:
         raise HpcError(f"the naavik running was not installed from a Git address, so a host could not install the "
                        f"same one: give its address in {PYPROJECT} (naavik @ git+https://...@<commit>), or install "
                        "it here from a pushed commit")
-    subdirectory = f"#subdirectory={origin['subdirectory']}" if origin.get("subdirectory") else ""
-    return distribution.metadata["Name"], distribution.version, f"git+{url}@{vcs['commit_id']}{subdirectory}"
+    distribution = _running_distribution()
+    subdirectory = f"#subdirectory={origin.subdirectory}" if origin.subdirectory else ""
+    return distribution.metadata["Name"], distribution.version, f"git+{origin.url}@{origin.commit}{subdirectory}"
 
 
 # Resolving -------------------------------------------------------------------------------

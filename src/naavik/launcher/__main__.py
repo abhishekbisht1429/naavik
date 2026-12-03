@@ -558,6 +558,11 @@ def _submit(args, profile) -> int:
     from naavik.launcher.ports.targets import target_of_profile
 
     _require_tools(*target_of_profile(profile).tools(transfer=True))
+    if not args.yes and sys.stdin.isatty():
+        mission_file = Path(args.batch).resolve()
+        repository = GitRepository(mission_file.parent)
+        if not _offer_requirements(profile, repository, os.path.relpath(mission_file, repository.root.resolve())):
+            return 1
     mission = _compile(args, profile, fresh_env=args.fresh_env, fetch_here=True)
     status, _ = _launch(profile, mission, review=_review(args.yes))
     return status
@@ -848,9 +853,9 @@ def _asked(question: str) -> bool:
         return False
 
 
-def _offer_requirements(args, profile, repository: GitRepository, manifest_path: str,
+def _offer_requirements(profile, repository: GitRepository, manifest_path: str,
                         manifest_data: bytes | None = None) -> bool:
-    """Before a launch at a terminal, on a host that builds: offer to make the
+    """Before a launch at a terminal and without `--yes`, on a host that builds: offer to make the
     project's requirements file when it is missing or out of date. False when
     the launch has to wait for it to be committed. Declined, the launch goes
     on to the compiler, which refuses it with the reason."""
@@ -858,7 +863,7 @@ def _offer_requirements(args, profile, repository: GitRepository, manifest_path:
     from naavik.launcher.compile.compiler import declared_on_disk
     from naavik.launcher.config.schema import PROJECT_FILE, code_source
 
-    if args.yes or not sys.stdin.isatty() or profile.env.existing is not None or profile.roots["envs"] is None:
+    if profile.env.existing is not None or profile.roots["envs"] is None:
         return True
     try:
         mission = yaml.safe_load(manifest_data if manifest_data is not None else
@@ -966,7 +971,7 @@ def _launch_session(args) -> int:
         from naavik.launcher.config.schema import PROJECT_FILE
 
         repository = GitRepository(Path(args.session).resolve().parent)
-        if not _offer_requirements(args, session_host(Path(args.session), _selection(args), RecordingReporter()),
+        if not _offer_requirements(session_host(Path(args.session), _selection(args), RecordingReporter()),
                                    repository, args.session, f"project_file: {PROJECT_FILE}\n".encode()):
             return 1
     mission, profile = compile_session_mission(
@@ -1502,11 +1507,6 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
         if args.command == "show-site-interpreter":
             return _probe_python(profile)
         if args.command == "launch":
-            mission_file = Path(args.batch).resolve()
-            repository = GitRepository(mission_file.parent)
-            if not _offer_requirements(args, profile, repository, os.path.relpath(mission_file,
-                                                                                  repository.root.resolve())):
-                return 1
             return _submit(args, profile)
         compiled = _compile(args, profile).compiled
     except HpcError as error:  # includes PlanError, with every problem

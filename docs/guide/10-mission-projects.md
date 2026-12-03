@@ -62,7 +62,7 @@ run it yourself:
 | versions | Those pinned before, the first time those installed here, where they fit; `--upgrade` takes the newest. Differences from what is installed are listed. |
 | `--extra`, `--extra-index-url` | Extras of `pyproject.toml`; other package indexes (CUDA builds of torch). Remembered in the file. |
 | pip instead of uv | Only for the Python running, on Linux x86_64. For another version, or from a Mac: `pip install uv`. |
-| out of date | The dependencies in `pyproject.toml` (with the file's extras) or `python_version` changed. Other changes do not count. |
+| out of date | The dependencies in `pyproject.toml` (with the file's extras) or `python_version` changed, or (asked at a terminal) another naavik is installed here than it pins, where `pyproject.toml` gives no address of naavik. Other changes do not count. |
 
 A made file starts with a header; one without it was written by hand and is
 never changed nor called out of date. To take a made file over, remove the
