@@ -17,7 +17,8 @@ from naavik.cli import main as naavik_cli
 from naavik.launcher.remote import host_runner
 from tests.bridge.conftest import api, bridge_repository  # noqa: F401 (fixtures)
 from tests.bridge.test_bridge_streams import read
-from tests.hpc.batch_repo import make_repo
+from tests.hpc.batch_repo import PROFILE, make_repo
+from tests.hpc.fake_cluster import fake_cluster  # noqa: F401 (fixture)
 from tests.launcher.test_host_end_to_end import here, wait_for  # noqa: F401 (fixture)
 from tests.hpc.test_end_to_end import COMPONENTS, environment, session  # noqa: F401 (fixture)
 
@@ -40,7 +41,7 @@ def machine(tmp_path, monkeypatch, here):  # noqa: F811
     for tool in ("bash", "sh", "git", "python3", "cat", "tr", "base64", "ls", "date", "dirname", "mkdir", "rm", "mv",
                  "env", "sleep", "kill", "hostname", "cp", "sed", "head", "tail", "stat", "find", "chmod", "ps", "touch",
                  "sync", "id", "uname", "basename", "readlink", "realpath", "wc", "grep", "cut", "sort", "tee", "printf",
-                 "true", "false", "awk", "cmp", "du", "df", "tar", "gzip", "sha256sum", "mktemp"):
+                 "true", "false", "awk", "ln", "du", "df", "tar", "gzip", "sha256sum", "mktemp"):
         found = subprocess.run(["bash", "-c", f"type -P {tool}"], capture_output=True, text=True).stdout.strip()
         if found:
             (folder / tool).symlink_to(found)
@@ -82,10 +83,21 @@ class Mission:
 def launch(machine, tmp_path, capsys):
     folder, targets = machine
 
-    def run(python_environment, *, hooks=None, components=None, dataset=None, refused=False, name="m", **manifest):
+    def run(python_environment, *, hooks=None, components=None, dataset=None, refused=False, ssh=None, slurm=False,
+            told=False, name="m", **manifest):
         hosts = yaml.safe_load(targets.read_text())
         entry = hosts["profiles"]["cluster"]
-        entry["env"] = python_environment
+        if "conda" in python_environment:
+            entry["python_environment"] = python_environment
+            del entry["env"], entry["roots"]["envs"]
+        else:
+            entry["env"] = python_environment
+        if ssh is not None:
+            del entry["local"]
+            entry["ssh_host"] = ssh
+        if slurm:
+            entry.update(scheduler="slurm", slurm=PROFILE["profiles"]["cluster"]["slurm"])
+            del entry["host"]
         entry["hooks"] = hooks or {}
         path = tmp_path / f"{name}-hosts.yaml"
         path.write_text(yaml.safe_dump(hosts))
@@ -109,6 +121,8 @@ def launch(machine, tmp_path, capsys):
             return captured.err
         assert code == 0, captured.err
         output = captured.out
+        if told:
+            return captured.out + captured.err
         return Mission(Path(output.split("submitted: ")[1].splitlines()[0]), capsys)
     return run
 
@@ -134,10 +148,66 @@ def never_started(mission, cause, reason=None):
 
 
 @pytest.mark.parametrize("env, tool", [(CONDA, "conda"), (UV, "uv")])
-def test_the_tool_that_builds_is_not_on_the_host(launch, env, tool):
-    mission = launch(env)
-    never_started(mission, "setup", tool)
-    assert "submitted" not in mission.line("setup")
+def test_the_tool_that_builds_is_not_on_the_host(launch, env, tool, tmp_path):
+    error = launch(env, refused=True)
+    assert f"{tool} is not on this host's PATH" in error and "shell_commands_before" in error
+    assert not list((tmp_path / "here").glob("batches/*"))            # nothing staged
+
+
+@pytest.mark.parametrize("env, tool", [(CONDA, "conda"), (UV, "uv")])
+def test_the_tool_that_builds_is_gone_when_the_job_runs(launch, machine, env, tool):
+    stand_in(machine[0], tool, "exit 1")
+    mission = launch(env, hooks={"setup": [f'[ -z "$TF_HOST_JOB" ] || rm -f {machine[0] / tool}']})
+    line = never_started(mission, "setup", f"{tool} is not on this host's PATH")
+    assert f"setup failed ({tool} is not on this host's PATH" in line
+    assert "ln:" not in mission.log("setup")            # it stopped there
+    record = json.loads((mission.batch_dir / "nodes" / "setup" / "record.json").read_text())
+    assert (record["status"], record["node"]) == ("failed", "setup")
+
+
+def test_the_conda_the_host_names_is_the_one_used(launch, machine, tmp_path, monkeypatch):
+    asked = tmp_path / "asked"
+    conda = tmp_path / "with space" / "conda"
+    conda.parent.mkdir()
+    stand_in(conda.parent, "conda", f'echo "$1" >> {asked}\nif [ "$1" = run ]; then type -P python3; exit 0; fi\n'
+                                    'echo "no such channel" >&2; exit 4')
+    mission = launch({"conda": {"directory": str(tmp_path / "here" / "envs"), "conda_executable": str(conda)}})
+    line = never_started(mission, "setup", "no such channel")
+    assert "conda create failed (exit 4)" in line
+    assert asked.read_text().split() == ["run", "create"]
+
+
+def test_the_conda_the_host_names_is_not_there(launch, tmp_path):
+    error = launch({"conda": {"directory": str(tmp_path / "here" / "envs"),
+                              "conda_executable": "/nowhere/conda"}}, refused=True)
+    assert "/nowhere/conda is not a program on this host" in error and "conda_executable" in error
+
+
+def test_the_conda_that_creates_the_environment_cannot_be_run(launch, machine, tmp_path):
+    (tmp_path / "conda").write_text("not a program\n")
+    (tmp_path / "conda").chmod(0o755)
+    stand_in(machine[0], "bootstrap", 'rm -f ' + str(tmp_path / "conda") + '\nexec python3 "$@"')
+    mission = launch({"conda": {"directory": str(tmp_path / "here" / "envs"), "bootstrap_interpreter": "bootstrap",
+                                "conda_executable": str(tmp_path / "conda")}})
+    assert "cannot be run" in never_started(mission, "setup", "conda")
+
+
+def test_launch_over_ssh_says_the_host_has_no_rsync(launch, machine, tmp_path, monkeypatch):
+    here_only = tmp_path / "here-only"
+    here_only.mkdir()
+    # What ssh reaches is this machine, without the rsync it has here.
+    stand_in(here_only, "ssh", f'while [ "$1" != -- ]; do shift; done; shift 2; PATH={machine[0]} exec sh -c "$*"')
+    stand_in(here_only, "rsync", "exit 0")
+    monkeypatch.setenv("PATH", f"{here_only}:{machine[0]}")
+    error = launch({"existing": "/env"}, ssh="box", refused=True)
+    assert "rsync is not installed on box" in error
+    assert not list((tmp_path / "here").glob("batches/*"))
+
+
+def test_on_slurm_a_tool_missing_where_one_logs_in_is_only_a_note(launch, machine, fake_cluster, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("PATH", f"{fake_cluster.parent / 'fake-bin'}:{machine[0]}")
+    told = launch(UV, slurm=True, told=True)
+    assert "submitted: " in told and "uv is not on this host's PATH" in told and "compute node" in told
 
 
 @pytest.mark.parametrize("env, tool, message", [

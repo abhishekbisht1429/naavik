@@ -206,6 +206,7 @@ python_environment:
 |---|---|---|
 | `path` | required | Absolute path of an environment you manage yourself on the host. Experiments use `<path>/bin/python`; nothing is built, and the project's `python_packages` is checked but not installed. With `framework_from: installed` it must contain `naavik`. |
 | `activate_with_conda_run` | `false` | Run every command through `conda run --no-capture-output -p <path>` (for conda environments that need activation). |
+| `conda_executable` | `conda`, on `PATH` | The conda program `activate_with_conda_run` uses: its absolute path. |
 
 | `venv` | Default | Meaning |
 |---|---|---|
@@ -219,6 +220,13 @@ python_environment:
 | `directory`, `build_on`, `shell_commands_before_build` | | As for `venv`. The environment is created with `conda create -p <env> -c conda-forge python=<python_version>` and the project's `python_packages.conda_packages`. |
 | `bootstrap_interpreter` | conda's base Python | Path of the interpreter that runs the build's bootstrap, for a host whose own lacks what it needs. |
 | `activate_with_conda_run` | `false` | As for `existing`. |
+| `conda_executable` | `conda`, on `PATH` | Absolute path of the conda program, for a host whose jobs do not have conda on `PATH` (`/root/miniconda3/bin/conda`). Not part of the environment key: setting it builds nothing again. |
+
+`launch` checks, before it copies anything, that the host has the program its
+environment is built with (conda or uv, unless the environment is there
+already) and, over SSH, `rsync`; it stops with what is missing. On Slurm with
+the build on a compute node a missing conda or uv is a note instead: a job may
+find what the login node does not have.
 
 A host that builds its environment needs `python_packages.requirements_file`
 and `python_version` in the project file (or mission file); a launch says so,

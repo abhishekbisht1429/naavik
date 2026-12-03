@@ -684,6 +684,30 @@ def mission_chain(mission: str, *, receipts_dir: Path | None = None) -> MissionC
     return MissionChain(mission_id, after, tuple(view.batch_id for view in followers))
 
 
+def _missing_programs(profile, plan, manifest, ports, bundle, report: Reporter) -> list[str]:
+    """The programs launching needs on the host and it does not have."""
+    from naavik.launcher.ports.targets import target_of_profile
+    from naavik.launcher.services.artifacts import EnvironmentCache, missing_build_tools
+
+    problems = []
+    target = target_of_profile(profile)
+    copies = manifest.source_strategy == "bundle" or any(item.kind == "upload" for item in plan.artifacts)
+    if copies and not target.is_local and ports["executor"].run(["sh", "-c", "command -v rsync"]).status != 0:
+        problems.append(f"rsync is not installed on {target}; code and data are copied there with it "
+                        "(install it, e.g. `apt install rsync` or `conda install -c conda-forge rsync`)")
+    environment = EnvironmentCache(plan, ports["filesystem"], ports["executor"])
+    if profile.env.build_tools and not environment.ready():
+        missing = missing_build_tools(profile, ports["executor"])
+        # A job of a scheduler with compute nodes may find what the machine
+        # reached here does not have.
+        if plan.node("setup").location == "job" and not bundle.jobs_run_on_target:
+            for problem in missing:
+                report.note(f"{problem} (looked for where you log in; the environment is built on a compute node)")
+        else:
+            problems += missing
+    return problems
+
+
 def launch_mission(profile, mission: CompiledMission, *, review=None, report: Reporter,
                    cancellation: Cancellation | None = None) -> LaunchResult:
     """Stage and submit a compiled mission. The summary (experiments, jobs,
@@ -709,11 +733,12 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
         report.info(mission.compiled.code.describe())
     ports = host_ports(profile, report)
     bundle = get_scheduler(profile.scheduler)
-    if bundle.target_check is not None:
-        problems = bundle.target_check(ports["executor"], profile.scheduler_settings, plan)
-        if problems:
-            raise HpcError("the host cannot run this mission:\n  " + "\n  ".join(problems))
     manifest = mission.compiled.manifest
+    problems = (bundle.target_check(ports["executor"], profile.scheduler_settings, plan)
+                if bundle.target_check is not None else [])
+    problems += _missing_programs(profile, plan, manifest, ports, bundle, report)
+    if problems:
+        raise HpcError("the host cannot run this mission:\n  " + "\n  ".join(problems))
     after = jobs_to_wait_for(profile, manifest.after, report=report) if manifest.after else []
     for item in after:
         report.info(f"after {item.mission}: " + (f"waits for job(s) {', '.join(item.jobs)}" if item.jobs

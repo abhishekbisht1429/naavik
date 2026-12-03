@@ -473,7 +473,7 @@ def test_a_found_bootstrap_interpreter_is_linked_to_a_fixed_path(tmp_path, sourc
     plan = compile_repo(root, profile_data=data).plan
     context = plan.node("setup").context
     assert context.interpreter == f"{plan.batch_dir}/nodes/setup/python"
-    assert "ln -sfn" in context.hooks[-1] and "$(" in context.hooks[-1]
+    assert "ln -sfn" in context.hooks[-1] and any("$(" in line for line in context.hooks)
     assert f"exec {context.interpreter} {plan.batch_dir}/bootstrap.py" in plan.node("setup").script
 
 

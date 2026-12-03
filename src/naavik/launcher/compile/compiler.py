@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping
 
 import dataclasses
 import itertools
+import json
 import shlex
 import tomllib
 from datetime import datetime, timezone
@@ -818,6 +819,8 @@ def _environment(manifest, profile, requirements, expectation, batch_id, batch_d
         "python": manifest.python_pin, "conda_packages": list(conda_packages),
         "requirements": manifest.requirements,
     }
+    if env.backend == "conda":      # not in its key: it does not change what is built
+        environment["conda_executable"] = env.conda
     bootstrap, resolve_hooks = bootstrap_interpreter(env, manifest.python_pin, batch_dir)
     setup_context = ExecutionContext(
         phase="setup", interpreter=bootstrap, environment=location,
@@ -848,18 +851,43 @@ def bootstrap_interpreter(env, pin: str | None, batch_dir: str) -> tuple[str, tu
     if env.python_source == "site":
         return "python3", ()
     link = f"{batch_dir}/nodes/setup/python"
+    folder = link.rsplit("/", 1)[0]
     if env.python_source == "uv":
-        find = (f"uv python install {shlex.quote(pin)} && "
-                f"ln -sfn \"$(uv python find {shlex.quote(pin)})\" {shlex.quote(link)}")
+        tool, what = "uv", f"uv could not provide Python {pin}"
+        find = [f"uv python install {shlex.quote(pin)}", f"uv python find {shlex.quote(pin)}"]
     else:
-        find = ("ln -sfn \"$(conda run -n base python -c 'import sys; print(sys.executable)')\" "
-                f"{shlex.quote(link)}")
-    return link, (f"mkdir -p {shlex.quote(link.rsplit('/', 1)[0])}", find)
+        tool, what = env.conda, f"{env.conda} could not say which Python its base environment has"
+        find = [f"{shlex.quote(tool)} run -n base python -c 'import sys; print(sys.executable)'"]
+    unfound = _setup_failed(folder, f"{what}; its output is in this log")
+    return link, (
+        f"mkdir -p {shlex.quote(folder)}",
+        f"command -v {shlex.quote(tool)} >/dev/null 2>&1 || {_setup_failed(folder, missing_build_tool(tool))}",
+        *(f"{command} || {unfound}" for command in find[:-1]),
+        f"found_python=$({find[-1]}) || {unfound}",
+        f"ln -sfn \"$found_python\" {shlex.quote(link)}",
+    )
+
+
+def missing_build_tool(tool: str) -> str:
+    """What to tell when `tool` (conda, or its path, or uv) is not there."""
+    if "/" in tool:
+        return f"{tool} is not a program on this host; correct the host's conda_executable"
+    remedy = ("set the host's python_environment.conda.conda_executable, or add it to PATH with "
+              "shell_commands_before" if tool == "conda" else "install it, or add it to PATH with shell_commands_before")
+    return f"{tool} is not on this host's PATH; {remedy}"
+
+
+def _setup_failed(folder: str, message: str) -> str:
+    """Shell: say `message`, record setup as failed (its program, which
+    records the rest, cannot start), and stop."""
+    record = shlex.quote(json.dumps({"node": "setup", "status": "failed", "error": message}, sort_keys=True))
+    return (f"{{ echo {shlex.quote('FAILED: ' + message)} >&2; "
+            f"printf '%s\\n' {record} > {shlex.quote(folder + '/record.json')}; exit 1; }}")
 
 
 def _context(phase, environment, source_dir, manifest, profile) -> ExecutionContext:
     location = environment["location"]
-    launcher = (("conda", "run", "--no-capture-output", "-p", location)
+    launcher = ((profile.env.conda, "run", "--no-capture-output", "-p", location)
                 if profile.env.conda_run else ())
     return ExecutionContext(
         path_prepend=(f"{location}/bin",),

@@ -31,11 +31,11 @@ def log(message):
 
 def _run(argv, what, capture=False):
     """Run a step; its output goes straight to the log unless `capture`."""
-    if capture:
-        result = subprocess.run(argv, stdout=subprocess.PIPE, text=True)
-    else:
-        sys.stdout.flush()
-        result = subprocess.run(argv)
+    sys.stdout.flush()
+    try:
+        result = subprocess.run(argv, **({"stdout": subprocess.PIPE, "text": True} if capture else {}))
+    except OSError as error:
+        raise SetupFailed("{} failed: {} cannot be run ({})".format(what, argv[0], error.strerror))
     if result.returncode != 0:
         raise SetupFailed("{} failed (exit {}); its output is in this log".format(
             what, result.returncode))
@@ -46,7 +46,8 @@ def build_environment(environment, source_dir):
     location = environment["location"]
     log("creating the {} environment at {}".format(environment["backend"], location))
     if environment["backend"] == "conda":
-        _run(["conda", "create", "--yes", "--quiet", "-p", location, "-c", "conda-forge",
+        # (A plan from before hosts could say where conda is has none.)
+        _run([environment.get("conda_executable") or "conda", "create", "--yes", "--quiet", "-p", location, "-c", "conda-forge",
               "--override-channels", "python={}".format(environment["python"])]
              + list(environment["conda_packages"]), "conda create")
     else:
