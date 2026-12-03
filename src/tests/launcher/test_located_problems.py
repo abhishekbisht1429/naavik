@@ -30,8 +30,9 @@ HOSTS = {
     "hosts": {
         "box": {
             "connection": "local",
-            "directories": {"missions": "/m", "python_environments": "/e", "datasets": "/d"},
-            "scheduler": {"kind": "builtin"},
+            "missions_directory": "/m",
+            "datasets_directory": "/d",
+            "scheduler": {"builtin": {}},
         },
     },
 }
@@ -85,14 +86,14 @@ def test_the_text_of_every_problem_is_unchanged():
 
 def test_a_hosts_file_locates_inside_the_selected_host():
     raw = copy.deepcopy(HOSTS)
-    raw["hosts"]["box"]["directories"]["missions"] = "relative"
+    raw["hosts"]["box"]["missions_directory"] = "relative"
     error = _problems(parse_profiles, raw, None, "hosts.yaml")
 
     [problem] = error.located
     assert problem.kind is ProblemKind.INVALID_VALUE
-    assert problem.location.as_json()["path"] == ["hosts", "box", "directories", "missions"]
+    assert problem.location.as_json()["path"] == ["hosts", "box", "missions_directory"]
     # The hosts file's own way of writing it.
-    assert problem.message.startswith("hosts.yaml:hosts.box.directories.missions")
+    assert problem.message.startswith("hosts.yaml:hosts.box.missions_directory")
 
 
 def test_a_host_that_is_not_in_the_file_is_a_missing_reference():
@@ -103,9 +104,9 @@ def test_a_host_that_is_not_in_the_file_is_a_missing_reference():
 
 
 def test_a_project_file_locates_its_problems():
-    error = _problems(parse_project, {"quick_run_defaults": {"hosts": "x"}}, "naavik-project.yaml")
+    error = _problems(parse_project, {"layout": {"hosts": "x"}}, "naavik-project.yaml")
     [problem] = [p for p in error.located if p.kind is ProblemKind.UNKNOWN_KEY]
-    assert problem.location.as_json()["path"] == ["quick_run_defaults", "hosts"]
+    assert problem.location.as_json()["path"] == ["layout", "hosts"]
 
 
 def test_a_file_in_the_earlier_names_gets_messages_but_no_locations():

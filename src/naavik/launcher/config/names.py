@@ -16,6 +16,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+
+class EarlierForm(dict):
+    """A mapping made from an earlier form of it, which may hold what only
+    that form can say (an allocation's left out key means no limit; a conda
+    environment whose bootstrap comes from uv...): the parser reads those
+    keys here and nowhere else, so such a file means what it always did."""
+
+
 #: Scheduler kinds as the hosts file names them -> the scheduler's id in
 #: plans and receipts (kept: missions already written name it).
 SCHEDULER_KINDS = {"builtin": "host", "slurm": "slurm"}
@@ -92,10 +100,12 @@ def scheduler_id(kind: str) -> str:
     return SCHEDULER_KINDS.get(kind, kind)
 
 
-def host_entry_from_earlier(entry: Any, where: str, schedulers=()) -> tuple[Any, list[str], list[str]]:
+def host_entry_from_earlier(entry: Any, where: str, schedulers=(), *,
+                            nested: bool = True) -> tuple[Any, list[str], list[str]]:
     """(the entry with current names, what was renamed, problems). An entry
     already in the current names comes back unchanged. `schedulers`: the
-    registered scheduler ids (their settings sections had their names)."""
+    registered scheduler ids (their settings sections had their names).
+    `nested=False`: only the names, not the forms `_nested_forms` changes."""
     if not isinstance(entry, Mapping):
         return entry, [], []
     renaming = _Renaming(where)
@@ -183,7 +193,184 @@ def host_entry_from_earlier(entry: Any, where: str, schedulers=()) -> tuple[Any,
         modes = entry.pop("data_modes")
         entry["dataset_delivery"] = ({key: _DELIVERY.get(value, value) for key, value in modes.items()}
                                      if isinstance(modes, Mapping) else modes)
+    if nested:
+        _nested_forms(entry, renaming)
     return entry, renaming.renamed, renaming.problems
+
+
+#: The keys of `python_environment` before it named one choice
+#: (`existing`, `venv` or `conda`) holding its own keys.
+_FLAT_PYTHON_ENVIRONMENT = frozenset({
+    "kind", "interpreter_from", "site_interpreter", "use_existing", "conda_packages",
+    "activate_with_conda_run", "bootstrap_interpreter"})
+_PYTHON_CHOICES = ("existing", "venv", "conda")
+_ALLOCATION = ("walltime", "cpus", "memory")
+
+
+def _nested_forms(entry: dict, renaming: _Renaming) -> None:
+    """The forms in which one key decided what its neighbours mean, as the
+    current ones, where a choice holds its own options (in place)."""
+    _scheduler_choice(entry, renaming)
+    directories = entry.pop("directories", None)
+    if directories is not None and not isinstance(directories, Mapping):
+        renaming.problems.append(f"{renaming.where}.directories must be a mapping")
+        directories = {}
+    directories = dict(directories or {})
+    for old, new in (("missions", "missions_directory"), ("datasets", "datasets_directory")):
+        if old in directories:
+            value = directories.pop(old)
+            if new in entry:
+                renaming.problems.append(f"{renaming.where}: directories.{old} and {new} are the same "
+                                         f"setting; keep {new}")
+                continue
+            renaming.note(f"directories.{old}", new)
+            entry[new] = value
+    environments = directories.pop("python_environments", None)
+    for key in sorted(map(str, directories)):
+        renaming.problems.append(f"{renaming.where}.directories: unknown field '{key}'")
+    _python_choice(entry, environments, renaming)
+    if "data_preparation" in entry:
+        value = entry.pop("data_preparation")
+        if "data_preparation_runs_on" in entry:
+            renaming.problems.append(f"{renaming.where}: data_preparation and data_preparation_runs_on are "
+                                     "the same setting; keep data_preparation_runs_on")
+        else:
+            renaming.note("data_preparation", "data_preparation_runs_on")
+            entry["data_preparation_runs_on"] = _step_choice(value, f"{renaming.where}.data_preparation", renaming)
+    for key in ("run_code_from", "working_tree_untracked_limit"):
+        if key in entry:
+            renaming.note(key, "code_to_run in naavik-project.yaml (used where neither the mission nor "
+                               "the project says it)")
+
+
+def _scheduler_choice(entry: dict, renaming: _Renaming) -> None:
+    scheduler = entry.get("scheduler")
+    if isinstance(scheduler, Mapping) and "kind" in scheduler:
+        settings = {key: value for key, value in scheduler.items() if key != "kind"}
+        kind = scheduler["kind"]
+        renaming.note(f"scheduler: {{kind: {kind}, ...}}", f"scheduler: {{{kind}: {{...}}}}")
+        entry["scheduler"] = {kind: settings}
+
+
+def _step_choice(value: Any, where: str, renaming: _Renaming) -> Any:
+    """`{on, allocation}` as `login_node` or `{compute_node: {...}}`."""
+    if not isinstance(value, Mapping):
+        renaming.problems.append(f"{where} must be a mapping")
+        return None
+    for key in value:
+        if key not in ("on", "allocation"):
+            renaming.problems.append(f"{where}: unknown field '{key}' (allowed: allocation, on)")
+    place = value.get("on", "compute_node")
+    if place not in ("compute_node", "login_node"):
+        renaming.problems.append(f"{where}.on must be one of compute_node, login_node; got {place!r}")
+        return None
+    allocation = value.get("allocation")
+    if allocation is not None and not isinstance(allocation, Mapping):
+        renaming.problems.append(f"{where}.allocation must be a mapping")
+        return None
+    if place == "login_node":
+        return "login_node"
+    if allocation is None:
+        return {"compute_node": {}}
+    whole = all(allocation.get(key) is not None for key in _ALLOCATION)
+    return {"compute_node": dict(allocation) if whole else EarlierForm(allocation)}
+
+
+def _python_choice(entry: dict, environments: Any, renaming: _Renaming) -> None:
+    """`python_environment` as one choice, with what was said about it
+    elsewhere (`directories.python_environments`, `environment_build`,
+    `shell_commands_before.environment_build`) inside it."""
+    where = f"{renaming.where}.python_environment"
+    environment = entry.get("python_environment")
+    shell = entry.get("shell_commands_before")
+    satellites = (environments is not None or "environment_build" in entry
+                  or (isinstance(shell, Mapping) and "environment_build" in shell))
+    if environment is None and "python_environment" not in entry:
+        if not satellites:
+            return
+        choice, held = "venv", EarlierForm()
+    elif not isinstance(environment, Mapping):
+        return                                                # the parser says so
+    elif not environment or set(environment) & _FLAT_PYTHON_ENVIRONMENT:
+        choice, held = _from_flat_environment(environment, where, renaming)
+    elif len(environment) == 1 and next(iter(environment)) in _PYTHON_CHOICES:
+        (choice, held), = environment.items()
+        if held is not None and not isinstance(held, Mapping):
+            return
+        if not satellites:
+            return
+        held = type(held)(held) if isinstance(held, EarlierForm) else dict(held or {})
+    else:
+        return
+    found = {}
+    if environments is not None:
+        found["directory"] = ("directories.python_environments", environments)
+    if "environment_build" in entry:
+        found["build_on"] = ("environment_build", _step_choice(
+            entry.pop("environment_build"), f"{renaming.where}.environment_build", renaming))
+    if isinstance(shell, Mapping) and "environment_build" in shell:
+        found["shell_commands_before_build"] = ("shell_commands_before.environment_build",
+                                                shell["environment_build"])
+        entry["shell_commands_before"] = {key: value for key, value in shell.items()
+                                          if key != "environment_build"}
+    for key, (old, value) in found.items():
+        if choice == "existing":
+            renaming.note(old, "nothing (it does not apply to an existing environment)")
+        elif key in held:
+            renaming.problems.append(f"{renaming.where}: {old} and python_environment.{choice}.{key} are the "
+                                     f"same setting; keep python_environment.{choice}.{key}")
+        else:
+            renaming.note(old, f"python_environment.{choice}.{key}")
+            held[key] = value
+    entry["python_environment"] = {choice: held}
+
+
+def _from_flat_environment(flat: Mapping, where: str, renaming: _Renaming) -> tuple[str, EarlierForm]:
+    held = EarlierForm(flat)
+    kind = held.pop("kind", "venv")
+    source = held.pop("interpreter_from", "site")
+    for key, value, choices in (("kind", kind, ("venv", "conda")),
+                                ("interpreter_from", source, ("site", "uv", "conda"))):
+        if value not in choices:
+            renaming.problems.append(f"{where}.{key} must be one of {', '.join(choices)}; got {value!r}")
+    prefix = "python_environment"
+
+    def drop(*keys: str) -> None:
+        for key in keys:
+            if key in held:
+                del held[key]
+                renaming.note(f"{prefix}.{key}", "nothing (it has no effect there)")
+
+    if "use_existing" in held:
+        held["path"] = held.pop("use_existing")
+        renaming.note(f"{prefix}.use_existing", f"{prefix}.existing.path")
+        drop("site_interpreter", "conda_packages", "bootstrap_interpreter")
+        return "existing", held
+    if kind == "conda":
+        renaming.note(f"{prefix}: {{kind: conda, ...}}", f"{prefix}: {{conda: {{...}}}}")
+        if "conda_packages" in held:
+            renaming.note(f"{prefix}.conda_packages", "python_packages.conda_packages in naavik-project.yaml")
+        if source != "conda":
+            held["interpreter_from"] = source
+        if source != "site":
+            drop("site_interpreter")
+        return "conda", held
+    drop("conda_packages")
+    renaming.note(f"{prefix}: {{interpreter_from: {source}, ...}}", f"{prefix}: {{venv: {{base_python: ...}}}}")
+    identity = held.pop("site_interpreter", None)
+    if source == "site":
+        base = {}
+        if identity is not None:
+            base["identity"] = identity
+        if "bootstrap_interpreter" in held:
+            base["interpreter"] = held.pop("bootstrap_interpreter")
+        if base:
+            held["base_python"] = {"on_host": base}
+    else:
+        if identity is not None:
+            renaming.note(f"{prefix}.site_interpreter", "nothing (it has no effect there)")
+        held["base_python"] = source
+    return "venv", held
 
 
 def _scheduler_settings(kind: str, settings: Mapping, renaming: _Renaming) -> dict:
@@ -278,6 +465,8 @@ def _shared_sections(entry: dict, renaming: _Renaming) -> None:
         if "framework_from" in code:
             code["framework_from"] = _renamed_value(code["framework_from"], _FRAMEWORK_FROM,
                                                     renaming, "code.framework_from")
+    if "code_transfer" in entry:
+        renaming.note("code_transfer", "code_to_run: {commit: {ref, transfer}}")
     _section(entry, "environment", "python_packages", _PYTHON_PACKAGES, renaming)
     if "data" in entry:
         if renaming.clash(entry, "data", "data_sources"):
@@ -346,4 +535,11 @@ def project_file_from_earlier(raw: Any, source: str) -> tuple[Any, list[str], li
     entry = dict(raw)
     _shared_sections(entry, renaming)
     _section(entry, "run_defaults", "quick_run_defaults", _QUICK_RUN, renaming)
+    if "quick_run_defaults" in entry:
+        renaming.note("quick_run_defaults", "nothing (a session launched on a builtin host gets its GPU pool; "
+                                            "choose a host with --host or default_host)")
+    for index, item in enumerate(entry.get("data_sources") or () if isinstance(entry.get("data_sources"), list) else ()):
+        on_host = item.get("already_on_host") if isinstance(item, Mapping) else None
+        if isinstance(on_host, Mapping) and "path" in on_host:
+            renaming.note(f"data_sources[{index}].already_on_host.path", "the host's local_to_host_paths")
     return entry, renaming.renamed, renaming.problems

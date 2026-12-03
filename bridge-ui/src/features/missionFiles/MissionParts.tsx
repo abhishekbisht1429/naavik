@@ -30,7 +30,7 @@ const YamlEditor = lazy(() => import("../../ui/YamlEditor"));
 export type Change = (change: (mission: Mission) => Mission) => void;
 
 /** The sections said as YAML, in the Advanced part. */
-export const YAML_SECTIONS = ["code", "code_transfer", "python_packages", "data_sources"] as const;
+export const YAML_SECTIONS = ["code", "code_to_run", "code_transfer", "python_packages", "data_sources"] as const;
 
 export function MissionFields({ mission, change }: { mission: Mission; change: Change }) {
   return (

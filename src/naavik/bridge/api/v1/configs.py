@@ -262,10 +262,15 @@ class LaunchDefaults(Reported):
     host_from: Literal["chosen", "project", "hosts_file"]
     scheduler: str
     code_from: CodeFrom
-    gpus: int
+    #: None: the host's whole GPU pool.
+    gpus: int | None
     walltime: str | None
     cpus: int | None
     memory: str | None
+    #: A builtin host's pool as the hosts file writes it.
+    gpu_pool: str | None
+    #: Why the host takes no session as it is (a mission file is needed).
+    refused: str | None
 
 
 @domain_route(router, "/launch-defaults/{path:path}", LaunchDefaults)

@@ -245,8 +245,8 @@ def test_a_hosts_and_the_projects_settings_are_changed_in_a_browser(tmp_path, br
     folder.mkdir(parents=True)
     hosts_file = folder / "hosts.yaml"
     hosts_file.write_text("default_host: box\nhosts:\n  box:   # mine\n    connection: local\n"
-                          "    scheduler: {kind: builtin, gpus: 1}\n"
-                          "    directories: {missions: /d/m, python_environments: /d/e, datasets: /d/s}\n")
+                          "    scheduler: {builtin: {gpus: 1}}\n"
+                          "    missions_directory: /d/m\n    datasets_directory: /d/s\n")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     project_file = bridge_repository / "naavik-project.yaml"
@@ -254,4 +254,4 @@ def test_a_hosts_and_the_projects_settings_are_changed_in_a_browser(tmp_path, br
     run_flows(bridge_repository, "settings.spec.ts")
     text = hosts_file.read_text()
     assert "# mine" in text and "gpus: 2" in text and "other-login" in text
-    assert "# kept" in project_file.read_text() and "host: box" in project_file.read_text()
+    assert "# kept" in project_file.read_text() and "working_tree" in project_file.read_text()

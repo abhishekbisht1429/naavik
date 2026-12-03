@@ -3,7 +3,8 @@
 [← Docs](../README.md)
 
 Files written with these names are still read, with one warning per file
-listing what to rename. Rename them by hand; an earlier name beside its
+listing what to rename. [`naavik migrate-settings`](#naavik-migrate-settings)
+rewrites the hosts file, project file and mission files; an earlier name beside its
 current one is an error. The current keys are described in [the hosts
 file](hosts-file.md) and [mission files](mission-files.md).
 
@@ -37,8 +38,8 @@ Python API stay plain `DeprecationWarning`s.
 | `default` | `default_host` |
 | `targets` / `profiles` | `hosts` |
 | `ssh_host: X` / `local: true` | `connection: {ssh: X}` / `connection: local` |
-| `scheduler: slurm` + `slurm: {...}` | `scheduler: {kind: slurm, ...}` |
-| `scheduler: host` + `host: {...}` | `scheduler: {kind: builtin, ...}` |
+| `scheduler: slurm` + `slurm: {...}` | `scheduler: {slurm: {...}}` |
+| `scheduler: host` + `host: {...}` | `scheduler: {builtin: {...}}` |
 | `slurm.defaults`, `slurm.partitions {gpu, cpu}` | `sbatch_options`, `partitions {gpu_jobs, cpu_jobs}` |
 | `host.busy_gpus: wait\|use` | `when_gpus_busy: wait\|use_anyway` |
 | `scheduler.gpus` left out: no GPUs | left out: `all`; write `gpus: []` for none |
@@ -51,6 +52,46 @@ Python API stay plain `DeprecationWarning`s.
 | `upload_limit` | `confirm_uploads_over` |
 | `worktree: commit\|snapshot`, `snapshot_limit` | `run_code_from: commit\|working_tree`, `working_tree_untracked_limit` |
 | `data_modes: fetch\|upload\|present` | `dataset_delivery: download_on_host\|copy_from_here\|already_on_host` |
+
+## naavik migrate-settings
+
+Shows the hosts file, and this repository's project file and mission files,
+in their current form (`--write` writes them; comments are kept, except
+inside what is rewritten). It changes only what keeps its meaning. The rest
+is left as it is and listed with what each choice changes; `--choose
+ID=VALUE` makes one, and the exit status is 1 while any is left. What is left
+keeps working this release; the next one refuses it. Upgrade naavik
+everywhere before committing a migrated project file, and commit it before
+launching: older versions do not know the current form.
+
+| Left to choose | Why |
+|---|---|
+| a host's `run_code_from: working_tree` | it holds for every project on that host; `code_to_run` for one project on every host |
+| an allocation without walltime, cpus or memory | it means no limit, which the current form does not say |
+| `quick_run_defaults.per_experiment`, and a `host` other than `default_host` | sessions get the host's GPU pool, on `--host` or the default host |
+| `use_existing: current` | the path written follows no interpreter |
+| a conda environment with `interpreter_from: uv`; a uv venv with `bootstrap_interpreter` | the environment is built again, or has no current form |
+| a host's `conda_packages` | other projects on that host get them too |
+| `already_on_host.path` in the project file | `local_to_host_paths` says it for each host |
+| `python_packages` without `requirements_file` or `python_version` | the value is not known |
+
+## Forms of this release
+
+| Earlier | Current |
+|---|---|
+| `scheduler: {kind: K, ...}` | `scheduler: {K: {...}}` |
+| `directories {missions, datasets}` | `missions_directory`, `datasets_directory` |
+| `python_environment {use_existing}` | `python_environment {existing: {path}}` |
+| `python_environment {interpreter_from: uv}` | `python_environment {venv: {base_python: uv}}` |
+| `python_environment {site_interpreter, bootstrap_interpreter}` | `python_environment {venv: {base_python: {on_host: {identity, interpreter}}}}` |
+| `python_environment {kind: conda}` | `python_environment {conda: {...}}` |
+| `directories.python_environments`, `environment_build`, `shell_commands_before.environment_build` | `directory`, `build_on`, `shell_commands_before_build` of the environment |
+| `environment_build` / `data_preparation {on, allocation}` | `build_on` / `data_preparation_runs_on`: `login_node` or `{compute_node: {...}}` |
+| host `run_code_from`, `working_tree_untracked_limit` | `code_to_run` of the project or mission file (the host's is used where neither says it) |
+| `code_transfer {method, commit, clone_url}` | `code_to_run {commit: {ref, transfer}}` |
+| host `python_environment.conda_packages` | `python_packages.conda_packages` |
+| `quick_run_defaults` | none: `--host` or `default_host`, and the GPU pool |
+| `already_on_host.path` in the project file | the host's `local_to_host_paths` |
 
 ## Mission and project files
 

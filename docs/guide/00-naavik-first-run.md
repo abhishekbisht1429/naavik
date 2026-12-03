@@ -100,16 +100,12 @@ It prints what it detected and writes two files:
 
 - `naavik-project.yaml` at the repository root (commit it): the installed
   framework (`code.framework_from: installed`), your package on the path
-  (`code.python_paths: ["."]`), and the host `naavik launch --session` uses
-  (`quick_run_defaults.host: here`). With no `per_experiment`, an
-  experiment gets no GPUs and has no time, CPU, or memory limit on this
-  machine.
+  (`code.python_paths: ["."]`), and that launches run the commit
+  (`code_to_run`; uncommitted changes are then refused).
 - A host named `here` in `~/.config/naavik/hosts.yaml`: this machine
   (`connection: local`), naavik's builtin scheduler with every GPU of the
-  machine as its pool (`gpus: all`), your working tree as it is
-  (`run_code_from: working_tree`: no commit needed for each edit; a snapshot
-  keeps what ran), the environment running `naavik`
-  (`use_existing: current`, which must stay available), and absolute
+  machine as its pool (`gpus: all`), the environment running `naavik`
+  (`python_environment.existing`, which must stay available), and absolute
   directories under `~/.local/share/naavik/`.
 
 `naavik init` never overwrites a file. If you already have a hosts file, it
@@ -123,8 +119,14 @@ references for [the hosts file](../reference/hosts-file.md) and
 Now launch the session file as a mission of one experiment:
 
 ```bash
-naavik launch --session my_project/config.yaml --note "first mission"
+git add naavik-project.yaml my_project && git commit -m "describe the project"
+naavik launch --session my_project/config.yaml --note "first mission" --gpus 0
 ```
+
+The session gets the host's GPU pool, with no time, CPU, or memory limit
+(`--gpus N`: only N), so it waits until all of it is free and holds it until
+it ends; the example needs no GPU, hence `--gpus 0`. To try an edit without a commit, add `--code-from
+working_tree`: the working tree runs as it is, and a snapshot keeps what ran.
 
 Naavik creates a mission containing one experiment, checks and stages it,
 then follows its log. The final line should look like:

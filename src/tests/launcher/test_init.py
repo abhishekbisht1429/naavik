@@ -60,14 +60,15 @@ def test_init_writes_the_project_file_and_a_host_for_this_machine(here, capsys):
     project = parse_project(yaml.safe_load((root / "naavik-project.yaml").read_text()), "p")
     assert project.mission_file_keys["code"] == {"framework_from": "installed",
                                                  "python_paths": ["."]}
-    assert project.run_defaults.target == "here" and project.run_defaults.resources == {}
+    assert project.mission_file_keys["code_to_run"] == {"commit": {"ref": "HEAD", "transfer": "git_bundle"}}
+    assert project.renamed == ()
     host = parse_profiles(yaml.safe_load(hosts.read_text()), None, str(hosts))
     assert host.name == "here" and host.local and host.scheduler == "host"
     assert host.scheduler_settings.gpus == "all"
     data = yaml.safe_load(hosts.read_text())["hosts"]["here"]
-    assert data["run_code_from"] == "working_tree"
-    assert data["python_environment"] == {"use_existing": "current"}
-    assert all(Path(path).is_absolute() for path in data["directories"].values())
+    assert host.renamed == () and "--code-from working_tree" in out
+    assert data["python_environment"] == {"existing": {"path": sys.prefix}}
+    assert all(Path(data[key]).is_absolute() for key in ("missions_directory", "datasets_directory"))
 
 
 def test_a_repository_without_a_commit_is_told_to_make_one(here, capsys):
@@ -99,8 +100,7 @@ def test_another_host_name_and_hosts_file(here, tmp_path, capsys):
     assert _init("--host", "box", "--hosts-file", str(hosts)) == 0
     assert f"next: naavik run <config.yaml> --hosts-file {hosts}" in capsys.readouterr().out
     assert parse_profiles(yaml.safe_load(hosts.read_text()), None, "h").name == "box"
-    assert yaml.safe_load((root / "naavik-project.yaml").read_text()) \
-        ["quick_run_defaults"]["host"] == "box"
+    assert "box" not in (root / "naavik-project.yaml").read_text()         # it names no host
 
 
 # What is detected -------------------------------------------------------------------------
@@ -145,12 +145,12 @@ def test_without_naavik_installed_init_says_to_install_it(tmp_path, monkeypatch)
 # Existing files ---------------------------------------------------------------------------
 
 
-def test_an_existing_project_file_is_left_as_is_and_its_host_named(here, capsys):
+def test_an_existing_project_file_is_left_as_is(here, capsys):
     root, _ = here
     (root / "naavik-project.yaml").write_text("code: {framework_from: installed, python_paths: [.]}\n")
     assert _init() == 0
     out = capsys.readouterr().out
-    assert "exists; left as is (it does not name host 'here'" in out
+    assert "exists; left as is" in out
     assert (root / "naavik-project.yaml").read_text().startswith("code: {")
 
 
@@ -190,6 +190,7 @@ def test_yes_adds_the_host_keeping_comments_indentation_and_a_backup(here, capsy
     assert yaml.safe_load(EXISTING)["hosts"]["box"] == data["hosts"]["box"]
     assert hosts.with_name("hosts.yaml.bak").read_text() == EXISTING
     assert parse_profiles(data, "here", "h").local
+    assert "--code-from working_tree --host here" in capsys.readouterr().out      # box is the default
 
 
 def test_the_answer_decides_on_a_terminal(here, monkeypatch, capsys):
@@ -226,14 +227,14 @@ def test_inline_hosts_are_not_edited_and_the_block_is_printed(here, capsys):
 
 
 def test_naavik_launch_session_works_right_after_init(tmp_path, environment):
-    """In the environment the run uses (`use_existing: current`): init's
+    """In the environment the run uses: init's
     interpreter is the experiment's."""
     root = _repo(tmp_path / "repo")
     package = root / "my_project"
     (package / "components.py").write_text(COMPONENTS.read_text())
     (package / "config.yaml").write_text(yaml.safe_dump(session()))
-    # As the first-run guide says: a first commit (the working tree runs as a
-    # snapshot on it); init's files stay uncommitted.
+    # As the first-run guide says: a first commit, then a local edit (init's
+    # files) launched as a snapshot of the working tree.
     subprocess.run(["git", "add", "-A"], cwd=root, check=True)
     subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "first"],
                    cwd=root, check=True)
@@ -244,7 +245,8 @@ def test_naavik_launch_session_works_right_after_init(tmp_path, environment):
     init = subprocess.run([python, "-m", "naavik.cli", "init"], cwd=root, env=env,
                           capture_output=True, text=True, stdin=subprocess.DEVNULL)
     assert init.returncode == 0, init.stderr
-    run = subprocess.run([python, "-m", "naavik.cli", "launch", "--session", "my_project/config.yaml"],
+    run = subprocess.run([python, "-m", "naavik.cli", "launch", "--session", "my_project/config.yaml",
+                          "--code-from", "working_tree", "--gpus", "0"],
                          cwd=root, env=env, capture_output=True, text=True,
                          stdin=subprocess.DEVNULL, timeout=240)
     assert run.returncode == 0, run.stdout[-3000:] + run.stderr[-3000:]

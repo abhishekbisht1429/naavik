@@ -5745,7 +5745,7 @@
           "mission"
         ],
         "title": "Draft",
-        "description": "A mission file's mapping as it would be saved at `path` (the\nrepository's), previewed for `host` (None: the default one); `jobs` /\n`recipes` select part of it, as `naavik launch --job/--recipe` do;\n`code_from` takes the code as `naavik launch --code-from` does (None:\nas the host's `run_code_from` says)."
+        "description": "A mission file's mapping as it would be saved at `path` (the\nrepository's), previewed for `host` (None: the default one); `jobs` /\n`recipes` select part of it, as `naavik launch --job/--recipe` do;\n`code_from` takes the code as `naavik launch --code-from` does (None:\nas `code_to_run` says)."
       },
       "Edit": {
         "properties": {
@@ -7664,7 +7664,14 @@
             "title": "Code From"
           },
           "gpus": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Gpus"
           },
           "walltime": {
@@ -7699,6 +7706,28 @@
               }
             ],
             "title": "Memory"
+          },
+          "gpu_pool": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpu Pool"
+          },
+          "refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refused"
           }
         },
         "type": "object",
@@ -7711,7 +7740,9 @@
           "gpus",
           "walltime",
           "cpus",
-          "memory"
+          "memory",
+          "gpu_pool",
+          "refused"
         ],
         "title": "LaunchDefaults",
         "description": "What launching a session runs with where nothing is chosen\n(`actions.missions.SessionLaunchDefaults`)."

@@ -24,6 +24,8 @@ export function AddHost({ onClose }: { onClose: () => void }) {
   const [arraySize, setArraySize] = useState("");
   const [directories, setDirectories] = useState({ missions: "", python_environments: "", datasets: "" });
   const [environment, setEnvironment] = useState("uv");
+  /** Whether naavik builds its environments, so needs somewhere to. */
+  const builds = environment === "uv" || environment === "conda";
   const plan = useDomainChange("/api/v1/new-host/plan");
   const add = useDomainChange("/api/v1/new-host");
   const changed = useSettingsChanged();
@@ -31,11 +33,12 @@ export function AddHost({ onClose }: { onClose: () => void }) {
     name: name.trim(),
     ssh: connection === "ssh" ? ssh.trim() : null,
     scheduler,
-    directories: { missions: directories.missions.trim(), python_environments: directories.python_environments.trim(), datasets: directories.datasets.trim() },
+    directories: { missions: directories.missions.trim(), python_environments: builds ? directories.python_environments.trim() : "", datasets: directories.datasets.trim() },
     python_environment: environment,
     max_array_size: scheduler === "slurm" && /^\d+$/.test(arraySize.trim()) ? Number(arraySize.trim()) : null,
   };
-  const ready = host.name !== "" && host.ssh !== "" && Object.values(host.directories).every((path) => path !== "") &&
+  const ready = host.name !== "" && host.ssh !== "" && host.directories.missions !== "" && host.directories.datasets !== "" &&
+    (!builds || host.directories.python_environments !== "") &&
     (scheduler !== "slurm" || host.max_array_size !== null);
   const directory = (key: keyof typeof directories, label: string) => (
     <TextInput label={label} description="an absolute path on the host" value={directories[key]}
@@ -55,10 +58,10 @@ export function AddHost({ onClose }: { onClose: () => void }) {
         <TextInput label="Largest job array" description="MaxArraySize in `scontrol show config`" value={arraySize} onChange={(event) => setArraySize(event.currentTarget.value)} />
       )}
       {directory("missions", "Missions directory")}
-      {directory("python_environments", "Python environments directory")}
       {directory("datasets", "Datasets directory")}
       <Select label="Python environment" allowDeselect={false} value={environment} onChange={(value) => setEnvironment(value ?? "uv")}
         data={connection === "ssh" ? ENVIRONMENTS.filter((item) => item.value !== "current") : ENVIRONMENTS} />
+      {builds && directory("python_environments", "Python environments directory")}
       <Text size="xs" c="dimmed">After it is added, these are changed only by hand. The default host stays as it is.</Text>
       {plan.error && <ErrorPanel error={plan.error} title="It cannot be added" />}
       {add.error && <ErrorPanel error={add.error} title="It was not added" />}

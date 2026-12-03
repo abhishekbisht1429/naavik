@@ -19,7 +19,7 @@ import difflib
 import hashlib
 import os
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -30,13 +30,12 @@ from naavik.launcher.actions.reporting import Reporter
 from naavik.launcher.config.names import hosts_file_from_earlier, project_file_from_earlier
 from naavik.launcher.config.schema import (
     DEFAULT_SETUP_RESOURCES,
-    DEFAULT_SNAPSHOT_LIMIT,
     HOST_KEYS,
     PROJECT_FILE,
     PROJECT_KEYS,
+    current_environment,
     parse_profiles,
     parse_project,
-    parse_resources,
 )
 from naavik.launcher.errors import HpcError, Location, NotFound, PlanError, Problem, ProblemKind, Problems
 from naavik.launcher.names import check_name
@@ -47,14 +46,25 @@ from naavik.launcher.names import check_name
 @dataclass(frozen=True)
 class Safe:
     """An entry that may be changed: its keys from the settings' top, the
-    `scheduler.kind` it is for (None: any), and what holds where the file
-    does not set it: the value `default`, as the file would write it, or
-    (None: no value stands for it) what `unset_means`."""
+    choice it belongs to (shown only where the file makes it; None: always),
+    and what holds where the file does not set it: the value `default`, as
+    the file would write it, or (None: no value stands for it) what
+    `unset_means`. `by_hand`: values of it that are changed by hand only."""
 
     path: tuple[str, ...]
-    scheduler: str | None = None
+    within: tuple[str, ...] | None = None
     default: Any = None
     unset_means: str | None = None
+    by_hand: ByHandValues | None = None
+
+
+@dataclass(frozen=True)
+class ByHandValues:
+    """Values of a safe entry that are not: `is_one`, why, and an example."""
+
+    is_one: Callable[[Any], bool]
+    reason: str
+    example: str
 
 
 @dataclass(frozen=True)
@@ -66,41 +76,42 @@ class ByHand:
     reason: str
     example: str
     command: str | None = None
-    #: The `scheduler.kind` it is for (None: any).
-    scheduler: str | None = None
+    #: The choice it belongs to (None: always).
+    within: tuple[str, ...] | None = None
 
+
+_BUILTIN, _SLURM = ("scheduler", "builtin"), ("scheduler", "slurm")
+_VENV, _CONDA = ("python_environment", "venv"), ("python_environment", "conda")
+_COMPUTE_NODE = {"compute_node": DEFAULT_SETUP_RESOURCES}
 
 HOST_SAFE = (
-    Safe(("run_code_from",), default="commit"),
-    Safe(("scheduler", "gpus"), "builtin", default="all"),
-    Safe(("scheduler", "when_gpus_busy"), "builtin", default="wait"),
-    Safe(("scheduler", "partitions", "gpu_jobs"), "slurm", unset_means="none: jobs with GPUs are refused"),
-    Safe(("scheduler", "partitions", "cpu_jobs"), "slurm", unset_means="none: jobs without GPUs are refused"),
-    Safe(("scheduler", "max_array_size"), "slurm", unset_means="required"),
-    Safe(("scheduler", "sbatch_options", "account"), "slurm", unset_means="none: Slurm decides"),
-    Safe(("scheduler", "sbatch_options", "qos"), "slurm", unset_means="none: Slurm decides"),
-    Safe(("environment_build", "on"), default="compute_node"),
-    Safe(("environment_build", "allocation"), default=DEFAULT_SETUP_RESOURCES),
-    Safe(("data_preparation", "on"), default="compute_node"),
-    Safe(("data_preparation", "allocation"), default=DEFAULT_SETUP_RESOURCES),
+    Safe((*_BUILTIN, "gpus"), _BUILTIN, default="all"),
+    Safe((*_BUILTIN, "when_gpus_busy"), _BUILTIN, default="wait"),
+    Safe((*_SLURM, "partitions", "gpu_jobs"), _SLURM, unset_means="none: jobs with GPUs are refused"),
+    Safe((*_SLURM, "partitions", "cpu_jobs"), _SLURM, unset_means="none: jobs without GPUs are refused"),
+    Safe((*_SLURM, "max_array_size"), _SLURM, unset_means="required"),
+    Safe((*_SLURM, "sbatch_options", "account"), _SLURM, unset_means="none: Slurm decides"),
+    Safe((*_SLURM, "sbatch_options", "qos"), _SLURM, unset_means="none: Slurm decides"),
+    Safe((*_VENV, "build_on"), _VENV, default=_COMPUTE_NODE),
+    Safe((*_CONDA, "build_on"), _CONDA, default=_COMPUTE_NODE),
+    Safe(("data_preparation_runs_on",), default=_COMPUTE_NODE),
     Safe(("dataset_delivery",), unset_means="declared data is not managed"),
     Safe(("confirm_uploads_over",), default="20G"),
-    Safe(("working_tree_untracked_limit",), default=DEFAULT_SNAPSHOT_LIMIT),
 )
 
 HOST_BY_HAND = (
     ByHand(("connection",), "It says which machine launches go to. It is set when the host is added.",
            "connection: {ssh: my-cluster}   # or: connection: local"),
-    ByHand(("directories",), "Missions already launched stay in the directories they were launched in. "
-           "They are set when the host is added.",
-           "directories:\n  missions: /data/me/missions\n  python_environments: /data/me/envs\n"
-           "  datasets: /data/me/datasets"),
-    ByHand(("scheduler", "kind"), "It decides how every job runs. It is set when the host is added.",
-           "scheduler: {kind: slurm, max_array_size: 1001}"),
-    ByHand(("scheduler", "sbatch_options"), "Options other than account and qos can change how and what "
-           "Slurm runs.", "scheduler:\n  sbatch_options: {account: r00000, constraint: a100}", scheduler="slurm"),
+    ByHand(("missions_directory",), "Missions already launched stay in the directory they were launched in. "
+           "It is set when the host is added.", "missions_directory: /data/me/missions"),
+    ByHand(("datasets_directory",), "Datasets already prepared stay where they are. It is set when the host "
+           "is added.", "datasets_directory: /data/me/datasets"),
+    ByHand(("scheduler",), "Which one it is decides how every job runs. It is set when the host is added.",
+           "scheduler: {slurm: {max_array_size: 1001}}"),
+    ByHand((*_SLURM, "sbatch_options"), "Options other than account and qos can change how and what "
+           "Slurm runs.", "scheduler:\n  slurm:\n    sbatch_options: {account: r00000, constraint: a100}", within=_SLURM),
     ByHand(("python_environment",), "It names the programs that run your experiments.",
-           "python_environment:\n  use_existing: /data/me/envs/training",
+           "python_environment:\n  existing: {path: /data/me/envs/training}",
            "naavik show-site-interpreter --host {host}"),
     ByHand(("shell_commands_before",), "These commands run on the host.",
            "shell_commands_before:\n  everything: [module load python]"),
@@ -108,39 +119,44 @@ HOST_BY_HAND = (
            "local_to_host_paths:\n  /home/me/datasets: /data/me/datasets"),
 )
 
-_NO_LIMIT = "no limit (a Slurm host needs one)"
-_PROJECT_HOST = ("quick_run_defaults", "host")
+
+def _clones(code_to_run: Any) -> bool:
+    transfer = _value_at(code_to_run, ("commit", "transfer"))[1]
+    return transfer is not None and transfer != "git_bundle"
+
 
 PROJECT_SAFE = (
-    Safe(_PROJECT_HOST),     # its default is the hosts file's (`project_settings`)
-    Safe(("quick_run_defaults", "max_parallel_experiments"), unset_means="no limit"),
-    Safe(("quick_run_defaults", "per_experiment", "gpus"), default=0),
-    Safe(("quick_run_defaults", "per_experiment", "cpus"), unset_means=_NO_LIMIT),
-    Safe(("quick_run_defaults", "per_experiment", "memory"), unset_means=_NO_LIMIT),
-    Safe(("quick_run_defaults", "per_experiment", "walltime"), unset_means=_NO_LIMIT),
+    Safe(("code_to_run",), default={"commit": {"ref": "HEAD", "transfer": "git_bundle"}}, by_hand=ByHandValues(
+        _clones, "git_clone decides which machine a host takes the code from.",
+        "code_to_run:\n  commit:\n    transfer: {git_clone: {url: \"https://example.com/me/project.git\"}}")),
 )
 
 PROJECT_BY_HAND = (
     ByHand(("code",), "It decides which code experiments import.",
            "code:\n  framework_from: installed\n  python_paths: [src]"),
-    ByHand(("code_transfer",), "It decides where a host takes the code from.",
-           "code_transfer: {method: git_bundle}"),
     ByHand(("python_packages",), "It decides what is installed where experiments run.",
-           "python_packages: {requirements_file: requirements.txt}"),
+           "python_packages: {requirements_file: requirements.txt, python_version: \"3.12\"}"),
     ByHand(("data_sources",), "It can run preparation commands and copy files.",
            "data_sources: []"),
     ByHand(("layout",), "Changing a folder does not move the files already in it.",
            "layout: {sessions: configs, missions: missions}"),
 )
 
-#: The Python environments a host can be added with, by name. (`by_hand`:
-#: none is written; it is then set by hand.)
-PYTHON_ENVIRONMENTS: Mapping[str, dict | None] = {
-    "current": {"use_existing": "current"},
-    "uv": {"interpreter_from": "uv"},
-    "conda": {"kind": "conda", "interpreter_from": "conda"},
-    "by_hand": None,
-}
+#: The Python environments a host can be added with: `current` (the one
+#: naavik runs in, for a host that is this machine), one that naavik builds
+#: (`uv`: a venv with uv's Python; `conda`), or `by_hand` (none is written).
+PYTHON_ENVIRONMENTS = ("current", "uv", "conda", "by_hand")
+
+
+def _new_environment(new: NewHost) -> dict | None:
+    if new.python_environment == "current":
+        if new.ssh is not None:
+            raise PlanError([Problem("the current Python environment is this machine's; a host reached over ssh "
+                                     "needs another", ProblemKind.INVALID_VALUE)])
+        return {"existing": {"path": current_environment()}}
+    directory = {"directory": new.directories.get("python_environments")}
+    return {"uv": {"venv": {**directory, "base_python": "uv"}}, "conda": {"conda": directory},
+            "by_hand": None}[new.python_environment]
 
 # What a client sees ----------------------------------------------------------------
 
@@ -194,6 +210,7 @@ class NewHost:
     name: str
     ssh: str | None
     scheduler: str
+    #: `missions`, `datasets`, and `python_environments` (for one naavik builds).
     directories: Mapping[str, str]
     python_environment: str
     #: With `scheduler: slurm`, required: the cluster's MaxArraySize.
@@ -243,7 +260,9 @@ def _entries(raw: Any, safe: Sequence[Safe], by_hand: Sequence[ByHand], keys: fr
     entries = []
     for item in safe:
         is_set, value = _value_at(raw, item.path)
-        entries.append(Entry(".".join(item.path), True, is_set, _plain(value),
+        unsafe = item.by_hand if item.by_hand is not None and is_set and item.by_hand.is_one(value) else None
+        entries.append(Entry(".".join(item.path), unsafe is None, is_set, _plain(value),
+                             unsafe and unsafe.reason, unsafe and unsafe.example,
                              default=_plain(item.default), unset_means=item.unset_means))
     for item in by_hand:
         is_set, value = _value_at(raw, item.path)
@@ -290,8 +309,8 @@ def _refuse_earlier_names(path: Path, renamed: Sequence[str], problems: Sequence
     if problems:
         raise PlanError(list(problems))
     if renamed:
-        raise HpcError(f"{path} uses earlier names ({'; '.join(renamed)}); rename them by hand "
-                       "(old -> new), then change it here")
+        raise HpcError(f"{path} uses earlier names ({'; '.join(renamed)}); change them with "
+                       "`naavik migrate-settings` (or by hand, old -> new), then change it here")
 
 
 def _hosts_path(selection: HostSelection, report: Reporter) -> Path:
@@ -318,10 +337,9 @@ def _host_entry(raw: Mapping, host: str, path: Path) -> Any:
     return raw["hosts"][host]
 
 
-def _for_scheduler(items: Sequence[Any], entry: Any) -> list[Any]:
-    """The `Safe` or `ByHand` entries of a host with `entry`'s scheduler."""
-    kind = _value_at(entry, ("scheduler", "kind"))[1]
-    return [item for item in items if item.scheduler in (None, kind)]
+def _that_apply(items: Sequence[Any], entry: Any) -> list[Any]:
+    """The `Safe` or `ByHand` entries that belong to the choices `entry` makes."""
+    return [item for item in items if item.within is None or _value_at(entry, item.within)[0]]
 
 
 def host_settings(host: str, selection: HostSelection, report: Reporter) -> Settings:
@@ -333,8 +351,8 @@ def host_settings(host: str, selection: HostSelection, report: Reporter) -> Sett
         problem = None
     except HpcError as error:
         problem = str(error)
-    return Settings(str(path), sha256, _entries(entry, _for_scheduler(HOST_SAFE, entry),
-                                                  _for_scheduler(HOST_BY_HAND, entry), HOST_KEYS, host),
+    return Settings(str(path), sha256, _entries(entry, _that_apply(HOST_SAFE, entry),
+                                                  _that_apply(HOST_BY_HAND, entry), HOST_KEYS, host),
                     raw.get("default_host") == host, problem)
 
 
@@ -358,40 +376,19 @@ def _read_project(root: str | os.PathLike) -> tuple[Path, str, str, dict]:
     return path, text, sha256, raw
 
 
-def _default_host(selection: HostSelection | None, report: Reporter | None) -> tuple[Any, str | None]:
-    """(the hosts file's default host, or why there is none to name)."""
-    if selection is None or report is None:
-        return None, "the hosts file's default host"
-    try:
-        path, _, _, raw = _read_hosts(selection, report)
-    except HpcError as error:
-        return None, str(error)
-    name = raw.get("default_host")
-    return name, None if name is not None else f"none: {path} names no default_host"
-
-
-def project_settings(root: str | os.PathLike, selection: HostSelection | None = None,
-                     report: Reporter | None = None) -> Settings:
-    """The entries of the project file of the repository at `root`.
-    `selection`: whose hosts file's default host is said where the project
-    names none."""
+def project_settings(root: str | os.PathLike) -> Settings:
+    """The entries of the project file of the repository at `root`."""
     path, _, sha256, raw = _read_project(root)
     try:
         _check_project(raw)
         problem = None
     except HpcError as error:
         problem = str(error)
-    host, unset_means = _default_host(selection, report)
-    safe = [replace(item, default=host, unset_means=unset_means) if item.path == _PROJECT_HOST else item
-            for item in PROJECT_SAFE]
-    return Settings(str(path), sha256, _entries(raw, safe, PROJECT_BY_HAND, PROJECT_KEYS), problem=problem)
+    return Settings(str(path), sha256, _entries(raw, PROJECT_SAFE, PROJECT_BY_HAND, PROJECT_KEYS), problem=problem)
 
 
 def _check_project(raw: Any) -> None:
-    project = parse_project(raw, PROJECT_FILE)
-    problems = Problems()
-    parse_resources(project.run_defaults.resources, f"{PROJECT_FILE}.quick_run_defaults.per_experiment", problems)
-    problems.raise_if_any()
+    parse_project(raw, PROJECT_FILE)
 
 
 # Planning a change -----------------------------------------------------------------
@@ -434,7 +431,7 @@ def _check_value(value: Any, what: str) -> None:
 
 
 def _checked_changes(changes: Sequence[Change], safe: Sequence[Safe]) -> list[tuple[tuple[str, ...], Change]]:
-    allowed = {".".join(item.path): item.path for item in safe}
+    allowed = {".".join(item.path): item for item in safe}
     checked, seen = [], set()
     for change in changes:
         if change.path not in allowed:
@@ -447,7 +444,11 @@ def _checked_changes(changes: Sequence[Change], safe: Sequence[Safe]) -> list[tu
             if change.value is None:
                 raise PlanError([Problem(f"{change.path} needs a value", ProblemKind.INVALID_VALUE)])
             _check_value(change.value, change.path)
-        checked.append((allowed[change.path], change))
+            unsafe = allowed[change.path].by_hand
+            if unsafe is not None and unsafe.is_one(change.value):
+                raise PlanError([Problem(f"{change.path}: {unsafe.reason} Change it in the file by hand",
+                                         ProblemKind.INVALID_VALUE)])
+        checked.append((allowed[change.path].path, change))
     return checked
 
 
@@ -507,7 +508,7 @@ def plan_host_change(host: str, changes: Sequence[Change], selection: HostSelect
     _expected_is(path, sha256, expected_sha256)
     entry = _host_entry(raw, host, path)
     edits = [(("hosts", host, *place), change.value, change.remove)
-             for place, change in _checked_changes(changes, _for_scheduler(HOST_SAFE, entry))]
+             for place, change in _checked_changes(changes, _that_apply(HOST_SAFE, entry))]
     if make_default and raw.get("default_host") != host:
         edits.append((("default_host",), host, False))
     return _planned(path, text, sha256, raw, edits, lambda new: _check_host(new, host, path))
@@ -548,13 +549,15 @@ def plan_new_host(new: NewHost, selection: HostSelection, report: Reporter) -> S
             raise PlanError([Problem(f"{path} has a host '{new.name}' already", ProblemKind.CONFLICT)])
     else:
         text, sha256, raw = "", None, {}
-    scheduler: dict[str, Any] = {"kind": new.scheduler}
-    if new.max_array_size is not None:
-        scheduler["max_array_size"] = new.max_array_size
+    if unknown := set(new.directories) - {"missions", "datasets", "python_environments"}:
+        raise PlanError([Problem(f"unknown directories: {', '.join(sorted(unknown))}", ProblemKind.INVALID_VALUE)])
+    settings = {} if new.max_array_size is None else {"max_array_size": new.max_array_size}
     entry: dict[str, Any] = {"connection": "local" if new.ssh is None else {"ssh": new.ssh},
-                             "scheduler": scheduler, "directories": dict(new.directories)}
-    if (environment := PYTHON_ENVIRONMENTS[new.python_environment]) is not None:
-        entry["python_environment"] = dict(environment)
+                             "scheduler": {new.scheduler: settings},
+                             "missions_directory": new.directories["missions"],
+                             "datasets_directory": new.directories["datasets"]}
+    if (environment := _new_environment(new)) is not None:
+        entry["python_environment"] = environment
     _check_value(entry, "the host")
     return _planned(path, text, sha256, raw, [(("hosts", new.name), entry, False)],
                     lambda read: _check_host(read, new.name, path))

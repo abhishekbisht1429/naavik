@@ -172,7 +172,7 @@ def project_settings(request: Request, reading: Reading = Depends()):
     """The project file's entries."""
     from naavik.launcher.actions.settings import project_settings as settings
 
-    return settings(request.app.state.settings.repository, reading.arguments["selection"], reading.arguments["report"])
+    return settings(request.app.state.settings.repository)
 
 
 @router.post("/project-settings/plan", response_model=SettingsPlanView)

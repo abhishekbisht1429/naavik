@@ -3,13 +3,11 @@ explicitly, for this machine.
 
 - `naavik-project.yaml` at the repository root: where the framework comes
   from (`code.framework_from`), what goes on `PYTHONPATH`
-  (`code.python_paths`), and the host `naavik run` uses
-  (`quick_run_defaults.host`). No `per_experiment`: on this machine's
-  builtin scheduler an experiment has no time, CPU, or memory limit, and 0
-  GPUs unless `naavik run --gpus N`.
+  (`code.python_paths`), and that launches run the commit (`code_to_run`).
+  It names no host: the hosts file's `default_host` is used.
 - A host for this machine in the hosts file: `connection: local`, the
-  builtin scheduler with the GPU pool, `run_code_from: working_tree`, the
-  environment running naavik, and absolute directories.
+  builtin scheduler with the GPU pool, the environment running naavik, and
+  absolute directories.
 
 Nothing is inferred later: what is detected here (the framework, the python
 paths) is written down, and the files are read back with the parsers
@@ -20,6 +18,7 @@ and only when the result parses to the same hosts plus the new one.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -29,7 +28,8 @@ import yaml
 
 import naavik
 from naavik.distribution import installed_version
-from naavik.launcher.config.schema import PROJECT_FILE, parse_profiles, parse_project
+from naavik.launcher.config.names import hosts_file_from_earlier
+from naavik.launcher.config.schema import PROJECT_FILE, current_environment, parse_profiles, parse_project
 from naavik.launcher.errors import HpcError
 
 DEFAULT_HOST = "here"
@@ -61,7 +61,7 @@ def detect(root: Path, python_paths: tuple[str, ...] | None) -> Detected:
             raise HpcError(
                 "naavik is not installed in this environment, and this repository is not "
                 "naavik itself; experiments run in this environment "
-                "(python_environment.use_existing: current), so install it first: "
+                "(python_environment.existing), so install it first: "
                 "pip install naavik")
         framework, why = "installed", f"naavik {version} is installed in this environment"
     if python_paths is not None:
@@ -91,7 +91,7 @@ def _packages(directory: Path, skip=frozenset()) -> list[str]:
 # What is written -----------------------------------------------------------------------
 
 
-def project_text(detected: Detected, host: str) -> str:
+def project_text(detected: Detected) -> str:
     paths = ", ".join(f'"{path}"' for path in detected.python_paths)
     text = (
         f"# Written by `naavik init` on {date.today().isoformat()}; edit freely.\n"
@@ -99,16 +99,15 @@ def project_text(detected: Detected, host: str) -> str:
         f"  framework_from: {detected.framework_from}"
         f"{'  # naavik comes from the environment' if detected.framework_from == 'installed' else ''}\n"
         f"  python_paths: [{paths}]   # put on PYTHONPATH for experiments\n"
-        "quick_run_defaults:\n"
-        f"  host: {host}   # the host `naavik run` uses without --host\n"
-        "  # per_experiment: {gpus: 1, walltime: \"02:00:00\"}   # none: 0 GPUs, no limits\n"
+        "code_to_run:   # what launches run, unless told with --code-from\n"
+        "  commit: {ref: HEAD, transfer: git_bundle}   # uncommitted changes are refused\n"
     )
     parse_project(yaml.safe_load(text), PROJECT_FILE)     # never write what run refuses
     return text
 
 
 def gpus_text(gpus) -> str:
-    """`scheduler.gpus` as YAML: `all`, a count, or `[0, 1]`."""
+    """`scheduler.builtin.gpus` as YAML: `all`, a count, or `[0, 1]`."""
     if isinstance(gpus, (list, tuple)):
         return "[" + ", ".join(str(index) for index in gpus) + "]"
     return str(gpus)
@@ -117,23 +116,21 @@ def gpus_text(gpus) -> str:
 def host_lines(name: str, gpus, directories: dict[str, str], unit: int) -> list[str]:
     """The host's entry, as lines of text indented by `unit` spaces per level
     (its key at one level)."""
-    one, two, three = " " * unit, " " * (2 * unit), " " * (3 * unit)
+    one, two = " " * unit, " " * (2 * unit)
+    environment = json.dumps(current_environment())     # quoted: a path may hold anything
     return [
         f"{one}{name}:   # this machine, added by `naavik init` on {date.today().isoformat()}",
         f"{two}connection: local",
-        f"{two}scheduler: {{kind: builtin, gpus: {gpus_text(gpus)}}}"
+        f"{two}scheduler: {{builtin: {{gpus: {gpus_text(gpus)}}}}}"
         "   # GPUs: all | a count | [indices]",
-        f"{two}run_code_from: working_tree   # uncommitted work runs; a snapshot keeps what ran",
-        f"{two}python_environment: {{use_existing: current}}   # the environment running naavik",
-        f"{two}directories:",
-        *(f"{three}{key}: {value}" for key, value in directories.items()),
+        f"{two}python_environment: {{existing: {{path: {environment}}}}}   # the environment running naavik",
+        *(f"{two}{key}: {value}" for key, value in directories.items()),
     ]
 
 
 def directories_under(base: Path) -> dict[str, str]:
-    return {"missions": str(base / "missions"),
-            "python_environments": str(base / "envs"),
-            "datasets": str(base / "datasets")}
+    return {"missions_directory": str(base / "missions"),
+            "datasets_directory": str(base / "datasets")}
 
 
 def new_hosts_text(name: str, gpus, directories: dict[str, str]) -> str:
@@ -150,6 +147,15 @@ def new_hosts_text(name: str, gpus, directories: dict[str, str]) -> str:
 def check_host(text: str, name: str, source: str) -> None:
     """Refuse a hosts file in which host `name` does not parse."""
     parse_profiles(yaml.safe_load(text), name, source)
+
+
+def default_host(text: str) -> str | None:
+    """The default host a hosts file names."""
+    try:
+        raw = hosts_file_from_earlier(yaml.safe_load(text), "hosts.yaml")[0]
+    except yaml.YAMLError:
+        return None
+    return raw.get("default_host") if isinstance(raw, dict) else None
 
 
 @dataclass(frozen=True)

@@ -7,7 +7,7 @@ import math
 from collections.abc import Mapping
 
 from naavik.launcher import framework
-from naavik.launcher.config.schema import Resources
+from naavik.launcher.config.schema import WHOLE_POOL, Resources
 
 #: Engine options a manifest may pass, each taking one value. Everything
 #: else is refused: `--config`, `--resume-session`, `--extend-session`, and
@@ -23,11 +23,31 @@ ENGINE_OPTIONS = (
 DEFAULT_PROCESS_TIMEOUT_ON_JOIN = 30.0
 
 
-def check_topology(session: Mapping, resources: Resources) -> list[str]:
-    return _device_problems(session, resources) + _ddp_problems(session, resources)
+def check_topology(session: Mapping, resources: Resources, pool: int | None = None) -> list[str]:
+    """`pool`: the GPUs of the host's pool when it is known here (a session
+    that gets the whole pool, `WHOLE_POOL`; None: counted on the host)."""
+    if resources.gpus == WHOLE_POOL:
+        return _device_problems(session, pool) + _ddp_problems(session, resources, pool)
+    return _device_problems(session, resources.gpus) + _ddp_problems(session, resources, resources.gpus)
 
 
-def _device_problems(session: Mapping, resources: Resources) -> list[str]:
+def gpus_needed(session: Mapping) -> int:
+    """The fewest GPUs the session runs with: what its device and its nccl
+    processes need."""
+    config = session.get("session_config")
+    device = config.get("device") if isinstance(config, Mapping) else None
+    needed = 0
+    if isinstance(device, str) and device.startswith("cuda"):
+        index = device.partition(":")[2]
+        needed = int(index) + 1 if index.isdigit() else 1
+    if framework.is_listed_component(session, "ddp"):
+        ddp = framework.component_entry_of(session, "ddp")
+        if isinstance(ddp, Mapping) and ddp.get("backend") == "nccl" and isinstance(ddp.get("world_size"), int):
+            needed = max(needed, ddp["world_size"])
+    return needed
+
+
+def _device_problems(session: Mapping, gpus: int | None) -> list[str]:
     """`session_config.device`: a device a session can name at all, and
     against the GPUs the task will see: its group's, renumbered from 0 (so
     `cuda:N` needs N < gpus), and none in a group that asks for none. Caught
@@ -41,7 +61,8 @@ def _device_problems(session: Mapping, resources: Resources) -> list[str]:
         return [spelling_problem]
     if not device.startswith("cuda"):
         return []
-    gpus = resources.gpus
+    if gpus is None:
+        return []
     if gpus == 0:
         return [f"session_config.device is {device!r} but the group requests no GPUs"]
     _, _, index = device.partition(":")
@@ -53,10 +74,10 @@ def _device_problems(session: Mapping, resources: Resources) -> list[str]:
     return []
 
 
-def _ddp_problems(session: Mapping, resources: Resources) -> list[str]:
-    gpus = resources.gpus
+def _ddp_problems(session: Mapping, resources: Resources, gpus: int | None) -> list[str]:
+    whole_pool = resources.gpus == WHOLE_POOL
     if not framework.is_listed_component(session, "ddp"):
-        if gpus > 1:
+        if not whole_pool and gpus > 1:
             return [
                 f"requests {gpus} GPUs but configures no 'ddp'; a single "
                 "process uses at most one"
@@ -73,6 +94,10 @@ def _ddp_problems(session: Mapping, resources: Resources) -> list[str]:
         ]
     backend = ddp.get("backend")
     if backend == "nccl":
+        if whole_pool:
+            return [] if gpus is None or world_size <= gpus else [
+                f"ddp backend 'nccl' runs one process per GPU: world_size {world_size} is more than "
+                f"the {gpus} GPU(s) of the host's pool"]
         if gpus < 1 or world_size != gpus:
             return [
                 f"ddp backend 'nccl' needs world_size == gpus >= 1; got "
@@ -82,7 +107,7 @@ def _ddp_problems(session: Mapping, resources: Resources) -> list[str]:
     if backend not in (None, "gloo"):
         return [f"ddp backend {backend!r} is not supported for HPC batches (nccl, gloo)"]
     problems = []
-    if backend is None and gpus >= 1:
+    if backend is None and not whole_pool and gpus >= 1:
         problems.append(
             "the group requests GPUs but ddp.backend is not set (the engine "
             "default is 'gloo'); set it explicitly"

@@ -201,7 +201,7 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
     skipped: set[str] = set()       # nodes whose work is already done
     try:
         if environment.managed and plan.preflight["interpreter"].get("identity"):
-            progress("checking the host's site interpreter against python_environment.site_interpreter")
+            progress("checking the host's own Python against python_environment.venv.base_python")
         environment.check_identity()
         env_ready = environment.ready()
         if environment.managed:
@@ -218,8 +218,8 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
                     plan.node("setup").location != "login":
                 raise HpcError(
                     f"data preparation step {node.id} runs on the login node but the "
-                    "environment is built by a job; set environment_build.on: login_node "
-                    "as well (earlier name: setup_location: login)"
+                    "environment is built by a job; set build_on: login_node in the host's "
+                    "python_environment as well"
                 )
         if env_ready and environment.managed:
             skipped.add("setup")

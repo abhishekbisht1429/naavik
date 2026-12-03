@@ -68,7 +68,7 @@ def host(fake_cluster, tmp_path, monkeypatch, capsys):
     hosts_file = tmp_path / "targets.yaml"
     hosts_file.write_text(yaml.safe_dump(data))
     assert naavik_cli(["probe-python", "--targets", str(hosts_file)]) == 0
-    identity = yaml.safe_load(capsys.readouterr().out)["env"]["site_python_identity"]
+    identity = yaml.safe_load(capsys.readouterr().out)["base_python"]["on_host"]["identity"]
     data["profiles"]["cluster"]["env"]["site_python_identity"] = identity
     hosts_file.write_text(yaml.safe_dump(data))
     return root / "batch.yaml", HostSelection(hosts_file), fake_cluster, tmp_path

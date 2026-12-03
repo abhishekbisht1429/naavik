@@ -111,6 +111,7 @@ def _resources_json(resources) -> dict | None:
         "walltime": resources.walltime, "walltime_seconds": resources.walltime_seconds,
         "gpus": resources.gpus, "cpus": resources.cpus, "memory": resources.memory,
         "scheduler_options": resources.scheduler_options,
+        **({"min_gpus": resources.min_gpus} if resources.min_gpus else {}),
     }
 
 

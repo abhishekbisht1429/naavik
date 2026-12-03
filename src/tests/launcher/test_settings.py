@@ -29,26 +29,28 @@ default_host: box
 hosts:
   box:   # under the desk
     connection: local
-    scheduler: {kind: builtin, gpus: [0, 1]}   # two cards
-    directories: {missions: /d/m, python_environments: /d/e, datasets: /d/s}
-    python_environment: {use_existing: current}
+    scheduler: {builtin: {gpus: [0, 1]}}   # two cards
+    missions_directory: /d/m
+    datasets_directory: /d/s
+    python_environment: {venv: {directory: /d/e, base_python: uv}}
     shell_commands_before:
       everything: ["module load x"]
   cluster:
     connection: {ssh: cluster}
     scheduler:
-      kind: slurm
-      max_array_size: 1000
-      sbatch_options: {account: lab, constraint: a100}
-    directories: {missions: /d/m, python_environments: /d/e, datasets: /d/s}
+      slurm:
+        max_array_size: 1000
+        sbatch_options: {account: lab, constraint: a100}
+    missions_directory: /d/m
+    datasets_directory: /d/s
 """
 PROJECT = """\
 # the project
 code:
   framework_from: installed   # pip
   python_paths: [src]
-quick_run_defaults:
-  host: box
+code_to_run:
+  commit: {ref: main}   # which
 """
 DIRECTORIES = {"missions": "/n/m", "python_environments": "/n/e", "datasets": "/n/d"}
 
@@ -80,16 +82,16 @@ def entries(settings):
 
 def test_a_hosts_entries_say_their_values_and_which_are_changed_by_hand_and_how(hosts):
     box = entries(host_settings("box", hosts, RecordingReporter()))
-    assert box["scheduler.gpus"].editable and box["scheduler.gpus"].value == [0, 1]
-    assert not box["run_code_from"].is_set and box["run_code_from"].editable
+    assert box["scheduler.builtin.gpus"].editable and box["scheduler.builtin.gpus"].value == [0, 1]
+    assert not box["data_preparation_runs_on"].is_set and box["data_preparation_runs_on"].editable
     commands = box["shell_commands_before"]
     assert not commands.editable and commands.value == {"everything": ["module load x"]}
     assert commands.reason and yaml.safe_load(commands.example)
     assert box["python_environment"].command == "naavik show-site-interpreter --host box"
-    assert not {"scheduler.max_array_size", "scheduler.sbatch_options"} & set(box)             # Slurm's
+    assert not {"scheduler.slurm.max_array_size", "scheduler.slurm.sbatch_options"} & set(box)             # Slurm's
     cluster = entries(host_settings("cluster", hosts, RecordingReporter()))
-    assert cluster["scheduler.sbatch_options.account"].value == "lab"
-    assert "scheduler.gpus" not in cluster
+    assert cluster["scheduler.slurm.sbatch_options.account"].value == "lab"
+    assert "scheduler.builtin.gpus" not in cluster
     assert host_settings("box", hosts, RecordingReporter()).is_default
     assert not host_settings("cluster", hosts, RecordingReporter()).is_default
 
@@ -103,36 +105,37 @@ def test_every_key_of_a_host_and_a_project_is_shown(hosts, project):
 
 
 def test_a_safe_change_keeps_everything_else_and_is_read_back(hosts):
-    plan = change(hosts, "box", Change("scheduler.gpus", 1), Change("run_code_from", "working_tree"),
-                  Change("environment_build.allocation", {"walltime": "02:00:00", "cpus": 2}))
+    plan = change(hosts, "box", Change("scheduler.builtin.gpus", 1), Change("data_preparation_runs_on", "login_node"),
+                  Change("python_environment.venv.build_on", {"compute_node": {"walltime": "02:00:00", "cpus": 2}}))
     assert hosts.hosts_file.read_text() == HOSTS                                    # only planned
-    assert "-    scheduler: {kind: builtin, gpus: [0, 1]}" in plan.diff
+    assert "-    scheduler: {builtin: {gpus: [0, 1]}}" in plan.diff
     plan.save()
     text = hosts.hosts_file.read_text()
     assert "# my machines" in text and "# under the desk" in text and "# two cards" in text
     expected = yaml.safe_load(HOSTS)
     box = expected["hosts"]["box"]
-    box["scheduler"]["gpus"], box["run_code_from"] = 1, "working_tree"
-    box["environment_build"] = {"allocation": {"walltime": "02:00:00", "cpus": 2}}
+    box["scheduler"]["builtin"]["gpus"], box["data_preparation_runs_on"] = 1, "login_node"
+    box["python_environment"]["venv"]["build_on"] = {"compute_node": {"walltime": "02:00:00", "cpus": 2}}
     assert yaml.safe_load(text) == expected
     profile = load_host(HostSelection(hosts.hosts_file, "box"), RecordingReporter())
     assert profile.setup_resources.walltime == "02:00:00" and profile.scheduler_settings.gpus == 1
 
 
 def test_a_safe_entry_is_taken_out_and_the_default_host_set(hosts):
-    change(hosts, "cluster", Change("scheduler.sbatch_options.account", remove=True), Change("dataset_delivery", remove=True),
+    change(hosts, "cluster", Change("scheduler.slurm.sbatch_options.account", remove=True), Change("dataset_delivery", remove=True),
            make_default=True).save()
     read = yaml.safe_load(hosts.hosts_file.read_text())
     assert read["default_host"] == "cluster"
-    assert read["hosts"]["cluster"]["scheduler"]["sbatch_options"] == {"constraint": "a100"}
+    assert read["hosts"]["cluster"]["scheduler"]["slurm"]["sbatch_options"] == {"constraint": "a100"}
     assert read["hosts"]["box"] == yaml.safe_load(HOSTS)["hosts"]["box"]
 
 
 @pytest.mark.parametrize("path", [
-    "shell_commands_before", "shell_commands_before.everything", "connection", "connection.ssh", "directories",
-    "directories.missions", "python_environment", "python_environment.use_existing", "scheduler", "scheduler.kind",
-    "scheduler.sbatch_options", "scheduler.sbatch_options.constraint", "local_to_host_paths", "nothing", "",
-    "scheduler.gpus",                                                # the builtin scheduler's
+    "shell_commands_before", "shell_commands_before.everything", "connection", "connection.ssh", "missions_directory",
+    "datasets_directory", "python_environment", "python_environment.venv", "scheduler", "scheduler.slurm", "run_code_from",
+    "python_environment.venv.build_on",                              # it has no venv
+    "scheduler.slurm.sbatch_options", "scheduler.slurm.sbatch_options.constraint", "local_to_host_paths", "nothing", "",
+    "scheduler.builtin.gpus",                                                # the builtin scheduler's
 ])
 @pytest.mark.parametrize("remove", [False, True])
 def test_an_entry_that_is_not_safe_is_refused(hosts, path, remove):
@@ -141,9 +144,9 @@ def test_an_entry_that_is_not_safe_is_refused(hosts, path, remove):
 
 
 @pytest.mark.parametrize("path, value", [
-    ("scheduler.max_array_size", 0), ("run_code_from", "elsewhere"), ("scheduler.partitions.gpu_jobs", "a\n#SBATCH --wrap=x"),
-    ("scheduler.sbatch_options.account", "a\r#x"), ("scheduler.sbatch_options.account", {"a": 1}),
-    ("environment_build.allocation", {"memory": "lots"}), ("run_code_from", None), ("dataset_delivery", {"default": object()}),
+    ("scheduler.slurm.max_array_size", 0), ("data_preparation_runs_on", "elsewhere"), ("scheduler.slurm.partitions.gpu_jobs", "a\n#SBATCH --wrap=x"),
+    ("scheduler.slurm.sbatch_options.account", "a\r#x"), ("scheduler.slurm.sbatch_options.account", {"a": 1}),
+    ("data_preparation_runs_on", {"compute_node": {"memory": "lots"}}), ("data_preparation_runs_on", None), ("dataset_delivery", {"default": object()}),
 ])
 def test_a_value_the_hosts_file_does_not_take_is_refused(hosts, path, value):
     with pytest.raises(PlanError):
@@ -153,11 +156,11 @@ def test_a_value_the_hosts_file_does_not_take_is_refused(hosts, path, value):
 
 def test_an_entry_changed_twice_is_refused(hosts):
     with pytest.raises(PlanError, match="twice"):
-        change(hosts, "box", Change("scheduler.gpus", 1), Change("scheduler.gpus", 2))
+        change(hosts, "box", Change("scheduler.builtin.gpus", 1), Change("scheduler.builtin.gpus", 2))
 
 
 def test_a_file_changed_meanwhile_is_not_written(hosts):
-    plan = change(hosts, "box", Change("scheduler.gpus", 1))
+    plan = change(hosts, "box", Change("scheduler.builtin.gpus", 1))
     hosts.hosts_file.write_text(HOSTS + "# later\n")
     with pytest.raises(PlanError) as refused:
         plan.save()
@@ -172,19 +175,20 @@ def test_a_private_or_linked_file_stays_so(hosts, tmp_path):
     hosts.hosts_file.rename(real)
     os.chmod(real, 0o600)
     hosts.hosts_file.symlink_to(real)
-    change(hosts, "box", Change("scheduler.gpus", 1)).save()
+    change(hosts, "box", Change("scheduler.builtin.gpus", 1)).save()
     assert hosts.hosts_file.is_symlink() and stat.S_IMODE(real.stat().st_mode) == 0o600
-    assert yaml.safe_load(real.read_text())["hosts"]["box"]["scheduler"]["gpus"] == 1
+    assert yaml.safe_load(real.read_text())["hosts"]["box"]["scheduler"]["builtin"]["gpus"] == 1
 
 
 def test_a_change_that_would_change_another_host_is_refused(hosts):
     hosts.hosts_file.write_text(
-        "hosts:\n  a:\n    connection: local\n    scheduler: &s {kind: builtin, gpus: 1}\n"
-        "    directories: &d {missions: /m, python_environments: /e, datasets: /s}\n"
-        "  b:\n    connection: local\n    scheduler: *s\n    directories: *d\n")
+        "hosts:\n  a:\n    connection: local\n    scheduler: &s {builtin: {gpus: 1}}\n"
+        "    missions_directory: /m\n    datasets_directory: /d\n"
+        "  b:\n    connection: local\n    scheduler: *s\n"
+        "    missions_directory: /m\n    datasets_directory: /d\n")
     with pytest.raises(HpcError, match="by hand"):
-        change(hosts, "a", Change("scheduler.gpus", 2))
-    change(hosts, "a", Change("run_code_from", "working_tree")).save()
+        change(hosts, "a", Change("scheduler.builtin.gpus", 2))
+    change(hosts, "a", Change("confirm_uploads_over", "1G")).save()
 
 
 def test_a_hosts_file_that_cannot_be_changed_says_why(hosts):
@@ -208,7 +212,7 @@ def test_a_host_that_is_not_accepted_is_shown_with_why_and_corrected(hosts):
     hosts.hosts_file.write_text(HOSTS.replace("gpus: [0, 1]", "gpus: many"))
     settings = host_settings("box", hosts, RecordingReporter())
     assert "gpus" in settings.problem
-    change(hosts, "box", Change("scheduler.gpus", "all")).save()
+    change(hosts, "box", Change("scheduler.builtin.gpus", "all")).save()
     assert host_settings("box", hosts, RecordingReporter()).problem is None
 
 
@@ -219,7 +223,11 @@ def test_a_host_is_added_and_the_default_is_left_as_it_was(hosts, environment):
     assert "# under the desk" in text
     read = yaml.safe_load(text)
     assert read["default_host"] == "box" and {k: read["hosts"][k] for k in ("box", "cluster")} == yaml.safe_load(HOSTS)["hosts"]
-    assert read["hosts"]["new"].get("python_environment") == PYTHON_ENVIRONMENTS[environment]
+    added = read["hosts"]["new"].get("python_environment")
+    if environment == "by_hand":
+        assert added is None
+    else:
+        assert list(added) == [{"current": "existing", "uv": "venv", "conda": "conda"}[environment]]
     assert load_host(HostSelection(hosts.hosts_file, "new"), RecordingReporter()).local
 
 
@@ -250,29 +258,32 @@ def test_a_host_that_cannot_be_added_is_refused(hosts, new):
 def test_the_projects_safe_entries_are_changed_and_no_others(project):
     settings = project_settings(project)
     shown = entries(settings)
-    assert shown["quick_run_defaults.host"].value == "box" and not shown["code"].editable
-    plan = plan_project_change(project, [
-        Change("quick_run_defaults.max_parallel_experiments", 2),
-        Change("quick_run_defaults.per_experiment.walltime", "01:00:00"),
-        Change("quick_run_defaults.per_experiment.gpus", 1),
-    ], expected_sha256=settings.sha256)
-    plan.save()
+    assert shown["code_to_run"].value == {"commit": {"ref": "main"}} and not shown["code"].editable
+    plan_project_change(project, [Change("code_to_run", {"working_tree": {"untracked_limit": "10M"}})],
+                        expected_sha256=settings.sha256).save()
     text = (project / "naavik-project.yaml").read_text()
     assert "# pip" in text
-    assert yaml.safe_load(text)["quick_run_defaults"] == {
-        "host": "box", "max_parallel_experiments": 2, "per_experiment": {"walltime": "01:00:00", "gpus": 1}}
+    assert yaml.safe_load(text)["code_to_run"] == {"working_tree": {"untracked_limit": "10M"}}
     for path in ("code", "code.python_paths", "layout", "data_sources", "python_packages", "code_transfer",
-                 "quick_run_defaults", "quick_run_defaults.per_experiment"):
+                 "quick_run_defaults", "code_to_run.commit.transfer"):
         with pytest.raises(PlanError, match="by hand"):
             plan_project_change(project, [Change(path, {})], expected_sha256=project_settings(project).sha256)
 
 
-@pytest.mark.parametrize("path, value", [("max_parallel_experiments", 0), ("per_experiment.memory", "lots"),
-                                         ("per_experiment.gpus", -1), ("host", "")])
-def test_a_value_the_project_file_does_not_take_is_refused(project, path, value):
+def test_where_a_host_takes_the_code_from_is_changed_by_hand(project):
+    clone = {"commit": {"transfer": {"git_clone": {"url": "https://example.com/x.git"}}}}
+    with pytest.raises(PlanError, match="by hand"):
+        plan_project_change(project, [Change("code_to_run", clone)], expected_sha256=project_settings(project).sha256)
+    (project / "naavik-project.yaml").write_text(yaml.safe_dump({"code_to_run": clone}))
+    entry = entries(project_settings(project))["code_to_run"]
+    assert not entry.editable and entry.reason and yaml.safe_load(entry.example)
+
+
+@pytest.mark.parametrize("value", [{}, "commit", {"commit": {}, "working_tree": {}}, {"commit": {"branch": "x"}},
+                                   {"commit": {"ref": ""}}, {"working_tree": {"untracked_limit": "lots"}}])
+def test_a_value_the_project_file_does_not_take_is_refused(project, value):
     with pytest.raises(PlanError):
-        plan_project_change(project, [Change(f"quick_run_defaults.{path}", value)],
-                            expected_sha256=project_settings(project).sha256)
+        plan_project_change(project, [Change("code_to_run", value)], expected_sha256=project_settings(project).sha256)
 
 
 def test_a_project_file_that_cannot_be_changed_says_why(project, tmp_path):
@@ -283,7 +294,7 @@ def test_a_project_file_that_cannot_be_changed_says_why(project, tmp_path):
     file.write_text("[]\n")
     with pytest.raises(PlanError, match="must be a mapping"):
         project_settings(project)
-    file.write_text("quick_run_defaults: {max_parallel_experiments: 0}\n")
+    file.write_text("layout: {sessions: 0}\n")
     assert project_settings(project).problem
     file.unlink()
     with pytest.raises(NotFound, match="naavik init"):

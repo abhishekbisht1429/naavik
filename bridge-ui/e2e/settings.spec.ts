@@ -38,9 +38,9 @@ test("a host and the project are changed, a host is added, and views share a sid
 
   await page.getByRole("button", { name: "Project settings" }).click();
   const project = page.getByRole("region", { name: "Project settings" });
-  await project.getByLabel("Host", { exact: true }).fill("box");
+  await project.getByLabel("Code to run", { exact: true }).fill("working_tree");
   await project.getByRole("button", { name: "Review the change" }).click();
-  await expect(page.getByRole("dialog", { name: "What will change" })).toContainText("host: box");
+  await expect(page.getByRole("dialog", { name: "What will change" })).toContainText("working_tree");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(project.getByRole("button", { name: "Review the change" })).toBeDisabled();
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-project.png` });

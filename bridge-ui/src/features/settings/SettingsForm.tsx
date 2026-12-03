@@ -92,7 +92,7 @@ function EntryField({ entry, text, problem, onText }: { entry: Entry; text: stri
     const choices = text === "" || field.kind.choices.includes(text) ? field.kind.choices : [text, ...field.kind.choices];
     return <Select {...common} data={choices} value={text === "" ? null : text} clearable placeholder={placeholder} onChange={(value) => onText(value ?? "")} />;
   }
-  if (field.kind === "lines") {
+  if (field.kind === "lines" || field.kind === "place") {
     return <Textarea {...common} autosize minRows={2} value={text} placeholder={placeholder} onChange={(event) => onText(event.currentTarget.value)} />;
   }
   return <TextInput {...common} value={text} placeholder={placeholder} onChange={(event) => onText(event.currentTarget.value)} />;

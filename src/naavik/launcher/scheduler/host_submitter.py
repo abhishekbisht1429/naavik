@@ -147,9 +147,10 @@ def owner_probe(executor):
 
 
 def requested_gpus(plan) -> int:
-    """The most GPUs one experiment (or step) of `plan` asks for."""
-    return max((node.resources.gpus for node in plan.nodes if node.resources is not None),
-               default=0)
+    """The most GPUs one experiment (or step) of `plan` asks for. One given
+    the whole pool asks for those its session cannot do without."""
+    return max((node.resources.min_gpus if node.resources.gpus == "all" else node.resources.gpus
+                for node in plan.nodes if node.resources is not None), default=0)
 
 
 def target_check(executor, settings, plan=None) -> list[str]:
@@ -170,7 +171,7 @@ def target_check(executor, settings, plan=None) -> list[str]:
         return problems
     result = executor.run(["sh", "-c", "nvidia-smi --query-gpu=index --format=csv,noheader"])
     if result.status != 0:
-        problems.append(f"scheduler.gpus ({settings.describe_gpus()}) needs nvidia-smi on the "
+        problems.append(f"scheduler.builtin.gpus ({settings.describe_gpus()}) needs nvidia-smi on the "
                         f"host ({result.stderr.strip() or 'not found'})")
         return problems
     present = sorted({int(line) for line in result.stdout.split() if line.strip().isdigit()})
@@ -178,14 +179,14 @@ def target_check(executor, settings, plan=None) -> list[str]:
     if indices is not None:
         missing = [index for index in indices if index not in present]
         if missing:
-            problems.append(f"scheduler.gpus lists GPU(s) {missing} that the host does not "
+            problems.append(f"scheduler.builtin.gpus lists GPU(s) {missing} that the host does not "
                             f"have (it has {present})")
     usable = len(indices) if indices is not None else min(
         len(present), settings.gpu_limit if settings.gpu_limit is not None else len(present))
     if wanted > usable:
         problems.append(
             f"an experiment requests {wanted} GPU(s), but at most {usable} may be in use at "
-            f"once on this host (scheduler.gpus: {settings.describe_gpus()}; the machine has "
+            f"once on this host (scheduler.builtin.gpus: {settings.describe_gpus()}; the machine has "
             f"{len(present)})")
     return problems
 

@@ -42,7 +42,8 @@ def defaults(session, hosts, host=None):
 def test_without_project_defaults_the_default_host_and_no_limits(session, hosts):
     found = defaults(session, hosts)
     assert (found.host, found.host_from, found.code_from, found.scheduler) == ("a", "hosts_file", "commit", "host")
-    assert (found.gpus, found.walltime, found.cpus, found.memory) == (0, None, None, None)
+    assert (found.gpus, found.walltime, found.cpus, found.memory) == (None, None, None, None)
+    assert found.gpu_pool == "2" and found.refused is None
 
 
 def test_the_projects_defaults_and_the_chosen_hosts_code(session, hosts):

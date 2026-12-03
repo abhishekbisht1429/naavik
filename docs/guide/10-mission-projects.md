@@ -34,7 +34,7 @@ committed:
   an archive hash, and the only options are `--index-url`,
   `--extra-index-url`, `--find-links`, and `--hash=`.
 
-You do not need it with `python_environment.use_existing` (an environment
+You do not need it with `python_environment.existing` (an environment
 you manage yourself).
 
 ## Install uv
@@ -62,7 +62,7 @@ ssh <cluster> 'module load python/<version> && python3 --version'
 ```
 
 The examples below use 3.12; use what the host reports. With
-`interpreter_from: site` it must match the host's `site_interpreter`; with
+`base_python: {on_host: ...}` it must match the host's identity; with
 `uv` or `conda` it is `python_packages.python_version`.
 
 ## `this_repository`: naavik itself
@@ -163,7 +163,7 @@ code:
   python_paths: ["."]            # puts my_project/ on PYTHONPATH (["src"] for a src layout)
 python_packages:
   requirements_file: requirements/missions.txt
-  python_version: "3.12"         # optional with interpreter_from: site
+  python_version: "3.12"
 ```
 
 ```yaml
@@ -190,12 +190,13 @@ Let naavik build the environment:
 
 ```yaml
 python_environment:
-  interpreter_from: site
-  site_interpreter: {...}         # from show-site-interpreter
-environment_build: {on: login_node}   # pip fetches from GitHub and PyPI on the login node
+  venv:
+    directory: /scratch/me/envs
+    base_python: {on_host: {identity: {...}}}   # from show-site-interpreter
+    build_on: login_node                        # pip fetches from GitHub and PyPI there
 ```
 
-Or use `python_environment.use_existing: /path/to/env`, an environment that
+Or use `python_environment: {existing: {path: /path/to/env}}`, an environment that
 already has this framework commit and its dependencies (install them there
 with the same `pip install ... @<sha>`).
 
@@ -215,14 +216,14 @@ It writes:
 hosts:
   here:
     connection: local
-    scheduler: {kind: builtin, gpus: all}         # any free GPU; or a count, or [indices]
-    run_code_from: working_tree                   # run the working tree as it is
-    python_environment: {use_existing: current}   # the interpreter running naavik
-    directories: {...}                            # absolute, under ~/.local/share/naavik
+    scheduler: {builtin: {gpus: all}}             # any free GPU; or a count, or [indices]
+    python_environment: {existing: {path: ...}}   # the environment running naavik
+    missions_directory: ...                       # absolute, under ~/.local/share/naavik
+    datasets_directory: ...
 ```
 
 `naavik launch missions/sweep.yaml --host here` then needs no requirements
-file (the environment exists) and no commit; see
+file (the environment exists), and with `--code-from working_tree` no commit; see
 [Hosts](08-missions.md#hosts-this-machine-an-ssh-machine-or-a-cluster).
 
 ### 8. Commit, validate, launch
@@ -288,8 +289,8 @@ This is less reliable than `uv pip compile`: conda builds can differ from
 the PyPI ones `pip install --no-deps` will fetch.
 
 A conda environment *on the host* is a separate choice:
-`python_environment.kind: conda` creates it with Python and
-`python_environment.conda_packages`, then installs this file into it with
+`python_environment: {conda: ...}` creates it with Python and the project's
+`python_packages.conda_packages`, then installs this file into it with
 pip, so the file holds pip packages only.
 
 ## Updating

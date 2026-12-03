@@ -8,7 +8,7 @@ pytest.importorskip("fastapi")
 ORIGIN = "http://127.0.0.1:8790"
 DIRECTORIES = {"missions": "/d/m", "python_environments": "/d/e", "datasets": "/d/s"}
 HOSTS = {"default_host": "box", "hosts": {"box": {
-    "connection": "local", "scheduler": {"kind": "builtin", "gpus": 1}, "directories": DIRECTORIES,
+    "connection": "local", "scheduler": {"builtin": {"gpus": 1}}, "missions_directory": "/d/m", "datasets_directory": "/d/s",
     "shell_commands_before": {"everything": ["true"]}}}}
 NEW = {"name": "new", "ssh": "login", "scheduler": "builtin", "directories": DIRECTORIES, "python_environment": "uv"}
 
@@ -38,22 +38,22 @@ def test_a_host_is_shown_planned_and_changed(api, hosts_file):
     shown = api.get("/api/v1/hosts/box/settings").json()
     entries = {entry["path"]: entry for entry in shown["entries"]}
     assert shown["file"] == str(hosts_file) and shown["is_default"]
-    assert entries["scheduler.gpus"]["editable"] and entries["scheduler.gpus"]["value"] == 1
+    assert entries["scheduler.builtin.gpus"]["editable"] and entries["scheduler.builtin.gpus"]["value"] == 1
     assert not entries["shell_commands_before"]["editable"] and entries["shell_commands_before"]["example"]
     before = hosts_file.read_text()
-    change = body(api, [{"path": "scheduler.gpus", "value": 2}])
+    change = body(api, [{"path": "scheduler.builtin.gpus", "value": 2}])
     plan = api.post("/api/v1/hosts/box/settings/plan", json=change)
     assert plan.status_code == 200 and "gpus: 2" in plan.json()["diff"]
     assert hosts_file.read_text() == before
     saved = api.post("/api/v1/hosts/box/settings", json=change)
     assert saved.status_code == 201
     assert saved.json()["sha256"] == api.get("/api/v1/hosts/box/settings").json()["sha256"]
-    assert yaml.safe_load(hosts_file.read_text())["hosts"]["box"]["scheduler"]["gpus"] == 2
+    assert yaml.safe_load(hosts_file.read_text())["hosts"]["box"]["scheduler"]["builtin"]["gpus"] == 2
     stale = api.post("/api/v1/hosts/box/settings", json=change)
     assert (stale.status_code, stale.json()["code"]) == (409, "conflict")
 
 
-@pytest.mark.parametrize("path", ["shell_commands_before", "connection", "directories.missions", "python_environment"])
+@pytest.mark.parametrize("path", ["shell_commands_before", "connection", "missions_directory", "python_environment"])
 @pytest.mark.parametrize("route", ["/api/v1/hosts/box/settings", "/api/v1/hosts/box/settings/plan"])
 def test_an_entry_that_is_not_safe_is_refused(api, hosts_file, path, route):
     before = hosts_file.read_text()
@@ -97,11 +97,11 @@ def test_the_projects_safe_entries_are_changed(api, bridge_repository):
     file = bridge_repository / "naavik-project.yaml"
     file.write_text("code: {}   # mine\n")
     shown = api.get("/api/v1/project-settings").json()
-    change = {"expected_sha256": shown["sha256"], "changes": [{"path": "quick_run_defaults.host", "value": "box"}]}
-    assert "+  host: box" in api.post("/api/v1/project-settings/plan", json=change).json()["diff"]
+    change = {"expected_sha256": shown["sha256"], "changes": [{"path": "code_to_run", "value": {"commit": {"ref": "main"}}}]}
+    assert "+    ref: main" in api.post("/api/v1/project-settings/plan", json=change).json()["diff"]
     assert api.post("/api/v1/project-settings", json=change).status_code == 201
     assert file.read_text().startswith("code: {}   # mine\n")
-    assert yaml.safe_load(file.read_text())["quick_run_defaults"] == {"host": "box"}
+    assert yaml.safe_load(file.read_text())["code_to_run"] == {"commit": {"ref": "main"}}
     unsafe = {"expected_sha256": api.get("/api/v1/project-settings").json()["sha256"],
               "changes": [{"path": "code", "value": {"python_paths": ["/x"]}}]}
     assert api.post("/api/v1/project-settings", json=unsafe).status_code == 422

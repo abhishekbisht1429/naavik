@@ -312,7 +312,10 @@ class Runner:
         d = self.directives
         self.elements = [int(item) for item in d["elements"].split(",")]
         self.max_parallel = int(d.get("max-parallel") or 0) or len(self.elements)
-        self.gpus = int(d.get("gpus", "0"))
+        #: GPUs per element; None: the whole pool (`all`), counted when it starts.
+        self.gpus = None if d.get("gpus") == "all" else int(d.get("gpus", "0"))
+        #: Of the whole pool, the fewest it can do with.
+        self.min_gpus = int(d.get("min-gpus") or 0)
         self.walltime = int(d["walltime"]) if d.get("walltime") else None
         self.lead = int(d["signal-lead"]) if d.get("signal-lead") else None
         pool = d.get("gpu-pool", "")
@@ -436,23 +439,30 @@ class Runner:
             return 1
         self.set_waiting({})
         try:
-            uuids = gpu_uuids(self.pool) if self.gpus else []
-            indices = gpu_indices() if self.gpus else {}
+            wanted = self.gpus is None or self.gpus > 0
+            uuids = gpu_uuids(self.pool) if wanted and self.pool != [] else []
+            indices = gpu_indices() if wanted and self.pool != [] else {}
         except (OSError, RuntimeError) as error:
-            self.finish("cannot use the GPU pool: {}".format(error))
-            return 1
+            # No nvidia-smi: the whole pool of a machine without GPUs is none
+            # (one that is listed must exist).
+            if self.gpus is not None or self.pool:
+                self.finish("cannot use the GPU pool: {}".format(error))
+                return 1
+            uuids, indices = [], {}
         self.slots = Slots(self.directory, uuids,
                            self.directives.get("busy-gpus", "wait") == "wait",
                            {"host": socket.gethostname(), "pid": os.getpid(),
                             "start_time": process_start_time(os.getpid())},
                            limit=self.gpu_limit, indices=indices)
+        if self.gpus is None:
+            self.gpus = max(self.slots.limit, self.min_gpus)
         if self.gpus > self.slots.limit:
             if self.pool is not None:
                 written = "[{}]".format(", ".join(str(index) for index in self.pool))
             else:
                 written = "all" if self.gpu_limit is None else str(self.gpu_limit)
             self.fail("requests {} GPU(s) per experiment, but at most {} may be in use at "
-                      "once on this host (scheduler.gpus: {}; the machine has {})".format(
+                      "once on this host (scheduler.builtin.gpus: {}; the machine has {})".format(
                           self.gpus, self.slots.limit, written, len(indices)))
             return 1
         waiting = list(self.elements)
@@ -636,7 +646,8 @@ def usage():
             "ref": ref, "job_name": data.get("job_name"), "elements": elements,
             "waiting": {key.split("_", 1)[1]: reason for key, reason in details.items()
                         if key.startswith(ref + "_")},
-            "gpus": int(directives["gpus"]) if directives.get("gpus") else None,
+            # None: not said, or the whole pool.
+            "gpus": int(directives["gpus"]) if (directives.get("gpus") or "").isdigit() else None,
         })
     return {"host": socket.gethostname(), "gpus": gpus, "gpu_problem": problem,
             "runners": runners}

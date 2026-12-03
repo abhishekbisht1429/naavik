@@ -11,7 +11,7 @@ CPUs and memory are never enforced: given, they are recorded in the plan;
 absent, an experiment uses what the machine has. Without a walltime an
 experiment runs until it finishes.
 
-The GPU pool (`scheduler.gpus`) is `all` (the default: every GPU of the
+The GPU pool (`scheduler.builtin.gpus`) is `all` (the default: every GPU of the
 machine), a count N (any N of them at once, whichever are free), or a list of
 indices (only those). It is also the limit: the most GPUs held at once by all
 of the user's experiments on the machine.
@@ -34,7 +34,7 @@ DIRECTIVE = "#TFHOST"
 BUSY_GPU_MODES = ("wait", "use")
 
 
-#: `scheduler.gpus: all`: every GPU of the machine.
+#: `scheduler.builtin.gpus: all`: every GPU of the machine.
 ALL_GPUS = "all"
 
 
@@ -62,7 +62,7 @@ class HostSettings:
         return None if self.gpus == ALL_GPUS else self.gpus
 
     def describe_gpus(self) -> str:
-        """`scheduler.gpus` as written, for messages."""
+        """`scheduler.builtin.gpus` as written, for messages."""
         if isinstance(self.gpus, tuple):
             return f"[{', '.join(str(index) for index in self.gpus)}]"
         return str(self.gpus)
@@ -73,7 +73,7 @@ WHEN_GPUS_BUSY = {"wait": "wait", "use_anyway": "use"}
 
 
 def parse_settings(raw, where, problems, reader_class, names: str = "hosts_file") -> HostSettings:
-    """The settings of a host with `scheduler: {kind: builtin, ...}`
+    """The settings of a host with `scheduler: {builtin: {...}}`
     (`names="plan"`: as a plan records them: `busy_gpus: wait|use`). A plan
     written before `all` and counts existed records a list, read as before."""
     busy_key, busy_values = (("when_gpus_busy", WHEN_GPUS_BUSY) if names == "hosts_file"
@@ -117,6 +117,11 @@ class HostDialect:
     def __init__(self, settings: HostSettings):
         self.settings = settings
 
+    @property
+    def gpu_pool(self) -> int | None:
+        """The GPUs of the pool; None when they are counted on the host."""
+        return self.settings.gpu_limit
+
     def check_profile(self) -> list[str]:
         return []
 
@@ -130,12 +135,14 @@ class HostDialect:
                     f"{where}.scheduler_options.{scheduler}: options for a "
                     f"scheduler other than the selected '{self.name}'")
         limit = self.settings.gpu_limit
-        if limit is not None and resources.gpus > limit:
+        # The whole pool (a session launched directly) is whatever the pool is.
+        wanted = resources.min_gpus if resources.gpus == ALL_GPUS else resources.gpus
+        if limit is not None and wanted > limit:
             # With `all`, the machine's GPUs are counted when `launch` checks
             # the host (`host_submitter.target_check`).
             problems.append(
-                f"{where}: requests {resources.gpus} GPU(s) per experiment, but the pool has "
-                f"{limit} (scheduler.gpus: {self.settings.describe_gpus()}): at most that many "
+                f"{where}: requests {wanted} GPU(s) per experiment, but the pool has "
+                f"{limit} (scheduler.builtin.gpus: {self.settings.describe_gpus()}): at most that many "
                 "are in use at once on this host")
         return problems
 
@@ -172,6 +179,8 @@ class HostDialect:
             "log": log,
             "chdir": node.context.working_directory,
         }
+        if resources is not None and resources.min_gpus:
+            directives["min-gpus"] = str(resources.min_gpus)
         if self.settings.gpu_indices is None and self.settings.gpu_limit is not None:
             # `gpus: N`: at most N held at once, any of the machine's.
             directives["gpu-limit"] = str(self.settings.gpu_limit)

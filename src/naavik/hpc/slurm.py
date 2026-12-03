@@ -44,7 +44,7 @@ class SlurmSettings:
 
 
 def parse_settings(raw, where, problems, reader_class, names: str = "hosts_file") -> SlurmSettings:
-    """The settings of a host with `scheduler: {kind: slurm, ...}`
+    """The settings of a host with `scheduler: {slurm: {...}}`
     (`names="plan"`: as a plan records them: `defaults`, `partitions: {gpu,
     cpu}`)."""
     options_key, partition_suffix = (("sbatch_options", "_jobs") if names == "hosts_file"
@@ -76,6 +76,9 @@ class SlurmDialect:
     def __init__(self, settings: SlurmSettings):
         self.settings = settings
 
+    #: Slurm has no pool of naavik's.
+    gpu_pool = None
+
     @property
     def max_task_set_size(self) -> int:
         return self.settings.max_array_size
@@ -84,14 +87,14 @@ class SlurmDialect:
         problems = []
         for key, value in self.settings.defaults.items():
             if _unsafe(key) or _unsafe(value):
-                problems.append(f"scheduler.sbatch_options: '{key}' contains a control character")
+                problems.append(f"scheduler.slurm.sbatch_options: '{key}' contains a control character")
             elif key in PROFILE_DIRECTIVES:
                 continue
             elif not _DIRECTIVE.match(key) or key in OWNED_DIRECTIVES:
-                problems.append(f"scheduler.sbatch_options: '{key}' is not allowed")
+                problems.append(f"scheduler.slurm.sbatch_options: '{key}' is not allowed")
         for kind, partition in self.settings.partitions.items():
             if _unsafe(partition):
-                problems.append(f"scheduler.partitions.{kind}_jobs contains a control character")
+                problems.append(f"scheduler.slurm.partitions.{kind}_jobs contains a control character")
         return problems
 
     def check_resources(self, resources: Resources, where: str) -> list[str]:
@@ -126,9 +129,9 @@ class SlurmDialect:
                 f"{where}: {', '.join(missing)} must be given on a Slurm host (only the "
                 "builtin scheduler runs an experiment without a limit)")
         if resources.gpus > 0 and "gpu" not in self.settings.partitions:
-            problems.append(f"{where}: requests GPUs but the host sets no scheduler.partitions.gpu_jobs")
+            problems.append(f"{where}: requests GPUs but the host sets no scheduler.slurm.partitions.gpu_jobs")
         if resources.gpus == 0 and "cpu" not in self.settings.partitions:
-            problems.append(f"{where}: requests no GPUs but the host sets no scheduler.partitions.cpu_jobs")
+            problems.append(f"{where}: requests no GPUs but the host sets no scheduler.slurm.partitions.cpu_jobs")
         return problems
 
     def signal_lead(self, process_timeout_on_join: float, stop_grace: int) -> int:

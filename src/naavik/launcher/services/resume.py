@@ -457,6 +457,7 @@ def build_attempt(plan: dict, receipt: dict, chosen: list[Candidate], dialect,
             gpus=raw["gpus"], cpus=changes.cpus or raw["cpus"],
             memory=changes.memory or raw["memory"],
             scheduler_options=raw.get("scheduler_options") or {},
+            min_gpus=raw.get("min_gpus") or 0,
         )
         problems = dialect.check_resources(resources, f"job '{group}'")
         if problems:
