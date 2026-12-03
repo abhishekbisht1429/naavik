@@ -14,7 +14,8 @@ type Edit = OperationRequest<"launch">["edit"];
 
 type Defaults = Model<"LaunchDefaults">;
 
-const CODE = { commit: "the commit", working_tree: "the working tree, as a snapshot" } as const;
+/** The code a launch can run, as `--code-from` names it. */
+export const CODE = { commit: "the commit", working_tree: "the working tree, as a snapshot" } as const;
 const HOST_FROM = { chosen: "", project: "the project file's earlier quick_run_defaults", hosts_file: "the hosts file's default" } as const;
 
 /** The GPUs where no number is chosen: the project's earlier one, or the

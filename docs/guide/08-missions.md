@@ -297,13 +297,13 @@ on the host picked and every problem, each on the row it is about (an
 address the session refuses, for one). **Save** writes the mission file
 (**Save as** under another path); an existing one keeps its comments and
 the text of what you did not change, and is written over only when it is
-as you opened it. A saved file is launched once it is committed: the
-control room never commits, and until then the page says so (**Launch**
-stays off) and offers **Launch a snapshot**, which runs the working tree as
-it is (`naavik launch MISSION_FILE --code-from working_tree`, see
-[Uncommitted work](#uncommitted-work-code_to_run-working_tree)). Where
-`code_to_run` is the working tree already, **Launch** is on and the page says what
-the snapshot takes. Launching runs `naavik launch MISSION_FILE` as the
+as you opened it. **Code to run** picks the commit or the working tree (`--code-from`; empty:
+as `code_to_run` says), and the page checks the one that would run. The commit
+runs a saved file once it is committed: the control room never commits, and
+until then the page says so and **Launch** stays off. With the working tree
+**Launch** runs it as it is (see
+[Uncommitted work](#uncommitted-work-code_to_run-working_tree)), and the page
+says what the snapshot takes. Launching runs `naavik launch MISSION_FILE` as the
 command line does.
 
 **Analysing a mission's checkpoints from the control room.** On a
