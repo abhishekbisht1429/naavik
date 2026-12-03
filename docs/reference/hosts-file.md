@@ -221,7 +221,8 @@ python_environment:
 | `activate_with_conda_run` | `false` | As for `existing`. |
 
 A host that builds its environment needs `python_packages.requirements_file`
-and `python_version` in the project file (or mission file); a launch says so.
+and `python_version` in the project file (or mission file); a launch says so,
+and `naavik update-requirements` makes the file.
 
 All environments put their `bin` first on `PATH` for experiments, preflight,
 and data preparation.

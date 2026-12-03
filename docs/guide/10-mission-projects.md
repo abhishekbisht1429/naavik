@@ -37,6 +37,37 @@ committed:
 You do not need it with `python_environment.existing` (an environment
 you manage yourself).
 
+## Making it: `naavik update-requirements`
+
+```bash
+naavik update-requirements             # shows the change, asks, writes; then commit it
+naavik update-requirements --upgrade   # newer versions within your ranges
+```
+
+It resolves `pyproject.toml` with uv where it is installed, else with the
+running Python's pip, writes the file (`requirements/missions.txt` unless
+`python_packages.requirements_file` names another) and adds `python_packages`
+to `naavik-project.yaml` when it is missing. It installs nothing. You seldom
+run it yourself:
+
+- `naavik init` does this for a new project;
+- `naavik launch` at a terminal offers it when the file is missing or out of
+  date and the host builds its environment. A launch of a commit then stops
+  for you to commit the file. Without a terminal (or with `--yes`) it is
+  refused instead.
+
+| | |
+|---|---|
+| naavik | With `installed`: the address in `pyproject.toml`, else the commit the naavik running was installed from. A version range becomes that commit; the name is never looked up on an index. With `this_repository` it is left out. |
+| versions | Those pinned before, the first time those installed here, where they fit; `--upgrade` takes the newest. Differences from what is installed are listed. |
+| `--extra`, `--extra-index-url` | Extras of `pyproject.toml`; other package indexes (CUDA builds of torch). Remembered in the file. |
+| pip instead of uv | Only for the Python running, on Linux x86_64. For another version, or from a Mac: `pip install uv`. |
+| out of date | The dependencies in `pyproject.toml` (with the file's extras) or `python_version` changed. Other changes do not count. |
+
+A made file starts with a header; one without it was written by hand and is
+never changed nor called out of date. To take a made file over, remove the
+header. The rest of this page makes the file by hand.
+
 ## Install uv
 
 [uv](https://docs.astral.sh/uv/) resolves `pyproject.toml` for another

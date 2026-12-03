@@ -508,10 +508,10 @@ With `python_environment.existing` on the host, experiments use your own
 environment as is. Otherwise a managed environment is built once per
 distinct input (pinned requirements, kind, interpreter identity, shell
 commands) by an environment build step and shared by later missions. The
-requirements file must pin everything, for example:
+requirements file must pin everything; it is made from `pyproject.toml`:
 
 ```bash
-uv pip compile pyproject.toml --extra vision -o requirements/missions.txt
+naavik update-requirements
 ```
 
 [Setting up a project](10-mission-projects.md) gives the full steps, for this

@@ -43,8 +43,9 @@ from naavik.launcher.actions.missions import (
     compile_mission,
     compile_session_mission,
     launch_mission,
+    session_host,
 )
-from naavik.launcher.actions.reporting import ConsoleReporter
+from naavik.launcher.actions.reporting import ConsoleReporter, RecordingReporter
 from naavik.launcher.compile.content import HashCache, content_summary, default_cache_path
 from naavik.launcher.errors import HpcError
 from naavik.launcher.ports.repository import GitRepository
@@ -257,6 +258,19 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                          help="settle what was listed as left to choose (repeatable; VALUE is YAML)")
     migrate.add_argument("--hosts-file", dest="profiles", type=Path, metavar="PATH",
                          help="the hosts file (default: the one launches use)")
+    update = add(
+        "update-requirements", help="make the pinned requirements file from pyproject.toml",
+        description="Make or refresh the pinned requirements file environments are built from, from "
+                    "pyproject.toml: shows the change, asks, writes. Resolves with uv, else with pip; "
+                    "installs nothing. A file written by hand is never changed.")
+    update.add_argument("--upgrade", action="store_true",
+                        help="take the newest allowed versions (default: keep those pinned or installed)")
+    update.add_argument("--extra", action="append", default=None, metavar="NAME",
+                        help="include this extra of pyproject.toml (repeatable; remembered)")
+    update.add_argument("--extra-index-url", action="append", default=None, metavar="URL",
+                        help="another package index, e.g. of PyTorch's CUDA builds (repeatable; remembered)")
+    update.add_argument("--dry-run", action="store_true", help="show the change; write nothing")
+    update.add_argument("--yes", action="store_true", help="write without asking")
     init = add(
         "init", help="write the project file and a host for this machine, for naavik run",
         description="Write naavik-project.yaml at the repository root and a host for this "
@@ -733,11 +747,13 @@ def _init(args) -> int:
             print(f"\n# {project_path}\n{project}")
         print(f"# {hosts_path}")
         print(hosts_text if insertion is None else (insertion.text or block))
+        print("(a requirements file would be made from pyproject.toml too; see naavik update-requirements --dry-run)")
         return 0
 
     if project is not None:
         _write_new(project_path, project)
         print(f"wrote {project_path} (commit it)")
+    _init_requirements(root, project is not None)
     if insertion is None:
         _write_new(hosts_path, hosts_text)
         print(f"wrote {hosts_path} (host '{name}')")
@@ -762,6 +778,110 @@ def _init(args) -> int:
     if host_flag:
         print(f"(the default host of {hosts_path} is '{default_host}'; --host {name} chooses this one)")
     return 0
+
+
+def _init_requirements(root: Path, project_is_new: bool) -> None:
+    """The requirements file, where there is none. Only said when it cannot
+    be made: the hosts `naavik init` sets up do not need it."""
+    from naavik.launcher.actions.requirements_file import needs_update, plan_requirements
+
+    try:
+        if needs_update(root) is None:
+            return
+        update = plan_requirements(root, _REPORT)
+        for note in update.notes:
+            print(f"note: {note}")
+        if update.requirements.sha256 is not None:
+            print(f"{update.requirements.file} is out of date; later: naavik update-requirements")
+            return
+        update.requirements.save()
+        print(f"wrote {update.requirements.file} (commit it)")
+        if update.project is not None and project_is_new:
+            update.project.save()
+        elif update.project is not None:
+            print(f"{update.project.file} does not name it yet; naavik update-requirements adds it, or by hand:\n"
+                  f"{update.project.diff}")
+    except (HpcError, OSError) as error:
+        print(f"no requirements file was made (only hosts that build environments need it): {error}\n"
+              "later: naavik update-requirements")
+
+
+def _update_requirements(args) -> int:
+    """`naavik update-requirements`: see `actions/requirements_file.py`."""
+    from naavik.launcher.actions.requirements_file import plan_requirements
+
+    update = plan_requirements(
+        GitRepository(Path.cwd()).root, _REPORT, upgrade=args.upgrade,
+        extras=None if args.extra is None else tuple(args.extra),
+        extra_index_urls=None if args.extra_index_url is None else tuple(args.extra_index_url))
+    return 0 if _written(update, yes=args.yes, dry_run=args.dry_run) else 1
+
+
+def _written(update, *, yes: bool = False, dry_run: bool = False) -> bool:
+    """Show a requirements update and write it once confirmed. False when it
+    was left unwritten (a dry run is not)."""
+    for note in update.notes:
+        print(f"note: {note}")
+    if not update.plans:
+        print(f"{update.requirements.file} is up to date")
+        return True
+    for plan in update.plans:
+        print(f"# {plan.file}\n{plan.diff}")
+    if dry_run:
+        print("nothing was written")
+        return True
+    if not yes and not _asked("Write this? [y/N] "):
+        print("nothing was written" + ("" if sys.stdin.isatty() else " (no terminal to ask on; --yes writes it)"))
+        return False
+    for plan in update.plans:
+        plan.save()
+        print(f"wrote {plan.file}")
+    return True
+
+
+def _asked(question: str) -> bool:
+    if not sys.stdin.isatty():
+        return False
+    try:
+        return input(question).strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def _offer_requirements(args, profile, repository: GitRepository, manifest_path: str,
+                        manifest_data: bytes | None = None) -> bool:
+    """Before a launch at a terminal, on a host that builds: offer to make the
+    project's requirements file when it is missing or out of date. False when
+    the launch has to wait for it to be committed. Declined, the launch goes
+    on to the compiler, which refuses it with the reason."""
+    from naavik.launcher.actions.requirements_file import needs_update, plan_requirements
+    from naavik.launcher.compile.compiler import declared_on_disk
+    from naavik.launcher.config.schema import PROJECT_FILE, code_source
+
+    if args.yes or not sys.stdin.isatty() or profile.env.existing is not None or profile.roots["envs"] is None:
+        return True
+    try:
+        mission = yaml.safe_load(manifest_data if manifest_data is not None else
+                                 (repository.read_working_tree(manifest_path) or b""))
+    except (yaml.YAMLError, UnicodeDecodeError):
+        return True
+    if not isinstance(mission, dict) or mission.get("project_file") != PROJECT_FILE or "python_packages" in mission:
+        return True                                  # the mission's own, or no project's: not made here
+    try:
+        reason = needs_update(repository.root)
+    except HpcError:
+        return True                                  # compiling says what is wrong with the project file
+    declared = declared_on_disk(repository, manifest_path, manifest_data)
+    commits = code_source(profile, declared).mode != "snapshot"
+    if reason is None or (commits and declared is not None and declared.ref != "HEAD"):
+        return True
+    print(f"host '{profile.name}' builds its environment, and {reason}")
+    if not _asked("Make it from pyproject.toml now? [y/N] "):
+        return True
+    if _written(plan_requirements(repository.root, _REPORT)) and commits:
+        print("this launch runs the commit: commit what was written, then launch again")
+        return False
+    return True
 
 
 def _migrate_settings(args) -> int:
@@ -842,6 +962,13 @@ def _write_new(path: Path, text: str, *, replace: bool = False) -> None:
 def _launch_session(args) -> int:
     """`naavik launch --session CONFIG`: CONFIG as a mission of one
     experiment, followed (see the `launch` parser)."""
+    if not args.yes and sys.stdin.isatty():
+        from naavik.launcher.config.schema import PROJECT_FILE
+
+        repository = GitRepository(Path(args.session).resolve().parent)
+        if not _offer_requirements(args, session_host(Path(args.session), _selection(args), RecordingReporter()),
+                                   repository, args.session, f"project_file: {PROJECT_FILE}\n".encode()):
+            return 1
     mission, profile = compile_session_mission(
         Path(args.session), _selection(args), facts_for=WorkstationFacts, report=_REPORT,
         overrides=args.override, note=args.note, gpus=args.gpus, walltime=args.walltime,
@@ -1363,6 +1490,8 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                            "as its top-level `after:` list")
         if args.command == "init":
             return _init(args)
+        if args.command == "update-requirements":
+            return _update_requirements(args)
         if args.command == "migrate-settings":
             return _migrate_settings(args)
         profile = _profile(args)
@@ -1373,6 +1502,11 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
         if args.command == "show-site-interpreter":
             return _probe_python(profile)
         if args.command == "launch":
+            mission_file = Path(args.batch).resolve()
+            repository = GitRepository(mission_file.parent)
+            if not _offer_requirements(args, profile, repository, os.path.relpath(mission_file,
+                                                                                  repository.root.resolve())):
+                return 1
             return _submit(args, profile)
         compiled = _compile(args, profile).compiled
     except HpcError as error:  # includes PlanError, with every problem
