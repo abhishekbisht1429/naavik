@@ -3,8 +3,8 @@
  * left (the hosts at its foot), what is long-running and what ran on the
  * right. A feature adds a window by one entry. */
 
-import { Button, Group, Modal, Stack, Text } from "@mantine/core";
-import { IconActivity, IconFlag, IconFolders, IconListDetails, IconPuzzle, IconServer, IconSettings } from "@tabler/icons-react";
+import { Button, Card, Group, Modal, Stack, Text } from "@mantine/core";
+import { IconActivity, IconFlag, IconFolders, IconListDetails, IconPlus, IconPuzzle, IconServer, IconSettings } from "@tabler/icons-react";
 import { useState } from "react";
 
 import { useDomain } from "../api/hooks";
@@ -27,32 +27,39 @@ function CampaignsWindow() {
   if (campaigns.error) return <ErrorPanel error={campaigns.error} />;
   return (
     <Stack gap="sm">
-      <Button size="xs" variant="light" onClick={() => setCreating(true)}>
-        New campaign
-      </Button>
+      <Group gap="xs" justify="space-between" wrap="nowrap">
+        <Button size="compact-xs" variant="subtle" leftSection={<IconPlus size={14} />} onClick={() => setCreating(true)}>
+          New campaign
+        </Button>
+        <ButtonLink to="/campaigns" size="compact-xs" variant="subtle" leftSection={<IconFolders size={14} />}
+          title="Every campaign, the shared components, and the files in no campaign">
+          Browse everything
+        </ButtonLink>
+      </Group>
       <Modal opened={creating} onClose={() => setCreating(false)} title="New campaign" overlayProps={{ blur: 2 }}>
         <NewCampaign onClose={() => setCreating(false)} />
       </Modal>
-      <Stack gap={6} aria-label="Campaigns">
+      <Stack gap="xs" aria-label="Campaigns">
         {campaigns.data?.length === 0 && (
           <Text size="sm" c="dimmed">
             no campaigns yet
           </Text>
         )}
         {(campaigns.data ?? []).map((campaign) => (
-          <Stack key={campaign.name} gap={0}>
-            <AnchorLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} size="sm" truncate>
-              {campaign.name}
-            </AnchorLink>
-            <Text size="xs" c="dimmed">
-              {campaign.missions.length} missions · {campaign.sessions.length} sessions
-            </Text>
-          </Stack>
+          <Card key={campaign.name} withBorder padding="sm">
+            <Group gap="sm" wrap="nowrap">
+              <IconFlag size={20} style={{ flexShrink: 0 }} />
+              <Stack gap={2} miw={0}>
+                <AnchorLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} size="lg" fw={700} truncate>
+                  {campaign.name}
+                </AnchorLink>
+                <Text size="sm">
+                  {campaign.missions.length} missions · {campaign.sessions.length} sessions
+                </Text>
+              </Stack>
+            </Group>
+          </Card>
         ))}
-        <ButtonLink to="/campaigns" size="xs" variant="default" fullWidth mt="xs" leftSection={<IconFolders size={16} />}
-          title="Every campaign, the shared components, and the files in no campaign">
-          Browse everything
-        </ButtonLink>
       </Stack>
     </Stack>
   );
