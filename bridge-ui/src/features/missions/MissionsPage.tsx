@@ -30,7 +30,7 @@ const columns = [
   }),
   column.display({ id: "tags", header: "Tags", cell: (cell) => <TagBadges target={{ mission: cell.row.original.mission }} /> }),
   column.accessor((mission) => mission.host?.name ?? "", { id: "host", header: "Host" }),
-  column.accessor("status", { header: "Status", cell: (cell) => <StateBadge state={cell.getValue()} /> }),
+  column.accessor((mission) => mission.state ?? mission.status, { id: "status", header: "Status", cell: (cell) => <StateBadge state={cell.getValue()} /> }),
   column.accessor("experiment_count", { header: "Experiments" }),
   column.accessor("created", {
     header: "Launched",

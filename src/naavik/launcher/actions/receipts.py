@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from naavik.launcher.actions.hosts import HostSelection, load_host, require_tools, target_ports
 from naavik.launcher.actions.reporting import Reporter
 from naavik.launcher.errors import HpcError, NotFound
+
+if TYPE_CHECKING:
+    from naavik.launcher.services.mission_lock import LaunchState
 
 
 def load_receipt(mission: str, receipts_dir: Path | None = None) -> tuple[Path, dict]:
@@ -30,6 +33,21 @@ def load_receipt(mission: str, receipts_dir: Path | None = None) -> tuple[Path, 
     if problem := receipt_problem(receipt):
         raise HpcError(f"{path} is not a valid receipt ({problem})")
     return path, receipt
+
+
+def load_launch(mission: str, receipts_dir: Path | None = None) -> tuple[Path, dict, LaunchState | None]:
+    """`load_receipt`, with how its launch stands when the receipt does not
+    record its end (else None): the receipt is read after that was asked, so
+    a launch that ended meanwhile is seen ended."""
+    from naavik.launcher.services.mission_lock import launch_state
+    from naavik.launcher.services.receipt import SUBMITTING
+
+    path, receipt = load_receipt(mission, receipts_dir)
+    launch = None
+    if receipt["status"] == SUBMITTING:
+        launch = launch_state(path)
+        _, receipt = load_receipt(str(path))
+    return path, receipt, launch if receipt["status"] == SUBMITTING else None
 
 
 def receipt_host(receipt: dict, selection: HostSelection, report: Reporter):

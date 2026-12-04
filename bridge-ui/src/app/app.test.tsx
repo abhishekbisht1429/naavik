@@ -35,6 +35,7 @@ function mission(id: string, overrides: Partial<Model<"Mission">> = {}): Model<"
     experiment_states: null,
     now: null,
     problem: null,
+    launch_notice: null,
     attempts: [],
     campaign: null,
     ...overrides,

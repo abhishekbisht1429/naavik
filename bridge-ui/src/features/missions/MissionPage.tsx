@@ -114,7 +114,7 @@ export function MissionPage({ mission }: { mission: string }) {
                 Compare sessions
               </ButtonLink>
               <NotifyToggle mission={mission} />
-              <StateBadge state={data.mission.status} />
+              <StateBadge state={data.mission.state ?? data.mission.status} />
             </Group>
           </Group>
           <Text size="sm" c="dimmed">
@@ -124,6 +124,12 @@ export function MissionPage({ mission }: { mission: string }) {
           </Text>
           <MissionChain mission={mission} />
           <AnnotationBar target={{ mission }} />
+          {data.mission.launch_notice && (
+            <Alert color={data.mission.state === "submit_interrupted" ? "red" : "orange"}
+              title={data.mission.state === "submit_interrupted" ? "Its launch was interrupted" : "Its launch may have been interrupted"}>
+              <Text size="sm" style={{ whiteSpace: "pre-line" }}>{data.mission.launch_notice}</Text>
+            </Alert>
+          )}
           {(data.problem ?? data.mission.error) && (
             <Alert color="red" title="The mission says">
               {data.problem ?? data.mission.error}

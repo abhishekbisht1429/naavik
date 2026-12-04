@@ -600,16 +600,18 @@ def _launch(profile, mission: CompiledMission, *, review):
 
 
 def _status(args) -> int:
-    from naavik.launcher.services.status import format_rows, reconciliation_lines
+    from naavik.launcher.services.status import format_rows, launch_notice, launch_text, reconciliation_lines
 
     status = mission_status(args.batch_id, receipts_dir=args.receipts,
                             selection=_selection(args), report=_REPORT)
     receipt = status.receipt
-    print(f"mission {receipt['batch_id']}: {receipt['status']} | {status.host}:{receipt['batch_dir']}")
+    print(f"mission {receipt['batch_id']}: {launch_text(receipt, status.launch)} | {status.host}:{receipt['batch_dir']}")
     if receipt.get("description"):
         print(f"note: {receipt['description']}")
     for line in reconciliation_lines(receipt):
         print(line)
+    if notice := launch_notice(receipt, status.launch):
+        print(notice)
     if status.problem:
         raise HpcError(status.problem)
     print(format_rows(status.rows))

@@ -3162,6 +3162,8 @@ export interface components {
             } | null;
             /** Problem */
             problem: string | null;
+            /** Launch Notice */
+            launch_notice: string | null;
             /** Attempts */
             attempts: {
                 [key: string]: unknown;

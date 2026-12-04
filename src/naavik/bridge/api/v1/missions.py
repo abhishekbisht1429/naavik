@@ -53,12 +53,15 @@ class Mission(FromDomain):
     #: What it is doing now (a live listing), or why that is unknown.
     now: str | None
     #: Of a live listing (None: not asked, or not known): how it stands
-    #: (`status.mission_state`), whether a job of it is queued or running,
-    #: and how many experiments are in each state.
+    #: (`status.mission_state`; `launching` and the like without one too),
+    #: whether it is launching or a job of it is queued or running, and how many experiments are in each state.
     state: str | None
     active: bool | None
     experiment_states: dict[str, int] | None
     problem: str | None
+    #: Where a launch that was (or may have been) interrupted was, and what
+    #: to do (`status.launch_notice`).
+    launch_notice: str | None
     #: Every `resume` of it: attempt, status, and its experiments.
     attempts: list[dict[str, Any]]
     #: The campaign of the file it was launched from; None outside

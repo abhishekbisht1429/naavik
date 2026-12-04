@@ -64,9 +64,11 @@ WAITING_STATES = frozenset({"pending", "requeued", "requeue_hold", "requeue_fed"
                             "resv_del_hold", "special_exit"})
 #: The state of what left the queue and wrote nothing.
 NO_RECORD = "ended without a record"
+#: What a launch that has not recorded its end did not submit (yet).
+NOT_SUBMITTED = "not submitted yet"
 #: Task states counted together in summaries ("failed (exit 1)" -> "failed").
 _SUMMARY_ORDER = ("running", "pending", "done", "interrupted", "failed",
-                  "not started", "ended without a record", "cancelled")
+                  "not started", "ended without a record", NOT_SUBMITTED, "cancelled")
 
 
 def _variant_text(variant: list) -> str:
@@ -242,7 +244,7 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
         elif node["status"] == "submitted":
             state, detail = NO_RECORD, live.ended.get(node.get("job_ref")) or f"see logs/{node_id}/{node['job_ref']}.out"
         else:
-            state, detail = node["status"], ""
+            state, detail = _node_state(node, receipt), ""
         rows.append(Row(node_id, "", state, detail, record=record))
     steps = {row.name: row for row in rows}
     rows = [_blocked(row, nodes, steps, receipt) if row.state == NO_RECORD else row for row in rows]
@@ -252,7 +254,7 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
         group = node_id[len("group-"):]
         table = files.tables.get(group)
         if table is None:
-            rows.append(Row(node_id, "", node["status"], "no experiment table"))
+            rows.append(Row(node_id, "", _node_state(node, receipt), "no experiment table"))
             continue
         for line in table.splitlines()[1:]:
             start = len(rows)
@@ -264,6 +266,14 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
             if config_file:
                 rows[start:] = [dataclasses.replace(row, config_file=config_file) for row in rows[start:]]
     return rows
+
+
+def _node_state(node: dict, receipt: dict) -> str:
+    """The receipt's state of a node; one its launch has not come to is not
+    `pending`, which is a queued job's."""
+    if node["status"] == "pending" and receipt.get("status") == "submitting":
+        return NOT_SUBMITTED
+    return node["status"]
 
 
 def _no_record_detail(node, group, index, live) -> str:
@@ -349,7 +359,7 @@ def _task_state_row(task, values, index, group, record, receipt, attempts, live,
     elif node["status"] == "submitted":
         state, detail = NO_RECORD, _no_record_detail(node, group, index, live)
     else:
-        state, detail = node["status"], ""
+        state, detail = _node_state(node, receipt), ""
     rows.append(Row(task, values, state, detail))
 
 
@@ -489,16 +499,56 @@ def experiment_states(receipt: dict, rows: list[Row]) -> dict[str, int]:
     return dict(Counter(_short(row.state) for row in rows if is_task(row, receipt)))
 
 
-def _unsubmitted(receipt: dict) -> str | None:
-    """Why no job of it can be running, from its receipt alone; else None."""
+def unsubmitted_state(receipt: dict, launch: str | None = None) -> str | None:
+    """Its state when its launch has not submitted it (all), as `mission_state`
+    has it; else None. `launch`: of a receipt that does not record its
+    launch's end, how that stands (`mission_lock.launch_state`)."""
     status = receipt.get("status")
     if status == "staged":
         return "not_submitted"
     if status == "failed" and not any(n.get("job_ref") for n in receipt["nodes"].values()):
         return "submit_failed"
     if status == "submitting":
-        return "submit_interrupted"
+        return _LAUNCH_STATES.get(launch, "submit_interrupted")
     return None
+
+
+#: `mission_lock.launch_state` -> the mission's state.
+_LAUNCH_STATES = {"running": "launching", "interrupted": "submit_interrupted",
+                  "unknown": "launching_or_interrupted"}
+
+
+def launch_notice(receipt: dict, launch: str | None) -> str | None:
+    """What to know of a launch that was interrupted, or may have been:
+    where it was and what to do; None otherwise. `launch` as in
+    `unsubmitted_state`."""
+    if receipt.get("status") != "submitting" or launch not in ("interrupted", "unknown"):
+        return None
+    from naavik.launcher.errors import HpcError
+    from naavik.launcher.scheduler import scheduler_of
+
+    try:
+        find_job = scheduler_of(receipt).reconcile_hint
+    except HpcError:       # a scheduler this version does not have
+        find_job = "look for a job named {}".format
+    mission = receipt["batch_id"]
+    if launch == "interrupted":
+        lines = ["The launch ended without recording how (stopped, or an unexpected error)."]
+    else:
+        lines = [f"The launch may be running still, or have been interrupted: that cannot be told from here "
+                 f"(it was launched from {receipt.get('submitted_from') or 'a machine that is not recorded'})."]
+    jobs = [node_id for node_id, node in receipt["nodes"].items() if node.get("job_ref")]
+    for node_id, node in receipt["nodes"].items():
+        if node["status"] != "submitting":
+            continue
+        lines.append(f"It was at {node_id}. If that runs on the login node, it may be running there still "
+                     f"(look for its process there). If it is a job, it may have been submitted: "
+                     f"{find_job(node.get('job_name') or f'{mission}.{node_id}')}")
+    lines.append(f"Submitted: {', '.join(jobs)}." if jobs else "No job was recorded as submitted.")
+    lines.append(("" if launch == "interrupted" else "Once it is certain that it was interrupted: ")
+                 + (f"naavik cancel {mission} stops what was submitted; " if jobs else "")
+                 + "launch it again as a new mission.")
+    return "\n".join(lines)
 
 
 def _phase(receipt: dict, rows: list[Row]) -> str:
@@ -515,13 +565,15 @@ def _failed_steps(receipt: dict, rows: list[Row]) -> list[str]:
     return [row.name for row in rows if not is_task(row, receipt) and _short(row.state) in ("failed", NO_RECORD)]
 
 
-def mission_state(receipt: dict, rows: list[Row]) -> str:
+def mission_state(receipt: dict, rows: list[Row], launch: str | None = None) -> str:
     """How a mission stands, as one word: `not_submitted`, `submit_failed`,
-    `submit_interrupted`, `needs_reconciliation`, `queued`, `running`, or
+    `launching` (its launch is still submitting it), `submit_interrupted`,
+    `launching_or_interrupted` (which of the two cannot be told; see
+    `unsubmitted_state` for `launch`), `needs_reconciliation`, `queued`, `running`, or
     how it finished: `succeeded` (every experiment done), `failed` (an
     experiment or a step failed, ended without a record, or did not start), `cancelled`,
     `interrupted`, or `finished` (anything else)."""
-    if unsubmitted := _unsubmitted(receipt):
+    if unsubmitted := unsubmitted_state(receipt, launch):
         return unsubmitted
     phase = _phase(receipt, rows)
     if phase != "finished":
@@ -538,12 +590,14 @@ def mission_state(receipt: dict, rows: list[Row]) -> str:
 
 
 _UNSUBMITTED_TEXT = {"not_submitted": "not submitted", "submit_failed": "submit failed",
+                     "launching": "launching", "launching_or_interrupted": "launching or interrupted",
                      "submit_interrupted": "submit interrupted (no final status)"}
 
 
-def summarize(receipt: dict, rows: list[Row]) -> str:
-    """One phrase for a batch: what its tasks are doing now."""
-    if unsubmitted := _unsubmitted(receipt):
+def summarize(receipt: dict, rows: list[Row], launch: str | None = None) -> str:
+    """One phrase for a batch: what its tasks are doing now (`launch` as in
+    `unsubmitted_state`)."""
+    if unsubmitted := unsubmitted_state(receipt, launch):
         return _UNSUBMITTED_TEXT[unsubmitted]
     ordered = sorted(experiment_states(receipt, rows).items(), key=lambda item: (
         _SUMMARY_ORDER.index(item[0]) if item[0] in _SUMMARY_ORDER else len(_SUMMARY_ORDER),
@@ -552,6 +606,14 @@ def summarize(receipt: dict, rows: list[Row]) -> str:
     if steps_failed := _failed_steps(receipt, rows):
         text += f" ({', '.join(steps_failed)} failed)"
     return text
+
+
+def launch_text(receipt: dict, launch: str | None) -> str:
+    """How its launch stands, as one phrase: the receipt's status, or, when
+    that does not record the launch's end, what is known of it."""
+    if receipt.get("status") != "submitting" or launch is None:
+        return receipt.get("status", "?")
+    return _UNSUBMITTED_TEXT[_LAUNCH_STATES[launch]]
 
 
 def format_rows(rows: list[Row], indent: str = "") -> str:

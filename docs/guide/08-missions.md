@@ -795,7 +795,18 @@ no host settings. The `submit` column is how the launch itself ended:
 | `staged (...)` | the mission was prepared but not submitted (declined, or over `confirm_uploads_over`) |
 | `failed (...)` | the launch stopped with an error; jobs already submitted were cancelled |
 | `needs reconciliation (...)` | an `sbatch` had an uncertain outcome; check with the `squeue --name` query in the receipt |
-| `submitting` | `launch` was killed before it could record an outcome |
+| `launching` | `launch` is still running: building, staging, uploading, submitting |
+| `submit interrupted` | `launch` ended before it could record an outcome (killed, or an unexpected error) |
+| `launching or interrupted` | one of these two; which cannot be told from here |
+
+A launch holds its mission's lock until it ends, and that is read from
+Linux's list of locks (`/proc/locks`), never by taking the lock. So it is
+known only on the machine, and in the container, the launch runs on; a
+mission launched elsewhere (`--remote`), or by an earlier naavik, says
+`launching or interrupted`, as does any launch where there is no
+`/proc/locks`. Both `status` and the mission's page in the control room then
+say where the launch was and what to do, and an experiment it has not come to
+is `not submitted yet`. `missions --active` lists a launching mission too.
 
 ### What they are doing now: `--live`
 

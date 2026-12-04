@@ -140,22 +140,34 @@ def submit(
         receipt_info: dict | None = None,
         cancellation: Cancellation | None = None,
         after: tuple[str, ...] = (),
+        holder: str = "cli",
 ) -> Receipt:
     """`review` sees the summary (uploads, sizes) and may decline; by default
     it declines an upload above `upload_limit`. `confirm` is a plain yes/no.
     `cancellation` is checked at the review and before each upload: the
     receipt records where it stopped (OperationCancelled). `after`: job
     references (of missions this one runs after) every job waits for, on
-    top of its own (`actions.missions.jobs_to_wait_for`)."""
+    top of its own (`actions.missions.jobs_to_wait_for`). `holder`: who
+    launches it (cli, bridge), as its mission lock says."""
     environment = EnvironmentCache(plan, filesystem, executor)
     preparer = DataPreparer(plan, filesystem, executor)
     uploader = DataUploader(plan, filesystem, transfer, probe, owner or {})
-    receipt = Receipt.create(receipts_dir or receipts.default_receipts_dir(), plan, receipt_info)
+    directory = receipts_dir or receipts.default_receipts_dir()
+    receipt = None
     try:
-        with MissionLock(receipt.path, operation="launch") as lock:
-            _submit(plan, manifest_raw, receipt, environment, preparer, uploader,
-                    stager, filesystem, executor, submitter, transfer, probe,
-                    upload_limit, confirm, review, progress, cancellation, after)
+        # Held before the receipt exists: one that says `submitting` while the
+        # lock is free is then an interrupted launch's (`mission_lock.launch_state`).
+        with MissionLock(receipts.receipt_path(directory, plan), operation="launch", holder=holder) as lock:
+            receipt = Receipt.create(directory, plan, receipt_info)
+            try:
+                _submit(plan, manifest_raw, receipt, environment, preparer, uploader,
+                        stager, filesystem, executor, submitter, transfer, probe,
+                        upload_limit, confirm, review, progress, cancellation, after)
+            except KeyboardInterrupt as interrupt:
+                # Recorded while the lock is held: never seen as ended without a record.
+                _record_interrupt(receipt, submitter)
+                interrupt.receipt = receipt
+                raise
             if receipt.status == receipts.SUBMITTED:
                 lock.emit(MissionSubmitted(
                     tuple(task.name for task in plan.tasks),
@@ -163,11 +175,8 @@ def submit(
                      if node.get("job_ref")}))
         return receipt
     except HpcError as error:
-        error.receipt = receipt   # so callers can say where the receipt is
-        raise
-    except KeyboardInterrupt as interrupt:
-        _record_interrupt(receipt, submitter)
-        interrupt.receipt = receipt
+        if receipt is not None:
+            error.receipt = receipt   # so callers can say where the receipt is
         raise
 
 

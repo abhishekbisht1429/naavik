@@ -758,7 +758,7 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
         executor=ports["executor"], submitter=ports["submitter"],
         transfer=ports["transfer"], probe=ports["probe"], owner=current_process_owner(),
         upload_limit=profile.upload_limit, review=_told(review, report), progress=report.progress,
-        cancellation=cancellation, after=tuple(ref for item in after for ref in item.jobs),
+        cancellation=cancellation, holder=report.client, after=tuple(ref for item in after for ref in item.jobs),
         receipt_info={
             **target_of_profile(profile).receipt_fields(),
             **snapshot_info,

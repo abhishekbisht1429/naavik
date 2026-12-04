@@ -237,7 +237,7 @@ class Operations:
     def _run(self, operation: str, chosen: Prepared, running: _Running) -> None:
         result = error = None
         try:
-            result = chosen.outcome(chosen.run(OperationReporter(running.writer), running.cancellation))
+            result = chosen.outcome(chosen.run(OperationReporter(running.writer, client="bridge"), running.cancellation))
             state = OperationState.SUCCEEDED
         except OperationCancelled as stopped:
             state, error = OperationState.CANCELLED, chosen.failure(stopped)

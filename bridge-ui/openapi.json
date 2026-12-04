@@ -8632,6 +8632,17 @@
             ],
             "title": "Problem"
           },
+          "launch_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Launch Notice"
+          },
           "attempts": {
             "items": {
               "additionalProperties": true,
@@ -8670,6 +8681,7 @@
           "active",
           "experiment_states",
           "problem",
+          "launch_notice",
           "attempts",
           "campaign"
         ],
