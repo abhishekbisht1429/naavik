@@ -157,7 +157,7 @@ def start_session_edit(session_file: str | os.PathLike, *, reader=None,
     """An edit of the session at `session_file`, recording the files it is
     built from now."""
     reader = reader or LocalFiles()
-    loaded = load_session(session_file, reader=reader)
+    loaded = load_session(session_file, reader=reader, allow_path_placeholders=True)
     return SessionEdit(loaded.sources[0].path, tuple(loaded.sources), tuple(changes))
 
 
@@ -370,7 +370,7 @@ def _sources_of(file: str, edit: SessionEdit, reader) -> tuple[ConfigSource, ...
     own includes)."""
     if file == edit.session_file:
         return edit.sources
-    return tuple(load_session(file, reader=reader).sources)
+    return tuple(load_session(file, reader=reader, allow_path_placeholders=True).sources)
 
 
 def _makes_the_edited_session(edit: SessionEdit, would_write: Mapping[str, bytes], reader,
@@ -386,7 +386,8 @@ def _makes_the_edited_session(edit: SessionEdit, would_write: Mapping[str, bytes
     if expected.problems:
         return list(expected.problems)
     try:
-        written = load_session(edit.session_file, reader=PendingFiles(reader, would_write)).session
+        written = load_session(edit.session_file, reader=PendingFiles(reader, would_write),
+                               allow_path_placeholders=True).session
     except ConfigFileError as error:
         return [Problem(f"the session would not load: {error}")]
     if written != expected.session:
@@ -411,7 +412,7 @@ def _checks(sessions: Sequence[str], would_write: Mapping[str, bytes], reader,
     loaded: dict[str, Any] = {}
     for session in sessions:
         try:
-            loaded[session] = load_session(session, reader=pending).session
+            loaded[session] = load_session(session, reader=pending, allow_path_placeholders=True).session
         except ConfigFileError as error:
             checks[session] = (str(error),)
     found = check_sessions(loaded) if loaded else {}
@@ -482,7 +483,7 @@ def _place_move(edit: SessionEdit, index: int, change, resolved, graph, reader) 
         drop = []
         for name in (written if isinstance(written, list) else ()):
             path = reader.resolve(name, edit.session_file)
-            values = load_session(path, reader=reader).session
+            values = load_session(path, reader=reader, allow_path_placeholders=True).session
             if all(leaf[:len(entry_path)] == tuple(entry_path) for leaf in _leaves(values)):
                 drop.append(name)
         return _Move(PlacedChange(index, change, edit.session_file, ()), tuple(entry_path),
@@ -554,7 +555,7 @@ def _place_include(edit: SessionEdit, index: int, change: IncludeShared, resolve
     if os.path.realpath(target) in {os.path.realpath(source.path) for source in edit.sources}:
         raise refused(f"the session includes {name} already")
     try:
-        shared = load_session(target, reader=reader).session
+        shared = load_session(target, reader=reader, allow_path_placeholders=True).session
     except ConfigFileError as error:
         raise refused(f"{name} does not load: {error}") from None
     clashes = [component.instance for component in session_components(shared)

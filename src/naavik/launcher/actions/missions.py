@@ -48,12 +48,10 @@ class LaunchResult:
         return self.receipt.status == "submitted"
 
 
-def code_check(repository, profile, report: Reporter, *, fetch_here: bool = False,
-               cancellation: Cancellation | None = None):
+def code_check(repository, profile, report: Reporter, *, cancellation: Cancellation | None = None):
     """The compiler's `code_facts` port: every experiment config checked with
     the mission's own code before anything is staged; None (with a warning)
-    when the check is turned off. `fetch_here` (launch): data the host
-    uploads is first fetched on this machine when it is missing."""
+    when the check is turned off."""
     from naavik.launcher.services.evaluation import enabled, evaluate_batch, switch_name
 
     if not enabled():
@@ -63,11 +61,17 @@ def code_check(repository, profile, report: Reporter, *, fetch_here: bool = Fals
     def port(sha, manifest, managed, tasks):
         check(cancellation, "checking the experiment configs")
         report.progress(f"checking {len(tasks)} experiment config(s) with the code of {sha[:12]}")
-        facts = evaluate_batch(sha, manifest, managed, tasks, repository, profile)
-        if fetch_here and not facts.problems and profile.data is not None:
-            check(cancellation, "fetching the data the host uploads")
-            _fetch_uploads_here(sha, manifest, tasks, facts, repository, profile, report)
-        return facts
+        return evaluate_batch(sha, manifest, managed, tasks, repository, profile)
+
+    return port
+
+
+def data_fetch(repository, profile, report: Reporter, *, cancellation: Cancellation | None = None):
+    """The compiler's `fetch_data_here` port (launch): data the host uploads
+    is first fetched on this machine when it is missing."""
+    def port(sha, manifest, tasks, facts):
+        check(cancellation, "fetching the data the host uploads")
+        _fetch_uploads_here(sha, manifest, tasks, facts, repository, profile, report)
 
     return port
 
@@ -165,8 +169,9 @@ def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, rep
         facts=facts_for(repository.root),
         clock=datetime.now(timezone.utc),
         fresh_env=fresh_env,
-        code_facts=code_check(repository, profile, report, fetch_here=fetch_here,
-                              cancellation=cancellation),
+        code_facts=code_check(repository, profile, report, cancellation=cancellation),
+        fetch_data_here=(data_fetch(repository, profile, report, cancellation=cancellation)
+                         if fetch_here else None),
         selection=Selection(tuple(jobs), tuple(recipes)),
         checkpoint_facts=checkpoint_lookup(profile, report),
     )
@@ -426,8 +431,9 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
         facts=facts_for(repository.root), clock=datetime.now(timezone.utc),
         fresh_env=fresh_env, manifest_data=quick_run.manifest_bytes(manifest),
         whole_gpu_pool=gpus is None and _whole_pool(profile, project),
-        code_facts=code_check(repository, profile, report, fetch_here=fetch_here,
-                              cancellation=cancellation))
+        code_facts=code_check(repository, profile, report, cancellation=cancellation),
+        fetch_data_here=(data_fetch(repository, profile, report, cancellation=cancellation)
+                         if fetch_here else None))
     _report_compiled(compiled, repository, report)
     where = ("--host" if selection.host else "quick_run_defaults.host of the project file, an earlier key"
              if project.run_defaults.target else "default_host")

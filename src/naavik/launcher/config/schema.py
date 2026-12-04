@@ -29,7 +29,7 @@ _DURATION_FACTORS = {"s": 1, "m": 60, "h": 3600}
 HOST_KEYS = frozenset({
     "connection", "scheduler", "missions_directory", "datasets_directory",
     "python_environment", "data_preparation_runs_on", "shell_commands_before",
-    "local_to_host_paths", "confirm_uploads_over", "dataset_delivery",
+    "local_to_host_paths", "paths", "confirm_uploads_over", "dataset_delivery",
 })
 #: A host's earlier keys that are still read as they are: how the code is
 #: taken where neither the mission nor the project says it.
@@ -318,6 +318,8 @@ class Profile:
     snapshot_limit: int = 50 * 1024 ** 2
     #: How data requirements reach this host; None: not managed.
     data: "DataModes | None" = None
+    #: Named directories of the host (name -> absolute path), which must exist.
+    paths: Mapping[str, str] = field(default_factory=dict)
     #: What a data-preparation job is given (`data_preparation.allocation`).
     preparation_resources: "Resources | None" = None
     #: Earlier names this host's settings were written with (`old -> new`),
@@ -500,8 +502,30 @@ def _parse_profile(raw, where, name, problems) -> Profile:
         snapshot_limit=snapshot_limit or 0,
         data=_parse_data_modes(reader.get("dataset_delivery"), _child(where, "dataset_delivery"),
                                problems),
+        paths=_parse_paths(reader.get("paths", {}), _child(where, "paths"), problems),
         preparation_resources=preparation_resources,
     )
+
+
+def _parse_paths(raw: Any, where: str | Location, problems: Problems) -> dict[str, str]:
+    """A host's named directories (`paths`)."""
+    if not isinstance(raw, Mapping):
+        problems.add(f"{where} must map names to absolute directories of the host")
+        return {}
+    paths = {}
+    for name, path in raw.items():
+        if problem := check_name(name, f"{where} (a path's name)"):
+            problems.add(problem)
+        elif not isinstance(path, str) or not posixpath.isabs(path):
+            problems.add(f"{where}.{name} must be an absolute path on the host; got {path!r}",
+                         kind=_INVALID, at=_location(where, name))
+        elif "${" in path or "\\" in path:
+            # Filled into a config, they would be read as its syntax.
+            problems.add(f"{where}.{name} cannot have ${{ or a backslash; got {path!r}",
+                         kind=_INVALID, at=_location(where, name))
+        else:
+            paths[name] = path.rstrip("/") or "/"
+    return paths
 
 
 def _choice(reader: _Reader, key: str, choices: tuple[str, ...], *, required: bool = False,

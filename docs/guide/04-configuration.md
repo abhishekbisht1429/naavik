@@ -239,7 +239,36 @@ OmegaConf interpolation (`${common.lr}`, `${oc.env:USER}`) is refused when
 a config is loaded, from a file or an `--override`: values are never
 resolved, so it would reach the component as that literal text. Share
 settings with includes instead. Write `\${` for a value that must contain
-a literal `${`.
+a literal `${`. The one exception is a named path of the host.
+
+### Named paths of the host: `${path:NAME}`
+
+```yaml
+# the session config
+flowers102:
+  root: ${path:datasets}/flowers102
+```
+```yaml
+# hosts.yaml: each host says where it is
+hosts:
+  cluster:
+    paths:
+      datasets: /N/project/mylab/datasets
+```
+
+A value may name a directory that each host has in its own place. A launch
+(`naavik launch`, `naavik validate`) fills it from the
+[`paths`](../reference/hosts-file.md#paths) of the chosen host, after
+overrides and varied values, so every experiment gets a config with plain
+paths. A host that does not define the name refuses the mission. The named
+directory must exist on the host (checked before anything runs); what is
+below it need not. It is for what experiments read: `session_config.sessions_dir`
+and `includes` cannot have one.
+
+The control room shows and edits it as the text it is.
+
+Nothing else fills them: `naavik run` and the engine refuse such a config,
+and an override of `naavik resume` or `extend` cannot have one.
 
 ### Shared in a campaign, or across campaigns
 

@@ -7,19 +7,31 @@
   kept), never over a file changed since it was read.
 - `address`: one value of a session config, named as mission files name it.
 - `edits`: a session config edited as a base file plus overrides.
+- `interpolation`: what `${...}` may mean in a config: path placeholders,
+  and the refusal of everything else.
+- `errors`: what reading a config file raises.
 
-`loading` imports nothing else of naavik. `writing`, `address` and `edits`
+`loading`, `interpolation` and `errors` import nothing of naavik outside
+them. `writing`, `address` and `edits`
 are imported by their own names (`from naavik.config_files import edits`):
 they use the launcher's located problems (`launcher.errors`), and `address`
 and `edits` the component layout (through `launcher.framework`), which
 importing this package must not pull in.
 """
 
+from naavik.config_files.errors import ConfigFileError
+from naavik.config_files.interpolation import (
+    PathPlaceholder,
+    UnfilledPathError,
+    check_no_interpolation,
+    fill_paths,
+    path_placeholders,
+    unescape,
+)
 from naavik.config_files.loading import (
     INCLUDES_KEY,
     SESSIONS_KEY,
     SOURCES_FILE,
-    ConfigFileError,
     ConfigReader,
     ConfigSource,
     LoadedConfig,
@@ -27,12 +39,10 @@ from naavik.config_files.loading import (
     LocalFiles,
     RepositoryFiles,
     SessionsListWarning,
-    check_no_interpolation,
     load_config,
     load_session,
     read_yaml,
     sources_document,
-    unescape,
     write_config_sources,
 )
 
@@ -47,10 +57,14 @@ __all__ = [
     "LoadedSession",
     "LocalFiles",
     "RepositoryFiles",
+    "PathPlaceholder",
     "SessionsListWarning",
+    "UnfilledPathError",
     "check_no_interpolation",
+    "fill_paths",
     "load_config",
     "load_session",
+    "path_placeholders",
     "read_yaml",
     "sources_document",
     "unescape",

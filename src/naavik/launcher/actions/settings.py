@@ -27,6 +27,7 @@ import yaml
 
 from naavik.launcher.actions.hosts import HostSelection, hosts_file_path
 from naavik.launcher.actions.reporting import Reporter
+from naavik.launcher.config.hosts_file import read_hosts_file
 from naavik.launcher.config.names import hosts_file_from_earlier, project_file_from_earlier
 from naavik.launcher.config.schema import (
     DEFAULT_SETUP_RESOURCES,
@@ -118,6 +119,8 @@ HOST_BY_HAND = (
            "shell_commands_before:\n  everything: [module load python]"),
     ByHand(("local_to_host_paths",), "It decides where on the host data is written.",
            "local_to_host_paths:\n  /home/me/datasets: /data/me/datasets"),
+    ByHand(("paths",), "It decides which directories of the host experiments read.",
+           "paths:\n  imagenet: /data/shared/imagenet"),
 )
 
 
@@ -294,12 +297,14 @@ def _copied(value: Any) -> Any:
     return value
 
 
-def _read(path: Path) -> tuple[str, str, Any]:
-    """(text, sha256, value) of a settings file."""
+def _read(path: Path, value_of: Callable[[str, str], Any] = lambda text, source: yaml.safe_load(text),
+          ) -> tuple[str, str, Any]:
+    """(text, sha256, value) of a settings file; `value_of(text, source)`
+    reads the value."""
     data = path.read_bytes()
     try:
         text = data.decode("utf-8")
-        raw = yaml.safe_load(text)
+        raw = value_of(text, str(path))
     except (UnicodeDecodeError, yaml.YAMLError) as error:
         raise PlanError([Problem(f"{path} is not valid YAML: {error}", ProblemKind.INVALID_VALUE,
                                  Location(str(path)))]) from None
@@ -324,7 +329,7 @@ def _read_hosts(selection: HostSelection, report: Reporter) -> tuple[Path, str, 
     path = _hosts_path(selection, report)
     if not path.exists():
         raise NotFound(f"no hosts file: {path} does not exist")
-    text, sha256, raw = _read(path)
+    text, sha256, raw = _read(path, read_hosts_file)
     _, renamed, problems = hosts_file_from_earlier(raw, str(path), tuple(SCHEDULERS))
     _refuse_earlier_names(path, renamed, problems)
     if not isinstance(raw, Mapping) or not isinstance(raw.get("hosts"), Mapping):

@@ -348,7 +348,8 @@ class _Reading:
         from naavik.launcher.framework import session_type_of
 
         try:
-            session = load_session(self._absolute(node.path), reader=self.reader).session
+            session = load_session(self._absolute(node.path), reader=self.reader,
+                                   allow_path_placeholders=True).session
         except ConfigFileError as error:
             return ConfigFile(node.path, SESSION, str(error))
         if unless_without_session_config and SESSION_CONFIG_KEY not in session:

@@ -21,7 +21,8 @@ mappings merge key by key, every other value (lists included) is replaced
 whole; two fragments setting one value differently is an error naming both
 files -- only the file that includes them may override. OmegaConf
 interpolation (`${...}`) is refused: values are never resolved, so it would
-reach a component as a literal string. `\\${` writes a literal `${`.
+reach a component as a literal string (`interpolation` has the rules, and
+the one exception, path placeholders, which a caller asks for).
 
 The result has no `includes` left: a run records one complete config.
 `ConfigSource`s say which files each session was built from.
@@ -32,7 +33,6 @@ from __future__ import annotations
 import hashlib
 import os
 import posixpath
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -41,19 +41,14 @@ import yaml
 from omegaconf import OmegaConf
 from omegaconf.errors import OmegaConfBaseException
 
+from naavik.config_files.errors import ConfigFileError
+from naavik.config_files.interpolation import check_no_interpolation, path_placeholders
+
 INCLUDES_KEY = "includes"
 #: The earlier form's top-level key: `sessions: [entry]`.
 SESSIONS_KEY = "sessions"
 #: Written next to a run's `config.yaml`: the files its config came from.
 SOURCES_FILE = "config_sources.yaml"
-
-# `${` not preceded by a backslash; `\${` is the escape for a literal `${`.
-_INTERPOLATION = re.compile(r"(?<!\\)\$\{")
-_ESCAPED = re.compile(r"\\\$\{")
-
-
-class ConfigFileError(ValueError):
-    """A configuration file, or a file it includes, cannot be used."""
 
 
 class SessionsListWarning(FutureWarning):
@@ -197,7 +192,8 @@ def read_yaml(text: str | bytes) -> Any:
         raise yaml.YAMLError(f"not readable as a config: {error}") from None
 
 
-def load_session(path: str | os.PathLike, *, reader: ConfigReader | None = None) -> LoadedSession:
+def load_session(path: str | os.PathLike, *, reader: ConfigReader | None = None,
+                 allow_path_placeholders: bool = False) -> LoadedSession:
     """The session file at `path`, its includes merged. Raises
     `ConfigFileError` naming the file (and the chain of includes) for
     anything that cannot be used, including a `sessions` list that is not
@@ -205,13 +201,19 @@ def load_session(path: str | os.PathLike, *, reader: ConfigReader | None = None)
 
     Escaped `\\${` stay escaped, so the result can be written out and loaded
     again; `unescape` it last, where the values are used.
+
+    A path placeholder (`${path:NAME}`) is refused with `UnfilledPathError`.
+    `allow_path_placeholders` keeps them, for a caller that fills them
+    (`fill_paths`) or only reads or edits the file; whoever then uses the
+    values must check them (`check_no_interpolation`).
     """
     reader = reader or LocalFiles()
     top = reader.resolve(os.fspath(path), None)
-    config, digest = _read_mapping(reader, top, (), what="configuration")
+    config, digest = _read_mapping(reader, top, (), what="configuration",
+                                    allow_path_placeholders=allow_path_placeholders)
     sources = [ConfigSource(top, digest, None)]
     if SESSIONS_KEY not in config:
-        session = _expand(reader, config, top, (top,), sources, "")
+        session = _expand(reader, config, top, (top,), sources, "", allow_path_placeholders)
         return LoadedSession(session=session, sources=sources)
     entries = config[SESSIONS_KEY]
     if not isinstance(entries, list) or not entries:
@@ -233,7 +235,8 @@ def load_session(path: str | os.PathLike, *, reader: ConfigReader | None = None)
             f"(sessions[0].{INCLUDES_KEY}) in the 'sessions: [...]' form, not at the "
             "top of the file; or move the entry's keys to the top of the file"
         )
-    session = _expand(reader, dict(entries[0]), top, (top,), sources, "sessions[0]")
+    session = _expand(reader, dict(entries[0]), top, (top,), sources, "sessions[0]",
+                      allow_path_placeholders)
     rest = {key: value for key, value in config.items() if key != SESSIONS_KEY}
     return LoadedSession(session=session, sources=sources, wrapped=True, rest=rest)
 
@@ -246,31 +249,6 @@ def load_config(path: str | os.PathLike, *, reader: ConfigReader | None = None) 
     loaded = load_session(path, reader=reader)
     return LoadedConfig(config={**loaded.rest, SESSIONS_KEY: [loaded.session]},
                         sources=[loaded.sources])
-
-
-def check_no_interpolation(value: Any, where: str) -> None:
-    """Refuse `${...}`: the config is never resolved, so an interpolation
-    would reach a component as the literal text."""
-    for path, text in _strings(value, ()):
-        if _INTERPOLATION.search(text):
-            location = ".".join(str(part) for part in path) or "(value)"
-            raise ConfigFileError(
-                f"{where}: {location} is {text!r}; interpolation (${{...}}) is not "
-                "supported -- values are not resolved, so it would reach the "
-                "component as this text. Share settings with includes; write "
-                "\\${ for a literal ${"
-            )
-
-
-def unescape(value: Any) -> Any:
-    """`\\${` back to a literal `${`, everywhere in `value`."""
-    if isinstance(value, str):
-        return _ESCAPED.sub("${", value)
-    if isinstance(value, Mapping):
-        return {key: unescape(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [unescape(item) for item in value]
-    return value
 
 
 def sources_document(sources: Sequence[ConfigSource]) -> dict[str, Any]:
@@ -290,7 +268,7 @@ def write_config_sources(session_dir: str, sources: Sequence[ConfigSource]) -> s
 # -- reading and merging -------------------------------------------------------------
 
 
-def _read_mapping(reader, path, chain, *, what) -> tuple[dict, str]:
+def _read_mapping(reader, path, chain, *, what, allow_path_placeholders) -> tuple[dict, str]:
     raw = reader.read(path)
     if raw is None:
         raise ConfigFileError(_with_chain(f"{path}: no such file", chain))
@@ -304,11 +282,12 @@ def _read_mapping(reader, path, chain, *, what) -> tuple[dict, str]:
         raise ConfigFileError(_with_chain(
             f"{path}: a {what} file must be a mapping, not a {type(loaded).__name__}", chain,
         ))
-    check_no_interpolation(loaded, _with_chain(path, chain))
+    check_no_interpolation(loaded, _with_chain(path, chain),
+                           allow_path_placeholders=allow_path_placeholders)
     return loaded, hashlib.sha256(raw).hexdigest()
 
 
-def _expand(reader, entry, file, chain, sources, where) -> dict:
+def _expand(reader, entry, file, chain, sources, where, allow_path_placeholders) -> dict:
     """`entry` with its includes merged under it."""
     includes = entry.pop(INCLUDES_KEY, None)
     if includes is None:
@@ -322,20 +301,28 @@ def _expand(reader, entry, file, chain, sources, where) -> dict:
             f"{file}: {key} must be a list of file paths; got {includes!r}",
             chain[:-1],
         ))
+    if path_placeholders(includes):
+        key = f"{where}.{INCLUDES_KEY}" if where else INCLUDES_KEY
+        raise ConfigFileError(_with_chain(
+            f"{file}: {key} cannot have path placeholders: the files are read "
+            f"before any is filled; got {includes!r}", chain[:-1],
+        ))
     layers: list[tuple[str, dict]] = []
     for name in includes:
         path = reader.resolve(name, file)
         if path in chain:
             cycle = " -> ".join((*chain[chain.index(path):], path))
             raise ConfigFileError(f"includes form a cycle: {cycle}")
-        fragment, digest = _read_mapping(reader, path, chain, what="fragment")
+        fragment, digest = _read_mapping(reader, path, chain, what="fragment",
+                                         allow_path_placeholders=allow_path_placeholders)
         if SESSIONS_KEY in fragment:
             raise ConfigFileError(_with_chain(
                 f"{path}: an included file is a fragment of a session and "
                 "cannot have 'sessions'", chain,
             ))
         sources.append(ConfigSource(path, digest, file))
-        layers.append((path, _expand(reader, fragment, path, (*chain, path), sources, "(fragment)")))
+        layers.append((path, _expand(reader, fragment, path, (*chain, path), sources, "(fragment)",
+                                     allow_path_placeholders)))
     merged = _merge_fragments(layers, file)
     return _overlay(merged, entry)
 
@@ -429,17 +416,6 @@ def _get(config: dict, path: tuple) -> Any:
     for key in path:
         value = value.get(key) if isinstance(value, dict) else None
     return value
-
-
-def _strings(value: Any, path: tuple):
-    if isinstance(value, str):
-        yield path, value
-    elif isinstance(value, Mapping):
-        for key, item in value.items():
-            yield from _strings(item, (*path, key))
-    elif isinstance(value, list):
-        for index, item in enumerate(value):
-            yield from _strings(item, (*path, f"[{index}]"))
 
 
 def _dotted(path: tuple) -> str:

@@ -24,8 +24,11 @@ from naavik.config_files import (
     SESSIONS_KEY,
     ConfigFileError,
     RepositoryFiles,
+    UnfilledPathError,
     check_no_interpolation,
+    fill_paths,
     load_session,
+    path_placeholders,
     read_yaml,
 )
 from naavik.launcher import EXECUTION_PROTOCOL_VERSION, task_module
@@ -206,6 +209,9 @@ CheckpointFactsPort = Callable[[str], SourceMission]
 #: order: the batch's own code asked about its expanded task configs (as the
 #: manifest makes them, before data paths are rewritten for the target).
 CodeFactsPort = Callable[[str, MissionFile, bool, list[tuple[str, dict]]], CodeFacts]
+#: `fetch_data_here(sha, manifest, tasks, facts)`: the same tasks, and what
+#: `code_facts` answered.
+FetchDataPort = Callable[[str, MissionFile, list[tuple[str, dict]], CodeFacts], None]
 
 
 def _load_yaml(data: bytes, source: str, problems: Problems, *, as_session_file: bool = False) -> Any:
@@ -271,6 +277,7 @@ def compile_plan(
         fresh_env: bool = False,
         manifest_data: bytes | None = None,
         code_facts: CodeFactsPort | None = None,
+        fetch_data_here: FetchDataPort | None = None,
         selection: Selection | None = None,
         checkpoint_facts: CheckpointFactsPort | None = None,
         preview: bool = False,
@@ -280,7 +287,9 @@ def compile_plan(
     repository (`naavik run` builds one); `manifest_path` then only names
     it in messages, and everything else is still read at the batch's
     commit. `code_facts`: asked once the tasks are expanded (problems it
-    reports stop the compile there); None: not asked. `selection`: only
+    reports stop the compile there); None: not asked. `fetch_data_here`:
+    gets the data the host has copied from this machine onto it, asked once
+    nothing is known to be wrong (None: it must be here). `selection`: only
     these groups and experiments become tasks (None: all).
     `checkpoint_facts`: lists the checkpoints of the missions recipes take
     theirs from (`from_mission`); needed only when one does. `preview`:
@@ -472,24 +481,31 @@ def compile_plan(
     # Tasks ------------------------------------------------------------------
     chosen = _choose_checkpoints(manifest, checkpoint_facts, problems, notes)
     problems.raise_if_any()
-    tasks_raw = _expand(manifest, lambda path: configs[path][0], dialect, problems, chosen,
-                        files_of)
+    tasks_raw = _expand(manifest, lambda path: configs[path][0], dialect, problems,
+                        _host_paths_filler(profile, problems), chosen, files_of)
     problems.raise_if_any()
 
     facts_found = None
     if code_facts is not None:
-        facts_found = code_facts(sha, manifest, bool(environment["managed"]), [
+        checked = [
             (name, _experiment_config(
                 _with_sessions_dir(session, f"{batch_dir}/tasks/{name}/sessions"),
                 configs[path][1]))
             for name, path, session in (
                 (f"{group.name}/{experiment.name}/{number:03d}", path, session)
-                for group, experiment, number, _, session, _, _, path in tasks_raw)])
+                for group, experiment, number, _, session, _, _, path, _ in tasks_raw)]
+        facts_found = code_facts(sha, manifest, bool(environment["managed"]), checked)
         for problem in facts_found.problems:
             problems.add(problem)
         problems.raise_if_any()
 
     sessions = [session for _, _, _, _, session, *_ in tasks_raw]
+    # As written: with the path placeholders still in them.
+    written = [raw[-1] for raw in tasks_raw]
+
+    def placed_by_host(index, address):
+        return bool(path_placeholders(addresses.read(written[index], address)))
+
     sources = data_module.parse_sources(manifest.data_sources, problems, profile, notes)
     problems.raise_if_any()
 
@@ -505,10 +521,18 @@ def compile_plan(
         return identity
 
     data = data_module.compile_sources(
-        sources, sessions, profile, facts, environment.get("key"), code_identity, problems,
+        sources, sessions, profile, facts, environment.get("key"), code_identity, problems, placed_by_host,
     )
-    _data_requirements(tasks_raw, sessions, sources, profile, facts, facts_found, problems, data)
-    suggestions = data_module.suggest_sources(sessions, sources, facts, [
+    per_task = _data_requirements(tasks_raw, profile, facts_found, problems)
+    if per_task is not None:
+        data_module.refuse_copies_placed_by_host(per_task, profile, problems, placed_by_host)
+        problems.raise_if_any()
+        if fetch_data_here is not None:
+            fetch_data_here(sha, manifest, checked, facts_found)
+        data_module.compile_requirements(per_task, sessions, sources, profile, facts, problems, data,
+                                         placed_by_host)
+    # A path the host gives is no path of this machine to suggest.
+    suggestions = data_module.suggest_sources(written, sources, facts, [
         addresses.parse_address(experiment.from_mission.into, "")[0]
         if experiment.from_mission is not None else None
         for _, experiment, *_ in tasks_raw])
@@ -521,7 +545,8 @@ def compile_plan(
 
     tasks: list[Task] = []
     seen_hashes: dict[str, str] = {}
-    for index, (group, experiment, number, array_index, session, variant, source, config_file) in enumerate(tasks_raw):
+    for index, (group, experiment, number, array_index, session, variant, source, config_file,
+                _) in enumerate(tasks_raw):
         for target, path in data.rewrites.get(index, {}).items():
             session = addresses.write(session, target, path)
         name = f"{group.name}/{experiment.name}/{number:03d}"
@@ -645,7 +670,8 @@ def compile_plan(
             "interpreter": expectation.as_json(),
             "framework": framework_expectation,
             "components_packages": components_packages,
-            "cluster_paths": sorted(data.cluster_paths),
+            "cluster_paths": sorted({*data.cluster_paths, *(
+                profile.paths[item.name] for item in path_placeholders(written))}),
             "requires_python": str(requires_python) if requires_python else None,
         },
         engine_options=manifest.engine_options,
@@ -682,7 +708,10 @@ def _training_config(path, repository, sha, problems, earlier_form, where="base.
         loaded = load_session(
             path,
             reader=RepositoryFiles(lambda included: repository.read(sha, included)),
+            allow_path_placeholders=True,
         )
+        # Not part of the session: nothing fills these.
+        check_no_interpolation(loaded.rest, f"{path}: a key beside '{SESSIONS_KEY}'")
     except ConfigFileError as error:
         problems.add(f"{where} at {sha[:12]}: {error}")
         return {}, {}
@@ -920,10 +949,9 @@ def _code_check_switch() -> str:
     return switch_name()
 
 
-def _data_requirements(tasks_raw, sessions, sources, profile, facts, code_facts, problems,
-                       data) -> None:
-    """Declared data (step 4): managed when the target's profile has `data_modes`;
-    said once (a note) when it does not."""
+def _data_requirements(tasks_raw, profile, code_facts, problems) -> list[tuple] | None:
+    """Declared data (step 4), per task, when the target's profile has
+    `data_modes`; None, said once (a note), when it does not."""
     names = [f"{group.name}/{experiment.name}/{number:03d}"
              for group, experiment, number, *_ in tasks_raw]
     if code_facts is None:
@@ -931,7 +959,7 @@ def _data_requirements(tasks_raw, sessions, sources, profile, facts, code_facts,
             problems.add(f"host '{profile.name}' manages data (dataset_delivery), which "
                          "needs the data requirements the code check finds; the code check "
                          f"is off ({_code_check_switch()}=0)")
-        return
+        return None
     per_task = [code_facts.requirements.get(name, ()) for name in names]
     if profile.data is None:
         found = sorted({item.requirement["name"] for items in per_task for item in items})
@@ -940,8 +968,42 @@ def _data_requirements(tasks_raw, sessions, sources, profile, facts, code_facts,
                 f"data requirement(s) {', '.join(found)} are not managed on host "
                 f"'{profile.name}' (it has no dataset_delivery); each experiment reads what is at "
                 "its config's path")
-        return
-    data_module.compile_requirements(per_task, sessions, sources, profile, facts, problems, data)
+        return None
+    return per_task
+
+
+def _host_paths_filler(profile, problems):
+    """A function giving an experiment's session with its path placeholders
+    filled by the host's `paths` (as it was when one has no path), problems
+    added: names the host does not define said once, for the first
+    experiment with them."""
+    said = set()
+
+    def fill(session: dict, name: str) -> dict:
+        session_config = session.get("session_config")
+        sessions_dir = session_config.get("sessions_dir") if isinstance(session_config, dict) else None
+        if path_placeholders(sessions_dir):
+            problems.add(f"{name}: session_config.sessions_dir cannot have path placeholders: a "
+                         f"mission's sessions are kept with the mission; got {sessions_dir!r}")
+            return session
+        try:
+            filled = fill_paths(session, profile.paths, name)
+        except UnfilledPathError as error:
+            if error.unfilled not in said:
+                said.add(error.unfilled)
+                defined = ", ".join(sorted(profile.paths)) or "none"
+                problems.add(f"{error}; host '{profile.name}' does not define "
+                             f"{', '.join(error.names)} in its paths (it has: {defined})",
+                             kind=ProblemKind.MISSING_REFERENCE)
+            filled = session
+        try:
+            # Overrides and matrix values can bring one in too.
+            check_no_interpolation(filled, name, allow_path_placeholders=filled is session)
+        except ConfigFileError as error:
+            problems.add(str(error))
+        return filled
+
+    return fill
 
 
 def _with_sessions_dir(session: dict, path: str) -> dict:
@@ -1072,9 +1134,10 @@ def _overlaps(a, b) -> bool:
     return a.path[:shorter] == b.path[:shorter]
 
 
-def _expand(manifest, session_of, dialect, problems, chosen=None, files_of=None):
+def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of=None):
     """(group, experiment, number, array index, session, variant, source,
-    config file) per task. `files_of(experiment)`: its session config
+    config file, session as written) per task; the session is the written
+    one as `fill(session, experiment name)` gives it. `files_of(experiment)`: its session config
     files (several with `config_files`); `session_of(path)`: the selected
     session of one. `chosen`: the checkpoints of recipes with
     `from_mission` (`_choose_checkpoints`). Axes, slowest first: the
@@ -1160,15 +1223,12 @@ def _expand(manifest, session_of, dialect, problems, chosen=None, files_of=None)
                             except ValueError as error:
                                 problems.add(f"{e_where}: {error}")
                             variant.append({"address": target.as_json(), "value": value})
-                        try:
-                            # Overrides and matrix values can bring one in too.
-                            check_no_interpolation(task_session, f"{group.name}/{experiment.name}/{number:03d}")
-                        except ConfigFileError as error:
-                            problems.add(str(error))
+                        written = task_session
+                        task_session = fill(written, f"{group.name}/{experiment.name}/{number:03d}")
                         for problem in check_topology(task_session, group.resources, pool):
                             problems.add(f"{group.name}/{experiment.name}/{number:03d}: {problem}")
                         tasks.append((group, experiment, number, array_index, task_session, variant,
-                                      source, path))
+                                      source, path, written))
                         array_index += 1
         if array_index > dialect.max_task_set_size:
             problems.add(

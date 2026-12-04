@@ -28,9 +28,10 @@ import yaml
 
 import naavik
 from naavik.distribution import installed_version
+from naavik.launcher.config.hosts_file import read_hosts_file
 from naavik.launcher.config.names import hosts_file_from_earlier
 from naavik.launcher.config.schema import PROJECT_FILE, current_environment, parse_profiles, parse_project
-from naavik.launcher.errors import HpcError
+from naavik.launcher.errors import HpcError, PlanError
 
 DEFAULT_HOST = "here"
 #: Directories at the repository root that hold code but do not decide its
@@ -146,14 +147,14 @@ def new_hosts_text(name: str, gpus, directories: dict[str, str]) -> str:
 
 def check_host(text: str, name: str, source: str) -> None:
     """Refuse a hosts file in which host `name` does not parse."""
-    parse_profiles(yaml.safe_load(text), name, source)
+    parse_profiles(read_hosts_file(text, source), name, source)
 
 
 def default_host(text: str) -> str | None:
     """The default host a hosts file names."""
     try:
-        raw = hosts_file_from_earlier(yaml.safe_load(text), "hosts.yaml")[0]
-    except yaml.YAMLError:
+        raw = hosts_file_from_earlier(read_hosts_file(text, "hosts.yaml"), "hosts.yaml")[0]
+    except PlanError:
         return None
     return raw.get("default_host") if isinstance(raw, dict) else None
 
@@ -172,9 +173,9 @@ def insert_host(existing: str, name: str, gpus, directories: dict[str, str],
     text, indented like the entries there; only if the result parses to the
     same file plus that host."""
     try:
-        before = yaml.safe_load(existing) or {}
-    except yaml.YAMLError as error:
-        return Insertion(None, f"{source} is not valid YAML ({error})")
+        before = read_hosts_file(existing, source) or {}
+    except PlanError as error:
+        return Insertion(None, str(error))
     hosts = before.get("hosts") if isinstance(before, dict) else None
     if isinstance(hosts, dict) and name in hosts:
         raise HpcError(f"{source} already has a host named '{name}'; pick another name "
@@ -190,7 +191,7 @@ def insert_host(existing: str, name: str, gpus, directories: dict[str, str],
         return Insertion(None, "its hosts are indented with tabs")
     block = host_lines(name, gpus, directories, unit)
     text = "\n".join(lines[:index + 1] + block + lines[index + 1:]) + "\n"
-    after = yaml.safe_load(text)
+    after = read_hosts_file(text, source)
     unchanged = ({**after, "hosts": {k: v for k, v in after["hosts"].items() if k != name}}
                  == {**before, "hosts": hosts or {}})
     if not unchanged or name not in after["hosts"]:

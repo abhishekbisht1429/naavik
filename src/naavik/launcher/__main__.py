@@ -1043,7 +1043,7 @@ def _run(args) -> int:
         try:
             loaded = load_session(path)
         except ConfigFileError as error:
-            raise HpcError(str(error)) from None
+            raise HpcError(_run_config_problem(error, path)) from None
         if loaded.wrapped:
             warnings.warn(SessionsListWarning(loaded.unwrap_advice(path)), stacklevel=1)
         session = loaded.session
@@ -1061,7 +1061,7 @@ def _run(args) -> int:
         try:
             check_no_interpolation(session, f"{path} with --override")
         except ConfigFileError as error:
-            raise HpcError(str(error)) from None
+            raise HpcError(_run_config_problem(error, path)) from None
         configurator = Configurator(options, session=(unescape(session), loaded.sources))
     with TrainingEngine(configurator) as engine:
         sessions = ", ".join(engine.session_dirs)
@@ -1073,6 +1073,17 @@ def _run(args) -> int:
             print(f"session: {sessions} (to continue it: naavik run --resume-session "
                   f"{sessions})", flush=True)
     return 0
+
+
+def _run_config_problem(error: Exception, path: str) -> str:
+    """Why `naavik run` cannot use the config at `path`, and for path
+    placeholders, what can."""
+    from naavik.config_files import UnfilledPathError
+
+    if not isinstance(error, UnfilledPathError):
+        return str(error)
+    return (f"{error}. naavik run uses no host's paths; launch it on a host that defines "
+            f"{', '.join(error.names)}: naavik launch --session {path} --host HOST")
 
 
 def _follow(receipt_path, receipt: dict, task: str) -> int:

@@ -20,6 +20,7 @@ from typing import Any
 import yaml
 
 from naavik.launcher.actions.settings import SettingsPlan, _copied, _planned, _read
+from naavik.launcher.config.hosts_file import read_hosts_file
 from naavik.launcher.config.names import (
     EarlierForm,
     host_entry_from_earlier,
@@ -105,7 +106,7 @@ def _migrate_hosts(path: Path, chosen: _Choices, migration: Migration, move: lis
     says it, and its untracked files limit. Returns the default host."""
     from naavik.launcher.scheduler import SCHEDULERS
 
-    text, sha256, raw = _read(path)
+    text, sha256, raw = _read(path, read_hosts_file)
     schedulers = tuple(SCHEDULERS)
     current, _, problems = hosts_file_from_earlier(raw, str(path), schedulers)
     if problems:
