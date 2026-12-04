@@ -42,6 +42,10 @@ ssh bigred200 true                              # answer Duo once
 ssh -o BatchMode=yes bigred200 hostname         # must work without a prompt
 ```
 
+naavik uses this control connection as it is (it opens one of its own only
+for a host whose configuration has no `ControlPath`), so every command it
+runs on Big Red 200 shares the login you answered Duo for.
+
 Read the facts the host needs on the cluster:
 
 ```bash

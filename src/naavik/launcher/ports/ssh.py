@@ -4,17 +4,26 @@ adapters live in `naavik.hpc`).
 
 SSH uses the user's own configuration, agent, host keys, and control
 connections; nothing is stored and MFA is never automated (`BatchMode=yes`
-fails fast instead of prompting). Remote commands are argument vectors,
-each argument quoted for the remote shell.
+fails fast instead of prompting). Where the configuration sets no control
+connection of its own, the commands to a host share one connection naavik
+opens (`SharedConnections`); where it sets no timeouts, a host that does not
+answer fails after `CONNECT_TIMEOUT` seconds instead of waiting for ever.
+Remote commands are argument vectors, each argument quoted for the remote
+shell.
 """
 
 from __future__ import annotations
 
+import atexit
+import hashlib
 import os
 import posixpath
 import re
 import shlex
+import shutil
 import subprocess
+import tempfile
+import threading
 import time
 import uuid
 
@@ -26,6 +35,138 @@ from naavik.launcher.ports import ExecResult, FetchSummary, Stat
 from naavik.launcher.ports.shell import exec_script
 
 SSH_OPTIONS = ("-o", "BatchMode=yes", "-T")
+
+#: Seconds `ssh` waits for a host to answer, and between its checks that an
+#: open connection is alive (failing after 4 unanswered); each only where
+#: the user's SSH configuration sets none.
+CONNECT_TIMEOUT = 15
+SERVER_ALIVE_INTERVAL = 15
+
+
+class SharedConnections:
+    """One SSH connection per host, opened by the first command to it and
+    used by the commands after it, which so skip the login (two with a jump
+    host). Only where the user's configuration has no control connection of
+    its own (`ControlPath`): one the user keeps (e.g. for two-factor login)
+    is used as it was. The connections are this process's: `close()` ends
+    them (also at exit); one left behind ends itself once idle for
+    `IDLE_SECONDS`. A connection that cannot be opened leaves the commands
+    to log in each, as without sharing; it is tried again `RETRY_AFTER`
+    seconds later."""
+
+    IDLE_SECONDS = 600
+    RETRY_AFTER = 60.0
+    #: Longer control-socket paths do not fit a Unix socket's address.
+    _MAX_SOCKET_PATH = 100
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._hosts: dict[tuple, _SharedHost] = {}
+        self._directory: str | None = None
+
+    def options(self, ssh: tuple[str, ...], host: str) -> tuple[str, ...]:
+        """The options a command to `host` adds to `SSH_OPTIONS`: the
+        timeouts the configuration lacks, and the shared connection's, once
+        it is open (opening it first when it is not)."""
+        with self._lock:
+            shared = self._hosts.get((ssh, host))
+            if shared is None:
+                shared = self._hosts[(ssh, host)] = _SharedHost(ssh, host, self._socket(ssh, host))
+        return shared.options()
+
+    def close(self) -> None:
+        """End every connection this process opened."""
+        with self._lock:
+            hosts, self._hosts = list(self._hosts.values()), {}
+            directory, self._directory = self._directory, None
+        for shared in hosts:
+            shared.close()
+        if directory is not None:
+            shutil.rmtree(directory, ignore_errors=True)
+
+    def _socket(self, ssh: tuple[str, ...], host: str) -> str | None:
+        if self._directory is None:
+            self._directory = tempfile.mkdtemp(prefix="naavik-ssh-")   # this user's only
+            atexit.register(self.close)
+        path = os.path.join(self._directory, hashlib.sha256(repr((ssh, host)).encode()).hexdigest()[:16])
+        return path if len(path) <= self._MAX_SOCKET_PATH else None
+
+
+class _SharedHost:
+    """`SharedConnections`' connection to one host."""
+
+    def __init__(self, ssh: tuple[str, ...], host: str, socket: str | None):
+        self.ssh, self.host, self.socket = ssh, host, socket
+        self._lock = threading.Lock()
+        self._timeouts: tuple[str, ...] = ()
+        self._shares = False            # the configuration leaves control connections to naavik
+        self._tried: float | None = None
+
+    def options(self) -> tuple[str, ...]:
+        with self._lock:
+            if not self._open() and (self._tried is None
+                                      or time.monotonic() - self._tried >= SharedConnections.RETRY_AFTER):
+                self._tried = time.monotonic()
+                self._configure()
+                if self._shares:
+                    self._start()
+            if self._open():
+                return (*self._timeouts, "-o", f"ControlPath={self.socket}", "-o", "ControlMaster=no")
+            return self._timeouts
+
+    def close(self) -> None:
+        with self._lock:
+            if self._open():
+                subprocess.run([*self.ssh, "-o", f"ControlPath={self.socket}", "-O", "exit", "--", self.host],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=CONNECT_TIMEOUT, check=False)
+
+    def _open(self) -> bool:
+        return self._shares and self.socket is not None and os.path.exists(self.socket)
+
+    def _configure(self) -> None:
+        """What the user's configuration for the host sets (`ssh -G`, which
+        connects to nothing)."""
+        try:
+            result = subprocess.run([*self.ssh, "-G", "--", self.host], stdin=subprocess.DEVNULL,
+                                    capture_output=True, timeout=CONNECT_TIMEOUT, check=False)
+            lines = result.stdout.decode(errors="replace").splitlines() if result.returncode == 0 else []
+        except (OSError, subprocess.TimeoutExpired):
+            lines = []
+        settings = dict(line.split(" ", 1) for line in lines if " " in line)
+        timeouts = []
+        if settings.get("connecttimeout", "none") == "none":
+            timeouts += ["-o", f"ConnectTimeout={CONNECT_TIMEOUT}"]
+        if settings.get("serveraliveinterval", "0") == "0":
+            timeouts += ["-o", f"ServerAliveInterval={SERVER_ALIVE_INTERVAL}"]
+        self._timeouts = tuple(timeouts)
+        self._shares = self.socket is not None and settings.get("controlpath", "none") == "none"
+
+    def _start(self) -> None:
+        """Open the connection: `ssh` logs in, opens the socket, and goes to
+        the background (`ControlPersist`); its output is not read, as a
+        process left holding a captured pipe would keep a reader waiting."""
+        try:
+            os.unlink(self.socket)
+        except FileNotFoundError:
+            pass
+        try:
+            subprocess.run([*self.ssh, *SSH_OPTIONS, *self._timeouts, "-o", f"ControlPath={self.socket}",
+                            "-o", "ControlMaster=yes", "-o", f"ControlPersist={SharedConnections.IDLE_SECONDS}",
+                            "-N", "--", self.host],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           start_new_session=True, timeout=2 * CONNECT_TIMEOUT, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+
+#: This process's shared SSH connections.
+shared_connections = SharedConnections()
+
+
+def ssh_options(ssh: tuple[str, ...], host: str) -> tuple[str, ...]:
+    """Every option a command to `host` runs with."""
+    return (*SSH_OPTIONS, *shared_connections.options(ssh, host))
 
 
 class TransportError(HpcError):
@@ -64,7 +205,7 @@ class SshExecutor:
         self.ssh = tuple(ssh)
 
     def _command(self, remote: list[str]) -> list[str]:
-        return [*self.ssh, *SSH_OPTIONS, "--", self.host, shlex.join(remote)]
+        return [*self.ssh, *ssh_options(self.ssh, self.host), "--", self.host, shlex.join(remote)]
 
     def run_bytes(self, argv: list[str], data: bytes | None = None,
                   timeout: float | None = None) -> tuple[int, bytes, str]:
@@ -158,7 +299,8 @@ class SshFilesystem:
 class SshByteSource(events.ByteSource):
     """A file on the host `filesystem` reaches, read over SSH, so a
     `FileStore` or `TextOutputStore` reads events or output written there.
-    Each method is one SSH command; a missing file is told apart by the
+    Each method is one SSH command (`stat_and_read` too, so a reader
+    following the file polls with one); a missing file is told apart by the
     command itself (`_MISSING`), not by the status of a pipeline."""
 
     #: The exit status the commands give when the file does not exist.
@@ -174,32 +316,53 @@ class SshByteSource(events.ByteSource):
     def name(self) -> str:
         return posixpath.basename(self.path)
 
-    def stat(self) -> tuple[str, int] | None:
-        status, stdout, stderr = self.filesystem.executor.run_bytes(
-            ["sh", "-c", f'test -e "$1" || exit {self._MISSING}; exec stat -c "%d:%i %s" -- "$1"',
-             "sh", self.path])
+    #: The file's identity and size, on one line.
+    _STAT = 'stat -c "%d:%i %s" -- "$2"'
+
+    def _run(self, what: str, command: str, start: int = 0, length: int | None = None) -> bytes | None:
+        """Run `command` (a shell script: `$1` the 1-based start, `$2` the
+        file, `$3` the length) once the file exists; its output, or None
+        when it does not exist."""
+        argv = ["sh", "-c", f'test -e "$2" || exit {self._MISSING}; {command}',
+                "sh", str(start + 1), self.path]
+        if length is not None:
+            argv.append(str(length))
+        status, stdout, stderr = self.filesystem.executor.run_bytes(argv)
         if status == self._MISSING:
             return None
         if status != 0:
-            raise HpcError(f"stat {self} failed: {stderr.strip()}")
-        identity, size = stdout.decode().split()
+            raise HpcError(f"{what} {self} failed: {stderr.strip()}")
+        return stdout
+
+    @staticmethod
+    def _tail(length: int | None) -> str:
+        return 'tail -c +"$1" -- "$2"' + ('' if length is None else ' | head -c "$3"')
+
+    @staticmethod
+    def _identity(line: bytes) -> tuple[str, int]:
+        identity, size = line.decode().split()
         # The file's own identity, as its writer there records it in the
         # summary (`LocalByteSource`'s format): where it is read from is not
         # part of it.
         return f"file:{identity}", int(size)
 
+    def stat(self) -> tuple[str, int] | None:
+        found = self._run("stat", f"exec {self._STAT}")
+        return None if found is None else self._identity(found)
+
     def read(self, start: int, length: int | None = None) -> bytes:
-        script = (f'test -e "$2" || exit {self._MISSING}; tail -c +"$1" -- "$2"'
-                  + ('' if length is None else ' | head -c "$3"'))
-        argv = ["sh", "-c", script, "sh", str(start + 1), self.path]
-        if length is not None:
-            argv.append(str(length))
-        status, stdout, stderr = self.filesystem.executor.run_bytes(argv)
-        if status == self._MISSING:
+        found = self._run("reading", self._tail(length), start, length)
+        if found is None:
             raise FileNotFoundError(str(self))
-        if status != 0:
-            raise HpcError(f"reading {self} failed: {stderr.strip()}")
-        return stdout
+        return found
+
+    def stat_and_read(self, start: int, length: int | None = None) -> tuple[str, int, bytes] | None:
+        """One SSH command: the stat line, then the bytes."""
+        found = self._run("reading", f"{self._STAT} || exit 1; {self._tail(length)}", start, length)
+        if found is None:
+            return None
+        line, _, data = found.partition(b"\n")
+        return (*self._identity(line), data)
 
     def sibling(self, name: str) -> "SshByteSource":
         return SshByteSource(self.filesystem, posixpath.join(posixpath.dirname(self.path), name))
@@ -263,7 +426,7 @@ class RsyncTransfer:
         parent = remote.rstrip("/") if is_dir else posixpath.dirname(remote)
         command = [
             self.rsync, *RSYNC_ARCHIVE, "--partial", "--protect-args", "--stats",
-            "-e", shlex.join([*self.ssh, *SSH_OPTIONS]),
+            "-e", shlex.join([*self.ssh, *ssh_options(self.ssh, self.host)]),
             "--rsync-path", f"mkdir -p {shlex.quote(parent)} && rsync",
             source, f"{self.host}:{target}",
         ]
@@ -286,7 +449,7 @@ class RsyncTransfer:
         os.makedirs(local_dir, exist_ok=True)
         command = [
             self.rsync, *RSYNC_ARCHIVE, "--protect-args", "--stats",
-            "-e", shlex.join([*self.ssh, *SSH_OPTIONS]),
+            "-e", shlex.join([*self.ssh, *ssh_options(self.ssh, self.host)]),
             f"{self.host}:{remote_dir.rstrip('/')}/", local_dir.rstrip("/") + "/",
         ]
         result = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -307,7 +470,7 @@ class RsyncTransfer:
             command = [
                 self.rsync, *RSYNC_ARCHIVE, "--partial", "--protect-args", "--stats",
                 f"--files-from={listing.name}",
-                "-e", shlex.join([*self.ssh, *SSH_OPTIONS]),
+                "-e", shlex.join([*self.ssh, *ssh_options(self.ssh, self.host)]),
                 f"{self.host}:{remote_root.rstrip('/')}/", local_root.rstrip("/") + "/",
             ]
             where = f"download from {self.host}:{remote_root}"

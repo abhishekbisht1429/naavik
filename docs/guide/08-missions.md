@@ -160,6 +160,12 @@ cluster host.
 SSH uses your own OpenSSH configuration, agent, and control connections; no
 credentials are stored and MFA is never automated (`BatchMode=yes` fails fast
 instead of prompting). Open a control connection first if your site needs MFA.
+For a host whose configuration sets no control connection (`ControlPath`),
+naavik opens one itself, and every command to that host shares it instead of
+logging in again (each process its own; closed when it exits, or after 10
+minutes unused; if it cannot be opened, each command logs in as before).
+Where the configuration sets no `ConnectTimeout` or `ServerAliveInterval`, a
+host that does not answer fails after 15 seconds instead of waiting.
 
 For a managed environment built from the host's own Python
 (`base_python: {on_host: ...}`), record that interpreter's identity once and

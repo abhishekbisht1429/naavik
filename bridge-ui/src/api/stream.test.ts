@@ -88,3 +88,39 @@ test("a closed stream asks no more", async () => {
   expect(asked).toHaveLength(1);
   expect(onError).not.toHaveBeenCalled();
 });
+
+/** The `error` message a bridge ends a started stream with (it has no cursor). */
+function failure(status: number, code: string, text: string): string {
+  return `event: error\ndata: ${JSON.stringify({ status, code, message: text, problems: [] })}\n\n`;
+}
+
+test("a stream the bridge ends with an error is reported with it, not retried", async () => {
+  const { fetcher, asked } = scriptedFetch([
+    eventStream(message("events", "c1", { events: [event("a", 1)], reset: false }), failure(400, "failed", "the file is gone")),
+  ]);
+  const { batches, onBatch } = collect();
+  const error = await new Promise<{ status: number; code: string; message: string }>((resolve) =>
+    openStream({ url: "/s", token: null, fetcher, onBatch, onError: resolve, retryDelays: [0] }),
+  );
+  expect([error.status, error.code, error.message]).toEqual([400, "failed", "the file is gone"]);
+  expect(batches.map(([, cursor]) => cursor)).toEqual(["c1"]);
+  expect(asked).toHaveLength(1);
+});
+
+test("a host that does not answer is asked again after the last cursor, as a cut stream is", async () => {
+  const { fetcher, asked } = scriptedFetch([
+    eventStream(message("events", "c1", { events: [event("a", 1)], reset: false }),
+      failure(502, "host_unreachable", "cannot reach the cluster over SSH")),
+    json({ code: "host_unreachable", message: "cannot reach the cluster over SSH", problems: [] }, 502),
+    eventStream(message("events", "c2", { events: [event("b", 2)], reset: false }), message("end", "c2", {})),
+  ]);
+  const { batches, onBatch } = collect();
+  const drops: string[] = [];
+  await new Promise<void>((resolve) =>
+    openStream({ url: "/s", token: null, fetcher, onBatch, onEnd: resolve, retryDelays: [0],
+      onDrop: (error) => drops.push(error.code), onError: () => resolve() }),
+  );
+  expect(batches.map(([, cursor]) => cursor)).toEqual(["c1", "c2"]);
+  expect(drops).toEqual(["host_unreachable", "host_unreachable"]);
+  expect(asked.map((request) => request.headers.get("Last-Event-ID"))).toEqual([null, "c1", "c1"]);
+});

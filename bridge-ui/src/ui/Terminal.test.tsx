@@ -44,9 +44,9 @@ test("a reopened Run log shows history once and continues receiving output", asy
   const history = message("events", "1", { events: [event("output.text", 1, { text: "step\n" })], reset: false });
   const encoder = new TextEncoder();
   let send: (piece: string) => void = () => { throw new Error("stream not started"); };
+  // Reopened, the stream goes on after the last cursor it had: the bridge sends what came after.
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
-      controller.enqueue(encoder.encode(history));
       send = (piece) => controller.enqueue(encoder.encode(piece));
     },
   });
@@ -67,6 +67,8 @@ test("a reopened Run log shows history once and continues receiving output", asy
   view.rerender(tab("hidden"));
   view.rerender(tab("visible"));
   await waitFor(() => expect(asked).toHaveLength(2));
+  expect(asked[1]?.headers.get("Last-Event-ID")).toBe("1");
+  expect(screen.text).toBe("step\n");
 
   // An identical line at a new position is valid program output.
   send(message("events", "3", {

@@ -262,8 +262,12 @@ def _identity_or_none(source: ByteSource) -> str | None:
     return None if stat is None else stat[0]
 
 
+def _missing_identity(source: ByteSource) -> str:
+    return f"missing:{source}"
+
+
 def _identity_of(source: ByteSource) -> str:
-    return _identity_or_none(source) or f"missing:{source}"
+    return _identity_or_none(source) or _missing_identity(source)
 
 
 def summary_name(name: str) -> str:
@@ -319,18 +323,25 @@ class FileStore(EventStore):
 
     # Reading.
 
-    def _lines(self, start: int):
+    def _lines(self, start: int, first: bytes | None = None, size: int | None = None):
         """(offset, end, line) for every complete line from `start`; a
-        line written partly waits for the rest."""
-        offset, pending = start, b""
+        line written partly waits for the rest. `first`: the bytes from
+        `start` already read; `size`: the file's size when they were, so
+        reading stops there (what is written later, the next read finds)
+        rather than asking once more to find the end."""
+        offset, pending, data = start, b"", first
         while True:
-            try:
-                data = self.source.read(offset + len(pending), self._CHUNK)
-            except FileNotFoundError:
-                return
+            if data is None:
+                if size is not None and offset + len(pending) >= size:
+                    return
+                try:
+                    data = self.source.read(offset + len(pending), self._CHUNK)
+                except FileNotFoundError:
+                    return
             if not data:
                 return
             *complete, pending = (pending + data).split(b"\n")
+            data = None
             for line in complete:
                 end = offset + len(line) + 1
                 yield offset, end, line + b"\n"
@@ -346,16 +357,17 @@ class FileStore(EventStore):
             return None
 
     def _read(self, since: Cursor | None, limit: int) -> ReadResult:
-        stat = self.source.stat()
-        if stat is None:
-            return ReadResult([], since or Cursor(self._identity()))
-        identity, size = stat
+        hint = since.position if since is not None else 0
+        found = self.source.stat_and_read(hint, self._CHUNK)
+        if found is None:
+            return ReadResult([], since or Cursor(_missing_identity(self.source)))
+        identity, size, data = found
         start, floor = 0, (since.seq if since is not None else 0)
         if since is not None and since.identity == identity and 0 < since.position <= size:
             start, floor = since.position, None       # the hint is exact
         events: list[Event] = []
         position = start
-        for offset, end, line in self._lines(start):
+        for offset, end, line in self._lines(start, data if start == hint else None, size):
             position = end
             event = self._parse(offset, line)
             if event is None or (floor is not None and event.seq <= floor):
@@ -594,10 +606,11 @@ class TextOutputStore(EventStore):
         return _identity_of(self.source)
 
     def _read(self, since: Cursor | None, limit: int) -> ReadResult:
-        stat = self.source.stat()
-        if stat is None:
-            return ReadResult([], since or Cursor(self._identity()))
-        identity, size = stat
+        hint = since.position if since is not None else 0
+        found = self.source.stat_and_read(hint, self.chunk_bytes)
+        if found is None:
+            return ReadResult([], since or Cursor(_missing_identity(self.source)))
+        identity, size, data = found
         start, reset = 0, False
         if since is not None:
             if since.identity == identity and since.position <= size:
@@ -605,11 +618,16 @@ class TextOutputStore(EventStore):
             else:
                 reset = since.position > 0          # replaced or truncated: from the start
         events, position = [], start
+        if start != hint:
+            data = None                              # read from elsewhere: not these bytes
         while len(events) < limit:
-            try:
-                data = self.source.read(position, self.chunk_bytes)
-            except FileNotFoundError:
-                break
+            if data is None:
+                if position >= size:                 # what is written later, the next read finds
+                    break
+                try:
+                    data = self.source.read(position, self.chunk_bytes)
+                except FileNotFoundError:
+                    break
             if not data:
                 break
             usable = _complete_utf8(data)
@@ -620,6 +638,7 @@ class TextOutputStore(EventStore):
                                 {"text": data[:usable].decode("utf-8", errors="replace")}))
             if usable < len(data):
                 break
+            data = None
         return ReadResult(events, Cursor(identity, 0, position, position), reset)
 
     def tail_cursor(self, length: int) -> Cursor | None:

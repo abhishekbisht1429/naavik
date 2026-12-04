@@ -39,6 +39,21 @@ class ByteSource(ABC):
         """Up to `length` bytes from `start` (to the end when None); fewer
         at the end of the file. FileNotFoundError when it does not exist."""
 
+    def stat_and_read(self, start: int, length: int | None = None) -> tuple[str, int, bytes] | None:
+        """`stat()` and `read(start, length)` at once: (identity, size,
+        bytes), or None when the file does not exist. A reader that knows
+        where it is reads what is new in one round trip (a source on
+        another machine reads both in one command). The bytes may run past
+        `size` when the file grew in between."""
+        stat = self.stat()
+        if stat is None:
+            return None
+        try:
+            data = self.read(start, length)
+        except FileNotFoundError:
+            return None
+        return stat[0], stat[1], data
+
     @abstractmethod
     def sibling(self, name: str) -> "ByteSource":
         """The file `name` in the same directory, on the same machine."""

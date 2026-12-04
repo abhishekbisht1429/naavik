@@ -21,9 +21,17 @@ import { THEME } from "./ui/theme";
 setNonce(styleNonce());
 
 const token = bridgeToken();
+/** How long an answer is fresh enough to show again without asking. */
+const SHOWN_AGAIN_MS = 15_000;
+
 const queries = new QueryClient({
-  // A refused call is not retried; a lost connection twice.
-  defaultOptions: { queries: { retry: (count, error) => (error as { status?: number }).status === 0 && count < 2 } },
+  // A refused call is not retried; a lost connection twice. An answer read
+  // in the last SHOWN_AGAIN_MS is shown again as it is (a screen opened
+  // again asks for nothing); older, it is asked for again. Live views
+  // refresh on their own interval, and a change refreshes what it changed.
+  defaultOptions: {
+    queries: { retry: (count, error) => (error as { status?: number }).status === 0 && count < 2, staleTime: SHOWN_AGAIN_MS },
+  },
 });
 
 createRoot(document.getElementById("root")!).render(
