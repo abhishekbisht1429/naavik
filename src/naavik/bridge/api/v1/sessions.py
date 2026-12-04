@@ -217,7 +217,7 @@ def execution_graph(path: str, request: Request):
 
     root = _root(request)
     file = _existing(_config_file(path, root), path)
-    session = load_session(file, reader=ConfinedFiles([root])).session
+    session = load_session(file, reader=ConfinedFiles([root]), allow_path_placeholders=True).session
     graph = plan_execution_graph(root, session, keep_invalid_components=True)
     return ExecutionGraphView.model_validate({**graph.as_json(), "text": graph.text()})
 

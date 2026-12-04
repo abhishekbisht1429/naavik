@@ -265,6 +265,8 @@ directory must exist on the host (checked before anything runs); what is
 below it need not. It is for what experiments read: `session_config.sessions_dir`
 and `includes` cannot have one.
 
+The control room shows and edits it as the text it is.
+
 Nothing else fills them: `naavik run` and the engine refuse such a config,
 and an override of `naavik resume` or `extend` cannot have one.
 

@@ -260,12 +260,13 @@ def _sessions_unchanged(repository: Path, graph: ConfigFileGraph, moves: Mapping
     problems = []
     for session in sorted(sessions):
         try:
-            before = load_session(repository / session).session
+            before = load_session(repository / session, allow_path_placeholders=True).session
         except ConfigFileError:
             continue
         moved_to = moves.get(session, session)
         try:
-            after = load_session(str(repository / moved_to), reader=_Moved(pending, repository, moves)).session
+            after = load_session(str(repository / moved_to), reader=_Moved(pending, repository, moves),
+                                 allow_path_placeholders=True).session
         except ConfigFileError as error:
             problems.append(Problem(f"{session} would not load after the move: {error}",
                                     ProblemKind.INVALID_VALUE, Location(file=session)))

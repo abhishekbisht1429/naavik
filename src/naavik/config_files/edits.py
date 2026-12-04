@@ -229,7 +229,7 @@ def with_includes(text: bytes, includes: Sequence[str]) -> bytes:
 def start_edit(base_file: str | os.PathLike, *, reader: ConfigReader | None = None,
                overrides=()) -> ConfigEdit:
     """An edit of `base_file`, recording the files it is built from now."""
-    loaded = load_session(base_file, reader=reader)
+    loaded = load_session(base_file, reader=reader, allow_path_placeholders=True)
     return ConfigEdit(os.fspath(base_file), tuple(loaded.sources), tuple(overrides))
 
 
@@ -304,12 +304,12 @@ def resolve(edit: ConfigEdit, *, reader: ConfigReader | None = None,
     session paths the framework sets (a mission's `sessions_dir`; a direct
     run owns none). ConfigFileError when the base cannot be loaded."""
     reader = reader or LocalFiles()
-    loaded = load_session(edit.base_file, reader=reader)
+    loaded = load_session(edit.base_file, reader=reader, allow_path_placeholders=True)
     problems: list[Problem] = list(_conflicts(edit.sources, loaded.sources))
     if edit.includes:       # read as if the base file included them already
         reader = PendingFiles(reader, {edit.base_file: with_includes(reader.read(edit.base_file) or b"", edit.includes)})
         try:
-            loaded = load_session(edit.base_file, reader=reader)
+            loaded = load_session(edit.base_file, reader=reader, allow_path_placeholders=True)
         except ConfigFileError as error:
             problems.append(Problem(f"includes: {error}", ProblemKind.INVALID_VALUE, Location(path=("includes",))))
     base = loaded.session
@@ -356,7 +356,7 @@ def resolve(edit: ConfigEdit, *, reader: ConfigReader | None = None,
         if any(path[:len(owned_path)] == owned_path for owned_path in owned):
             origins[path] = Origin("framework")
     try:
-        check_no_interpolation(session, "the edited session")
+        check_no_interpolation(session, "the edited session", allow_path_placeholders=True)
     except ConfigFileError as error:
         problems.append(Problem(str(error), ProblemKind.INVALID_VALUE))
     return ResolvedEdit(session, origins, texts, tuple(problems))
@@ -738,7 +738,7 @@ def edited_file_text(edit: ConfigEdit, target: str, *, reader: ConfigReader | No
     result = resolve(edit, reader=reader, owned=())
     if result.problems:
         raise PlanError(list(result.problems))
-    loaded = load_session(edit.base_file, reader=reader)
+    loaded = load_session(edit.base_file, reader=reader, allow_path_placeholders=True)
     base_path = loaded.sources[0].path
 
     text = (reader.read(base_path) or b"").decode("utf-8")
@@ -785,7 +785,8 @@ class PendingFiles:
 def _check_written(data: bytes, target_path: str, session: dict, reader: ConfigReader) -> None:
     """The file to write loads back as `session`, includes and all."""
     try:
-        reloaded = load_session(target_path, reader=PendingFiles(reader, {target_path: data})).session
+        reloaded = load_session(target_path, reader=PendingFiles(reader, {target_path: data}),
+                                allow_path_placeholders=True).session
     except ConfigFileError as error:
         raise PlanError([Problem(f"the file to write would not load: {error}")]) from None
     if reloaded != session:
