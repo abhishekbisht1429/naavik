@@ -215,7 +215,8 @@ checkpoint (with `from_mission`), then its combination of `vary` values.
 The axes, slowest first: the checkpoint, the config file, then `vary` (its
 last entry fastest). A `${...}` interpolation brought in
 by an override or a varied value is refused, as in the session config
-itself.
+itself. A [named path of the host](../guide/04-configuration.md#named-paths-of-the-host-pathname)
+(`${path:NAME}`) is filled last, by the host's `paths`.
 
 #### from_mission
 

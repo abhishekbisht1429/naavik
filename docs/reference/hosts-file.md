@@ -90,6 +90,7 @@ The gear at the bottom left does the same for the project file's
 | `python_environment` | to launch | | Where experiments' Python environment comes from; see [python_environment](#python_environment). |
 | `data_preparation_runs_on` | no | `compute_node` | Where data preparation steps run (`prepare_on_host` sources, and fetches of declared datasets); see [Where setup steps run](#where-setup-steps-run). |
 | `local_to_host_paths` | no | none | Local path prefix → path prefix on the host; see [local_to_host_paths](#local_to_host_paths). |
+| `paths` | no | none | Names → directories of the host, for `${path:NAME}` in session configs; see [paths](#paths). |
 | `confirm_uploads_over` | no | `20G` | Total size of new uploads above which `launch` asks for explicit confirmation (`--yes` also accepts it). |
 | `dataset_delivery` | no | not managed | How declared datasets reach this host: `{default: MODE, <requirement name>: MODE}`, MODE one of `download_on_host`, `copy_from_here`, `already_on_host` (`default` defaults to `download_on_host`); see the guide's [Declared data](../guide/08-missions.md#declared-data-dataset_delivery-on-the-host). Without it, declared data is not managed. |
 
@@ -248,3 +249,24 @@ sources](mission-files.md#data_sources): an `already_on_host` source's local
 path becomes its path on the host, a `prepare_on_host` source is prepared at
 the mapped path, and a `copy_from_here` goes to the mapped path instead of
 `<datasets_directory>/<key>/...`.
+
+### paths
+
+```yaml
+paths:
+  datasets: /N/project/mylab/datasets
+  imagenet: /N/project/shared/imagenet
+```
+
+Names (letters, digits, `_` and `-`) to absolute directories of the host,
+without `${` or a backslash. A session config uses one as
+[`${path:NAME}`](../guide/04-configuration.md#named-paths-of-the-host-pathname).
+A directory an experiment uses must exist: preflight checks it, for data to
+be downloaded too, so name the directory the dataset goes into
+(`${path:datasets}/flowers102`). A naavik from before this key refuses a
+hosts file that has it.
+
+A value with a named path is already a path of the host: it is not
+translated by `local_to_host_paths`, cannot be copied from this machine
+(`dataset_delivery: copy_from_here`), and cannot be a
+[data source](mission-files.md#data_sources) as well.

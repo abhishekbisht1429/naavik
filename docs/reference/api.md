@@ -97,7 +97,11 @@ are the readers; problems, including a file with several sessions, raise
 as in a session file (OmegaConf's reading: `3e-4` a float, a date a string,
 a key written twice refused; one scalar or an empty text too), raising
 `yaml.YAMLError`. `check_no_interpolation` and
-`unescape` are the `${` rules; see
+`unescape` are the `${` rules. `load_session` refuses a path placeholder
+(`${path:NAME}`) with `UnfilledPathError` (`unfilled`, the
+`PathPlaceholder(where, name)`s, and `names`) unless
+`allow_path_placeholders=True`; `path_placeholders(config)` lists them and
+`fill_paths(config, paths, where)` fills them; see
 [Sharing configuration between files](../guide/04-configuration.md#sharing-configuration-between-files).
 
 `naavik.reporting` compares sessions (see

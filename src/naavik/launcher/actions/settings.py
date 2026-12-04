@@ -118,6 +118,8 @@ HOST_BY_HAND = (
            "shell_commands_before:\n  everything: [module load python]"),
     ByHand(("local_to_host_paths",), "It decides where on the host data is written.",
            "local_to_host_paths:\n  /home/me/datasets: /data/me/datasets"),
+    ByHand(("paths",), "It decides which directories of the host experiments read.",
+           "paths:\n  imagenet: /data/shared/imagenet"),
 )
 
 

@@ -461,6 +461,10 @@ hosts:
 - `already_on_host`: already on the host at the config's path (mapped
   through `local_to_host_paths`); `launch` checks that it exists.
 
+A config's path that names a directory of the host
+([`${path:NAME}`](04-configuration.md#named-paths-of-the-host-pathname)) is
+used as the host gives it, never mapped, and cannot be `copy_from_here`.
+
 Two missions (or a mission and a direct run on the same machine) never
 download the same data at once: downloading takes a lease on the location,
 and a ready marker next to it (`<path>.tf-hpc-ready`) records what is

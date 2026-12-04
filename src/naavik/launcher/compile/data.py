@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import posixpath
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -48,6 +48,12 @@ class Source:
     kind: str
     spec: dict
     resources: Resources | None = None
+
+
+#: Whether the host gives the place of the value at an address of one
+#: experiment (by index): it is not a path of this machine then, so it is
+#: neither copied from here nor mapped.
+PlacedByHost = Callable[[int, Address], bool]
 
 
 @dataclass
@@ -190,6 +196,7 @@ def compile_sources(
         environment_key: str | None,
         code_identity: Any,
         problems: Problems,
+        placed_by_host: PlacedByHost,
 ) -> DataResult:
     result = DataResult([], {}, [], {}, [], [])
     for source in sources:
@@ -210,6 +217,13 @@ def compile_sources(
                 problems.add(
                     f"data source '{source.name}': {source.address.describe()} "
                     f"must hold a path string; got {value!r}"
+                )
+                break
+            if placed_by_host(index, source.address):
+                problems.add(
+                    f"data source '{source.name}': {source.address.describe()} is at a "
+                    "named path of the host in the session config; a data source says where "
+                    "the data is too. Remove the source, or write the path without a name"
                 )
                 break
             values.setdefault(value, []).append(index)
@@ -460,6 +474,28 @@ def fetch_command(class_path: str, entry: Mapping, requirement: str) -> list[str
             "--requirement", requirement, "--under-lease"]
 
 
+def refuse_copies_placed_by_host(
+        per_task: list[tuple],
+        profile: Profile,
+        problems: Problems,
+        placed_by_host: PlacedByHost,
+) -> None:
+    """Data the host has copied from this machine, at a path of the host:
+    there is nothing here to copy (nor may it be fetched to here)."""
+    refused = set()
+    for index, requirements in enumerate(per_task):
+        for item in requirements:
+            name = item.requirement["name"]
+            if (profile.data.mode(name) != "upload" or (name, item.component) in refused
+                    or not placed_by_host(index, Address(item.component, (item.requirement["path"],)))):
+                continue
+            refused.add((name, item.component))
+            problems.add(
+                f"data '{name}' ({item.component}) is at a named path of the host in the session "
+                f"config, so it cannot be copied from this machine; on host '{profile.name}' set "
+                f"dataset_delivery: {{{name}: already_on_host}} or {{{name}: download_on_host}}")
+
+
 def compile_requirements(
         per_task: list[tuple],
         sessions: list[dict],
@@ -468,17 +504,20 @@ def compile_requirements(
         facts: LocalFacts,
         problems: Problems,
         result: DataResult,
+        placed_by_host: PlacedByHost,
 ) -> None:
     """Data requirements (`TaskRequirement`, per task index) as data on the
     target, by the profile's `data_modes`: `fetch` (a prepare step at the
     config's path, mapped), `upload` (the content-keyed upload of the
     config's path here), `present` (a given path, as `cluster`). An address a
-    hand-written source already covers is left to it."""
+    hand-written source already covers is left to it. What the host gives
+    the place of is used as it is, not mapped."""
     from naavik.data import DataRequirement, requirement_key
 
     covered = {source.address for source in sources}
     names = {source.name for source in sources}
-    # (mode, address, requirement name) -> {value: task indices}  (upload, present)
+    # (mode, address, requirement name, the path the host gives or None)
+    # -> {value: task indices}  (upload, present)
     plain: dict[tuple, dict[str, list[int]]] = {}
     # location -> (key, requirement, address, mapped path, class, entry, task indices)
     fetches: dict[str, list] = {}
@@ -489,6 +528,7 @@ def compile_requirements(
             if address in covered:
                 continue
             mode = profile.data.mode(requirement.name)
+            placed = placed_by_host(index, address)
             if mode == "upload" and not facts.exists(item.path):
                 problems.add(
                     f"data '{requirement.name}' ({item.component}) is uploaded from this "
@@ -497,7 +537,7 @@ def compile_requirements(
                        else "it is obtained by hand: place it there"))
                 continue
             if mode != "fetch":
-                plain.setdefault((mode, address, requirement.name), {}).setdefault(
+                plain.setdefault((mode, address, requirement.name, item.path if placed else None), {}).setdefault(
                     item.path, []).append(index)
                 continue
             if not requirement.fetchable:
@@ -507,7 +547,7 @@ def compile_requirements(
                     f"{{{requirement.name}: copy_from_here}} or "
                     f"{{{requirement.name}: already_on_host}}")
                 continue
-            mapped = map_path(item.path, profile) or item.path
+            mapped = item.path if placed else map_path(item.path, profile) or item.path
             if not posixpath.isabs(mapped):
                 problems.add(f"data '{requirement.name}' ({item.component}): {item.path!r} is "
                              "not an absolute path on the host")
@@ -533,8 +573,9 @@ def compile_requirements(
         names.add(chosen)
         return chosen
 
-    for (mode, address, name), values in plain.items():
-        source = Source(unique(name), address, "upload" if mode == "upload" else "cluster", {})
+    for (mode, address, name, given), values in plain.items():
+        source = Source(unique(name), address, "upload" if mode == "upload" else "cluster",
+                        {} if given is None else {"path": given})
         (_upload if mode == "upload" else _cluster)(
             source, values, profile, facts, None, None, problems, result)
     for number, (location, (key, requirement, address, mapped, class_path, entry, indices)) \
