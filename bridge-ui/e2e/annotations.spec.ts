@@ -28,7 +28,7 @@ test("a failed mission is annotated and its failures grouped", async ({ page }) 
   await bar.getByRole("button", { name: "Save note" }).click();
   await expect(bar.getByRole("button", { name: "Clear note" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Group its failures" }).click();
+  await page.getByRole("button", { name: "Group failures" }).click();
   const groups = page.getByLabel("Failures");
   await expect(groups).toContainText("ValueError: invalid literal for int()", { timeout: 60_000 });
   await groups.getByRole("button", { name: /ValueError: invalid literal for int\(\)/ }).click();

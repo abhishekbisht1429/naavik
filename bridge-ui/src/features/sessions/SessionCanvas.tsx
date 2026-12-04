@@ -101,9 +101,18 @@ function Tip({ tip, children }: { tip: PinTip; children: React.ReactElement }) {
   return (
     <Tooltip openDelay={80} withinPortal multiline maw={300} events={{ hover: true, focus: true, touch: false }}
       label={
-        <Stack gap={0}>
+        <Stack gap={6}>
           <Text size="xs" fw={700}>{tip.title}</Text>
-          {tip.lines.map((line, at) => <Text key={at} size="xs">{line}</Text>)}
+          {tip.lines.map((line, at) => {
+            const needs = tip.title.startsWith("Needs ");
+            const label = at === 0 ? "Type and scope" : at === tip.lines.length - 1 ? "Connection" : "Description";
+            return needs ? (
+              <Stack key={at} gap={0} style={{ borderTop: "1px solid var(--mantine-color-default-border)", paddingTop: 5 }}>
+                <Text size="xs" fw={600} c="dimmed">{label}</Text>
+                <Text size="xs" style={{ overflowWrap: "anywhere" }}>{line}</Text>
+              </Stack>
+            ) : <Text key={at} size="xs" style={{ overflowWrap: "anywhere" }}>{line}</Text>;
+          })}
         </Stack>
       }>
       {children}

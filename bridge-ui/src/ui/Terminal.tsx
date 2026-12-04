@@ -53,7 +53,9 @@ export function Terminal({ output, height = 420 }: { output: Output; height?: nu
   useEffect(() => {
     const term = terminal.current;
     if (!term) return;
-    if (shown.current.generation !== output.generation) {
+    // A hidden Activity restarts its stream while retaining component state.
+    // The new stream starts at chunk zero even when its generation is the same.
+    if (shown.current.generation !== output.generation || output.first + output.chunks.length < shown.current.next) {
       term.reset();
       shown.current = { generation: output.generation, next: 0 };
     }

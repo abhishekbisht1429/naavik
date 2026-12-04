@@ -66,9 +66,9 @@ const LEVEL_COLOURS: Record<LogLine["level"], string | undefined> = {
 function Log({ operation }: { operation: string }) {
   const url = streamUrl("/api/v1/operations/{operation}/events", { path: { operation } });
   const log = useStream(url, foldLog, []);
-  if (log.error) return <ErrorPanel error={log.error} title="Its log could not be read" />;
+  if (log.error) return <ErrorPanel error={log.error} title="Launch log could not be read" />;
   return (
-    <Stack gap={2} aria-label="Its log">
+    <Stack gap={2} aria-label="Launch log">
       {log.state.length === 0 && (
         <Text size="sm" c="dimmed">
           nothing reported yet
@@ -131,7 +131,7 @@ export function OperationPanel({ operation, onSucceeded }: {
             {data.finished ? ` · ended ${ago(data.finished)}` : ""}
             {data.cancel_requested ? " · cancel asked" : ""}
           </Text>
-          <Title order={5}>What it was to do</Title>
+          <Title order={5}>Launch plan</Title>
           <List size="sm">
             {summaryLines(data.summary).map((line) => (
               <List.Item key={line}>
@@ -139,7 +139,7 @@ export function OperationPanel({ operation, onSucceeded }: {
               </List.Item>
             ))}
           </List>
-          <Title order={5}>Its log</Title>
+          <Title order={5}>Launch log</Title>
           <Log operation={operation} />
           {data.result && (
             <Alert color="green" title="It did">

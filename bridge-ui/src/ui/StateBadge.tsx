@@ -37,7 +37,8 @@ const COLOURS: Record<string, string> = {
 
 export function StateBadge({ state }: { state: string }) {
   return (
-    <Badge color={COLOURS[state] ?? (state.startsWith("failed") ? "red" : "gray")} variant="light" tt="none">
+    <Badge color={COLOURS[state] ?? (state.startsWith("failed") ? "red" : "gray")} variant="light" tt="none"
+      style={{ width: "max-content", maxWidth: "none", flexShrink: 0 }}>
       {state.replace(/_/g, " ")}
     </Badge>
   );

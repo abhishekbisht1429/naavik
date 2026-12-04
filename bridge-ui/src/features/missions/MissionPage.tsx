@@ -100,7 +100,7 @@ function Steps({ mission, steps }: { mission: string; steps: Experiment[] }) {
 function MissionTimeline({ mission }: { mission: string }) {
   const url = streamUrl("/api/v1/missions/{mission}/events", { path: { mission }, query: { types: TIMELINE_TYPES } });
   const timeline = useStream(url, foldTimeline, []);
-  if (timeline.error) return <ErrorPanel error={timeline.error} title="Its events could not be read" />;
+  if (timeline.error) return <ErrorPanel error={timeline.error} title="Events could not be read" />;
   if (timeline.state.length === 0) {
     return (
       <Text size="sm" c="dimmed">
@@ -171,8 +171,7 @@ export function MissionPage({ mission }: { mission: string }) {
             </Text>
           ))}
           <MissionLaunch mission={mission} launching={launching(data.mission)} />
-          {/* While it launches they are what happens: before the experiments. */}
-          {data.steps.length > 0 && launching(data.mission) && <Steps mission={mission} steps={data.steps} />}
+          {data.steps.length > 0 && <Steps mission={mission} steps={data.steps} />}
           <Title order={4}>Experiments</Title>
           <DataTable rows={data.experiments} columns={experimentColumns(mission)} rowKey={(row) => row.name} label="Experiments" />
           <Title order={4}>Usage</Title>
@@ -181,10 +180,9 @@ export function MissionPage({ mission }: { mission: string }) {
           <MissionFailures mission={mission} />
           <Title order={4}>Checkpoints</Title>
           <MissionCheckpoints mission={mission} host={data.mission.launched_with_host} />
-          {data.steps.length > 0 && !launching(data.mission) && <Steps mission={mission} steps={data.steps} />}
-          <Title order={4}>Its events</Title>
+          <Title order={4}>Events</Title>
           <MissionTimeline mission={mission} />
-          <Title order={4}>Its operations</Title>
+          <Title order={4}>Operations</Title>
           <OperationsTable mission={mission} />
         </Stack>
       )}

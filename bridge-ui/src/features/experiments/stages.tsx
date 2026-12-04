@@ -113,7 +113,7 @@ export function Output({ mission, name, attempts }: { mission: string; name: str
       {output.error ? (
         <ErrorPanel error={output.error} title="Its output could not be read" />
       ) : (
-        <Terminal output={output.state} />
+        <Terminal key={output.epoch} output={output.state} />
       )}
     </Stack>
   );

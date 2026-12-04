@@ -21,7 +21,7 @@ test("a trained mission's checkpoint is picked and an analysis over it is drafte
   await page.goto(address);
   await page.goto(new URL("/missions", address).toString());
   await page.getByRole("link", { name: mission }).click();
-  await page.getByRole("button", { name: "List its checkpoints" }).click();
+  await page.getByRole("button", { name: "List checkpoints" }).click();
   const checkpoints = page.getByRole("table", { name: "Checkpoints" });
   await expect(checkpoints).toContainText("cpu/seeds/001", { timeout: 60_000 });
   await expect(checkpoints).toContainText("session_config.rng_seed=2");
@@ -37,6 +37,6 @@ test("a trained mission's checkpoint is picked and an analysis over it is drafte
   await expect(page.getByLabel("Checkpoints analysed")).toContainText(mission);
   const experiments = page.getByRole("table", { name: "Experiments" });
   await expect(experiments).toContainText("cpu/seeds/000 @ 2", { timeout: 60_000 });
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save mission" }).click();
   await expect(page.getByRole("alert", { name: "Commit it to launch it" })).toBeVisible();
 });

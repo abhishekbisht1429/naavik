@@ -94,6 +94,9 @@ test("a launch from before missions recorded it has no section", async () => {
   open("succeeded", null);
   expect(await screen.findByText("Experiments")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Launch" })).toBeNull();
+  const setupHeading = screen.getByText("Setup steps");
+  const experimentsHeading = screen.getByText("Experiments");
+  expect(setupHeading.compareDocumentPosition(experimentsHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 test("a step's output opens on the page", async () => {

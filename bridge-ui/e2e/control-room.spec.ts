@@ -51,6 +51,63 @@ test("a mission leads to its experiment: progress, output and config", async ({ 
   expect(errors).toEqual([]);
 });
 
+test("reopening an experiment from its mission shows each Run log line once", async ({ page }) => {
+  await page.goto(address);
+  await page.goto(new URL("/missions", address).toString());
+  await page.getByRole("link", { name: mission }).click();
+  await page.getByRole("link", { name: experiment }).click();
+  await page.getByRole("tab", { name: "Logs" }).click();
+  const rows = page.locator(".xterm-rows");
+  await expect(rows).toContainText("hello from the experiment");
+
+  await page.getByRole("link", { name: `← ${mission}` }).click();
+  await page.getByRole("link", { name: experiment }).click();
+  await page.getByRole("tab", { name: "Logs" }).click();
+  await expect(rows).toContainText("hello from the experiment");
+  // Both the retained terminal and the reopened stream have had time to paint.
+  await page.waitForTimeout(250);
+  const text = await rows.innerText();
+  expect(text.match(/hello from the experiment/g)).toHaveLength(1);
+});
+
+test("a long experiment action does not clip its State badge", async ({ page }) => {
+  await page.route(/\/api\/v1\/operations(?:\?|$)/, (route) => route.fulfill({ json: {
+    items: [{
+      operation: "op-1", kind: "resume", mission: "demo", state: "succeeded",
+      summary: { kind: "resume", would_do: [] },
+      result: { kind: "resume", experiments: ["run/demo/000"] },
+      created: "2026-12-04T00:00:00Z", finished: "2026-12-04T00:01:00Z",
+      cancel_requested: false, error: null,
+    }], next_cursor: null,
+  } }));
+  await page.goto(address);
+  await page.setViewportSize({ width: 760, height: 600 });
+  await page.goto(new URL("/operations", address).toString());
+  const table = page.getByRole("table", { name: "Operations" });
+  await expect(table.getByRole("link", { name: "Open experiment run/demo/000" })).toBeVisible();
+  const badge = table.getByText("succeeded");
+  await expect(badge).toBeVisible();
+  expect(await badge.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+});
+
+test("an overflowing tab strip leaves its close control clear of the scrollbar", async ({ page }) => {
+  await page.goto(address);
+  await page.setViewportSize({ width: 280, height: 600 });
+  const pages = page.getByRole("navigation", { name: "Pages" });
+  await pages.getByRole("link", { name: "Starred & tagged" }).click();
+  await pages.getByRole("link", { name: "Comparisons" }).click();
+  const strip = page.getByRole("tablist", { name: "Pages" });
+  await expect.poll(() => strip.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  await strip.evaluate((element) => { element.scrollLeft = element.scrollWidth; });
+  const close = strip.getByRole("button", { name: "Close Comparisons" });
+  const box = await close.boundingBox();
+  expect(box).not.toBeNull();
+  const hit = await page.evaluate(({ x, y }) =>
+    document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label"),
+    { x: box!.x + box!.width / 2, y: box!.y + box!.height * 0.9 });
+  expect(hit).toBe("Close Comparisons");
+});
+
 test("a page of the UI can be reloaded, the token kept for this tab", async ({ page }) => {
   await page.goto(address);
   await page.goto(new URL("/missions", address).toString());

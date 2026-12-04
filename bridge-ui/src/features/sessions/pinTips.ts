@@ -12,12 +12,13 @@ export interface PinTip {
 
 /** A dependency input: its name, category, what it is for, and what fills it. */
 export function needsTip(pin: Pin): PinTip {
+  const connection = describePin(pin) + (pin.state === "unfilled" ? ": required" : "");
   return {
     title: `Needs ${pin.name}`,
     lines: [
       `a ${pin.category}${pin.local ? ", local to this component" : ""}`,
       ...(pin.description ? [pin.description] : []),
-      describePin(pin) + (pin.state === "unfilled" ? ": required" : ""),
+      connection,
     ],
   };
 }

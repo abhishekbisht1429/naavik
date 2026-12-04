@@ -1160,7 +1160,9 @@ test("a pin says what it needs, an output what it provides, pointed at or focuse
   fireEvent.mouseEnter(needs);
   const tip = await screen.findByRole("tooltip");
   expect(within(tip).getByText("Needs optimizer")).toBeTruthy();
+  expect(within(tip).getByText("Type and scope")).toBeTruthy();
   expect(within(tip).getByText("a resource")).toBeTruthy();
+  expect(within(tip).getByText("Connection")).toBeTruthy();
   expect(within(tip).getByText(/filled by the role optimizer/)).toBeTruthy();
   fireEvent.mouseLeave(needs);
   await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());

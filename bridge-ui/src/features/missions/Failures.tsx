@@ -21,7 +21,7 @@ export function MissionFailures({ mission }: { mission: string }) {
     <Stack gap="xs">
       <Group>
         <Button size="xs" variant="light" loading={found.isFetching} onClick={() => (asked ? void found.refetch() : setAsked(true))}>
-          {asked ? "Group again" : "Group its failures"}
+          {asked ? "Group again" : "Group failures"}
         </Button>
       </Group>
       {asked && (
