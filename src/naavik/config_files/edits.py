@@ -26,6 +26,7 @@ from typing import Any
 
 import yaml
 
+from naavik.config_files.interpolation import check_no_interpolation
 from naavik.config_files.loading import (
     INCLUDES_KEY,
     SESSIONS_KEY,
@@ -33,7 +34,6 @@ from naavik.config_files.loading import (
     ConfigReader,
     ConfigSource,
     LocalFiles,
-    check_no_interpolation,
     load_session,
     read_yaml,
 )
