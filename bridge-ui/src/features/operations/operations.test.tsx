@@ -117,6 +117,8 @@ test("an action is shown before it is done, then followed to its end", async () 
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
   expect(await screen.findByText("submitting")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Operation plan" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Operation log" })).toBeTruthy();
   expect(posted(sent, "/api/v1/operations/resume")[0]?.body).toEqual({ prepared: "p1" });
   expect(await screen.findByText("attempt 2: 1 experiments resubmitted", {}, { timeout: 3000 })).toBeTruthy();
   expect(screen.getByText("finished: succeeded")).toBeTruthy();

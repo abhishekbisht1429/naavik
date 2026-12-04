@@ -230,7 +230,7 @@ function JobForm({ name, mission, slurm, places, problems, change }: {
         {recipesOf(job).map((recipe, index, recipes) => (
           <Paper key={`${index}:${recipes.length}`} withBorder p="xs" aria-label={`Recipe ${index + 1} in ${name}`}>
             <Stack gap="xs">
-              <Group justify="space-between">
+              <Group justify="space-between" align="flex-start" wrap="nowrap">
                 <TextInput
                   size="xs"
                   label="recipe"

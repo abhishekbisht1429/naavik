@@ -63,12 +63,12 @@ const LEVEL_COLOURS: Record<LogLine["level"], string | undefined> = {
   finished: undefined,
 };
 
-function Log({ operation }: { operation: string }) {
+function Log({ operation, title }: { operation: string; title: string }) {
   const url = streamUrl("/api/v1/operations/{operation}/events", { path: { operation } });
   const log = useStream(url, foldLog, []);
-  if (log.error) return <ErrorPanel error={log.error} title="Launch log could not be read" />;
+  if (log.error) return <ErrorPanel error={log.error} title={`${title} could not be read`} />;
   return (
-    <Stack gap={2} aria-label="Launch log">
+    <Stack gap={2} aria-label={title}>
       {log.state.length === 0 && (
         <Text size="sm" c="dimmed">
           nothing reported yet
@@ -104,6 +104,8 @@ export function OperationPanel({ operation, onSucceeded }: {
     if (cancel.isSuccess) void refetch();
   }, [cancel.isSuccess, refetch]);
   const succeeded = record.data?.state === "succeeded";
+  const isLaunch = record.data?.kind === "launch";
+  const logTitle = isLaunch ? "Launch log" : "Operation log";
   const told = useRef(false);
   useEffect(() => {
     if (succeeded && !told.current) {
@@ -131,7 +133,7 @@ export function OperationPanel({ operation, onSucceeded }: {
             {data.finished ? ` · ended ${ago(data.finished)}` : ""}
             {data.cancel_requested ? " · cancel asked" : ""}
           </Text>
-          <Title order={5}>Launch plan</Title>
+          <Title order={5}>{isLaunch ? "Launch plan" : "Operation plan"}</Title>
           <List size="sm">
             {summaryLines(data.summary).map((line) => (
               <List.Item key={line}>
@@ -139,8 +141,8 @@ export function OperationPanel({ operation, onSucceeded }: {
               </List.Item>
             ))}
           </List>
-          <Title order={5}>Launch log</Title>
-          <Log operation={operation} />
+          <Title order={5}>{logTitle}</Title>
+          <Log operation={operation} title={logTitle} />
           {data.result && (
             <Alert color="green" title="It did">
               {resultLines(data.result).map((line) => (

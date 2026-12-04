@@ -66,7 +66,7 @@ export function MissionFields({ mission, change }: { mission: Mission; change: C
 export function JobFields({ name, change }: { name: string; change: Change }) {
   const [renamed, setRenamed] = useState(name);
   return (
-    <Group justify="space-between" align="end">
+    <Group justify="space-between" align="flex-start" wrap="nowrap">
       <TextInput
         size="xs"
         label="Job name"
