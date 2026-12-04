@@ -8,13 +8,15 @@ separate process, so a project's code is never imported into the caller's
 - `check_sessions`: what each of some sessions' checks says
   (`naavik.session.check_session_config`).
 
-Each runs this module as `python -m naavik.components.isolated_project
-INPUT OUTPUT` in the repository, with the caller's naavik first on its
-path. INPUT is JSON `{"question", ...its arguments}`; the process answers in
-OUTPUT (JSON): the answer, `{"error": message}` when the project's code
-cannot be imported, or `{"refused": message}` when the question's own
-function refuses its arguments. The answer goes to a file, so what the
-project's imports print cannot corrupt it.
+In a Git repository each is asked of the components process for the
+components package it imports (`naavik.component_services`), kept running
+while the repository's code is the same, so a question after the first is
+answered without importing again. Outside one (no code state to tell a
+change by) each runs this module as `python -m
+naavik.components.isolated_project INPUT OUTPUT` in the repository, with the
+caller's naavik first on its path: INPUT is the question (JSON), OUTPUT its
+answer (`naavik.component_services.questions`); the answer goes to a file,
+so what the project's imports print cannot corrupt it.
 
 An answer is kept until the repository's code changes (its HEAD, or any
 file `git status` lists), so asking again is cheap.
@@ -162,7 +164,10 @@ def _asked(repository, question: str, arguments: dict, timeout: float, what: str
         kept = _latest.get(key)
     if kept is not None and state is not None and kept[0] == state:
         return kept[1]
-    written = _ask_in_process(repository, given, timeout, what, failed, too_long)
+    if state is None:
+        written = _ask_in_process(repository, given, timeout, what, failed, too_long)
+    else:
+        written = _ask_a_components_process(repository, given, state, timeout, what, failed, too_long)
     if "error" in written:
         raise failed(written["error"])
     if "refused" in written:
@@ -195,6 +200,23 @@ def _code_state(repository: Path) -> str | None:
     return digest.hexdigest()
 
 
+def _ask_a_components_process(repository: Path, given: str, state: str, timeout: float, what: str,
+                              failed: type[ProjectCodeError],
+                              too_long: type[ProjectCodeTimeout]) -> dict:
+    from naavik.component_services import ServiceFailed, ServiceTimeout, services_for
+
+    try:
+        return services_for(repository).ask(json.loads(given), code_state=state, timeout=timeout)
+    except ServiceTimeout:
+        raise too_long(_too_long(what, repository, timeout)) from None
+    except ServiceFailed as failure:
+        raise failed(f"{what}'s process failed: {failure.reason}") from None
+
+
+def _too_long(what: str, repository: Path, timeout: float) -> str:
+    return f"reading {what} of {repository} took over {timeout:g} s (importing its code)"
+
+
 def _ask_in_process(repository: Path, given: str, timeout: float, what: str,
                     failed: type[ProjectCodeError], too_long: type[ProjectCodeTimeout]) -> dict:
     import naavik
@@ -211,8 +233,7 @@ def _ask_in_process(repository: Path, given: str, timeout: float, what: str,
                                     cwd=repository, env=environment, capture_output=True,
                                     text=True, timeout=timeout, check=False)
         except subprocess.TimeoutExpired:
-            raise too_long(f"reading {what} of {repository} took over {timeout:g} s "
-                           "(importing its code)") from None
+            raise too_long(_too_long(what, repository, timeout)) from None
         if result.returncode != 0 or not answer.exists():
             output = (result.stderr.strip().splitlines() or [f"exit status {result.returncode}"])[-1]
             raise failed(f"{what}'s process failed: {output}")
@@ -221,76 +242,11 @@ def _ask_in_process(repository: Path, given: str, timeout: float, what: str,
 
 # -- in the separate process ---------------------------------------------------------------
 
-
-def _catalog(session_type: str, components_package: str | None) -> dict:
-    from naavik.components.catalog import component_catalog, event_catalog, role_catalog
-
-    if components_package:
-        from naavik.util import import_all_modules
-
-        try:
-            import_all_modules(components_package)
-        except ImportError as error:
-            return {"error": f"cannot import the components package {components_package}: {error}"}
-    return {"answer": {
-        "components": [entry.as_json() for entry in component_catalog(session_type)],
-        "roles": [entry.as_json() for entry in role_catalog(session_type)],
-        "events": [entry.as_json() for entry in event_catalog()],
-    }}
-
-
-def _execution_graph(config: Mapping, session_type: str | None,
-                     keep_invalid_components: bool = False) -> dict:
-    from naavik.session import plan_execution_graph as plan
-    from naavik.session.components import ImportsNotPlanned
-
-    try:
-        graph = plan(config, session_type, keep_invalid_components=keep_invalid_components)
-    except ImportError as error:
-        return {"error": f"cannot import the session's components package: {error}"}
-    except ImportsNotPlanned as reason:
-        return {"refused": f"not planned: {reason}"}
-    except Exception as error:      # what building would raise
-        return {"refused": str(error)}
-    return {"answer": graph.as_json()}
-
-
-def _check_sessions(sessions: Mapping[str, Mapping]) -> dict:
-    from naavik.session import check_session_config
-
-    return {"answer": {name: list(check_session_config(config).problems)
-                       for name, config in sessions.items()}}
-
-
-def _check_component(component: str, values: Mapping, session_type: str,
-                     components_package: str | None) -> dict:
-    from naavik.components.config_schema import component_config_problems
-    from naavik.components.registry import component_registry
-
-    if components_package:
-        from naavik.util import import_all_modules
-
-        try:
-            import_all_modules(components_package)
-        except ImportError as error:
-            return {"error": f"cannot import the components package {components_package}: {error}"}
-    registry = component_registry(session_type)
-    if component not in registry:
-        return {"answer": [f"no component {component!r} is registered for {session_type} sessions"]}
-    return {"answer": list(component_config_problems(registry[component], values))}
-
-
-def _answer(request: Mapping) -> dict:
-    """What the process writes for `request`."""
-    arguments = {key: value for key, value in request.items() if key != "question"}
-    return {"catalog": _catalog, "execution_graph": _execution_graph,
-            "check_sessions": _check_sessions, "check_component": _check_component,
-            }[request["question"]](**arguments)
-
-
 def main(argv: list[str]) -> int:
     given, answer = argv
-    written = _answer(json.loads(Path(given).read_text()))
+    from naavik.component_services import questions
+
+    written = questions.answer(json.loads(Path(given).read_text()))
     Path(answer).write_text(json.dumps(written))
     return 0
 

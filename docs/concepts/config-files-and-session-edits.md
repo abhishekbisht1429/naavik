@@ -131,7 +131,11 @@ There are two ways to get one:
   any key is unknown. `ExecutionGraph.planned` says which one you have.
 
 The bridge plans the graph in a separate process (the project's code never
-runs in the bridge), cached by the repository's code state.
+runs in the bridge), cached by the repository's code state. That process is
+a components process (`naavik.component_services`): one per components
+package, kept running while the repository's code is the same, so a graph
+after an edit is planned without importing the package again (milliseconds,
+not the seconds an import of torch and the project takes).
 
 ## The session edit
 
