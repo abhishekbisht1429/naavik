@@ -531,8 +531,8 @@ class ExperimentStep:
 
     #: Its state (`services.status.Row`), with its record.
     row: Any
-    #: Its log, relative to the mission's directory; None when it did not
-    #: run as a job.
+    #: Its log, relative to the mission's directory; None when it has
+    #: none (`services.control.step_log`).
     log: str | None
 
     @property

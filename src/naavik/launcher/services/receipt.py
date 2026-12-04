@@ -125,6 +125,16 @@ class Receipt:
         self.data["submission_order"].append(node_id)
         self.save()
 
+    def node_on_login(self, node_id: str, log: str, owner: dict) -> None:
+        """A step that runs on the login node now, detached: its log
+        (relative to the batch directory) and its process there."""
+        self.node(node_id).update(status="running on login", log=log, process=owner)
+        self.save()
+
+    def node_failed(self, node_id: str) -> None:
+        self.node(node_id)["status"] = "failed"
+        self.save()
+
     def node_ran(self, node_id: str) -> None:
         """A step that ran on the login node during submit (no job)."""
         self.node(node_id)["status"] = "ran on login"

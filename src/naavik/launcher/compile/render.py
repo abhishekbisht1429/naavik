@@ -26,6 +26,10 @@ def plan_files(plan: ExecutionPlan, manifest_raw: dict) -> dict[str, str]:
         from naavik.launcher.remote.bootstrap import render_bootstrap
 
         files["bootstrap.py"] = render_bootstrap()
+    if any(node.kind == "prepare" and node.location == "login" for node in plan.nodes):
+        from naavik.launcher.remote.bootstrap import render_login_step
+
+        files["login_step.py"] = render_login_step()
     rows = ["source\tvalue\tlocation\tsize\tkind"]
     for artifact in plan.artifacts:
         if artifact.kind == "environment":

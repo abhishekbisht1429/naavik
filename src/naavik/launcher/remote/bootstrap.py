@@ -1,6 +1,6 @@
 """Generates the standard-library programs that run on a target before (or
-without) any environment: `bootstrap.py` (building block B10) and the `host`
-scheduler's `host_runner.py`. Each is one file bundling the same modules the
+without) any environment: `bootstrap.py` (building block B10), the `host`
+scheduler's `host_runner.py`, and `login_step.py`. Each is one file bundling the same modules the
 workstation uses, so lease, probe, filesystem, and preflight logic exist
 once."""
 
@@ -10,14 +10,15 @@ import inspect
 import re
 
 from naavik.launcher import EXECUTION_PROTOCOL_VERSION
-from naavik.launcher.remote import bootstrap_main, host_runner, lease, preflight, runtime
+from naavik.launcher.remote import bootstrap_main, host_runner, lease, login_step, preflight, runtime
 
 #: One-line imports between bundled modules; in the single file the names
 #: they import are already defined, so the lines are removed.
 _PACKAGE_IMPORT = re.compile(
     r"^from naavik\.(?:launcher|hpc)(\.\w+)+ import .*$", re.MULTILINE)
-BUNDLED_MODULES = (runtime, lease, preflight, bootstrap_main)
+BUNDLED_MODULES = (runtime, lease, preflight, login_step, bootstrap_main)
 RUNNER_MODULES = (runtime, lease, host_runner)
+LOGIN_STEP_MODULES = (runtime, login_step)
 
 
 def _bundle(modules) -> str:
@@ -39,3 +40,7 @@ def render_bootstrap() -> str:
 
 def render_runner() -> str:
     return _bundle(RUNNER_MODULES)
+
+
+def render_login_step() -> str:
+    return _bundle(LOGIN_STEP_MODULES)

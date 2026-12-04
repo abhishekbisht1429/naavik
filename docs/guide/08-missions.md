@@ -974,8 +974,30 @@ naavik logs <mission-id> setup --follow                # a step; Ctrl-C stops fo
 ```
 
 An experiment's log is `<mission-dir>/logs/<job>/<job id>_<index>.out` on
-the host (a step's `<mission-dir>/logs/<step>/<job id>.out`); `logs` finds
-it from the receipt and reads it where the mission ran.
+the host (a step's `<mission-dir>/logs/<step>/<job id>.out`, or
+`login.out` there when it ran on the login node); `logs` finds it from the
+receipt and reads it where the mission ran, also while a step still runs.
+(Steps that ran on the login node before naavik kept their output have none.)
+
+### Steps on the login node
+
+An environment built on the login node, and a `prepare` step at `location:
+login`, run there detached from the launch's connection; `launch` follows
+them and prints each line of their output.
+
+- A dropped connection does not end the step. `launch` says that the host
+  cannot be reached and when it last answered, and tries again.
+- A step that prints nothing for minutes is said to be silent. It is never
+  stopped for that.
+- Cancelling the launch (Ctrl-C, or Cancel in the control room) stops the
+  step and everything it started; the receipt says whether it ended.
+- A step whose process is gone, or that gives no sign of life for two
+  minutes, `died without a record`: the host ended it. Some sites end
+  background processes when you log out; use `build_on: compute_node` there.
+- If the launch itself is killed, the step goes on. A new launch of the same
+  environment waits for it (from the same login node; from another, where it
+  cannot be checked, it is refused, naming the lock), and `naavik status` says how to stop it: make the
+  file `<mission-dir>/nodes/<step>/login/cancel` on the host.
 
 ### Events
 

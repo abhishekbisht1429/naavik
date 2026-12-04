@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import time
 
@@ -21,6 +22,10 @@ from naavik.launcher.remote.runtime import StdlibFilesystem, current_owner, owne
 def log(message: str) -> None:
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     print(f"[hpc prepare {stamp}] {message}", flush=True)
+
+
+def _terminated(signum, frame):
+    raise RuntimeError("stopped (SIGTERM)")
 
 
 def run_prepare(plan_path: str, node_id: str) -> int:
@@ -36,6 +41,8 @@ def run_prepare(plan_path: str, node_id: str) -> int:
               "status": None, "error": None}
     started = time.time()
     status = 1
+    # Told to stop, it releases its lease and records it.
+    previous = signal.signal(signal.SIGTERM, _terminated)
     log(f"{node_id}: data source '{artifact['source']}' at {location}")
     try:
         if check_marker(filesystem, location, key):
@@ -66,6 +73,8 @@ def run_prepare(plan_path: str, node_id: str) -> int:
     except Exception as error:   # recorded, then reported by the exit status
         record["status"], record["error"] = "failed", f"{type(error).__name__}: {error}"
         log("FAILED: " + record["error"])
+    finally:
+        signal.signal(signal.SIGTERM, previous)
     record["duration_seconds"] = round(time.time() - started, 3)
     filesystem.write(f"{plan['batch_dir']}/nodes/{node_id}/record.json",
                      (json.dumps(record, indent=2, sort_keys=True) + "\n").encode())

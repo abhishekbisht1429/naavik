@@ -285,7 +285,9 @@ naavik launch missions/smoke.yaml
 ```
 
 `launch` prints `environment: will be built` and `building the environment
-on the login node`. The build's record is at
+on the login node`, then the build's output as it comes (also in
+`naavik logs <mission-id> setup`; see
+[Steps on the login node](08-missions.md#steps-on-the-login-node)). The build's record is at
 `<mission-dir>/nodes/setup/record.json` (`status: built`), and `status`
 shows a `setup` row. Then repeat stages A and B.
 

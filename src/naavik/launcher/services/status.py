@@ -544,6 +544,13 @@ def launch_notice(receipt: dict, launch: str | None) -> str | None:
         lines.append(f"It was at {node_id}. If that runs on the login node, it may be running there still "
                      f"(look for its process there). If it is a job, it may have been submitted: "
                      f"{find_job(node.get('job_name') or f'{mission}.{node_id}')}")
+    for node_id, node in receipt["nodes"].items():
+        if node["status"] == "running on login":
+            owner = node.get("process") or {}
+            lines.append(
+                f"It was running {node_id} on the login node, which goes on without it: process {owner.get('pid')} "
+                f"on {owner.get('host')}. Its output: naavik logs {mission} {node_id}. To stop it, make the file "
+                f"{receipt['batch_dir']}/nodes/{node_id}/login/cancel there.")
     lines.append(f"Submitted: {', '.join(jobs)}." if jobs else "No job was recorded as submitted.")
     lines.append(("" if launch == "interrupted" else "Once it is certain that it was interrupted: ")
                  + (f"naavik cancel {mission} stops what was submitted; " if jobs else "")

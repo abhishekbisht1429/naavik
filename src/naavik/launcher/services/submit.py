@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from functools import partial
 from typing import Callable
 
 from packaging.specifiers import SpecifierSet
@@ -34,6 +35,7 @@ from naavik.launcher.scheduler import get_scheduler, scheduler_of, script_path
 from naavik.launcher.actions.cancellation import Cancellation, OperationCancelled, check
 from naavik.launcher.services import receipt as receipts
 from naavik.launcher.services.artifacts import DataPreparer, DataUploader, EnvironmentCache
+from naavik.launcher.services.login_step import StepStopped, login_log
 from naavik.launcher.services.receipt import Receipt
 
 
@@ -144,8 +146,9 @@ def submit(
 ) -> Receipt:
     """`review` sees the summary (uploads, sizes) and may decline; by default
     it declines an upload above `upload_limit`. `confirm` is a plain yes/no.
-    `cancellation` is checked at the review and before each upload: the
-    receipt records where it stopped (OperationCancelled). `after`: job
+    `cancellation` is checked at the review, before each upload, and while a
+    step runs on the login node (which is stopped): the receipt records where
+    it stopped (OperationCancelled). `after`: job
     references (of missions this one runs after) every job waits for, on
     top of its own (`actions.missions.jobs_to_wait_for`). `holder`: who
     launches it (cli, bridge), as its mission lock says."""
@@ -201,7 +204,25 @@ def _record_interrupt(receipt: Receipt, submitter: SchedulerSubmitter) -> None:
                        f"interrupted while submitting {in_flight[0]}; check with: "
                        f"{_reconcile_hint(receipt, name)}")
     else:
-        receipt.finish(receipts.FAILED, "interrupted (Ctrl-C); no jobs left submitted")
+        receipt.finish(receipts.FAILED, "interrupted (Ctrl-C); no jobs left submitted" + "".join(
+            f"; {node['cancel']['detail']}" for node in receipt.data["nodes"].values()
+            if node.get("log") and node.get("cancel")))
+
+
+def _on_login(receipt: Receipt, node_id: str, run, progress, cancellation) -> None:
+    """Run a step on the login node to its end, recording how it stands."""
+    receipt.node_submitting(node_id)
+    try:
+        run(progress=progress, cancellation=cancellation,
+            started=lambda owner: receipt.node_on_login(node_id, login_log(node_id), owner),
+            interrupted=partial(receipt.node_cancelled, node_id))
+    except StepStopped as stopped:
+        receipt.node_cancelled(node_id, stopped.stopped, str(stopped))
+        raise
+    except HpcError:
+        receipt.node_failed(node_id)
+        raise
+    receipt.node_ran(node_id)
 
 
 def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager,
@@ -279,10 +300,8 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
                      f"({'' if size is None else f'{_size(size)}, '}to {artifact.location})")
             uploader.upload(artifact)
         if environment.managed and not env_ready and plan.node("setup").location == "login":
-            receipt.node_submitting("setup")
             progress("building the environment on the login node (this can take several minutes)")
-            environment.build_on_login()
-            receipt.node_ran("setup")
+            _on_login(receipt, "setup", environment.build_on_login, progress, cancellation)
             skipped.add("setup")
             env_ready = True
         if env_ready:
@@ -290,10 +309,8 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
             run_preflight(plan, executor)
         for node in prepare_nodes:
             if node.id not in skipped and node.location == "login":
-                receipt.node_submitting(node.id)
                 progress(f"running prepare step {node.id} on the login node")
-                preparer.run_on_login(node)
-                receipt.node_ran(node.id)
+                _on_login(receipt, node.id, partial(preparer.run_on_login, node), progress, cancellation)
                 skipped.add(node.id)
         for node_id in skipped:
             if receipt.node(node_id)["status"] == "pending":
