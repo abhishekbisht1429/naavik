@@ -1,7 +1,9 @@
 """Components processes: the questions about a repository's components are
 answered by one process per components package, kept running while the
 code is the same, so a question after the first imports nothing again; and
-packages never see each other's components."""
+packages never see each other's components. Each holds whether a process
+is forked from the base process or started by itself (where it cannot
+fork)."""
 
 from __future__ import annotations
 
@@ -25,8 +27,10 @@ from naavik.components.isolated_project import (
 )
 
 
-@pytest.fixture
-def repository(tmp_path):
+@pytest.fixture(params=["forked", "started"])
+def repository(request, tmp_path, monkeypatch):
+    close_all()
+    monkeypatch.setattr("naavik.component_services.processes.FORKS", request.param == "forked")
     folder = tmp_path / "repo"
     folder.mkdir()
     subprocess.run(["git", "init", "-q", str(folder)], check=True)

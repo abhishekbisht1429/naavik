@@ -135,7 +135,10 @@ runs in the bridge), cached by the repository's code state. That process is
 a components process (`naavik.component_services`): one per components
 package, kept running while the repository's code is the same, so a graph
 after an edit is planned without importing the package again (milliseconds,
-not the seconds an import of torch and the project takes).
+not the seconds an import of torch and the project takes). Each is forked
+from the repository's base process, which the bridge starts with itself and
+which has naavik imported already, so even the first question imports only
+the project's package.
 
 ## The session edit
 

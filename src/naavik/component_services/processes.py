@@ -11,6 +11,13 @@ allowed (it is ended), and when it ended by itself: a question a process
 that had answered before ends without answering is asked once more, of a
 new one (what ended it was not that question's import). Processes of different
 packages answer at once; one process answers one question at a time.
+
+A components process is forked from the repository's base process
+(`BaseProcess`, started with the first one or by `start`), which has
+naavik imported already, and replaced when it ends; where a process cannot
+fork (no `os.fork`; macOS, where forking after imports is unsafe), or once
+a new base failed to fork its first, each is started by itself (`python -m
+naavik.component_services --package PACKAGE`). Both answer the same.
 `services_for(repository)` is this process's, closed at exit.
 """
 
@@ -21,6 +28,7 @@ import json
 import os
 import selectors
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -30,6 +38,15 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from naavik.component_services import questions
+
+#: Whether components processes can be forked from a base process here.
+FORKS = hasattr(os, "fork") and hasattr(socket, "send_fds") and sys.platform != "darwin"
+
+#: How long the base process may take to import naavik and fork (s).
+BASE_START_TIMEOUT = 60.0
+
+#: How long a components process may take to end once its input ended (s).
+STOP_GRACE = 2.0
 
 
 class ServiceFailed(Exception):
@@ -46,6 +63,11 @@ class ServiceTimeout(Exception):
     is ended)."""
 
 
+class BaseUnavailable(Exception):
+    """The base process could not fork a components process (it failed to
+    start, ended, or took over BASE_START_TIMEOUT)."""
+
+
 def _environment() -> dict[str, str]:
     """This naavik first on the process's path; it reads the repository and
     writes nothing there (no `__pycache__`)."""
@@ -56,35 +78,125 @@ def _environment() -> dict[str, str]:
         filter(None, [framework, os.environ.get("PYTHONPATH")]))}
 
 
-class ComponentsProcess:
-    """One running components process (`python -m naavik.component_services
-    --package PACKAGE`, in the repository), and the code state it started
-    with. Its standard error goes to a file, read when it fails."""
+class BaseProcess:
+    """The repository's base process (`naavik.component_services.base`):
+    started in the repository, it imports naavik, then forks components
+    processes when asked. Its output goes to a file, read when it fails."""
 
-    def __init__(self, repository: Path, package: str | None, code_state: str):
-        self.package, self.code_state = package, code_state
-        self.lock = threading.Lock()
-        self._folder = tempfile.mkdtemp(prefix="naavik-components-")
-        self._errors = open(os.path.join(self._folder, "stderr"), "w+b")
+    def __init__(self, repository: Path):
+        self._folder = tempfile.mkdtemp(prefix="naavik-components-base-")
+        self._output = open(os.path.join(self._folder, "output"), "w+b")
+        self._control, theirs = socket.socketpair()
         self._process = subprocess.Popen(
-            [sys.executable, "-m", "naavik.component_services", "--package", package or ""],
-            cwd=repository, env=_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=self._errors, start_new_session=True)    # Ctrl-C is for the caller; input ending ends it
-        self._pending = b""
-        #: How many questions it answered.
-        self.answered = 0
+            [sys.executable, "-m", "naavik.component_services", "--base", str(theirs.fileno())],
+            cwd=repository, env=_environment(), stdin=subprocess.DEVNULL, stdout=self._output,
+            stderr=self._output, pass_fds=[theirs.fileno()], start_new_session=True)
+        theirs.close()
+        self._replies = self._control.makefile("rb")
+        self._lock = threading.Lock()
+        #: How many components processes it forked.
+        self.forked = 0
 
     @property
     def running(self) -> bool:
         return self._process.poll() is None
 
+    def fork(self, status_path: str, questions_socket: socket.socket, errors: int) -> int:
+        """A new components process answering on `questions_socket`
+        (standard error: `errors`; exit status written to `status_path`):
+        its pid. BaseUnavailable when the base cannot fork it."""
+        reply = self._request({"fork": status_path}, [questions_socket.fileno(), errors])
+        self.forked += 1
+        return reply["pid"]
+
+    def end(self, pid: int) -> None:
+        """End its components process `pid`."""
+        self._request({"end": pid}, [])
+
+    def _request(self, request: dict, descriptors: list[int]) -> dict:
+        with self._lock:
+            try:
+                self._control.settimeout(BASE_START_TIMEOUT)
+                socket.send_fds(self._control, [json.dumps(request).encode() + b"\n"], descriptors)
+                line = self._replies.readline()
+            except OSError as error:        # socket.timeout too
+                raise BaseUnavailable(f"the base process did not answer: {error}") from None
+            if not line:
+                raise BaseUnavailable(f"the base process ended: {self._last_output()}")
+            return json.loads(line)
+
+    def _last_output(self) -> str:
+        try:
+            status = self._process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            status = None
+        self._output.seek(0)
+        lines = self._output.read().decode(errors="replace").strip().splitlines()
+        return lines[-1] if lines else f"exit status {status}"
+
+    def close(self) -> None:
+        """End it (its socket ends; ended if it does not stop by itself).
+        Its components processes are ended first by their callers."""
+        with self._lock:
+            for stream in (self._replies, self._control):
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+        try:
+            self._process.wait(timeout=STOP_GRACE)
+        except subprocess.TimeoutExpired:
+            self._process.kill()
+            self._process.wait()
+        self._output.close()
+        shutil.rmtree(self._folder, ignore_errors=True)
+
+
+class ComponentsProcess:
+    """One running components process and the code state it started with.
+    Its standard error goes to a file, read when it fails. How it was
+    started (`StartedComponentsProcess`, `ForkedComponentsProcess`) gives
+    how it is written to, read from, and ended."""
+
+    def __init__(self, package: str | None, code_state: str):
+        self.package, self.code_state = package, code_state
+        self.lock = threading.Lock()
+        self._folder = tempfile.mkdtemp(prefix="naavik-components-")
+        self._errors = open(os.path.join(self._folder, "stderr"), "w+b")
+        self._pending = b""
+        #: How many questions it answered.
+        self.answered = 0
+
+    # -- how it was started ------------------------------------------------------------------
+
+    def _send(self, data: bytes) -> None:
+        raise NotImplementedError
+
+    def _output(self) -> int:
+        """The file descriptor its answers are read from."""
+        raise NotImplementedError
+
+    def _exit_status(self, wait: float) -> int | None:
+        """Its exit status, waiting up to `wait` s for it to end; None
+        while it runs."""
+        raise NotImplementedError
+
+    def _stop(self) -> None:
+        """End it: its input ends; ended if it does not stop by itself."""
+        raise NotImplementedError
+
+    # -- the same for each --------------------------------------------------------------------
+
+    @property
+    def running(self) -> bool:
+        return self._exit_status(0) is None
+
     def ask(self, request: Mapping, timeout: float) -> dict:
         """Its answer to `request`; ServiceTimeout after `timeout` s (it is
         ended), ServiceFailed when it ends without one."""
         try:
-            self._process.stdin.write(json.dumps(request, sort_keys=True).encode() + b"\n")
-            self._process.stdin.flush()
-        except (BrokenPipeError, OSError):
+            self._send(json.dumps(request, sort_keys=True).encode() + b"\n")
+        except OSError:
             raise ServiceFailed(self._reason()) from None
         line = self._line(timeout)
         self.answered += 1
@@ -92,7 +204,7 @@ class ComponentsProcess:
 
     def _line(self, timeout: float) -> bytes:
         deadline = time.monotonic() + timeout
-        output = self._process.stdout.fileno()
+        output = self._output()
         with selectors.DefaultSelector() as selector:
             selector.register(output, selectors.EVENT_READ)
             while b"\n" not in self._pending:
@@ -100,7 +212,10 @@ class ComponentsProcess:
                 if remaining <= 0 or not selector.select(remaining):
                     self.close()
                     raise ServiceTimeout()
-                chunk = os.read(output, 1 << 16)
+                try:
+                    chunk = os.read(output, 1 << 16)
+                except ConnectionResetError:    # it ended with our question unread
+                    chunk = b""
                 if not chunk:
                     raise ServiceFailed(self._reason())
                 self._pending += chunk
@@ -108,31 +223,107 @@ class ComponentsProcess:
         return line
 
     def _reason(self) -> str:
-        try:
-            status = self._process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            self.close()
-            status = self._process.returncode
+        status = self._exit_status(5)
+        if status is None:
+            self._stop()
+            status = self._exit_status(5)
         self._errors.seek(0)
         lines = self._errors.read().decode(errors="replace").strip().splitlines()
         return lines[-1] if lines else f"exit status {status}"
 
     def close(self) -> None:
-        """End it (its input ends; ended if it does not stop by itself)."""
-        if self._process.poll() is None:
-            try:
-                self._process.stdin.close()
-                self._process.wait(timeout=2)
-            except (OSError, subprocess.TimeoutExpired):
-                self._process.kill()
-                self._process.wait()
+        """End it and remove its files."""
+        if self._exit_status(0) is None:
+            self._stop()
+        self._errors.close()
+        shutil.rmtree(self._folder, ignore_errors=True)
+
+
+class StartedComponentsProcess(ComponentsProcess):
+    """A components process started by itself (`python -m
+    naavik.component_services --package PACKAGE`, in the repository)."""
+
+    def __init__(self, repository: Path, package: str | None, code_state: str):
+        super().__init__(package, code_state)
+        self._process = subprocess.Popen(
+            [sys.executable, "-m", "naavik.component_services", "--package", package or ""],
+            cwd=repository, env=_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=self._errors, start_new_session=True)    # Ctrl-C is for the caller; input ending ends it
+
+    def _send(self, data: bytes) -> None:
+        self._process.stdin.write(data)
+        self._process.stdin.flush()
+
+    def _output(self) -> int:
+        return self._process.stdout.fileno()
+
+    def _exit_status(self, wait: float) -> int | None:
+        try:
+            return self._process.wait(timeout=wait) if wait else self._process.poll()
+        except subprocess.TimeoutExpired:
+            return None
+
+    def _stop(self) -> None:
+        try:
+            self._process.stdin.close()
+            self._process.wait(timeout=STOP_GRACE)
+        except (OSError, subprocess.TimeoutExpired):
+            self._process.kill()
+            self._process.wait()
         for stream in (self._process.stdin, self._process.stdout):
             try:
                 stream.close()
             except OSError:
                 pass
-        self._errors.close()
-        shutil.rmtree(self._folder, ignore_errors=True)
+
+
+class ForkedComponentsProcess(ComponentsProcess):
+    """A components process forked from the base process; it answers on a
+    socket, and the base writes its exit status to a file once it ends."""
+
+    def __init__(self, base: BaseProcess, package: str | None, code_state: str):
+        super().__init__(package, code_state)
+        self._base = base
+        self._status = os.path.join(self._folder, "status")
+        self._socket, theirs = socket.socketpair()
+        try:
+            self.pid = base.fork(self._status, theirs, self._errors.fileno())
+        except BaseException:
+            self._socket.close()
+            self._errors.close()
+            shutil.rmtree(self._folder, ignore_errors=True)
+            raise
+        finally:
+            theirs.close()
+
+    def _send(self, data: bytes) -> None:
+        self._socket.sendall(data)
+
+    def _output(self) -> int:
+        return self._socket.fileno()
+
+    def _exit_status(self, wait: float) -> int | None:
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                return int(Path(self._status).read_text())
+            except FileNotFoundError:
+                if time.monotonic() >= deadline:
+                    return None
+                time.sleep(0.02)
+
+    def _stop(self) -> None:
+        try:
+            self._socket.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+        if self._exit_status(STOP_GRACE) is None:
+            try:
+                self._base.end(self.pid)
+            except BaseUnavailable:
+                pass                    # the base is gone; so is the socket's other end once it ends
+            self._exit_status(STOP_GRACE)
+        self._socket.close()
 
 
 class ComponentServices:
@@ -143,6 +334,14 @@ class ComponentServices:
         self.repository = Path(repository).resolve()
         self._lock = threading.Lock()
         self._processes: dict[str | None, ComponentsProcess] = {}
+        self._base: BaseProcess | None = None
+        self._forks = FORKS
+
+    def start(self) -> None:
+        """Start the base process now (it imports naavik meanwhile), so the
+        first question waits less."""
+        with self._lock:
+            self._running_base()
 
     def ask(self, request: Mapping, *, code_state: str, timeout: float) -> dict:
         """The answer to `request` (`questions.answer`'s shape) with the
@@ -177,8 +376,32 @@ class ComponentServices:
                 process.close()
                 process = None
             if process is None:
-                process = self._processes[package] = ComponentsProcess(self.repository, package, code_state)
+                process = self._processes[package] = self._new_process(package, code_state)
             return process
+
+    def _new_process(self, package: str | None, code_state: str) -> ComponentsProcess:
+        while (base := self._running_base()) is not None:
+            try:
+                return ForkedComponentsProcess(base, package, code_state)
+            except BaseUnavailable as failure:
+                self._base = None
+                base.close()
+                if base.forked:         # it had worked: a new one is started
+                    continue
+                print(f"naavik.component_services: {failure}; starting each components process "
+                      "by itself from now on", file=sys.stderr, flush=True)
+                self._forks = False
+        return StartedComponentsProcess(self.repository, package, code_state)
+
+    def _running_base(self) -> BaseProcess | None:
+        if not self._forks:
+            return None
+        if self._base is not None and not self._base.running:
+            self._base.close()
+            self._base = None
+        if self._base is None:
+            self._base = BaseProcess(self.repository)
+        return self._base
 
     def _forget(self, process: ComponentsProcess) -> None:
         with self._lock:
@@ -187,12 +410,15 @@ class ComponentServices:
         process.close()
 
     def close(self) -> None:
-        """End every components process."""
+        """End every components process and the base process."""
         with self._lock:
             processes, self._processes = list(self._processes.values()), {}
+            base, self._base = self._base, None
         for process in processes:
             with process.lock:
                 process.close()
+        if base is not None:
+            base.close()
 
 
 _services: dict[Path, ComponentServices] = {}
