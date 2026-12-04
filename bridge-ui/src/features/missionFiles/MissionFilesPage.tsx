@@ -20,7 +20,8 @@ import { LoadOlder, useRecent } from "../../ui/recent";
 import { newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
 import { OperationAction } from "../operations/OperationAction";
-import { AdvancedFields, JobFields, MissionFields, RecipeSessions, RemoveResource } from "./MissionParts";
+import { CODE } from "../sessions/LaunchSession";
+import { AdvancedFields, JobFields, MissionFields, RecipeSessions, ResourceFields } from "./MissionParts";
 import {
   addressKey,
   addressLabel,
@@ -41,7 +42,6 @@ import {
   valuesOf,
   valuesText,
   valueText,
-  withPerExperiment,
   withRecipeAdded,
   withRecipeKey,
   withRecipeRemoved,
@@ -191,35 +191,20 @@ function Rows({ job, index, field, rows, places, problems, change }: {
   );
 }
 
-function JobForm({ name, mission, places, problems, change }: {
+function JobForm({ name, mission, slurm, places, problems, change }: {
   name: string;
+  slurm: boolean | null;
   mission: Mission;
   places: MissionAddress[];
   problems: Problem[];
   change: Change;
 }) {
   const job = jobsOf(mission).find(([found]) => found === name)?.[1] ?? {};
-  const resources = job.per_experiment ?? {};
   return (
     <Paper withBorder p="sm" aria-label={`Job ${name}`}>
       <Stack gap="sm">
-        <JobFields name={name} job={job} change={change} />
-        <Group gap="xs" aria-label={`Each experiment of ${name} gets`}>
-          {Object.entries(resources).map(([key, value]) => (
-            <TextInput
-              key={key}
-              size="xs"
-              w={110}
-              label={key}
-              rightSection={<RemoveResource job={name} resource={key} change={change} />}
-              defaultValue={valueText(value)}
-              onChange={(event) => {
-                const text = event.currentTarget.value;
-                change((current) => withPerExperiment(current, name, key, valueOf(text)));
-              }}
-            />
-          ))}
-        </Group>
+        <JobFields name={name} change={change} />
+        <ResourceFields name={name} job={job} slurm={slurm} change={change} />
         <Problems problems={problemsAt(problems, ["jobs", name, "per_experiment"], true)} />
         {recipesOf(job).map((recipe, index, recipes) => (
           <Paper key={`${index}:${recipes.length}`} withBorder p="xs" aria-label={`Recipe ${index + 1} in ${name}`}>
@@ -314,17 +299,27 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
     { params: { path: { path: baseFile ?? "" } } },
     { enabled: baseFile !== null },
   );
+  // The default host is not in the list by role; what a launch would use says it.
+  const defaults = useDomain(
+    "/api/v1/launch-defaults/{path}",
+    { params: { path: { path: baseFile ?? "" } } },
+    { enabled: baseFile !== null && host === null },
+  );
+  const scheduler = host === null ? defaults.data?.scheduler : hosts.data?.items.find((item) => item.name === host)?.scheduler;
+  const slurm = scheduler ? scheduler === "slurm" : null;
   const places = useMemo(() => (addresses.data?.places ?? []).map((place) => place.address), [addresses.data]);
-  const draft = useMemo(() => ({ path, mission, host }), [path, mission, host]);
+  // Null: as `code_to_run` says.
+  const [codeFrom, setCodeFrom] = useState<keyof typeof CODE | null>(null);
+  const draft = useMemo(
+    () => ({ path, mission, host, ...(codeFrom ? { code_from: codeFrom } : {}) }),
+    [path, mission, host, codeFrom],
+  );
   const settled = useDebounced(draft, PREVIEW_AFTER_MS);
   const preview = useDomainPost("/api/v1/mission-files/preview", settled);
   const problems = preview.data?.problems ?? [];
   const save = useDomainChange("/api/v1/mission-files");
   const unsaved = !saved || saved.path !== path || JSON.stringify(saved.mission) !== JSON.stringify(mission);
-  const blocking = problems.filter((problem) => !launchOnly(problem));
-  // Only uncommitted work keeps it from launching: a snapshot of the working tree runs it.
-  const uncommitted = problems.length > 0 && blocking.length === 0;
-  const snapshotHost = preview.data?.code_from === "working_tree";
+  const runs = preview.data?.code_from;
   const unplaced = problems.filter((problem) => !problem.location?.path?.length);
   const onSave = () =>
     save.mutate(
@@ -359,6 +354,15 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
             its checkpoints were written on host <Code>{suggestedHost}</Code>, which the hosts file no longer lists
           </Text>
         )}
+        <Select
+          label="Code to run"
+          placeholder={runs ? `${CODE[runs]} (code_to_run)` : "as code_to_run says"}
+          clearable
+          w={260}
+          data={Object.entries(CODE).map(([value, label]) => ({ value, label }))}
+          value={codeFrom}
+          onChange={(value) => setCodeFrom(value as keyof typeof CODE | null)}
+        />
         <Button onClick={onSave} loading={save.isPending} disabled={!unsaved}>
           {saved && saved.path !== path ? "Save as" : "Save"}
         </Button>
@@ -367,32 +371,25 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
             kind="launch"
             label="Launch"
             variant="filled"
-            request={{ mission_file: saved.path, host }}
+            request={{ mission_file: saved.path, host, ...(codeFrom ? { code_from: codeFrom } : {}) }}
             disabled={unsaved || problems.length > 0}
-          />
-        )}
-        {saved && uncommitted && !snapshotHost && (
-          <OperationAction
-            kind="launch"
-            label="Launch a snapshot"
-            request={{ mission_file: saved.path, host, code_from: "working_tree" }}
-            disabled={unsaved}
           />
         )}
       </Group>
       {save.error && <ErrorPanel error={save.error} title="Not saved" />}
-      {saved && !unsaved && problems.some(launchOnly) && blocking.length === 0 && (
-        <Alert color="yellow" title="Commit it to launch it, or launch a snapshot">
+      {saved && !unsaved && problems.some(launchOnly) && (
+        <Alert color="yellow" title="Commit it to launch it, or run the working tree">
           <Text size="sm">
             Saved as <Code>{saved.path}</Code>. A mission runs an exact commit: commit the file (and any other change) in
-            the repository, then Launch. Or <b>Launch a snapshot</b>: the working tree as it is, taken as a commit on HEAD
-            (your branch and files untouched) and kept as <Code>refs/naavik/snapshots/MISSION</Code>.
+            the repository, then Launch. Or pick <b>the working tree</b> in <b>Code to run</b>: the working tree as it is,
+            taken as a commit on HEAD (your branch and files untouched) and kept
+            as <Code>refs/naavik/snapshots/MISSION</Code>.
           </Text>
         </Alert>
       )}
-      {saved && !unsaved && snapshotHost && (
+      {saved && !unsaved && runs === "working_tree" && (
         <Text size="sm" c="dimmed" aria-label="How it runs the code">
-          A launch runs the working tree as it is (<Code>code_to_run</Code>):{" "}
+          A launch runs the working tree as it is ({codeFrom ? "picked here" : <Code>code_to_run</Code>}):{" "}
           {preview.data?.snapshot ?? "nothing uncommitted, so HEAD itself"}
         </Text>
       )}
@@ -401,7 +398,7 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
       <Problems problems={[...problemsAt(problems, ["name"], true), ...problemsAt(problems, ["note"], true)]} />
       <AfterField mission={mission} problems={problems} change={change} />
       {jobsOf(mission).map(([name]) => (
-        <JobForm key={name} name={name} mission={mission} places={places} problems={problems} change={change} />
+        <JobForm key={name} name={name} mission={mission} slurm={slurm} places={places} problems={problems} change={change} />
       ))}
       <Group>
         <Button size="xs" variant="light" onClick={() => change((current) => withJobAdded(current))}>

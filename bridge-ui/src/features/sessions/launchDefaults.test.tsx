@@ -44,7 +44,7 @@ test("the values that apply are shown with who says them, and follow the host ch
   expect(await dialog.findByPlaceholderText("box")).toBeTruthy();
   expect(dialog.getAllByText("the project file's earlier quick_run_defaults").length > 0).toBeTruthy();
   expect((dialog.getByLabelText("GPUs") as HTMLInputElement).placeholder).toBe("1");
-  expect((dialog.getByLabelText("Walltime") as HTMLInputElement).placeholder).toBe("no limit");
+  expect(dialog.getByText("no limit")).toBeTruthy();
   expect(dialog.getByPlaceholderText("the commit")).toBeTruthy();
   expect(dialog.getByText("Also: 4 CPUs, memory no limit")).toBeTruthy();
 

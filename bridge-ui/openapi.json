@@ -6715,6 +6715,17 @@
               }
             ],
             "title": "Blocked By"
+          },
+          "log": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log"
           }
         },
         "type": "object",
@@ -6729,7 +6740,8 @@
           "in_queue",
           "waiting",
           "config_file",
-          "blocked_by"
+          "blocked_by",
+          "log"
         ],
         "title": "ExperimentState",
         "description": "How one experiment, or setup step, stands (`services.status.Row`)."
@@ -8632,6 +8644,17 @@
             ],
             "title": "Problem"
           },
+          "launch_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Launch Notice"
+          },
           "attempts": {
             "items": {
               "additionalProperties": true,
@@ -8670,6 +8693,7 @@
           "active",
           "experiment_states",
           "problem",
+          "launch_notice",
           "attempts",
           "campaign"
         ],

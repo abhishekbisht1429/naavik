@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 from pathlib import Path
@@ -175,6 +176,23 @@ def test_the_conda_the_host_names_is_the_one_used(launch, machine, tmp_path, mon
     line = never_started(mission, "setup", "no such channel")
     assert "conda create failed (exit 4)" in line
     assert asked.read_text().split() == ["run", "create"]
+
+
+@pytest.mark.parametrize("packages, asked_for", [
+    ([], "pip"), (["pip=25"], "pip=25"), (["conda-forge::Pip >=25"], "conda-forge::Pip >=25"), (["pipx=1"], "pip"),
+])
+def test_a_conda_environment_has_pip_though_conda_does_not_add_it(launch, machine, tmp_path, packages, asked_for):
+    asked = tmp_path / "asked"
+    stand_in(machine[0], "conda", f"""if [ "$1" = run ]; then type -P python3; exit 0; fi
+printf '%s\\n' "$@" > {asked}
+while [ "$1" != -p ]; do shift; done
+mkdir -p "$2/bin"
+printf '#!/bin/sh\\necho "installing with $*" >&2; exit 7\\n' > "$2/bin/python"
+chmod +x "$2/bin/python\"""")
+    never_started(launch({**CONDA, "conda_packages": packages}), "setup", "installing with -m pip")
+    lines = asked.read_text().splitlines()
+    assert "python=3.12" in lines and lines.count(asked_for) == 1
+    assert sum(re.match(r"(.*::)?pip\b(?!x)", line, re.IGNORECASE) is not None for line in lines) == 1   # asked for once
 
 
 def test_the_conda_the_host_names_is_not_there(launch, tmp_path):

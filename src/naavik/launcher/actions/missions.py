@@ -715,7 +715,8 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
     summary) -> bool` decides whether to submit (None: unless the uploads
     are over the host's limit, `submit.within_upload_limit`). An error (and an
     interrupt) raised once the receipt exists carries it as `.receipt`.
-    Cancelled, it stops before staging, at the review, or before an upload
+    Cancelled, it stops before staging, at the review, before an upload, or
+    while a step runs on the login node, which is stopped
     (OperationCancelled, the receipt saying so); once a job is submitted it
     runs to the end, as an interrupt does."""
     from naavik.launcher.remote.runtime import current_process_owner
@@ -758,7 +759,7 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
         executor=ports["executor"], submitter=ports["submitter"],
         transfer=ports["transfer"], probe=ports["probe"], owner=current_process_owner(),
         upload_limit=profile.upload_limit, review=_told(review, report), progress=report.progress,
-        cancellation=cancellation, after=tuple(ref for item in after for ref in item.jobs),
+        cancellation=cancellation, holder=report.client, created=lambda receipt: report.mission(receipt.data["batch_id"]), after=tuple(ref for item in after for ref in item.jobs),
         receipt_info={
             **target_of_profile(profile).receipt_fields(),
             **snapshot_info,

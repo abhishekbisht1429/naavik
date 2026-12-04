@@ -16,10 +16,11 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Literal
 
 from naavik import events
 from naavik.launcher.errors import HpcError
-from naavik.launcher.services.file_lock import FileLock
+from naavik.launcher.services.file_lock import FileLock, look
 
 LOCK_FILE = "lock"
 MISSION_EVENTS_FILE = "events.jsonl"
@@ -39,6 +40,28 @@ def mission_files_dir(receipt_path: str | os.PathLike) -> Path:
 def mission_event_store(receipt_path: str | os.PathLike) -> events.FileStore:
     """The mission's events (read them with `events.EventReader`)."""
     return events.FileStore(mission_files_dir(receipt_path) / MISSION_EVENTS_FILE)
+
+
+#: How a launch that has not recorded its end stands: `unknown` when that
+#: cannot be told from here (launched from another machine or container).
+LaunchState = Literal["running", "interrupted", "unknown"]
+
+
+def launch_state(receipt_path: str | os.PathLike) -> LaunchState:
+    """Whether the launch of a mission whose receipt says `submitting` still
+    runs: it holds the mission lock until it ends, so a receipt read after
+    this and still `submitting` is the launch's as told here."""
+    seen = look(mission_files_dir(receipt_path) / LOCK_FILE)
+    if seen.state == "held":
+        return "running" if seen.holder.get("operation") == "launch" else "interrupted"
+    return "interrupted" if seen.state == "free" else "unknown"
+
+
+def last_launch_line(receipt_path: str | os.PathLike) -> str | None:
+    """The last thing the mission's launch said it was doing, when its
+    events are here."""
+    found = events.EventReader(mission_event_store(receipt_path)).snapshot().get("mission.launch_progress")
+    return found.data["text"] if found is not None else None
 
 
 class MissionLock:
@@ -93,5 +116,5 @@ def _describe(held_by: str) -> str:
         return "another operation"
 
 
-__all__ = ["LOCK_FILE", "MISSION_EVENTS_FILE", "MissionLock", "MissionLocked",
+__all__ = ["LOCK_FILE", "MISSION_EVENTS_FILE", "LaunchState", "MissionLock", "MissionLocked", "last_launch_line", "launch_state",
            "mission_event_store", "mission_files_dir"]

@@ -2,7 +2,7 @@
 exists: lease, build, install, `pip check`, preflight, record, marker.
 
 Never imported or run from the package: `bootstrap.render_bootstrap`
-bundles it with `runtime`, `lease`, and `preflight` into one standard-library
+bundles it with `runtime`, `lease`, `preflight`, and `login_step` into one standard-library
 file (Python 3.8 syntax) and defines `PROTOCOL_VERSION`. Imports from this
 package must stay on single lines; the bundler removes them.
 """
@@ -10,6 +10,8 @@ package must stay on single lines; the bundler removes them.
 import argparse
 import json
 import os
+import re
+import signal
 import subprocess
 import sys
 import time
@@ -17,10 +19,15 @@ import time
 from naavik.launcher.remote.runtime import StdlibFilesystem, current_owner, owner_probe
 from naavik.launcher.remote.lease import Lease, check_marker, write_marker
 from naavik.launcher.remote.preflight import compare
+from naavik.launcher.remote.login_step import start
 
 
 class SetupFailed(Exception):
     pass
+
+
+def _terminated(signum, frame):
+    raise SetupFailed("stopped (SIGTERM)")
 
 
 def log(message):
@@ -42,6 +49,13 @@ def _run(argv, what, capture=False):
     return result
 
 
+def _with_pip(conda_packages):
+    """`conda_packages` and pip, which installs the requirements: conda adds
+    it with Python only when its configuration says so."""
+    named = [re.split(r"[^A-Za-z0-9_.-]", package.strip().rpartition("::")[2])[0] for package in conda_packages]
+    return list(conda_packages) + ([] if "pip" in [name.lower() for name in named] else ["pip"])
+
+
 def build_environment(environment, source_dir):
     location = environment["location"]
     log("creating the {} environment at {}".format(environment["backend"], location))
@@ -49,7 +63,7 @@ def build_environment(environment, source_dir):
         # (A plan from before hosts could say where conda is has none.)
         _run([environment.get("conda_executable") or "conda", "create", "--yes", "--quiet", "-p", location, "-c", "conda-forge",
               "--override-channels", "python={}".format(environment["python"])]
-             + list(environment["conda_packages"]), "conda create")
+             + _with_pip(environment["conda_packages"]), "conda create")
     else:
         _run([sys.executable, "-m", "venv", location], "venv")
     python = os.path.join(location, "bin", "python")
@@ -82,7 +96,11 @@ def run_preflight(plan, plan_path, python, source_dir):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="bootstrap.py")
     parser.add_argument("--plan", required=True)
+    parser.add_argument("--detach", nargs=2, metavar=("DIRECTORY", "LOG"),
+                        help="run detached: see login_step.py")
     args = parser.parse_args(argv)
+    if args.detach:
+        return start([sys.executable, os.path.abspath(__file__), "--plan", args.plan], *args.detach)
     with open(args.plan) as handle:
         plan = json.load(handle)
     environment = plan["environment"]
@@ -98,6 +116,8 @@ def main(argv=None):
         "status": None, "error": None, "facts": None,
     }
     status = 1
+    # Told to stop, it releases its lease and records it.
+    previous = signal.signal(signal.SIGTERM, _terminated)
     try:
         if plan["protocol_version"] != PROTOCOL_VERSION:  # noqa: F821 (set by the bundler)
             raise SetupFailed("this bootstrap speaks execution protocol {} but the plan "
@@ -130,6 +150,8 @@ def main(argv=None):
         record["status"] = "failed"
         record["error"] = "{}: {}".format(type(error).__name__, error)
         log("FAILED: " + record["error"])
+    finally:
+        signal.signal(signal.SIGTERM, previous)
     record["duration_seconds"] = round(time.time() - started, 3)
     filesystem.write(batch_dir + "/nodes/setup/record.json",
                      (json.dumps(record, indent=2, sort_keys=True) + "\n").encode())

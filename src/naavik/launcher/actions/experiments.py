@@ -175,7 +175,7 @@ def resume_experiments(plan: ResumePlan, *, report: Reporter,
 
     check(cancellation, "resuming")
     operation = "extend" if plan.attempt.overrides else "resume"
-    with MissionLock(plan.receipt_path, operation=operation) as lock:
+    with MissionLock(plan.receipt_path, operation=operation, holder=report.client) as lock:
         plan = _prepared_again(plan, report)
         check(cancellation, "submitting the attempt")
         ended = sorted(plan.chosen, key=lambda candidate: candidate.task)
@@ -260,7 +260,7 @@ def cancel_jobs(plan: CancelPlan, *, report: Reporter,
 
     check(cancellation, "cancelling the jobs")
     outcomes = []
-    with MissionLock(plan.receipt_path, operation="cancel") as lock:
+    with MissionLock(plan.receipt_path, operation="cancel", holder=report.client) as lock:
         plan = _prepared_again(plan, report)
         receipt = Receipt(str(plan.receipt_path), plan.receipt)
         receipt.mirror_to(plan.ports.filesystem, f"{plan.receipt['batch_dir']}/receipt.json")
@@ -531,8 +531,8 @@ class ExperimentStep:
 
     #: Its state (`services.status.Row`), with its record.
     row: Any
-    #: Its log, relative to the mission's directory; None when it did not
-    #: run as a job.
+    #: Its log, relative to the mission's directory; None when it has
+    #: none (`services.control.step_log`).
     log: str | None
 
     @property

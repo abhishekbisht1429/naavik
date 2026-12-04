@@ -2,7 +2,8 @@
 
 A task's job in an attempt is the group's job (attempt 1) or a resumed
 attempt's job that ran it; its log is `logs/<group>/<job>_<index>.out` and a
-step's (setup, prepare) is `logs/<step>/<job>.out`, on every scheduler.
+step's (setup, prepare) is `logs/<step>/<job>.out`, on every scheduler, or
+`logs/<step>/login.out` when it ran on the login node.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from dataclasses import dataclass
 
 from naavik.launcher.errors import HpcError, NotFound
 from naavik.launcher.services.resume import task_index
-from naavik.launcher.services.status import expand_ranges
+from naavik.launcher.services.status import expand_ranges, step_log
 
 
 @dataclass(frozen=True)
@@ -57,13 +58,6 @@ def _steps(receipt: dict) -> dict[str, dict]:
 
 
 # logs ----------------------------------------------------------------------------------
-
-
-def step_log(receipt: dict, name: str) -> str | None:
-    """The log of step `name`, relative to the batch directory; None when it
-    did not run as a job."""
-    ref = _steps(receipt)[name].get("job_ref")
-    return f"logs/{name}/{ref}.out" if ref else None
 
 
 def log_path(receipt: dict, tables: dict[str, str], name: str, attempt: int | None = None) -> str:

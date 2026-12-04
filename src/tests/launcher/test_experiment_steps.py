@@ -25,9 +25,9 @@ def steps(hosts, api, tmp_path):  # noqa: F811
     return read
 
 
-def test_a_step_built_on_the_login_node_has_its_record_and_no_log(steps):
+def test_a_step_built_on_the_login_node_has_its_record_and_log(steps):
     (setup,) = steps()
-    assert (setup["step"]["name"], setup["step"]["state"], setup["log"]) == ("setup", "built", None)
+    assert (setup["step"]["name"], setup["step"]["state"], setup["log"]) == ("setup", "built", "logs/setup/login.out")
     assert setup["record"]["status"] == "built"
 
 
@@ -41,7 +41,7 @@ def test_steps_come_in_the_order_they_run_each_once(steps):
 
     found = steps(change)
     assert [item["step"]["name"] for item in found] == ["setup", "prepare-b", "prepare-a"]
-    assert [item["log"] for item in found] == [None, "logs/prepare-b/2.out", "logs/prepare-a/1.out"]
+    assert [item["log"] for item in found] == ["logs/setup/login.out", "logs/prepare-b/2.out", "logs/prepare-a/1.out"]
     assert found[1]["record"] is None
 
 

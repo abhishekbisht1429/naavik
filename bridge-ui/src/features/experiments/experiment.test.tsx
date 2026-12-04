@@ -18,7 +18,7 @@ const BASE = `/api/v1/missions/m/experiments/${NAME}`;
 function state(name: string, more: Partial<Model<"ExperimentState">> = {}): Model<"ExperimentState"> {
   return {
     name, values: "", variant: null, state: "done", detail: "", attempt: null, live: false, in_queue: false,
-    waiting: null, config_file: null, blocked_by: null, ...more,
+    waiting: null, config_file: null, blocked_by: null, log: null, ...more,
   };
 }
 
@@ -92,7 +92,7 @@ test("its stages are shown in order with their states, each opening its own log"
   await waitFor(() => expect(outputs().at(-1)!.pathname).toBe(`${BASE}/output`));
   expect(outputs().at(-1)!.searchParams.get("attempt")).toBe("2");
   fireEvent.click(within(stages).getByRole("button", { name: /^Prepare-d/ }));
-  expect(await screen.findByText("it did not run as a job: it has no log")).toBeTruthy();
+  expect(await screen.findByText("it has no log")).toBeTruthy();
 });
 
 test("an experiment that never started opens on the log of the step that kept it from starting", async () => {

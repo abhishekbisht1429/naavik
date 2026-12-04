@@ -1255,7 +1255,7 @@ test("launching a session asks what it runs with; the choices remembered (not th
   fireEvent.click(within(first.dialog).getByLabelText("Host", { selector: "input" }));
   fireEvent.click(await screen.findByRole("option", { name: "cluster", hidden: true }));
   fireEvent.change(within(first.dialog).getByLabelText("GPUs"), { target: { value: "2" } });
-  fireEvent.change(within(first.dialog).getByLabelText("Walltime"), { target: { value: "02:00:00" } });
+  fireEvent.change(within(first.dialog).getByLabelText("Time limit: hours"), { target: { value: "2" } });
   fireEvent.change(within(first.dialog).getByLabelText("Note"), { target: { value: "a try" } });
   fireEvent.click(within(first.dialog).getByLabelText("Remember these choices"));
   expect(await go(first)).toMatchObject({ host: "cluster", gpus: 2, walltime: "02:00:00", note: "a try", code_from: null, fresh_env: false });

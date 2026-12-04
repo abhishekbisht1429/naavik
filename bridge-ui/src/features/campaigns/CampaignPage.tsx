@@ -120,9 +120,10 @@ const IDLE_REFRESH_MS = 60_000;
 
 type Mission = Model<"Mission">;
 
-/** A launch's state now: from its host, or why it is not known. */
+/** A launch's state now: from its host (or from here alone, while it is launching), or why it is not known. */
 function LaunchState({ launch, live, asking }: { launch: Mission; live: Mission | undefined; asking: boolean }) {
-  if (live?.state) return <StateBadge state={live.state} />;
+  const state = live?.state ?? launch.state;
+  if (state) return <StateBadge state={state} />;
   const why = live?.problem ?? null;
   if (!why && asking) return <Text size="sm" c="dimmed">asking its host…</Text>;
   return (
@@ -187,7 +188,7 @@ function Launches({ campaign }: { campaign: Campaign }) {
   const rows = missions.items;
   const live = new Map(states.items.map((item) => [item.mission, item]));
   const asking = states.isFetching;
-  const group = (active: boolean | null) => rows.filter((row) => (live.get(row.mission)?.active ?? null) === active);
+  const group = (active: boolean | null) => rows.filter((row) => (live.get(row.mission)?.active ?? row.active ?? null) === active);
   const table = (title: string, launches: Mission[]) => launches.length > 0 && <LaunchTable title={title} launches={launches} live={live} asking={asking} />;
   return (
     <Stack gap="lg" aria-label="Launched from this campaign">

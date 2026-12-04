@@ -133,7 +133,13 @@ test("a new mission file from a session file: a vary row picked from its places,
     if (url.pathname === "/api/v1/campaigns") return json([]);
     if (url.pathname === `/api/v1/session-addresses/${BASE}`) return json(ADDRESSES);
     if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [{ name: "cluster", transport: "local", scheduler: "host", problem: null }] });
-    if (url.pathname === "/api/v1/mission-files/preview") return json(previewOf((sent.body as { mission: Mission }).mission));
+    if (url.pathname === "/api/v1/mission-files/preview") {
+      const body = sent.body as { mission: Mission; code_from?: string };
+      const found = previewOf(body.mission);
+      if (body.code_from === "working_tree") return json({ ...found, problems: [], code_from: "working_tree", snapshot: "1 modified" });
+      // The commit has not even the project file: not only its being uncommitted keeps it from launching.
+      return json({ ...found, problems: [...found.problems, { message: "project file 'p.yaml' does not exist", kind: "invalid_value", location: null }] });
+    }
     if (url.pathname === "/api/v1/mission-files" && sent.method === "POST") return json({ path: "missions/base.yaml", sha256: "s1" }, 201);
     return undefined;
   });
@@ -149,7 +155,7 @@ test("a new mission file from a session file: a vary row picked from its places,
   expect(screen.getByText("missions/base.yaml is not committed")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  expect(await screen.findByText("Commit it to launch it, or launch a snapshot")).toBeTruthy();
+  expect(await screen.findByText("Commit it to launch it, or run the working tree")).toBeTruthy();
   const saved = bridge.sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/mission-files");
   const body = saved?.body as { path: string; mission: Mission; expected_sha256: string | null };
   expect(body.path).toBe("missions/base.yaml");
@@ -157,8 +163,12 @@ test("a new mission file from a session file: a vary row picked from its places,
   expect(firstRecipe(body.mission).vary).toEqual([{ path: ["session_config", "rng_seed"], values: [1, 2, 3] }]);
   expect(screen.getByRole("button", { name: "Launch" })).toHaveProperty("disabled", true);
 
-  // Uncommitted work launches as a snapshot of the working tree.
-  fireEvent.click(screen.getByRole("button", { name: "Launch a snapshot" }));
+  // The working tree picked: it is checked, and launched, as a snapshot.
+  fireEvent.click(screen.getByRole("combobox", { name: "Code to run" }));
+  fireEvent.click(await screen.findByRole("option", { name: "the working tree, as a snapshot", hidden: true }));
+  expect((await screen.findByLabelText("How it runs the code", {}, { timeout: 3000 })).textContent).toContain("picked here");
+  expect(screen.queryByText("project file 'p.yaml' does not exist")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Launch" }));
   await waitFor(() => expect(bridge.sent.find((item) => item.url.pathname === "/api/v1/operations/launch/prepare")?.body)
     .toEqual({ mission_file: "missions/base.yaml", host: null, code_from: "working_tree" }));
 });
@@ -178,7 +188,7 @@ test("on a host that runs the working tree, Launch says what its snapshot takes"
   fireEvent.click(await screen.findByRole("button", { name: "Save" }));
   expect((await screen.findByLabelText("How it runs the code")).textContent).toContain(note);
   await waitFor(() => expect(screen.getByRole("button", { name: "Launch" })).toHaveProperty("disabled", false));
-  expect(screen.queryByRole("button", { name: "Launch a snapshot" })).toBeNull();
+  expect(screen.getByRole("combobox", { name: "Code to run" }).getAttribute("placeholder")).toBe("the working tree, as a snapshot (code_to_run)");
 });
 
 test("a vary row the session refuses shows its problem on that row", async () => {

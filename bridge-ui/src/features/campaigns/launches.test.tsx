@@ -75,3 +75,10 @@ test("states that cannot be read leave the launches", async () => {
   expect(await screen.findByText("no hosts file")).toBeTruthy();
   expect(screen.getByRole("link", { name: "a" })).toBeTruthy();
 });
+
+test("a launch still submitting is launching, apart from the ended, before and after its host answers", async () => {
+  const launching = launch("a", { status: "submitting", state: "launching", active: true });
+  await openLaunches(async () => json({ items: [launching], next_cursor: null, warnings: [], unreachable_hosts: [] }));
+  const running = await screen.findByRole("table", { name: "Running or queued" });
+  expect(within(running).getByText("launching")).toBeTruthy();
+});

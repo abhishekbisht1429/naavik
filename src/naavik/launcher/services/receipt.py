@@ -33,6 +33,11 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def receipt_path(directory: str, plan: ExecutionPlan) -> str:
+    """Where the receipt of `plan`'s mission is."""
+    return os.path.join(directory, f"{plan.batch_id}.json")
+
+
 class Receipt:
     def __init__(self, path: str, data: dict):
         self.path = path
@@ -43,7 +48,7 @@ class Receipt:
     def create(cls, directory: str, plan: ExecutionPlan, info: dict | None = None) -> "Receipt":
         """`info`: where the batch came from and went (profile, SSH host,
         manifest, submitting host), for listing batches later."""
-        path = os.path.join(directory, f"{plan.batch_id}.json")
+        path = receipt_path(directory, plan)
         if os.path.exists(path):
             raise FileExistsError(f"a receipt for {plan.batch_id} already exists at {path}")
         receipt = cls(path, {
@@ -118,6 +123,16 @@ class Receipt:
         node = self.node(node_id)
         node["status"], node["job_ref"] = "submitted", job_ref
         self.data["submission_order"].append(node_id)
+        self.save()
+
+    def node_on_login(self, node_id: str, log: str, owner: dict) -> None:
+        """A step that runs on the login node now, detached: its log
+        (relative to the batch directory) and its process there."""
+        self.node(node_id).update(status="running on login", log=log, process=owner)
+        self.save()
+
+    def node_failed(self, node_id: str) -> None:
+        self.node(node_id)["status"] = "failed"
         self.save()
 
     def node_ran(self, node_id: str) -> None:

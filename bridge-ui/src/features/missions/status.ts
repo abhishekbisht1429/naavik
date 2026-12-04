@@ -14,8 +14,16 @@ export function isActive(row: Experiment): boolean {
   return row.in_queue || ACTIVE_STATES.has(row.state);
 }
 
-/** A mission's status, read again while any of its experiments or steps is
- * active: one query, shared by its page and by its notifications. */
+/** Whether the launch may still be submitting it: its experiments come then. */
+const LAUNCHING_STATES = new Set(["launching", "launching_or_interrupted"]);
+
+/** Whether the mission's launch runs, or may. */
+export function launching(mission: Model<"Mission">): boolean {
+  return LAUNCHING_STATES.has(mission.state ?? "");
+}
+
+/** A mission's status, read again while it may be launching or any of its
+ * experiments or steps is active: one query, shared by its page and by its notifications. */
 export function useMissionStatus(mission: string) {
   return useDomain(
     "/api/v1/missions/{mission}",
@@ -23,7 +31,9 @@ export function useMissionStatus(mission: string) {
     {
       refetchInterval: (query) => {
         const data = query.state.data;
-        return data && [...data.experiments, ...data.steps].some(isActive) ? REFRESH_MS : false;
+        if (!data) return false;
+        const changing = launching(data.mission) || [...data.experiments, ...data.steps].some(isActive);
+        return changing ? REFRESH_MS : false;
       },
     },
   );

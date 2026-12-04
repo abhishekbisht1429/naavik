@@ -19,6 +19,8 @@ from datetime import datetime, timedelta, timezone
 
 from naavik.launcher.ports.targets import Target, target_of_receipt
 from naavik.launcher.scheduler import LEGACY_SCHEDULER
+from naavik.launcher.services.mission_lock import last_launch_line, launch_state
+from naavik.launcher.services.receipt import SUBMITTING
 from naavik.launcher.services.status import (
     Row,
     experiment_states,
@@ -28,9 +30,12 @@ from naavik.launcher.services.status import (
     format_rows,
     has_active_jobs,
     is_task,
+    launch_notice,
+    launch_text,
     mission_state,
     summarize,
     task_rows,
+    unsubmitted_state,
 )
 
 _AGE = re.compile(r"\A(\d+)([mhdw])\Z")
@@ -45,6 +50,18 @@ class BatchView:
     rows: list[Row] | None = None    # live per-task rows (`task_rows`)
     problem: str | None = None       # why live state is missing
     unreachable: str | None = None   # the host SSH could not reach, if that is why
+    #: How its launch stands when the receipt does not record its end
+    #: (`mission_lock.LaunchState`); None otherwise. Not known of one whose
+    #: receipt is not here.
+    launch: str | None = None
+    #: Its receipt here; None when there is none.
+    receipt_path: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.receipt.get("status") != SUBMITTING:
+            self.launch = None
+        elif self.launch is None:
+            self.launch = "unknown"
 
     @property
     def batch_id(self) -> str:
@@ -61,13 +78,27 @@ class BatchView:
 
     @property
     def state(self) -> str | None:
-        """How it stands (`status.mission_state`)."""
-        return None if self.rows is None else mission_state(self.receipt, self.rows)
+        """How it stands (`status.mission_state`); while its launch has not
+        recorded its end, known without a live listing."""
+        if self.rows is None:
+            return None if self.launch is None else unsubmitted_state(self.receipt, self.launch)
+        return mission_state(self.receipt, self.rows, self.launch)
 
     @property
     def active(self) -> bool | None:
-        """Whether a job of it is queued or running."""
-        return None if self.rows is None else has_active_jobs(self.rows)
+        """Whether it is launching, or a job of it is queued or running."""
+        if self.launch == "running":
+            return True
+        jobs = None if self.rows is None else has_active_jobs(self.rows)
+        return None if self.launch == "unknown" and not jobs else jobs
+
+    @property
+    def launch_notice(self) -> str | None:
+        """Where an interrupted launch was and what to do (`status.launch_notice`)."""
+        if self.launch not in ("interrupted", "unknown"):
+            return None
+        last = last_launch_line(self.receipt_path) if self.receipt_path else None
+        return launch_notice(self.receipt, self.launch, last)
 
     @property
     def experiment_states(self) -> dict[str, int] | None:
@@ -148,16 +179,22 @@ def load_receipts(directory: str) -> list[BatchView]:
         if not name.endswith(".json") or name.startswith("."):
             continue
         path = os.path.join(directory, name)
+        launch = None
         try:
             with open(path) as handle:
                 receipt = json.load(handle)
+            if isinstance(receipt, dict) and receipt.get("status") == SUBMITTING:
+                # Asked, then read again: one that ended meanwhile is seen ended.
+                launch = launch_state(path)
+                with open(path) as handle:
+                    receipt = json.load(handle)
             problem = receipt_problem(receipt)
             if problem:
                 raise ValueError(f"not a valid receipt ({problem})")
         except (OSError, ValueError) as error:
             receipt = {"batch_id": name[:-len(".json")], "status": "unreadable receipt",
                        "error": f"{path}: {error}", "nodes": {}}
-        views.append(BatchView(receipt, "local"))
+        views.append(BatchView(receipt, "local", launch=launch, receipt_path=path))
     return sort_views(views)
 
 
@@ -187,7 +224,7 @@ def select(views: list[BatchView], *, since: timedelta | None = None, name: str 
            now: datetime | None = None, campaign: str | None = None) -> list[BatchView]:
     """Filter: submitted within `since`; batch name containing `name`;
     launched from the campaign `campaign` (`BatchView.campaign`); only
-    batches with queued or running tasks (`active`, needs live state);
+    batches launching or with queued or running tasks (`active`, needs live state);
     the newest `limit`."""
     now = now or datetime.now(timezone.utc)
     chosen = []
@@ -198,7 +235,7 @@ def select(views: list[BatchView], *, since: timedelta | None = None, name: str 
             continue
         if campaign is not None and view.campaign != campaign:
             continue
-        if active and not has_active_jobs(view.rows or []):
+        if active and not view.active:
             continue
         chosen.append(view)
     return chosen[:limit] if limit else chosen
@@ -264,7 +301,7 @@ def add_live_state(views: list[BatchView], connect, fallback=None) -> None:
                         "; its jobs are still in the queue" if queued else "")
                     continue
                 view.rows = task_rows(receipt, found, live)
-                view.now = summarize(receipt, view.rows)
+                view.now = summarize(receipt, view.rows, view.launch)
             except Exception as error:  # one bad batch does not hide the others
                 view.rows, view.now = None, None
                 view.problem = f"cannot summarize: {type(error).__name__}: {error}"
@@ -278,8 +315,8 @@ def _local_time(view: BatchView) -> str:
     return created.astimezone().strftime("%Y-%m-%d %H:%M") if created else "?"
 
 
-def _submit_text(receipt: dict) -> str:
-    status = receipt.get("status", "?")
+def _submit_text(receipt: dict, launch: str | None) -> str:
+    status = launch_text(receipt, launch)
     error = (receipt.get("error") or "").strip().splitlines()
     attempts = receipt.get("attempts") or []
     if attempts:
@@ -321,7 +358,7 @@ def format_views(views: list[BatchView], *, live: bool, tasks: bool, origins: bo
         if tasks_total is None and view.rows is not None:     # receipts before task_count
             tasks_total = sum(1 for row in view.rows if is_task(row, receipt))
         row = [view.batch_id, _local_time(view), receipt.get("profile") or "?",
-               "?" if tasks_total is None else str(tasks_total), _submit_text(receipt)]
+               "?" if tasks_total is None else str(tasks_total), _submit_text(receipt, view.launch)]
         if origins:
             row.insert(3, "this machine" if view.origin == "local"
                        else receipt.get("submitted_from") or "elsewhere")
@@ -350,7 +387,7 @@ def format_views(views: list[BatchView], *, live: bool, tasks: bool, origins: bo
 
 
 #: Row fields left out of `naavik missions --json`, which keeps its text form.
-_STRUCTURED_ROW_FIELDS = frozenset({"variant", "attempt", "record"})
+_STRUCTURED_ROW_FIELDS = frozenset({"variant", "attempt", "record", "log"})
 
 
 def as_json(views: list[BatchView], *, tasks: bool) -> list[dict]:

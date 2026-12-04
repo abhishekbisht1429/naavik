@@ -230,6 +230,14 @@ def repository_problem(repository: RepositoryReader, code: CodeSource) -> str | 
             "--code-from working_tree (code_to_run says what runs without it)")
 
 
+def _on_disk(repository: RepositoryReader, path: str) -> str:
+    """Said after a file is missing from the commit that runs: that it is
+    there on disk, when it is."""
+    if repository.read_working_tree(path) is None:
+        return ""
+    return "; it is on disk, but not in that commit (not committed, or ignored by git)"
+
+
 def declared_on_disk(repository: RepositoryReader, manifest_path: str,
                      manifest_data: bytes | None = None) -> CodeToRun | None:
     """The `code_to_run` the mission file and its project file declare, as
@@ -322,7 +330,7 @@ def compile_plan(
             project_bytes = repository.read(head, project_path)
             if project_bytes is None:
                 problems.add(f"project file '{project_path}' does not exist at {head[:12]} "
-                             f"(named by {manifest_path}.project_file)")
+                             f"(named by {manifest_path}.project_file){_on_disk(repository, project_path)}")
         problems.raise_if_any()
         project_raw = _load_yaml(project_bytes, project_path, problems)
         problems.raise_if_any()
@@ -667,7 +675,7 @@ def _training_config(path, repository, sha, problems, earlier_form, where="base.
     when it cannot be used). A file in the earlier `sessions: [entry]` form
     adds a note to `earlier_form`."""
     if repository.read(sha, path) is None:
-        problems.add(f"{where} '{path}' does not exist at {sha[:12]}")
+        problems.add(f"{where} '{path}' does not exist at {sha[:12]}{_on_disk(repository, path)}")
         return {}, {}
     # Includes are read at the same commit: the commit is the whole config.
     try:
@@ -732,8 +740,8 @@ def _requirements(manifest, repository, sha, managed, profile, problems, notes) 
         return None
     raw = repository.read(sha, manifest.requirements)
     if raw is None:
-        problems.add(f"python_packages.requirements_file '{manifest.requirements}' does not exist at {sha[:12]}; "
-                     f"`{COMMAND}` makes it")
+        remedy = _on_disk(repository, manifest.requirements) or f"; `{COMMAND}` makes it"
+        problems.add(f"python_packages.requirements_file '{manifest.requirements}' does not exist at {sha[:12]}{remedy}")
         return None
     if reason := out_of_date(raw.decode(), repository.read(sha, PYPROJECT), manifest.python_pin):
         stale = f"{manifest.requirements} is out of date at {sha[:12]}: {reason}; run: {COMMAND}"
@@ -1080,8 +1088,15 @@ def _expand(manifest, session_of, dialect, problems, chosen=None, files_of=None)
     tasks = []
     for group in manifest.groups:
         where = f"jobs.{group.name}"
-        for problem in dialect.check_resources(group.resources, f"{where}.resources"):
-            problems.add(problem)
+        for problem in dialect.check_resources(group.resources, where):
+            # The check names the job, or one of its keys beside per_experiment.
+            at = Location(path=("jobs", group.name), file_in_text=False)
+            if problem.startswith(f"{where}: "):
+                problems.add(f"{where}.per_experiment{problem[len(where):]}", at=at / "per_experiment")
+            elif problem.startswith(f"{where}.scheduler_options"):
+                problems.add(problem, at=at / "scheduler_options")
+            else:
+                problems.add(problem)
         array_index = 0
         for recipe_index, experiment in enumerate(group.experiments):
             e_where = f"{where}.recipes[{experiment.name}]"

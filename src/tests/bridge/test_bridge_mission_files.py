@@ -257,3 +257,15 @@ def test_a_mission_says_the_hosts_file_host_it_was_launched_with(bridge, monkeyp
                   target={"transport": "local", "host": "this-machine"})        # from before receipts said
     (listed,) = [item for item in api.get("/api/v1/missions").json()["items"] if item["mission"] == mission]
     assert listed["launched_with_host"] is None
+
+
+def test_a_project_file_not_committed_is_missing_from_the_commit_and_in_the_snapshot(bridge):
+    api, root = bridge
+    (root / "shared.yaml").write_text((root / sweep((1,))["project_file"]).read_text())
+    draft = {"path": SWEEP, "mission": {**sweep((1,)), "project_file": "shared.yaml"}, "host": "cluster"}
+    api.post("/api/v1/mission-files", json={"path": SWEEP, "mission": draft["mission"]})
+    (problem,) = [item["message"] for item in api.post("/api/v1/mission-files/preview", json=draft).json()["problems"]
+                  if "shared.yaml" in item["message"]]
+    assert "does not exist at" in problem and "it is on disk, but not in that commit" in problem
+    snapshot = api.post("/api/v1/mission-files/preview", json={**draft, "code_from": "working_tree"}).json()
+    assert snapshot["problems"] == [] and snapshot["experiments"]

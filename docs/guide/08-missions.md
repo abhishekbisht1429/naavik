@@ -278,8 +278,9 @@ Then, as forms:
 
 - the mission's `name` and `note`;
 - jobs, added, renamed and removed, each with its `per_experiment` resources
-  (one added or taken away), `max_parallel_experiments` and
-  `stop_grace_period`;
+  first (those the host picked requires are marked; a time limit is picked,
+  or typed as days, hours and minutes), then, optional,
+  `max_parallel_experiments` and `stop_grace_period`;
 - each recipe's sessions: none runs the mission's base, one is written as
   its `config_file`, two or more as its `config_files`;
 - recipes, added and removed, each with its `overrides` (set in each of its
@@ -297,13 +298,13 @@ on the host picked and every problem, each on the row it is about (an
 address the session refuses, for one). **Save** writes the mission file
 (**Save as** under another path); an existing one keeps its comments and
 the text of what you did not change, and is written over only when it is
-as you opened it. A saved file is launched once it is committed: the
-control room never commits, and until then the page says so (**Launch**
-stays off) and offers **Launch a snapshot**, which runs the working tree as
-it is (`naavik launch MISSION_FILE --code-from working_tree`, see
-[Uncommitted work](#uncommitted-work-code_to_run-working_tree)). Where
-`code_to_run` is the working tree already, **Launch** is on and the page says what
-the snapshot takes. Launching runs `naavik launch MISSION_FILE` as the
+as you opened it. **Code to run** picks the commit or the working tree (`--code-from`; empty:
+as `code_to_run` says), and the page checks the one that would run. The commit
+runs a saved file once it is committed: the control room never commits, and
+until then the page says so and **Launch** stays off. With the working tree
+**Launch** runs it as it is (see
+[Uncommitted work](#uncommitted-work-code_to_run-working_tree)), and the page
+says what the snapshot takes. Launching runs `naavik launch MISSION_FILE` as the
 command line does.
 
 **Analysing a mission's checkpoints from the control room.** On a
@@ -794,7 +795,18 @@ no host settings. The `submit` column is how the launch itself ended:
 | `staged (...)` | the mission was prepared but not submitted (declined, or over `confirm_uploads_over`) |
 | `failed (...)` | the launch stopped with an error; jobs already submitted were cancelled |
 | `needs reconciliation (...)` | an `sbatch` had an uncertain outcome; check with the `squeue --name` query in the receipt |
-| `submitting` | `launch` was killed before it could record an outcome |
+| `launching` | `launch` is still running: building, staging, uploading, submitting |
+| `submit interrupted` | `launch` ended before it could record an outcome (killed, or an unexpected error) |
+| `launching or interrupted` | one of these two; which cannot be told from here |
+
+A launch holds its mission's lock until it ends, and that is read from
+Linux's list of locks (`/proc/locks`), never by taking the lock. So it is
+known only on the machine, and in the container, the launch runs on; a
+mission launched elsewhere (`--remote`), or by an earlier naavik, says
+`launching or interrupted`, as does any launch where there is no
+`/proc/locks`. Both `status` and the mission's page in the control room then
+say where the launch was, the last thing it said, and what to do, and an experiment it has not come to
+is `not submitted yet`. `missions --active` lists a launching mission too.
 
 ### What they are doing now: `--live`
 
@@ -962,8 +974,30 @@ naavik logs <mission-id> setup --follow                # a step; Ctrl-C stops fo
 ```
 
 An experiment's log is `<mission-dir>/logs/<job>/<job id>_<index>.out` on
-the host (a step's `<mission-dir>/logs/<step>/<job id>.out`); `logs` finds
-it from the receipt and reads it where the mission ran.
+the host (a step's `<mission-dir>/logs/<step>/<job id>.out`, or
+`login.out` there when it ran on the login node); `logs` finds it from the
+receipt and reads it where the mission ran, also while a step still runs.
+(Steps that ran on the login node before naavik kept their output have none.)
+
+### Steps on the login node
+
+An environment built on the login node, and a `prepare` step at `location:
+login`, run there detached from the launch's connection; `launch` follows
+them and prints each line of their output.
+
+- A dropped connection does not end the step. `launch` says that the host
+  cannot be reached and when it last answered, and tries again.
+- A step that prints nothing for minutes is said to be silent. It is never
+  stopped for that.
+- Cancelling the launch (Ctrl-C, or Cancel in the control room) stops the
+  step and everything it started; the receipt says whether it ended.
+- A step whose process is gone, or that gives no sign of life for two
+  minutes, `died without a record`: the host ended it. Some sites end
+  background processes when you log out; use `build_on: compute_node` there.
+- If the launch itself is killed, the step goes on. A new launch of the same
+  environment waits for it (from the same login node; from another, where it
+  cannot be checked, it is refused, naming the lock), and `naavik status` says how to stop it: make the
+  file `<mission-dir>/nodes/<step>/login/cancel` on the host.
 
 ### Events
 
@@ -980,7 +1014,10 @@ where the mission ran: pipe them into `jq` or a script. `--type` takes shell
 patterns and may be repeated. `--follow` keeps printing until the session's
 writer closes; Ctrl-C stops following, not the session.
 
-A mission also has events of its own: `mission.submitted` (launch),
+A mission also has events of its own: `mission.launch_progress` (each line of
+what the launch does, from when its receipt exists; what a step prints is in
+the step's log), `mission.launch_ended` (its status, and why it failed; none
+when it was killed), `mission.submitted` (launch),
 `mission.experiments_ended` and `mission.attempt_started` (resume, extend)
 and `mission.cancel_requested` (cancel), kept on this machine in `missions/<mission-id>/events.jsonl` beside the
 receipts directory. They are written by the commands run here, so an

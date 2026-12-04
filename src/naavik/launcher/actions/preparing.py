@@ -18,7 +18,7 @@ def progress_only(report: Reporter) -> Reporter:
         if isinstance(data, OperationProgress):
             report.progress(data.text)
 
-    return OperationReporter(listeners=[passed_on], live_terminal=report.live_terminal)
+    return OperationReporter(listeners=[passed_on], live_terminal=report.live_terminal, client=report.client)
 
 
 def prepared_again(plan, report: Reporter, *, subject: str):

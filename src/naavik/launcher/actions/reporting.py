@@ -27,6 +27,8 @@ class Reporter(Protocol):
     #: process's standard error when that is a terminal; when False its
     #: progress comes as `progress` events instead.
     live_terminal: bool
+    #: Who asked for the action ("cli", "bridge"): what it holds says so.
+    client: str
 
     def progress(self, text: str) -> None:
         """A step of a slow operation (staging, checking, transferring)."""
@@ -40,6 +42,9 @@ class Reporter(Protocol):
 
     def warning(self, text: str) -> None:
         """Something that may be wrong but did not stop the action."""
+
+    def mission(self, mission: str) -> None:
+        """The mission the action acts on, once it has one (a launch makes it)."""
 
 
 # The operation events an action reports.
@@ -84,7 +89,10 @@ class OperationReporter:
 
     def __init__(self, log: events.EventWriter | None = None, *,
                  listeners: Sequence[Callable[[OperationReport], None]] = (),
-                 live_terminal: bool = False):
+                 live_terminal: bool = False, client: str = "cli",
+                 on_mission: Callable[[str], None] = lambda mission: None):
+        self.on_mission = on_mission
+        self.client = client
         self.log = log
         self.listeners = list(listeners)
         self.live_terminal = live_terminal
@@ -106,6 +114,9 @@ class OperationReporter:
 
     def warning(self, text: str) -> None:
         self._report(OperationWarning(text))
+
+    def mission(self, mission: str) -> None:
+        self.on_mission(mission)
 
 
 def print_operation_event(data: OperationReport) -> None:
