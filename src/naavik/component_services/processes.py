@@ -3,8 +3,9 @@ running and asked every question about that package.
 
 `ComponentServices(repository)` answers a question (`ask`) by asking it of
 the process for the package it imports (`questions.parts`), started the
-first time and kept while the repository's code is the same: a process is
-replaced when the code state the caller gives changes, after it answered
+first time and kept while what it imported is the same: a process is
+replaced when a file it imported from the repository changed (or a folder
+holding one: a module was added or removed there; `imported`), after it answered
 that its package cannot be imported (an import that failed half way may
 have left part of a package registered), when it took longer than it was
 allowed (it is ended), and when it ended by itself: a question a process
@@ -25,7 +26,10 @@ answer), so later components processes start with them; a new base learns
 again what its last one had. A library whose import registers anything or
 leaves a thread running is never learned: the base and its components
 processes are replaced by clean ones. One that fails to import in the base
-is never tried again.
+is never tried again. When naavik's own source (in a Git checkout) or a
+learned library changed, the base and its components processes are
+replaced. A change to anything else (session YAML, logs, data) replaces no
+process.
 `services_for(repository)` is this process's, closed at exit.
 """
 
@@ -45,7 +49,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from naavik.component_services import questions
+from naavik.component_services import imported, questions
 
 #: Whether components processes can be forked from a base process here.
 FORKS = hasattr(os, "fork") and hasattr(socket, "send_fds") and sys.platform != "darwin"
@@ -104,6 +108,8 @@ class BaseProcess:
         self._lock = threading.Lock()
         #: How many components processes it forked.
         self.forked = 0
+        #: What it imported that a change to replaces it (path -> stamp).
+        self.files: dict[str, list[int] | None] = {}
 
     @property
     def running(self) -> bool:
@@ -115,11 +121,14 @@ class BaseProcess:
         its pid. BaseUnavailable when the base cannot fork it."""
         reply = self._request({"fork": status_path}, [questions_socket.fileno(), errors])
         self.forked += 1
+        self.files.update(reply["files"])
         return reply["pid"]
 
     def learn(self, libraries: list[str]) -> dict:
         """Import `libraries` in it (`base.py`'s `learn` request): its reply."""
-        return self._request({"learn": libraries}, [])
+        reply = self._request({"learn": libraries}, [])
+        self.files.update(reply["files"])
+        return reply
 
     def end(self, pid: int) -> None:
         """End its components process `pid`."""
@@ -165,13 +174,13 @@ class BaseProcess:
 
 
 class ComponentsProcess:
-    """One running components process and the code state it started with.
+    """One running components process, and the files it imported (`files`).
     Its standard error goes to a file, read when it fails. How it was
     started (`StartedComponentsProcess`, `ForkedComponentsProcess`) gives
     how it is written to, read from, and ended."""
 
-    def __init__(self, package: str | None, code_state: str):
-        self.package, self.code_state = package, code_state
+    def __init__(self, package: str | None):
+        self.package = package
         self.lock = threading.Lock()
         self._folder = tempfile.mkdtemp(prefix="naavik-components-")
         self._errors = open(os.path.join(self._folder, "stderr"), "w+b")
@@ -180,6 +189,8 @@ class ComponentsProcess:
         self.answered = 0
         #: The third-party libraries its last answer said it imported.
         self.libraries: list[str] = []
+        #: The repository's files it imported, and folders holding them (path -> stamp).
+        self.files: dict[str, list[int] | None] = {}
 
     # -- how it was started ------------------------------------------------------------------
 
@@ -216,6 +227,7 @@ class ComponentsProcess:
         self.answered += 1
         given = json.loads(line)
         self.libraries = given.pop("libraries", [])
+        self.files.update(given.pop("files", {}))
         return given
 
     def _line(self, timeout: float) -> bytes:
@@ -259,8 +271,8 @@ class StartedComponentsProcess(ComponentsProcess):
     """A components process started by itself (`python -m
     naavik.component_services --package PACKAGE`, in the repository)."""
 
-    def __init__(self, repository: Path, package: str | None, code_state: str):
-        super().__init__(package, code_state)
+    def __init__(self, repository: Path, package: str | None):
+        super().__init__(package)
         self._process = subprocess.Popen(
             [sys.executable, "-m", "naavik.component_services", "--package", package or ""],
             cwd=repository, env=_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -297,8 +309,8 @@ class ForkedComponentsProcess(ComponentsProcess):
     """A components process forked from the base process; it answers on a
     socket, and the base writes its exit status to a file once it ends."""
 
-    def __init__(self, base: BaseProcess, package: str | None, code_state: str):
-        super().__init__(package, code_state)
+    def __init__(self, base: BaseProcess, package: str | None):
+        super().__init__(package)
         #: The base it was forked from.
         self.base = base
         self._status = os.path.join(self._folder, "status")
@@ -363,15 +375,18 @@ class ComponentServices:
         with self._lock:
             self._running_base()
 
-    def ask(self, request: Mapping, *, code_state: str, timeout: float) -> dict:
+    def ask(self, request: Mapping, *, timeout: float) -> dict:
         """The answer to `request` (`questions.answer`'s shape) with the
-        repository's code as it is in `code_state`."""
-        answers = [self._ask_part(package, part, code_state, timeout)
-                   for package, part in questions.parts(request)]
+        repository's code as it is now."""
+        with self._lock:
+            base = self._base
+        if base is not None and imported.changed(base.files):
+            self._replace_base(base)
+        answers = [self._ask_part(package, part, timeout) for package, part in questions.parts(request)]
         return questions.joined(request, answers)
 
-    def _ask_part(self, package: str | None, part: dict, code_state: str, timeout: float) -> dict:
-        process = self._process(package, code_state)
+    def _ask_part(self, package: str | None, part: dict, timeout: float) -> dict:
+        process = self._process(package)
         with process.lock:
             try:
                 given = process.ask(part, timeout)
@@ -380,7 +395,7 @@ class ComponentServices:
                 if not process.answered:
                     raise
                 # Asked once more, of a new process: one that fails too has answered nothing.
-                return self._ask_part(package, part, code_state, timeout)
+                return self._ask_part(package, part, timeout)
             except ServiceTimeout:
                 self._forget(process)
                 raise
@@ -431,21 +446,21 @@ class ComponentServices:
                 process.close()
         base.close()
 
-    def _process(self, package: str | None, code_state: str) -> ComponentsProcess:
+    def _process(self, package: str | None) -> ComponentsProcess:
         with self._lock:
             process = self._processes.get(package)
-            if process is not None and (process.code_state != code_state or not process.running):
+            if process is not None and (imported.changed(process.files) or not process.running):
                 del self._processes[package]
                 process.close()
                 process = None
             if process is None:
-                process = self._processes[package] = self._new_process(package, code_state)
+                process = self._processes[package] = self._new_process(package)
             return process
 
-    def _new_process(self, package: str | None, code_state: str) -> ComponentsProcess:
+    def _new_process(self, package: str | None) -> ComponentsProcess:
         while (base := self._running_base()) is not None:
             try:
-                return ForkedComponentsProcess(base, package, code_state)
+                return ForkedComponentsProcess(base, package)
             except BaseUnavailable as failure:
                 self._base = None
                 base.close()
@@ -454,7 +469,7 @@ class ComponentServices:
                 print(f"naavik.component_services: {failure}; starting each components process "
                       "by itself from now on", file=sys.stderr, flush=True)
                 self._forks = False
-        return StartedComponentsProcess(self.repository, package, code_state)
+        return StartedComponentsProcess(self.repository, package)
 
     def _running_base(self) -> BaseProcess | None:
         if not self._forks:

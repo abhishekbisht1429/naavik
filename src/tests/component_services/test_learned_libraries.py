@@ -1,7 +1,8 @@
 """Learned libraries: the third-party packages a components package imports
 are imported by the base too, so later components processes start with
 them; never one whose import registers anything or leaves a thread running,
-and never the repository's own code."""
+and never the repository's own code. A learned library that changes
+(reinstalled) replaces the base."""
 
 from __future__ import annotations
 
@@ -176,3 +177,18 @@ def test_a_new_base_learns_again_what_its_last_one_had(repository, tmp_path):
     assert second_base != first_base
     eventually(lambda: any(pid == second_base for pid, _, name in imports(tmp_path) if name == "plain_library"),
                "the new base importing plain_library")
+
+
+def test_a_learned_library_that_changes_replaces_the_base(repository, tmp_path, site):
+    package(repository, "first", "plain_library")
+    package(repository, "second", "plain_library")
+    names(repository, "first")
+    eventually(lambda: base_imported(tmp_path, "plain_library"), "the base importing plain_library")
+    first_base, _ = preloaded(repository, "first")
+
+    (site / "plain_library" / "__init__.py").write_text(
+        (site / "plain_library" / "__init__.py").read_text() + "VERSION = 2\n")
+    names(repository, "second")
+
+    second_base, _ = preloaded(repository, "second")
+    assert second_base != first_base and not running(first_base)

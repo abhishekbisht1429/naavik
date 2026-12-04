@@ -4,13 +4,16 @@ one JSON line each, until the socket ends:
 
 - `{"fork": STATUS_PATH}` with two file descriptors (a socket for the
   questions, a file for standard error): forks a components process that
-  answers the questions on that socket (`serve`); replies `{"pid": PID}`.
+  answers the questions on that socket (`serve`); replies `{"pid": PID,
+  "files": ...}`, `files` the stamps of what the base imported that a change
+  to replaces it (`imported`: naavik's own files in a Git checkout, each
+  learned library's).
   Its exit status is written to `STATUS_PATH` once it ends.
 - `{"end": PID}`: ends that components process (if it is still one of its
   own); replies `{"ended": PID}`.
 - `{"learn": [LIBRARY, ...]}`: imports each third-party library (learned
   from what components processes imported), so later ones start with it;
-  replies `{"learned": [...], "failed": [...]}`, and stops at a library
+  replies `{"learned": [...], "failed": [...], "files": ...}`, and stops at a library
   whose import registered anything (a component, role, session type or event
   type) or left a thread running, adding `"refused": LIBRARY`: the base is
   then no longer clean, and is replaced.
@@ -42,8 +45,11 @@ REAP_INTERVAL = 0.1
 
 
 def serve_forks(fd: int) -> None:
+    from naavik.component_services.imported import imported_files, watched_folders
+
     for module in PRELOADED:
         importlib.import_module(module)
+    files = imported_files(set(sys.modules), watched_folders())
     control = socket.socket(fileno=fd)
     children: dict[int, str] = {}      # pid -> where its exit status goes
     pending = b""
@@ -65,9 +71,10 @@ def serve_forks(fd: int) -> None:
                     questions, errors = descriptors
                     pid = _fork(control, questions, errors)
                     children[pid] = request["fork"]
-                    reply = {"pid": pid}
+                    reply = {"pid": pid, "files": files}
                 elif "learn" in request:
-                    reply = _learn(request["learn"])
+                    reply = _learn(request["learn"], files)
+                    reply["files"] = files
                 else:
                     if request["end"] in children:
                         os.kill(request["end"], signal.SIGKILL)
@@ -92,7 +99,11 @@ def _registered() -> tuple:
             names(sessions._SESSION_TYPE_REGISTRY), names(event_types._REGISTRY))
 
 
-def _learn(libraries: list[str]) -> dict:
+def _learn(libraries: list[str], files: dict) -> dict:
+    """Import `libraries`; add the files telling that each learned one
+    changed to `files`."""
+    from naavik.component_services.imported import library_files
+
     learned, failed = [], []
     for library in libraries:
         if library in sys.modules:
@@ -106,6 +117,7 @@ def _learn(libraries: list[str]) -> dict:
             return {"learned": learned, "failed": failed, "refused": library}
         if library not in failed:
             learned.append(library)
+            files.update(library_files(library))
     return {"learned": learned, "failed": failed}
 
 

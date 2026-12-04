@@ -167,7 +167,7 @@ def _asked(repository, question: str, arguments: dict, timeout: float, what: str
     if state is None:
         written = _ask_in_process(repository, given, timeout, what, failed, too_long)
     else:
-        written = _ask_a_components_process(repository, given, state, timeout, what, failed, too_long)
+        written = _ask_a_components_process(repository, given, timeout, what, failed, too_long)
     if "error" in written:
         raise failed(written["error"])
     if "refused" in written:
@@ -200,13 +200,13 @@ def _code_state(repository: Path) -> str | None:
     return digest.hexdigest()
 
 
-def _ask_a_components_process(repository: Path, given: str, state: str, timeout: float, what: str,
+def _ask_a_components_process(repository: Path, given: str, timeout: float, what: str,
                               failed: type[ProjectCodeError],
                               too_long: type[ProjectCodeTimeout]) -> dict:
     from naavik.component_services import ServiceFailed, ServiceTimeout, services_for
 
     try:
-        return services_for(repository).ask(json.loads(given), code_state=state, timeout=timeout)
+        return services_for(repository).ask(json.loads(given), timeout=timeout)
     except ServiceTimeout:
         raise too_long(_too_long(what, repository, timeout)) from None
     except ServiceFailed as failure:
