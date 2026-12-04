@@ -267,7 +267,11 @@ client resumes after the last `id` it got with the `Last-Event-ID` header
 (or `?cursor=`) and gets no event twice. `?types=a,b` keeps the events of
 those types (patterns, as `naavik events --type`); `?follow=false` ends with
 an `end` message once caught up, otherwise the stream goes on until the
-client leaves. `.../snapshot` is where the events stand: the last event of
+client leaves. A read that fails once the stream has started (the host
+stops answering) ends it with one `error` message, without an `id`: the
+error in the one shape below, with its HTTP `status`. Stopped (Ctrl-C), the
+bridge gives the requests still open 2 seconds, then ends them, streams
+included. `.../snapshot` is where the events stand: the last event of
 each type, whether the writer closed them (and how), and the cursor to
 stream on from.
 

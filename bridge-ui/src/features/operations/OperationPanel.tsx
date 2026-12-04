@@ -2,9 +2,10 @@
  * as the action reports it, how it ended, and Cancel while it runs. */
 
 import { Alert, Button, Code, Group, List, Stack, Text, Title } from "@mantine/core";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-import { useCancelOperation, useDomain, useStream } from "../../api/hooks";
+import { markChanged, useCancelOperation, useDomain, useStream } from "../../api/hooks";
 import { streamUrl } from "../../api/stream";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago } from "../../ui/format";
@@ -100,6 +101,17 @@ export function OperationPanel({ operation, onSucceeded }: {
   const succeeded = record.data?.state === "succeeded";
   const isLaunch = record.data?.kind === "launch";
   const logTitle = isLaunch ? "Launch log" : "Operation log";
+  // An operation seen to end has changed what other screens show.
+  const queries = useQueryClient();
+  const state = record.data?.state;
+  const running = useRef(false);
+  useEffect(() => {
+    if (state === "running") running.current = true;
+    else if (state !== undefined && running.current) {
+      running.current = false;
+      void markChanged(queries);
+    }
+  }, [state, queries]);
   const told = useRef(false);
   useEffect(() => {
     if (succeeded && !told.current) {

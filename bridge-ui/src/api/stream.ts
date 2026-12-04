@@ -2,7 +2,10 @@
  * The bridge's streams (server-sent events), read with fetch: an
  * EventSource cannot send the token header. A dropped connection is
  * reopened after the last cursor (`Last-Event-ID`), so no event is
- * missed or repeated; an error the bridge answers is not retried here.
+ * missed or repeated. An error the bridge answers, when the stream opens
+ * or as its `error` message once it has started, is not retried here,
+ * unless a host did not answer (`host_unreachable`): that is retried as a
+ * dropped connection is.
  */
 
 import { ApiError, authorization, errorOf, unreachable } from "./client";
@@ -83,7 +86,7 @@ export interface StreamOptions {
   onBatch: (batch: StreamBatch, cursor: string) => void;
   /** A stream not following its store ended, caught up. */
   onEnd?: () => void;
-  /** The bridge refused the stream (not retried). */
+  /** The bridge refused the stream, or ended it with an error (not retried). */
   onError?: (error: ApiError) => void;
   /** While the connection is down: the failure, before the next try. */
   onDrop?: (error: ApiError) => void;
@@ -93,6 +96,10 @@ export interface StreamOptions {
 }
 
 const RETRY_DELAYS = [1000, 2000, 5000, 10000];
+
+/** A host the stream reads from did not answer: tried again, as a dropped
+ * connection is (any other error the bridge says ends the stream). */
+const HOST_UNREACHABLE = "host_unreachable";
 
 /** Open a stream; the function returned closes it. */
 export function openStream(options: StreamOptions): () => void {
@@ -117,6 +124,10 @@ export function openStream(options: StreamOptions): () => void {
       if (done) return "dropped";
       for (const message of parser.push(value)) {
         if (message.kind === "end") return "ended";
+        if (message.kind === "error") {
+          const failure = JSON.parse(message.data) as { status: number };
+          throw errorOf(failure.status, failure);
+        }
         if (message.kind === "events" && message.id) {
           cursor = message.id;
           onBatch(JSON.parse(message.data) as StreamBatch, message.id);
@@ -134,8 +145,8 @@ export function openStream(options: StreamOptions): () => void {
         onDrop?.(unreachable("the stream was cut"));
       } catch (error) {
         if (abort.signal.aborted) return;
-        if (error instanceof ApiError) return onError?.(error);
-        onDrop?.(unreachable(error));
+        if (error instanceof ApiError && error.code !== HOST_UNREACHABLE) return onError?.(error);
+        onDrop?.(error instanceof ApiError ? error : unreachable(error));
       }
       const delay = delays[Math.min(Math.max(attempt, 0), delays.length - 1)] ?? 0;
       await new Promise((resolve) => setTimeout(resolve, delay));

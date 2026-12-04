@@ -28,6 +28,11 @@ DEFAULT_PORT = 8790
 ADDRESS = "127.0.0.1"
 
 
+#: Seconds the requests still open when the bridge stops (Ctrl-C) have to
+#: finish before they are ended: a followed stream never finishes by itself.
+SHUTDOWN_GRACE = 2
+
+
 def lock_path() -> Path:
     """The running bridge's lockfile."""
     return app_dir("state") / "bridge" / "bridge.lock"
@@ -90,11 +95,15 @@ def main(argv: list[str] | None = None, prog: str = "naavik bridge") -> int:
                   f"it): {web.BUILD_COMMAND}", file=sys.stderr, flush=True)
         if not args.no_browser:
             webbrowser.open(url)
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="off"))
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="off",
+                                               timeout_graceful_shutdown=SHUTDOWN_GRACE))
         # uvicorn raises SIGTERM again once it has shut down; exiting on it
         # (rather than dying) clears the lockfile on the way out.
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-        server.run(sockets=[listener])
+        try:
+            server.run(sockets=[listener])
+        except KeyboardInterrupt:      # uvicorn raises Ctrl-C again once it has shut down
+            pass
     return 0
 
 

@@ -111,3 +111,43 @@ test("useStream without an address opens nothing", () => {
 test("the hooks need the bridge's provider", () => {
   expect(() => renderHook(() => useBridge())).toThrow(/BridgeProvider/);
 });
+
+test("useStream shown again starts from what it had, and asks only for what came after", async () => {
+  const { wrapper, asked } = bridgeWith([
+    eventStream(message("events", "c1", { events: [event("a", 1), event("b", 2)], reset: false })),
+    eventStream(message("events", "d1", { events: [event("z", 1)], reset: false }), message("end", "d1", {})),
+    eventStream(message("events", "c2", { events: [event("c", 3)], reset: false }), message("end", "c2", {})),
+  ]);
+  const { result, rerender } = renderHook(({ url }) => useStream(url, types, [] as string[]), {
+    wrapper,
+    initialProps: { url: "/s" },
+  });
+  await waitFor(() => expect(result.current.state).toEqual(["a", "b"]));
+  rerender({ url: "/other" });
+  await waitFor(() => expect(result.current.state).toEqual(["z"]));
+  rerender({ url: "/s" });
+  expect(result.current.state).toEqual(["a", "b"]);
+  await waitFor(() => expect(result.current.ended).toBe(true));
+  expect(result.current.state).toEqual(["a", "b", "c"]);
+  expect(asked.map((request) => request.headers.get("Last-Event-ID"))).toEqual([null, null, "c1"]);
+});
+
+test("useStream folded another way starts over", async () => {
+  const { wrapper, asked } = bridgeWith([
+    eventStream(message("events", "c1", { events: [event("a", 1)], reset: false }), message("end", "c1", {})),
+    eventStream(message("end", "d0", {})),
+    eventStream(message("events", "c1", { events: [event("a", 1)], reset: false }), message("end", "c1", {})),
+  ]);
+  const counted = (state: string[], batch: StreamBatch) => [...state, `${batch.events.length} events`];
+  const { result, rerender } = renderHook(({ url, fold }) => useStream(url, fold, [] as string[]), {
+    wrapper,
+    initialProps: { url: "/s", fold: types },
+  });
+  await waitFor(() => expect(result.current.state).toEqual(["a"]));
+  rerender({ url: "/other", fold: types });
+  await waitFor(() => expect(result.current.ended).toBe(true));
+  rerender({ url: "/s", fold: counted });
+  expect(result.current.state).toEqual([]);
+  await waitFor(() => expect(result.current.state).toEqual(["1 events"]));
+  expect(asked.map((request) => request.headers.get("Last-Event-ID"))).toEqual([null, null, null]);
+});

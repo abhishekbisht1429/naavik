@@ -205,9 +205,11 @@ class Following:
                                          for pattern in self.types)
 
 
-def _message(kind: str, data: dict, cursor) -> bytes:
-    """One server-sent event: its cursor (`id`), kind and JSON data."""
-    return (f"id: {_cursor_text(cursor)}\nevent: {kind}\n"
+def _message(kind: str, data: dict, cursor=None) -> bytes:
+    """One server-sent event: its cursor (`id`; none for an `error`, which
+    is no place to resume from), kind and JSON data."""
+    place = "" if cursor is None else f"id: {_cursor_text(cursor)}\n"
+    return (f"{place}event: {kind}\n"
             f"data: {json.dumps(data, separators=(',', ':'))}\n\n").encode()
 
 
@@ -217,11 +219,20 @@ async def _messages(request: Request, stream: StreamFrom, following: Following):
     what the store keeps), so a client resuming from its `id` gets no
     event twice. A followed stream goes on until the client leaves: a
     `writer.closed` event is passed on, not an end (a resume or another
-    operation writes on); not following, `end` once caught up."""
+    operation writes on); not following, `end` once caught up. A read that
+    fails ends the stream with one `error` message: the error in the one
+    shape (`domain_error`) and its HTTP status, as a refused request has."""
+    from naavik.bridge.api.errors import domain_error, error_body
+
     store, cursor = stream.store, following.cursor or stream.start
     while not await request.is_disconnected():
-        result = await run_in_threadpool(store.read, cursor, STREAM_BATCH,
-                                         STREAM_WAIT if following.follow else 0.0)
+        try:
+            result = await run_in_threadpool(store.read, cursor, STREAM_BATCH,
+                                             STREAM_WAIT if following.follow else 0.0)
+        except Exception as error:      # the response has started: said in the stream
+            status, code, message, problems = domain_error(error)
+            yield _message("error", {"status": status, **error_body(code, message, problems)})
+            return
         cursor = result.cursor
         chosen = [event.as_json() for event in result.events if following.keeps(event)]
         if chosen or result.reset:

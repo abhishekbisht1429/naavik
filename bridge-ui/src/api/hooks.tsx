@@ -3,7 +3,8 @@
  * has one template per kind. Screens call these, never fetch.
  * - `useDomain`: one GET route's answer (TanStack Query: cache, refetching);
  * - `usePaged`: a paged listing (`next_cursor`), a page at a time;
- * - `useStream`: a stream's events, folded into what a screen shows;
+ * - `useStream`: a stream's events, folded into what a screen shows (kept
+ *   while the provider lives: a stream opened again goes on from there);
  * - `useDomainPost`: what a POST route computes from a body, read as a
  *   GET route's answer is (resolve, check); `useDomainChange`: a POST
  *   route that changes something (save);
@@ -11,7 +12,9 @@
  *   (`domain_operation`), and `useCancelOperation`.
  */
 
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, type UseQueryOptions } from "@tanstack/react-query";
+import {
+  keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient, type UseQueryOptions,
+} from "@tanstack/react-query";
 import type { ClientPathsWithMethod, MaybeOptionalInit } from "openapi-fetch";
 import { createContext, type ReactNode, useContext, useEffect, useReducer, useRef, useState } from "react";
 
@@ -28,8 +31,25 @@ interface Bridge {
 
 const BridgeContext = createContext<Bridge | null>(null);
 
+/** A stream's folded state when it was last shown, and its cursor. */
+interface KeptStream {
+  fold: unknown;
+  state: unknown;
+  cursor: string;
+}
+
+/** How many streams are kept (the least recently shown go first). */
+const KEPT_STREAMS = 30;
+
+const KeptStreamsContext = createContext<Map<string, KeptStream>>(new Map());
+
 export function BridgeProvider({ bridge, children }: { bridge: Bridge; children: ReactNode }) {
-  return <BridgeContext.Provider value={bridge}>{children}</BridgeContext.Provider>;
+  const [kept] = useState(() => new Map<string, KeptStream>());
+  return (
+    <BridgeContext.Provider value={bridge}>
+      <KeptStreamsContext.Provider value={kept}>{children}</KeptStreamsContext.Provider>
+    </BridgeContext.Provider>
+  );
 }
 
 export function useBridge(): Bridge {
@@ -123,7 +143,9 @@ export const NOT_FOUND_RETRY_MS = 10_000;
 
 /** A stream's events folded into `State` (`fold` also sees `reset`); `url`
  * null: nothing yet. Opened again when `url` changes; `retryNotFoundMs` null:
- * what was not found is not asked for again (until it is a number). */
+ * what was not found is not asked for again (until it is a number). A
+ * stream shown before (the same `url` and `fold`) starts from what it had
+ * then, and asks only for what came after. */
 export function useStream<State>(
   url: string | null,
   fold: (state: State, batch: StreamBatch) => State,
@@ -131,15 +153,22 @@ export function useStream<State>(
   retryNotFoundMs: number | null = NOT_FOUND_RETRY_MS,
 ): Streamed<State> {
   const { token, fetcher } = useBridge();
-  // Each opening starts from `initial`: another url is another stream.
+  const kept = useContext(KeptStreamsContext);
+  // Each opening starts from `initial`, or from what the stream had when it
+  // was last shown: another url is another stream.
   const opening = useRef(0);
+  const place = useRef<{ url: string; cursor: string } | null>(null);
   const [stream, apply] = useReducer(
-    (current: { epoch: number; state: State }, action: { epoch: number; batch?: StreamBatch }) => {
-      if (!action.batch) return { epoch: action.epoch, state: initial };
+    (current: { epoch: number; state: State }, action: { epoch: number; batch?: StreamBatch; from?: { state: State } }) => {
+      if (!action.batch) return { epoch: action.epoch, state: action.from ? action.from.state : initial };
       if (current.epoch !== action.epoch) return current;
       return { epoch: current.epoch, state: fold(current.state, action.batch) };
     },
-    { epoch: 0, state: initial },
+    undefined,
+    () => {
+      const shown = url === null ? undefined : kept.get(url);
+      return { epoch: 0, state: shown?.fold === fold ? (shown.state as State) : initial };
+    },
   );
   const [error, setError] = useState<ApiError | null>(null);
   const [dropped, setDropped] = useState<ApiError | null>(null);
@@ -150,18 +179,23 @@ export function useStream<State>(
 
   useEffect(() => {
     const epoch = ++opening.current;
-    apply({ epoch });
+    const shown = url === null ? undefined : kept.get(url);
+    const from = shown?.fold === fold ? shown : undefined;
+    place.current = url !== null && from ? { url, cursor: from.cursor } : null;
+    apply(from ? { epoch, from: { state: from.state as State } } : { epoch });
     setEnded(false);
     setDropped(null);
     if (url === null) return () => { opening.current++; };
     const close = openStream({
       url,
       token,
+      cursor: from?.cursor ?? null,
       ...(fetcher ? { fetcher } : {}),
-      onBatch: (batch) => {
+      onBatch: (batch, cursor) => {
         if (opening.current !== epoch) return;
         setError(null);
         setDropped(null);
+        place.current = { url, cursor };
         apply({ epoch, batch });
       },
       onEnd: () => { if (opening.current === epoch) setEnded(true); },
@@ -171,6 +205,17 @@ export function useStream<State>(
     return () => { opening.current++; close(); };
   }, [url, token, fetcher, asked]);
 
+  // What the stream has now, kept for when it is shown again.
+  useEffect(() => {
+    if (url === null || place.current?.url !== url) return;
+    kept.delete(url);
+    kept.set(url, { fold, state: stream.state, cursor: place.current.cursor });
+    for (const oldest of kept.keys()) {
+      if (kept.size <= KEPT_STREAMS) break;
+      kept.delete(oldest);
+    }
+  }, [stream.state]);
+
   // Each refusal is another `error`.
   useEffect(() => {
     if (error?.code !== "not_found" || retryNotFoundMs === null) return;
@@ -179,6 +224,12 @@ export function useStream<State>(
   }, [error, retryNotFoundMs]);
 
   return { state: stream.state, epoch: stream.epoch, error, dropped, ended };
+}
+
+/** Something changed what the bridge answers: every answer kept is asked
+ * for again when next shown (not now: a screen refreshes what it changed). */
+export function markChanged(queries: QueryClient): Promise<void> {
+  return queries.invalidateQueries({ refetchType: "none" });
 }
 
 // -- operations ------------------------------------------------------------------------
@@ -212,7 +263,11 @@ export function useDomainPost<P extends PostPath>(path: P, body: PostBody<P> | n
 /** A POST route that changes something (`params`: its address's). */
 export function useDomainChange<P extends PostPath>(path: P, params: Record<string, string> = {}) {
   const { client } = useBridge();
-  return useMutation<PostData<P>, ApiError, PostBody<P>>({ mutationFn: (body) => post(client, path, { body, params: { path: params } }) });
+  const queries = useQueryClient();
+  return useMutation<PostData<P>, ApiError, PostBody<P>>({
+    mutationFn: (body) => post(client, path, { body, params: { path: params } }),
+    onSettled: () => markChanged(queries),
+  });
 }
 
 /** The kinds of operation the bridge prepares (`/operations/{kind}/prepare`). */
