@@ -154,7 +154,7 @@ test("a new mission file from a session file: a vary row picked from its places,
   expect(within(table).getByText("run/base/002")).toBeTruthy();
   expect(screen.getByText("missions/base.yaml is not committed")).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save mission" }));
   expect(await screen.findByText("Commit it to launch it, or run the working tree")).toBeTruthy();
   const saved = bridge.sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/mission-files");
   const body = saved?.body as { path: string; mission: Mission; expected_sha256: string | null };
@@ -185,7 +185,7 @@ test("on a host that runs the working tree, Launch says what its snapshot takes"
     if (url.pathname === "/api/v1/mission-files" && sent.method === "POST") return json({ path: "missions/base.yaml", sha256: "s1" }, 201);
     return undefined;
   });
-  fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Save mission" }));
   expect((await screen.findByLabelText("How it runs the code")).textContent).toContain(note);
   await waitFor(() => expect(screen.getByRole("button", { name: "Launch" })).toHaveProperty("disabled", false));
   expect(screen.getByRole("combobox", { name: "Code to run" }).getAttribute("placeholder")).toBe("the working tree, as a snapshot (code_to_run)");
@@ -216,5 +216,5 @@ test("a vary row the session refuses shows its problem on that row", async () =>
   const recipe = await screen.findByLabelText("Recipe 1 in run");
   expect(await within(recipe).findByText("component 'nope' is not listed")).toBeTruthy();
   expect(within(recipe).getByRole("combobox", { name: "Vary 1 of recipe 1 in run: address" })).toHaveProperty("value", "nope: every");
-  expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+  expect(screen.getByRole("button", { name: "Save mission" })).toHaveProperty("disabled", true);
 });

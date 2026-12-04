@@ -305,6 +305,8 @@ export function PageTabs() {
         wrap="nowrap"
         style={{
           overflowX: "auto",
+          scrollbarWidth: "thin",
+          paddingBottom: 10,
           flexShrink: 0,
           borderBottom: "1px solid var(--mantine-color-default-border)",
         }}

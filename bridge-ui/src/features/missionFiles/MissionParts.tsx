@@ -4,7 +4,7 @@
  * YAML (`code`, `code_transfer`, ...). Each changes the draft through
  * `draft`'s pure functions; what is wrong with it is preview's to say. */
 
-import { Accordion, Button, Group, MultiSelect, NumberInput, Stack, Text, TextInput, Textarea } from "@mantine/core";
+import { Accordion, ActionIcon, Group, MultiSelect, NumberInput, Stack, Text, TextInput, Textarea, Tooltip } from "@mantine/core";
 import { lazy, Suspense, useState } from "react";
 import { parse, stringify } from "yaml";
 
@@ -66,7 +66,7 @@ export function MissionFields({ mission, change }: { mission: Mission; change: C
 export function JobFields({ name, change }: { name: string; change: Change }) {
   const [renamed, setRenamed] = useState(name);
   return (
-    <Group justify="space-between" align="end">
+    <Group justify="space-between" align="flex-start" wrap="nowrap">
       <TextInput
         size="xs"
         label="Job name"
@@ -76,9 +76,11 @@ export function JobFields({ name, change }: { name: string; change: Change }) {
         onChange={(event) => setRenamed(event.currentTarget.value)}
         onBlur={() => change((current) => withJobRenamed(current, name, renamed.trim()))}
       />
-      <Button size="compact-xs" variant="subtle" color="red" tt="none" onClick={() => change((current) => withJobRemoved(current, name))}>
-        Remove job {name}
-      </Button>
+      <Tooltip label={`Remove job ${name}`}>
+        <ActionIcon variant="subtle" color="red" aria-label={`Remove job ${name}`} onClick={() => change((current) => withJobRemoved(current, name))}>
+          ×
+        </ActionIcon>
+      </Tooltip>
     </Group>
   );
 }

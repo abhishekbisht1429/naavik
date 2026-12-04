@@ -30,9 +30,11 @@ test("a mission file is built from a session file, previewed and saved", async (
   await expect(page.getByText("New mission file")).toBeVisible();
   await expect(page.getByLabel("Mission file", { exact: true })).toHaveValue("missions/base.yaml");
 
+  await page.getByText("Overrides (0 configured)").click();
   await page.getByRole("button", { name: "Add an override to recipe 1 in run" }).click();
   await pick(page, "Override 1 of recipe 1 in run: address", "max_iter", "session_config.max_iterations");
   await page.getByLabel("Override 1 of recipe 1 in run: value").fill("2");
+  await page.getByText("Vary (0 configured)").click();
   await page.getByRole("button", { name: "Add a vary row to recipe 1 in run" }).click();
   await pick(page, "Vary 1 of recipe 1 in run: address", "rng_seed", "session_config.rng_seed");
   await page.getByLabel("Vary 1 of recipe 1 in run: values").fill("1, 2");
@@ -42,6 +44,6 @@ test("a mission file is built from a session file, previewed and saved", async (
   await expect(experiments).toContainText("session_config.rng_seed=2");
   await expect(page.getByText("missions/base.yaml is not committed", { exact: false })).toBeVisible();
 
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save mission" }).click();
   await expect(page.getByRole("alert", { name: "Commit it to launch it" })).toBeVisible();
 });

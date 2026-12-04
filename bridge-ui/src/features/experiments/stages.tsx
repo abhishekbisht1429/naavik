@@ -1,16 +1,18 @@
 /** An experiment's stages: the steps it runs after (setup, data
  * preparation), then its run; each with its state, opening its log. */
 
-import { Button, Group, SegmentedControl, Select, Stack, Switch, Text } from "@mantine/core";
-import { Fragment, useState } from "react";
+import { Button, Group, SegmentedControl, Select, Stack, Switch, Text, Tooltip, VisuallyHidden } from "@mantine/core";
+import { IconCheck, IconCircle, IconClock, IconMinus, IconPlayerPlay, IconX } from "@tabler/icons-react";
+import { Fragment, useMemo, useState } from "react";
 
 import { useStream } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { streamUrl } from "../../api/stream";
+import { streamUrl, type StreamBatch } from "../../api/stream";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { foldOutput, NO_OUTPUT } from "../../ui/output";
 import { StateBadge } from "../../ui/StateBadge";
 import { Terminal } from "../../ui/Terminal";
+import { colorTerminal, SetupLog, setupGroups } from "../logs/Log";
 
 /** How much of a long output is shown at first: its last 256 KiB. */
 export const OUTPUT_TAIL_BYTES = 256 * 1024;
@@ -82,15 +84,36 @@ export function Stages({ stages, onOpen }: { stages: Stage[]; onOpen: (stage: st
 }
 
 /** The log of an experiment's run, or of a step of its mission. */
-export function Output({ mission, name, attempts }: { mission: string; name: string; attempts: Model<"Attempt">[] }) {
+const START_STYLE = { start: true, tinted: false, programControls: false };
+const NO_LOG = { raw: NO_OUTPUT, styled: NO_OUTPUT, style: START_STYLE };
+
+function foldLogOutput(output: typeof NO_LOG, batch: StreamBatch): typeof NO_LOG {
+  const style = { ...(batch.reset ? START_STYLE : output.style) };
+  return {
+    raw: foldOutput(output.raw, batch),
+    styled: foldOutput(output.styled, { ...batch, events: batch.events.map((event) =>
+      typeof event.data.text === "string"
+        ? { ...event, data: { ...event.data, text: colorTerminal(event.data.text, style) } }
+        : event,
+    ) }),
+    style,
+  };
+}
+
+export function Output({ mission, name, attempts, setup = false }: {
+  mission: string; name: string; attempts: Model<"Attempt">[]; setup?: boolean;
+}) {
   const latest = attempts.at(-1)?.attempt ?? null;
   const [attempt, setAttempt] = useState<number | null>(null);
   const [whole, setWhole] = useState(false);
+  const [raw, setRaw] = useState(false);
   const url = streamUrl("/api/v1/missions/{mission}/experiments/{experiment}/output", {
     path: { mission, experiment: name },
     query: { attempt: attempt ?? latest ?? undefined, tail: whole ? undefined : OUTPUT_TAIL_BYTES },
   });
-  const output = useStream(url, foldOutput, NO_OUTPUT);
+  const output = useStream(url, foldLogOutput, NO_LOG);
+  const { raw: source, styled } = output.state;
+  const groups = useMemo(() => setup && !raw ? setupGroups(source.chunks.join(""), source.first) : [], [setup, raw, source]);
   return (
     <Stack gap="xs">
       <Group>
@@ -109,13 +132,37 @@ export function Output({ mission, name, attempts }: { mission: string; name: str
           checked={whole}
           onChange={(event) => setWhole(event.currentTarget.checked)}
         />
+        {setup && <Switch label="Terminal view" checked={raw} onChange={(event) => setRaw(event.currentTarget.checked)} />}
       </Group>
       {output.error ? (
         <ErrorPanel error={output.error} title="Its output could not be read" />
+      ) : setup && !raw ? (
+        <SetupLog key={output.epoch} groups={groups} />
       ) : (
-        <Terminal output={output.state} />
+        <Terminal key={output.epoch} output={setup ? source : styled} />
       )}
     </Stack>
+  );
+}
+
+function StageLabel({ stage }: { stage: Stage }) {
+  const state = stage.state.replaceAll("_", " ");
+  const [Icon, color] =
+    state.startsWith("failed") || ["not started", "ended without a record", "timeout", "out of memory", "node fail"].includes(state)
+      ? [IconX, "red"] :
+    ["done", "completed", "succeeded", "built", "prepared", "already ready", "made ready meanwhile", "ran on login"].includes(state)
+      ? [IconCheck, "green"] :
+    ["running", "running on login", "completing"].includes(state) ? [IconPlayerPlay, "orange"] :
+    ["queued", "pending", "submitted", "staged", "not submitted yet"].includes(state) ? [IconClock, "gray"] :
+    ["cancelled", "interrupted", "preempted"].includes(state) ? [IconMinus, "gray"] : [IconCircle, "gray"];
+  return (
+    <Tooltip label={state || "unknown"}>
+      <Group gap={5} wrap="nowrap" component="span">
+        {stage.label}
+        <Text span style={{ color: `var(--mantine-color-${color}-text)` }} display="inline-flex"><Icon size={14} aria-hidden /></Text>
+        <VisuallyHidden> {state || "unknown"}</VisuallyHidden>
+      </Group>
+    </Tooltip>
   );
 }
 
@@ -139,7 +186,7 @@ export function StageLogs({
       {stages.length > 1 && (
         <SegmentedControl
           aria-label="Whose log"
-          data={stages.map((item) => ({ value: item.name, label: item.label }))}
+          data={stages.map((item) => ({ value: item.name, label: <StageLabel stage={item} /> }))}
           value={stage.name}
           onChange={onShow}
           w="fit-content"
@@ -150,7 +197,7 @@ export function StageLogs({
           {stage.noLog}
         </Text>
       ) : (
-        <Output key={stage.name} mission={mission} name={stage.name === RUN ? experiment : stage.name} attempts={stage.attempts} />
+        <Output key={stage.name} mission={mission} name={stage.name === RUN ? experiment : stage.name} attempts={stage.attempts} setup={stage.name !== RUN} />
       )}
     </Stack>
   );

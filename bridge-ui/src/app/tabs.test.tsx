@@ -186,13 +186,14 @@ test("a tab's menu opens on a right click, not on the click that selects the tab
   expect(await screen.findByText("Close others")).toBeTruthy();
 });
 
-test("the hosts are a panel at the foot of the left strip; the run records are beside the operations", async () => {
+test("hosts dock on the left and launches dock on the right", async () => {
   renderAt("/comparisons");
   const left = within(await screen.findByRole("navigation", { name: "left tool windows" })).getAllByRole("button");
   expect(left.map((button) => button.getAttribute("aria-label"))).toEqual(["Campaigns", "Components", "Hosts", "Project settings"]);
   expect(left[2]!.parentElement).not.toBe(left[0]!.parentElement);
   const right = within(screen.getByRole("navigation", { name: "right tool windows" })).getAllByRole("button");
-  expect(right.map((button) => button.getAttribute("aria-label"))).toEqual(["Operations"]);
+  expect(right.map((button) => button.getAttribute("aria-label"))).toEqual(["Operations", "Launches"]);
+  expect(right[1]!.parentElement).not.toBe(right[0]!.parentElement);
   fireEvent.click(left[2]!);
   expect(await screen.findByRole("region", { name: "Hosts" })).toBeTruthy();
   fireEvent.click(left[0]!);

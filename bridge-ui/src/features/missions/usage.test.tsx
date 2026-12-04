@@ -87,6 +87,7 @@ test("a mission's page shows its GPU time, what is not synced, and its disk use 
     }
     return undefined;
   });
+  fireEvent.click(await screen.findByRole("button", { name: "Usage" }));
   const hours = await screen.findByRole("table", { name: "GPU time" });
   expect(within(hours).getByText("6.50 (so far: running)")).toBeTruthy();
   expect(within(hours).getByRole("link", { name: RUN }).getAttribute("href")).toBe(`/missions/${MISSION}/runs/${RUN}`);
@@ -94,7 +95,7 @@ test("a mission's page shows its GPU time, what is not synced, and its disk use 
   expect(screen.getByText("1 experiment has no run here")).toBeTruthy();
 
   expect(bridge.asked.some((url) => url.pathname.endsWith("/disk-use"))).toBe(false);       // read on the host only when asked
-  fireEvent.click(screen.getByRole("button", { name: "Measure its disk use" }));
+  fireEvent.click(screen.getByRole("button", { name: "Measure disk use" }));
   const disk = await screen.findByRole("table", { name: "Disk use" });
   expect(within(disk).getByText("2.0 GiB")).toBeTruthy();
   expect(within(disk).getByText("512 KiB")).toBeTruthy();
@@ -110,7 +111,8 @@ test("a mission whose directory is gone says so", async () => {
     }
     return undefined;
   });
-  fireEvent.click(await screen.findByRole("button", { name: "Measure its disk use" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Usage" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Measure disk use" }));
   expect(await screen.findByText("/scratch/m is not on this-machine")).toBeTruthy();
 });
 

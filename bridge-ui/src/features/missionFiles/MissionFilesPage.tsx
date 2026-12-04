@@ -6,7 +6,7 @@
  * committed (the bridge never commits), or as a snapshot of the working
  * tree (`code_from: working_tree`, as `naavik launch --code-from` does). */
 
-import { ActionIcon, Alert, Badge, Button, Code, Group, MultiSelect, Paper, Select, Stack, Text, TextInput, Title } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Button, Code, Group, MultiSelect, Paper, Select, Stack, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { useMemo, useState } from "react";
 
 import { useDomain, useDomainChange, useDomainPost, usePaged } from "../../api/hooks";
@@ -191,6 +191,27 @@ function Rows({ job, index, field, rows, places, problems, change }: {
   );
 }
 
+function OptionalRows({ job, index, field, rows, places, problems, change }: {
+  job: string;
+  index: number;
+  field: RowField;
+  rows: Record<string, unknown>[];
+  places: MissionAddress[];
+  problems: Problem[];
+  change: Change;
+}) {
+  const [open, setOpen] = useState(rows.length > 0);
+  return (
+    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{field === "vary" ? "Vary" : "Overrides"} ({rows.length} configured)</summary>
+      <Text size="xs" c="dimmed">
+        {field === "vary" ? "An experiment per combination of these values" : "Set in each experiment"}
+      </Text>
+      <Rows job={job} index={index} field={field} rows={rows} places={places} problems={problems} change={change} />
+    </details>
+  );
+}
+
 function JobForm({ name, mission, slurm, places, problems, change }: {
   name: string;
   slurm: boolean | null;
@@ -209,7 +230,7 @@ function JobForm({ name, mission, slurm, places, problems, change }: {
         {recipesOf(job).map((recipe, index, recipes) => (
           <Paper key={`${index}:${recipes.length}`} withBorder p="xs" aria-label={`Recipe ${index + 1} in ${name}`}>
             <Stack gap="xs">
-              <Group justify="space-between">
+              <Group justify="space-between" align="flex-start" wrap="nowrap">
                 <TextInput
                   size="xs"
                   label="recipe"
@@ -219,9 +240,12 @@ function JobForm({ name, mission, slurm, places, problems, change }: {
                     change((current) => withRecipeKey(current, name, index, "name", text));
                   }}
                 />
-                <Button size="compact-xs" variant="subtle" color="red" onClick={() => change((current) => withRecipeRemoved(current, name, index))}>
-                  Remove recipe {index + 1}
-                </Button>
+                <Tooltip label={`Remove recipe ${index + 1} in ${name}`}>
+                  <ActionIcon variant="subtle" color="red" aria-label={`Remove recipe ${index + 1} in ${name}`}
+                    onClick={() => change((current) => withRecipeRemoved(current, name, index))}>
+                    ×
+                  </ActionIcon>
+                </Tooltip>
               </Group>
               {recipe.from_mission !== undefined && (
                 <FromMission
@@ -231,14 +255,8 @@ function JobForm({ name, mission, slurm, places, problems, change }: {
               )}
               <Problems problems={problemsAt(problems, ["jobs", name, "recipes", index, "from_mission"], true)} />
               <RecipeSessions job={name} index={index} recipe={recipe} baseFile={baseFileOf(mission)} change={change} />
-              <Text size="xs" c="dimmed">
-                overrides: set in each of its experiments
-              </Text>
-              <Rows job={name} index={index} field="overrides" rows={rowsOf(recipe, "overrides")} places={places} problems={problems} change={change} />
-              <Text size="xs" c="dimmed">
-                vary: an experiment per combination of these values
-              </Text>
-              <Rows job={name} index={index} field="vary" rows={rowsOf(recipe, "vary")} places={places} problems={problems} change={change} />
+              <OptionalRows job={name} index={index} field="overrides" rows={rowsOf(recipe, "overrides")} places={places} problems={problems} change={change} />
+              <OptionalRows job={name} index={index} field="vary" rows={rowsOf(recipe, "vary")} places={places} problems={problems} change={change} />
               <Problems problems={problemsAt(problems, ["jobs", name, "recipes", index])} />
             </Stack>
           </Paper>
@@ -363,18 +381,6 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
           value={codeFrom}
           onChange={(value) => setCodeFrom(value as keyof typeof CODE | null)}
         />
-        <Button onClick={onSave} loading={save.isPending} disabled={!unsaved}>
-          {saved && saved.path !== path ? "Save as" : "Save"}
-        </Button>
-        {saved && (
-          <OperationAction
-            kind="launch"
-            label="Launch"
-            variant="filled"
-            request={{ mission_file: saved.path, host, ...(codeFrom ? { code_from: codeFrom } : {}) }}
-            disabled={unsaved || problems.length > 0}
-          />
-        )}
       </Group>
       {save.error && <ErrorPanel error={save.error} title="Not saved" />}
       {saved && !unsaved && problems.some(launchOnly) && (
@@ -397,29 +403,46 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
       <MissionFields mission={mission} change={change} />
       <Problems problems={[...problemsAt(problems, ["name"], true), ...problemsAt(problems, ["note"], true)]} />
       <AfterField mission={mission} problems={problems} change={change} />
+      <Group justify="space-between" align="center">
+        <Title order={4}>Jobs</Title>
+        <Button size="xs" variant="light" onClick={() => change((current) => withJobAdded(current))}>
+          {jobsOf(mission).length ? "Add another job" : "Add a job"}
+        </Button>
+      </Group>
       {jobsOf(mission).map(([name]) => (
         <JobForm key={name} name={name} mission={mission} slurm={slurm} places={places} problems={problems} change={change} />
       ))}
-      <Group>
-        <Button size="xs" variant="light" onClick={() => change((current) => withJobAdded(current))}>
-          Add a job
-        </Button>
-      </Group>
       <AdvancedFields mission={mission} change={change} />
       <Problems problems={YAML_PROBLEM_KEYS.flatMap((key) => problemsAt(problems, [key], true))} />
+      <Group justify="flex-end" aria-label="Mission form actions">
+        <Button onClick={onSave} loading={save.isPending} disabled={!unsaved}>
+          {saved && saved.path !== path ? "Save mission as" : "Save mission"}
+        </Button>
+      </Group>
       <Title order={5}>
-        It would launch{" "}
+        Launch preview{" "}
         <Badge variant="light" tt="none">
           {preview.data?.experiments.length ?? 0} experiments
         </Badge>
       </Title>
       <Problems problems={unplaced} />
-      <DataTable rows={preview.data?.experiments ?? []} columns={experimentColumns()} rowKey={(row) => row.name} label="Experiments" />
+      <DataTable rows={preview.data?.experiments ?? []} columns={experimentColumns()} rowKey={(row) => row.name} label="Experiments" empty="No experiments to preview" />
       {text !== null && (
         <details>
-          <summary>The file as it was read</summary>
+          <summary>Mission YAML</summary>
           <Code block>{text}</Code>
         </details>
+      )}
+      {saved && (
+        <Group justify="flex-end">
+          <OperationAction
+            kind="launch"
+            label="Launch"
+            variant="filled"
+            request={{ mission_file: saved.path, host, ...(codeFrom ? { code_from: codeFrom } : {}) }}
+            disabled={unsaved || problems.length > 0}
+          />
+        </Group>
       )}
     </Stack>
   );

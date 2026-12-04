@@ -88,7 +88,8 @@ test("its stages are shown in order with their states, each opening its own log"
   await waitFor(() => expect(outputs().map((url) => url.pathname)).toEqual(["/api/v1/missions/m/experiments/setup/output"]));
   expect(outputs()[0]!.searchParams.get("attempt")).toBeNull();
 
-  fireEvent.click(screen.getByRole("radio", { name: "Run" }));
+  expect(screen.getByRole("radio", { name: /Setup.*built/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: /Run.*done/ }));
   await waitFor(() => expect(outputs().at(-1)!.pathname).toBe(`${BASE}/output`));
   expect(outputs().at(-1)!.searchParams.get("attempt")).toBe("2");
   fireEvent.click(within(stages).getByRole("button", { name: /^Prepare-d/ }));
@@ -103,12 +104,12 @@ test("an experiment that never started opens on the log of the step that kept it
   // Why is said once.
   expect(screen.getAllByText(/setup failed \(no conda\)/)).toEqual([reason]);
 
-  fireEvent.click(screen.getByRole("radio", { name: "Run" }));
+  fireEvent.click(screen.getByRole("radio", { name: /Run.*not started/ }));
   expect(await screen.findByText("it never started: setup did not complete")).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: /Metrics/ }));
   fireEvent.click(screen.getByRole("button", { name: "Show setup log" }));
   expect(selectedTab("Logs")).toBeTruthy();
-  expect((screen.getByRole("radio", { name: "Setup" }) as HTMLInputElement).checked).toBe(true);
+  expect((screen.getByRole("radio", { name: /Setup.*failed/ }) as HTMLInputElement).checked).toBe(true);
 });
 
 test("one that succeeded without events is not said to have ended before its session", async () => {
@@ -122,7 +123,7 @@ test("an experiment without steps shows only its run's log", async () => {
   show({ ...DETAIL, steps: [] });
   expect((await screen.findByRole("group", { name: "Stages" })).querySelectorAll("button")).toHaveLength(1);
   fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
-  expect(screen.queryByRole("radio", { name: "Run" })).toBeNull();
+  expect(screen.queryByRole("radio", { name: /^Run/ })).toBeNull();
 });
 
 test("the run's record and each step's are under their own headings", async () => {

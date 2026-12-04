@@ -9,11 +9,12 @@ import { streamUrl } from "../../api/stream";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago } from "../../ui/format";
 import { AnchorLink, ButtonLink } from "../../ui/links";
+import { LogLines } from "../logs/Log";
 import { Loading } from "../../ui/Loading";
 import { StateBadge } from "../../ui/StateBadge";
 import {
   followedAt, foldLog,
-  type FollowedAt, type LogLine, resultLines, summaryLines, } from "./describe";
+  type FollowedAt, resultLines, summaryLines, } from "./describe";
 
 /** A button to the page where what an operation acted on is followed. */
 export function FollowLink({
@@ -55,30 +56,23 @@ export function FollowLink({
 /** How often a running operation's record is read again. */
 export const RUNNING_REFRESH_MS = 1_000;
 
-const LEVEL_COLOURS: Record<LogLine["level"], string | undefined> = {
-  progress: "dimmed",
-  info: undefined,
-  note: "dimmed",
-  warning: "yellow",
-  finished: undefined,
-};
-
-function Log({ operation }: { operation: string }) {
+function Log({ operation, title }: { operation: string; title: string }) {
   const url = streamUrl("/api/v1/operations/{operation}/events", { path: { operation } });
   const log = useStream(url, foldLog, []);
-  if (log.error) return <ErrorPanel error={log.error} title="Its log could not be read" />;
+  if (log.error) return <ErrorPanel error={log.error} title={`${title} could not be read`} />;
   return (
-    <Stack gap={2} aria-label="Its log">
+    <Stack gap={2} aria-label={title}>
       {log.state.length === 0 && (
         <Text size="sm" c="dimmed">
           nothing reported yet
         </Text>
       )}
-      {log.state.map((line) => (
-        <Text key={line.key} size="sm" ff="monospace" c={LEVEL_COLOURS[line.level]}>
-          {line.text}
-        </Text>
-      ))}
+      <LogLines entries={log.state.map(({ level, ...line }) => ({
+        ...line,
+        level: level === "finished"
+          ? line.text === "finished: failed" ? "error" : line.text === "finished: succeeded" ? "success" : "note"
+          : level,
+      }))} />
       {log.dropped && (
         <Text size="xs" c="yellow">
           connection lost, reconnecting…
@@ -104,6 +98,8 @@ export function OperationPanel({ operation, onSucceeded }: {
     if (cancel.isSuccess) void refetch();
   }, [cancel.isSuccess, refetch]);
   const succeeded = record.data?.state === "succeeded";
+  const isLaunch = record.data?.kind === "launch";
+  const logTitle = isLaunch ? "Launch log" : "Operation log";
   const told = useRef(false);
   useEffect(() => {
     if (succeeded && !told.current) {
@@ -131,7 +127,7 @@ export function OperationPanel({ operation, onSucceeded }: {
             {data.finished ? ` · ended ${ago(data.finished)}` : ""}
             {data.cancel_requested ? " · cancel asked" : ""}
           </Text>
-          <Title order={5}>What it was to do</Title>
+          <Title order={5}>{isLaunch ? "Launch plan" : "Operation plan"}</Title>
           <List size="sm">
             {summaryLines(data.summary).map((line) => (
               <List.Item key={line}>
@@ -139,8 +135,8 @@ export function OperationPanel({ operation, onSucceeded }: {
               </List.Item>
             ))}
           </List>
-          <Title order={5}>Its log</Title>
-          <Log operation={operation} />
+          <Title order={5}>{logTitle}</Title>
+          <Log operation={operation} title={logTitle} />
           {data.result && (
             <Alert color="green" title="It did">
               {resultLines(data.result).map((line) => (

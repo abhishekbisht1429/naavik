@@ -69,6 +69,7 @@ function renderMission(chain: Model<"MissionChainView"> | null) {
 
 test("extending asks for overrides and offers only finished experiments", async () => {
   const bridge = renderMission(null);
+  fireEvent.click(await screen.findByText("More actions", { selector: "summary" }));
   fireEvent.click(await screen.findByRole("button", { name: "Extend…" }));
   const form = await screen.findByRole("dialog", { name: "Extend finished experiments" });
   const extend = within(form).getByRole("button", { name: "Extend" });

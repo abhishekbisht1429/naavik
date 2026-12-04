@@ -137,7 +137,7 @@ test("the mission, its jobs and their recipes' sessions are edited as forms", as
   fireEvent.change(job, { target: { value: "train" } });
   fireEvent.blur(job);
   fireEvent.click(within(screen.getByLabelText("Job probe")).getByRole("button", { name: "Remove job probe" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add a job" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add another job" }));
 
   await waitFor(() =>
     expect(previews(sent).at(-1)).toMatchObject({
@@ -149,6 +149,20 @@ test("the mission, its jobs and their recipes' sessions are edited as forms", as
     }),
   );
   expect(Object.keys(previews(sent).at(-1)!.jobs as object)).toEqual(["train", "job"]);
+});
+
+test("optional recipe edits stay available after closing and reopening their section", async () => {
+  renderAt(`/mission-files/new?from=${BASE}`, repository);
+  const recipe = within(await screen.findByLabelText("Recipe 1 in run"));
+  fireEvent.click(recipe.getByText("Overrides (0 configured)"));
+  fireEvent.click(recipe.getByRole("button", { name: "Add an override to recipe 1 in run" }));
+  const input = recipe.getByLabelText("Override 1 of recipe 1 in run: value") as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "17" } });
+  const summary = recipe.getByText("Overrides (1 configured)");
+  fireEvent.click(summary);
+  expect(summary.closest("details")?.open).toBe(false);
+  fireEvent.click(summary);
+  expect((recipe.getByLabelText("Override 1 of recipe 1 in run: value") as HTMLInputElement).value).toBe("17");
 });
 
 test("Advanced: engine options, and a section as YAML, refused until it reads, its problems shown", async () => {

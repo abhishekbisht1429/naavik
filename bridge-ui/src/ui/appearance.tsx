@@ -3,18 +3,19 @@
  * glows of theme.css under `data-neon`; what is shown until one is chosen). */
 
 import { ActionIcon, type MantineColorScheme, type MantineColorSchemeManager, Menu, useComputedColorScheme } from "@mantine/core";
-import { IconBolt, IconDeviceDesktop, IconMoon, IconSun } from "@tabler/icons-react";
+import { IconBolt, IconDeviceDesktop, IconMoon, IconSun, IconSunMoon } from "@tabler/icons-react";
 import { useLayoutEffect, useSyncExternalStore } from "react";
 
 import type { Scheme } from "./palette";
 
-export type Appearance = MantineColorScheme | "neon";
+export type Appearance = MantineColorScheme | "neon" | "neon-auto";
 
 const CHOICES: [Appearance, string, typeof IconSun][] = [
   ["auto", "System", IconDeviceDesktop],
   ["light", "Light", IconSun],
   ["dark", "Dark", IconMoon],
   ["neon", "Neon", IconBolt],
+  ["neon-auto", "Neon · automatic", IconSunMoon],
 ];
 
 const KEY = "naavik-theme";
@@ -45,7 +46,38 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-const schemeOf = (appearance: Appearance): MantineColorScheme => (appearance === "neon" ? "dark" : appearance);
+const schemeOf = (appearance: Appearance): MantineColorScheme =>
+  appearance === "neon" || appearance === "neon-auto" ? "dark" : appearance;
+
+/** Start hours in browser local time. The last period continues past midnight. */
+const PERIODS = [[5, "morning"], [11, "day"], [17, "evening"], [21, "night"]] as const;
+
+function showLocalNeon(root: HTMLElement) {
+  let timer: ReturnType<typeof setTimeout>;
+  const update = () => {
+    clearTimeout(timer);
+    const now = new Date();
+    const hour = now.getHours();
+    const period = [...PERIODS].reverse().find(([start]) => start <= hour) ?? PERIODS[3];
+    root.dataset.neonPeriod = period[1];
+    // A short maximum delay also detects clock changes while focused.
+    const next = new Date(now);
+    const boundary = PERIODS.find(([start]) => start > hour);
+    if (!boundary) next.setDate(next.getDate() + 1);
+    next.setHours(boundary?.[0] ?? PERIODS[0][0], 0, 0, 0);
+    const delay = next.getTime() - now.getTime();
+    timer = setTimeout(update, delay > 0 ? Math.min(delay, 60_000) : 60_000);
+  };
+  update();
+  window.addEventListener("focus", update);
+  document.addEventListener("visibilitychange", update);
+  return () => {
+    clearTimeout(timer);
+    window.removeEventListener("focus", update);
+    document.removeEventListener("visibilitychange", update);
+    delete root.dataset.neonPeriod;
+  };
+}
 
 /** Mantine's colour scheme is the appearance's. Mantine `set`s what another
  * tab told it: written back, two tabs would answer each other for ever, so
@@ -79,17 +111,19 @@ function useAppearance(): [Appearance, (appearance: Appearance) => void] {
 export function useShownScheme(): Scheme {
   const [appearance] = useAppearance();
   const computed = useComputedColorScheme("light");
-  return appearance === "neon" ? "neon" : computed;
+  return appearance === "neon" || appearance === "neon-auto" ? "neon" : computed;
 }
 
 /** Chooses the appearance, and gives the page the one chosen. */
 export function AppearanceMenu() {
   const [appearance, choose] = useAppearance();
-  const neon = appearance === "neon";
   // Before the page is painted: no flash of plain dark.
   useLayoutEffect(() => {
-    document.documentElement.toggleAttribute("data-neon", neon);
-  }, [neon]);
+    const root = document.documentElement;
+    const automatic = appearance === "neon-auto";
+    root.toggleAttribute("data-neon", appearance === "neon" || automatic);
+    if (automatic) return showLocalNeon(root);
+  }, [appearance]);
   const Icon = CHOICES.find(([choice]) => choice === appearance)![2];
   return (
     <Menu position="bottom-end" withinPortal>

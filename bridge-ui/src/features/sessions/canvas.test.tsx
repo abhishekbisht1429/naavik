@@ -663,7 +663,7 @@ test("one bar says which session it is and launches it; the legend shows when as
   expect(
     within(bar).getByRole("link", { name: "Edit as fields" }),
   ).toBeTruthy();
-  expect(screen.queryByLabelText("Legend")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Legend" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Legend" }));
   expect(await screen.findByLabelText("Legend")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Hide legend" }));
@@ -1160,7 +1160,9 @@ test("a pin says what it needs, an output what it provides, pointed at or focuse
   fireEvent.mouseEnter(needs);
   const tip = await screen.findByRole("tooltip");
   expect(within(tip).getByText("Needs optimizer")).toBeTruthy();
+  expect(within(tip).getByText("Type and scope")).toBeTruthy();
   expect(within(tip).getByText("a resource")).toBeTruthy();
+  expect(within(tip).getByText("Connection")).toBeTruthy();
   expect(within(tip).getByText(/filled by the role optimizer/)).toBeTruthy();
   fireEvent.mouseLeave(needs);
   await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());

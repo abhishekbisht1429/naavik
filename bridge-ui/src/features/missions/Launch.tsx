@@ -2,13 +2,14 @@
  * live while it runs, and how it ended. Nothing for a launch from before
  * missions recorded it. */
 
-import { Alert, Button, Group, Stack, Text, Title, Tooltip } from "@mantine/core";
+import { Alert, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { useState } from "react";
 
 import { useStream } from "../../api/hooks";
 import { streamUrl, type StreamBatch, type StreamedEvent } from "../../api/stream";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { at } from "../../ui/format";
+import { LogLines } from "../logs/Log";
 
 /** The event types the launch's section asks its stream for. */
 export const LAUNCH_TYPES = "mission.launch_*";
@@ -46,13 +47,9 @@ export function MissionLaunch({ mission, launching }: { mission: string; launchi
       </Group>
       {open && (
         <Stack gap={2}>
-          {lines.map((line) => (
-            <Tooltip key={`${line.epoch}:${line.seq}`} label={at(line.time)} position="left">
-              <Text size="sm" ff="monospace" c="dimmed" style={{ whiteSpace: "pre-wrap" }}>
-                {String(line.data.text ?? "")}
-              </Text>
-            </Tooltip>
-          ))}
+          <LogLines entries={lines.map((line) => ({
+            key: `${line.epoch}:${line.seq}`, text: String(line.data.text ?? ""), time: at(line.time),
+          }))} />
           {typeof ended?.data.error === "string" && (
             <Alert color="red" title="The launch ended with">
               <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>{ended.data.error}</Text>

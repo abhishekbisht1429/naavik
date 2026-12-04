@@ -57,6 +57,7 @@ test("a session file is edited, checked, launched and its mission followed", asy
   expect(((await refused.getByRole("alert").innerText()).match(/still has jobs/g) ?? []).length).toBe(1);
   await refused.getByRole("button", { name: "Close" }).click();
 
+  await page.locator("summary").filter({ hasText: /^More actions$/ }).click();
   expect(await confirmAndFollow(page, "Cancel")).toMatch(/[1-9]\d* jobs asked to stop/);
   await page.keyboard.press("Escape");
 

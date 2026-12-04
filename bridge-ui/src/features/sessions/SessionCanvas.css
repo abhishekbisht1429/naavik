@@ -39,9 +39,9 @@
   --edge-tier: var(--mantine-color-gray-6);
   /* How strong a glow is: softer on white. */
   --glow: 0.35;
-  --line-needs: #e85500;
-  --pin-wired: #c79200;
-  --pin-role: #00a3bd;
+  --line-needs: #906900;
+  --pin-wired: #0b7182;
+  --pin-role: #c34a00;
   --pin-auto: #475569;
   --pin-unfilled: #f5002f;
   --pin-output: #0a6cff;
@@ -61,9 +61,9 @@
   --edge-own: #2fa8ff;
   --edge-shared: #ffc61a;
   --glow: 1;
-  --line-needs: #ff6a1a;
-  --pin-wired: #ffc61a;
-  --pin-role: #22e6ff;
+  --line-needs: #ffc61a;
+  --pin-wired: #22e6ff;
+  --pin-role: #ff782d;
   --pin-auto: #e8f4ff;
   --pin-unfilled: #ff2b4e;
   --pin-output: #2f9dff;

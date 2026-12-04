@@ -95,7 +95,7 @@ function DiskUse({ mission }: { mission: string }) {
     <Stack gap="xs">
       <Group>
         <Button size="xs" variant="light" loading={found.isFetching} onClick={() => (asked ? void found.refetch() : setAsked(true))}>
-          {asked ? "Measure again" : "Measure its disk use"}
+          {asked ? "Measure again" : "Measure disk use"}
         </Button>
       </Group>
       {asked && (

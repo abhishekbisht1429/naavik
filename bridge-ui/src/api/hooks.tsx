@@ -13,7 +13,7 @@
 
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, type UseQueryOptions } from "@tanstack/react-query";
 import type { ClientPathsWithMethod, MaybeOptionalInit } from "openapi-fetch";
-import { createContext, type ReactNode, useContext, useEffect, useReducer, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useReducer, useRef, useState } from "react";
 
 import { answer, type ApiError, type BridgeClient } from "./client";
 import type { Model } from "./models";
@@ -107,6 +107,8 @@ export function usePaged<P extends PagedPath>(path: P, init: GetInit<P>, options
 /** Where a stream stands, for its screen. */
 export interface Streamed<State> {
   state: State;
+  /** Changes each time the stream opens, including after a hidden tab returns. */
+  epoch: number;
   /** The bridge refused it (a `not_found` one is asked again, see below). */
   error: ApiError | null;
   /** The connection is down and being retried. */
@@ -130,9 +132,14 @@ export function useStream<State>(
 ): Streamed<State> {
   const { token, fetcher } = useBridge();
   // Each opening starts from `initial`: another url is another stream.
-  const [state, apply] = useReducer(
-    (current: State, batch: StreamBatch | "restart") => (batch === "restart" ? initial : fold(current, batch)),
-    initial,
+  const opening = useRef(0);
+  const [stream, apply] = useReducer(
+    (current: { epoch: number; state: State }, action: { epoch: number; batch?: StreamBatch }) => {
+      if (!action.batch) return { epoch: action.epoch, state: initial };
+      if (current.epoch !== action.epoch) return current;
+      return { epoch: current.epoch, state: fold(current.state, action.batch) };
+    },
+    { epoch: 0, state: initial },
   );
   const [error, setError] = useState<ApiError | null>(null);
   const [dropped, setDropped] = useState<ApiError | null>(null);
@@ -142,23 +149,26 @@ export function useStream<State>(
   useEffect(() => setError(null), [url]);
 
   useEffect(() => {
-    apply("restart");
+    const epoch = ++opening.current;
+    apply({ epoch });
     setEnded(false);
     setDropped(null);
-    if (url === null) return;
-    return openStream({
+    if (url === null) return () => { opening.current++; };
+    const close = openStream({
       url,
       token,
       ...(fetcher ? { fetcher } : {}),
       onBatch: (batch) => {
+        if (opening.current !== epoch) return;
         setError(null);
         setDropped(null);
-        apply(batch);
+        apply({ epoch, batch });
       },
-      onEnd: () => setEnded(true),
-      onDrop: setDropped,
-      onError: setError,
+      onEnd: () => { if (opening.current === epoch) setEnded(true); },
+      onDrop: (problem) => { if (opening.current === epoch) setDropped(problem); },
+      onError: (problem) => { if (opening.current === epoch) setError(problem); },
     });
+    return () => { opening.current++; close(); };
   }, [url, token, fetcher, asked]);
 
   // Each refusal is another `error`.
@@ -168,7 +178,7 @@ export function useStream<State>(
     return () => clearTimeout(timer);
   }, [error, retryNotFoundMs]);
 
-  return { state, error, dropped, ended };
+  return { state: stream.state, epoch: stream.epoch, error, dropped, ended };
 }
 
 // -- operations ------------------------------------------------------------------------

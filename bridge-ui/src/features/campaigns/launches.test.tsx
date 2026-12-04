@@ -25,7 +25,7 @@ const LIVE = [
   launch("c", { problem: "cannot read box: no route" }),
 ];
 
-async function openLaunches(live: () => Promise<Response>) {
+async function openLaunches(live: () => Promise<Response>, globalRows?: ReturnType<typeof launch>[]) {
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
     void init;
@@ -34,7 +34,7 @@ async function openLaunches(live: () => Promise<Response>) {
       return json({ name: "vit", description: "", folder: "campaigns/vit", missions: [], sessions: [], shared_components: [], other_files: [], problem: null });
     }
     if (url.pathname === "/api/v1/missions") {
-      return url.searchParams.get("live") ? live() : json({ items: IDS.map((id) => launch(id)), next_cursor: null, warnings: [], unreachable_hosts: [] });
+      return url.searchParams.get("live") ? live() : json({ items: globalRows ?? IDS.map((id) => launch(id)), next_cursor: null, warnings: [], unreachable_hosts: [] });
     }
     return json({ items: [], files: [], references: [], warnings: [], next_cursor: null });
   }) as typeof fetch;
@@ -48,7 +48,12 @@ async function openLaunches(live: () => Promise<Response>) {
       </QueryClientProvider>
     </MantineProvider>,
   );
-  fireEvent.click(await screen.findByRole("tab", { name: "Launches" }));
+  if (globalRows) {
+    const right = await screen.findByRole("navigation", { name: "right tool windows" });
+    fireEvent.click(within(right).getByRole("button", { name: "Launches" }));
+  } else {
+    fireEvent.click(await screen.findByRole("tab", { name: "Launches" }));
+  }
 }
 
 test("those running are apart from those that are not, each with its state, experiments and time", async () => {
@@ -81,4 +86,24 @@ test("a launch still submitting is launching, apart from the ended, before and a
   await openLaunches(async () => json({ items: [launching], next_cursor: null, warnings: [], unreachable_hosts: [] }));
   const running = await screen.findByRole("table", { name: "Running or queued" });
   expect(within(running).getByText("launching")).toBeTruthy();
+});
+
+test("the right panel groups repeat launches by mission, then by the campaign tab's states", async () => {
+  const current = launch("demo-20261204T110000Z-0123456789ab");
+  const earlier = launch("demo-20261204T100000Z-abcdef012345");
+  const other = launch("other-20261204T100000Z-abcdef012345");
+  await openLaunches(async () => json({
+    items: [{ ...current, active: true, state: "running" }, { ...earlier, active: false, state: "failed" }, other],
+    next_cursor: null, warnings: [], unreachable_hosts: [],
+  }), [current, earlier, other]);
+
+  const panel = within(await screen.findByRole("region", { name: "Launches" }));
+  const mission = await panel.findByRole("button", { name: /^demo \(2\)/ });
+  expect(panel.getByRole("button", { name: /^other \(1\)/ })).toBeTruthy();
+  fireEvent.click(mission);
+  const running = within(await panel.findByRole("region", { name: "Running or queued" }));
+  const ended = within(await panel.findByRole("region", { name: "Not running" }));
+  expect(running.getByRole("link", { name: current.mission }).getAttribute("href")).toBe(`/missions/${current.mission}`);
+  expect(ended.getByRole("link", { name: earlier.mission }).getAttribute("href")).toBe(`/missions/${earlier.mission}`);
+  expect(ended.getByText("failed")).toBeTruthy();
 });

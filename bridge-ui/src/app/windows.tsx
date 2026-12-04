@@ -4,7 +4,7 @@
  * right. A feature adds a window by one entry. */
 
 import { Button, Card, Group, Modal, Stack, Text } from "@mantine/core";
-import { IconActivity, IconFlag, IconFolders, IconPlus, IconPuzzle, IconServer, IconSettings } from "@tabler/icons-react";
+import { IconActivity, IconFlag, IconFolders, IconPlus, IconPuzzle, IconRocket, IconServer, IconSettings } from "@tabler/icons-react";
 import { useState } from "react";
 
 import { useDomain } from "../api/hooks";
@@ -13,6 +13,7 @@ import { NewCampaign, SharedComponents } from "../features/campaigns/CampaignsPa
 import { NewComponent } from "../features/components/ComponentsPage";
 import { useComponentsPackage, useProjectCatalog } from "../features/components/projectCatalog";
 import { OperationsTable } from "../features/operations/OperationsPage";
+import { Launches } from "../features/missions/Launches";
 import { HostsList } from "../features/hosts/HostsPage";
 import { ProjectSettingsForm } from "../features/settings/SettingsForm";
 import { ErrorPanel } from "../ui/ErrorPanel";
@@ -96,4 +97,5 @@ export const TOOL_WINDOWS: ToolWindow[] = [
   { id: "operations", title: "Operations", icon: IconActivity, corner: "right-top", render: () => <OperationsTable /> },
   { id: "hosts", title: "Hosts", icon: IconServer, corner: "left-bottom", render: () => <HostsList /> },
   { id: "project-settings", title: "Project settings", icon: IconSettings, corner: "left-bottom", render: () => <ProjectSettingsForm /> },
+  { id: "launches", title: "Launches", icon: IconRocket, corner: "right-bottom", render: () => <Launches /> },
 ];

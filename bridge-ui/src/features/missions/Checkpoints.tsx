@@ -169,7 +169,7 @@ export function MissionCheckpoints({ mission, host }: { mission: string; host: s
     <Stack gap="xs">
       <Group>
         <Button size="xs" variant="light" onClick={() => (asked ? void listed.refetch() : setAsked(true))} loading={listed.isFetching}>
-          {asked ? "List again" : "List its checkpoints"}
+          {asked ? "List again" : "List checkpoints"}
         </Button>
         <Switch
           size="xs"
