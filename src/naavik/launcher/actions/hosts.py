@@ -6,9 +6,8 @@ import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-import yaml
-
 from naavik.launcher.actions.reporting import Reporter
+from naavik.launcher.config.hosts_file import read_hosts_file
 from naavik.launcher.config.schema import CODE_FROM, Profile, parse_profiles
 from naavik.launcher.errors import HpcError
 
@@ -70,7 +69,7 @@ def load_host(selection: HostSelection, report: Reporter) -> Profile:
             raise HpcError(f"no hosts file: {path} does not exist (nor do its earlier names "
                            f"{', '.join(EARLIER_HOSTS_FILES)})")
         raise HpcError(f"hosts file {path} does not exist")
-    profile = parse_profiles(yaml.safe_load(path.read_text()), selection.host, str(path))
+    profile = parse_profiles(read_hosts_file(path.read_text(), str(path)), selection.host, str(path))
     if selection.code_from is not None:
         if selection.code_from not in CODE_FROM:
             raise HpcError(f"--code-from must be one of {', '.join(CODE_FROM)}, not '{selection.code_from}'")
@@ -143,7 +142,7 @@ def list_hosts(selection: HostSelection, report: Reporter) -> list[HostEntry]:
     path = selection.hosts_file or hosts_file_path(report)
     if not path.exists():
         raise HpcError(f"no hosts file: {path} does not exist")
-    raw = yaml.safe_load(path.read_text())
+    raw = read_hosts_file(path.read_text(), str(path))
     entries = []
     for name in target_names(raw):
         try:

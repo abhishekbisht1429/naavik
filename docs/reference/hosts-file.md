@@ -80,6 +80,8 @@ The gear at the bottom left does the same for the project file's
 
 ## Host keys
 
+A key written twice in one mapping is refused, here and everywhere in the file.
+
 | Key | Required | Default | Meaning |
 |---|---|---|---|
 | `connection` | yes | | How the host is reached: `local` (this machine; commands run here, without `ssh` or `rsync`) or `{ssh: <name>}` (a host name or an alias from `~/.ssh/config`, which supplies user, key, and connection sharing). |

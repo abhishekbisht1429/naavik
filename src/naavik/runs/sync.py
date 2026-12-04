@@ -14,8 +14,6 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
-import yaml
-
 from naavik.launcher.actions.cancellation import Cancellation, check
 
 #: Prints the registry directory as `registry_dir` computes it, run with the
@@ -49,7 +47,7 @@ def hosts_to_sync(hosts_file: Path | None, hosts: Sequence[str] = (),
     path = hosts_file or default_profiles_path()
     if not path.exists():
         raise _error(f"hosts file {path} does not exist")
-    raw, _, problems = hosts_file_from_earlier(yaml.safe_load(path.read_text()) or {}, str(path))
+    raw, _, problems = hosts_file_from_earlier(_hosts_file(path) or {}, str(path))
     if problems:
         raise _error("; ".join(problems))
     entries = raw.get("hosts") if isinstance(raw, dict) else None
@@ -62,6 +60,16 @@ def hosts_to_sync(hosts_file: Path | None, hosts: Sequence[str] = (),
     if raw.get("default_host"):
         return path, [raw["default_host"]]
     raise _error(f"{path} has no default_host; pass --host or --all-hosts")
+
+
+def _hosts_file(path: Path):
+    from naavik.launcher.config.hosts_file import read_hosts_file
+    from naavik.launcher.errors import PlanError
+
+    try:
+        return read_hosts_file(path.read_text(), str(path))
+    except PlanError as error:
+        raise _error(str(error)) from None
 
 
 def _error(message: str):
@@ -108,7 +116,7 @@ def sync_runs(root: Path, *, hosts_file: Path | None = None, hosts: Sequence[str
     from naavik.launcher.ports.targets import ports_for, target_of_profile
 
     path, names = hosts_to_sync(hosts_file, hosts, all_hosts)
-    raw = yaml.safe_load(path.read_text())
+    raw = _hosts_file(path)
     synced = []
     for name in names:
         check(cancellation, f"syncing {name}")

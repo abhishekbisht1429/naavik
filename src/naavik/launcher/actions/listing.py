@@ -6,8 +6,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from naavik.launcher.actions.hosts import (
     HostSelection,
     hosts_file_path,
@@ -160,6 +158,7 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
 def _add_every_host(selection: HostSelection, views: list, report: Reporter) -> list:
     """Add the missions found on every host of the hosts file to `views`
     (those without a receipt here); the hosts that could not be read."""
+    from naavik.launcher.config.hosts_file import read_hosts_file
     from naavik.launcher.config.schema import parse_profiles, target_names
     from naavik.launcher.ports.targets import target_of_profile
     from naavik.launcher.services import batches as listing
@@ -167,7 +166,7 @@ def _add_every_host(selection: HostSelection, views: list, report: Reporter) -> 
     path = selection.hosts_file or hosts_file_path(report)
     if not path.exists():
         raise HpcError(f"no hosts file: {path} does not exist")
-    raw = yaml.safe_load(path.read_text())
+    raw = read_hosts_file(path.read_text(), str(path))
     names = target_names(raw)
     if not names:
         raise HpcError(f"{path} lists no hosts")
