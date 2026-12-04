@@ -21,7 +21,7 @@ from naavik.launcher import task_module
 from naavik.launcher.compile.plan import ExecutionPlan
 from naavik.launcher.compile.render import plan_files
 from naavik.launcher.errors import HpcError
-from naavik.launcher.services.mission_events import MissionSubmitted
+from naavik.launcher.services.mission_events import MissionLaunchEnded, MissionLaunchProgress, MissionSubmitted
 from naavik.launcher.services.mission_lock import MissionLock
 from naavik.launcher.ports import (
     RemoteExecutor,
@@ -143,6 +143,7 @@ def submit(
         cancellation: Cancellation | None = None,
         after: tuple[str, ...] = (),
         holder: str = "cli",
+        created: Callable[[Receipt], None] = lambda receipt: None,
 ) -> Receipt:
     """`review` sees the summary (uploads, sizes) and may decline; by default
     it declines an upload above `upload_limit`. `confirm` is a plain yes/no.
@@ -151,7 +152,8 @@ def submit(
     it stopped (OperationCancelled). `after`: job
     references (of missions this one runs after) every job waits for, on
     top of its own (`actions.missions.jobs_to_wait_for`). `holder`: who
-    launches it (cli, bridge), as its mission lock says."""
+    launches it (cli, bridge), as its mission lock says. `created` is called
+    once the receipt exists."""
     environment = EnvironmentCache(plan, filesystem, executor)
     preparer = DataPreparer(plan, filesystem, executor)
     uploader = DataUploader(plan, filesystem, transfer, probe, owner or {})
@@ -162,15 +164,25 @@ def submit(
         # lock is free is then an interrupted launch's (`mission_lock.launch_state`).
         with MissionLock(receipts.receipt_path(directory, plan), operation="launch", holder=holder) as lock:
             receipt = Receipt.create(directory, plan, receipt_info)
+            created(receipt)
+
+            def told(text: str) -> None:
+                lock.emit(MissionLaunchProgress(text))
+                progress(text)
+
             try:
                 _submit(plan, manifest_raw, receipt, environment, preparer, uploader,
                         stager, filesystem, executor, submitter, transfer, probe,
-                        upload_limit, confirm, review, progress, cancellation, after)
+                        upload_limit, confirm, review, told, progress, cancellation, after)
             except KeyboardInterrupt as interrupt:
                 # Recorded while the lock is held: never seen as ended without a record.
                 _record_interrupt(receipt, submitter)
                 interrupt.receipt = receipt
                 raise
+            finally:
+                # (Not of an unexpected error: that records no end.)
+                if receipt.status in receipts.FINAL_STATUSES:
+                    lock.emit(MissionLaunchEnded(receipt.status, receipt.data["error"]))
             if receipt.status == receipts.SUBMITTED:
                 lock.emit(MissionSubmitted(
                     tuple(task.name for task in plan.tasks),
@@ -209,11 +221,12 @@ def _record_interrupt(receipt: Receipt, submitter: SchedulerSubmitter) -> None:
             if node.get("log") and node.get("cancel")))
 
 
-def _on_login(receipt: Receipt, node_id: str, run, progress, cancellation) -> None:
-    """Run a step on the login node to its end, recording how it stands."""
+def _on_login(receipt: Receipt, node_id: str, run, progress, output, cancellation) -> None:
+    """Run a step on the login node to its end, recording how it stands; its
+    lines go to `output`, what is said of it to `progress`."""
     receipt.node_submitting(node_id)
     try:
-        run(progress=progress, cancellation=cancellation,
+        run(progress=progress, output=output, cancellation=cancellation,
             started=lambda owner: receipt.node_on_login(node_id, login_log(node_id), owner),
             interrupted=partial(receipt.node_cancelled, node_id))
     except StepStopped as stopped:
@@ -227,7 +240,7 @@ def _on_login(receipt: Receipt, node_id: str, run, progress, cancellation) -> No
 
 def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager,
             filesystem, executor, submitter, transfer, probe, upload_limit, confirm,
-            review, progress, cancellation=None, after: tuple[str, ...] = ()) -> Receipt:
+            review, progress, output, cancellation=None, after: tuple[str, ...] = ()) -> Receipt:
     skipped: set[str] = set()       # nodes whose work is already done
     try:
         if environment.managed and plan.preflight["interpreter"].get("identity"):
@@ -301,7 +314,7 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
             uploader.upload(artifact)
         if environment.managed and not env_ready and plan.node("setup").location == "login":
             progress("building the environment on the login node (this can take several minutes)")
-            _on_login(receipt, "setup", environment.build_on_login, progress, cancellation)
+            _on_login(receipt, "setup", environment.build_on_login, progress, output, cancellation)
             skipped.add("setup")
             env_ready = True
         if env_ready:
@@ -310,7 +323,7 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
         for node in prepare_nodes:
             if node.id not in skipped and node.location == "login":
                 progress(f"running prepare step {node.id} on the login node")
-                _on_login(receipt, node.id, partial(preparer.run_on_login, node), progress, cancellation)
+                _on_login(receipt, node.id, partial(preparer.run_on_login, node), progress, output, cancellation)
                 skipped.add(node.id)
         for node_id in skipped:
             if receipt.node(node_id)["status"] == "pending":

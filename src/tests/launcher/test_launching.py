@@ -14,14 +14,17 @@ from pathlib import Path
 
 import pytest
 
+from naavik import events
 from naavik.cli import main as naavik_cli
 from naavik.launcher.actions.receipts import load_launch
+from naavik.launcher.errors import HpcError
 from naavik.launcher.services import batches as listing
-from naavik.launcher.services.mission_lock import MissionLock, MissionLocked, launch_state
+from naavik.launcher.services.mission_lock import MissionLock, MissionLocked, launch_state, mission_event_store
 from naavik.launcher.services.status import BatchFiles, mission_state, summarize, task_rows
-from tests.hpc.fakes import FakeSubmitter
+from tests.hpc.fakes import Crash, FakeSubmitter
 from tests.hpc.services.test_submission import run as submit_it
 from tests.hpc.services.test_submission import compile_repo, make_repo, profile_for, two_groups
+from tests.launcher.test_login_step import launch as launch_with_step
 
 TABLE = "index\ttask\tvariant\tconfig\thash\n0\tg/e/000\t[]\ttasks/g/e/000/config.yaml\tx\n"
 
@@ -265,3 +268,46 @@ def test_a_launch_of_a_mission_held_by_another_leaves_no_receipt(compiled, tmp_p
         with pytest.raises(MissionLocked):
             submit_it(compiled, tmp_path, FakeSubmitter())
     assert not path.exists()
+
+
+def launch_events(tmp_path, plan):
+    store = mission_event_store(tmp_path / "receipts" / f"{plan.batch_id}.json")
+    return [(event.type, event.data) for event in events.EventReader(store).read().events
+            if event.type.startswith("mission.launch_")]
+
+
+def test_a_launch_is_its_missions_events_from_its_receipt_to_its_end(compiled, tmp_path):
+    told, made = [], []
+    submit_it(compiled, tmp_path, FakeSubmitter(), progress=told.append,
+              created=lambda receipt: made.append(receipt.data["batch_id"]))
+    found = launch_events(tmp_path, compiled.plan)
+    assert made == [compiled.plan.batch_id]
+    assert [data["text"] for kind, data in found if kind == "mission.launch_progress"] == told and told
+    assert found[-1] == ("mission.launch_ended", {"status": "submitted", "error": None})
+
+
+def test_a_launch_that_fails_says_why_in_its_missions_events(compiled, tmp_path):
+    with pytest.raises(HpcError):
+        submit_it(compiled, tmp_path, FakeSubmitter(fail_at=0, failure="definite"))
+    kind, data = launch_events(tmp_path, compiled.plan)[-1]
+    assert kind == "mission.launch_ended" and data["status"] == "failed" and data["error"]
+
+
+def test_a_launch_that_crashes_records_no_end_and_the_notice_has_its_last_line(compiled, tmp_path):
+    told = []
+    with pytest.raises(Crash):
+        submit_it(compiled, tmp_path, FakeSubmitter(fail_at=1, failure="crash"), progress=told.append)
+    assert "mission.launch_ended" not in [kind for kind, _ in launch_events(tmp_path, compiled.plan)]
+    (found,) = listing.load_receipts(str(tmp_path / "receipts"))
+    assert found.state == "submit_interrupted" and f"The last thing it said: {told[-1]}" in found.launch_notice
+
+
+def test_what_a_step_prints_is_in_its_log_and_not_in_the_missions_events(tmp_path):
+    with pytest.raises(HpcError):
+        launch_with_step(tmp_path, "echo a line of the build; exit 1", lambda text: None)
+    (receipt_file,) = (tmp_path / "receipts").glob("*.json")
+    store = mission_event_store(receipt_file)
+    texts = [event.data["text"] for event in events.EventReader(store).read().events
+             if event.type == "mission.launch_progress"]
+    assert any("building the environment" in text for text in texts)
+    assert not any("a line of the build" in text for text in texts)

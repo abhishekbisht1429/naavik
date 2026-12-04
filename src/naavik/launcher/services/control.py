@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from naavik.launcher.errors import HpcError, NotFound
 from naavik.launcher.services.resume import task_index
-from naavik.launcher.services.status import expand_ranges
+from naavik.launcher.services.status import expand_ranges, step_log
 
 
 @dataclass(frozen=True)
@@ -58,15 +58,6 @@ def _steps(receipt: dict) -> dict[str, dict]:
 
 
 # logs ----------------------------------------------------------------------------------
-
-
-def step_log(receipt: dict, name: str) -> str | None:
-    """The log of step `name`, relative to the batch directory: its job's, or
-    the one it wrote on the login node; None when it has none (it did not
-    run, or ran on the login node before those kept their output)."""
-    node = _steps(receipt)[name]
-    ref = node.get("job_ref")
-    return f"logs/{name}/{ref}.out" if ref else node.get("log")
 
 
 def log_path(receipt: dict, tables: dict[str, str], name: str, attempt: int | None = None) -> str:

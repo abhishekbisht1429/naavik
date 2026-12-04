@@ -2490,6 +2490,8 @@ export interface components {
             config_file: string | null;
             /** Blocked By */
             blocked_by: string | null;
+            /** Log */
+            log: string | null;
         };
         /**
          * ExperimentStep

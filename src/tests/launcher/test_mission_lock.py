@@ -81,7 +81,7 @@ def test_launch_cancel_and_resume_are_the_missions_events(tmp_path, here, capsys
     capsys.readouterr()
 
     found = [e for e in everything(mission_event_store(receipt_path))
-             if not e.type.startswith("writer.")]
+             if not e.type.startswith(("writer.", "mission.launch_"))]
     assert [e.type for e in found] == ["mission.submitted", "mission.cancel_requested",
                                        "mission.experiments_ended", "mission.attempt_started",
                                        "mission.cancel_requested"]

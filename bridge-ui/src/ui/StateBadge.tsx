@@ -30,6 +30,7 @@ const COLOURS: Record<string, string> = {
   prepared: "green",
   "already ready": "green",
   "made ready meanwhile": "green",
+  "running on login": "blue",
   "ran on login": "green",
   cancelled: "gray",
 };

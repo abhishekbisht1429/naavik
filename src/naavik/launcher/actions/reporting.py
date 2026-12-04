@@ -43,6 +43,9 @@ class Reporter(Protocol):
     def warning(self, text: str) -> None:
         """Something that may be wrong but did not stop the action."""
 
+    def mission(self, mission: str) -> None:
+        """The mission the action acts on, once it has one (a launch makes it)."""
+
 
 # The operation events an action reports.
 
@@ -86,7 +89,9 @@ class OperationReporter:
 
     def __init__(self, log: events.EventWriter | None = None, *,
                  listeners: Sequence[Callable[[OperationReport], None]] = (),
-                 live_terminal: bool = False, client: str = "cli"):
+                 live_terminal: bool = False, client: str = "cli",
+                 on_mission: Callable[[str], None] = lambda mission: None):
+        self.on_mission = on_mission
         self.client = client
         self.log = log
         self.listeners = list(listeners)
@@ -109,6 +114,9 @@ class OperationReporter:
 
     def warning(self, text: str) -> None:
         self._report(OperationWarning(text))
+
+    def mission(self, mission: str) -> None:
+        self.on_mission(mission)
 
 
 def print_operation_event(data: OperationReport) -> None:

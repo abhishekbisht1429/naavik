@@ -98,6 +98,9 @@ class ExperimentState(FromDomain):
     config_file: str | None
     #: The step that did not complete, so that it never started.
     blocked_by: str | None
+    #: A step's log, relative to the mission's directory (read it as the
+    #: step's output); None for an experiment, or when it has none.
+    log: str | None
 
 
 class MissionStatus(Reported):
@@ -133,8 +136,8 @@ class ExperimentStep(FromDomain):
     step: ExperimentState = Field(validation_alias="row")
     #: The record it wrote, when there is one.
     record: dict[str, Any] | None
-    #: Its log, relative to the mission's directory; None when it did not
-    #: run as a job.
+    #: Its log, relative to the mission's directory; None when it has
+    #: none.
     log: str | None
 
 

@@ -83,9 +83,9 @@ class StepStopped(OperationCancelled):
 
 
 class _Follower:
-    def __init__(self, step, executor, filesystem, progress, clock):
+    def __init__(self, step, executor, filesystem, progress, output, clock):
         self.step, self.executor, self.filesystem = step, executor, filesystem
-        self.progress, self.clock = progress, clock
+        self.progress, self.told, self.clock = progress, output or progress, clock
         self.owner: dict = {}
         self.offset, self.pending, self.tail = 0, b"", b""
         self.beat, self.beat_at = None, clock()
@@ -164,7 +164,7 @@ class _Follower:
         # What a terminal would show of a line that was drawn over.
         text = line.decode(errors="replace").rstrip("\r").rsplit("\r", 1)[-1].rstrip()
         if text:
-            self.progress(f"{self.step.name}: {text}")
+            self.told(f"{self.step.name}: {text}")
 
     def flush(self) -> None:
         self._line(self.pending)
@@ -191,11 +191,13 @@ class _Follower:
 
 def run_login_step(step: LoginStep, start: list[str], context, *, executor: RemoteExecutor,
                    filesystem: RemoteFilesystem, progress: Callable[[str], None],
+                   output: Callable[[str], None] | None = None,
                    cancellation: Cancellation | None = None, started: Callable[[dict], None] = lambda owner: None,
                    interrupted: Callable[[bool, str], None] = lambda stopped, detail: None,
                    poll: float = POLL, sleep=time.sleep, clock=time.monotonic) -> StepEnd:
     """Start `step` (`start`, which detaches it) and follow it to its end,
-    each line of its output told as `progress`; `started` is called with its
+    each line of its output told as `output` (None: as `progress`, which has
+    what is said of it); `started` is called with its
     process. Cancelled (StepStopped) or interrupted with Ctrl-C
     (KeyboardInterrupt, `interrupted` called first), it is stopped. A start
     that does not detach ran it to its end."""
@@ -214,7 +216,7 @@ def run_login_step(step: LoginStep, start: list[str], context, *, executor: Remo
     process = [line for line in result.stdout.splitlines() if line.startswith(STARTED)]
     if not process:
         return StepEnd(0, (result.stdout + result.stderr).strip()[-_TAIL:])
-    follower = _Follower(step, executor, filesystem, progress, clock)
+    follower = _Follower(step, executor, filesystem, progress, output, clock)
     follower.owner = json.loads(process[-1][len(STARTED):])
     started(follower.owner)
     try:
@@ -234,11 +236,10 @@ def run_login_step(step: LoginStep, start: list[str], context, *, executor: Remo
         interrupted(*follower.stop(sleep, poll))
         raise
     follower.flush()
-    output = follower.output
     if end.get("stopped"):
-        output = f"{output}\n{step.name} was stopped: {end['stopped']}".strip()
-        return StepEnd(end["status"] or 1, output)
-    return StepEnd(end["status"], output)
+        why = f"{step.name} was stopped: {end['stopped']}"
+        return StepEnd(end["status"] or 1, f"{follower.output}\n{why}".strip())
+    return StepEnd(end["status"], follower.output)
 
 
 __all__ = ["LoginStep", "StepEnd", "StepStopped", "login_directory", "login_log", "run_login_step"]

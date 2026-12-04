@@ -72,10 +72,19 @@ class OperationStarted:
     the operation was created."""
 
     kind: str
-    #: The mission it acts on (None: none, as sync).
+    #: The mission it acts on (None: none, as sync, or not made yet, as a
+    #: launch: `operation.mission` then says it).
     mission: str | None
     #: What the client was shown and confirmed (JSON).
     summary: Any = None
+
+
+@events.event_type("operation.mission")
+@dataclass(frozen=True)
+class OperationMission:
+    """The mission it acts on, made while it ran (a launch)."""
+
+    mission: str
 
 
 @events.event_type("operation.cancel_requested")
@@ -237,7 +246,9 @@ class Operations:
     def _run(self, operation: str, chosen: Prepared, running: _Running) -> None:
         result = error = None
         try:
-            result = chosen.outcome(chosen.run(OperationReporter(running.writer, client="bridge"), running.cancellation))
+            report = OperationReporter(running.writer, client="bridge",
+                                       on_mission=lambda made: running.writer.emit(OperationMission(made)))
+            result = chosen.outcome(chosen.run(report, running.cancellation))
             state = OperationState.SUCCEEDED
         except OperationCancelled as stopped:
             state, error = OperationState.CANCELLED, chosen.failure(stopped)
@@ -318,6 +329,8 @@ class Operations:
         if header is None:
             return None
         kind, mission, summary, created = header
+        if mission is None and (made := snapshot.get("operation.mission")) is not None:
+            mission = made.data["mission"]
         finished = snapshot.get("operation.finished")
         if snapshot.closed is not None and finished is not None:
             state = OperationState(finished.data["state"])

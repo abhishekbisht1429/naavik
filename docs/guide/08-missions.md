@@ -805,7 +805,7 @@ known only on the machine, and in the container, the launch runs on; a
 mission launched elsewhere (`--remote`), or by an earlier naavik, says
 `launching or interrupted`, as does any launch where there is no
 `/proc/locks`. Both `status` and the mission's page in the control room then
-say where the launch was and what to do, and an experiment it has not come to
+say where the launch was, the last thing it said, and what to do, and an experiment it has not come to
 is `not submitted yet`. `missions --active` lists a launching mission too.
 
 ### What they are doing now: `--live`
@@ -1014,7 +1014,10 @@ where the mission ran: pipe them into `jq` or a script. `--type` takes shell
 patterns and may be repeated. `--follow` keeps printing until the session's
 writer closes; Ctrl-C stops following, not the session.
 
-A mission also has events of its own: `mission.submitted` (launch),
+A mission also has events of its own: `mission.launch_progress` (each line of
+what the launch does, from when its receipt exists; what a step prints is in
+the step's log), `mission.launch_ended` (its status, and why it failed; none
+when it was killed), `mission.submitted` (launch),
 `mission.experiments_ended` and `mission.attempt_started` (resume, extend)
 and `mission.cancel_requested` (cancel), kept on this machine in `missions/<mission-id>/events.jsonl` beside the
 receipts directory. They are written by the commands run here, so an

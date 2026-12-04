@@ -14,7 +14,8 @@ export type FollowedAt =
   | { page: "mission"; mission: string };
 
 /** Where what an operation acted on is followed, the closest first: the
- * experiment when it acted on one, or its mission. None for a launch not (yet) submitted. */
+ * experiment when it acted on one, or its mission. None for a launch that
+ * has made no mission (yet). */
 export function followedAt(
   operation: Pick<Model<"OperationView">, "mission" | "summary" | "result">,
 ): FollowedAt[] {
@@ -23,7 +24,7 @@ export function followedAt(
     result?.kind === "launch"
       ? result.submitted
         ? result.mission
-        : null
+        : operation.mission
       : operation.mission;
   if (!mission) return [];
   const experiments =

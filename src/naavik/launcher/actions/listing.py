@@ -31,13 +31,15 @@ class MissionStatus:
     #: How its launch stands when the receipt does not record its end
     #: (`services.mission_lock.LaunchState`); None otherwise.
     launch: str | None = None
+    receipt_path: Path | None = None
 
     @property
     def mission(self):
         """The mission as a listing shows it (`services.batches.BatchView`)."""
         from naavik.launcher.services.batches import BatchView
 
-        return BatchView(self.receipt, "local", rows=self.rows, launch=self.launch)
+        return BatchView(self.receipt, "local", rows=self.rows, launch=self.launch,
+                         receipt_path=str(self.receipt_path) if self.receipt_path else None)
 
     @property
     def experiments(self) -> list:
@@ -60,7 +62,7 @@ def mission_status(mission: str, *, receipts_dir: Path | None, selection: HostSe
     from naavik.launcher.scheduler import get_scheduler
     from naavik.launcher.services.status import fetch_batches, missing_files, task_rows
 
-    _, receipt, launch = load_launch(mission, receipts_dir)
+    path, receipt, launch = load_launch(mission, receipts_dir)
     # The mission went where its receipt says.
     host, scheduler, _ = receipt_host(receipt, selection, report)
     require_tools(*host.tools(transfer=False))
@@ -68,8 +70,8 @@ def mission_status(mission: str, *, receipts_dir: Path | None, selection: HostSe
     live = queued_states(get_scheduler(scheduler), executor, receipt)
     files = fetch_batches(executor, [receipt["batch_dir"]]).get(receipt["batch_dir"])
     if problem := missing_files(receipt, files):
-        return MissionStatus(receipt, host, None, f"{problem} on {host}", launch)
-    return MissionStatus(receipt, host, task_rows(receipt, files, live), launch=launch)
+        return MissionStatus(receipt, host, None, f"{problem} on {host}", launch, path)
+    return MissionStatus(receipt, host, task_rows(receipt, files, live), launch=launch, receipt_path=path)
 
 
 @dataclass

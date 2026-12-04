@@ -39,7 +39,7 @@ export function stagesOf(detail: Model<"ExperimentDetail">): Stage[] {
       name: step.name,
       label: stageLabel(step.name),
       state: step.state,
-      noLog: log === null ? "it did not run as a job: it has no log" : null,
+      noLog: log === null ? "it has no log" : null,
       attempts: [],
     })),
     {
@@ -82,7 +82,7 @@ export function Stages({ stages, onOpen }: { stages: Stage[]; onOpen: (stage: st
 }
 
 /** The log of an experiment's run, or of a step of its mission. */
-function Output({ mission, name, attempts }: { mission: string; name: string; attempts: Model<"Attempt">[] }) {
+export function Output({ mission, name, attempts }: { mission: string; name: string; attempts: Model<"Attempt">[] }) {
   const latest = attempts.at(-1)?.attempt ?? null;
   const [attempt, setAttempt] = useState<number | null>(null);
   const [whole, setWhole] = useState(false);

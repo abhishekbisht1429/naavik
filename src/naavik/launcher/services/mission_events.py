@@ -20,6 +20,27 @@ class MissionSubmitted:
     jobs: dict[str, str] = field(default_factory=dict)
 
 
+@events.event_type("mission.launch_progress")
+@dataclass(frozen=True)
+class MissionLaunchProgress:
+    """A line of what the launch is doing, as it told it, from when the
+    mission has a receipt. What a step prints on the login node is not here
+    but in the step's log, and how far an upload is, nowhere."""
+
+    text: str
+
+
+@events.event_type("mission.launch_ended")
+@dataclass(frozen=True)
+class MissionLaunchEnded:
+    """The launch recorded its end. A launch that was killed has none."""
+
+    #: The receipt's status: submitted, staged, failed, needs reconciliation.
+    status: str
+    #: Why, when it did not submit.
+    error: str | None = None
+
+
 @events.event_type("mission.experiments_ended")
 @dataclass(frozen=True)
 class MissionExperimentsEnded:
@@ -63,4 +84,5 @@ class MissionCancelRequested:
     jobs: tuple[str, ...]
 
 
-__all__ = ["MissionAttemptStarted", "MissionCancelRequested", "MissionExperimentsEnded", "MissionSubmitted"]
+__all__ = ["MissionAttemptStarted", "MissionCancelRequested", "MissionExperimentsEnded", "MissionLaunchEnded",
+           "MissionLaunchProgress", "MissionSubmitted"]

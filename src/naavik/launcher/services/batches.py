@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 
 from naavik.launcher.ports.targets import Target, target_of_receipt
 from naavik.launcher.scheduler import LEGACY_SCHEDULER
-from naavik.launcher.services.mission_lock import launch_state
+from naavik.launcher.services.mission_lock import last_launch_line, launch_state
 from naavik.launcher.services.receipt import SUBMITTING
 from naavik.launcher.services.status import (
     Row,
@@ -54,6 +54,8 @@ class BatchView:
     #: (`mission_lock.LaunchState`); None otherwise. Not known of one whose
     #: receipt is not here.
     launch: str | None = None
+    #: Its receipt here; None when there is none.
+    receipt_path: str | None = None
 
     def __post_init__(self) -> None:
         if self.receipt.get("status") != SUBMITTING:
@@ -93,7 +95,10 @@ class BatchView:
     @property
     def launch_notice(self) -> str | None:
         """Where an interrupted launch was and what to do (`status.launch_notice`)."""
-        return launch_notice(self.receipt, self.launch)
+        if self.launch not in ("interrupted", "unknown"):
+            return None
+        last = last_launch_line(self.receipt_path) if self.receipt_path else None
+        return launch_notice(self.receipt, self.launch, last)
 
     @property
     def experiment_states(self) -> dict[str, int] | None:
@@ -189,7 +194,7 @@ def load_receipts(directory: str) -> list[BatchView]:
         except (OSError, ValueError) as error:
             receipt = {"batch_id": name[:-len(".json")], "status": "unreadable receipt",
                        "error": f"{path}: {error}", "nodes": {}}
-        views.append(BatchView(receipt, "local", launch=launch))
+        views.append(BatchView(receipt, "local", launch=launch, receipt_path=path))
     return sort_views(views)
 
 
@@ -382,7 +387,7 @@ def format_views(views: list[BatchView], *, live: bool, tasks: bool, origins: bo
 
 
 #: Row fields left out of `naavik missions --json`, which keeps its text form.
-_STRUCTURED_ROW_FIELDS = frozenset({"variant", "attempt", "record"})
+_STRUCTURED_ROW_FIELDS = frozenset({"variant", "attempt", "record", "log"})
 
 
 def as_json(views: list[BatchView], *, tasks: bool) -> list[dict]:

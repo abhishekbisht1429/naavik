@@ -57,6 +57,13 @@ def launch_state(receipt_path: str | os.PathLike) -> LaunchState:
     return "interrupted" if seen.state == "free" else "unknown"
 
 
+def last_launch_line(receipt_path: str | os.PathLike) -> str | None:
+    """The last thing the mission's launch said it was doing, when its
+    events are here."""
+    found = events.EventReader(mission_event_store(receipt_path)).snapshot().get("mission.launch_progress")
+    return found.data["text"] if found is not None else None
+
+
 class MissionLock:
     """Held for a `with` block; refused at once, naming the holder, when
     another operation holds it.
@@ -109,5 +116,5 @@ def _describe(held_by: str) -> str:
         return "another operation"
 
 
-__all__ = ["LOCK_FILE", "MISSION_EVENTS_FILE", "LaunchState", "MissionLock", "MissionLocked", "launch_state",
+__all__ = ["LOCK_FILE", "MISSION_EVENTS_FILE", "LaunchState", "MissionLock", "MissionLocked", "last_launch_line", "launch_state",
            "mission_event_store", "mission_files_dir"]

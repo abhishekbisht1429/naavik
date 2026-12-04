@@ -47,6 +47,8 @@ class Row:
     #: The step (setup, prepare-...) that did not complete, so that this
     #: never started; its log says why.
     blocked_by: str | None = None
+    #: A step's log, relative to the mission's directory, when it has one.
+    log: str | None = None
 
     @property
     def in_queue(self) -> bool:
@@ -246,6 +248,7 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
         else:
             state, detail = _node_state(node, receipt), ""
         rows.append(Row(node_id, "", state, detail, record=record))
+    rows = [dataclasses.replace(row, log=step_log(receipt, row.name)) for row in rows]
     steps = {row.name: row for row in rows}
     rows = [_blocked(row, nodes, steps, receipt) if row.state == NO_RECORD else row for row in rows]
     for node_id, node in nodes.items():
@@ -297,6 +300,15 @@ def steps_before(nodes: dict, node_id: str) -> list[str]:
 
     visit(node_id)
     return found
+
+
+def step_log(receipt: dict, name: str) -> str | None:
+    """The log of step `name`, relative to the batch directory: its job's, or
+    the one it wrote on the login node; None when it has none (it did not
+    run, or ran on the login node before those kept their output)."""
+    node = receipt["nodes"][name]
+    ref = node.get("job_ref")
+    return f"logs/{name}/{ref}.out" if ref else node.get("log")
 
 
 def _blocked(row: Row, nodes: dict, steps: dict[str, Row], receipt: dict, node_id: str | None = None) -> Row:
@@ -518,10 +530,10 @@ _LAUNCH_STATES = {"running": "launching", "interrupted": "submit_interrupted",
                   "unknown": "launching_or_interrupted"}
 
 
-def launch_notice(receipt: dict, launch: str | None) -> str | None:
+def launch_notice(receipt: dict, launch: str | None, last_line: str | None = None) -> str | None:
     """What to know of a launch that was interrupted, or may have been:
     where it was and what to do; None otherwise. `launch` as in
-    `unsubmitted_state`."""
+    `unsubmitted_state`; `last_line`: the last thing the launch said."""
     if receipt.get("status") != "submitting" or launch not in ("interrupted", "unknown"):
         return None
     from naavik.launcher.errors import HpcError
@@ -537,6 +549,8 @@ def launch_notice(receipt: dict, launch: str | None) -> str | None:
     else:
         lines = [f"The launch may be running still, or have been interrupted: that cannot be told from here "
                  f"(it was launched from {receipt.get('submitted_from') or 'a machine that is not recorded'})."]
+    if last_line:
+        lines.append(f"The last thing it said: {last_line}")
     jobs = [node_id for node_id, node in receipt["nodes"].items() if node.get("job_ref")]
     for node_id, node in receipt["nodes"].items():
         if node["status"] != "submitting":

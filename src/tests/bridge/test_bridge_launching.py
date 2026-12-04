@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 
+from naavik.bridge.operations import Operations
 from naavik.launcher.actions.receipts import load_receipt
 from naavik.launcher.services.file_lock import FileLock
 from naavik.launcher.services.mission_lock import MissionLock
@@ -45,3 +46,37 @@ def test_the_bridge_holds_a_mission_as_the_bridge(hosts, api, monkeypatch):  # n
     started = api.post("/api/v1/operations/cancel", json={"prepared": prepared["prepared"]}).json()
     ended(api, started["operation"])
     assert holders == ["bridge"]
+
+
+def test_an_operation_that_makes_a_mission_is_the_missions_while_it_runs(tmp_path):
+    import threading
+    import time
+
+    operations, go_on = Operations(tmp_path), threading.Event()
+
+    def run(report, cancellation):
+        report.mission("made-1")
+        go_on.wait(30)
+
+    kept = operations.prepare("launch", mission=None, summary={}, run=run, outcome=lambda result: result,
+                              failure=lambda error: {"message": str(error)})
+    started = operations.start(kept.prepared, "launch")
+    try:
+        deadline = time.monotonic() + 20
+        while not operations.listing(mission="made-1") and time.monotonic() < deadline:
+            time.sleep(0.05)
+        (found,) = operations.listing(mission="made-1")
+        assert found.state.value == "running" and found.operation == started.operation
+    finally:
+        go_on.set()
+    assert operations.wait(started.operation, 10).mission == "made-1"
+
+
+def test_a_step_on_the_login_node_has_its_log_on_the_missions_page(hosts, api):  # noqa: F811
+    batch_dir, *_ = hosts
+    body = api.get(f"/api/v1/missions/{batch_dir.name}").json()
+    (setup,) = [row for row in body["steps"] if row["name"] == "setup"]
+    assert setup["log"] == "logs/setup/login.out"
+    assert all(row["log"] is None for row in body["experiments"])
+    output = api.get(f"/api/v1/missions/{batch_dir.name}/experiments/setup/output", params={"follow": False})
+    assert output.status_code == 200 and "environment ready" in output.text

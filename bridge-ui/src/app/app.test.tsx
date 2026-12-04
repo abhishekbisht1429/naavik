@@ -53,7 +53,7 @@ function experiment(name: string, overrides: Partial<Model<"ExperimentState">> =
     live: true,
     in_queue: true,
     waiting: null,
-    config_file: null, blocked_by: null,
+    config_file: null, blocked_by: null, log: null,
     ...overrides,
   };
 }
@@ -148,7 +148,7 @@ test("a mission shows its experiments, linked, and its own events", async () => 
       });
     }
     if (url.pathname === "/api/v1/missions/sweep-1/events") {
-      expect(url.searchParams.get("types")).toBe("mission.*");
+      if (url.searchParams.get("types") === "mission.launch_*") return eventStream();      // its launch's own section
       return eventStream(
         message("events", "c1", { events: [event("mission.submitted", 1, { experiments: ["a", "b"], jobs: { j: "7" } })], reset: false }),
       );

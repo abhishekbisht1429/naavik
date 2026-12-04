@@ -2,8 +2,10 @@
 
 import type { StreamBatch, StreamedEvent } from "../../api/stream";
 
-/** The event types the timeline asks its stream for. */
-export const TIMELINE_TYPES = "mission.*";
+/** The event types the timeline asks its stream for (what a launch says
+ * as it goes is in its own section). */
+export const TIMELINE_TYPES =
+  "mission.submitted,mission.launch_ended,mission.experiments_ended,mission.attempt_*,mission.cancel_*";
 
 /** The most events the timeline keeps (the latest). */
 export const KEPT_EVENTS = 200;
@@ -34,6 +36,8 @@ export function describe(event: StreamedEvent): string {
   switch (event.type) {
     case "mission.submitted":
       return `Submitted ${count(data.experiments, "experiment")} as ${count(data.jobs, "job")}`;
+    case "mission.launch_ended":
+      return `Launch ended: ${String(data.status)}`;
     case "mission.experiments_ended":
       return ended(data);
     case "mission.attempt_started":
