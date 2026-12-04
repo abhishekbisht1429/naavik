@@ -21,6 +21,7 @@ import {
   Tooltip,
 } from "@mantine/core";
 import { useState } from "react";
+import { isMap, isSeq, parseDocument } from "yaml";
 
 import type { Catalog } from "./catalog";
 
@@ -38,6 +39,7 @@ import {
   type Schema,
   scalarOf,
   schemaAt,
+  schemaTypes,
   type SessionComponent,
   startsWith,
   type Tag,
@@ -68,11 +70,34 @@ function isComponentEntry(props: FormProps, path: Path): boolean {
   return props.components.some((component) => component.path.join(".") === path.join("."));
 }
 
-function schemaFor(props: FormProps, path: Path) {
+function schemaRootAndPath(props: FormProps, path: Path): [Schema | undefined, Path] {
   const found = componentAt(props.components, path);
-  if (!found) return path[0] === "session_config" ? schemaAt(props.catalog.sessionConfig, path.slice(1)) : undefined;
-  const root = props.catalog.schemaOf(found.component.component);
-  return found.inside.length === 0 ? root : schemaAt(root, found.inside);
+  if (found) return [props.catalog.schemaOf(found.component.component), found.inside];
+  if (path[0] === "session_config") return [props.catalog.sessionConfig, path.slice(1)];
+  return [undefined, path];
+}
+
+function schemaFor(props: FormProps, path: Path) {
+  const [root, inside] = schemaRootAndPath(props, path);
+  return inside.length === 0 ? root : schemaAt(root, inside);
+}
+
+/** Keep named mapping fields, but use the YAML editor when the whole field can be a list or change shape. */
+function formatOf(props: FormProps, path: Path, schema = schemaFor(props, path)) {
+  const [root] = schemaRootAndPath(props, path);
+  const types = schemaTypes(schema, root);
+  if (types.size === 1 && types.has("array")) return "list";
+  if (types.size === 1 && types.has("object")) return "mapping";
+  if (types.has("array") || types.has("object")) return "yaml";
+  return null;
+}
+
+function collectionIn(text: string) {
+  const document = parseDocument(text);
+  if (document.errors.length > 0) return null;
+  if (isSeq(document.contents)) return "list";
+  if (isMap(document.contents)) return "mapping";
+  return null;
 }
 
 function problemsAt(problems: Problem[], path: Path): Problem[] {
@@ -137,7 +162,7 @@ function Controls({ props, path }: { props: FormProps; path: Path }) {
   );
 }
 
-function ScalarField({ props, path, scalar }: { props: FormProps; path: Path; scalar: Scalar }) {
+function ScalarField({ props, path, scalar, onYaml }: { props: FormProps; path: Path; scalar: Scalar; onYaml: () => void }) {
   const address = addressOf(path);
   const schema = schemaFor(props, path);
   const override = props.overrides.find((item) => item.path === address);
@@ -201,10 +226,13 @@ function ScalarField({ props, path, scalar }: { props: FormProps; path: Path; sc
             size="xs"
             w={80}
             aria-label={`${address} is read as`}
-            data={TAGS}
+            data={[...TAGS, { value: "yaml", label: "YAML" }]}
             value={tag}
             allowDeselect={false}
-            onChange={(value) => value && set(text, value as Tag)}
+            onChange={(value) => {
+              if (value === "yaml") onYaml();
+              else if (value) set(text, value as Tag);
+            }}
           />
         )}
       </Group>
@@ -229,19 +257,24 @@ function ScalarField({ props, path, scalar }: { props: FormProps; path: Path; sc
   );
 }
 
-function YamlField({ props, path, node, controls = true }: {
+function YamlField({ props, path, node, controls = true, list = false }: {
   props: FormProps; path: Path; node: ConfigNode;
   /** Reset and remove it (not for a whole component's entry, edited as YAML). */
   controls?: boolean;
+  list?: boolean;
 }) {
   const address = addressOf(path);
   const override = props.overrides.find((item) => item.path === address);
   const errors = problemsAt(props.problems, path);
+  const scalar = override?.value ?? (node.kind === "scalar" ? node : null);
+  const recoverable = controls && override?.value_yaml == null && scalar?.tag === "str" ? collectionIn(scalar.text) : null;
+  const conversion = list && recoverable !== "list" ? null : recoverable;
+  const apply = (value_yaml: string) => props.onOverride({ path: address, value_yaml });
   return (
     <Stack gap={2}>
       <Group justify="space-between" wrap="nowrap">
         <Text size="sm" ff="monospace" fw={override ? 700 : 400}>
-          {String(path[path.length - 1])} <Text span size="xs" c="dimmed">(YAML)</Text>
+          {String(path[path.length - 1])} <Text span size="xs" c="dimmed">({list ? "YAML list" : "YAML"})</Text>
         </Text>
         {controls && <Controls props={props} path={path} />}
       </Group>
@@ -252,16 +285,22 @@ function YamlField({ props, path, node, controls = true }: {
         minRows={1}
         aria-label={address}
         description={schemaFor(props, path)?.description}
-        value={override?.value_yaml ?? yamlOf(node)}
+        value={override?.value_yaml ?? yamlOf(scalar ? { kind: "scalar", ...scalar, origin: null } : node)}
         error={errors.length ? errors.map((problem) => problem.message).join("; ") : undefined}
-        onChange={(event) => props.onOverride({ path: address, value_yaml: event.currentTarget.value })}
+        onChange={(event) => apply(event.currentTarget.value)}
       />
+      {conversion && scalar && (
+        <Button size="compact-xs" variant="light" w="fit-content" onClick={() => apply(scalar.text)}>
+          Use as {conversion}
+        </Button>
+      )}
       <Meta props={props} path={path} schema={schemaFor(props, path)} />
     </Stack>
   );
 }
 
 function Field({ props, path, node }: { props: FormProps; path: Path; node: ConfigNode }) {
+  const [yamlAt, setYamlAt] = useState<string | null>(null);
   if (!addressable(path)) {
     return (
       <Text size="xs" c="dimmed">
@@ -270,18 +309,27 @@ function Field({ props, path, node }: { props: FormProps; path: Path; node: Conf
     );
   }
   const schema = schemaFor(props, path);
-  if (node.kind === "scalar" && schema?.type === "object") {
-    const address = addressOf(path);
-    const empty = node.tag === "null";
+  const format = formatOf(props, path, schema);
+  const address = addressOf(path);
+  const override = props.overrides.find((item) => item.path === address);
+  if (format === "list" || format === "yaml" || yamlAt === address ||
+      (format !== "mapping" && override?.value_yaml != null && node.kind === "scalar")) {
+    return <YamlField props={props} path={path} node={node} list={format === "list"} />;
+  }
+  if (node.kind !== "mapping" && format === "mapping") {
+    const empty = node.kind === "scalar" && node.tag === "null";
+    const mappingText = node.kind === "scalar" && node.tag === "str" && collectionIn(node.text) === "mapping" ? node.text : null;
     return (
       <Paper withBorder p="xs">
         <Stack gap={4}>
           <Text size="sm" ff="monospace" fw={600}>{String(path[path.length - 1])}</Text>
-          <FieldHelp text={schema.description} />
+          <FieldHelp text={schema?.description} />
           <Text size="xs" c="dimmed">
             {empty ? "No settings added yet." : `This value is ${yamlOf(node)}; its settings need named fields.`}
           </Text>
           <Group gap="xs">
+            {mappingText && <Button size="compact-xs" variant="light"
+              onClick={() => props.onOverride({ path: address, value_yaml: mappingText })}>Use as mapping</Button>}
             <Button size="compact-xs" onClick={() => props.onOverride({ path: address, value_yaml: "{}" })}>
               {empty ? "Add fields" : "Replace with fields"}
             </Button>
@@ -291,7 +339,7 @@ function Field({ props, path, node }: { props: FormProps; path: Path; node: Conf
       </Paper>
     );
   }
-  if (node.kind === "scalar") return <ScalarField props={props} path={path} scalar={node} />;
+  if (node.kind === "scalar") return <ScalarField props={props} path={path} scalar={node} onYaml={() => setYamlAt(address)} />;
   if (node.kind === "list") return <YamlField props={props} path={path} node={node} />;
   return <Section props={props} path={path} node={node} />;
 }
@@ -310,19 +358,19 @@ function UnsetField({ props, path, field, required, focus = false }: {
   const name = String(path[path.length - 1]);
   const resolvedField = schemaFor(props, path) ?? field;
   const tag = tagOf(resolvedField);
-  const object = resolvedField.type === "object";
-  const structured = "properties" in field || (field.default !== undefined && scalarOf(field.default) === null);
-  const shown = field.default === undefined ? "" : scalarOf(field.default)?.text ?? JSON.stringify(field.default);
+  const format = formatOf(props, path, resolvedField);
+  const structured = format !== null || "properties" in field || (field.default !== undefined && scalarOf(field.default) === null);
+  const shown = field.default === undefined ? (format === "list" ? "[]" : "") : scalarOf(field.default)?.text ?? JSON.stringify(field.default);
   const error = required ? "required" : undefined;
   const help = resolvedField.description ?? field.description;
   const label = (
     <Group gap={6}>
-      <Text size="xs" ff="monospace" fw={600}>{name}</Text>
+      <Text size="xs" ff="monospace" fw={600}>{name}{format === "list" ? " (YAML list)" : format === "yaml" ? " (YAML)" : ""}</Text>
       {field.default !== undefined && <Text size="xs" c="dimmed">default</Text>}
     </Group>
   );
   const setScalar = (value: string, valueTag: Tag) => props.onOverride({ path: address, value: { text: value, tag: valueTag } });
-  if (object) return (
+  if (format === "mapping") return (
     <Stack gap={2}>
       {label}
       <Button size="compact-xs" variant="light" aria-label={`Add fields for ${address}`}
@@ -332,7 +380,7 @@ function UnsetField({ props, path, field, required, focus = false }: {
       <FieldHelp text={help} />
     </Stack>
   );
-  const choices = choicesOf(field)?.map((choice) => scalarOf(choice)).filter((option) => option !== null)
+  const choices = structured ? null : choicesOf(field)?.map((choice) => scalarOf(choice)).filter((option) => option !== null)
     ?? (tag === "bool" ? [{ text: "true", tag: "bool" as Tag }, { text: "false", tag: "bool" as Tag }] : null);
   if (choices) {
     return (
@@ -441,13 +489,16 @@ function AdditionalFieldControls({ props, path, node, schema }: {
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
   const [mode, setMode] = useState<"yaml" | Tag>("yaml");
-  const fixed = typeof schema.additionalProperties === "object" ? tagOf(schema.additionalProperties) : null;
   const key = name.trim();
   const target = [...path, key];
+  const additional = typeof schema.additionalProperties === "object" ? schemaFor(props, target) : undefined;
+  const fixed = tagOf(additional);
+  const format = additional ? formatOf(props, target, additional) : null;
+  const canChoose = !fixed && format !== "list" && format !== "mapping";
   const valid = key.length > 0 && addressable(target) && !node.entries.some((entry) => entry.key === key) && value.trim().length > 0;
   const add = () => {
     if (!valid) return;
-    props.onOverride(fixed || mode !== "yaml"
+    props.onOverride(fixed || (canChoose && mode !== "yaml")
       ? { path: addressOf(target), value: { text: value, tag: fixed ?? mode as Tag } }
       : { path: addressOf(target), value_yaml: value });
     setName("");
@@ -460,10 +511,10 @@ function AdditionalFieldControls({ props, path, node, schema }: {
         <TextInput size="xs" label="Key" aria-label={`New key in ${addressOf(path)}`} value={name}
           onChange={(event) => setName(event.currentTarget.value)} style={{ flex: 1 }} />
         <TextInput size="xs" label="Value" aria-label={`Value for new key in ${addressOf(path)}`} value={value}
-          placeholder={fixed ? undefined : '0.001 or "text"'}
+          placeholder={format === "list" ? "[]" : format === "mapping" ? "{}" : fixed ? undefined : '0.001 or "text"'}
           onChange={(event) => setValue(event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && add()}
           style={{ flex: 1 }} />
-        {!fixed && <Select size="xs" w={92} label="Type" aria-label={`Type for new key in ${addressOf(path)}`}
+        {canChoose && <Select size="xs" w={92} label="Type" aria-label={`Type for new key in ${addressOf(path)}`}
           data={["yaml", ...TAGS]} value={mode} allowDeselect={false}
           onChange={(next) => next && setMode(next as "yaml" | Tag)} />}
         <Button size="compact-xs" onClick={add} disabled={!valid}>Add</Button>
@@ -529,6 +580,7 @@ function Untyped({ asYaml, onAsYaml }: { asYaml: boolean; onAsYaml: (on: boolean
 export function Form(props: FormProps) {
   const path = props.selected;
   const node = nodeAt(props.session, path);
+  const format = formatOf(props, path);
   const crumbs = [
     <Anchor key="session" component="button" size="sm" onClick={() => props.onSelect([])}>
       session
@@ -558,7 +610,7 @@ export function Form(props: FormProps) {
         <Text size="sm" c="dimmed">
           {path.join(".")} is not in the session (removed by the edit?)
         </Text>
-      ) : node.kind === "mapping" ? (
+      ) : node.kind === "mapping" && format !== "yaml" && format !== "list" ? (
         <Fields props={props} path={path} node={node} />
       ) : node.kind === "scalar" && node.tag === "null" && isComponentEntry(props, path) ? (
         // An entry written empty (`optimizer:`): its fields are set under it.

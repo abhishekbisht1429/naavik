@@ -158,6 +158,39 @@ export function tagOf(schema: Schema | undefined): Tag | null {
   return ({ string: "str", integer: "int", number: "float", boolean: "bool", null: "null" } as Record<string, Tag>)[type[0] ?? ""] ?? null;
 }
 
+/** The alternatives for a field, ignoring null. An untyped branch may hold any value. */
+export function schemaTypes(schema: Schema | undefined, root: Schema | undefined = schema): Set<string> {
+  const types = new Set<string>();
+  const seen = new Set<Schema>();
+  function add(option: Schema | undefined) {
+    if (!option) {
+      types.add("unknown");
+      return;
+    }
+    if (seen.has(option)) return;
+    seen.add(option);
+    if (option.$ref) {
+      add(root?.$defs?.[option.$ref.replace(/^#\/\$defs\//, "")]);
+    } else if (option.type) {
+      for (const type of typeof option.type === "string" ? [option.type] : option.type) {
+        if (type !== "null") types.add(type);
+      }
+    } else {
+      const variants = option.anyOf ?? option.oneOf;
+      if (variants) variants.forEach(add);
+      else {
+        const values = option.enum ?? ("const" in option ? [option.const] : []);
+        if (values.length === 0) types.add("unknown");
+        for (const value of values) {
+          if (value !== null) types.add(Array.isArray(value) ? "array" : typeof value);
+        }
+      }
+    }
+  }
+  add(schema);
+  return types;
+}
+
 /** A value from a schema (a default, a choice) as a scalar's text and tag. */
 export function scalarOf(value: unknown): { text: string; tag: Tag } | null {
   if (value === null) return { text: "null", tag: "null" };
