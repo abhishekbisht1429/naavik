@@ -55,6 +55,11 @@ function show(detail: Model<"ExperimentDetail">) {
     if (url.pathname === "/api/v1/meta") return json({ naavik_version: "1", api_version: 1, repository: "/r" });
     if (url.pathname === "/api/v1/annotations") return json({ warnings: [], items: [] });
     if (url.pathname === BASE) return json(detail);
+    if (url.pathname === "/api/v1/missions/m") return json({
+      warnings: [], problem: null, host: detail.host,
+      mission: { mission: "m", created: null, status: "submitted", attempts: [] },
+      experiments: [detail.experiment], steps: detail.steps.map(({ step, log }) => ({ ...step, log })),
+    });
     if (url.pathname === "/api/v1/missions/m/runs") return json({ warnings: [], items: RUNS, where: "cluster:/m/run_records", problems: ["one could not be read"] });
     if (url.pathname === "/api/v1/missions/m/runs/r2") return json({ summary: RUNS[0], record: {}, events: [], ranks: {}, config: { lr: 0.1 }, checkpoints: [], problems: [] });
     if (url.pathname === "/api/v1/missions/m/runs/r1/diff/r2")
@@ -77,39 +82,34 @@ function show(detail: Model<"ExperimentDetail">) {
 
 const selectedTab = (name: string | RegExp) => screen.getByRole("tab", { name, selected: true });
 
-test("its stages are shown in order with their states, each opening its own log", async () => {
+test("an experiment shows its run log and links to each setup prerequisite", async () => {
   const { outputs } = show(DETAIL);
-  const stages = await screen.findByRole("group", { name: "Stages" });
-  expect(within(stages).getAllByRole("button").map((item) => item.getAttribute("aria-label"))).toEqual([
-    "Setup: built; show its log", "Prepare-d: prepared; show its log", "Run: done; show its log",
-  ]);
-  fireEvent.click(within(stages).getByRole("button", { name: /^Setup/ }));
-  expect(selectedTab("Logs")).toBeTruthy();
-  await waitFor(() => expect(outputs().map((url) => url.pathname)).toEqual(["/api/v1/missions/m/experiments/setup/output"]));
-  expect(outputs()[0]!.searchParams.get("attempt")).toBeNull();
-
-  expect(screen.getByRole("radio", { name: /Setup.*built/ })).toBeTruthy();
-  fireEvent.click(screen.getByRole("radio", { name: /Run.*done/ }));
-  await waitFor(() => expect(outputs().at(-1)!.pathname).toBe(`${BASE}/output`));
-  expect(outputs().at(-1)!.searchParams.get("attempt")).toBe("2");
-  fireEvent.click(within(stages).getByRole("button", { name: /^Prepare-d/ }));
-  expect(await screen.findByText("it has no log")).toBeTruthy();
+  const setup = await screen.findByRole("group", { name: "Setup prerequisites" });
+  expect(within(setup).getByRole("link", { name: "Setup · built" }).getAttribute("href")).toBe("/missions/m?setup=setup");
+  fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
+  await waitFor(() => expect(outputs().map((url) => url.pathname)).toEqual([`${BASE}/output`]));
+  expect(outputs()[0]!.searchParams.get("attempt")).toBe("2");
+  fireEvent.click(within(setup).getByRole("link", { name: "Prepare-d · prepared" }));
+  const phase = await screen.findByRole("region", { name: "Setup" });
+  expect(within(phase).getByRole("heading", { name: "Setup log · prepare-d" })).toBeTruthy();
+  expect(within(phase).getByText("No log recorded for this step.")).toBeTruthy();
 });
 
-test("an experiment that never started opens on the log of the step that kept it from starting", async () => {
+test("an experiment blocked by setup links directly to that step's log on the mission", async () => {
   const { outputs } = show(NOT_STARTED);
   const reason = await screen.findByText(/setup failed \(no conda\)/);
   expect(selectedTab("Logs")).toBeTruthy();
-  await waitFor(() => expect(outputs()[0]!.pathname).toBe("/api/v1/missions/m/experiments/setup/output"));
+  expect(screen.getByText("It never started: setup did not complete.")).toBeTruthy();
+  expect(outputs()).toEqual([]);
   // Why is said once.
   expect(screen.getAllByText(/setup failed \(no conda\)/)).toEqual([reason]);
 
-  fireEvent.click(screen.getByRole("radio", { name: /Run.*not started/ }));
-  expect(await screen.findByText("it never started: setup did not complete")).toBeTruthy();
-  fireEvent.click(screen.getByRole("tab", { name: /Metrics/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Show setup log" }));
-  expect(selectedTab("Logs")).toBeTruthy();
-  expect((screen.getByRole("radio", { name: /Setup.*failed/ }) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole("link", { name: "View setup log" }));
+  const phase = await screen.findByRole("region", { name: "Setup" });
+  expect(document.activeElement).toBe(phase);
+  expect(within(phase).getByRole("button", { name: "Output of setup", expanded: true })).toBeTruthy();
+  await waitFor(() => expect(outputs().map((url) => url.pathname)).toEqual(["/api/v1/missions/m/experiments/setup/output"]));
+  expect(outputs()[0]!.searchParams.get("attempt")).toBeNull();
 });
 
 test("one that succeeded without events is not said to have ended before its session", async () => {
@@ -120,10 +120,10 @@ test("one that succeeded without events is not said to have ended before its ses
 });
 
 test("an experiment without steps shows only its run's log", async () => {
-  show({ ...DETAIL, steps: [] });
-  expect((await screen.findByRole("group", { name: "Stages" })).querySelectorAll("button")).toHaveLength(1);
-  fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
-  expect(screen.queryByRole("radio", { name: /^Run/ })).toBeNull();
+  const { outputs } = show({ ...DETAIL, steps: [] });
+  fireEvent.click(await screen.findByRole("tab", { name: "Logs" }));
+  expect(screen.queryByRole("group", { name: "Setup prerequisites" })).toBeNull();
+  await waitFor(() => expect(outputs().map((url) => url.pathname)).toEqual([`${BASE}/output`]));
 });
 
 test("the run's record and each step's are under their own headings", async () => {
@@ -136,7 +136,10 @@ test("the run's record and each step's are under their own headings", async () =
 
 test("its config is apart from the tabs of what changes", async () => {
   show(DETAIL);
-  fireEvent.click(await screen.findByRole("button", { name: "Config" }));
+  const config = await screen.findByRole("button", { name: "View config" });
+  const host = screen.getByText("cluster", { exact: true }).parentElement;
+  expect(host?.nextElementSibling).toBe(config);
+  fireEvent.click(config);
   expect(await screen.findByRole("dialog", { name: "Config, fixed at launch" })).toBeTruthy();
   expect(screen.queryByRole("tab", { name: "Config" })).toBeNull();
 });

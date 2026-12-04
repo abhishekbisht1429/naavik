@@ -6,10 +6,11 @@
  * it -- every file it writes at once, or none. */
 
 import { ActionIcon, Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Paper, Radio, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
-import { IconArrowBackUp, IconArrowForwardUp, IconForms, IconPlus, IconRocket } from "@tabler/icons-react";
+import { IconForms } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { useDebounced } from "../../ui/debounce";
@@ -400,7 +401,7 @@ function Review({
           <Button size="xs" variant="default" onClick={onDiscard} disabled={saving || reloadFailed !== undefined}>
             Discard
           </Button>
-          <Button size="xs" onClick={onSave} loading={saving} disabled={waiting || !plan?.writable || reloadFailed !== undefined}>
+          <Button size="xs" leftSection={<ActionGlyph action="save" />} onClick={onSave} loading={saving} disabled={waiting || !plan?.writable || reloadFailed !== undefined}>
             Save
           </Button>
         </Group>
@@ -746,11 +747,11 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
         </Badge>
       )}
       {faulty.size > 0 ? (
-        <Button variant="filled" size="compact-xs" onClick={() => setFixFirst(true)}>Launch</Button>
+        <Button variant="filled" size="compact-xs" leftSection={<ActionGlyph action="launch" />} onClick={() => setFixFirst(true)}>Launch</Button>
       ) : (
         <LaunchSession edit={edit} disabled={problems.length > 0 || Boolean(graph.error)} />
       )}
-      <Button size="compact-xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setPicker({})}>
+      <Button size="compact-xs" variant="light" leftSection={<ActionGlyph action="insert" />} onClick={() => setPicker({})}>
         Insert
       </Button>
       <Button size="compact-xs" variant="subtle" onClick={() => setChangesOpen((open) => !open)}
@@ -758,19 +759,19 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
         {pending ? `Changes · ${pending}` : "No changes"}
       </Button>
       <Tooltip label="Undo">
-        <ActionIcon size="sm" variant="subtle" aria-label="Undo" onClick={undo} disabled={!history.past.length}><IconArrowBackUp size={16} /></ActionIcon>
+        <ActionIcon size="sm" variant="subtle" aria-label="Undo" onClick={undo} disabled={!history.past.length}><ActionGlyph action="undo" size={16} /></ActionIcon>
       </Tooltip>
       <Tooltip label="Redo">
-        <ActionIcon size="sm" variant="subtle" aria-label="Redo" onClick={redo} disabled={!history.future.length}><IconArrowForwardUp size={16} /></ActionIcon>
+        <ActionIcon size="sm" variant="subtle" aria-label="Redo" onClick={redo} disabled={!history.future.length}><ActionGlyph action="redo" size={16} /></ActionIcon>
       </Tooltip>
       <Tooltip label="New mission from it">
         {faulty.size > 0 ? (
           <ActionIcon variant="subtle" size="sm" aria-label="New mission from it" onClick={() => setFixFirst(true)}>
-            <IconRocket size={16} />
+            <ActionGlyph action="newMission" size={16} />
           </ActionIcon>
         ) : (
           <ActionIconLink to="/mission-files/new" search={{ from: view.path }} variant="subtle" size="sm" aria-label="New mission from it">
-            <IconRocket size={16} />
+            <ActionGlyph action="newMission" size={16} />
           </ActionIconLink>
         )}
       </Tooltip>

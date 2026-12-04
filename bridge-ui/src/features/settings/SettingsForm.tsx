@@ -6,6 +6,7 @@ import { Accordion, Alert, Badge, Button, Checkbox, Code, CopyButton, Group, Mod
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { ErrorPanel } from "../../ui/ErrorPanel";
@@ -38,7 +39,7 @@ export function ConfirmChange({ file, diff, saving, onSave, onClose }: { file: s
         <TextBlock value={diff || "nothing"} />
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>Cancel</Button>
-          <Button onClick={onSave} loading={saving} disabled={diff === ""}>Save</Button>
+          <Button leftSection={<ActionGlyph action="save" />} onClick={onSave} loading={saving} disabled={diff === ""}>Save</Button>
         </Group>
       </Stack>
     </Modal>

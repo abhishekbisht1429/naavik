@@ -2,7 +2,7 @@
  * live while it runs, and how it ended. Nothing for a launch from before
  * missions recorded it. */
 
-import { Alert, Button, Group, Stack, Text, Title } from "@mantine/core";
+import { Alert, Button, Group, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 
 import { useStream } from "../../api/hooks";
@@ -31,18 +31,19 @@ export function MissionLaunch({ mission, launching }: { mission: string; launchi
   const lines = launch.state.filter((event) => event.type === "mission.launch_progress");
   const ended = launch.state.find((event) => event.type === "mission.launch_ended");
   if (launch.error) return <ErrorPanel error={launch.error} title="Its launch could not be read" />;
-  if (lines.length === 0 && !ended) return null;
+  if (lines.length === 0 && !ended) {
+    return <Text size="sm" c="dimmed">{launching ? "Waiting for launch output" : "No launch log recorded"}</Text>;
+  }
   return (
-    <Stack gap="xs" aria-label="Launch" role="region">
+    <Stack gap="xs">
       <Group gap="xs">
-        <Title order={4}>Launch</Title>
         {ended && (
           <Text size="sm" c="dimmed">
             ended {at(ended.time)}: {String(ended.data.status)}
           </Text>
         )}
         <Button variant="subtle" size="compact-xs" aria-expanded={open} onClick={() => setAsked(!open)}>
-          {open ? "Hide" : "Show"}
+          {open ? "Hide launch log" : "Show launch log"}
         </Button>
       </Group>
       {open && (

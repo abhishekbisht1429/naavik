@@ -160,7 +160,7 @@ test("a mission shows its experiments, linked, and its own events", async () => 
     "/missions/sweep-1/experiments/probes/frozen/001",
   );
   expect(within(screen.getByRole("table", { name: "Setup steps" })).getByText("setup/env")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Events" }));
+  expect(screen.getByRole("heading", { name: "Events" })).toBeTruthy();
   expect(await screen.findByText("Submitted 2 experiments as 1 job")).toBeTruthy();
 });
 
@@ -193,10 +193,10 @@ test("an experiment whose session has not started waits for it", async () => {
   expect(await screen.findByText("Waiting for its session to start")).toBeTruthy();
   expect(screen.getByText(/has not started a session on cluster yet\. Asked again every 10 s\./)).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
-  expect(await screen.findByText("not submitted yet: no output")).toBeTruthy();
+  expect(await screen.findByText("No run log yet.")).toBeTruthy();
 });
 
-test("an experiment that ended before its session started says so, with the log of the step it waited for", async () => {
+test("an experiment that ended before its session started explains why and links to setup", async () => {
   const experimentState = experiment("probes/frozen/001", {
     state: "not started",
     in_queue: false,
@@ -218,9 +218,9 @@ test("an experiment that ended before its session started says so, with the log 
   expect(await screen.findByText("It ended before its session started")).toBeTruthy();
   expect(screen.getByText(/^not started: setup failed \(conda create exited 1\)/)).toBeTruthy();
   expect(screen.queryByText("Waiting for its session to start")).toBeNull();
-  // It opens on the log that says why.
   expect(screen.getByRole("tab", { name: "Logs", selected: true })).toBeTruthy();
-  await waitFor(() => expect(asked.some((path) => path.endsWith("/experiments/setup/output"))).toBe(true));
+  expect(screen.getByRole("link", { name: "View setup log" }).getAttribute("href")).toBe("/missions/sweep-1?setup=setup");
+  expect(asked.some((path) => path.endsWith("/output"))).toBe(false);
 });
 
 test("an experiment's session events show its progress, metrics and output", async () => {
@@ -296,7 +296,7 @@ test("an experiment's config is its file as written on its host", async () => {
   renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) =>
     url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001" ? json(DETAIL) : undefined,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Config" }));
+  fireEvent.click(await screen.findByRole("button", { name: "View config" }));
   const text = await screen.findByText((_, element) => element?.tagName === "PRE" && element.textContent === DETAIL.config_text);
   expect(text).toBeTruthy();
   expect(screen.getByText("tasks/probes/frozen/001/config.yaml")).toBeTruthy();
@@ -306,7 +306,7 @@ test("without the file's text, the config is shown as its parsed value", async (
   renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) =>
     url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001" ? json({ ...DETAIL, config_text: null }) : undefined,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Config" }));
+  fireEvent.click(await screen.findByRole("button", { name: "View config" }));
   expect(await screen.findByText((_, element) => element?.tagName === "PRE" && element.textContent === '{\n  "lr": 0.1\n}')).toBeTruthy();
 });
 

@@ -27,7 +27,7 @@ test("a mission file is built from a session file, previewed and saved", async (
   // Mission files, all campaigns' (each campaign's page lists its own).
   await page.goto(new URL("/mission-files", address).toString());
   await page.getByLabel("Start from a session file").getByRole("link", { name: sessionFile }).click();
-  await expect(page.getByText("New mission file")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New mission config" })).toBeVisible();
   await expect(page.getByLabel("Mission file", { exact: true })).toHaveValue("missions/base.yaml");
 
   await page.getByText("Overrides (0 configured)").click();
@@ -44,6 +44,14 @@ test("a mission file is built from a session file, previewed and saved", async (
   await expect(experiments).toContainText("session_config.rng_seed=2");
   await expect(page.getByText("missions/base.yaml is not committed", { exact: false })).toBeVisible();
 
+  await page.getByText("Saved code to run", { exact: true }).click();
+  await page.getByRole("textbox", { name: "code_to_run as YAML" }).fill("commit: {}");
   await page.getByRole("button", { name: "Save mission" }).click();
   await expect(page.getByRole("alert", { name: "Commit it to launch it" })).toBeVisible();
+  const yaml = page.locator("details").filter({ has: page.getByText("Mission YAML", { exact: true }) });
+  await yaml.getByText("Mission YAML", { exact: true }).click();
+  await expect(yaml.locator("pre")).toContainText(/code_to_run:\s+commit:/);
+  expect(await yaml.evaluate((item) => item.compareDocumentPosition(
+    [...document.querySelectorAll("h5")].find((heading) => heading.textContent?.startsWith("Launch preview"))!,
+  ) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
 });

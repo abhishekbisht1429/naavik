@@ -6,6 +6,7 @@
 import { Button } from "@mantine/core";
 import { useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { InsertPicker } from "../sessions/InsertPicker";
 import type { CatalogComponent } from "./catalog";
 import { type ConfigNode, nodeAt, type Path, type SessionComponent } from "./session";
@@ -33,7 +34,7 @@ export function AddComponent({
   const [opened, setOpened] = useState(false);
   return (
     <>
-      <Button size="xs" variant="light" onClick={() => setOpened(true)} disabled={catalog.length === 0}>
+      <Button size="xs" variant="light" leftSection={<ActionGlyph action="insert" />} onClick={() => setOpened(true)} disabled={catalog.length === 0}>
         Add component
       </Button>
       <InsertPicker

@@ -6,6 +6,7 @@
 import { Alert, Badge, Button, Code, Group, Modal, Progress, Stack, Text, Title } from "@mantine/core";
 import { useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { DataTable, columnsOf } from "../../ui/DataTable";
@@ -62,7 +63,7 @@ export function HostsList() {
   return (
     <Stack>
       <Group>
-        <Button size="compact-xs" variant="light" onClick={() => setAdding(true)}>
+        <Button size="compact-xs" variant="light" leftSection={<ActionGlyph action="insert" />} onClick={() => setAdding(true)}>
           Add host
         </Button>
       </Group>

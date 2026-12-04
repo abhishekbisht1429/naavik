@@ -128,7 +128,7 @@ function previewedFor(bridge: ReturnType<typeof renderAt>): (string | null | und
 
 test("an analysis is previewed first for the host its mission was launched with, and can be changed", async () => {
   const bridge = renderAnalysis("cluster", ["workstation", "cluster"]);
-  const select = await screen.findByRole("combobox", { name: "Previewed for host" });
+  const select = await screen.findByRole("combobox", { name: "Launch host" });
   await waitFor(() => expect(select).toHaveProperty("value", "cluster"));
   await waitFor(() => expect(previewedFor(bridge).at(-1)).toBe("cluster"), { timeout: 3000 });
   fireEvent.click(select);
@@ -140,7 +140,7 @@ test("an analysis is previewed first for the host its mission was launched with,
 test("a launch host the hosts file no longer lists is said, and the default host used", async () => {
   const bridge = renderAnalysis("gone", ["cluster"]);
   expect(await screen.findByText(/which the hosts file no longer lists/)).toBeTruthy();
-  expect(screen.getByRole("combobox", { name: "Previewed for host" })).toHaveProperty("value", "");
+  expect(screen.getByRole("combobox", { name: "Launch host" })).toHaveProperty("value", "");
   await waitFor(() => expect(previewedFor(bridge).length).toBeGreaterThan(0), { timeout: 3000 });
   expect(previewedFor(bridge).every((host) => host === null || host === undefined)).toBe(true);
 });

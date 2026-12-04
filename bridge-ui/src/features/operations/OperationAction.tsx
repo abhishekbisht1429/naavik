@@ -6,6 +6,7 @@ import { Alert, Button, type ButtonProps, Code, Drawer, Group, List, Modal, Stac
 import { type ReactNode, useState } from "react";
 
 import { type OperationKind, type OperationRequest, useOperation } from "../../api/hooks";
+import { ActionGlyph } from "../../ui/actionIcons";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { at } from "../../ui/format";
 import { summaryLines } from "./describe";
@@ -51,7 +52,7 @@ export function OperationAction<K extends OperationKind>({
   return (
     <>
       {trigger ? trigger(ask, preparing) : (
-        <Button color={color} variant={variant}
+        <Button color={color} variant={variant} leftSection={<ActionGlyph action={kind} />}
           size={size} onClick={() => ask()} loading={preparing} disabled={disabled}>
           {label}
         </Button>
@@ -98,6 +99,7 @@ export function OperationAction<K extends OperationKind>({
               shown && (
                 <Button
                   color={color}
+                  leftSection={<ActionGlyph action={kind} />}
                   disabled={lines.length === 0}
                   loading={run.isPending}
                   onClick={() =>

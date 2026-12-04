@@ -207,7 +207,7 @@ test("the operations are listed, each linked to its page and its mission", async
       ? json({ items: [record(), record({ operation: "op-2", kind: "sync", mission: null, summary: { kind: "sync", mission: null, hosts: ["a"] } })], next_cursor: null })
       : undefined,
   );
-  const table = await screen.findByRole("table", { name: "Operations" });
+  const table = await screen.findByRole("table", { name: "Action history" });
   expect(within(table).getByRole("link", { name: "op-1" }).getAttribute("href")).toBe("/operations/op-1");
   expect(within(table).getByRole("link", { name: "sweep-1" }).getAttribute("href")).toBe("/missions/sweep-1");
   expect(within(table).getByText("sync")).toBeTruthy();
@@ -257,7 +257,7 @@ test("an operation opens where what it acted on is followed, from its page and f
         })
       : undefined,
   );
-  const table = await screen.findByRole("table", { name: "Operations" });
+  const table = await screen.findByRole("table", { name: "Action history" });
   expect(
     within(table)
       .getByRole("link", { name: "Open experiment probes/frozen/001" })
@@ -272,8 +272,8 @@ test("a mission's page lists its own operations", async () => {
       ? json({ items: [record()], next_cursor: null })
       : undefined,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Operations", expanded: false }));
-  const table = await screen.findByRole("table", { name: "Operations" });
+  fireEvent.click(await screen.findByRole("button", { name: "Action history", expanded: false }));
+  const table = await screen.findByRole("table", { name: "Action history" });
   expect(within(table).getByRole("link", { name: "op-1" })).toBeTruthy();
 });
 

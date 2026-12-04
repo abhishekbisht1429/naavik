@@ -16,7 +16,7 @@ test("a committed analysis mission is launched over the picked checkpoint", asyn
   await page.goto(address);
   // Mission files, all campaigns' (each campaign's page lists its own).
   await page.goto(new URL("/mission-files", address).toString());
-  await page.getByLabel("Mission files").getByRole("link", { name: missionFile }).click();
+  await page.getByLabel("Mission configs").getByRole("link", { name: missionFile }).click();
   await expect(page.getByRole("table", { name: "Experiments" })).toContainText("cpu/seeds/000 @ 2", { timeout: 60_000 });
   const launch = page.getByRole("button", { name: "Launch", exact: true });
   await expect(launch).toBeEnabled({ timeout: 30_000 });

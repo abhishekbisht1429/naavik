@@ -9,6 +9,7 @@
 import { ActionIcon, Alert, Badge, Button, Code, Group, MultiSelect, Paper, Select, Stack, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { useMemo, useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange, useDomainPost, usePaged } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { DataTable, columnsOf } from "../../ui/DataTable";
@@ -21,7 +22,7 @@ import { newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
 import { OperationAction } from "../operations/OperationAction";
 import { CODE } from "../sessions/LaunchSession";
-import { AdvancedFields, JobFields, MissionFields, RecipeSessions, ResourceFields } from "./MissionParts";
+import { AdvancedFields, JobFields, MissionFields, RecipeSessions, ResourceFields, SavedCodeSettings } from "./MissionParts";
 import {
   addressKey,
   addressLabel,
@@ -61,7 +62,7 @@ type Experiment = Model<"PreviewedExperiment">;
 type Change = (change: (mission: Mission) => Mission) => void;
 
 /** The keys of the Advanced part, whose problems are shown under it. */
-const YAML_PROBLEM_KEYS = ["project_file", "base", "code", "code_to_run", "code_transfer", "python_packages", "data_sources"];
+const YAML_PROBLEM_KEYS = ["project_file", "base", "code", "code_transfer", "python_packages", "data_sources"];
 
 function Problems({ problems }: { problems: Problem[] }) {
   return problems.map((problem) => (
@@ -287,14 +288,28 @@ function experimentColumns() {
   ];
 }
 
-function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null, newPath }: {
+function MissionYaml({ path }: { path: string }) {
+  const file = useDomain("/api/v1/mission-files/{path}", { params: { path: { path } } }, { refetchOnWindowFocus: false });
+  return <Loading query={file}>{(saved) => <Code block>{saved.text}</Code>}</Loading>;
+}
+
+function SavedMissionYaml({ path, sha256 }: { path: string; sha256: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Mission YAML</summary>
+      {open && <MissionYaml key={`${path}:${sha256}`} path={path} />}
+    </details>
+  );
+}
+
+function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newPath }: {
   initial: Mission;
   /** The file it was read from; null: a new one. */
   path: string | null;
   /** Where a new one is saved unless changed (default `missions/<name>.yaml`). */
   newPath?: string;
   sha256: string | null;
-  text: string | null;
   /** The host to preview for until one is picked, when the hosts file
    * lists it (an analysis: the host its checkpoints are on). */
   suggestedHost?: string | null;
@@ -347,9 +362,9 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
   return (
     <Stack>
       <Group justify="space-between">
-        <Title order={3}>{openedPath ? <Code fz="inherit">{openedPath}</Code> : "New mission file"}</Title>
+        <Title order={3}>{openedPath ? <>Mission config · <Code fz="inherit">{openedPath}</Code></> : "New mission config"}</Title>
         <AnchorLink to="/mission-files" size="sm">
-          all mission files
+          All mission configs
         </AnchorLink>
       </Group>
       {baseFile && (
@@ -357,82 +372,82 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
           from the session file <Code>{baseFile}</Code>
         </Text>
       )}
-      <Group align="end">
-        <TextInput label="Mission file" w={360} value={path} onChange={(event) => setPath(event.currentTarget.value)} />
-        <Select
-          label="Previewed for host"
-          placeholder="the default host"
-          clearable
-          data={hostNames}
-          value={host}
-          onChange={setHost}
-        />
-        {suggestedHost !== null && hosts.data && !suggestionListed && picked === undefined && (
-          <Text size="xs" c="yellow.8">
-            its checkpoints were written on host <Code>{suggestedHost}</Code>, which the hosts file no longer lists
-          </Text>
-        )}
-        <Select
-          label="Code to run"
-          placeholder={runs ? `${CODE[runs]} (code_to_run)` : "as code_to_run says"}
-          clearable
-          w={260}
-          data={Object.entries(CODE).map(([value, label]) => ({ value, label }))}
-          value={codeFrom}
-          onChange={(value) => setCodeFrom(value as keyof typeof CODE | null)}
-        />
-      </Group>
+      <TextInput label="Mission file" maw={360} value={path} onChange={(event) => setPath(event.currentTarget.value)} />
       {save.error && <ErrorPanel error={save.error} title="Not saved" />}
-      {saved && !unsaved && problems.some(launchOnly) && (
-        <Alert color="yellow" title="Commit it to launch it, or run the working tree">
-          <Text size="sm">
-            Saved as <Code>{saved.path}</Code>. A mission runs an exact commit: commit the file (and any other change) in
-            the repository, then Launch. Or pick <b>the working tree</b> in <b>Code to run</b>: the working tree as it is,
-            taken as a commit on HEAD (your branch and files untouched) and kept
-            as <Code>refs/naavik/snapshots/MISSION</Code>.
-          </Text>
-        </Alert>
-      )}
-      {saved && !unsaved && runs === "working_tree" && (
-        <Text size="sm" c="dimmed" aria-label="How it runs the code">
-          A launch runs the working tree as it is ({codeFrom ? "picked here" : <Code>code_to_run</Code>}):{" "}
-          {preview.data?.snapshot ?? "nothing uncommitted, so HEAD itself"}
-        </Text>
-      )}
-      {preview.error && <ErrorPanel error={preview.error} title="It cannot be previewed" />}
       <MissionFields mission={mission} change={change} />
       <Problems problems={[...problemsAt(problems, ["name"], true), ...problemsAt(problems, ["note"], true)]} />
       <AfterField mission={mission} problems={problems} change={change} />
       <Group justify="space-between" align="center">
         <Title order={4}>Jobs</Title>
-        <Button size="xs" variant="light" onClick={() => change((current) => withJobAdded(current))}>
+        <Button size="xs" variant="light" leftSection={<ActionGlyph action="insert" />} onClick={() => change((current) => withJobAdded(current))}>
           {jobsOf(mission).length ? "Add another job" : "Add a job"}
         </Button>
       </Group>
       {jobsOf(mission).map(([name]) => (
         <JobForm key={name} name={name} mission={mission} slurm={slurm} places={places} problems={problems} change={change} />
       ))}
+      <SavedCodeSettings mission={mission} change={change} />
+      <Problems problems={problemsAt(problems, ["code_to_run"], true)} />
       <AdvancedFields mission={mission} change={change} />
       <Problems problems={YAML_PROBLEM_KEYS.flatMap((key) => problemsAt(problems, [key], true))} />
       <Group justify="flex-end" aria-label="Mission form actions">
-        <Button onClick={onSave} loading={save.isPending} disabled={!unsaved}>
+        <Button leftSection={<ActionGlyph action="save" />} onClick={onSave} loading={save.isPending} disabled={!unsaved}>
           {saved && saved.path !== path ? "Save mission as" : "Save mission"}
         </Button>
       </Group>
+      {saved && <SavedMissionYaml path={saved.path} sha256={saved.sha256} />}
+      <Stack gap="xs">
+        <Title order={5}>Launch options</Title>
+        <Text size="sm" c="dimmed">These choices apply to this preview and the next launch from this page.</Text>
+        <Group align="end">
+          <Select
+            label="Launch host"
+            placeholder="the default host"
+            clearable
+            data={hostNames}
+            value={host}
+            onChange={setHost}
+          />
+          <Select
+            label="Code override for this launch"
+            placeholder={runs ? `${CODE[runs]} (code_to_run)` : "Use the saved preference or default"}
+            clearable
+            w={285}
+            data={Object.entries(CODE).map(([value, label]) => ({ value, label }))}
+            value={codeFrom}
+            onChange={(value) => setCodeFrom(value as keyof typeof CODE | null)}
+          />
+        </Group>
+        {suggestedHost !== null && hosts.data && !suggestionListed && picked === undefined && (
+          <Text size="xs" c="yellow.8">
+            Its checkpoints were written on host <Code>{suggestedHost}</Code>, which the hosts file no longer lists.
+          </Text>
+        )}
+        {saved && !unsaved && problems.some(launchOnly) && (
+          <Alert color="yellow" title="Commit it to launch it, or run the working tree">
+            <Text size="sm">
+              Saved as <Code>{saved.path}</Code>. Commit the file and your planned changes before launching,
+              or select <b>the working tree</b> in <b>Code override for this launch</b> to launch a snapshot of your current files.
+              The snapshot is kept as <Code>refs/naavik/snapshots/MISSION</Code>.
+            </Text>
+          </Alert>
+        )}
+        {saved && !unsaved && runs === "working_tree" && (
+          <Text size="sm" c="dimmed" aria-label="How it runs the code">
+            A launch runs the working tree as it is ({codeFrom ? "picked here" : <Code>code_to_run</Code>}):{" "}
+            {preview.data?.snapshot ?? "nothing uncommitted, so HEAD itself"}
+          </Text>
+        )}
+      </Stack>
       <Title order={5}>
         Launch preview{" "}
         <Badge variant="light" tt="none">
           {preview.data?.experiments.length ?? 0} experiments
         </Badge>
       </Title>
+      {preview.error && <ErrorPanel error={preview.error} title="It cannot be previewed" />}
       <Problems problems={unplaced} />
       <DataTable rows={preview.data?.experiments ?? []} columns={experimentColumns()} rowKey={(row) => row.name} label="Experiments" empty="No experiments to preview" />
-      {text !== null && (
-        <details>
-          <summary>Mission YAML</summary>
-          <Code block>{text}</Code>
-        </details>
-      )}
       {saved && (
         <Group justify="flex-end">
           <OperationAction
@@ -440,7 +455,7 @@ function Builder({ initial, path: openedPath, sha256, text, suggestedHost = null
             label="Launch"
             variant="filled"
             request={{ mission_file: saved.path, host, ...(codeFrom ? { code_from: codeFrom } : {}) }}
-            disabled={unsaved || problems.length > 0}
+            disabled={unsaved || settled !== draft || !preview.isSuccess || preview.isPlaceholderData || problems.length > 0}
           />
         </Group>
       )}
@@ -465,7 +480,7 @@ function NewDraftPage({ from }: { from: string }) {
       {(data) => (
         <Loading query={campaigns}>
           {(known) => (
-            <Builder initial={data} path={null} sha256={null} text={null}
+            <Builder initial={data} path={null} sha256={null}
               newPath={newMissionPath(known, from, String(data.name ?? "mission"))} />
           )}
         </Loading>
@@ -484,7 +499,7 @@ function NewAnalysisPage({ from, mission, picks, host }: { from: string; mission
     );
   }
   return (
-    <Loading query={draft}>{(data) => <Builder initial={data} path={null} sha256={null} text={null} suggestedHost={host} />}</Loading>
+    <Loading query={draft}>{(data) => <Builder initial={data} path={null} sha256={null} suggestedHost={host} />}</Loading>
   );
 }
 
@@ -517,7 +532,7 @@ export function MissionFilePage({ path }: { path: string }) {
   const file = useDomain("/api/v1/mission-files/{path}", { params: { path: { path } } }, { refetchOnWindowFocus: false });
   return (
     <Loading query={file}>
-      {(data) => <Builder initial={data.mission} path={data.path} sha256={data.sha256} text={data.text} />}
+      {(data) => <Builder key={path} initial={data.mission} path={data.path} sha256={data.sha256} />}
     </Loading>
   );
 }
@@ -539,7 +554,7 @@ export function MissionFilesPage() {
   const sessions = useDomain("/api/v1/configs", {});
   return (
     <Stack>
-      <Title order={3}>Mission files</Title>
+      <Title order={3}>Mission configs</Title>
       <Text size="sm" c="dimmed">
         A mission file says which experiments to run: open one to change it, or start one from a session file and add
         recipes, overrides and the values to vary.
@@ -547,11 +562,11 @@ export function MissionFilesPage() {
       <Loading query={files}>
         {(data) => (
           data.items.length === 0 ? (
-            <Text size="sm" c="dimmed" aria-label="Mission files">
-              no mission files in the repository
+            <Text size="sm" c="dimmed" aria-label="Mission configs">
+              No mission configs in the repository
             </Text>
           ) : (
-            <RecentPaths paths={data.items} label="Mission files" link={(path) => (
+            <RecentPaths paths={data.items} label="Mission configs" link={(path) => (
               <AnchorLink key={path} to="/mission-files/$" params={{ _splat: path }} ff="monospace" size="sm">
                 {path}
               </AnchorLink>

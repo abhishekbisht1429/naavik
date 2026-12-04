@@ -9,6 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { ErrorPanel } from "../../ui/ErrorPanel";
@@ -81,7 +82,7 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
         <Button variant="default" onClick={onClose}>
           Cancel
         </Button>
-        <Button onClick={submit} disabled={name.trim() === ""} loading={create.isPending}>
+        <Button leftSection={<ActionGlyph action="insert" />} onClick={submit} disabled={name.trim() === ""} loading={create.isPending}>
           Create
         </Button>
       </Group>
@@ -222,7 +223,7 @@ export function CampaignsPage() {
     <Stack>
       <Group justify="space-between">
         <Title order={3}>Campaigns</Title>
-        <Button size="xs" onClick={() => setCreating(true)}>
+        <Button size="xs" leftSection={<ActionGlyph action="insert" />} onClick={() => setCreating(true)}>
           New campaign
         </Button>
       </Group>

@@ -3,8 +3,6 @@
 
 import { Alert, Group, Loader, Paper, Progress as Bar, SimpleGrid, Stack, Text } from "@mantine/core";
 
-import type { ReactNode } from "react";
-
 import type { Streamed } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { valueText } from "../../ui/format";
@@ -25,19 +23,17 @@ function Figure({ label, value }: { label: string; value: string }) {
 
 /** `ended`: how it ended, where it has (its session will not start);
  * `succeeded`: it ran to its end, so a session without events is one that
- * recorded none; `action`: what to do about its end. */
+ * recorded none. */
 export function LivePanel({
   live,
   retrySeconds,
   ended,
   succeeded,
-  action,
 }: {
   live: Streamed<Live>;
   retrySeconds: number;
   ended: string | null;
   succeeded: boolean;
-  action?: ReactNode;
 }) {
   if (live.error?.code === "not_found" && succeeded) {
     return (
@@ -49,10 +45,7 @@ export function LivePanel({
   if (live.error?.code === "not_found" && ended !== null) {
     return (
       <Alert color="red" title="It ended before its session started">
-        <Stack gap="xs" align="flex-start">
-          <Text size="sm">{ended}</Text>
-          {action}
-        </Stack>
+        <Text size="sm">{ended}</Text>
       </Alert>
     );
   }
