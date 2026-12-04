@@ -18,6 +18,7 @@ test("a mission's usage", async ({ page }) => {
   await page.goto(new URL("/missions", address).toString());
   await page.getByRole("link", { name: mission }).click();
 
+  await page.getByRole("button", { name: "Usage" }).click();
   const hours = page.getByRole("table", { name: "GPU time" });
   await expect(hours.getByRole("row")).toHaveCount(3);                  // a header, a run per experiment
   await expect(page.getByText("0.00 GPU-hours")).toBeVisible();

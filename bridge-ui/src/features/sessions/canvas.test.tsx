@@ -663,7 +663,7 @@ test("one bar says which session it is and launches it; the legend shows when as
   expect(
     within(bar).getByRole("link", { name: "Edit as fields" }),
   ).toBeTruthy();
-  expect(screen.queryByLabelText("Legend")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Legend" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Legend" }));
   expect(await screen.findByLabelText("Legend")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Hide legend" }));

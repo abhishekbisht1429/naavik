@@ -9,10 +9,10 @@
 import "@xyflow/react/dist/style.css";
 import "./SessionCanvas.css";
 
-import { ActionIcon, Badge, Button, Group, List, Modal, Paper, Select, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Badge, Group, List, Modal, Paper, Select, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useShownScheme } from "../../ui/appearance";
 import { CATEGORY_COLOURS, FAULT_BORDER } from "../../ui/theme";
-import { IconPlus, IconRestore } from "@tabler/icons-react";
+import { IconListDetails, IconPlus, IconRestore, IconSettings } from "@tabler/icons-react";
 import {
   Background,
   BackgroundVariant,
@@ -274,7 +274,7 @@ const WRITE_PIN = "var(--pin-write)";
 /** A read pin's border. */
 const READ_PIN = "var(--pin-read)";
 
-/** All needs lines share a colour (apart from a wired pin's gold); the pin shows how it is filled. */
+/** Needs lines share a colour; the pin shows how it is filled. */
 const NEEDS_COLOUR = "var(--line-needs)";
 
 const EDGE_COLOURS: Record<EdgeKind, string> = {
@@ -1169,29 +1169,27 @@ export default function SessionCanvas({
           {neon ? <Background variant={BackgroundVariant.Lines} gap={32} color="var(--neon-grid)" /> : <Background gap={24} />}
           <Controls showInteractive={false} />
           <Panel position="top-left">
-            <Button
-              size="compact-xs"
-              variant="default"
-              aria-label="Open Session settings"
-              title={settings.problems?.join("\n")}
-              style={settings.problems ? { borderColor: "var(--mantine-color-red-6)" } : undefined}
-              rightSection={settings.problems || settings.changed > 0 ? <Chips node={settings} /> : undefined}
-              onClick={() => onOpen(settings)}
-            >
-              Session settings
-            </Button>
+            <Group gap={4} wrap="nowrap">
+              <Tooltip label={["Session settings", ...(settings.problems ?? [])].join("\n")}
+                events={{ hover: true, focus: true, touch: false }} multiline maw={320}>
+                <ActionIcon variant="default" aria-label="Open Session settings"
+                  style={settings.problems ? { borderColor: "var(--mantine-color-red-6)" } : undefined}
+                  onClick={() => onOpen(settings)}>
+                  <IconSettings size={17} aria-hidden />
+                </ActionIcon>
+              </Tooltip>
+              {(settings.problems || settings.changed > 0) && <Chips node={settings} />}
+            </Group>
           </Panel>
           <Panel position="top-right">
-            <Button
-              size="compact-xs"
-              variant="default"
-              onClick={() => setLegend((open) => !open)}
-              aria-expanded={legend}
-            >
-              {legend ? "Hide legend" : "Legend"}
-            </Button>
+            <Tooltip label="Legend" events={{ hover: true, focus: true, touch: false }}>
+              <ActionIcon variant="default" aria-label={legend ? "Hide legend" : "Legend"} aria-expanded={legend}
+                onClick={() => setLegend((open) => !open)}>
+                <IconListDetails size={17} aria-hidden />
+              </ActionIcon>
+            </Tooltip>
             {legend && (
-              <Paper withBorder p={6} w={250} mt={4} aria-label="Legend">
+              <Paper withBorder p={6} w={250} mt={4} role="region" aria-label="Legend">
               <Stack gap={2}>
                 {LEGEND.map(([kind, label]) => (
                   <Group key={kind} gap={6} wrap="nowrap">

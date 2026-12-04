@@ -1,9 +1,9 @@
 /** One mission: where it went and how it stands, its experiments and setup
  * steps (refreshed while any is queued or running), and its own events. */
 
-import { Alert, Button, Group, Stack, Text, Timeline, Title, Tooltip } from "@mantine/core";
+import { Accordion, Alert, Box, Button, Group, Stack, Text, Timeline, Title, Tooltip } from "@mantine/core";
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useStream } from "../../api/hooks";
 import type { Model } from "../../api/models";
@@ -26,7 +26,7 @@ import { MissionUsage } from "./Usage";
 import { OperationAction } from "../operations/OperationAction";
 import { OperationsTable } from "../operations/OperationsPage";
 import { StateBadge } from "../../ui/StateBadge";
-import { launching, useMissionStatus } from "./status";
+import { isActive, launching, useMissionStatus } from "./status";
 import { describe, foldTimeline, TIMELINE_TYPES } from "./timeline";
 
 type Experiment = Model<"ExperimentState">;
@@ -60,8 +60,32 @@ function experimentColumns(mission: string) {
     }),
     column.accessor("state", { header: "State", cell: (cell) => <StateBadge state={cell.getValue()} /> }),
     column.accessor("attempt", { header: "Attempt" }),
-    column.accessor((row) => row.waiting ?? row.detail, { id: "detail", header: "Detail", enableSorting: false }),
+    column.accessor((row) => row.waiting ?? row.detail, {
+      id: "detail", header: "Detail", enableSorting: false,
+      cell: ({ getValue }) => <ExperimentDetail detail={getValue()} />,
+    }),
   ];
+}
+
+function ExperimentDetail({ detail }: { detail: string }) {
+  if (detail.length <= 120) return <Text size="sm" style={{ overflowWrap: "anywhere" }}>{detail}</Text>;
+  return (
+    <Box component="details" maw={520}>
+      <Box component="summary" style={{ cursor: "pointer", overflowWrap: "anywhere" }}>
+        {detail.slice(0, 117)}…
+      </Box>
+      <Text size="sm" mt={4} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{detail}</Text>
+    </Box>
+  );
+}
+
+function MissionSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Accordion.Item value={title}>
+      <Accordion.Control>{title}</Accordion.Control>
+      <Accordion.Panel>{children}</Accordion.Panel>
+    </Accordion.Item>
+  );
 }
 
 const stepColumn = columnsOf<Experiment>();
@@ -92,7 +116,7 @@ function Steps({ mission, steps }: { mission: string; steps: Experiment[] }) {
     <>
       <Title order={4}>Setup steps</Title>
       <DataTable rows={steps} columns={stepColumns(shown, setShown)} rowKey={(row) => row.name} label="Setup steps" />
-      {shown !== null && <Output key={shown} mission={mission} name={shown} attempts={[]} />}
+      {shown !== null && <Output key={shown} mission={mission} name={shown} attempts={[]} setup />}
     </>
   );
 }
@@ -127,33 +151,36 @@ export function MissionPage({ mission }: { mission: string }) {
   const status = useMissionStatus(mission);
   return (
     <Loading query={status}>
-      {(data) => (
-        <Stack>
-          <Group justify="space-between">
-            <Title order={3} ff="monospace">
-              {data.mission.mission}
-            </Title>
-            <Group gap="xs">
-              <OperationAction kind="resume" request={{ mission }} label="Resume" />
-              {/* Those without a checkpoint (one cancelled early) run again from their config. */}
-              <OperationAction kind="resume" request={{ mission, restart: true }} label="Resume or restart" />
-              <ExtendForm mission={mission} experiments={data.experiments} />
-              <OperationAction kind="fetch" request={{ mission }} label="Fetch" />
-              <OperationAction kind="cancel" request={{ mission }} label="Cancel" color="red" />
-              <ButtonLink to="/comparisons" search={comparisonSearch({ mission })} variant="light" size="sm">
-                Compare sessions
-              </ButtonLink>
-              <NotifyToggle mission={mission} />
+      {(data) => {
+        const active = launching(data.mission) || [...data.steps, ...data.experiments].some(isActive);
+        return <Stack>
+          <Stack gap="xs">
+            <Group gap="sm" align="baseline">
+              <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>{data.mission.mission}</Title>
               <StateBadge state={data.mission.state ?? data.mission.status} />
             </Group>
-          </Group>
-          <Text size="sm" c="dimmed">
-            on <b>{data.host.name}</b> ({data.host.transport}) · launched {ago(data.mission.created)} ·{" "}
-            {data.mission.attempts.length} attempt{data.mission.attempts.length === 1 ? "" : "s"}
-            {data.mission.description ? ` · ${data.mission.description}` : ""}
-          </Text>
-          <MissionChain mission={mission} />
-          <AnnotationBar target={{ mission }} />
+            <Text size="sm" c="dimmed">
+              on <b>{data.host.name}</b> ({data.host.transport}) · launched {ago(data.mission.created)} ·{" "}
+              {data.mission.attempts.length} attempt{data.mission.attempts.length === 1 ? "" : "s"}
+              {data.mission.description ? ` · ${data.mission.description}` : ""}
+            </Text>
+            <Group gap="xs">
+              <OperationAction kind="resume" request={{ mission }} label="Resume" size="xs" variant={active ? "light" : "filled"} />
+              <OperationAction kind="fetch" request={{ mission }} label="Fetch" size="xs" variant={active ? "filled" : "light"} />
+              <NotifyToggle mission={mission} />
+            </Group>
+            <Box component="details" w="fit-content">
+              <Box component="summary" style={{ cursor: "pointer" }}>More actions</Box>
+              <Group gap="xs" py="xs">
+                <OperationAction kind="resume" request={{ mission, restart: true }} label="Resume or restart" size="xs" />
+                <ExtendForm mission={mission} experiments={data.experiments} />
+                <ButtonLink to="/comparisons" search={comparisonSearch({ mission })} variant="light" size="xs">
+                  Compare sessions
+                </ButtonLink>
+                <OperationAction kind="cancel" request={{ mission }} label="Cancel" color="red" size="xs" />
+              </Group>
+            </Box>
+          </Stack>
           {data.mission.launch_notice && (
             <Alert color={data.mission.state === "submit_interrupted" ? "red" : "orange"}
               title={data.mission.state === "submit_interrupted" ? "Its launch was interrupted" : "Its launch may have been interrupted"}>
@@ -172,20 +199,22 @@ export function MissionPage({ mission }: { mission: string }) {
           ))}
           <MissionLaunch mission={mission} launching={launching(data.mission)} />
           {data.steps.length > 0 && <Steps mission={mission} steps={data.steps} />}
-          <Title order={4}>Experiments</Title>
+          <Group gap="xs">
+            <Title order={4}>Experiments</Title>
+            {data.experiments.length > 0 && <Text size="sm" c="dimmed">{data.experiments.length} total</Text>}
+          </Group>
           <DataTable rows={data.experiments} columns={experimentColumns(mission)} rowKey={(row) => row.name} label="Experiments" />
-          <Title order={4}>Usage</Title>
-          <MissionUsage mission={mission} />
-          <Title order={4}>Failures</Title>
-          <MissionFailures mission={mission} />
-          <Title order={4}>Checkpoints</Title>
-          <MissionCheckpoints mission={mission} host={data.mission.launched_with_host} />
-          <Title order={4}>Events</Title>
-          <MissionTimeline mission={mission} />
-          <Title order={4}>Operations</Title>
-          <OperationsTable mission={mission} />
-        </Stack>
-      )}
+          <Accordion multiple variant="separated">
+            <MissionSection title="Tags and note"><AnnotationBar target={{ mission }} /></MissionSection>
+            <MissionSection title="Usage"><MissionUsage mission={mission} /></MissionSection>
+            <MissionSection title="Failures"><MissionFailures mission={mission} /></MissionSection>
+            <MissionSection title="Checkpoints"><MissionCheckpoints mission={mission} host={data.mission.launched_with_host} /></MissionSection>
+            <MissionSection title="Events"><MissionTimeline mission={mission} /></MissionSection>
+            <MissionSection title="Operations"><OperationsTable mission={mission} /></MissionSection>
+          </Accordion>
+          <MissionChain mission={mission} />
+        </Stack>;
+      }}
     </Loading>
   );
 }

@@ -18,6 +18,7 @@ test("a failed mission is annotated and its failures grouped", async ({ page }) 
   await page.goto(address);
   await page.goto(new URL("/missions", address).toString());
   await page.getByRole("link", { name: mission }).click();
+  await page.getByRole("button", { name: "Tags and note" }).click();
   const bar = page.getByLabel(`Annotations of ${mission}`);
   await bar.getByRole("button", { name: `Star ${mission}` }).click();
   await expect(bar.getByRole("button", { name: `Unstar ${mission}` })).toBeVisible();
@@ -28,8 +29,9 @@ test("a failed mission is annotated and its failures grouped", async ({ page }) 
   await bar.getByRole("button", { name: "Save note" }).click();
   await expect(bar.getByRole("button", { name: "Clear note" })).toBeVisible();
 
+  await page.getByRole("button", { name: "Failures", exact: true }).click();
   await page.getByRole("button", { name: "Group failures" }).click();
-  const groups = page.getByLabel("Failures");
+  const groups = page.locator('[aria-label="Failures"]');
   await expect(groups).toContainText("ValueError: invalid literal for int()", { timeout: 60_000 });
   await groups.getByRole("button", { name: /ValueError: invalid literal for int\(\)/ }).click();
   await expect(groups.getByRole("link", { name: "cpu/seeds/001" })).toBeVisible();

@@ -124,6 +124,7 @@ test("a mission's page stars, tags and notes it, and groups its failures when as
         experiments: [{ experiment: "run/seeds/001", attempt: 1, state: "failed (exit 137)", detail: "see logs/run/1_1.out", error: null }] },
     ],
   });
+  fireEvent.click(await screen.findByRole("button", { name: "Tags and note" }));
   const bar = await screen.findByLabelText(`Annotations of ${MISSION}`);
   fireEvent.click(within(bar).getByRole("button", { name: `Star ${MISSION}` }));
   await waitFor(() => expect(within(bar).getByRole("button", { name: `Unstar ${MISSION}` })).toBeTruthy());
@@ -147,8 +148,9 @@ test("a mission's page stars, tags and notes it, and groups its failures when as
   expect(within(experiments).getByRole("button", { name: `Star ${MISSION} run/seeds/000` })).toBeTruthy();
 
   expect(bridge.asked.some((url) => url.pathname.endsWith("/failures"))).toBe(false);      // read only when asked
-  fireEvent.click(screen.getByRole("button", { name: "Group its failures" }));
-  const groups = await screen.findByLabelText("Failures");
+  fireEvent.click(screen.getByRole("button", { name: "Failures" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Group failures" }));
+  const groups = await screen.findByLabelText("Failures", { selector: "[aria-label]" });
   expect(within(groups).getByText("RuntimeError: CUDA out of memory. Tried to allocate <n> GiB")).toBeTruthy();
   expect(within(groups).getByText("failed (exit 137)")).toBeTruthy();
   // A closed panel is rendered as React's hidden Activity, at idle priority: waited for.
@@ -157,6 +159,7 @@ test("a mission's page stars, tags and notes it, and groups its failures when as
 
 test("a mission without failures says so", async () => {
   missionPage(annotationStore([]), { warnings: [], mission: MISSION, problem: null, groups: [] });
-  fireEvent.click(await screen.findByRole("button", { name: "Group its failures" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Failures" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Group failures" }));
   expect(await screen.findByText("no experiment failed")).toBeTruthy();
 });

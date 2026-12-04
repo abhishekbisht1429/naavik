@@ -160,6 +160,7 @@ test("a mission shows its experiments, linked, and its own events", async () => 
     "/missions/sweep-1/experiments/probes/frozen/001",
   );
   expect(within(screen.getByRole("table", { name: "Setup steps" })).getByText("setup/env")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Events" }));
   expect(await screen.findByText("Submitted 2 experiments as 1 job")).toBeTruthy();
 });
 

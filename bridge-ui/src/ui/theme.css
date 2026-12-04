@@ -19,15 +19,22 @@
   border: 1px solid color-mix(in srgb, var(--alert-hue) 75%, transparent);
 }
 
+@property --neon {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #22e6ff;
+}
+
 /* Neon: the dark scheme, darker, its colours lit. A glow marks what is
    active or the main thing to do; text to read is never blurred by one.
    Red, amber and green keep meaning failed, warned and done. */
 :root[data-mantine-color-scheme="dark"][data-neon] {
   --neon: #22e6ff;
-  --neon-line: rgba(34, 230, 255, 0.45);
-  --neon-glow: rgba(34, 230, 255, 0.4);
-  --neon-grid: rgba(34, 230, 255, 0.06);
-  --neon-tints: radial-gradient(1200px 600px at 85% -10%, rgba(166, 107, 255, 0.13), transparent), radial-gradient(1000px 600px at 0% 110%, rgba(34, 230, 255, 0.09), transparent), #07080f;
+  --neon-contrast: #ffdc64;
+  --neon-line: color-mix(in srgb, var(--neon) 45%, transparent);
+  --neon-glow: color-mix(in srgb, var(--neon) 40%, transparent);
+  --neon-grid: color-mix(in srgb, var(--neon) 6%, transparent);
+  --neon-tints: radial-gradient(1200px 600px at 85% -10%, rgba(166, 107, 255, 0.13), transparent), radial-gradient(1000px 600px at 0% 110%, color-mix(in srgb, var(--neon) 9%, transparent), transparent), #07080f;
   --mantine-radius-default: 2px;
   --mantine-radius-xs: 1px;
   --mantine-radius-sm: 2px;
@@ -50,23 +57,23 @@
   --mantine-color-default-hover: #141a2c;
   --mantine-color-default-border: #24466b;
   --mantine-color-anchor: var(--neon);
-  --mantine-primary-color-filled: #00c8e6;
+  --mantine-primary-color-filled: var(--neon);
   --mantine-primary-color-filled-hover: var(--neon);
   --mantine-primary-color-contrast: #05070d;
-  --mantine-color-blue-4: #5cecff;
+  --mantine-color-blue-4: var(--neon);
   --mantine-color-blue-5: var(--neon);
-  --mantine-color-blue-6: #00c8e6;
+  --mantine-color-blue-6: var(--neon);
   --mantine-color-blue-9: #0b4f63;
-  --mantine-color-blue-filled: #00c8e6;
+  --mantine-color-blue-filled: var(--neon);
   --mantine-color-blue-filled-hover: var(--neon);
-  --mantine-color-blue-light: rgba(34, 230, 255, 0.12);
-  --mantine-color-blue-light-hover: rgba(34, 230, 255, 0.2);
-  --mantine-color-blue-light-color: #5cecff;
+  --mantine-color-blue-light: color-mix(in srgb, var(--neon) 12%, transparent);
+  --mantine-color-blue-light-hover: color-mix(in srgb, var(--neon) 20%, transparent);
+  --mantine-color-blue-light-color: var(--neon);
   --mantine-color-blue-outline: var(--neon);
-  --mantine-color-blue-text: #5cecff;
-  --mantine-primary-color-light: rgba(34, 230, 255, 0.12);
-  --mantine-primary-color-light-hover: rgba(34, 230, 255, 0.2);
-  --mantine-primary-color-light-color: #5cecff;
+  --mantine-color-blue-text: var(--neon);
+  --mantine-primary-color-light: color-mix(in srgb, var(--neon) 12%, transparent);
+  --mantine-primary-color-light-hover: color-mix(in srgb, var(--neon) 20%, transparent);
+  --mantine-primary-color-light-color: var(--neon);
   --mantine-color-red-light: rgba(255, 43, 78, 0.16);
   --mantine-color-red-light-hover: rgba(255, 43, 78, 0.24);
   --mantine-color-red-light-color: #ff8296;
@@ -115,11 +122,20 @@
   --mantine-color-yellow-text: #ffcf5c;
   --mantine-color-orange-text: #ff9a5c;
   --mantine-color-green-text: #5cffb0;
-  --code-key: #5cecff;
+  --code-key: var(--neon);
   --code-string: #ffb070;
   --code-mark: #e08cff;
-  --code-selection: rgba(34, 230, 255, 0.25);
+  --code-selection: color-mix(in srgb, var(--neon) 25%, transparent);
 }
+:root[data-neon][data-neon-period="morning"] { --neon: #56f0d0; }
+:root[data-neon][data-neon-period="day"] { --neon: #22e6ff; }
+:root[data-neon][data-neon-period="evening"] { --neon: #c5a4ff; }
+:root[data-neon][data-neon-period="night"] { --neon: #7ab5ff; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-neon-period] { transition: --neon 200ms ease; }
+}
+
 [data-neon][data-mantine-color-scheme="dark"] {
   & body {
     background:
@@ -132,7 +148,7 @@
     background: var(--neon-tints);
   }
   & header:not(.mantine-Modal-header) {
-    background: linear-gradient(90deg, rgba(34, 230, 255, 0.12), transparent 45%, rgba(166, 107, 255, 0.15));
+    background: linear-gradient(90deg, color-mix(in srgb, var(--neon) 12%, transparent), transparent 45%, rgba(166, 107, 255, 0.15));
     border-bottom-color: var(--neon) !important;
     box-shadow: 0 0 14px rgba(34, 230, 255, 0.33);
   }
@@ -170,7 +186,7 @@
     background: rgba(34, 230, 255, 0.08);
     border: 1px solid var(--neon);
     &:hover {
-      background: rgba(34, 230, 255, 0.2);
+      background: color-mix(in srgb, var(--neon) 20%, transparent);
     }
   }
   & .mantine-Button-root[style*="-red-"]:is([data-variant="light"], [data-variant="filled"], [data-variant="outline"]):not(:disabled, [data-disabled]) {
@@ -208,7 +224,7 @@
     border: 1px solid #1d4f78;
   }
   & .mantine-Table-thead {
-    background: linear-gradient(90deg, rgba(34, 230, 255, 0.17), rgba(166, 107, 255, 0.13));
+    background: linear-gradient(90deg, color-mix(in srgb, var(--neon) 17%, transparent), rgba(166, 107, 255, 0.13));
   }
   & .mantine-Table-th,
   & .mantine-Table-th * {
@@ -216,16 +232,17 @@
     letter-spacing: 0.03em;
   }
   & .mantine-Table-tbody .mantine-Table-tr:hover {
-    background: rgba(34, 230, 255, 0.1);
+    background: color-mix(in srgb, var(--neon) 10%, transparent);
     box-shadow: inset 3px 0 0 var(--neon);
   }
 
   & [role="tab"][aria-selected="true"] {
-    color: var(--neon);
-    background: linear-gradient(transparent, rgba(34, 230, 255, 0.18));
+    color: var(--neon-contrast);
+    border-color: var(--neon-contrast);
+    background: linear-gradient(transparent, color-mix(in srgb, var(--neon-contrast) 14%, transparent));
   }
   & [aria-pressed="true"] {
-    color: var(--neon);
+    color: var(--neon-contrast);
     box-shadow: 0 0 10px var(--neon-glow);
   }
 
@@ -265,7 +282,7 @@
       0 0 70px rgba(166, 107, 255, 0.2);
   }
   & .mantine-Modal-header {
-    background: linear-gradient(90deg, rgba(34, 230, 255, 0.2), rgba(166, 107, 255, 0.13), transparent), #0a0e1c;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--neon) 20%, transparent), rgba(166, 107, 255, 0.13), transparent), #0a0e1c;
     border-bottom: 1px solid var(--neon);
     border-left: 4px solid var(--neon);
     margin-bottom: var(--mantine-spacing-sm);

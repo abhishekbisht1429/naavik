@@ -14,6 +14,7 @@ import { Loading } from "../../ui/Loading";
 import { StateBadge } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";
 import { AnnotationBar } from "../annotations/Annotations";
+import { RecordFields } from "./RecordFields";
 import { launchOf } from "./launch";
 
 const checkpointColumn = columnsOf<Model<"RunCheckpoint">>();
@@ -84,7 +85,7 @@ function RunRecord({ data, head }: { data: Model<"RunDetail">; head: ReactNode }
               <Tabs.Tab value="launch">Code and launch</Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="record" pt="sm">
-              <TextBlock value={data.record} />
+              <RecordFields record={data.record} />
             </Tabs.Panel>
             <Tabs.Panel value="config" pt="sm">
               <TextBlock value={data.config} empty="no config stored with this run" />

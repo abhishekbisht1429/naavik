@@ -72,3 +72,24 @@ test("a theme chosen in another tab is followed, and never written back", async 
     spy.mockRestore();
   }
 });
+
+test("automatic Neon keeps its choice and changes at a browser local boundary", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    vi.setSystemTime(new Date(2026, 11, 4, 16, 59, 59));
+    localStorage.setItem("naavik-theme", "neon-auto");
+    show();
+    expect(root.getAttribute("data-mantine-color-scheme")).toBe("dark");
+    expect(root.dataset.neonPeriod).toBe("day");
+
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(root.dataset.neonPeriod).toBe("evening");
+    expect(localStorage.getItem("naavik-theme")).toBe("neon-auto");
+
+    await choose("Neon");
+    expect(root.hasAttribute("data-neon")).toBe(true);
+    expect(root.dataset.neonPeriod).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -272,6 +272,7 @@ test("a mission's page lists its own operations", async () => {
       ? json({ items: [record()], next_cursor: null })
       : undefined,
   );
+  fireEvent.click(await screen.findByRole("button", { name: "Operations", expanded: false }));
   const table = await screen.findByRole("table", { name: "Operations" });
   expect(within(table).getByRole("link", { name: "op-1" })).toBeTruthy();
 });
@@ -280,6 +281,7 @@ test("resume or restart asks to run again those without a checkpoint", async () 
   const { sent } = renderAt("/missions/sweep-1", (url) =>
     url.pathname === "/api/v1/operations/resume/prepare" ? json(prepared(RESUME_SUMMARY)) : undefined,
   );
+  fireEvent.click(await screen.findByText("More actions", { selector: "summary" }));
   fireEvent.click(await screen.findByRole("button", { name: "Resume or restart" }));
   await screen.findByRole("dialog");
   expect(posted(sent, "/api/v1/operations/resume/prepare")[0]?.body).toEqual({ mission: "sweep-1", restart: true });

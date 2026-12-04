@@ -87,6 +87,7 @@ test("a mission's page shows its GPU time, what is not synced, and its disk use 
     }
     return undefined;
   });
+  fireEvent.click(await screen.findByRole("button", { name: "Usage" }));
   const hours = await screen.findByRole("table", { name: "GPU time" });
   expect(within(hours).getByText("6.50 (so far: running)")).toBeTruthy();
   expect(within(hours).getByRole("link", { name: RUN }).getAttribute("href")).toBe(`/missions/${MISSION}/runs/${RUN}`);
@@ -110,6 +111,7 @@ test("a mission whose directory is gone says so", async () => {
     }
     return undefined;
   });
+  fireEvent.click(await screen.findByRole("button", { name: "Usage" }));
   fireEvent.click(await screen.findByRole("button", { name: "Measure disk use" }));
   expect(await screen.findByText("/scratch/m is not on this-machine")).toBeTruthy();
 });

@@ -1,0 +1,34 @@
+.log-line {
+  color: var(--log-color, var(--mantine-color-text));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-line[data-level="error"] { --log-color: var(--mantine-color-red-text); }
+.log-line[data-level="warning"] { --log-color: var(--mantine-color-yellow-text); }
+.log-line[data-level="info"] { --log-color: var(--mantine-color-blue-text); }
+.log-line[data-level="success"] { --log-color: var(--mantine-color-green-text); }
+.log-line[data-level="progress"],
+.log-line[data-level="note"] { --log-color: var(--mantine-color-dimmed); }
+
+.log-level {
+  display: inline-block;
+  font-weight: 600;
+  margin-inline-end: 0.65em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.setup-log details {
+  border-inline-start: 2px solid var(--mantine-color-default-border);
+  padding-inline-start: 0.65rem;
+}
+
+.setup-log summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin-block-end: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+[data-mantine-color-scheme="light"] .log-line[data-level="warning"] { --log-color: #805300; }

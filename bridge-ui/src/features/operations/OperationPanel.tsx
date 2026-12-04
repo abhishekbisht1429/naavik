@@ -9,11 +9,12 @@ import { streamUrl } from "../../api/stream";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago } from "../../ui/format";
 import { AnchorLink, ButtonLink } from "../../ui/links";
+import { LogLines } from "../logs/Log";
 import { Loading } from "../../ui/Loading";
 import { StateBadge } from "../../ui/StateBadge";
 import {
   followedAt, foldLog,
-  type FollowedAt, type LogLine, resultLines, summaryLines, } from "./describe";
+  type FollowedAt, resultLines, summaryLines, } from "./describe";
 
 /** A button to the page where what an operation acted on is followed. */
 export function FollowLink({
@@ -55,14 +56,6 @@ export function FollowLink({
 /** How often a running operation's record is read again. */
 export const RUNNING_REFRESH_MS = 1_000;
 
-const LEVEL_COLOURS: Record<LogLine["level"], string | undefined> = {
-  progress: "dimmed",
-  info: undefined,
-  note: "dimmed",
-  warning: "yellow",
-  finished: undefined,
-};
-
 function Log({ operation, title }: { operation: string; title: string }) {
   const url = streamUrl("/api/v1/operations/{operation}/events", { path: { operation } });
   const log = useStream(url, foldLog, []);
@@ -74,11 +67,12 @@ function Log({ operation, title }: { operation: string; title: string }) {
           nothing reported yet
         </Text>
       )}
-      {log.state.map((line) => (
-        <Text key={line.key} size="sm" ff="monospace" c={LEVEL_COLOURS[line.level]}>
-          {line.text}
-        </Text>
-      ))}
+      <LogLines entries={log.state.map(({ level, ...line }) => ({
+        ...line,
+        level: level === "finished"
+          ? line.text === "finished: failed" ? "error" : line.text === "finished: succeeded" ? "success" : "note"
+          : level,
+      }))} />
       {log.dropped && (
         <Text size="xs" c="yellow">
           connection lost, reconnecting…

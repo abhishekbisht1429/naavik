@@ -26,6 +26,7 @@ test("a mission's chain, and extending it", async ({ page }) => {
   await expect(page.getByText("Runs after it")).toBeVisible();
   await expect(page.getByRole("link", { name: next })).toBeVisible();
 
+  await page.locator("summary").filter({ hasText: /^More actions$/ }).click();
   await page.getByRole("button", { name: "Extend…" }).click();
   const form = page.getByRole("dialog", { name: "Extend finished experiments" });
   await form.getByLabel("Overrides").fill("session_config.max_iterations=80");
