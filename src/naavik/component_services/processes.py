@@ -18,6 +18,14 @@ naavik imported already, and replaced when it ends; where a process cannot
 fork (no `os.fork`; macOS, where forking after imports is unsafe), or once
 a new base failed to fork its first, each is started by itself (`python -m
 naavik.component_services --package PACKAGE`). Both answer the same.
+
+Learned libraries: the third-party packages a components process reports it
+imported are imported by the base too (in the background, after the
+answer), so later components processes start with them; a new base learns
+again what its last one had. A library whose import registers anything or
+leaves a thread running is never learned: the base and its components
+processes are replaced by clean ones. One that fails to import in the base
+is never tried again.
 `services_for(repository)` is this process's, closed at exit.
 """
 
@@ -109,6 +117,10 @@ class BaseProcess:
         self.forked += 1
         return reply["pid"]
 
+    def learn(self, libraries: list[str]) -> dict:
+        """Import `libraries` in it (`base.py`'s `learn` request): its reply."""
+        return self._request({"learn": libraries}, [])
+
     def end(self, pid: int) -> None:
         """End its components process `pid`."""
         self._request({"end": pid}, [])
@@ -166,6 +178,8 @@ class ComponentsProcess:
         self._pending = b""
         #: How many questions it answered.
         self.answered = 0
+        #: The third-party libraries its last answer said it imported.
+        self.libraries: list[str] = []
 
     # -- how it was started ------------------------------------------------------------------
 
@@ -200,7 +214,9 @@ class ComponentsProcess:
             raise ServiceFailed(self._reason()) from None
         line = self._line(timeout)
         self.answered += 1
-        return json.loads(line)
+        given = json.loads(line)
+        self.libraries = given.pop("libraries", [])
+        return given
 
     def _line(self, timeout: float) -> bytes:
         deadline = time.monotonic() + timeout
@@ -283,7 +299,8 @@ class ForkedComponentsProcess(ComponentsProcess):
 
     def __init__(self, base: BaseProcess, package: str | None, code_state: str):
         super().__init__(package, code_state)
-        self._base = base
+        #: The base it was forked from.
+        self.base = base
         self._status = os.path.join(self._folder, "status")
         self._socket, theirs = socket.socketpair()
         try:
@@ -319,7 +336,7 @@ class ForkedComponentsProcess(ComponentsProcess):
             pass
         if self._exit_status(STOP_GRACE) is None:
             try:
-                self._base.end(self.pid)
+                self.base.end(self.pid)
             except BaseUnavailable:
                 pass                    # the base is gone; so is the socket's other end once it ends
             self._exit_status(STOP_GRACE)
@@ -336,6 +353,9 @@ class ComponentServices:
         self._processes: dict[str | None, ComponentsProcess] = {}
         self._base: BaseProcess | None = None
         self._forks = FORKS
+        #: Libraries the base imported, in order; and those it never will.
+        self._learned: list[str] = []
+        self._not_learned: set[str] = set()
 
     def start(self) -> None:
         """Start the base process now (it imports naavik meanwhile), so the
@@ -366,7 +386,50 @@ class ComponentServices:
                 raise
         if "error" in given:            # a failed import may have left part of the package registered
             self._forget(process)
+        if isinstance(process, ForkedComponentsProcess) and process.libraries:
+            self._learn_later(process.base, process.libraries)
         return given
+
+    def _learn_later(self, base: BaseProcess, libraries: list[str]) -> None:
+        with self._lock:
+            new = [name for name in libraries if name not in self._learned and name not in self._not_learned]
+            if not new or base is not self._base:
+                return
+            self._learned.extend(new)       # asked once; failures move to _not_learned
+        threading.Thread(target=self._learn, args=(base, new), daemon=True,
+                         name="naavik-learn-libraries").start()
+
+    def _learn(self, base: BaseProcess, libraries: list[str]) -> None:
+        try:
+            reply = base.learn(libraries)
+        except BaseUnavailable:
+            with self._lock:
+                current = self._base is base
+            if current:                     # it hung or died importing them: never again
+                reply = {"failed": libraries, "refused": libraries[0]}
+            else:
+                return                      # it was replaced meanwhile: the new one learns them
+        with self._lock:
+            unlearned = set(reply["failed"]) | ({reply["refused"]} if "refused" in reply else set())
+            self._not_learned |= unlearned
+            self._learned = [name for name in self._learned if name not in unlearned]
+        if "refused" in reply:
+            self._replace_base(base)
+
+    def _replace_base(self, base: BaseProcess) -> None:
+        """End `base` and the components processes forked from it (the next
+        question forks from a new one)."""
+        with self._lock:
+            if self._base is base:
+                self._base = None
+            forked = [process for process in self._processes.values()
+                      if isinstance(process, ForkedComponentsProcess) and process.base is base]
+            for process in forked:
+                del self._processes[process.package]
+        for process in forked:
+            with process.lock:
+                process.close()
+        base.close()
 
     def _process(self, package: str | None, code_state: str) -> ComponentsProcess:
         with self._lock:
@@ -401,6 +464,9 @@ class ComponentServices:
             self._base = None
         if self._base is None:
             self._base = BaseProcess(self.repository)
+            if self._learned:
+                threading.Thread(target=self._learn, args=(self._base, list(self._learned)), daemon=True,
+                                 name="naavik-learn-libraries").start()
         return self._base
 
     def _forget(self, process: ComponentsProcess) -> None:

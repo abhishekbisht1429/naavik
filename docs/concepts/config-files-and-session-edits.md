@@ -138,7 +138,13 @@ after an edit is planned without importing the package again (milliseconds,
 not the seconds an import of torch and the project takes). Each is forked
 from the repository's base process, which the bridge starts with itself and
 which has naavik imported already, so even the first question imports only
-the project's package.
+the project's package. The base also learns the third-party libraries a
+components package imports (torchvision, say) and imports them itself, so
+the next components process starts with them (its first answer in tens of
+milliseconds). It never learns the project's own code, nor a library whose
+import registers a component, role, session type or event type, or leaves a
+thread running: trying one replaces the base with a clean one, which never
+tries it again.
 
 ## The session edit
 

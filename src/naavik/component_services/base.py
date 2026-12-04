@@ -8,6 +8,12 @@ one JSON line each, until the socket ends:
   Its exit status is written to `STATUS_PATH` once it ends.
 - `{"end": PID}`: ends that components process (if it is still one of its
   own); replies `{"ended": PID}`.
+- `{"learn": [LIBRARY, ...]}`: imports each third-party library (learned
+  from what components processes imported), so later ones start with it;
+  replies `{"learned": [...], "failed": [...]}`, and stops at a library
+  whose import registered anything (a component, role, session type or event
+  type) or left a thread running, adding `"refused": LIBRARY`: the base is
+  then no longer clean, and is replaced.
 
 A components process forked from it starts with naavik imported, so its
 first question imports only the components package. It imports nothing of a
@@ -17,12 +23,14 @@ themselves.
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import selectors
 import signal
 import socket
 import sys
+import threading
 import traceback
 
 #: What the base imports before it forks: what every question imports.
@@ -34,8 +42,6 @@ REAP_INTERVAL = 0.1
 
 
 def serve_forks(fd: int) -> None:
-    import importlib
-
     for module in PRELOADED:
         importlib.import_module(module)
     control = socket.socket(fileno=fd)
@@ -60,11 +66,47 @@ def serve_forks(fd: int) -> None:
                     pid = _fork(control, questions, errors)
                     children[pid] = request["fork"]
                     reply = {"pid": pid}
+                elif "learn" in request:
+                    reply = _learn(request["learn"])
                 else:
                     if request["end"] in children:
                         os.kill(request["end"], signal.SIGKILL)
                     reply = {"ended": request["end"]}
                 control.sendall(json.dumps(reply).encode() + b"\n")
+
+
+def _registered() -> tuple:
+    """Everything registered in this process: components and roles (shared
+    and per session type), session types, event types."""
+    from naavik.components import registry
+    event_types = importlib.import_module("naavik.events.event_types")   # the package's name is a function
+    from naavik.session import registry as sessions
+
+    def names(found: dict) -> tuple:
+        return tuple(sorted((name, id(value)) for name, value in found.items()))
+
+    return (names(registry._SHARED_COMPONENT_REGISTRY),
+            tuple(sorted((kind, names(found)) for kind, found in registry._SESSION_COMPONENT_REGISTRIES.items())),
+            names(registry._SHARED_ROLE_REGISTRY),
+            tuple(sorted((kind, names(found)) for kind, found in registry._SESSION_ROLE_REGISTRIES.items())),
+            names(sessions._SESSION_TYPE_REGISTRY), names(event_types._REGISTRY))
+
+
+def _learn(libraries: list[str]) -> dict:
+    learned, failed = [], []
+    for library in libraries:
+        if library in sys.modules:
+            continue
+        before = _registered()
+        try:
+            importlib.import_module(library)
+        except Exception:                # noqa: BLE001 - not learned; a components process imports it itself
+            failed.append(library)
+        if _registered() != before or threading.active_count() > 1:
+            return {"learned": learned, "failed": failed, "refused": library}
+        if library not in failed:
+            learned.append(library)
+    return {"learned": learned, "failed": failed}
 
 
 def _fork(control: socket.socket, questions: int, errors: int) -> int:
