@@ -57,6 +57,9 @@ test("a mission leads to its experiment: progress, output and config", async ({ 
   await launchSection.getByRole("button", { name: "Show launch log" }).click();
   await expect(launchSection.getByText(/^Submitted .* as .* job/)).toBeVisible();
   await expect(lifecycle.getByText(/^Submitted .* as .* job/)).toHaveCount(0);
+  const setup = page.getByRole("region", { name: "Setup" });
+  await expect(setup.getByRole("list", { name: "Setup steps" }).getByRole("heading", { name: "Environment setup" })).toBeVisible();
+  await expect(setup.getByRole("table")).toHaveCount(0);
   await page.getByRole("link", { name: experiment }).click();
   await expect(page.getByRole("heading", { name: experiment })).toBeVisible();
   await expect(page.getByText("iteration 12 of 100")).toBeVisible();

@@ -159,7 +159,7 @@ test("a mission shows its experiments, linked, and its own events", async () => 
   expect(within(experiments).getByRole("link", { name: "probes/frozen/001" }).getAttribute("href")).toBe(
     "/missions/sweep-1/experiments/probes/frozen/001",
   );
-  expect(within(screen.getByRole("table", { name: "Setup steps" })).getByText("setup/env")).toBeTruthy();
+  expect(within(screen.getByRole("list", { name: "Setup steps" })).getByRole("heading", { name: "setup/env" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Events" })).toBeTruthy();
   const launch = within(screen.getByRole("region", { name: "Launch" }));
   fireEvent.click(await launch.findByRole("button", { name: "Show launch log" }));

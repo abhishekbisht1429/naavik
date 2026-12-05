@@ -31,7 +31,7 @@ function followed(events: ReturnType<typeof event>[]): Response {
 }
 
 function open(state: string, launch_notice: string | null, events: ReturnType<typeof event>[] = [],
-  { run = experiment, step = setup }: { run?: Row; step?: Row } = {}) {
+  { run = experiment, steps = [setup] }: { run?: Row; steps?: Row[] } = {}) {
   const mission = { mission: "m1", created: null, host: null, launched_with_host: null, batch_dir: null, description: null,
                     experiment_count: 1, status: state === "succeeded" || state === "running" ? "submitted" : "submitting",
                     error: null, origin: "local", submitted_from: null, now: null,
@@ -41,14 +41,14 @@ function open(state: string, launch_notice: string | null, events: ReturnType<ty
     if (url.pathname === "/api/v1/annotations") return json({ warnings: [], items: [] });
     if (url.pathname === "/api/v1/missions/m1") {
       return json({ warnings: [], mission, host: { transport: "local", name: "here" }, problem: null,
-        experiments: [run], steps: [step] });
+        experiments: [run], steps });
     }
     if (url.pathname === "/api/v1/missions/m1/events") {
       const types = url.searchParams.get("types") ?? "";
       return followed(events.filter((item) =>
         types.split(",").some((type) => type.endsWith("*") ? item.type.startsWith(type.slice(0, -1)) : type === item.type)));
     }
-    if (url.pathname.endsWith("/experiments/setup/output")) return followed([]);
+    if (url.pathname.endsWith("/output")) return followed([]);
     return undefined;
   });
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ["/missions/m1"] }) });
@@ -145,21 +145,34 @@ test("a stopped experiment has its own terminal status in the lifecycle", async 
 
 test("a completed launch can leave setup held and experiments blocked", async () => {
   open("running", null, [], {
-    step: { ...setup, state: "held", location: "job", waiting_for: "held", waiting: "native scheduler reason" },
+    steps: [{ ...setup, state: "held", location: "job", waiting_for: "held", waiting: "native scheduler reason" }],
     run: { ...experiment, state: "not started", blocked_by: setup.name },
   });
   const timeline = within(await screen.findByRole("list", { name: "Mission lifecycle" }));
   expect(timeline.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
     "Go to Launch, Completed", "Go to Setup, Held", "Go to Experiment Run, Blocked",
   ]);
-  const steps = within(screen.getByRole("table", { name: "Setup steps" }));
+  const steps = within(screen.getByRole("list", { name: "Setup steps" }));
   expect(steps.getByText("Scheduled job")).toBeTruthy();
   expect(steps.getByText("Waiting for release")).toBeTruthy();
   expect(steps.getByText("native scheduler reason")).toBeTruthy();
 });
 
-test("a step's output opens on the page", async () => {
-  const bridge = open("launching", null);
-  fireEvent.click(await screen.findByRole("button", { name: "Output of setup" }));
+test("setup and preparation have their own summaries and log controls", async () => {
+  const prepare = { ...setup, name: "prepare-data", log: "logs/prepare-data/1.out" };
+  const bridge = open("launching", null, [], { steps: [setup, prepare] });
+  const list = within(await screen.findByRole("list", { name: "Setup steps" }));
+  const items = list.getAllByRole("listitem");
+  expect(items).toHaveLength(2);
+  const environment = within(items[0]!);
+  const data = within(items[1]!);
+  expect(environment.getByRole("heading", { name: "Environment setup" })).toBeTruthy();
+  expect(data.getByRole("heading", { name: "prepare-data" })).toBeTruthy();
+  fireEvent.click(environment.getByRole("button", { name: "Show log for setup" }));
+  expect(environment.getByRole("heading", { name: "Setup log · setup" })).toBeTruthy();
   await waitFor(() => expect(bridge.asked.some((url) => url.pathname === "/api/v1/missions/m1/experiments/setup/output")).toBe(true));
+  fireEvent.click(data.getByRole("button", { name: "Show log for prepare-data" }));
+  expect(environment.queryByRole("heading", { name: "Setup log · setup" })).toBeNull();
+  expect(data.getByRole("heading", { name: "Setup log · prepare-data" })).toBeTruthy();
+  await waitFor(() => expect(bridge.asked.some((url) => url.pathname === "/api/v1/missions/m1/experiments/prepare-data/output")).toBe(true));
 });

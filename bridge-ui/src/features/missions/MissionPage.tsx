@@ -97,44 +97,6 @@ const setupWait = new Map([
   ["limit", "Waiting on a scheduler limit"],
   ["other", "Waiting on the scheduler"],
 ]);
-const stepColumn = columnsOf<Experiment>();
-const stepColumns = (shown: string | null, onShow: (step: string | null) => void) => [
-  stepColumn.accessor("name", { header: "Step" }),
-  stepColumn.accessor("location", {
-    header: "Location",
-    cell: ({ getValue }) => {
-      const location = getValue();
-      return location === "login" ? "Login node" : location === "job" ? "Scheduled job" : location;
-    },
-  }),
-  stepColumn.accessor("state", {
-    header: "State",
-    cell: ({ getValue, row: { original } }) => {
-      const reason = original.waiting_for && setupWait.get(original.waiting_for);
-      return (
-        <Stack gap={4}>
-          <StateBadge state={getValue()} />
-          {reason && <Text size="xs" c="dimmed">{reason}</Text>}
-        </Stack>
-      );
-    },
-  }),
-  stepColumn.accessor((row) => row.detail || row.waiting, { id: "detail", header: "Detail", enableSorting: false }),
-  stepColumn.display({
-    id: "output",
-    header: "Output",
-    cell: (cell) => {
-      const { name, log } = cell.row.original;
-      if (!log) return "";
-      return (
-        <Button variant="light" size="compact-xs" aria-expanded={shown === name} aria-label={`Output of ${name}`}
-          onClick={() => onShow(shown === name ? null : name)}>
-          {shown === name ? "Hide" : "Show"}
-        </Button>
-      );
-    },
-  }),
-];
 
 /** The setup steps, each with its output (live while it runs). */
 function Steps({ mission, steps, openSetup }: { mission: string; steps: Experiment[]; openSetup?: string }) {
@@ -142,19 +104,41 @@ function Steps({ mission, steps, openSetup }: { mission: string; steps: Experime
   useEffect(() => {
     if (openSetup) setShown(openSetup);
   }, [openSetup]);
-  const selected = steps.find((step) => step.name === shown);
   return (
-    <>
-      <DataTable rows={steps} columns={stepColumns(selected?.log ? selected.name : null, setShown)} rowKey={(row) => row.name} label="Setup steps" />
-      {selected && (
-        <Stack gap="xs">
-          <Title order={5}>Setup log · {selected.name}</Title>
-          {selected.log
-            ? <Output key={selected.name} mission={mission} name={selected.name} attempts={[]} setup />
-            : <Text size="sm" c="dimmed">No log recorded for this step.</Text>}
-        </Stack>
-      )}
-    </>
+    <Stack component="ul" role="list" aria-label="Setup steps" gap="md" m={0} p={0} style={{ listStyle: "none" }}>
+      {steps.map((step) => {
+        const { name, location, log, waiting_for } = step;
+        const showing = shown === name;
+        const where = location === "login" ? "Login node" : location === "job" ? "Scheduled job" : location;
+        const reason = waiting_for && setupWait.get(waiting_for);
+        const detail = step.detail || step.waiting;
+        return (
+          <Stack key={name} component="li" gap={4}>
+            <Group gap="xs">
+              <Text component="h5" size="sm" fw={600}>{name === "setup" ? "Environment setup" : name}</Text>
+              <StateBadge state={step.state} />
+              {where && <Text size="xs" c="dimmed">{where}</Text>}
+              {log && (
+                <Button variant="subtle" size="compact-xs" aria-expanded={showing}
+                  aria-label={`${showing ? "Hide" : "Show"} log for ${name}`} onClick={() => setShown(showing ? null : name)}>
+                  {showing ? "Hide log" : "Show log"}
+                </Button>
+              )}
+            </Group>
+            {reason && <Text size="xs" c="dimmed">{reason}</Text>}
+            {detail && <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>{detail}</Text>}
+            {showing && (
+              <Stack gap="xs" mt="xs">
+                <Title order={5}>Setup log · {name}</Title>
+                {log
+                  ? <Output mission={mission} name={name} attempts={[]} setup />
+                  : <Text size="sm" c="dimmed">No log recorded for this step.</Text>}
+              </Stack>
+            )}
+          </Stack>
+        );
+      })}
+    </Stack>
   );
 }
 

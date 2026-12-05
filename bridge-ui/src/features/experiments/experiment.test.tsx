@@ -107,7 +107,7 @@ test("an experiment blocked by setup links directly to that step's log on the mi
   fireEvent.click(screen.getByRole("link", { name: "View setup log" }));
   const phase = await screen.findByRole("region", { name: "Setup" });
   expect(document.activeElement).toBe(phase);
-  expect(within(phase).getByRole("button", { name: "Output of setup", expanded: true })).toBeTruthy();
+  expect(within(phase).getByRole("button", { name: "Hide log for setup", expanded: true })).toBeTruthy();
   await waitFor(() => expect(outputs().map((url) => url.pathname)).toEqual(["/api/v1/missions/m/experiments/setup/output"]));
   expect(outputs()[0]!.searchParams.get("attempt")).toBeNull();
 });
