@@ -23,7 +23,15 @@ heartbeats. One such launch is a run
 `naavik launch` is the launcher: it compiles a mission, stages it on a
 host, and starts each experiment through the scheduler as
 `python -m naavik.launcher.task`, which builds a `Configurator` and a
-`TrainingEngine` for that experiment's config. `naavik run` builds them in
+`TrainingEngine` for that experiment's config. A launch ends once it has
+handed every node to the host: a job submitted to the scheduler, or a step
+started on the login node (a job that needs such a step is held until the
+step succeeds). Setup then runs there on its own, writing its own events;
+`naavik status` follows it. Each scheduler is one bundle
+(`naavik.launcher.scheduler.SchedulerBundle`): how its jobs are submitted,
+held, released and seen, its name and settings in a hosts file, and which
+of those settings may be changed for you; nothing else in naavik names a
+scheduler. `naavik run` builds them in
 its own process, as a program of your own does
 ([Running the engine from Python](../reference/engine.md)). Everything below
 happens inside one run, whoever started it.

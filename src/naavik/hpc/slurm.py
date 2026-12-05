@@ -16,6 +16,7 @@ from naavik.launcher.ports.shell import launched, render_context
 from naavik.launcher.scheduler.common import task_body
 from dataclasses import dataclass
 
+from naavik.launcher.config.editable import ByHand, Safe
 from naavik.launcher.config.schema import Resources
 
 #: Directives the dialect sets itself; neither the profile's defaults nor a
@@ -41,6 +42,26 @@ class SlurmSettings:
     defaults: dict
     partitions: dict
     max_array_size: int
+
+
+# Its settings in a hosts file (`SchedulerBundle`) --------------------------------------
+
+#: Earlier names of its settings, by the mapping they are keys of.
+EARLIER_SETTING_NAMES = {
+    "": {"defaults": "sbatch_options", "max_array_size": "max_array_size"},
+    "partitions": {"gpu": "gpu_jobs", "cpu": "cpu_jobs"},
+}
+SAFE_SETTINGS = (
+    Safe(("partitions", "gpu_jobs"), unset_means="none: jobs with GPUs are refused"),
+    Safe(("partitions", "cpu_jobs"), unset_means="none: jobs without GPUs are refused"),
+    Safe(("max_array_size",), unset_means="required"),
+    Safe(("sbatch_options", "account"), unset_means="none: Slurm decides"),
+    Safe(("sbatch_options", "qos"), unset_means="none: Slurm decides"),
+)
+BY_HAND_SETTINGS = (
+    ByHand(("sbatch_options",), "Options other than account and qos can change how and what Slurm runs.",
+           "scheduler:\n  slurm:\n    sbatch_options: {account: r00000, constraint: a100}"),
+)
 
 
 def parse_settings(raw, where, problems, reader_class, names: str = "hosts_file") -> SlurmSettings:

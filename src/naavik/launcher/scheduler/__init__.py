@@ -11,7 +11,8 @@ itself lives in `naavik.hpc`.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from naavik.launcher.errors import HpcError
@@ -48,6 +49,23 @@ class SchedulerBundle:
     #: ExecutionPlan -> {path relative to the batch directory: content} the
     #: scheduler needs staged with the plan (None: nothing).
     extra_files: Callable[[Any], dict[str, str]] | None = None
+    #: Its name in a hosts file (`scheduler: {kind: ...}`); None: its `name`.
+    #: Hosts files from before named it by its `name`.
+    kind: str | None = None
+    #: Its settings' earlier names -> their current ones, in hosts files from
+    #: before: by the mapping they are keys of ("": its section itself).
+    earlier_setting_names: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    #: A setting's earlier values -> its current ones, by setting.
+    earlier_setting_values: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    #: Its settings that may be changed for you (`config.editable.Safe`) and
+    #: those changed by hand only (`ByHand`), keyed from its own section.
+    safe_settings: tuple = ()
+    by_hand_settings: tuple = ()
+
+    @property
+    def hosts_file_kind(self) -> str:
+        """Its name in a hosts file."""
+        return self.kind or self.name
 
 
 #: The scheduler of receipts and plans written before they recorded theirs:
@@ -81,6 +99,9 @@ def _slurm() -> SchedulerBundle:
         usage=slurm_submitter.usage,
         script_suffix=".sbatch",
         reconcile_hint=slurm_submitter.reconcile_hint,
+        earlier_setting_names=slurm.EARLIER_SETTING_NAMES,
+        safe_settings=slurm.SAFE_SETTINGS,
+        by_hand_settings=slurm.BY_HAND_SETTINGS,
     )
 
 
@@ -132,6 +153,10 @@ def _host() -> SchedulerBundle:
         target_check=host_submitter.target_check,
         jobs_run_on_target=True,
         extra_files=host_submitter.extra_files,
+        kind="builtin",
+        earlier_setting_names=host.EARLIER_SETTING_NAMES,
+        earlier_setting_values=host.EARLIER_SETTING_VALUES,
+        safe_settings=host.SAFE_SETTINGS,
     )
 
 

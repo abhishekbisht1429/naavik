@@ -24,11 +24,20 @@ class EarlierForm(dict):
     keys here and nowhere else, so such a file means what it always did."""
 
 
-#: Scheduler kinds as the hosts file names them -> the scheduler's id in
-#: plans and receipts (kept: missions already written name it).
-SCHEDULER_KINDS = {"builtin": "host", "slurm": "slurm"}
-#: The earlier scheduler names -> the current kinds.
-_EARLIER_SCHEDULERS = {"host": "builtin", "slurm": "slurm"}
+def scheduler_kinds() -> dict[str, str]:
+    """Scheduler kinds as the hosts file names them -> the scheduler's id in
+    plans and receipts (kept: missions already written name it). Hosts files
+    from before named a scheduler by its id. Each scheduler's bundle says."""
+    from naavik.launcher.scheduler import SCHEDULERS
+
+    return {SCHEDULERS[name].hosts_file_kind: name for name in SCHEDULERS}
+
+
+def _bundle_of_kind(kind: str):
+    from naavik.launcher.scheduler import SCHEDULERS
+
+    name = scheduler_kinds().get(kind)
+    return SCHEDULERS[name] if name is not None else None
 
 _DIRECTORIES = {"batches": "missions", "envs": "python_environments", "data": "datasets"}
 _SHELL_PHASES = {"common": "everything", "setup": "environment_build",
@@ -40,9 +49,6 @@ _PYTHON_ENVIRONMENT = {"existing": "use_existing", "python_source": "interpreter
 _LOCATIONS = {"job": "compute_node", "login": "login_node"}
 _CODE_FROM = {"commit": "commit", "snapshot": "working_tree"}
 _DELIVERY = {"fetch": "download_on_host", "upload": "copy_from_here", "present": "already_on_host"}
-_SLURM = {"defaults": "sbatch_options", "max_array_size": "max_array_size"}
-_SLURM_PARTITIONS = {"gpu": "gpu_jobs", "cpu": "cpu_jobs"}
-_BUILTIN_BUSY = {"wait": "wait", "use": "use_anyway"}
 #: Top-level keys that keep their meaning under a new name.
 _PLAIN = {"path_map": "local_to_host_paths", "upload_limit": "confirm_uploads_over",
           "snapshot_limit": "working_tree_untracked_limit"}
@@ -92,12 +98,12 @@ def _renamed_value(value: Any, values: Mapping, renaming: _Renaming, what: str) 
 
 def kind_of(scheduler_id: str) -> str:
     """The hosts file's name for a scheduler (its id elsewhere)."""
-    return {value: key for key, value in SCHEDULER_KINDS.items()}.get(scheduler_id, scheduler_id)
+    return {value: key for key, value in scheduler_kinds().items()}.get(scheduler_id, scheduler_id)
 
 
 def scheduler_id(kind: str) -> str:
     """The scheduler id of a hosts file's `scheduler.kind`."""
-    return SCHEDULER_KINDS.get(kind, kind)
+    return scheduler_kinds().get(kind, kind)
 
 
 def host_entry_from_earlier(entry: Any, where: str, schedulers=(), *,
@@ -124,10 +130,11 @@ def host_entry_from_earlier(entry: Any, where: str, schedulers=(), *,
         entry["connection"] = "local" if value is True else {"local": value}
 
     # The scheduler and its settings: now one mapping with a `kind`.
-    sections = {name for name in (*schedulers, *_EARLIER_SCHEDULERS) if name in entry}
+    earlier = {name: kind for kind, name in scheduler_kinds().items()}
+    sections = {name for name in (*schedulers, *earlier) if name in entry}
     scheduler = entry.get("scheduler")
     if isinstance(scheduler, str):
-        kind = _EARLIER_SCHEDULERS.get(scheduler, scheduler)
+        kind = earlier.get(scheduler, scheduler)
         renaming.note(f"scheduler: {scheduler} + {scheduler}: {{...}}",
                       f"scheduler: {{kind: {kind}, ...}}")
         settings = entry.pop(scheduler, None) if scheduler in sections else None
@@ -374,17 +381,19 @@ def _from_flat_environment(flat: Mapping, where: str, renaming: _Renaming) -> tu
 
 
 def _scheduler_settings(kind: str, settings: Mapping, renaming: _Renaming) -> dict:
-    """A scheduler's settings with current names (other kinds: as given)."""
-    if kind == "slurm":
-        settings = _renamed_keys(settings, _SLURM, renaming, "scheduler")
-        if isinstance(settings.get("partitions"), Mapping):
-            settings["partitions"] = _renamed_keys(settings["partitions"], _SLURM_PARTITIONS,
-                                                   renaming, "scheduler.partitions")
-    elif kind == "builtin":
-        settings = _renamed_keys(settings, {"busy_gpus": "when_gpus_busy"}, renaming, "scheduler")
-        if "when_gpus_busy" in settings:
-            settings["when_gpus_busy"] = _renamed_value(settings["when_gpus_busy"], _BUILTIN_BUSY,
-                                                        renaming, "scheduler.when_gpus_busy")
+    """A scheduler's settings with current names, as its bundle says
+    (`earlier_setting_names`, `earlier_setting_values`); other kinds: as given."""
+    bundle = _bundle_of_kind(kind)
+    if bundle is None:
+        return dict(settings)
+    names = bundle.earlier_setting_names
+    settings = _renamed_keys(settings, names.get("", {}), renaming, "scheduler")
+    for key, nested in names.items():
+        if key and isinstance(settings.get(key), Mapping):
+            settings[key] = _renamed_keys(settings[key], nested, renaming, f"scheduler.{key}")
+    for key, values in bundle.earlier_setting_values.items():
+        if key in settings:
+            settings[key] = _renamed_value(settings[key], values, renaming, f"scheduler.{key}")
     return dict(settings)
 
 

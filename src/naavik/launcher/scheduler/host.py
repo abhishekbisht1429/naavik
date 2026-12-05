@@ -24,6 +24,7 @@ import shlex
 from dataclasses import dataclass
 
 from naavik.launcher.compile.plan import JobNode
+from naavik.launcher.config.editable import Safe
 from naavik.launcher.config.schema import Resources
 from naavik.launcher.ports.shell import launched, render_context
 from naavik.launcher.scheduler.common import task_body
@@ -70,6 +71,18 @@ class HostSettings:
 
 #: `scheduler.when_gpus_busy` as written -> its value inside.
 WHEN_GPUS_BUSY = {"wait": "wait", "use_anyway": "use"}
+
+
+# Its settings in a hosts file (`SchedulerBundle`) --------------------------------------
+
+#: Earlier names of its settings, by the mapping they are keys of, and of
+#: their values.
+EARLIER_SETTING_NAMES = {"": {"busy_gpus": "when_gpus_busy"}}
+EARLIER_SETTING_VALUES = {"when_gpus_busy": {"wait": "wait", "use": "use_anyway"}}
+SAFE_SETTINGS = (
+    Safe(("gpus",), default=ALL_GPUS),
+    Safe(("when_gpus_busy",), default="wait"),
+)
 
 
 def parse_settings(raw, where, problems, reader_class, names: str = "hosts_file") -> HostSettings:

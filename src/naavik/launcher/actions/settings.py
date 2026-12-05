@@ -19,6 +19,7 @@ import difflib
 import hashlib
 import os
 from collections.abc import Callable, Mapping, Sequence
+import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,61 +39,19 @@ from naavik.launcher.config.schema import (
     parse_profiles,
     parse_project,
 )
+from naavik.launcher.config.editable import ByHand, ByHandValues, Safe
 from naavik.launcher.errors import HpcError, Location, NotFound, PlanError, Problem, ProblemKind, Problems
 from naavik.launcher.names import check_name
 
 # What may be changed ---------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Safe:
-    """An entry that may be changed: its keys from the settings' top, the
-    choice it belongs to (shown only where the file makes it; None: always),
-    and what holds where the file does not set it: the value `default`, as
-    the file would write it, or (None: no value stands for it) what
-    `unset_means`. `by_hand`: values of it that are changed by hand only."""
-
-    path: tuple[str, ...]
-    within: tuple[str, ...] | None = None
-    default: Any = None
-    unset_means: str | None = None
-    by_hand: ByHandValues | None = None
-
-
-@dataclass(frozen=True)
-class ByHandValues:
-    """Values of a safe entry that are not: `is_one`, why, and an example."""
-
-    is_one: Callable[[Any], bool]
-    reason: str
-    example: str
-
-
-@dataclass(frozen=True)
-class ByHand:
-    """How an entry is changed by hand: why it is not changed here, an
-    example of it (YAML), and a command that gives its value, if one does."""
-
-    path: tuple[str, ...]
-    reason: str
-    example: str
-    command: str | None = None
-    #: The choice it belongs to (None: always).
-    within: tuple[str, ...] | None = None
-
-
-_BUILTIN, _SLURM = ("scheduler", "builtin"), ("scheduler", "slurm")
 _VENV, _CONDA = ("python_environment", "venv"), ("python_environment", "conda")
 _COMPUTE_NODE = {"compute_node": DEFAULT_SETUP_RESOURCES}
 
+#: The hosts file's own entries; each scheduler's come from its bundle
+#: (`host_safe`).
 HOST_SAFE = (
-    Safe((*_BUILTIN, "gpus"), _BUILTIN, default="all"),
-    Safe((*_BUILTIN, "when_gpus_busy"), _BUILTIN, default="wait"),
-    Safe((*_SLURM, "partitions", "gpu_jobs"), _SLURM, unset_means="none: jobs with GPUs are refused"),
-    Safe((*_SLURM, "partitions", "cpu_jobs"), _SLURM, unset_means="none: jobs without GPUs are refused"),
-    Safe((*_SLURM, "max_array_size"), _SLURM, unset_means="required"),
-    Safe((*_SLURM, "sbatch_options", "account"), _SLURM, unset_means="none: Slurm decides"),
-    Safe((*_SLURM, "sbatch_options", "qos"), _SLURM, unset_means="none: Slurm decides"),
     Safe((*_VENV, "build_on"), _VENV, default=_COMPUTE_NODE),
     Safe((*_CONDA, "build_on"), _CONDA, default=_COMPUTE_NODE),
     Safe(("data_preparation_runs_on",), default=_COMPUTE_NODE),
@@ -100,6 +59,8 @@ HOST_SAFE = (
     Safe(("confirm_uploads_over",), default="20G"),
 )
 
+#: The hosts file's own entries; each scheduler's come from its bundle
+#: (`host_by_hand`).
 HOST_BY_HAND = (
     ByHand(("connection",), "It says which machine launches go to. It is set when the host is added.",
            "connection: {ssh: my-cluster}   # or: connection: local"),
@@ -109,8 +70,6 @@ HOST_BY_HAND = (
            "is added.", "datasets_directory: /data/me/datasets"),
     ByHand(("scheduler",), "Which one it is decides how every job runs. It is set when the host is added.",
            "scheduler: {slurm: {max_array_size: 1001}}"),
-    ByHand((*_SLURM, "sbatch_options"), "Options other than account and qos can change how and what "
-           "Slurm runs.", "scheduler:\n  slurm:\n    sbatch_options: {account: r00000, constraint: a100}", within=_SLURM),
     ByHand(("python_environment",), "It names the programs that run your experiments.",
            "python_environment:\n  existing: {path: /data/me/envs/training}\n"
            "# or: conda: {directory: /data/me/envs, conda_executable: /opt/miniconda3/bin/conda}",
@@ -122,6 +81,30 @@ HOST_BY_HAND = (
     ByHand(("paths",), "It decides which directories of the host experiments read.",
            "paths:\n  imagenet: /data/shared/imagenet"),
 )
+
+
+def _in_scheduler_sections(entries_of) -> tuple:
+    """Each scheduler's entries (`entries_of(bundle)`, keyed from its own
+    section), keyed from the settings' top and shown for that scheduler only."""
+    from naavik.launcher.scheduler import SCHEDULERS
+
+    found = []
+    for name in SCHEDULERS:
+        bundle = SCHEDULERS[name]
+        section = ("scheduler", bundle.hosts_file_kind)
+        found += [dataclasses.replace(entry, path=(*section, *entry.path), within=section)
+                  for entry in entries_of(bundle)]
+    return tuple(found)
+
+
+def host_safe() -> tuple[Safe, ...]:
+    """What of a host entry may be changed for you."""
+    return HOST_SAFE + _in_scheduler_sections(lambda bundle: bundle.safe_settings)
+
+
+def host_by_hand() -> tuple[ByHand, ...]:
+    """What of a host entry is changed by hand only."""
+    return HOST_BY_HAND + _in_scheduler_sections(lambda bundle: bundle.by_hand_settings)
 
 
 def _clones(code_to_run: Any) -> bool:
@@ -357,8 +340,8 @@ def host_settings(host: str, selection: HostSelection, report: Reporter) -> Sett
         problem = None
     except HpcError as error:
         problem = str(error)
-    return Settings(str(path), sha256, _entries(entry, _that_apply(HOST_SAFE, entry),
-                                                  _that_apply(HOST_BY_HAND, entry), HOST_KEYS, host),
+    return Settings(str(path), sha256, _entries(entry, _that_apply(host_safe(), entry),
+                                                  _that_apply(host_by_hand(), entry), HOST_KEYS, host),
                     raw.get("default_host") == host, problem)
 
 
@@ -514,7 +497,7 @@ def plan_host_change(host: str, changes: Sequence[Change], selection: HostSelect
     _expected_is(path, sha256, expected_sha256)
     entry = _host_entry(raw, host, path)
     edits = [(("hosts", host, *place), change.value, change.remove)
-             for place, change in _checked_changes(changes, _that_apply(HOST_SAFE, entry))]
+             for place, change in _checked_changes(changes, _that_apply(host_safe(), entry))]
     if make_default and raw.get("default_host") != host:
         edits.append((("default_host",), host, False))
     return _planned(path, text, sha256, raw, edits, lambda new: _check_host(new, host, path))
