@@ -162,8 +162,15 @@ credentials are stored and MFA is never automated (`BatchMode=yes` fails fast
 instead of prompting). Open a control connection first if your site needs MFA.
 For a host whose configuration sets no control connection (`ControlPath`),
 naavik opens one itself, and every command to that host shares it instead of
-logging in again (each process its own; closed when it exits, or after 10
-minutes unused; if it cannot be opened, each command logs in as before).
+logging in again (closed when its process exits, or after 10 minutes unused;
+if it cannot be opened, each command logs in as before). While `naavik bridge`
+runs, other naavik commands on the same machine (`naavik status`, a launch from
+the terminal) use the bridge's connection to a host instead of logging in: the
+bridge records its connections folder in `~/.local/state/naavik/ssh/connections.json`,
+and a command uses it only when that record is from this machine and boot, the
+bridge is still running, and the folder is a private one of yours; otherwise it
+opens its own. When the bridge stops, commands already running through its
+connection finish.
 Where the configuration sets no `ConnectTimeout` or `ServerAliveInterval`, a
 host that does not answer fails after 15 seconds instead of waiting.
 

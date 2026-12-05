@@ -16,16 +16,20 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import json
 import os
 import posixpath
 import re
 import shlex
 import shutil
+import socket
+import stat
 import subprocess
 import tempfile
 import threading
 import time
 import uuid
+from pathlib import Path
 
 from naavik import events
 from naavik.launcher.errors import HpcError
@@ -48,21 +52,32 @@ class SharedConnections:
     used by the commands after it, which so skip the login (two with a jump
     host). Only where the user's configuration has no control connection of
     its own (`ControlPath`): one the user keeps (e.g. for two-factor login)
-    is used as it was. The connections are this process's: `close()` ends
-    them (also at exit); one left behind ends itself once idle for
-    `IDLE_SECONDS`. A connection that cannot be opened leaves the commands
-    to log in each, as without sharing; it is tried again `RETRY_AFTER`
-    seconds later."""
+    is used as it was.
+
+    The connections are this process's, their sockets in its own new folder
+    (`mkdtemp`: random name, 0700): `close()` ends them (also at exit); one
+    left behind ends itself once idle for `IDLE_SECONDS`. A connection that
+    cannot be opened leaves the commands to log in each, as without sharing;
+    it is tried again `RETRY_AFTER` seconds later.
+
+    Across processes: a long-running process (the bridge) records where its
+    connections are (`share_with_other_processes`, in `record_path()`), and
+    every other naavik process on the same machine uses its connection to a
+    host instead of opening its own, when it is safe to (`_recorded_socket`).
+    The recording process ends its connections with `ssh -O stop`, so a
+    command another process has in flight finishes."""
 
     IDLE_SECONDS = 600
     RETRY_AFTER = 60.0
     #: Longer control-socket paths do not fit a Unix socket's address.
     _MAX_SOCKET_PATH = 100
+    _PREFIX = "naavik-ssh-"
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._hosts: dict[tuple, _SharedHost] = {}
         self._directory: str | None = None
+        self._recorded = False
 
     def options(self, ssh: tuple[str, ...], host: str) -> tuple[str, ...]:
         """The options a command to `host` adds to `SSH_OPTIONS`: the
@@ -71,53 +86,213 @@ class SharedConnections:
         with self._lock:
             shared = self._hosts.get((ssh, host))
             if shared is None:
-                shared = self._hosts[(ssh, host)] = _SharedHost(ssh, host, self._socket(ssh, host))
+                shared = self._hosts[(ssh, host)] = _SharedHost(self, ssh, host, self._socket(ssh, host))
         return shared.options()
 
+    def share_with_other_processes(self) -> None:
+        """Record this process's connections folder, so other naavik
+        processes on this machine use its connections (removed at `close`)."""
+        with self._lock:
+            directory = self._folder()
+            record = record_path()
+            record.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            written = record.with_name(f".{record.name}.{os.getpid()}")
+            descriptor = os.open(written, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(descriptor, "w") as file:
+                json.dump({"folder": directory, "pid": os.getpid(), "machine": socket.gethostname(),
+                           "boot": _boot_id()}, file)
+            os.replace(written, record)
+            self._recorded = True
+
     def close(self) -> None:
-        """End every connection this process opened."""
+        """End every connection this process opened (stop them, when it
+        recorded them for other processes), and remove its record."""
         with self._lock:
             hosts, self._hosts = list(self._hosts.values()), {}
             directory, self._directory = self._directory, None
+            recorded, self._recorded = self._recorded, False
+        if recorded:
+            _remove_own_record()
         for shared in hosts:
-            shared.close()
+            shared.close(stop=recorded)
         if directory is not None:
             shutil.rmtree(directory, ignore_errors=True)
 
-    def _socket(self, ssh: tuple[str, ...], host: str) -> str | None:
+    def _folder(self) -> str:
         if self._directory is None:
-            self._directory = tempfile.mkdtemp(prefix="naavik-ssh-")   # this user's only
+            _remove_folders_left_behind(self._PREFIX)
+            self._directory = tempfile.mkdtemp(prefix=self._PREFIX)   # this user's only
+            with open(os.path.join(self._directory, _OWNER), "w") as owner:
+                owner.write(str(os.getpid()))
             atexit.register(self.close)
-        path = os.path.join(self._directory, hashlib.sha256(repr((ssh, host)).encode()).hexdigest()[:16])
+        return self._directory
+
+    def _socket(self, ssh: tuple[str, ...], host: str) -> str | None:
+        path = os.path.join(self._folder(), _socket_name(ssh, host))
         return path if len(path) <= self._MAX_SOCKET_PATH else None
 
 
-class _SharedHost:
-    """`SharedConnections`' connection to one host."""
+def record_path() -> Path:
+    """Where a process records its connections folder for other naavik
+    processes (`SharedConnections.share_with_other_processes`)."""
+    from naavik.paths import app_dir
 
-    def __init__(self, ssh: tuple[str, ...], host: str, socket: str | None):
+    return app_dir("state") / "ssh" / "connections.json"
+
+
+def _socket_name(ssh: tuple[str, ...], host: str) -> str:
+    """A connection's socket name: the same in every process for the same
+    ssh command and host, so one process finds another's."""
+    return hashlib.sha256(repr((ssh, host)).encode()).hexdigest()[:16]
+
+
+def _boot_id() -> str | None:
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as file:
+            return file.read().strip()
+    except OSError:
+        return None
+
+
+def _read_record() -> dict | None:
+    try:
+        record = json.loads(record_path().read_text())
+    except (OSError, ValueError):
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def _remove_own_record() -> None:
+    record = _read_record()
+    if record is not None and record.get("pid") == os.getpid():
+        try:
+            record_path().unlink()
+        except OSError:
+            pass
+
+
+def _process_alive(pid) -> bool:
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _private_folder(path: str) -> bool:
+    """Whether `path` is a real folder (not a link) of this user's that no
+    one else may enter: only then are the sockets in it this user's."""
+    try:
+        status = os.lstat(path)
+    except OSError:
+        return False
+    return (stat.S_ISDIR(status.st_mode) and status.st_uid == os.getuid()
+            and not status.st_mode & 0o077)
+
+
+def _recorded_socket(ssh: tuple[str, ...], host: str) -> str | None:
+    """The socket of the recorded process's connection to `host` (same ssh
+    command), when this process may use it: the record is from this machine
+    and boot, by another live process; its folder is a private folder of
+    this user's; the socket is there and its connection answers."""
+    record = _read_record()
+    if (record is None or record.get("pid") == os.getpid() or not _process_alive(record.get("pid"))
+            or record.get("machine") != socket.gethostname() or record.get("boot") != _boot_id()):
+        return None
+    folder = record.get("folder")
+    if not isinstance(folder, str) or not _private_folder(folder):
+        return None
+    path = os.path.join(folder, _socket_name(ssh, host))
+    if not os.path.exists(path):
+        return None
+    try:
+        checked = subprocess.run([*ssh, "-o", f"ControlPath={path}", "-O", "check", "--", host],
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, timeout=CONNECT_TIMEOUT, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return path if checked.returncode == 0 else None
+
+
+#: The file in a connections folder naming the process it is of.
+_OWNER = "owner"
+#: An empty connections folder younger than this may be one being made (s).
+_LEFT_BEHIND_AFTER = 60.0
+
+
+def _remove_folders_left_behind(prefix: str) -> None:
+    """Remove this user's connections folders left by processes killed
+    before they could: one whose `owner` process is gone, and an empty one
+    (made before folders named their process) older than a minute."""
+    temporary = tempfile.gettempdir()
+    try:
+        names = os.listdir(temporary)
+    except OSError:
+        return
+    for name in names:
+        path = os.path.join(temporary, name)
+        if not name.startswith(prefix) or not _private_folder(path):
+            continue
+        try:
+            with open(os.path.join(path, _OWNER)) as owner:
+                pid = int(owner.read().strip() or 0)
+        except FileNotFoundError:
+            pid = None
+        except (OSError, ValueError):
+            continue
+        try:
+            if pid is None:
+                if time.time() - os.lstat(path).st_mtime >= _LEFT_BEHIND_AFTER:
+                    os.rmdir(path)      # fails, and is left, when not empty
+            elif not _process_alive(pid):
+                shutil.rmtree(path)
+        except OSError:
+            pass
+
+
+class _SharedHost:
+    """`SharedConnections`' connection to one host: its own, or the
+    recorded process's (`_recorded_socket`)."""
+
+    def __init__(self, owner: SharedConnections, ssh: tuple[str, ...], host: str, socket: str | None):
         self.ssh, self.host, self.socket = ssh, host, socket
         self._lock = threading.Lock()
         self._timeouts: tuple[str, ...] = ()
+        self._configured = False
         self._shares = False            # the configuration leaves control connections to naavik
         self._tried: float | None = None
+        self._borrowed: str | None = None   # the recorded process's socket, while it answers
 
     def options(self) -> tuple[str, ...]:
         with self._lock:
-            if not self._open() and (self._tried is None
-                                      or time.monotonic() - self._tried >= SharedConnections.RETRY_AFTER):
-                self._tried = time.monotonic()
+            if not self._configured:
+                self._configured = True
                 self._configure()
-                if self._shares:
+            if not self._open() and self._shares:
+                if self._borrowed is not None and not os.path.exists(self._borrowed):
+                    self._borrowed = None   # its process stopped it
+                if self._borrowed is None:
+                    self._borrowed = _recorded_socket(self.ssh, self.host)
+                if self._borrowed is not None:
+                    return (*self._timeouts, "-o", f"ControlPath={self._borrowed}", "-o", "ControlMaster=no")
+                if self._tried is None or time.monotonic() - self._tried >= SharedConnections.RETRY_AFTER:
+                    self._tried = time.monotonic()
                     self._start()
             if self._open():
                 return (*self._timeouts, "-o", f"ControlPath={self.socket}", "-o", "ControlMaster=no")
             return self._timeouts
 
-    def close(self) -> None:
+    def close(self, stop: bool = False) -> None:
+        """End its own connection: `-O stop` (no new commands; ones in flight
+        finish) when other processes may be using it, else `-O exit`."""
         with self._lock:
             if self._open():
-                subprocess.run([*self.ssh, "-o", f"ControlPath={self.socket}", "-O", "exit", "--", self.host],
+                subprocess.run([*self.ssh, "-o", f"ControlPath={self.socket}", "-O",
+                                "stop" if stop else "exit", "--", self.host],
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, timeout=CONNECT_TIMEOUT, check=False)
 

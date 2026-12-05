@@ -17,7 +17,8 @@ from tests.events.helpers import Step
 
 #: A fake `ssh`: answers `-G` with `$FAKE_SSH_CONFIG` (`;` between lines);
 #: a control connection (`ControlMaster=yes`) is a file at its `ControlPath`
-#: (refused with `$FAKE_SSH_NO_SHARING`); `-O exit` removes it. Each call is
+#: (refused with `$FAKE_SSH_NO_SHARING`); `-O exit` and `-O stop` remove it,
+#: `-O check` answers whether it is there. Each call is
 #: logged to `$FAKE_SSH_CALLS` as what it was and the options it had; a
 #: command runs here.
 SSH = r'''
@@ -42,9 +43,12 @@ if "-G" in flags:
     sys.stdout.write(os.environ.get("FAKE_SSH_CONFIG", "").replace(";", "\n") + "\n")
     sys.exit(0)
 socket = options.get("ControlPath")
-if options.get("-O") == "exit":
+if options.get("-O") == "check":
+    note("checked")
+    sys.exit(0 if os.path.exists(socket) else 255)
+if options.get("-O") in ("exit", "stop"):
     os.unlink(socket)
-    note("closed")
+    note("closed" if options["-O"] == "exit" else "stopped")
     sys.exit(0)
 if options.get("ControlMaster") == "yes":
     if os.environ.get("FAKE_SSH_NO_SHARING"):
