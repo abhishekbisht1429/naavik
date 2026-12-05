@@ -229,6 +229,17 @@ def test_slurm_job_states_cover_array_elements_and_finished_jobs():
     assert get_scheduler("slurm").job_states is job_states
 
 
+def test_slurm_pending_reasons_say_what_each_job_waits_for():
+    lines = ["7_0|PENDING|Priority|b.g", "7_1|PENDING|JobHeldUser|b.g", "7_2|PENDING|Dependency|b.g",
+             "7_3|PENDING|QOSMaxJobsPerUserLimit|b.g", "7_4|PENDING|ReqNodeNotAvail, UnavailableNodes:n1|b.g",
+             "7_5|PENDING|BeginTime|b.g", "7_6|PENDING|AssocGrpGRES|b.g", "7_7|PENDING|Resources|b.g",
+             "7_8|RUNNING|None|b.g"]
+    states = job_states(SqueueExecutor({"7": "\n".join(lines) + "\n"}))(["7"])
+    assert states.waiting_for == {"7_0": "priority", "7_1": "held", "7_2": "dependency", "7_3": "limit",
+                                  "7_4": "resources", "7_5": "other", "7_6": "limit", "7_7": "resources"}
+    assert states.details["7_1"] == "waiting in the queue: JobHeldUser"     # Slurm's words kept
+
+
 def test_a_failing_squeue_is_an_error():
     class Broken:
         def run(self, argv, context=None, timeout=None):

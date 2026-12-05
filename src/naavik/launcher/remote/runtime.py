@@ -7,6 +7,7 @@ from this package. Owners are plain dicts here: {"job_ref": ...} or
 {"host": ..., "pid": ..., "start_time": ...}.
 """
 
+import collections
 import os
 import platform
 import shutil
@@ -98,7 +99,7 @@ def current_process_owner():
 def current_owner(scheduler="slurm"):
     """The owner to record for this process: its scheduler job when it runs
     in one (checkable from any host), else the process itself."""
-    variable = JOB_SCHEDULERS[scheduler][0]
+    variable = JOB_SCHEDULERS[scheduler].job_variable
     job = os.environ.get(variable) if variable else None
     if job:
         return {"job_ref": job}
@@ -107,7 +108,7 @@ def current_owner(scheduler="slurm"):
 
 def owner_probe(scheduler="slurm"):
     """Liveness of either owner kind, for `scheduler`'s jobs."""
-    return OwnerProbeRouter(JOB_SCHEDULERS[scheduler][1](), ProcessProbe())
+    return OwnerProbeRouter(JOB_SCHEDULERS[scheduler].probe(), ProcessProbe())
 
 
 class ProcessProbe:
@@ -167,7 +168,40 @@ class NoJobProbe:
         return None
 
 
-#: The remote side of the scheduler composition point: per scheduler, the
-#: variable holding the current job's ID (None: owners are processes) and
-#: the job-liveness probe.
-JOB_SCHEDULERS = {"slurm": ("SLURM_JOB_ID", SlurmJobProbe), "host": (None, NoJobProbe)}
+#: What the host side knows of a scheduler: the variable holding the current
+#: job's ID (None: owners are processes), the job-liveness probe, and the
+#: commands that release a held job and cancel a job, run on the host by a
+#: step that runs outside the scheduler (`(ref, batch_dir) -> argv`).
+JobScheduler = collections.namedtuple(
+    "JobScheduler", ["job_variable", "probe", "release_argv", "cancel_argv"])
+
+
+def _host_runner(batch_dir, *arguments):
+    """The `host` scheduler's runner command, as its batch staged it."""
+    return ["python3", os.path.join(batch_dir, "host_runner.py")] + list(arguments)
+
+
+#: The remote side of the scheduler composition point.
+JOB_SCHEDULERS = {
+    "slurm": JobScheduler("SLURM_JOB_ID", SlurmJobProbe,
+                          lambda ref, batch_dir: ["scontrol", "release", ref],
+                          lambda ref, batch_dir: ["scancel", ref]),
+    "host": JobScheduler(None, NoJobProbe,
+                         lambda ref, batch_dir: _host_runner(batch_dir, "release", ref),
+                         lambda ref, batch_dir: _host_runner(batch_dir, "cancel", ref)),
+}
+
+
+def control_job(scheduler, action, ref, batch_dir):
+    """Release (`action` "release") or cancel ("cancel") job `ref` of
+    `scheduler` from the host: (ok, what the command said)."""
+    entry = JOB_SCHEDULERS[scheduler]
+    argv = (entry.release_argv if action == "release" else entry.cancel_argv)(ref, batch_dir)
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, check=False)
+    except OSError as error:
+        return False, "{}: {}".format(argv[0], error)
+    said = (result.stdout.strip() or result.stderr.strip())
+    # The host runner says "not running" with exit 0 for a job that is gone.
+    ok = result.returncode == 0 and said != "not running"
+    return ok, said or ("released" if action == "release" else "cancelled")

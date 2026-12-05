@@ -94,6 +94,31 @@ class CancelResult:
 
 
 @dataclass(frozen=True)
+class ReleaseResult:
+    """How releasing a held job went (`SchedulerSubmitter.release`)."""
+
+    ok: bool
+    detail: str
+
+
+#: Why a queued job or element has not started, in the same terms for every
+#: scheduler (`LiveStates.waiting_for`, `QueuedJob.waiting_for`); the
+#: scheduler's own words stay in the detail. Its turn has not come
+#: (`priority`); not enough is free (`resources`); a job it runs after has
+#: not finished (`dependency`); submitted held until released (`held`); no
+#: free GPU of the pool (`gpus`); a limit on how many run at once (`limit`);
+#: anything else (`other`).
+WAITING_FOR = ("priority", "resources", "dependency", "held", "gpus", "limit", "other")
+
+
+def check_waiting_for(value: str | None) -> str | None:
+    """`value`, refused unless one of `WAITING_FOR` (None stays None)."""
+    if value is not None and value not in WAITING_FOR:
+        raise ValueError(f"waiting_for is one of {WAITING_FOR}; got {value!r}")
+    return value
+
+
+@dataclass(frozen=True)
 class GpuState:
     """One GPU of a host as its scheduler sees it now."""
 
@@ -123,6 +148,12 @@ class QueuedJob:
     waiting: str | None = None
     #: GPUs it asked for, when known.
     gpus: int | None = None
+    #: Why it waits, one of `WAITING_FOR` (None: it does not wait, or the
+    #: scheduler does not say).
+    waiting_for: str | None = None
+
+    def __post_init__(self):
+        check_waiting_for(self.waiting_for)
 
 
 @dataclass(frozen=True)
@@ -144,20 +175,28 @@ class LiveStates(dict):
     some pending ones wait (`details`: `{id: reason}`; empty when the
     scheduler does not say). A plain mapping to everything that reads only
     the states. `ended`: why finished jobs ran nothing (`{job: reason}`),
-    when the scheduler keeps that."""
+    when the scheduler keeps that. `waiting_for`: `{id: one of WAITING_FOR}`
+    of the pending ones whose reason is known."""
 
-    def __init__(self, states=(), details=None, ended=None):
+    def __init__(self, states=(), details=None, ended=None, waiting_for=None):
         super().__init__(states)
         self.ended: dict[str, str] = dict(ended or {})
         self.details: dict[str, str] = dict(details or {})
+        self.waiting_for: dict[str, str] = {
+            key: check_waiting_for(value) for key, value in (waiting_for or {}).items()}
 
 
 class SchedulerSubmitter(Protocol):
     def submit(self, node: JobNode, script_path: str,
-               dependencies: list[str]) -> str:
+               dependencies: list[str], *, held: bool = False) -> str:
         """Submit one staged node script after `dependencies` (job
         references); return its job reference, or raise SubmissionFailed /
-        SubmissionUncertain."""
+        SubmissionUncertain. `held`: it does not start, even once its
+        dependencies are done, until it is `release`d (a job after a step
+        that runs outside the scheduler, which releases or cancels it)."""
+
+    def release(self, job_ref: str) -> ReleaseResult:
+        """Let a job submitted `held` start once its dependencies are done."""
 
     def cancel(self, job_ref: str) -> CancelResult: ...
 

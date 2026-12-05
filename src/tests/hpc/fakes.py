@@ -8,6 +8,7 @@ import subprocess
 from naavik.hpc.ports import (
     CancelResult,
     Owner,
+    ReleaseResult,
     SubmissionFailed,
     SubmissionUncertain,
 )
@@ -28,8 +29,10 @@ class FakeSubmitter:
         self.cancel_fails = set(cancel_fails)
         self.submitted = []    # (job_ref, node id, script path, dependencies)
         self.cancelled = []
+        self.held = set()      # job refs submitted held and not released yet
+        self.released = []
 
-    def submit(self, node, script_path, dependencies):
+    def submit(self, node, script_path, dependencies, *, held=False):
         index = len(self.submitted)
         if index == self.fail_at:
             if self.failure == "definite":
@@ -38,9 +41,18 @@ class FakeSubmitter:
                 raise SubmissionUncertain("connection lost after sending sbatch")
         job_ref = str(1000 + index)
         self.submitted.append((job_ref, node.id, script_path, list(dependencies)))
+        if held:
+            self.held.add(job_ref)
         if index == self.fail_at and self.failure == "crash":
             raise Crash()
         return job_ref
+
+    def release(self, job_ref):
+        if job_ref not in {submitted[0] for submitted in self.submitted}:
+            return ReleaseResult(False, f"scontrol: error: invalid job id {job_ref}")
+        self.held.discard(job_ref)
+        self.released.append(job_ref)
+        return ReleaseResult(True, "released")
 
     def cancel(self, job_ref):
         self.cancelled.append(job_ref)

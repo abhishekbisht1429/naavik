@@ -1,4 +1,5 @@
-"""Fake `ssh`, `rsync`, `sbatch`, `squeue`, and `scancel` executables.
+"""Fake `ssh`, `rsync`, `sbatch`, `squeue`, `scancel`, and `scontrol release`
+executables.
 
 The fake `ssh` runs the remote command string with `sh -c` on this machine,
 exactly as a remote shell would receive it, so quoting is really exercised.
@@ -97,6 +98,20 @@ with open(os.path.join(state, "cancelled"), "a") as handle:
     handle.write(job + "\n")
 '''
 
+SCONTROL = r'''
+import json, os, sys
+state = os.environ["FAKE_SLURM_DIR"]
+if sys.argv[1:2] != ["release"]:
+    sys.stderr.write("scontrol: only release is faked\n"); sys.exit(2)
+job = sys.argv[2]
+path = os.path.join(state, "jobs.jsonl")
+jobs = {json.loads(line)["job"] for line in open(path)} if os.path.exists(path) else set()
+if job not in jobs:
+    sys.stderr.write("Invalid job id specified for job %s\n" % job); sys.exit(1)
+with open(os.path.join(state, "released"), "a") as handle:
+    handle.write(job + "\n")
+'''
+
 
 @pytest.fixture
 def fake_cluster(tmp_path, monkeypatch):
@@ -104,7 +119,7 @@ def fake_cluster(tmp_path, monkeypatch):
     bin_dir = tmp_path / "fake-bin"
     bin_dir.mkdir()
     for name, body in (("ssh", SSH), ("rsync", RSYNC), ("sbatch", SBATCH),
-                       ("squeue", SQUEUE), ("scancel", SCANCEL)):
+                       ("squeue", SQUEUE), ("scancel", SCANCEL), ("scontrol", SCONTROL)):
         path = bin_dir / name
         path.write_text(f"#!{sys.executable}\n{body}")
         path.chmod(0o755)

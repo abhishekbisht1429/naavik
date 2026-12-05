@@ -14,6 +14,7 @@ from naavik.launcher.ports import (
     LiveStates,
     Owner,
     QueuedJob,
+    ReleaseResult,
     SchedulerUsage,
     SubmissionFailed,
     SubmissionUncertain,
@@ -34,8 +35,11 @@ class SlurmSubmitter:
     def __init__(self, executor):
         self.executor = executor
 
-    def submit(self, node: JobNode, script_path: str, dependencies: list[str]) -> str:
+    def submit(self, node: JobNode, script_path: str, dependencies: list[str], *,
+               held: bool = False) -> str:
         argv = ["sbatch", "--parsable", "--kill-on-invalid-dep=yes"]
+        if held:
+            argv.append("--hold")
         if dependencies:
             argv.append(f"--dependency=afterok:{':'.join(dependencies)}")
         argv.append(script_path)
@@ -50,6 +54,10 @@ class SlurmSubmitter:
         if match is None:
             raise SubmissionUncertain(f"unparseable sbatch output: {result.stdout!r}")
         return match.group(1)
+
+    def release(self, job_ref: str) -> ReleaseResult:
+        result = self.executor.run(["scontrol", "release", job_ref])
+        return ReleaseResult(result.status == 0, result.stderr.strip() or "released")
 
     def cancel(self, job_ref: str) -> CancelResult:
         result = self.executor.run(["scancel", job_ref])
@@ -83,6 +91,33 @@ QUEUE_FORMAT = "%i|%T|%r|%j"
 _NO_REASON = {"", "none"}
 
 
+#: Slurm's pending reasons (`squeue %r`) -> `ports.WAITING_FOR`, by exact
+#: code; then by prefix (`_PENDING_PREFIXES`); then `limit` for any other
+#: code naming a limit; else `other`.
+_PENDING_REASONS = {
+    "priority": "priority",
+    "resources": "resources",
+    "dependency": "dependency",
+    "dependencyneversatisfied": "dependency",
+    "jobhelduser": "held",
+    "jobheldadmin": "held",
+}
+#: (`ReqNodeNotAvail, UnavailableNodes:...`, `Nodes_required_for_job_are_down...`)
+_PENDING_PREFIXES = (("reqnodenotavail", "resources"), ("nodes_required", "resources"),
+                     ("assoc", "limit"), ("qos", "limit"))
+
+
+def pending_reason(reason: str) -> str:
+    """What a Slurm pending reason waits for, as `ports.WAITING_FOR` says it."""
+    code = reason.strip().lower()
+    if code in _PENDING_REASONS:
+        return _PENDING_REASONS[code]
+    for prefix, kind in _PENDING_PREFIXES:
+        if code.startswith(prefix):
+            return kind
+    return "limit" if "limit" in code else "other"
+
+
 def _queued(output: str) -> list[QueuedJob]:
     """`squeue --format QUEUE_FORMAT` lines; a field a line lacks is empty."""
     jobs = []
@@ -91,15 +126,17 @@ def _queued(output: str) -> list[QueuedJob]:
         if not element:
             continue
         state = state.lower()
-        waiting = (f"waiting in the queue: {reason}"
-                   if state == "pending" and reason.lower() not in _NO_REASON else None)
-        jobs.append(QueuedJob(element, name or None, state, waiting))
+        says = state == "pending" and reason.lower() not in _NO_REASON
+        jobs.append(QueuedJob(element, name or None, state,
+                              f"waiting in the queue: {reason}" if says else None,
+                              waiting_for=pending_reason(reason) if says else None))
     return jobs
 
 
 def _live(jobs: list[QueuedJob]) -> LiveStates:
     return LiveStates({job.job: job.state for job in jobs},
-                      {job.job: job.waiting for job in jobs if job.waiting})
+                      {job.job: job.waiting for job in jobs if job.waiting},
+                      waiting_for={job.job: job.waiting_for for job in jobs if job.waiting_for})
 
 
 def job_states(executor):

@@ -8,10 +8,11 @@ the bundler removes them.
 
 One runner process per job node, started detached by the submitter:
 
-    python3 host_runner.py run SCRIPT [--after REF ...]
+    python3 host_runner.py run SCRIPT [--held] [--after REF ...]
 
-It reads the job's `#TFHOST key=value` lines from SCRIPT, waits for the jobs
-it depends on, then runs the script once per element (a task set's tasks,
+It reads the job's `#TFHOST key=value` lines from SCRIPT; `--held`, waits
+until it is released (`release REF`: a file beside its job file, like a
+cancel request); waits for the jobs it depends on, then runs the script once per element (a task set's tasks,
 or once for setup/prepare), at most `max-parallel` at a time, each with its
 share of the GPU pool. An element gets USR1 `signal-lead` seconds before its
 walltime (the task wrapper turns that into a cooperative stop) and SIGKILL
@@ -35,8 +36,11 @@ queue): `$XDG_STATE_HOME/naavik/host/<hostname>` (or, where only that exists,
 rename are read in either). The job's
 reference is `h<pid>.<start time>` of the runner, checkable on this host.
 
-`python3 host_runner.py states [REF ...]` prints the live states (JSON), and
+`python3 host_runner.py states [REF ...]` prints the live states (JSON),
+`python3 host_runner.py release REF` lets a held runner go on, and
 `python3 host_runner.py cancel REF [INDEX ...]` asks a runner to stop.
+While an element waits, the job file says why in words (`waiting`) and as
+one of `naavik.launcher.ports.WAITING_FOR` (`waiting_for`).
 """
 
 import fcntl
@@ -58,6 +62,8 @@ DIRECTIVE = "#TFHOST "
 PENDING, RUNNING = "pending", "running"
 COMPLETED, FAILED, TIMEOUT, CANCELLED = "completed", "failed", "timeout", "cancelled"
 FINAL = (COMPLETED, FAILED, TIMEOUT, CANCELLED)
+#: Beside a held job's file: it may go on (`release`).
+RELEASE_SUFFIX = ".release"
 
 
 #: The state directory's name, then its earlier one (standard library only:
@@ -303,9 +309,10 @@ class _ProcessOwners:
 
 
 class Runner:
-    def __init__(self, script, after, directory=None):
+    def __init__(self, script, after, directory=None, held=False):
         self.script = script
         self.after = list(after)
+        self.held = held
         self.directory = directory or state_dir()
         self.ref = job_ref(os.getpid())
         self.directives = read_directives(script)
@@ -326,9 +333,9 @@ class Runner:
         self.state = {
             "ref": self.ref, "job_name": d["job-name"], "script": script,
             "after": self.after, "elements": {str(i): PENDING for i in self.elements},
-            "exit": {}, "final": False, "error": None,
-            # element -> why it has not started yet
-            "waiting": {},
+            "exit": {}, "final": False, "error": None, "held": held,
+            # element -> why it has not started yet (words; one of WAITING_FOR)
+            "waiting": {}, "waiting_for": {},
         }
         self.running = {}        # index -> (process, gpus, started, signalled)
         self.stopping = None     # when a cancel of the whole job arrived
@@ -346,11 +353,13 @@ class Runner:
             self.state["exit"][str(index)] = exit_status
         self.save()
 
-    def set_waiting(self, reasons):
-        """Why the elements not started yet wait ({index: reason})."""
-        reasons = {str(index): reason for index, reason in reasons.items()}
-        if reasons != self.state["waiting"]:
-            self.state["waiting"] = reasons
+    def set_waiting(self, reasons, waiting_for=None):
+        """Why the elements not started yet wait ({index: reason}), and
+        what for (one of `WAITING_FOR`, the same for all of them)."""
+        reasons = {str(index): reason for index, reason in reasons.items() if reason}
+        kinds = {index: waiting_for for index in reasons} if waiting_for else {}
+        if reasons != self.state["waiting"] or kinds != self.state["waiting_for"]:
+            self.state["waiting"], self.state["waiting_for"] = reasons, kinds
             self.save()
 
     def finish(self, error=None):
@@ -358,7 +367,7 @@ class Runner:
             if value not in FINAL:
                 self.state["elements"][index] = CANCELLED
         self.state["final"], self.state["error"] = True, error
-        self.state["waiting"] = {}
+        self.state["waiting"], self.state["waiting_for"] = {}, {}
         self.save()
 
     def fail(self, message):
@@ -374,13 +383,27 @@ class Runner:
 
     # Steps ----------------------------------------------------------------
 
+    def released(self):
+        """A held job: wait until it is released; False when it is
+        cancelled first."""
+        if not self.held:
+            return True
+        self.set_waiting({index: "held until released" for index in self.elements}, "held")
+        while not os.path.exists(_job_file(self.directory, self.ref) + RELEASE_SUFFIX):
+            if self.stopping is not None:
+                return False
+            time.sleep(POLL)
+        self.state["held"] = False
+        self.save()
+        return True
+
     def dependencies_ok(self):
         """Wait for every job this one runs after; False when one did not
         complete entirely (this job is then cancelled, like Slurm's
         `--kill-on-invalid-dep`)."""
         for ref in self.after:
             self.set_waiting({index: "waiting for job {} to finish first".format(ref)
-                              for index in self.elements})
+                              for index in self.elements}, "dependency")
             while True:
                 if self.stopping is not None:
                     return False
@@ -434,6 +457,9 @@ class Runner:
 
     def run(self):
         self.save()
+        if not self.released():
+            self.finish("cancelled while held")
+            return 1
         if not self.dependencies_ok():
             self.finish("a job it runs after did not complete")
             return 1
@@ -481,17 +507,17 @@ class Runner:
                     if time.time() - self.stopping >= (self.lead or 0):
                         for index in list(self.running):
                             self.stop(index, kill=True)
-                reason = None
+                reason = kind = None
                 while waiting and len(self.running) < self.max_parallel:
                     uuids = self.slots.take(self.gpus, waiting[0]) if self.gpus else None
                     if self.gpus and uuids is None:
-                        reason = self.slots.reason    # no free GPU yet
+                        reason, kind = self.slots.reason, "gpus"    # no free GPU yet
                         break
                     self.start(waiting.pop(0), uuids)
                 if waiting and reason is None:
-                    reason = ("waiting: at most {} experiment(s) of this job run at "
-                              "once".format(self.max_parallel))
-                self.set_waiting({index: reason for index in waiting})
+                    reason, kind = ("waiting: at most {} experiment(s) of this job run at "
+                                    "once".format(self.max_parallel)), "limit"
+                self.set_waiting({index: reason for index in waiting}, kind)
                 self.watch()
                 time.sleep(POLL)
         finally:
@@ -577,18 +603,21 @@ def ended_reasons(refs):
     return found
 
 
-def live_details(refs=None):
-    """{ref_index: why it waits} of the pending elements of live runners
-    that say (jobs written before runners recorded it say nothing)."""
+def live_waiting(refs=None):
+    """({ref_index: why it waits}, {ref_index: one of WAITING_FOR}) of the
+    pending elements of live runners that say. Jobs written before runners
+    recorded it say nothing; those written before `waiting_for` say `other`."""
     states = live_states(refs)
-    details = {}
+    details, kinds = {}, {}
     for ref in {key.split("_", 1)[0] for key in states}:
         data = read_job(job_dir(ref), ref) or {}
+        recorded = data.get("waiting_for") or {}
         for index, reason in (data.get("waiting") or {}).items():
             key = "{}_{}".format(ref, index)
             if reason and states.get(key) == PENDING:
                 details[key] = reason
-    return details
+                kinds[key] = recorded.get(index) or "other"
+    return details, kinds
 
 
 def _memory_mib(text):
@@ -643,7 +672,7 @@ def usage():
         problem = str(error)
     runners = []
     states = live_states()
-    details = live_details()
+    details, kinds = live_waiting()
     for ref in sorted(key for key in states if "_" not in key):
         data = read_job(job_dir(ref), ref) or {}
         try:
@@ -656,11 +685,21 @@ def usage():
             "ref": ref, "job_name": data.get("job_name"), "elements": elements,
             "waiting": {key.split("_", 1)[1]: reason for key, reason in details.items()
                         if key.startswith(ref + "_")},
+            "waiting_for": {key.split("_", 1)[1]: kind for key, kind in kinds.items()
+                            if key.startswith(ref + "_")},
             # None: not said, or the whole pool.
             "gpus": int(directives["gpus"]) if (directives.get("gpus") or "").isdigit() else None,
         })
     return {"host": socket.gethostname(), "gpus": gpus, "gpu_problem": problem,
             "runners": runners}
+
+
+def request_release(ref):
+    """Let a held runner go on (its dependencies are still waited for)."""
+    if not ref_alive(ref):
+        return "not running"
+    StdlibFilesystem().write(_job_file(job_dir(ref), ref) + RELEASE_SUFFIX, b"")
+    return "released"
 
 
 def request_cancel(ref, indices):
@@ -681,18 +720,22 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     command = argv.pop(0) if argv else ""
     if command == "run":
-        script, after = argv[0], []
-        if "--after" in argv:
-            after = argv[argv.index("--after") + 1:]
-        runner = Runner(script, after)
+        script, options, after = argv[0], argv[1:], []
+        if "--after" in options:
+            after = options[options.index("--after") + 1:]
+            options = options[:options.index("--after")]
+        runner = Runner(script, after, held="--held" in options)
         signal.signal(signal.SIGTERM, lambda signum, frame: runner.cancel())
         return runner.run()
     if command == "states":
         # The launcher passes this program itself (`python3 -c`), so it reads
         # the shape it prints, whatever runner wrote the job files.
-        print(json.dumps({"states": live_states(argv or None),
-                          "details": live_details(argv or None),
-                          "ended": ended_reasons(argv)}, sort_keys=True))
+        details, kinds = live_waiting(argv or None)
+        print(json.dumps({"states": live_states(argv or None), "details": details,
+                          "waiting_for": kinds, "ended": ended_reasons(argv)}, sort_keys=True))
+        return 0
+    if command == "release":
+        print(request_release(argv[0]))
         return 0
     if command == "cancel":
         print(request_cancel(argv[0], [int(i) for i in argv[1:]]))
@@ -701,6 +744,6 @@ def main(argv=None):
         # Read as `states` is: the launcher passes this program itself.
         print(json.dumps(usage(), sort_keys=True))
         return 0
-    sys.stderr.write("usage: host_runner.py run SCRIPT [--after REF ...] | states [REF ...] | "
-                     "cancel REF [INDEX ...] | usage\n")
+    sys.stderr.write("usage: host_runner.py run SCRIPT [--held] [--after REF ...] | states [REF ...] | "
+                     "release REF | cancel REF [INDEX ...] | usage\n")
     return 2

@@ -21,6 +21,7 @@ from naavik.launcher.ports import (
     GpuState,
     LiveStates,
     QueuedJob,
+    ReleaseResult,
     SchedulerUsage,
     SubmissionFailed,
     SubmissionUncertain,
@@ -63,11 +64,14 @@ class HostSubmitter:
     def __init__(self, executor):
         self.executor = executor
 
-    def submit(self, node: JobNode, script_path: str, dependencies: list[str]) -> str:
+    def submit(self, node: JobNode, script_path: str, dependencies: list[str], *,
+               held: bool = False) -> str:
         batch_dir = batch_dir_of(script_path)
         log = f"{batch_dir}/logs/{node.group or node.id}/{node.id}.runner.log"
         argv = [RUNNER_PYTHON, "-c", _LAUNCH, log,
                 RUNNER_PYTHON, f"{batch_dir}/{RUNNER_FILE}", "run", script_path]
+        if held:
+            argv.append("--held")
         if dependencies:
             argv += ["--after", *dependencies]
         try:
@@ -80,6 +84,12 @@ class HostSubmitter:
         if not _REF.match(ref):
             raise SubmissionUncertain(f"unparseable runner start output: {result.stdout!r}")
         return ref
+
+    def release(self, job_ref: str) -> ReleaseResult:
+        """Let a job submitted held go on."""
+        result = self.executor.run([RUNNER_PYTHON, "-c", _runner_program(), "release", job_ref])
+        detail = (result.stdout.strip() or result.stderr.strip() or "released")
+        return ReleaseResult(result.status == 0 and detail == "released", detail)
 
     def cancel(self, job_ref: str) -> CancelResult:
         """Cancel a job (`h<pid>.<start>`) or one of its elements
@@ -98,7 +108,8 @@ def _states(executor, refs: list[str] | None) -> LiveStates:
     if result.status != 0:
         raise RuntimeError(f"reading the host jobs failed: {result.stderr.strip()}")
     data = json.loads(result.stdout or "{}")
-    return LiveStates(data.get("states") or {}, data.get("details") or {}, data.get("ended") or {})
+    return LiveStates(data.get("states") or {}, data.get("details") or {}, data.get("ended") or {},
+                      data.get("waiting_for") or {})
 
 
 def job_states(executor):
@@ -136,7 +147,8 @@ def usage(executor, settings) -> SchedulerUsage:
     for runner in data.get("runners") or []:
         for index, state in sorted(runner["elements"].items(), key=lambda item: int(item[0])):
             jobs.append(QueuedJob(f"{runner['ref']}_{index}", runner.get("job_name"), state,
-                                  (runner.get("waiting") or {}).get(index), runner.get("gpus")))
+                                  (runner.get("waiting") or {}).get(index), runner.get("gpus"),
+                                  (runner.get("waiting_for") or {}).get(index)))
     return SchedulerUsage(tuple(gpus), tuple(jobs), data.get("gpu_problem"),
                           settings.gpu_indices, settings.gpu_limit)
 

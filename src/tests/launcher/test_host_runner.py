@@ -20,7 +20,7 @@ from naavik.launcher.ports import Owner
 from naavik.launcher.ports.local import LocalExecutor
 from naavik.launcher.remote import host_runner
 from naavik.launcher.remote.bootstrap import render_runner
-from naavik.launcher.remote.runtime import current_owner, owner_probe
+from naavik.launcher.remote.runtime import control_job, current_owner, owner_probe
 from naavik.launcher.scheduler.host_submitter import (
     HostSubmitter,
     job_states,
@@ -445,3 +445,82 @@ def test_when_nvidia_smi_fails_the_usage_has_no_gpus_and_says_why(host, tmp_path
     usage = runner_usage()
     assert usage["gpus"] == [] and "no devices were found" in usage["gpu_problem"]
     assert usage["runners"] == []
+
+
+# Held jobs and why jobs wait --------------------------------------------------------------
+
+
+def submit_held(batch, started, path, after=()):
+    node = JobNode(id=path.stem, kind="task_set", location="job", depends_on=(),
+                   context=CONTEXT, group=path.parent.name)
+    ref = HostSubmitter(LocalExecutor()).submit(node, str(path), list(after), held=True)
+    started.append(ref)
+    return ref
+
+
+def live(ref):
+    return job_states(LocalExecutor())([ref])
+
+
+def test_a_held_job_waits_until_it_is_released_then_runs(host):
+    batch, started = host
+    ref = submit_held(batch, started, job(batch, "g", "true", elements=range(2)))
+    wait_for(lambda: live(ref).waiting_for.get(f"{ref}_0") == "held", "the job to say it is held")
+    states = live(ref)
+    assert states[f"{ref}_1"] == "pending" and states.waiting_for[f"{ref}_1"] == "held"
+    time.sleep(1)
+    assert not (batch / "events").read_text()                    # nothing ran while held
+    assert HostSubmitter(LocalExecutor()).release(ref).ok
+    assert wait_final(ref)["elements"] == {"0": "completed", "1": "completed"}
+
+
+def test_a_released_job_still_waits_for_the_jobs_it_runs_after(host):
+    batch, started = host
+    first = submit(batch, started, job(batch, "first", "sleep 1"))
+    second = submit_held(batch, started, job(batch, "second", "true"), after=[first])
+    assert HostSubmitter(LocalExecutor()).release(second).ok
+    assert wait_final(second)["elements"] == {"0": "completed"}
+    found = intervals(batch)
+    assert found[("second", 0)][0] >= found[("first", 0)][1]
+
+
+def test_a_held_job_cancelled_before_its_release_never_runs(host):
+    batch, started = host
+    ref = submit_held(batch, started, job(batch, "g", "true"))
+    wait_for(lambda: live(ref).waiting_for.get(f"{ref}_0") == "held", "the job to say it is held")
+    assert HostSubmitter(LocalExecutor()).cancel(ref).ok
+    data = wait_final(ref)
+    assert data["elements"] == {"0": "cancelled"} and data["error"] == "cancelled while held"
+    assert ("g", 0) not in intervals(batch)
+
+
+def test_the_host_side_releases_and_cancels_jobs_through_the_scheduler_table(host):
+    batch, started = host
+    released = submit_held(batch, started, job(batch, "released", "true"))
+    cancelled = submit_held(batch, started, job(batch, "cancelled", "true"))
+    assert control_job("host", "release", released, str(batch))[0]
+    assert control_job("host", "cancel", cancelled, str(batch))[0]
+    assert wait_final(released)["elements"] == {"0": "completed"}
+    assert wait_final(cancelled)["elements"] == {"0": "cancelled"}
+    wait_for(lambda: not host_runner.ref_alive(released), "the runner to exit")
+    assert control_job("host", "release", released, str(batch)) == (False, "not running")
+
+
+def test_a_finished_job_cannot_be_released(host):
+    batch, started = host
+    ref = submit(batch, started, job(batch, "g", "true"))
+    wait_final(ref)
+    wait_for(lambda: not host_runner.ref_alive(ref), "the runner to exit")
+    result = HostSubmitter(LocalExecutor()).release(ref)
+    assert not result.ok and result.detail == "not running"
+
+
+def test_waiting_jobs_say_what_they_wait_for(host):
+    batch, started = host
+    first = submit(batch, started, job(batch, "first", "sleep 30", elements=range(2), max_parallel=1))
+    second = submit(batch, started, job(batch, "second", "true"), after=[first])
+    wait_for(lambda: live(first).get(f"{first}_0") == "running", "the first element to run")
+    wait_for(lambda: f"{second}_0" in live(second).waiting_for, "the second job to wait")
+    assert live(first).waiting_for == {f"{first}_1": "limit"}
+    assert live(second).waiting_for == {f"{second}_0": "dependency"}
+    assert live(second).details[f"{second}_0"] == f"waiting for job {first} to finish first"

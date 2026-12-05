@@ -19,7 +19,7 @@ from naavik.hpc.compile.plan import ExecutionContext, JobNode
 from naavik.hpc.ports import Owner, SubmissionFailed, SubmissionUncertain
 from naavik.hpc.ports.ssh import RsyncTransfer, SshExecutor, SshFilesystem
 from naavik.hpc.scheduler.slurm_submitter import SlurmSubmitter
-from tests.hpc.fake_cluster import fake_cluster  # noqa: F401 (fixture)
+from tests.hpc.fake_cluster import fake_cluster, submitted_jobs  # noqa: F401 (fixture)
 from tests.hpc.fakes import FakeJobProbe, FakeSubmitter
 
 EXECUTORS = ["local", "ssh"]
@@ -194,6 +194,24 @@ def test_cancel_reports_its_result(under_test):
     if under_test.kind == "fake":
         under_test.fake.cancel_fails.add("9999")
     assert not submitter.cancel("9999").ok
+
+
+def test_a_job_submitted_held_is_released_and_an_unknown_one_is_not(under_test):
+    submitter = under_test.submitter
+    job = submitter.submit(node("a"), "/s", [], held=True)
+    assert submitter.release(job).ok
+    assert not submitter.release("9999").ok
+
+
+def test_slurm_submits_held_with_sbatch_and_releases_with_scontrol(fake_cluster):
+    submitter = SlurmSubmitter(SshExecutor("cluster"))
+    free = submitter.submit(node("a"), "/s", [])
+    held = submitter.submit(node("b"), "/s", [free], held=True)
+    argvs = [job["argv"] for job in submitted_jobs(fake_cluster)]
+    assert "--hold" not in argvs[0] and "--hold" in argvs[1]
+    assert f"--dependency=afterok:{free}" in argvs[1]
+    assert submitter.release(held).ok
+    assert (fake_cluster / "released").read_text().split() == [held]
 
 
 # LeaseOwnerProbe -----------------------------------------------------------------
