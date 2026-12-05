@@ -29,6 +29,8 @@ from naavik.config_files.interpolation import (
     unescape,
 )
 from naavik.config_files.loading import (
+    INCLUDE_COMPONENTS_KEY,
+    INCLUDE_FILE_KEY,
     INCLUDES_KEY,
     SESSIONS_KEY,
     SOURCES_FILE,
@@ -47,6 +49,8 @@ from naavik.config_files.loading import (
 )
 
 __all__ = [
+    "INCLUDE_COMPONENTS_KEY",
+    "INCLUDE_FILE_KEY",
     "INCLUDES_KEY",
     "SESSIONS_KEY",
     "SOURCES_FILE",

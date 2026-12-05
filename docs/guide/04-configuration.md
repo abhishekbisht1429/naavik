@@ -213,6 +213,36 @@ clip_gradients: {max_norm: 3.0}
   belongs in the entry, not at the top of the file.
 - `--override` applies after the includes are merged.
 
+**Taking only some components of a file.** An item may name the
+components it takes from a file instead of the whole file:
+
+<!-- docs-test: skip: the included files are not next to this page -->
+```yaml
+includes:
+  - common/vit_s16.yaml                            # the whole file
+  - file: ../shared-components/training.yaml       # only these components
+    components: [optimizer, logger#validation]
+```
+
+- The file is read as any included file (its own `includes` merged), then
+  only the named components' entries are taken, each at the keys it has
+  there: top level, or in its group (`hooks: {logger#validation: ...}`).
+  Nothing else of the file is taken: not its other components, nor
+  `session_config`, `session_type` or `role_bindings`. A component that a
+  taken one depends on is not taken with it; name it too, or set it in the
+  session.
+- What is taken merges like any fragment: the same rules about two files
+  setting one value, and the including file on top. A component that is
+  not taken cannot clash with anything.
+- An item has exactly `file` and `components` (one or more names, each
+  once); a whole file is named by its path alone. A name the file does not
+  list as a component is an error naming what it lists.
+- `config_sources.yaml` records `components` for a file taken this way.
+- An earlier naavik refuses this form ("must be a list of file paths")
+  when it loads the file itself, as `naavik run --config` on a host does.
+  A mission does not depend on its hosts' version: the launcher merges the
+  includes and sends the merged config.
+
 The run records one complete config: its `config.yaml` has every included
 setting and no `includes`. Next to it, `config_sources.yaml` lists the
 files it was built from, each with its SHA-256 and the file that included

@@ -85,8 +85,10 @@ earlier names `naavik.yaml_edit`, `naavik.launcher.config.address` and
 session file the way `--config` does:
 `naavik.config_files` loads a session file the way `--config` does:
 `load_session(path, *, reader=None)` returns a `LoadedSession` (`session`,
-with its `includes` merged; `sources`, the `ConfigSource`s `path`, `sha256`,
-`included_by`; `wrapped`, true for a file in the earlier `sessions: [entry]`
+with its `includes` merged, an item `{file, components}` taking only those
+components' entries; `sources`, the `ConfigSource`s `path`, `sha256`,
+`included_by`, `components` (the names taken, None for a whole file;
+`as_json` writes it only when set); `wrapped`, true for a file in the earlier `sessions: [entry]`
 form, with `rest`, that form's other top-level keys, and
 `unwrap_advice(path)`). The engine warns about the earlier form with
 `SessionsListWarning`. `load_config(path, *, reader=None)` returns the same
