@@ -52,6 +52,9 @@ class Row:
     blocked_by: str | None = None
     #: A step's log, relative to the mission's directory, when it has one.
     log: str | None = None
+    #: Where a step runs: `job` (the scheduler) or `login` (the login node).
+    #: None for an experiment.
+    location: str | None = None
 
     @property
     def in_queue(self) -> bool:
@@ -64,9 +67,35 @@ class Row:
 #: version, or flags shown in place of the base state) counts as active.
 TERMINAL_STATES = frozenset({"completed", "cancelled", "failed", "timeout", "node_fail",
                              "preempted", "boot_fail", "deadline", "out_of_memory", "revoked"})
-#: Active states in which nothing has started yet.
+#: Active states in which nothing has started yet (a step's included).
 WAITING_STATES = frozenset({"pending", "requeued", "requeue_hold", "requeue_fed",
-                            "resv_del_hold", "special_exit"})
+                            "resv_del_hold", "special_exit", "waiting", "held"})
+#: A step's states (setup, prepare-...), the same wherever it runs (a job,
+#: or the login node): `failed` also as `failed (...)`. Besides these, a
+#: step has those of every row: `NO_RECORD`, `NOT_SUBMITTED`, not started.
+STEP_STATES = ("waiting", "held", "running", "done", "reused", "failed", "cancelled")
+#: What a step's record or receipt node says it did, as a step state.
+#: Records say how the step went (built, prepared); receipts of missions
+#: launched before steps were handed over say `ran on login`.
+STEP_STATE_OF = {
+    "built": "done",
+    "prepared": "done",
+    "ran on login": "done",
+    "already ready": "reused",
+    "made ready meanwhile": "reused",
+}
+
+
+def step_state(status: str) -> str:
+    """The step state of what a step's record or receipt node says."""
+    return STEP_STATE_OF.get(status, status)
+
+
+def _live_step_state(queue_state: str, waiting_for: str | None) -> str:
+    """A step's state while its job (or its process on the login node) lives."""
+    if queue_state in WAITING_STATES:
+        return "held" if waiting_for == "held" else "waiting"
+    return queue_state
 #: The state of what left the queue and wrote nothing.
 NO_RECORD = "ended without a record"
 #: What a launch that has not recorded its end did not submit (yet).
@@ -315,13 +344,16 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
             continue
         record = files.records.get(f"nodes/{node_id}/record.json")
         ref = node.get("job_ref")
-        if ref in live and is_login_ref(ref):
-            reason = live.details.get(ref)
-            rows.append(Row(node_id, "", live[ref], "on the login node" + (f": {reason}" if reason else ""),
-                            True, waiting=reason, queue_state=live[ref], waiting_for=live.waiting_for.get(ref)))
-            continue
+        location = node.get("location") or "job"
         if ref in live:
-            rows.append(_live_row(node_id, "", live, ref))
+            if is_login_ref(ref):
+                reason = live.details.get(ref)
+                row = Row(node_id, "", live[ref], "on the login node" + (f": {reason}" if reason else ""),
+                          True, waiting=reason, queue_state=live[ref], waiting_for=live.waiting_for.get(ref))
+            else:
+                row = _live_row(node_id, "", live, ref)
+            rows.append(dataclasses.replace(row, state=_live_step_state(row.state, row.waiting_for),
+                                            location=location))
             continue
         if record:
             state, detail = _record_state(record)
@@ -330,7 +362,7 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
             state, detail = NO_RECORD, live.ended.get(ref) or f"see {where}"
         else:
             state, detail = _node_state(node, receipt), ""
-        rows.append(Row(node_id, "", state, detail, record=record))
+        rows.append(Row(node_id, "", step_state(state), detail, record=record, location=location))
     rows = [dataclasses.replace(row, log=step_log(receipt, row.name)) for row in rows]
     steps = {row.name: row for row in rows}
     rows = [_blocked(row, nodes, steps, receipt) if row.state == NO_RECORD else row for row in rows]

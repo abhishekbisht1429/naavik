@@ -2492,6 +2492,10 @@ export interface components {
             blocked_by: string | null;
             /** Log */
             log: string | null;
+            /** Waiting For */
+            waiting_for: string | null;
+            /** Location */
+            location: string | null;
         };
         /**
          * ExperimentStep

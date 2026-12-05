@@ -278,7 +278,7 @@ def test_status_combines_records_with_the_live_queue(tmp_path):
     receipt = _batch(tmp_path)
     rows = batch_status(receipt, LocalFilesystem(), LocalExecutor(), lambda refs: {})
     table = {row.name: row for row in rows}
-    assert (table["setup"].state, table["setup"].detail) == ("built", "/envs/x")
+    assert (table["setup"].state, table["setup"].detail) == ("done", "/envs/x")
     assert (table["g/e/000"].state, table["g/e/000"].detail) == ("done", "/runs/a")
     assert table["g/e/000"].values == "optimizer.lr=0.1"
     assert (table["g/e/001"].state, table["g/e/001"].detail) == ("failed (exit 1)", "ValueError: bad lr")
@@ -330,7 +330,7 @@ def test_the_status_command_after_a_submit(fake_cluster, tmp_path, monkeypatch, 
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith(f"mission {batch_id}: submitted | ")
     states = {line.split()[0]: line for line in lines[2:]}
-    assert "built" in states["setup"]
+    assert "done" in states["setup"]
     tasks = [line for name, line in states.items() if name.startswith("probes/")]
     assert tasks and "running" in tasks[0] and f"job {job['job']}_0" in tasks[0]
 

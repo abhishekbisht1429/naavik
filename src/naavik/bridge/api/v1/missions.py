@@ -101,6 +101,11 @@ class ExperimentState(FromDomain):
     #: A step's log, relative to the mission's directory (read it as the
     #: step's output); None for an experiment, or when it has none.
     log: str | None
+    #: What it waits for (`ports.WAITING_FOR`: priority, resources,
+    #: dependency, held, gpus, limit, other), when that is known.
+    waiting_for: str | None = None
+    #: Where a step runs: `job` or `login`; None for an experiment.
+    location: str | None = None
 
 
 class MissionStatus(Reported):

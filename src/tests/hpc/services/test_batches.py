@@ -113,7 +113,7 @@ def test_live_state_reads_records_tables_and_the_queue_per_cluster(tmp_path):
     assert connections == [(Target("ssh", "cluster"), "slurm")]
     assert view.now == "running: 1 running, 1 done, 1 interrupted, 1 failed"
     states = {row.name: row.state for row in view.rows}
-    assert states == {"setup": "built", "g/e/000": "done", "g/e/001": "failed (exit 1)",
+    assert states == {"setup": "done", "g/e/000": "done", "g/e/001": "failed (exit 1)",
                       "g/e/002": "interrupted", "g/e/003": "running"}
 
 

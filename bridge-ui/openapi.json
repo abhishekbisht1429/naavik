@@ -6726,6 +6726,28 @@
               }
             ],
             "title": "Log"
+          },
+          "waiting_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting For"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
           }
         },
         "type": "object",
@@ -6741,7 +6763,9 @@
           "waiting",
           "config_file",
           "blocked_by",
-          "log"
+          "log",
+          "waiting_for",
+          "location"
         ],
         "title": "ExperimentState",
         "description": "How one experiment, or setup step, stands (`services.status.Row`)."

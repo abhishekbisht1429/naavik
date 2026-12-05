@@ -893,7 +893,22 @@ Experiment states:
 | `ended without a record` | the job (a step's too) ended without writing its record: killed for memory or time, the node failed, or a command before it failed | the log to read, or the builtin scheduler's own reason |
 | `not started` | a step it waits for (`setup`, `prepare-...`) did not complete, so it never ran; `resume` has nothing to continue: correct the cause and launch again | the step, its error, and the `naavik logs MISSION STEP` that shows its log |
 | `cancelled` | cancelled before it ran (for example, its environment build failed) | |
-| `built`, `already ready`, `prepared`, `ran on login` | (steps) the environment or data step's outcome | its location |
+
+Step states are the same wherever a step runs (a job, or the login node,
+as its `build_on` says); a step's row also says where it runs:
+
+| State | Meaning | Detail |
+|---|---|---|
+| `waiting` | not started yet: in the queue, or on the login node waiting for the step before it | why, when its scheduler says |
+| `held` | a job held until a step on the login node succeeds; that step releases it (or cancels it when it fails) | if that step ended without releasing it, how to cancel it |
+| `running` | running, as a job or on the login node | the job, or `on the login node` |
+| `done` | it built the environment or prepared the data | its location |
+| `reused` | the environment or data was ready already (or made ready meanwhile by another mission) | its location |
+| `failed`, `cancelled` | as for an experiment | |
+
+Missions launched before steps were handed over to the host say
+`built`, `prepared`, `ran on login` (now `done`) and `already ready`
+(now `reused`) in their records; status shows them in the new states.
 
 ### Choosing what to list
 
@@ -992,22 +1007,28 @@ receipt and reads it where the mission ran, also while a step still runs.
 ### Steps on the login node
 
 An environment built on the login node, and a `prepare` step at `location:
-login`, run there detached from the launch's connection; `launch` follows
-them and prints each line of their output.
+login`, are started there detached from the launch's connection, and the
+launch ends: it says what it handed over and how to follow it. The steps
+run one after another, in the mission's order; each starts only once the
+one before it succeeded. A job that needs one of them is submitted held,
+and the last of the steps it needs releases it when it succeeds, or cancels
+it when it does not (so nothing runs on an environment that was not built).
 
-- A dropped connection does not end the step. `launch` says that the host
-  cannot be reached and when it last answered, and tries again.
-- A step that prints nothing for minutes is said to be silent. It is never
-  stopped for that.
-- Cancelling the launch (Ctrl-C, or Cancel in the control room) stops the
-  step and everything it started; the receipt says whether it ended.
-- A step whose process is gone, or that gives no sign of life for two
-  minutes, `died without a record`: the host ended it. Some sites end
-  background processes when you log out; use `build_on: compute_node` there.
-- If the launch itself is killed, the step goes on. A new launch of the same
-  environment waits for it (from the same login node; from another, where it
-  cannot be checked, it is refused, naming the lock), and `naavik status` says how to stop it: make the
-  file `<mission-dir>/nodes/<step>/login/cancel` on the host.
+- Follow them with `naavik status MISSION` (`waiting`, `running`, `done`,
+  `failed`; see [step states](#choosing-what-to-list) above) and their output
+  with `naavik logs MISSION STEP`.
+- A step that is not running on the host any more, or that gives no sign of
+  life for two minutes, `ended without a record`: the host ended it. Some
+  sites end background processes when you log out; use
+  `build_on: compute_node` there. Its held jobs stay held: status says so,
+  and `naavik cancel MISSION` cancels them.
+- `naavik cancel MISSION` stops the steps still running too; a stopped step
+  cancels the jobs held for it.
+- A Ctrl-C while the launch hands its nodes over cancels the jobs it
+  submitted and stops the steps it started.
+- A new launch of the same environment while a step builds it waits for it
+  (from the same login node; from another, where it cannot be checked, it is
+  refused, naming the lock).
 
 ### Events
 

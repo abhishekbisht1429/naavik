@@ -280,20 +280,21 @@ Commit the requirements file with the mission file.
 
 ### D1. Build on the login node
 
-With `build_on: login_node`, `launch` builds the environment
-on the login node before submitting (installing torch takes several
-minutes), then preflights it:
+With `build_on: login_node`, `launch` starts the environment build on the
+login node and ends (installing torch takes several minutes there); the
+mission's jobs are held until the build succeeds, which then preflights the
+environment and releases them:
 
 ```bash
 naavik launch missions/smoke.yaml
+naavik status <mission-id>        # setup: waiting, running, then done
+naavik logs <mission-id> setup    # the build's output
 ```
 
-`launch` prints `environment: will be built` and `building the environment
-on the login node`, then the build's output as it comes (also in
-`naavik logs <mission-id> setup`; see
-[Steps on the login node](08-missions.md#steps-on-the-login-node)). The build's record is at
-`<mission-dir>/nodes/setup/record.json` (`status: built`), and `status`
-shows a `setup` row. Then repeat stages A and B.
+`launch` prints `environment: will be built` and `started setup on the login
+node` (see [Steps on the login node](08-missions.md#steps-on-the-login-node)).
+The build's record is at `<mission-dir>/nodes/setup/record.json`
+(`status: built`; status shows it as `done`). Then repeat stages A and B.
 
 ### D2. Reuse
 

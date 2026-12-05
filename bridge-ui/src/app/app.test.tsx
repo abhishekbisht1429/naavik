@@ -53,7 +53,7 @@ function experiment(name: string, overrides: Partial<Model<"ExperimentState">> =
     live: true,
     in_queue: true,
     waiting: null,
-    config_file: null, blocked_by: null, log: null,
+    config_file: null, blocked_by: null, log: null, waiting_for: null, location: null,
     ...overrides,
   };
 }

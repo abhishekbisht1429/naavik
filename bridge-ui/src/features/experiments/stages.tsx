@@ -150,10 +150,10 @@ function StageLabel({ stage }: { stage: Stage }) {
   const [Icon, color] =
     state.startsWith("failed") || ["not started", "ended without a record", "timeout", "out of memory", "node fail"].includes(state)
       ? [IconX, "red"] :
-    ["done", "completed", "succeeded", "built", "prepared", "already ready", "made ready meanwhile", "ran on login"].includes(state)
+    ["done", "reused", "completed", "succeeded", "built", "prepared", "already ready", "made ready meanwhile", "ran on login"].includes(state)
       ? [IconCheck, "green"] :
     ["running", "running on login", "completing"].includes(state) ? [IconPlayerPlay, "orange"] :
-    ["queued", "pending", "submitted", "staged", "not submitted yet"].includes(state) ? [IconClock, "gray"] :
+    ["queued", "pending", "waiting", "held", "submitted", "staged", "not submitted yet"].includes(state) ? [IconClock, "gray"] :
     ["cancelled", "interrupted", "preempted"].includes(state) ? [IconMinus, "gray"] : [IconCircle, "gray"];
   return (
     <Tooltip label={state || "unknown"}>

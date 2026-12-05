@@ -27,7 +27,7 @@ def steps(hosts, api, tmp_path):  # noqa: F811
 
 def test_a_step_built_on_the_login_node_has_its_record_and_log(steps):
     (setup,) = steps()
-    assert (setup["step"]["name"], setup["step"]["state"], setup["log"]) == ("setup", "built", "logs/setup/login.out")
+    assert (setup["step"]["name"], setup["step"]["state"], setup["log"]) == ("setup", "done", "logs/setup/login.out")
     assert setup["record"]["status"] == "built"
 
 

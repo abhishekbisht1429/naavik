@@ -18,7 +18,7 @@ const BASE = `/api/v1/missions/m/experiments/${NAME}`;
 function state(name: string, more: Partial<Model<"ExperimentState">> = {}): Model<"ExperimentState"> {
   return {
     name, values: "", variant: null, state: "done", detail: "", attempt: null, live: false, in_queue: false,
-    waiting: null, config_file: null, blocked_by: null, log: null, ...more,
+    waiting: null, config_file: null, blocked_by: null, log: null, waiting_for: null, location: null, ...more,
   };
 }
 
