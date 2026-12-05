@@ -66,6 +66,7 @@ def main(argv: list[str] | None = None, prog: str = "naavik bridge") -> int:
         return 2
     from naavik.bridge import web
     from naavik.component_services import services_for
+    from naavik.launcher.ports.ssh import shared_connections
     from naavik.launcher.errors import HpcError
     from naavik.launcher.ports.repository import GitRepository
 
@@ -89,6 +90,8 @@ def main(argv: list[str] | None = None, prog: str = "naavik bridge") -> int:
         # The base process imports naavik while the bridge starts, so the
         # canvas's first question does not wait for it (ended at exit).
         services_for(repository).start()
+        # CLI commands run meanwhile use the bridge's SSH connections (no login).
+        shared_connections.share_with_other_processes()
         web.mount(app)
         url = bridge_url(port, token)
         print(f"naavik bridge for {repository}\n  {url}\n"

@@ -165,3 +165,18 @@ def test_the_bridge_starts_the_base_process_and_ends_it_with_itself(repository, 
     while os.path.exists(f"/proc/{base}") and time.monotonic() < deadline:
         time.sleep(0.1)
     assert not os.path.exists(f"/proc/{base}")
+
+
+def test_the_bridge_records_its_ssh_connections_for_other_processes_while_it_runs(repository, environment):
+    record = os.path.join(environment["XDG_STATE_HOME"], "naavik", "ssh", "connections.json")
+    bridge = start(repository, environment, "--no-browser", "--port", "0")
+    try:
+        held(environment)
+        recorded = json.loads(open(record).read())
+        assert recorded["pid"] == bridge.pid
+        assert open(os.path.join(recorded["folder"], "owner")).read() == str(bridge.pid)
+        assert os.stat(record).st_mode & 0o777 == 0o600
+    finally:
+        bridge.terminate()
+        bridge.communicate(timeout=30)
+    assert not os.path.exists(record) and not os.path.exists(recorded["folder"])

@@ -84,14 +84,16 @@ def run_registry_out_of_the_users_home(tmp_path_factory):
     in the user's, and make no snapshot commits: test launches find their
     components inside this repository, whose working tree may hold the
     user's uncommitted work. Batches are not code-checked: the batch layer's
-    tests use placeholder configs. Tests about any of these set their own
-    values."""
+    tests use placeholder configs. naavik's state (a running bridge's
+    lockfile, its recorded SSH connections) is a temporary folder's, never
+    the user's. Tests about any of these set their own values."""
     saved = {name: os.environ.get(name)
              for name in ("TRAINING_FRAMEWORK_RUNS", "TRAINING_FRAMEWORK_RUNS_SNAPSHOT",
-                          "TRAINING_FRAMEWORK_CODE_CHECK")}
+                          "TRAINING_FRAMEWORK_CODE_CHECK", "XDG_STATE_HOME")}
     os.environ["TRAINING_FRAMEWORK_RUNS"] = str(tmp_path_factory.mktemp("run-registry"))
     os.environ["TRAINING_FRAMEWORK_RUNS_SNAPSHOT"] = "0"
     os.environ["TRAINING_FRAMEWORK_CODE_CHECK"] = "0"
+    os.environ["XDG_STATE_HOME"] = str(tmp_path_factory.mktemp("state"))
     yield
     for name, value in saved.items():
         if value is None:
