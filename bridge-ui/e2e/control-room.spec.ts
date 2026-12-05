@@ -43,11 +43,20 @@ test("a mission leads to its experiment: progress, output and config", async ({ 
   await expect(page.getByRole("heading", { name: `Mission: ${mission}` })).toBeVisible();
   const lifecycle = page.getByRole("list", { name: "Mission lifecycle" });
   const launch = lifecycle.getByRole("button", { name: "Go to Launch, Completed" });
-  await expect(lifecycle.getByText(/^Submitted .* as .* job/)).toBeVisible();
+  await expect(lifecycle.getByRole("button")).toHaveCount(3);
   await expect(launch.locator("svg")).toBeVisible();
   await expect(launch.locator(".mission-timeline-ring")).toHaveCSS("border-top-style", "solid");
+  await expect(launch.locator(".mission-timeline-ring")).toHaveCSS("border-top-width", "3px");
+  const gaps = await lifecycle.getByRole("button").evaluateAll((rows) => rows.slice(1).map((row, index) =>
+    row.getBoundingClientRect().top - rows[index]!.getBoundingClientRect().bottom));
+  expect(gaps[0]).toBeGreaterThan(10);
+  expect(gaps[1]).toBeCloseTo(gaps[0]!, 0);
   await launch.click();
-  await expect(page.getByRole("region", { name: "Launch" })).toBeFocused();
+  const launchSection = page.getByRole("region", { name: "Launch" });
+  await expect(launchSection).toBeFocused();
+  await launchSection.getByRole("button", { name: "Show launch log" }).click();
+  await expect(launchSection.getByText(/^Submitted .* as .* job/)).toBeVisible();
+  await expect(lifecycle.getByText(/^Submitted .* as .* job/)).toHaveCount(0);
   await page.getByRole("link", { name: experiment }).click();
   await expect(page.getByRole("heading", { name: experiment })).toBeVisible();
   await expect(page.getByText("iteration 12 of 100")).toBeVisible();

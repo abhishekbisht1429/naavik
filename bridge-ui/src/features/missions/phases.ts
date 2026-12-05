@@ -7,7 +7,7 @@ export const PHASES = ["launch", "setup", "run"] as const;
 export type Phase = (typeof PHASES)[number];
 export const phaseTitles: Record<Phase, string> = { launch: "Launch", setup: "Setup", run: "Experiment Run" };
 
-export type PhaseStatus = { tone: "done" | "failed" | "pending" | "running" | "neutral"; label: string };
+export type PhaseStatus = { tone: "done" | "failed" | "stopped" | "pending" | "running" | "neutral"; label: string };
 
 const completed: PhaseStatus = { tone: "done", label: "Completed" };
 const failed: PhaseStatus = { tone: "failed", label: "Failed" };
@@ -30,7 +30,7 @@ function launchPhase(mission: Model<"Mission">): PhaseStatus {
   if (mission.state === "launching_or_interrupted" || mission.status === "needs reconciliation") {
     return { tone: "neutral", label: "Outcome uncertain" };
   }
-  if (mission.state === "submit_interrupted") return { tone: "failed", label: "Interrupted" };
+  if (mission.state === "submit_interrupted") return { tone: "stopped", label: "Interrupted" };
   if (mission.status === "failed" || mission.state === "submit_failed") return failed;
   if (mission.status === "staged") return { tone: "pending", label: "Staged" };
   if (mission.status === "submitted") return completed;
@@ -51,11 +51,11 @@ export function missionPhases(data: Model<"MissionStatus">) {
     if (rows.length && rows.every((row) => DONE.has(row.state))) {
       return setup && rows.every((row) => REUSED.has(row.state)) ? { tone: "done", label: "Reused" } : completed;
     }
-    if (rows.some((row) => STOPPED.has(row.state))) return { tone: "neutral", label: "Stopped" };
+    if (rows.some((row) => STOPPED.has(row.state))) return { tone: "stopped", label: "Stopped" };
     if (data.problem) return unknown;
     if (setup && !rows.length && launch === completed) return { tone: "neutral", label: "Not required" };
     if (rows.some((row) => row.state === "not submitted yet")) {
-      return launch.tone === "failed" ? { tone: "neutral", label: "Not submitted" } : pending;
+      return launch.tone === "failed" || launch.tone === "stopped" ? { tone: "neutral", label: "Not submitted" } : pending;
     }
     if (launch.tone === "pending" || launch.tone === "running") return pending;
     return unknown;

@@ -5,7 +5,7 @@ import { Accordion, Alert, Box, Button, Group, Modal, Stack, Text, Title } from 
 import { IconCheck, IconClock, IconLoader2, IconMinus, IconX } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
-import { ActionGlyph } from "../../ui/actionIcons";
+import { ActionGlyph, actionIcons } from "../../ui/actionIcons";
 import type { Model } from "../../api/models";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { ago } from "../../ui/format";
@@ -19,6 +19,7 @@ import { ExtendForm } from "./Extend";
 import { Output } from "../experiments/stages";
 import { MissionLaunch } from "./Launch";
 import { MissionFailures } from "./Failures";
+import { MissionRunEvents } from "./RunEvents";
 import { MissionTimeline } from "./MissionTimeline";
 import { NotifyToggle } from "./notifications";
 import { MissionUsage } from "./Usage";
@@ -160,6 +161,7 @@ function Steps({ mission, steps, openSetup }: { mission: string; steps: Experime
 const statusStyles = {
   done: [IconCheck, "green"],
   failed: [IconX, "red"],
+  stopped: [actionIcons.cancel, "orange"],
   pending: [IconClock, "gray"],
   running: [IconLoader2, "yellow"],
   neutral: [IconMinus, "gray"],
@@ -227,10 +229,10 @@ function MissionDetail({ mission, data, openSetup }: { mission: string; data: Mo
           </Group>
         </Box>
       </Stack>
-      <MissionTimeline mission={mission} phases={phases} goTo={goTo} />
+      <MissionTimeline phases={phases} goTo={goTo} />
       <MissionPhase phase="launch" status={phases.launch}>
         {data.mission.launch_notice && (
-          <Alert color={data.mission.state === "submit_interrupted" ? "red" : "orange"}
+          <Alert color="orange"
             title={data.mission.state === "submit_interrupted" ? "Its launch was interrupted" : "Its launch may have been interrupted"}>
             <Text size="sm" style={{ whiteSpace: "pre-line" }}>{data.mission.launch_notice}</Text>
           </Alert>
@@ -255,6 +257,7 @@ function MissionDetail({ mission, data, openSetup }: { mission: string; data: Mo
       <MissionPhase phase="run" status={phases.run}>
         <Text size="sm" c="dimmed">{counts}</Text>
         <DataTable rows={data.experiments} columns={experimentColumns(mission)} rowKey={(row) => row.name} label="Experiments" />
+        <MissionRunEvents mission={mission} />
         {data.experiments.some(hasExperimentError) && <MissionFailures mission={mission} />}
       </MissionPhase>
       <Accordion multiple variant="separated" transitionDuration={0}>

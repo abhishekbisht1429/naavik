@@ -148,7 +148,7 @@ test("a mission shows its experiments, linked, and its own events", async () => 
       });
     }
     if (url.pathname === "/api/v1/missions/sweep-1/events") {
-      if (url.searchParams.get("types") === "mission.launch_*") return eventStream();      // its launch's own section
+      if (!url.searchParams.get("types")?.includes("mission.submitted")) return eventStream();
       return eventStream(
         message("events", "c1", { events: [event("mission.submitted", 1, { experiments: ["a", "b"], jobs: { j: "7" } })], reset: false }),
       );
@@ -161,7 +161,9 @@ test("a mission shows its experiments, linked, and its own events", async () => 
   );
   expect(within(screen.getByRole("table", { name: "Setup steps" })).getByText("setup/env")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Events" })).toBeTruthy();
-  expect(await screen.findByText("Submitted 2 experiments as 1 job")).toBeTruthy();
+  const launch = within(screen.getByRole("region", { name: "Launch" }));
+  fireEvent.click(await launch.findByRole("button", { name: "Show launch log" }));
+  expect(launch.getByText("Submitted 2 experiments as 1 job")).toBeTruthy();
 });
 
 test("a mission the bridge has no receipt for says so", async () => {

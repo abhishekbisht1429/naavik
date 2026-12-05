@@ -10,7 +10,7 @@
   --phase-ring: var(--mantine-color-dimmed);
   --phase-glow: transparent;
   position: relative;
-  padding-block-end: var(--mantine-spacing-xs);
+  padding-block-end: var(--mantine-spacing-md);
 }
 
 .mission-timeline-phase:last-child { padding-block-end: 0; }
@@ -27,8 +27,9 @@
 .mission-timeline-phase[data-tone="done"] { --phase-ring: var(--mantine-color-green-text); }
 .mission-timeline-phase[data-tone="running"] { --phase-ring: var(--mantine-color-yellow-text); }
 .mission-timeline-phase[data-tone="failed"] { --phase-ring: var(--mantine-color-red-text); }
+.mission-timeline-phase[data-tone="stopped"] { --phase-ring: var(--mantine-color-orange-text); }
 
-.mission-timeline-phase:is([data-tone="done"], [data-tone="running"], [data-tone="failed"]) {
+.mission-timeline-phase:is([data-tone="done"], [data-tone="running"], [data-tone="failed"], [data-tone="stopped"]) {
   --phase-glow: color-mix(in srgb, var(--phase-ring) 52%, transparent);
 }
 
@@ -50,7 +51,7 @@
   flex: 0 0 var(--phase-ring-size);
   width: var(--phase-ring-size);
   height: var(--phase-ring-size);
-  border: 2px solid var(--phase-ring);
+  border: 3px solid var(--phase-ring);
   border-radius: 50%;
   color: var(--phase-ring);
   background: var(--mantine-color-body);
@@ -58,16 +59,6 @@
 }
 
 .mission-timeline-status { color: var(--phase-ring); }
-
-.mission-timeline-events {
-  list-style: none;
-  margin: 0;
-  padding: var(--mantine-spacing-xs) 0;
-  padding-inline-start: calc(var(--phase-ring-size) + var(--phase-ring-gap));
-  overflow-wrap: anywhere;
-}
-
-.mission-timeline-events > li + li { margin-block-start: 4px; }
 
 @media (prefers-reduced-motion: no-preference) {
   .mission-timeline-phase[data-tone="running"] .mission-timeline-ring {

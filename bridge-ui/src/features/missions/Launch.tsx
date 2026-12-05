@@ -10,9 +10,10 @@ import { streamUrl, type StreamBatch, type StreamedEvent } from "../../api/strea
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { at } from "../../ui/format";
 import { LogLines } from "../logs/Log";
+import { describe } from "./timeline";
 
 /** The event types the launch's section asks its stream for. */
-export const LAUNCH_TYPES = "mission.launch_*";
+export const LAUNCH_TYPES = "mission.launch_*,mission.submitted";
 
 /** The most events it keeps (the latest). */
 export const KEPT_LAUNCH_EVENTS = 500;
@@ -28,7 +29,7 @@ export function MissionLaunch({ mission, launching }: { mission: string; launchi
   /** Open while it launches and folded after, unless it was asked otherwise. */
   const [asked, setAsked] = useState<boolean | null>(null);
   const open = asked ?? launching;
-  const lines = launch.state.filter((event) => event.type === "mission.launch_progress");
+  const lines = launch.state.filter((event) => event.type === "mission.launch_progress" || event.type === "mission.submitted");
   const ended = launch.state.find((event) => event.type === "mission.launch_ended");
   if (launch.error) return <ErrorPanel error={launch.error} title="Its launch could not be read" />;
   if (lines.length === 0 && !ended) {
@@ -49,7 +50,9 @@ export function MissionLaunch({ mission, launching }: { mission: string; launchi
       {open && (
         <Stack gap={2}>
           <LogLines entries={lines.map((line) => ({
-            key: `${line.epoch}:${line.seq}`, text: String(line.data.text ?? ""), time: at(line.time),
+            key: `${line.epoch}:${line.seq}`,
+            text: line.type === "mission.launch_progress" ? String(line.data.text ?? "") : describe(line),
+            time: at(line.time),
           }))} />
           {typeof ended?.data.error === "string" && (
             <Alert color="red" title="The launch ended with">

@@ -45,8 +45,8 @@ function open(state: string, launch_notice: string | null, events: ReturnType<ty
     }
     if (url.pathname === "/api/v1/missions/m1/events") {
       const types = url.searchParams.get("types") ?? "";
-      return followed(events.filter((item) => types.startsWith("mission.launch_")
-        ? item.type.startsWith("mission.launch_") : item.type !== "mission.launch_progress"));
+      return followed(events.filter((item) =>
+        types.split(",").some((type) => type.endsWith("*") ? item.type.startsWith(type.slice(0, -1)) : type === item.type)));
     }
     if (url.pathname.endsWith("/experiments/setup/output")) return followed([]);
     return undefined;
@@ -115,12 +115,13 @@ test("a mission shows its phases in order even without a recorded launch log", a
 
 test("the phase rings navigate independently of the recorded milestones", async () => {
   const submitted = event("mission.submitted", 1, { experiments: [experiment.name], jobs: {} });
-  open("running", null, [submitted], { run: { ...experiment, state: "running" } });
-  const milestones = await screen.findByRole("list", { name: "Launch milestones" });
-  expect(within(milestones).getByText("Submitted 1 experiment as 0 jobs")).toBeTruthy();
-  expect(milestones.querySelector("time")?.dateTime).toBe(submitted.time);
-  fireEvent.click(screen.getByRole("button", { name: "Go to Launch, Completed" }));
-  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Launch" }));
+  const retried = event("mission.attempt_started", 2, { attempt: 2, experiments: [experiment.name] });
+  open("running", null, [submitted, retried], { run: { ...experiment, state: "running" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Go to Launch, Completed" }));
+  const launch = screen.getByRole("region", { name: "Launch" });
+  expect(document.activeElement).toBe(launch);
+  fireEvent.click(await within(launch).findByRole("button", { name: "Show launch log" }));
+  expect(within(launch).getByText("Submitted 1 experiment as 0 jobs")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Go to Setup, Running" }));
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Setup" }));
   fireEvent.click(screen.getByRole("button", { name: "Go to Experiment Run, Running" }));
@@ -128,6 +129,18 @@ test("the phase rings navigate independently of the recorded milestones", async 
   expect(document.activeElement).toBe(run);
   expect(within(run).getByText("Running")).toBeTruthy();
   expect(within(run).getByText("1 total · 1 running")).toBeTruthy();
+  fireEvent.click(await within(run).findByText("Run events"));
+  expect(within(run).getByText("Attempt 2: resubmitted 1 experiment")).toBeTruthy();
+  const overview = within(screen.getByRole("region", { name: "Events" }));
+  expect(overview.queryByText(/submitted|resubmitted/)).toBeNull();
+  expect(overview.getAllByRole("button")).toHaveLength(3);
+});
+
+test("a stopped experiment has its own terminal status in the lifecycle", async () => {
+  open("succeeded", null, [], { run: { ...experiment, state: "interrupted" } });
+  const ring = await screen.findByRole("button", { name: "Go to Experiment Run, Stopped" });
+  expect(ring.closest("li")?.getAttribute("data-tone")).toBe("stopped");
+  expect(within(screen.getByRole("region", { name: "Experiment Run" })).getByText("Stopped")).toBeTruthy();
 });
 
 test("a completed launch can leave setup held and experiments blocked", async () => {
