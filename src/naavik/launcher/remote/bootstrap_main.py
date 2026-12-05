@@ -1,8 +1,9 @@
 """The `setup` node's work (building block B10), before any environment
-exists: lease, build, install, `pip check`, preflight, record, marker.
+exists: lease, build, install, `pip check`, preflight, record, marker; each
+stage also as `step.*` events in the step's store (`step_events`).
 
 Never imported or run from the package: `bootstrap.render_bootstrap`
-bundles it with `runtime`, `lease`, `preflight`, and `login_step` into one standard-library
+bundles it with `runtime`, `lease`, `preflight`, `naavik.events`, `step_events` and `login_step` into one standard-library
 file (Python 3.8 syntax) and defines `PROTOCOL_VERSION`. Imports from this
 package must stay on single lines; the bundler removes them.
 """
@@ -20,14 +21,19 @@ from naavik.launcher.remote.runtime import StdlibFilesystem, current_owner, owne
 from naavik.launcher.remote.lease import Lease, check_marker, write_marker
 from naavik.launcher.remote.preflight import compare
 from naavik.launcher.remote.login_step import start
+from naavik.launcher.remote.step_events import StepEvents, StepStage, step_outcome
 
 
 class SetupFailed(Exception):
     pass
 
 
+class SetupStopped(SetupFailed):
+    """Told to stop (SIGTERM): by `naavik cancel`, or by the host."""
+
+
 def _terminated(signum, frame):
-    raise SetupFailed("stopped (SIGTERM)")
+    raise SetupStopped("stopped (SIGTERM)")
 
 
 def log(message):
@@ -56,24 +62,27 @@ def _with_pip(conda_packages):
     return list(conda_packages) + ([] if "pip" in [name.lower() for name in named] else ["pip"])
 
 
-def build_environment(environment, source_dir):
+def build_environment(environment, source_dir, events):
     location = environment["location"]
     log("creating the {} environment at {}".format(environment["backend"], location))
-    if environment["backend"] == "conda":
-        # (A plan from before hosts could say where conda is has none.)
-        _run([environment.get("conda_executable") or "conda", "create", "--yes", "--quiet", "-p", location, "-c", "conda-forge",
-              "--override-channels", "python={}".format(environment["python"])]
-             + _with_pip(environment["conda_packages"]), "conda create")
-    else:
-        _run([sys.executable, "-m", "venv", location], "venv")
+    with events.stage(StepStage.CREATE_ENVIRONMENT, {"backend": environment["backend"]}):
+        if environment["backend"] == "conda":
+            # (A plan from before hosts could say where conda is has none.)
+            _run([environment.get("conda_executable") or "conda", "create", "--yes", "--quiet", "-p", location,
+                  "-c", "conda-forge", "--override-channels", "python={}".format(environment["python"])]
+                 + _with_pip(environment["conda_packages"]), "conda create")
+        else:
+            _run([sys.executable, "-m", "venv", location], "venv")
     python = os.path.join(location, "bin", "python")
     requirements = os.path.join(source_dir, environment["requirements"])
     log("installing the pinned requirements from {} (this can take several minutes)".format(
         environment["requirements"]))
-    _run([python, "-m", "pip", "install", "--no-deps", "--no-input",
-          "--disable-pip-version-check", "-r", requirements], "pip install")
+    with events.stage(StepStage.INSTALL_REQUIREMENTS, {"requirements": environment["requirements"]}):
+        _run([python, "-m", "pip", "install", "--no-deps", "--no-input",
+              "--disable-pip-version-check", "-r", requirements], "pip install")
     log("checking installed dependencies (pip check)")
-    _run([python, "-m", "pip", "check", "--disable-pip-version-check"], "pip check")
+    with events.stage(StepStage.CHECK_REQUIREMENTS):
+        _run([python, "-m", "pip", "check", "--disable-pip-version-check"], "pip check")
     return python
 
 
@@ -119,7 +128,10 @@ def main(argv=None):
         "environment_key": key, "location": location, "owner": current_owner(plan["scheduler"]),
         "status": None, "error": None, "facts": None,
     }
-    status = 1
+    status, stopped = 1, False
+    node = next(node for node in plan["nodes"] if node["id"] == "setup")
+    events = StepEvents(batch_dir, "setup", say=log)
+    events.started("setup", node["location"], plan["scheduler"])
     # Told to stop, it releases its lease and records it.
     previous = signal.signal(signal.SIGTERM, _terminated)
     try:
@@ -133,7 +145,8 @@ def main(argv=None):
         else:
             lease = Lease(filesystem, owner_probe(plan["scheduler"]),
                           location, record["owner"], notify=log)
-            lease.acquire()
+            with events.stage(StepStage.WAIT_FOR_LEASE):
+                lease.acquire()
             try:
                 if check_marker(filesystem, location, key):
                     record["status"] = "made ready meanwhile"
@@ -142,9 +155,11 @@ def main(argv=None):
                     if filesystem.exists(location):
                         log("removing a partial environment left by a builder that died")
                         filesystem.delete(location)
-                    python = build_environment(environment, source_dir)
-                    record["facts"] = run_preflight(plan, args.plan, python, source_dir)
-                    write_marker(filesystem, location, key)
+                    python = build_environment(environment, source_dir, events)
+                    with events.stage(StepStage.PREFLIGHT):
+                        record["facts"] = run_preflight(plan, args.plan, python, source_dir)
+                    with events.stage(StepStage.MARK_READY):
+                        write_marker(filesystem, location, key)
                     record["status"] = "built"
                     log("environment ready")
             finally:
@@ -153,10 +168,13 @@ def main(argv=None):
     except Exception as error:   # recorded, then reported by the exit status
         record["status"] = "failed"
         record["error"] = "{}: {}".format(type(error).__name__, error)
+        stopped = isinstance(error, SetupStopped)
         log("FAILED: " + record["error"])
     finally:
         signal.signal(signal.SIGTERM, previous)
     record["duration_seconds"] = round(time.time() - started, 3)
     filesystem.write(batch_dir + "/nodes/setup/record.json",
                      (json.dumps(record, indent=2, sort_keys=True) + "\n").encode())
+    # After its record: the step's state never waits for its events.
+    events.finished(step_outcome(record["status"], stopped), record["error"])
     return status

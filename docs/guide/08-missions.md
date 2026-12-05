@@ -1056,6 +1056,21 @@ experiment that stops on its host (interrupted at a time limit, failed)
 is no event of the mission's until a resume or extension submits it again:
 `mission.experiments_ended` then says how each ended (its `states`, their
 `details`, and the attempt that ended), just before the new attempt.
+
+Each step (`setup`, `prepare-...`) writes events of its own on the host, as
+it runs (as a job or on the login node), into
+`<mission-dir>/nodes/<step>/events.jsonl`: `step.started` (where: `job`
+with its job, or `login` with its process), `step.stage_started` and
+`step.stage_ended` for each stage (`wait_for_lease`, `create_environment`,
+`install_requirements`, `check_requirements`, `preflight`, `prepare_data`,
+`mark_ready`; how it ended, `done` or `failed`, and how long it took),
+`step.released` (a step on the login node: the held jobs it released, or
+cancelled when it did not succeed) and `step.finished` (`done`, `reused`,
+`failed` or `cancelled`, as status shows the step, and its error). The
+bootstrap writes them with no environment, standard library only. They
+notify: a step's state still comes from its record, and a store that cannot
+be written never fails the step.
+
 Launch, resume and cancel change a mission one at a
 time: while one runs, another is refused with who is running it (`mission
 ... is being changed by resume (cli, pid ...)`); try again once it has

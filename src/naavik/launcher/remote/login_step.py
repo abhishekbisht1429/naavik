@@ -19,7 +19,8 @@ ended with status 0, and not at all when one did not), and the jobs
 submitted held that wait for it (`release`: job references of `scheduler`,
 in the mission `batch_dir`). It releases them when it succeeds and cancels
 them otherwise, before it writes `exit.json`: an end that is written has
-dealt with its jobs.
+dealt with its jobs. What it did to them is also `step.released` in the
+step's store (`step_events`), after the step's own events.
 """
 
 import json
@@ -30,6 +31,7 @@ import sys
 import time
 
 from naavik.launcher.remote.runtime import StdlibFilesystem, control_job, current_process_owner, process_start_time
+from naavik.launcher.remote.step_events import StepEvents, StepReleased
 
 PROCESS_FILE = "process.json"
 BEAT_FILE = "beat"
@@ -120,14 +122,20 @@ def _wait_for_each(dependents, directory, stopped, beat):
     return None
 
 
-def _deal_with_dependents(dependents, succeeded, log):
-    """Release the held jobs waiting for it, or cancel them; what was done."""
+def _deal_with_dependents(dependents, succeeded, log, directory):
+    """Release the held jobs waiting for it, or cancel them; what was done
+    (also `step.released` in the step's store)."""
     action = "release" if succeeded else "cancel"
     results = {}
     for ref in dependents.get("release") or []:
         ok, said = control_job(dependents["scheduler"], action, ref, dependents["batch_dir"])
         results[ref] = {"ok": ok, "said": said}
         log.write("[login step] {} job {}: {}\n".format(action, ref, said if ok else "FAILED: " + said).encode())
+    node_id = os.path.basename(os.path.dirname(directory))
+    events = StepEvents(dependents["batch_dir"], node_id,
+                        say=lambda message: log.write("[login step] {}\n".format(message).encode()))
+    events.emit(StepReleased(action, results))
+    events.close()
     return {"action": action, "results": results}
 
 
@@ -187,7 +195,7 @@ def _supervise(command, directory, log_path, ready, dependents=None):
         status = 1
     end = {"status": status, "stopped": stopped[0] if stopped else (why_not or None)}
     if dependents and dependents.get("release"):
-        end["dependents"] = _deal_with_dependents(dependents, status == 0 and not end["stopped"], log)
+        end["dependents"] = _deal_with_dependents(dependents, status == 0 and not end["stopped"], log, directory)
     filesystem.write(directory + "/" + EXIT_FILE, json.dumps(end).encode())
 
 

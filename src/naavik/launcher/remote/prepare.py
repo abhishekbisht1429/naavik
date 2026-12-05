@@ -3,7 +3,8 @@ build or download one data path under the B3 lease.
 
 Success means exit status 0 and the path exists; only then is the ready
 marker written. On takeover the command simply runs again (it must be safe to
-re-run); user data is never deleted.
+re-run); user data is never deleted. Each stage is also a `step.*` event in
+the step's store (`step_events`).
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import time
 from naavik.launcher.compile.data import expand_command
 from naavik.launcher.remote.lease import Lease, check_marker, write_marker
 from naavik.launcher.remote.runtime import StdlibFilesystem, current_owner, owner_probe
+from naavik.launcher.remote.step_events import StepEvents, StepStage, step_outcome
 
 
 def log(message: str) -> None:
@@ -24,8 +26,12 @@ def log(message: str) -> None:
     print(f"[hpc prepare {stamp}] {message}", flush=True)
 
 
+class PrepareStopped(RuntimeError):
+    """Told to stop (SIGTERM): by `naavik cancel`, or by the host."""
+
+
 def _terminated(signum, frame):
-    raise RuntimeError("stopped (SIGTERM)")
+    raise PrepareStopped("stopped (SIGTERM)")
 
 
 def run_prepare(plan_path: str, node_id: str) -> int:
@@ -40,7 +46,9 @@ def run_prepare(plan_path: str, node_id: str) -> int:
               "key": key, "location": location, "owner": current_owner(plan["scheduler"]),
               "status": None, "error": None}
     started = time.time()
-    status = 1
+    status, stopped = 1, False
+    events = StepEvents(plan["batch_dir"], node_id, say=log)
+    events.started(node_id, node["location"], plan["scheduler"])
     # Told to stop, it releases its lease and records it.
     previous = signal.signal(signal.SIGTERM, _terminated)
     log(f"{node_id}: data source '{artifact['source']}' at {location}")
@@ -51,7 +59,8 @@ def run_prepare(plan_path: str, node_id: str) -> int:
         else:
             lease = Lease(filesystem, owner_probe(plan["scheduler"]),
                           location, record["owner"], notify=log)
-            lease.acquire()
+            with events.stage(StepStage.WAIT_FOR_LEASE):
+                lease.acquire()
             try:
                 if check_marker(filesystem, location, key):
                     record["status"] = "made ready meanwhile"
@@ -59,12 +68,14 @@ def run_prepare(plan_path: str, node_id: str) -> int:
                 else:
                     command = expand_command(artifact["details"]["command"], location)
                     log("running: " + " ".join(command))
-                    result = subprocess.run(command, cwd=f"{plan['batch_dir']}/source")
-                    if result.returncode != 0:
-                        raise RuntimeError(f"command exited {result.returncode}: {command}")
-                    if not os.path.exists(location):
-                        raise RuntimeError(f"command succeeded but did not create {location}")
-                    write_marker(filesystem, location, key)
+                    with events.stage(StepStage.PREPARE_DATA, {"source": artifact["source"]}):
+                        result = subprocess.run(command, cwd=f"{plan['batch_dir']}/source")
+                        if result.returncode != 0:
+                            raise RuntimeError(f"command exited {result.returncode}: {command}")
+                        if not os.path.exists(location):
+                            raise RuntimeError(f"command succeeded but did not create {location}")
+                    with events.stage(StepStage.MARK_READY):
+                        write_marker(filesystem, location, key)
                     record["status"] = "prepared"
                     log("prepared")
             finally:
@@ -72,10 +83,13 @@ def run_prepare(plan_path: str, node_id: str) -> int:
         status = 0
     except Exception as error:   # recorded, then reported by the exit status
         record["status"], record["error"] = "failed", f"{type(error).__name__}: {error}"
+        stopped = isinstance(error, PrepareStopped)
         log("FAILED: " + record["error"])
     finally:
         signal.signal(signal.SIGTERM, previous)
     record["duration_seconds"] = round(time.time() - started, 3)
     filesystem.write(f"{plan['batch_dir']}/nodes/{node_id}/record.json",
                      (json.dumps(record, indent=2, sort_keys=True) + "\n").encode())
+    # After its record: the step's state never waits for its events.
+    events.finished(step_outcome(record["status"], stopped), record["error"])
     return status
