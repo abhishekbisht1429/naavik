@@ -98,9 +98,13 @@ def main(argv=None):
     parser.add_argument("--plan", required=True)
     parser.add_argument("--detach", nargs=2, metavar=("DIRECTORY", "LOG"),
                         help="run detached: see login_step.py")
+    parser.add_argument("--dependents", metavar="FILE",
+                        help="with --detach: the steps it runs after and the held jobs it releases "
+                             "(see login_step.py)")
     args = parser.parse_args(argv)
     if args.detach:
-        return start([sys.executable, os.path.abspath(__file__), "--plan", args.plan], *args.detach)
+        return start([sys.executable, os.path.abspath(__file__), "--plan", args.plan], *args.detach,
+                     dependents_path=args.dependents)
     with open(args.plan) as handle:
         plan = json.load(handle)
     environment = plan["environment"]

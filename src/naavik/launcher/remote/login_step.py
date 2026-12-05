@@ -1,7 +1,7 @@
 """Runs a step (the environment build, a data preparation) on the login node,
 detached from the connection that started it: its output goes to a log file
-and how it stands to a directory, both in the mission's directory, so the
-launch follows it from any connection, to any login node.
+and how it stands to a directory, both in the mission's directory, so
+anyone follows it from any connection, to any login node.
 
 Standard library only, Python 3.8 syntax, like the bootstrap it is bundled
 with. `start` returns once the step runs. What is in `directory`:
@@ -9,7 +9,16 @@ with. `start` returns once the step runs. What is in `directory`:
 - `process.json`: the supervising process (host, pid, start_time);
 - `beat`: a number that grows while that process lives;
 - `cancel`: made by whoever wants the step stopped;
-- `exit.json`: how it ended ({"status": N, "stopped": null or why}).
+- `exit.json`: how it ended ({"status": N, "stopped": null or why,
+  "dependents": what was done to its held jobs, when it has any}).
+
+A step may be given its dependents (`--dependents FILE`, JSON): the login
+steps it runs after (`after`: their directories; it runs only once each
+ended with status 0, and not at all when one did not), and the jobs
+submitted held that wait for it (`release`: job references of `scheduler`,
+in the mission `batch_dir`). It releases them when it succeeds and cancels
+them otherwise, before it writes `exit.json`: an end that is written has
+dealt with its jobs.
 """
 
 import json
@@ -19,7 +28,7 @@ import subprocess
 import sys
 import time
 
-from naavik.launcher.remote.runtime import StdlibFilesystem, current_process_owner
+from naavik.launcher.remote.runtime import StdlibFilesystem, control_job, current_process_owner, process_start_time
 
 PROCESS_FILE = "process.json"
 BEAT_FILE = "beat"
@@ -30,10 +39,86 @@ STARTED = "naavik: started detached: "
 #: Seconds between heartbeats, and between a step's SIGTERM and its SIGKILL.
 BEAT_EVERY = 5.0
 KILL_AFTER = 10.0
+#: A step it runs after whose heartbeat has not changed for this long (seen
+#: from another host, where its process cannot be checked) is gone.
+BEAT_LOST = 120.0
 
 
-def _supervise(command, directory, log_path, ready):
-    """Run `command` to its end, as the session leader of its own processes."""
+class _Beat:
+    """The heartbeat, written at most every `BEAT_EVERY` seconds."""
+
+    def __init__(self, directory):
+        self.path, self.count, self.at = directory + "/" + BEAT_FILE, 0, None
+
+    def __call__(self):
+        now = time.monotonic()
+        if self.at is None or now - self.at >= BEAT_EVERY:
+            self.count, self.at = self.count + 1, now
+            StdlibFilesystem().write(self.path, str(self.count).encode())
+
+
+def _read_json(path):
+    data = StdlibFilesystem().read(path)
+    try:
+        return json.loads(data.decode()) if data else None
+    except ValueError:            # being written
+        return None
+
+
+def _gone(directory, seen):
+    """Whether the step in `directory` is gone without an end: its process
+    is not running (on this host), or its heartbeat stopped (elsewhere).
+    `seen`: {directory: (beat, when it changed)}, kept between looks."""
+    owner = _read_json(directory + "/" + PROCESS_FILE) or {}
+    if owner.get("host") == os.uname()[1] and owner.get("pid"):
+        return process_start_time(owner["pid"]) != owner.get("start_time")
+    beat = StdlibFilesystem().read(directory + "/" + BEAT_FILE)
+    now = time.monotonic()
+    last = seen.get(directory)
+    if last is None or last[0] != beat:
+        seen[directory] = (beat, now)
+        return False
+    return now - last[1] >= BEAT_LOST
+
+
+def _wait_for_steps_before(dependents, directory, stopped, beat):
+    """None once every step it runs after succeeded; else why it must not run."""
+    seen = {}
+    for before in dependents.get("after") or []:
+        name = os.path.basename(os.path.dirname(before))
+        while True:
+            beat()
+            if stopped:
+                return stopped[0]
+            if os.path.exists(directory + "/" + CANCEL_FILE):
+                stopped.append("cancelled")
+                return "cancelled"
+            end = _read_json(before + "/" + EXIT_FILE)
+            if end is not None:
+                if end.get("status") != 0 or end.get("stopped"):
+                    return "not run: {}, which it runs after, did not succeed".format(name)
+                break
+            if os.path.isdir(before) and _gone(before, seen):
+                return "not run: {}, which it runs after, ended without a record".format(name)
+            time.sleep(0.5)
+    return None
+
+
+def _deal_with_dependents(dependents, succeeded, log):
+    """Release the held jobs waiting for it, or cancel them; what was done."""
+    action = "release" if succeeded else "cancel"
+    results = {}
+    for ref in dependents.get("release") or []:
+        ok, said = control_job(dependents["scheduler"], action, ref, dependents["batch_dir"])
+        results[ref] = {"ok": ok, "said": said}
+        log.write("[login step] {} job {}: {}\n".format(action, ref, said if ok else "FAILED: " + said).encode())
+    return {"action": action, "results": results}
+
+
+def _supervise(command, directory, log_path, ready, dependents=None):
+    """Run `command` to its end, as the session leader of its own processes;
+    first wait for the steps it runs after, and at its end release or cancel
+    its held jobs (`dependents`)."""
     filesystem = StdlibFilesystem()
     stopped = []
 
@@ -44,27 +129,31 @@ def _supervise(command, directory, log_path, ready):
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, on_terminate)
     log = open(log_path, "ab", buffering=0)
-    try:
-        # (Ignored signals are inherited, and Python would not handle SIGINT.)
-        process = subprocess.Popen(
-            command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
-            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
-    except OSError as error:
-        log.write("{} cannot be run: {}\n".format(command[0], error.strerror).encode())
-        process = None
     owner = json.dumps(current_process_owner()).encode()
     filesystem.write(directory + "/" + PROCESS_FILE, owner)
     os.write(ready, owner)
     os.close(ready)
-    status, asked, beat, beaten = 127, None, 0, None
+    beat = _Beat(directory)
+    status, process, why_not = 127, None, None
+    if dependents:
+        why_not = _wait_for_steps_before(dependents, directory, stopped, beat)
+        if why_not:
+            log.write("[login step] {}\n".format(why_not).encode())
+    if why_not is None:
+        try:
+            # (Ignored signals are inherited, and Python would not handle SIGINT.)
+            process = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+        except OSError as error:
+            log.write("{} cannot be run: {}\n".format(command[0], error.strerror).encode())
+    asked = None
     while process is not None:
         status = process.poll()
         if status is not None:
             break
+        beat()
         now = time.monotonic()
-        if beaten is None or now - beaten >= BEAT_EVERY:
-            beat, beaten = beat + 1, now
-            filesystem.write(directory + "/" + BEAT_FILE, str(beat).encode())
         if not stopped and os.path.exists(directory + "/" + CANCEL_FILE):
             stopped.append("cancelled")
         if stopped and asked is None:
@@ -78,15 +167,26 @@ def _supervise(command, directory, log_path, ready):
             os.killpg(process.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
             pass
-    filesystem.write(directory + "/" + EXIT_FILE, json.dumps(
-        {"status": status, "stopped": stopped[0] if stopped else None}).encode())
+    if why_not is not None:
+        status = 1
+    end = {"status": status, "stopped": stopped[0] if stopped else (why_not or None)}
+    if dependents and dependents.get("release"):
+        end["dependents"] = _deal_with_dependents(dependents, status == 0 and not end["stopped"], log)
+    filesystem.write(directory + "/" + EXIT_FILE, json.dumps(end).encode())
 
 
-def start(command, directory, log_path):
+def start(command, directory, log_path, dependents_path=None):
     """Start `command` detached, print its process (`STARTED`) and return 0
     once it runs; also when it was started before (`directory` is there): a
     start whose answer was lost can be asked for again. The log's and
-    `directory`'s parents are made."""
+    `directory`'s parents are made. `dependents_path`: its dependents (JSON,
+    see the module), read before it starts."""
+    dependents = None
+    if dependents_path:
+        dependents = _read_json(dependents_path)
+        if dependents is None:
+            print("its dependents cannot be read: {}".format(dependents_path), file=sys.stderr)
+            return 1
     os.makedirs(os.path.dirname(directory), exist_ok=True)
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     try:
@@ -114,7 +214,7 @@ def start(command, directory, log_path):
                 os.dup2(null, 0)
                 os.dup2(errors, 1)
                 os.dup2(errors, 2)
-                _supervise(command, directory, log_path, ready)
+                _supervise(command, directory, log_path, ready, dependents)
             status = 0
         except BaseException:
             import traceback
@@ -138,6 +238,9 @@ def _told(owner, log_path):
 
 
 def main(argv=None):
-    """`login_step.py DIRECTORY LOG COMMAND...`"""
+    """`login_step.py [--dependents FILE] DIRECTORY LOG COMMAND...`"""
     arguments = sys.argv[1:] if argv is None else list(argv)
-    return start(arguments[2:], arguments[0], arguments[1])
+    dependents = None
+    if arguments[:1] == ["--dependents"]:
+        dependents, arguments = arguments[1], arguments[2:]
+    return start(arguments[2:], arguments[0], arguments[1], dependents)

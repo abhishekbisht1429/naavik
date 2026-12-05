@@ -13,7 +13,14 @@ from typing import Callable
 
 from naavik.launcher.actions.cancellation import Cancellation, OperationCancelled
 from naavik.launcher.errors import HpcError
-from naavik.launcher.ports import RemoteExecutor, RemoteFilesystem
+from naavik.launcher.ports import (
+    CancelResult,
+    ReleaseResult,
+    RemoteExecutor,
+    RemoteFilesystem,
+    SubmissionFailed,
+    SubmissionUncertain,
+)
 from naavik.launcher.ports.ssh import TransportError
 from naavik.launcher.remote.login_step import CANCEL_FILE, STARTED
 
@@ -242,4 +249,99 @@ def run_login_step(step: LoginStep, start: list[str], context, *, executor: Remo
     return StepEnd(end["status"], follower.output)
 
 
-__all__ = ["LoginStep", "StepEnd", "StepStopped", "login_directory", "login_log", "run_login_step"]
+#: A login-node step's job reference: this, then its node's id. Never a
+#: Slurm or builtin reference (`<digits>`, `h<pid>.<start>`).
+LOGIN_REF_PREFIX = "login:"
+
+
+def login_ref(node_id: str) -> str:
+    return LOGIN_REF_PREFIX + node_id
+
+
+def is_login_ref(ref: str) -> bool:
+    return ref.startswith(LOGIN_REF_PREFIX)
+
+
+def dependents_path(node_id: str) -> str:
+    """A login step's dependents (`remote.login_step`), relative to the
+    mission's directory."""
+    return f"nodes/{node_id}/dependents.json"
+
+
+def login_start_command(plan, node, dependents: str) -> list[str]:
+    """The command that starts `node` (setup or prepare) detached on the
+    login node, with its dependents file."""
+    from naavik.launcher import task_module
+
+    batch, context = plan.batch_dir, node.context
+    step = LoginStep.of(batch, node.id)
+    if node.kind == "setup":
+        return [context.interpreter, f"{batch}/bootstrap.py", "--plan", f"{batch}/plan.json",
+                "--detach", step.directory, step.log, "--dependents", dependents]
+    if node.kind == "prepare":
+        return [context.interpreter, f"{batch}/login_step.py", "--dependents", dependents,
+                step.directory, step.log, context.interpreter, "-m", task_module(plan.protocol_version),
+                "--prepare", node.id, "--plan", f"{batch}/plan.json"]
+    raise HpcError(f"{node.id}: only setup and prepare steps run on the login node, not a {node.kind}")
+
+
+class LoginSubmitter:
+    """The login node as a `SchedulerSubmitter`: a step "submitted" here is
+    started detached on the login node (`remote.login_step`) and runs on
+    without anyone following it. Its reference is `login_ref(node.id)`; its
+    dependencies are the login steps it runs after (their references).
+    `releases`: the held jobs of the mission's scheduler that wait for it,
+    which it releases when it succeeds and cancels otherwise. It is never
+    held itself. `owners` keeps each started step's process."""
+
+    def __init__(self, plan, executor: RemoteExecutor, filesystem: RemoteFilesystem, *,
+                 progress: Callable[[str], None] = lambda text: None, poll: float = POLL, sleep=time.sleep):
+        self.plan, self.executor, self.filesystem = plan, executor, filesystem
+        self.progress, self.poll, self.sleep = progress, poll, sleep
+        self.owners: dict[str, dict] = {}
+
+    def submit(self, node, script_path, dependencies, *, held: bool = False, releases=()) -> str:
+        if held:
+            raise HpcError(f"{node.id}: a step on the login node is never held")
+        foreign = [ref for ref in dependencies if not is_login_ref(ref)]
+        if foreign:
+            raise HpcError(f"{node.id} runs on the login node and cannot wait for job(s) {', '.join(foreign)}")
+        batch = self.plan.batch_dir
+        dependents = f"{batch}/{dependents_path(node.id)}"
+        self.filesystem.write(dependents, json.dumps({
+            "scheduler": self.plan.scheduler, "batch_dir": batch,
+            "after": [login_directory(batch, ref[len(LOGIN_REF_PREFIX):]) for ref in dependencies],
+            "release": list(releases)}, indent=2, sort_keys=True).encode())
+        start = login_start_command(self.plan, node, dependents)
+        for attempt in range(1, STARTS + 1):
+            try:
+                result = self.executor.run(start, node.context)
+                break
+            except TransportError as error:
+                # It may have started: asked again, it is not started twice.
+                if attempt == STARTS:
+                    raise SubmissionUncertain(f"{node.id}: {error}") from error
+                self.progress(f"{node.id}: the connection failed while it was started; trying again")
+                self.sleep(self.poll)
+        process = [line for line in result.stdout.splitlines() if line.startswith(STARTED)]
+        if result.status != 0 or not process:
+            raise SubmissionFailed(f"{node.id} could not be started on the login node: "
+                                   f"{(result.stderr or result.stdout).strip()[-_TAIL:]}")
+        self.owners[node.id] = json.loads(process[-1][len(STARTED):])
+        return login_ref(node.id)
+
+    def release(self, job_ref: str) -> ReleaseResult:
+        return ReleaseResult(False, f"{job_ref} runs on the login node and is never held")
+
+    def cancel(self, job_ref: str) -> CancelResult:
+        """Ask the step to stop (it then cancels the jobs it holds)."""
+        node_id = job_ref[len(LOGIN_REF_PREFIX):]
+        try:
+            self.filesystem.write(f"{login_directory(self.plan.batch_dir, node_id)}/{CANCEL_FILE}", b"")
+        except (HpcError, OSError, subprocess.TimeoutExpired) as error:
+            return CancelResult(False, f"{node_id} could not be asked to stop: {error}")
+        return CancelResult(True, "asked to stop")
+
+
+__all__ = ["LOGIN_REF_PREFIX", "LoginStep", "LoginSubmitter", "StepEnd", "StepStopped", "dependents_path",
+           "is_login_ref", "login_directory", "login_log", "login_ref", "login_start_command", "run_login_step"]
