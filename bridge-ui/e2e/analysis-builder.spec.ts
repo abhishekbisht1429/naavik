@@ -34,7 +34,7 @@ test("a trained mission's checkpoint is picked and an analysis over it is drafte
   await page.getByRole("option", { name: sessionFile, exact: true }).click();
   await page.getByRole("link", { name: "Analyse picked (1)" }).click();
 
-  await expect(page.getByText("New mission file")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New mission config" })).toBeVisible();
   await expect(page.getByLabel("Checkpoints analysed")).toContainText(mission);
   const experiments = page.getByRole("table", { name: "Experiments" });
   await expect(experiments).toContainText("cpu/seeds/000 @ 2", { timeout: 60_000 });

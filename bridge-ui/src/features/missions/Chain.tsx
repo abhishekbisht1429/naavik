@@ -1,7 +1,7 @@
 /** What a mission runs after (its file's `after`, with the jobs it waited
  * for) and what runs after it, from the receipts here. */
 
-import { Group, Text } from "@mantine/core";
+import { Accordion, Group, Stack, Text } from "@mantine/core";
 
 import { useDomain } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
@@ -29,22 +29,27 @@ export function MissionChain({ mission }: { mission: string }) {
     return chain.error.status === 404 ? null : <ErrorPanel error={chain.error} title="What it runs after" />;
   if (!chain.data || (chain.data.after.length === 0 && chain.data.runs_after_it.length === 0)) return null;
   return (
-    <>
-      {chain.data.after.length > 0 && (
-        <Group gap="xs">
-          <Text size="sm">Runs after</Text>
-          <Linked missions={chain.data.after.map((item) => item.mission)} />
-          <Text size="xs" c="dimmed">
-            {waitedFor(chain.data.after.reduce((count, item) => count + item.jobs.length, 0))}
-          </Text>
-        </Group>
-      )}
-      {chain.data.runs_after_it.length > 0 && (
-        <Group gap="xs">
-          <Text size="sm">Runs after it</Text>
-          <Linked missions={chain.data.runs_after_it} />
-        </Group>
-      )}
-    </>
+    <Accordion.Item value="Mission dependencies">
+      <Accordion.Control>Mission dependencies</Accordion.Control>
+      <Accordion.Panel>
+        <Stack gap="xs">
+          {chain.data.after.length > 0 && (
+            <Group gap="xs">
+              <Text size="sm">Runs after</Text>
+              <Linked missions={chain.data.after.map((item) => item.mission)} />
+              <Text size="xs" c="dimmed">
+                {waitedFor(chain.data.after.reduce((count, item) => count + item.jobs.length, 0))}
+              </Text>
+            </Group>
+          )}
+          {chain.data.runs_after_it.length > 0 && (
+            <Group gap="xs">
+              <Text size="sm">Runs after it</Text>
+              <Linked missions={chain.data.runs_after_it} />
+            </Group>
+          )}
+        </Stack>
+      </Accordion.Panel>
+    </Accordion.Item>
   );
 }

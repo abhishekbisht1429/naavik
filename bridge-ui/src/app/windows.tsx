@@ -4,11 +4,12 @@
  * right. A feature adds a window by one entry. */
 
 import { Button, Card, Group, Modal, Stack, Text } from "@mantine/core";
-import { IconActivity, IconFlag, IconFolders, IconPlus, IconPuzzle, IconRocket, IconServer, IconSettings } from "@tabler/icons-react";
+import { IconFlag, IconFolders, IconHistory, IconPuzzle, IconServer } from "@tabler/icons-react";
+import { useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { useDomain } from "../api/hooks";
-import { usedBy } from "../features/campaigns/campaigns";
+import { campaignOf, usedBy } from "../features/campaigns/campaigns";
 import { NewCampaign, SharedComponents } from "../features/campaigns/CampaignsPage";
 import { NewComponent } from "../features/components/ComponentsPage";
 import { useComponentsPackage, useProjectCatalog } from "../features/components/projectCatalog";
@@ -16,6 +17,7 @@ import { OperationsTable } from "../features/operations/OperationsPage";
 import { Launches } from "../features/missions/Launches";
 import { HostsList } from "../features/hosts/HostsPage";
 import { ProjectSettingsForm } from "../features/settings/SettingsForm";
+import { ActionGlyph, actionIcons } from "../ui/actionIcons";
 import { ErrorPanel } from "../ui/ErrorPanel";
 import { AnchorLink, ButtonLink } from "../ui/links";
 import type { ToolWindow } from "../ui/ToolWindowFrame";
@@ -23,12 +25,15 @@ import type { ToolWindow } from "../ui/ToolWindowFrame";
 /** The campaigns, each opening its page; New campaign. */
 function CampaignsWindow() {
   const campaigns = useDomain("/api/v1/campaigns", {});
+  const params = useRouterState({ select: ({ matches }) => matches.at(-1)?.params });
+  const current = params && "campaign" in params ? params.campaign
+    : params && "_splat" in params ? campaignOf(campaigns.data ?? [], params._splat ?? "")?.name : undefined;
   const [creating, setCreating] = useState(false);
   if (campaigns.error) return <ErrorPanel error={campaigns.error} />;
   return (
     <Stack gap="sm">
       <Group gap="xs" justify="space-between" wrap="nowrap">
-        <Button size="compact-xs" variant="subtle" leftSection={<IconPlus size={14} />} onClick={() => setCreating(true)}>
+        <Button size="compact-xs" variant="subtle" leftSection={<ActionGlyph action="insert" />} onClick={() => setCreating(true)}>
           New campaign
         </Button>
         <ButtonLink to="/campaigns" size="compact-xs" variant="subtle" leftSection={<IconFolders size={14} />}
@@ -46,11 +51,12 @@ function CampaignsWindow() {
           </Text>
         )}
         {(campaigns.data ?? []).map((campaign) => (
-          <Card key={campaign.name} withBorder padding="sm">
+          <Card key={campaign.name} withBorder padding="sm" data-current-campaign={campaign.name === current || undefined}>
             <Group gap="sm" wrap="nowrap">
               <IconFlag size={20} style={{ flexShrink: 0 }} />
               <Stack gap={2} miw={0}>
-                <AnchorLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} size="lg" fw={700} truncate>
+                <AnchorLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} size="lg" fw={700} truncate
+                  aria-current={campaign.name === current ? "location" : undefined}>
                   {campaign.name}
                 </AnchorLink>
                 <Text size="sm">
@@ -77,7 +83,7 @@ function ComponentsWindow() {
   return (
     <Stack gap="xs">
       <Group gap="xs">
-        <Button size="compact-xs" variant="light" onClick={() => setCreating(true)}>New component</Button>
+        <Button size="compact-xs" variant="light" leftSection={<ActionGlyph action="insert" />} onClick={() => setCreating(true)}>New component</Button>
         <AnchorLink to="/components" size="xs">All components, by campaign and session</AnchorLink>
       </Group>
       <Text size="xs" fw={700} c="dimmed" tt="uppercase">Shared by every campaign</Text>
@@ -94,8 +100,8 @@ function ComponentsWindow() {
 export const TOOL_WINDOWS: ToolWindow[] = [
   { id: "campaigns", title: "Campaigns", icon: IconFlag, corner: "left-top", render: () => <CampaignsWindow /> },
   { id: "components", title: "Components", icon: IconPuzzle, corner: "left-top", render: () => <ComponentsWindow /> },
-  { id: "operations", title: "Operations", icon: IconActivity, corner: "right-top", render: () => <OperationsTable /> },
+  { id: "operations", title: "Action history", icon: IconHistory, corner: "right-top", render: () => <OperationsTable /> },
   { id: "hosts", title: "Hosts", icon: IconServer, corner: "left-bottom", render: () => <HostsList /> },
-  { id: "project-settings", title: "Project settings", icon: IconSettings, corner: "left-bottom", render: () => <ProjectSettingsForm /> },
-  { id: "launches", title: "Launches", icon: IconRocket, corner: "right-bottom", render: () => <Launches /> },
+  { id: "project-settings", title: "Project settings", icon: actionIcons.settings, corner: "left-bottom", render: () => <ProjectSettingsForm /> },
+  { id: "launches", title: "Launches", icon: actionIcons.launch, corner: "right-top", render: () => <Launches /> },
 ];

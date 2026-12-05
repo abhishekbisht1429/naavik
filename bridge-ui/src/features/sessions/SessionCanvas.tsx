@@ -12,7 +12,7 @@ import "./SessionCanvas.css";
 import { ActionIcon, Badge, Group, List, Modal, Paper, Select, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useShownScheme } from "../../ui/appearance";
 import { CATEGORY_COLOURS, FAULT_BORDER } from "../../ui/theme";
-import { IconListDetails, IconPlus, IconRestore, IconSettings } from "@tabler/icons-react";
+import { IconListDetails } from "@tabler/icons-react";
 import {
   Background,
   BackgroundVariant,
@@ -37,6 +37,7 @@ import {
 import { type CSSProperties,
   createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { keyTip, linkTip, needsTip, outputTip, type PinTip, reachOf } from "./pinTips";
 import { rerouteMoved, type RoutedWire, stretched } from "./orthogonal";
 import type { Point } from "./routes";
@@ -202,7 +203,7 @@ function Pins({ node }: { node: CanvasNode }) {
           className="canvas-pin canvas-spare" tabIndex={0} aria-label={`Output ${node.id}`}
           style={{ ...reach(spareAt ? reachOf(points, points.length - 1, PIN_SIZE) : 4), ...(spareAt ? alongSide(spareAt) : {}),
             width: PIN_SIZE, height: PIN_SIZE, background: "var(--mantine-color-body)", border: `1.5px solid ${OUTPUT_COLOUR}`, color: OUTPUT_COLOUR }}>
-          <IconPlus size={7} stroke={4} aria-hidden style={{ pointerEvents: "none" }} />
+          <ActionGlyph action="insert" size={7} stroke={4} style={{ pointerEvents: "none" }} />
         </Handle>
         </Tip>
       )}
@@ -883,7 +884,7 @@ function following(nodes: CanvasNode[], shown: Node<Data>[]) {
   return { byId, at, follow };
 }
 
-const LIT: CSSProperties = { outline: "3px solid var(--mantine-color-yellow-5)", outlineOffset: 2, borderRadius: "var(--mantine-radius-sm)" };
+const LIT: CSSProperties = { outline: "3px solid var(--neon-contrast, var(--mantine-color-yellow-5))", outlineOffset: 2, borderRadius: "var(--mantine-radius-sm)" };
 
 export default function SessionCanvas({
   session,
@@ -1121,7 +1122,7 @@ export default function SessionCanvas({
         <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
           <Tooltip label="Reset layout">
             <ActionIcon size="sm" variant="subtle" aria-label="Reset layout" onClick={reset} disabled={Object.keys(moved).length === 0}>
-              <IconRestore size={16} />
+              <ActionGlyph action="resetLayout" size={16} />
             </ActionIcon>
           </Tooltip>
         </Group>
@@ -1175,7 +1176,7 @@ export default function SessionCanvas({
                 <ActionIcon variant="default" aria-label="Open Session settings"
                   style={settings.problems ? { borderColor: "var(--mantine-color-red-6)" } : undefined}
                   onClick={() => onOpen(settings)}>
-                  <IconSettings size={17} aria-hidden />
+                  <ActionGlyph action="settings" size={17} />
                 </ActionIcon>
               </Tooltip>
               {(settings.problems || settings.changed > 0) && <Chips node={settings} />}

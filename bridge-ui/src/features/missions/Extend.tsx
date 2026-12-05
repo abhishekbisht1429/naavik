@@ -6,6 +6,7 @@
 import { Button, Group, Modal, MultiSelect, Stack, Textarea } from "@mantine/core";
 import { useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import type { Model } from "../../api/models";
 import { OperationAction } from "../operations/OperationAction";
 
@@ -25,7 +26,7 @@ export function ExtendForm({ mission, experiments }: { mission: string; experime
   const overrides = overrideLines(text);
   return (
     <>
-      <Button variant="light" onClick={() => setOpened(true)}>
+      <Button variant="light" leftSection={<ActionGlyph action="extend" />} onClick={() => setOpened(true)}>
         Extend…
       </Button>
       <Modal opened={opened} onClose={() => setOpened(false)} title="Extend finished experiments" size="lg">

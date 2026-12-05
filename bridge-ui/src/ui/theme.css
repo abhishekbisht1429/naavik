@@ -1,5 +1,6 @@
 /* Colours of the control room's own that follow the colour scheme. */
 :root {
+  --ui-highlight: var(--mantine-primary-color-filled);
   --code-key: #1c4fd6;
   --code-string: #a3340a;
   --code-mark: #7a1fa2;
@@ -31,6 +32,12 @@
 :root[data-mantine-color-scheme="dark"][data-neon] {
   --neon: #22e6ff;
   --neon-contrast: #ffdc64;
+  --ui-highlight: var(--neon-contrast);
+  --ui-highlight-ink: #05070d;
+  --ui-highlight-hover: color-mix(in srgb, var(--ui-highlight) 82%, white);
+  --ui-highlight-tint: color-mix(in srgb, var(--ui-highlight) 12%, transparent);
+  --ui-highlight-line: color-mix(in srgb, var(--ui-highlight) 45%, transparent);
+  --neon-label: color-mix(in srgb, var(--neon) 72%, white);
   --neon-line: color-mix(in srgb, var(--neon) 45%, transparent);
   --neon-glow: color-mix(in srgb, var(--neon) 40%, transparent);
   --neon-grid: color-mix(in srgb, var(--neon) 6%, transparent);
@@ -59,7 +66,7 @@
   --mantine-color-anchor: var(--neon);
   --mantine-primary-color-filled: var(--neon);
   --mantine-primary-color-filled-hover: var(--neon);
-  --mantine-primary-color-contrast: #05070d;
+  --mantine-primary-color-contrast: var(--ui-highlight-ink);
   --mantine-color-blue-4: var(--neon);
   --mantine-color-blue-5: var(--neon);
   --mantine-color-blue-6: var(--neon);
@@ -125,18 +132,38 @@
   --code-key: var(--neon);
   --code-string: #ffb070;
   --code-mark: #e08cff;
-  --code-selection: color-mix(in srgb, var(--neon) 25%, transparent);
+  --code-selection: color-mix(in srgb, var(--ui-highlight) 28%, transparent);
 }
-:root[data-neon][data-neon-period="morning"] { --neon: #56f0d0; }
-:root[data-neon][data-neon-period="day"] { --neon: #22e6ff; }
-:root[data-neon][data-neon-period="evening"] { --neon: #c5a4ff; }
-:root[data-neon][data-neon-period="night"] { --neon: #7ab5ff; }
+:root[data-neon][data-neon-period="morning"] {
+  --neon: #56f0d0;
+  --neon-contrast: #ffb0cf;
+}
+:root[data-neon][data-neon-period="day"] {
+  --neon: #22e6ff;
+  --neon-contrast: #ffc18b;
+}
+:root[data-neon][data-neon-period="evening"] {
+  --neon: #c5a4ff;
+  --neon-contrast: #ddf797;
+}
+:root[data-neon][data-neon-period="night"] {
+  --neon: #7ab5ff;
+  --neon-contrast: #e9bbff;
+}
 
 @media (prefers-reduced-motion: no-preference) {
   :root[data-neon-period] { transition: --neon 200ms ease; }
 }
 
 [data-neon][data-mantine-color-scheme="dark"] {
+  & ::selection {
+    background: var(--ui-highlight);
+    color: var(--ui-highlight-ink);
+  }
+  & :focus-visible {
+    outline-color: var(--ui-highlight);
+  }
+
   & body {
     background:
       linear-gradient(var(--neon-grid) 1px, transparent 1px) 0 0 / 32px 32px,
@@ -150,23 +177,24 @@
   & header:not(.mantine-Modal-header) {
     background: linear-gradient(90deg, color-mix(in srgb, var(--neon) 12%, transparent), transparent 45%, rgba(166, 107, 255, 0.15));
     border-bottom-color: var(--neon) !important;
-    box-shadow: 0 0 14px rgba(34, 230, 255, 0.33);
+    box-shadow: 0 0 14px var(--neon-glow);
   }
 
   /* What names a thing keeps its letters: only buttons, whose words are ours, are in capitals. */
   & .mantine-Title-root,
-  & .mantine-Modal-title {
+  & .mantine-Modal-title,
+  & .mantine-Drawer-title {
     color: var(--neon);
     font-family: var(--mantine-font-family-monospace);
     letter-spacing: 0.04em;
-    text-shadow: 0 0 10px rgba(34, 230, 255, 0.4);
+    text-shadow: 0 0 10px var(--neon-glow);
   }
   & .mantine-Title-root[data-order="6"] {
     color: #c6a1ff;
     text-shadow: none;
   }
   & .mantine-InputWrapper-label {
-    color: #8af2ff;
+    color: var(--neon-label);
   }
 
   & .mantine-Button-root {
@@ -174,16 +202,26 @@
     text-transform: uppercase;
     font-size: calc(var(--button-fz) * 0.88);
   }
-  /* Dark on cyan. */
+  /* Dark text on bright fills. */
   & :is(.mantine-Button-root, .mantine-Badge-root, .mantine-ActionIcon-root):is([style*="primary-color-filled"], [style*="blue-filled"]):not(:disabled, [data-disabled]) {
-    color: #05070d;
+    color: var(--ui-highlight-ink);
   }
-  & .mantine-Button-root:is([data-variant="filled"], :not([data-variant])):not(:disabled, [data-disabled]) {
-    box-shadow: 0 0 16px rgba(34, 230, 255, 0.5);
+  /* A primary action, including a button with the default fill. */
+  & :is(.mantine-Button-root, .mantine-ActionIcon-root):is([data-variant="filled"], :not([data-variant])):is(
+    :not([style*="--button-bg:"], [style*="--ai-bg:"]), [style*="primary-color-filled"], [style*="blue-filled"]
+  ):not(:disabled, [data-disabled]) {
+    background-color: var(--ui-highlight);
+    color: var(--ui-highlight-ink);
+    box-shadow: 0 0 16px var(--ui-highlight-line);
+    &:hover {
+      background-color: var(--ui-highlight-hover);
+    }
   }
-  & .mantine-Button-root:is([data-variant="light"], [data-variant="default"]):not(:disabled, [data-disabled]) {
-    color: #8af2ff;
-    background: rgba(34, 230, 255, 0.08);
+  & .mantine-Button-root:is([data-variant="default"], [data-variant="light"]:is(
+    :not([style*="--button-bg:"]), [style*="primary-color-light"], [style*="blue-light"]
+  )):not(:disabled, [data-disabled]) {
+    color: var(--neon-label);
+    background: color-mix(in srgb, var(--neon) 8%, transparent);
     border: 1px solid var(--neon);
     &:hover {
       background: color-mix(in srgb, var(--neon) 20%, transparent);
@@ -201,12 +239,12 @@
 
   & .mantine-Input-input {
     background: #060a16;
-    border-color: #1d5f86;
-    border-bottom: 2px solid rgba(34, 230, 255, 0.6);
+    border-color: var(--neon-line);
+    border-bottom-width: 2px;
     &:focus,
     &:focus-within {
-      border-color: var(--neon);
-      box-shadow: 0 0 10px var(--neon-glow);
+      border-color: var(--ui-highlight);
+      box-shadow: 0 0 10px var(--ui-highlight-line);
     }
     &[data-error] {
       border-color: #ff2b4e;
@@ -214,14 +252,27 @@
   }
   & .mantine-Checkbox-input,
   & .mantine-Switch-track {
-    border-color: rgba(34, 230, 255, 0.6);
+    border-color: var(--neon-line);
+  }
+  & :is(.mantine-Checkbox-root, .mantine-Switch-root, .mantine-Radio-root, .mantine-Slider-root, .mantine-Chip-root) {
+    --mantine-primary-color-filled: var(--ui-highlight);
+  }
+  & .mantine-Checkbox-root {
+    --checkbox-icon-color: var(--ui-highlight-ink);
+  }
+  & .mantine-Radio-root {
+    --radio-icon-color: var(--ui-highlight-ink);
+  }
+  & .mantine-Switch-input:checked + .mantine-Switch-track {
+    --switch-text-color: var(--ui-highlight-ink);
+    border-color: var(--switch-bg);
   }
   & .mantine-Progress-section {
     box-shadow: 0 0 10px var(--neon-glow);
   }
 
   & .mantine-Table-table {
-    border: 1px solid #1d4f78;
+    border: 1px solid var(--neon-line);
   }
   & .mantine-Table-thead {
     background: linear-gradient(90deg, color-mix(in srgb, var(--neon) 17%, transparent), rgba(166, 107, 255, 0.13));
@@ -232,18 +283,42 @@
     letter-spacing: 0.03em;
   }
   & .mantine-Table-tbody .mantine-Table-tr:hover {
-    background: color-mix(in srgb, var(--neon) 10%, transparent);
-    box-shadow: inset 3px 0 0 var(--neon);
+    background: var(--ui-highlight-tint);
+    box-shadow: inset 3px 0 0 var(--ui-highlight);
   }
 
   & [role="tab"][aria-selected="true"] {
-    color: var(--neon-contrast);
-    border-color: var(--neon-contrast);
-    background: linear-gradient(transparent, color-mix(in srgb, var(--neon-contrast) 14%, transparent));
+    color: var(--ui-highlight);
+    border-color: var(--ui-highlight);
+    background: var(--ui-highlight-tint);
   }
-  & [aria-pressed="true"] {
-    color: var(--neon-contrast);
-    box-shadow: 0 0 10px var(--neon-glow);
+  & :is(.mantine-NavLink-root[data-active], .mantine-Accordion-control[aria-expanded="true"],
+    [role="option"]:is([aria-selected="true"], [data-combobox-selected]):not([aria-disabled="true"]),
+    .mantine-Menu-item[aria-checked="true"], .mantine-MultiSelect-pill, .mantine-TagsInput-pill) {
+    color: var(--ui-highlight);
+    background: var(--ui-highlight-tint);
+  }
+  & .mantine-NavLink-root[data-active] {
+    box-shadow: inset 2px 0 0 var(--ui-highlight);
+  }
+  & .mantine-SegmentedControl-root {
+    --sc-color: var(--ui-highlight-tint);
+    --sc-label-color: var(--ui-highlight);
+  }
+  & .mantine-SegmentedControl-indicator {
+    box-shadow: inset 0 0 0 1px var(--ui-highlight-line);
+  }
+  & .mantine-SegmentedControl-input:focus-visible + .mantine-SegmentedControl-label {
+    outline-color: var(--ui-highlight);
+  }
+  & [aria-current="page"],
+  & :is([aria-pressed="true"], .mantine-Button-root[aria-expanded="true"], .mantine-ActionIcon-root[aria-expanded="true"]):not(
+    :is(.mantine-Button-root, .mantine-ActionIcon-root):is([data-variant="filled"], :not([data-variant]))
+  ) {
+    color: var(--ui-highlight);
+  }
+  & :is([aria-pressed="true"], .mantine-Button-root[aria-expanded="true"], .mantine-ActionIcon-root[aria-expanded="true"]) {
+    box-shadow: 0 0 10px var(--ui-highlight-line);
   }
 
   & .mantine-Badge-root {
@@ -270,27 +345,39 @@
     border-color: var(--neon-line);
     border-left: 3px solid var(--neon);
   }
+  & .mantine-Paper-root[data-current-campaign] {
+    border-color: var(--ui-highlight-line);
+    border-left-color: var(--ui-highlight);
+    & .mantine-Anchor-root {
+      color: var(--ui-highlight);
+    }
+  }
+  & [aria-pressed="true"] > .mantine-Paper-root {
+    background: var(--ui-highlight-tint);
+  }
   & .mantine-Alert-root {
     border-left: 4px solid var(--alert-hue);
     box-shadow: 0 0 12px color-mix(in srgb, var(--alert-hue) 25%, transparent);
   }
-  & .mantine-Modal-content {
-    background: linear-gradient(160deg, #0d1226, #07080f 55%, #120b22);
+  & :is(.mantine-Modal-content, .mantine-Drawer-content) {
+    background: linear-gradient(160deg, color-mix(in srgb, var(--neon) 8%, var(--mantine-color-body)),
+      var(--mantine-color-body) 55%, #120b22);
     border: 1px solid var(--neon);
-    box-shadow:
-      0 0 28px rgba(34, 230, 255, 0.35),
-      0 0 70px rgba(166, 107, 255, 0.2);
+    box-shadow: 0 0 28px var(--neon-glow), 0 0 70px rgba(166, 107, 255, 0.2);
   }
-  & .mantine-Modal-header {
+  & :is(.mantine-Modal-header, .mantine-Drawer-header) {
     background: linear-gradient(90deg, color-mix(in srgb, var(--neon) 20%, transparent), rgba(166, 107, 255, 0.13), transparent), #0a0e1c;
     border-bottom: 1px solid var(--neon);
     border-left: 4px solid var(--neon);
     margin-bottom: var(--mantine-spacing-sm);
   }
   & .mantine-Menu-dropdown,
-  & .mantine-Popover-dropdown {
+  & .mantine-Popover-dropdown,
+  & .mantine-Combobox-dropdown,
+  & .mantine-Select-dropdown,
+  & .mantine-MultiSelect-dropdown {
     border: 1px solid var(--neon);
-    box-shadow: 0 0 18px rgba(34, 230, 255, 0.27);
+    box-shadow: 0 0 18px var(--neon-line);
   }
   & .mantine-Tooltip-tooltip {
     color: var(--mantine-color-text);

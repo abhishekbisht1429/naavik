@@ -2,7 +2,7 @@
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
 import { bridgeClient } from "../../api/client";
@@ -26,19 +26,22 @@ function followed(events: ReturnType<typeof event>[]): Response {
   return new Response(body, { headers: { "content-type": "text/event-stream" } });
 }
 
-function open(state: string, launch_notice: string | null, events: ReturnType<typeof event>[] = []) {
+function open(state: string, launch_notice: string | null, events: ReturnType<typeof event>[] = [], runState = experiment.state) {
   const mission = { mission: "m1", created: null, host: null, launched_with_host: null, batch_dir: null, description: null,
-                    experiment_count: 1, status: "submitting", error: null, origin: "local", submitted_from: null, now: null,
+                    experiment_count: 1, status: state === "succeeded" || state === "running" ? "submitted" : "submitting",
+                    error: null, origin: "local", submitted_from: null, now: null,
                     state, active: null, experiment_states: null, problem: null, launch_notice, attempts: [], campaign: null };
   const bridge = fakeBridge((url: URL) => {
     if (url.pathname === "/api/v1/meta") return json({ naavik_version: "0.9", api_version: 1, repository: "/r" });
     if (url.pathname === "/api/v1/annotations") return json({ warnings: [], items: [] });
     if (url.pathname === "/api/v1/missions/m1") {
-      return json({ warnings: [], mission, host: { transport: "local", name: "here" }, problem: null, experiments: [experiment], steps: [setup] });
+      return json({ warnings: [], mission, host: { transport: "local", name: "here" }, problem: null,
+        experiments: [{ ...experiment, state: runState }], steps: [setup] });
     }
     if (url.pathname === "/api/v1/missions/m1/events") {
       const types = url.searchParams.get("types") ?? "";
-      return followed(types.startsWith("mission.launch_") ? events : []);
+      return followed(events.filter((item) => types.startsWith("mission.launch_")
+        ? item.type.startsWith("mission.launch_") : item.type !== "mission.launch_progress"));
     }
     if (url.pathname.endsWith("/experiments/setup/output")) return followed([]);
     return undefined;
@@ -85,18 +88,34 @@ test("while it launches, its lines show", async () => {
 
 test("a launch that ended is folded, and shows why it failed when opened", async () => {
   open("submit_failed", null, [...LINES, event("mission.launch_ended", 3, { status: "failed", error: "pip broke" })]);
-  fireEvent.click(await screen.findByRole("button", { name: "Show", expanded: false }));
+  fireEvent.click(await screen.findByRole("button", { name: "Show launch log", expanded: false }));
   expect(screen.getByText("staging commit abc")).toBeTruthy();
   expect(screen.getByText("pip broke")).toBeTruthy();
 });
 
-test("a launch from before missions recorded it has no section", async () => {
+test("a mission shows its phases in order even without a recorded launch log", async () => {
   open("succeeded", null);
-  expect(await screen.findByText("Experiments")).toBeTruthy();
-  expect(screen.queryByRole("region", { name: "Launch" })).toBeNull();
-  const setupHeading = screen.getByText("Setup steps");
-  const experimentsHeading = screen.getByText("Experiments");
-  expect(setupHeading.compareDocumentPosition(experimentsHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Mission: m1" })).toBeTruthy();
+  const expected = ["Events", "Launch", "Setup", "Experiment Run"];
+  const headings = screen.getAllByRole("heading").map((item) => item.textContent);
+  expect(headings.filter((name) => expected.includes(name ?? ""))).toEqual(expected);
+  const launch = screen.getByRole("region", { name: "Launch" });
+  expect(within(launch).getByText("Completed")).toBeTruthy();
+  expect(within(launch).getByText("No launch log recorded")).toBeTruthy();
+});
+
+test("recorded and live event dots take focus to their mission phases", async () => {
+  open("running", null, [event("mission.submitted", 1, { experiments: [experiment.name], jobs: {} })], "running");
+  const launched = await screen.findByRole("button", { name: /Submitted 1 experiment.*Go to Launch/ });
+  fireEvent.click(launched);
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Launch" }));
+  fireEvent.click(screen.getByRole("button", { name: "Setup running. Go to Setup" }));
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Setup" }));
+  fireEvent.click(screen.getByRole("button", { name: "Experiments running. Go to Experiment Run" }));
+  const run = screen.getByRole("region", { name: "Experiment Run" });
+  expect(document.activeElement).toBe(run);
+  expect(within(run).getByText("Running")).toBeTruthy();
+  expect(within(run).getByText("1 total · 1 running")).toBeTruthy();
 });
 
 test("a step's output opens on the page", async () => {

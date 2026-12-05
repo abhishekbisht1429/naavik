@@ -40,13 +40,16 @@ test("a mission leads to its experiment: progress, output and config", async ({ 
   await page.goto(new URL("/missions", address).toString());
   await page.getByRole("link", { name: mission }).click();
   await expect(page).toHaveURL(new RegExp(`/missions/${mission}$`));
+  await expect(page.getByRole("heading", { name: `Mission: ${mission}` })).toBeVisible();
+  await page.getByRole("button", { name: /Submitted .* Go to Launch/ }).click();
+  await expect(page.getByRole("region", { name: "Launch" })).toBeFocused();
   await page.getByRole("link", { name: experiment }).click();
   await expect(page.getByRole("heading", { name: experiment })).toBeVisible();
   await expect(page.getByText("iteration 12 of 100")).toBeVisible();
   // Its output is in its Logs tab.
   await page.getByRole("tab", { name: "Logs" }).click();
   await expect(page.locator(".xterm-rows")).toContainText("hello from the experiment");
-  await page.getByRole("button", { name: "Config" }).click();
+  await page.getByRole("button", { name: "View config" }).click();
   await expect(page.locator("pre")).toContainText("# written by the end-to-end test");
   expect(errors).toEqual([]);
 });
@@ -83,7 +86,7 @@ test("a long experiment action does not clip its State badge", async ({ page }) 
   await page.goto(address);
   await page.setViewportSize({ width: 760, height: 600 });
   await page.goto(new URL("/operations", address).toString());
-  const table = page.getByRole("table", { name: "Operations" });
+  const table = page.getByRole("table", { name: "Action history" });
   await expect(table.getByRole("link", { name: "Open experiment run/demo/000" })).toBeVisible();
   const badge = table.getByText("succeeded");
   await expect(badge).toBeVisible();

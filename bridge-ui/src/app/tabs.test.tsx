@@ -155,14 +155,14 @@ test("the open tabs are there again after a reload, and an address from outside 
   expect(showing()).toBe("Hosts");
   await router.navigate({ to: "/operations" });
   await waitFor(() =>
-    expect(titles()).toEqual(["Hosts", "Operations", "Comparisons"]),
+    expect(titles()).toEqual(["Hosts", "Action history", "Comparisons"]),
   );
-  expect(showing()).toBe("Operations");
+  expect(showing()).toBe("Action history");
   await router.navigate({ href: "/comparisons" });
   await waitFor(() => expect(showing()).toBe("Comparisons"));
   expect(titles()).toHaveLength(3);
   router.history.back();
-  await waitFor(() => expect(showing()).toBe("Operations"));
+  await waitFor(() => expect(showing()).toBe("Action history"));
   expect(titles()).toHaveLength(3);
 }, 15_000);
 
@@ -186,14 +186,14 @@ test("a tab's menu opens on a right click, not on the click that selects the tab
   expect(await screen.findByText("Close others")).toBeTruthy();
 });
 
-test("hosts dock on the left and launches dock on the right", async () => {
+test("Hosts dock on the left and Action history and Launches share the top right", async () => {
   renderAt("/comparisons");
   const left = within(await screen.findByRole("navigation", { name: "left tool windows" })).getAllByRole("button");
   expect(left.map((button) => button.getAttribute("aria-label"))).toEqual(["Campaigns", "Components", "Hosts", "Project settings"]);
   expect(left[2]!.parentElement).not.toBe(left[0]!.parentElement);
   const right = within(screen.getByRole("navigation", { name: "right tool windows" })).getAllByRole("button");
-  expect(right.map((button) => button.getAttribute("aria-label"))).toEqual(["Operations", "Launches"]);
-  expect(right[1]!.parentElement).not.toBe(right[0]!.parentElement);
+  expect(right.map((button) => button.getAttribute("aria-label"))).toEqual(["Action history", "Launches"]);
+  expect(right[1]!.parentElement).toBe(right[0]!.parentElement);
   fireEvent.click(left[2]!);
   expect(await screen.findByRole("region", { name: "Hosts" })).toBeTruthy();
   fireEvent.click(left[0]!);

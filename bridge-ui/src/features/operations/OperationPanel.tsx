@@ -5,6 +5,7 @@ import { Alert, Button, Code, Group, List, Stack, Text, Title } from "@mantine/c
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { markChanged, useCancelOperation, useDomain, useStream } from "../../api/hooks";
 import { streamUrl } from "../../api/stream";
 import { ErrorPanel } from "../../ui/ErrorPanel";
@@ -177,6 +178,7 @@ export function OperationPanel({ operation, onSucceeded }: {
               <Button
                 color="red"
                 variant="light"
+                leftSection={<ActionGlyph action="cancel" />}
                 onClick={() => cancel.mutate(operation)}
                 loading={cancel.isPending}
                 disabled={data.cancel_requested}

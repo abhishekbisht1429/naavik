@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
@@ -119,7 +120,7 @@ export function SessionList({ files, campaign }: { files: ConfigFile[]; campaign
       <Group gap="xs" wrap="nowrap">
         <TextInput size="xs" placeholder="filter by name" aria-label="Filter sessions" value={filter}
           onChange={(event) => setFilter(event.currentTarget.value)} style={{ flex: 1 }} />
-        <Button size="xs" variant="light" onClick={() => setCreating(true)}>
+        <Button size="xs" variant="light" leftSection={<ActionGlyph action="insert" />} onClick={() => setCreating(true)}>
           New session
         </Button>
       </Group>
@@ -161,7 +162,7 @@ export function SessionList({ files, campaign }: { files: ConfigFile[]; campaign
                 </Group>
                 <AnchorLink to="/mission-files/new" search={{ from: session.path }} size="xs" c="dimmed"
                   aria-label={`New mission from ${session.path}`}>
-                  mission
+                  <Group component="span" gap={4} wrap="nowrap"><ActionGlyph action="newMission" size={12} />mission</Group>
                 </AnchorLink>
               </Group>
             ))}

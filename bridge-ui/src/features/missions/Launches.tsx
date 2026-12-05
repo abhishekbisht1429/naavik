@@ -1,5 +1,4 @@
 import { Accordion, Button, Divider, Group, Paper, Stack, Text, Tooltip } from "@mantine/core";
-import { Fragment } from "react";
 
 import { usePaged } from "../../api/hooks";
 import type { Model } from "../../api/models";
@@ -7,7 +6,7 @@ import { columnsOf, DataTable } from "../../ui/DataTable";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago, at } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
-import { StateBadge } from "../../ui/StateBadge";
+import { StateBadge, stateLabel } from "../../ui/StateBadge";
 import { REFRESH_MS } from "./MissionsPage";
 
 /** How often the launches' states are asked of their hosts: when one is
@@ -16,7 +15,34 @@ const IDLE_REFRESH_MS = 60_000;
 
 type Mission = Model<"Mission">;
 
-const LAUNCH_STATES = [[true, "Running or queued"], [null, "State not known"], [false, "Not running"]] as const;
+const UNKNOWN = "State not known";
+const ACTIVE = "Running or queued";
+const CAMPAIGN_GROUPS = [[true, ACTIVE], [null, UNKNOWN], [false, "Not running"]] as const;
+const STATE_ORDER = ["Running", "Launching", "Queued", ACTIVE, "Failed", "Completed"];
+
+function globalState(launch: Mission, live: Mission | undefined): string {
+  const state = live?.state ?? launch.state;
+  if (!state) return (live?.active ?? launch.active) ? ACTIVE : UNKNOWN;
+  if (["succeeded", "done", "completed"].includes(state)) return "Completed";
+  if (state === "submit_failed" || state.startsWith("failed")) return "Failed";
+  const label = stateLabel(state);
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+function byState(launches: Mission[], live: Map<string, Mission>) {
+  const groups = new Map<string, Mission[]>();
+  for (const launch of launches) {
+    const state = globalState(launch, live.get(launch.mission));
+    const group = groups.get(state);
+    if (group) group.push(launch);
+    else groups.set(state, [launch]);
+  }
+  const priority = (state: string) => {
+    const index = STATE_ORDER.indexOf(state);
+    return index >= 0 ? index : STATE_ORDER.length + Number(state === UNKNOWN);
+  };
+  return [...groups].sort(([a], [b]) => priority(a) - priority(b) || a.localeCompare(b));
+}
 
 /** A current launch ID is its manifest name followed by a UTC timestamp and digest.
  * Older or custom IDs are shown under their full identity. */
@@ -64,12 +90,12 @@ function LaunchLink({ mission }: { mission: string }) {
   );
 }
 
-type LaunchGroup = { title: string; launches: Mission[]; live: Map<string, Mission>; asking: boolean };
+type LaunchRows = { launches: Mission[]; live: Map<string, Mission>; asking: boolean };
+type LaunchGroup = LaunchRows & { title: string };
 
-function CompactLaunches({ title, launches, live, asking }: LaunchGroup) {
+function CompactLaunches({ launches, live, asking }: LaunchRows) {
   return (
-    <Stack gap={4} component="section" aria-label={title}>
-      <Divider label={`${title} (${launches.length})`} labelPosition="left" />
+    <Stack gap={4}>
       {launches.map((launch) => {
         const details = [
           ago(launch.created) || "time not known",
@@ -88,6 +114,25 @@ function CompactLaunches({ title, launches, live, asking }: LaunchGroup) {
       })}
     </Stack>
   );
+}
+
+function GlobalLaunches({ launches, live, asking }: LaunchRows) {
+  return byState(launches, live).map(([state, rows]) => (
+    <Stack key={state} gap={4} component="section" aria-label={state}>
+      <Divider label={`${state} (${rows.length})`} labelPosition="left" />
+      <Accordion multiple>
+        {byMission(rows).map(({ key, name, campaign, launches }) => (
+          <Accordion.Item key={key} value={key}>
+            <Accordion.Control>
+              <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>{name} ({launches.length})</Text>
+              {campaign && <Text size="xs" c="dimmed">{campaign}</Text>}
+            </Accordion.Control>
+            <Accordion.Panel><CompactLaunches launches={launches} live={live} asking={asking} /></Accordion.Panel>
+          </Accordion.Item>
+        ))}
+      </Accordion>
+    </Stack>
+  ));
 }
 
 function LaunchTable({ title, launches, live, asking }: LaunchGroup) {
@@ -119,8 +164,8 @@ function LaunchTable({ title, launches, live, asking }: LaunchGroup) {
   );
 }
 
-/** Launches for one campaign or the whole workspace, newest first. First show the receipts, then,
- * as their hosts answer, those queued or running apart from the others. */
+/** Launches for one campaign or the whole workspace, newest first. Live status
+ * can move a launch to a different group once its host answers. */
 export function Launches({ campaign }: { campaign?: string }) {
   const query = campaign === undefined ? {} : { campaign };
   const missions = usePaged("/api/v1/missions", { params: { query } }, { refetchInterval: REFRESH_MS });
@@ -131,35 +176,20 @@ export function Launches({ campaign }: { campaign?: string }) {
   const rows = [...new Map(missions.items.map((row) => [row.mission, row])).values()];
   const live = new Map(states.items.map((item) => [item.mission, item]));
   const asking = states.isFetching;
-  const GroupView = campaign === undefined ? CompactLaunches : LaunchTable;
-  const table = (title: string, launches: Mission[]) =>
-    launches.length > 0 && <GroupView title={title} launches={launches} live={live} asking={asking} />;
-  const byState = (items: Mission[]) => LAUNCH_STATES.map(([active, title]) =>
-    <Fragment key={title}>{table(title, items.filter((row) =>
-      (live.get(row.mission)?.active ?? row.active ?? null) === active))}</Fragment>);
-  const groups = campaign === undefined ? byMission(rows) : null;
+  const global = campaign === undefined;
   return (
-    <Stack gap="lg" aria-label={groups ? "Global launches" : "Launched from this campaign"}>
+    <Stack gap="lg" aria-label={global ? "Global launches" : "Launched from this campaign"}>
       {states.error && <ErrorPanel error={states.error} title="The states cannot be read" />}
       {missions.isPending && <Text size="sm" c="dimmed">reading the launches…</Text>}
       {!missions.isPending && rows.length === 0 && (
         <Text size="sm" c="dimmed">
-          {groups ? "no launches yet" : "nothing launched from this campaign yet"}
+          {global ? "no launches yet" : "nothing launched from this campaign yet"}
         </Text>
       )}
-      {groups ? (
-        <Accordion multiple>
-          {groups.map(({ key, name, campaign: source, launches }) => (
-            <Accordion.Item key={key} value={key}>
-              <Accordion.Control>
-                <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>{name} ({launches.length})</Text>
-                {source && <Text size="xs" c="dimmed">{source}</Text>}
-              </Accordion.Control>
-              <Accordion.Panel><Stack gap="sm">{byState(launches)}</Stack></Accordion.Panel>
-            </Accordion.Item>
-          ))}
-        </Accordion>
-      ) : byState(rows)}
+      {global ? <GlobalLaunches launches={rows} live={live} asking={asking} /> : CAMPAIGN_GROUPS.map(([active, title]) => {
+        const launches = rows.filter((row) => (live.get(row.mission)?.active ?? row.active ?? null) === active);
+        return launches.length ? <LaunchTable key={title} title={title} launches={launches} live={live} asking={asking} /> : null;
+      })}
       {missions.hasNextPage && (
         <Button variant="light" size="xs" w="fit-content" loading={missions.isFetchingNextPage}
           onClick={() => {

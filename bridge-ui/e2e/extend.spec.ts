@@ -20,9 +20,12 @@ test("a mission's chain, and extending it", async ({ page }) => {
   await page.goto(address);
   await page.goto(new URL("/missions", address).toString());
   await page.getByRole("link", { name: next }).click();
+  await page.getByRole("button", { name: "Mission dependencies" }).click();
   await expect(page.getByText("Runs after", { exact: true })).toBeVisible();
   await expect(page.getByText("(they had ended when it was launched)")).toBeVisible();
   await page.getByRole("link", { name: mission }).click();
+  const dependencies = page.getByRole("button", { name: "Mission dependencies" });
+  if ((await dependencies.getAttribute("aria-expanded")) === "false") await dependencies.click();
   await expect(page.getByText("Runs after it")).toBeVisible();
   await expect(page.getByRole("link", { name: next })).toBeVisible();
 

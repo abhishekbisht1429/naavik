@@ -4,6 +4,7 @@
 import { Alert, Checkbox, Group, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain } from "../../api/hooks";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { at } from "../../ui/format";
@@ -85,6 +86,7 @@ export function ExperimentRuns({
                   disabled={picked.length < 2}
                   variant="light"
                   size="xs"
+                  leftSection={<ActionGlyph action="compare" />}
                 >
                   Compare
                 </ButtonLink>

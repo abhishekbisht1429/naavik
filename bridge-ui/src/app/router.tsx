@@ -81,8 +81,12 @@ const annotated = createRoute({
 const mission = createRoute({
   getParentRoute: () => root,
   path: "/missions/$mission", staticData: { title: ({ params }) => `Mission · ${params.mission}`, kind: "mission" },
+  validateSearch: (search: Record<string, unknown>): { setup?: string } => ({
+    setup: typeof search.setup === "string" && search.setup ? search.setup : undefined,
+  }),
   component: function Mission() {
-    return <MissionPage mission={mission.useParams().mission} />;
+    const { mission: name } = mission.useParams();
+    return <MissionPage key={name} mission={name} openSetup={mission.useSearch().setup} />;
   },
 });
 
@@ -185,7 +189,7 @@ const hostSettings = createRoute({
   },
 });
 
-const operations = createRoute({ getParentRoute: () => root, path: "/operations", staticData: { title: () => "Operations", kind: "operations" }, component: OperationsPage });
+const operations = createRoute({ getParentRoute: () => root, path: "/operations", staticData: { title: () => "Action history", kind: "operations" }, component: OperationsPage });
 
 const operation = createRoute({
   getParentRoute: () => root,
@@ -222,13 +226,13 @@ const session = createRoute({
 });
 
 // As /configs: the list is the index, so a splat is always a file.
-const missionFiles = createRoute({ getParentRoute: () => root, path: "/mission-files", staticData: { title: () => "Mission files", kind: "mission-files" } });
+const missionFiles = createRoute({ getParentRoute: () => root, path: "/mission-files", staticData: { title: () => "Mission configs", kind: "mission-files" } });
 
-const missionFileList = createRoute({ getParentRoute: () => missionFiles, path: "/", staticData: { title: () => "Mission files", kind: "mission-files" }, component: MissionFilesPage });
+const missionFileList = createRoute({ getParentRoute: () => missionFiles, path: "/", staticData: { title: () => "Mission configs", kind: "mission-files" }, component: MissionFilesPage });
 
 const newMissionFile = createRoute({
   getParentRoute: () => missionFiles,
-  path: "new", staticData: { title: () => "New mission", kind: "new-mission" },
+  path: "new", staticData: { title: () => "New mission config", kind: "new-mission" },
   // `analyse` and `picks` (experiment -> iterations): a new analysis
   // mission over another mission's checkpoints, previewed first for `host`
   // (the one it was launched with). Picks of any other shape are kept as
@@ -246,7 +250,7 @@ const newMissionFile = createRoute({
 
 const missionFile = createRoute({
   getParentRoute: () => missionFiles,
-  path: "$", staticData: { title: ({ params }) => `Mission file · ${params._splat}`, kind: "mission-file" },
+  path: "$", staticData: { title: ({ params }) => `Mission config · ${params._splat}`, kind: "mission-file" },
   component: function MissionFile() {
     const path = missionFile.useParams()._splat ?? "";
     return <MissionFilePage key={path} path={path} />;

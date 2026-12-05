@@ -8,17 +8,18 @@ import { useState } from "react";
 import { NOT_FOUND_RETRY_MS, useDomain, useStream } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { streamUrl } from "../../api/stream";
+import { ActionGlyph } from "../../ui/actionIcons";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { valueText } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
-import { StateBadge } from "../../ui/StateBadge";
+import { StateBadge, stateLabel } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";
 import { isActive } from "../missions/status";
 import { REFRESH_MS } from "../missions/MissionsPage";
 import { foldLive, LIVE_TYPES, type Metrics, NOT_LIVE, valueNames } from "./live";
 import { LivePanel } from "./LivePanel";
-import { RUN, StageLogs, stageLabel, Stages, stagesOf } from "./stages";
+import { Output, stageLabel } from "./stages";
 import { ExperimentRuns } from "../runs/MissionRuns";
 import { AnnotationBar } from "../annotations/Annotations";
 
@@ -84,63 +85,69 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
   );
   // Null until chosen: the page opens on what matters in its state.
   const [tab, setTab] = useState<string | null>(null);
-  const [stage, setStage] = useState<string | null>(null);
   const [configShown, setConfigShown] = useState(false);
-  const openLog = (name: string) => {
-    setStage(name);
-    setTab("logs");
-  };
   return (
     <Loading query={detail}>
       {(data) => {
         const row = data.experiment;
-        const stages = stagesOf(data);
         const succeeded = row.state === "done";
         const endedUnstarted = !isActive(row) && !succeeded && live.error?.code === "not_found";
         // Said once: in the panel below when it ended before its session.
         const said = endedUnstarted ? null : (row.waiting ?? row.detail);
         const facts = [row.attempt != null && `attempt ${row.attempt}`, row.values, said].filter(Boolean);
+        const noRun = row.blocked_by
+          ? `It never started: ${row.blocked_by} did not complete.`
+          : data.attempts.length === 0 ? "No run log yet." : null;
         return (
           <Stack>
             <AnchorLink to="/missions/$mission" params={{ mission }} size="sm" ff="monospace">
               ← {mission}
             </AnchorLink>
-            <Group justify="space-between" align="flex-start">
-              <Stack gap={4}>
-                <Group gap="sm">
-                  <Title order={3} ff="monospace">
-                    {row.name}
-                  </Title>
-                  <StateBadge state={row.state} />
-                  <AnnotationBar target={{ mission, experiment }} compact />
-                </Group>
-                <Text size="sm" c="dimmed">
-                  on <b>{data.host.name}</b>
-                  {facts.map((fact) => ` · ${fact}`)}
-                </Text>
-              </Stack>
-              <Button variant="light" size="xs" onClick={() => setConfigShown(true)}>
-                Config
+            <Stack gap={4} align="flex-start">
+              <Group gap="sm">
+                <Title order={3} ff="monospace">
+                  {row.name}
+                </Title>
+                <StateBadge state={row.state} />
+                <AnnotationBar target={{ mission, experiment }} compact />
+              </Group>
+              <Text size="sm" c="dimmed">
+                on <b>{data.host.name}</b>
+                {facts.map((fact) => ` · ${fact}`)}
+              </Text>
+              <Button variant="transparent" size="compact-xs" px={0} leftSection={<ActionGlyph action="viewConfig" />}
+                onClick={() => setConfigShown(true)}>
+                View config
               </Button>
-            </Group>
+            </Stack>
             {data.warnings.map((warning) => (
               <Text key={warning} size="sm" c="yellow">
                 {warning}
               </Text>
             ))}
-            <Stages stages={stages} onOpen={openLog} />
+            {row.blocked_by && (
+              <Group gap="xs">
+                <Text size="sm">Blocked by {stageLabel(row.blocked_by)}</Text>
+                <AnchorLink to="/missions/$mission" params={{ mission }} search={{ setup: row.blocked_by }} size="sm">
+                  View setup log
+                </AnchorLink>
+              </Group>
+            )}
+            {data.steps.some(({ step }) => step.name !== row.blocked_by) && (
+              <Group gap="xs" role="group" aria-label="Setup prerequisites">
+                <Text size="sm" c="dimmed">Setup prerequisites</Text>
+                {data.steps.filter(({ step }) => step.name !== row.blocked_by).map(({ step }) => (
+                  <AnchorLink key={step.name} to="/missions/$mission" params={{ mission }} search={{ setup: step.name }} size="sm">
+                    {stageLabel(step.name)} · {stateLabel(step.state)}
+                  </AnchorLink>
+                ))}
+              </Group>
+            )}
             <LivePanel
               live={live}
               retrySeconds={NOT_FOUND_RETRY_MS / 1000}
               ended={isActive(row) ? null : [row.state, row.detail].filter(Boolean).join(": ")}
               succeeded={succeeded}
-              action={
-                row.blocked_by && (
-                  <Button variant="light" color="red" size="xs" onClick={() => openLog(row.blocked_by!)}>
-                    Show {row.blocked_by} log
-                  </Button>
-                )
-              }
             />
             <Tabs value={tab ?? (endedUnstarted || row.blocked_by ? "logs" : "metrics")} onChange={setTab} keepMounted={false}>
               <Tabs.List>
@@ -162,13 +169,9 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
               </Tabs.Panel>
               <Tabs.Panel value="logs" pt="sm">
                 {/* Read only while this tab shows. */}
-                <StageLogs
-                  mission={mission}
-                  experiment={experiment}
-                  stages={stages}
-                  shown={stage ?? row.blocked_by ?? RUN}
-                  onShow={setStage}
-                />
+                {noRun ? <Text size="sm" c="dimmed">{noRun}</Text> : (
+                  <Output mission={mission} name={experiment} attempts={data.attempts} />
+                )}
               </Tabs.Panel>
               <Tabs.Panel value="attempts" pt="sm">
                 <Stack>

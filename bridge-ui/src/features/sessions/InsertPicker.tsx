@@ -13,6 +13,7 @@ import { CATEGORY_COLOURS } from "../../ui/theme";
 import { type Origin, useOriginNames } from "../components/origins";
 import { useEffect, useMemo, useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain } from "../../api/hooks";
 import type { CatalogComponent } from "../configs/catalog";
 import { freeInstanceName, freeSuffix, InstanceNameField, instanceName, instanceNameProblem } from "../configs/InstanceName";
@@ -50,7 +51,7 @@ function ComponentCard({ component, chosen, onChoose, onInsert }: {
   const category = categoryOf(component.kind) ?? "resource";
   return (
     <UnstyledButton onClick={onChoose} onDoubleClick={onInsert} aria-label={component.name} aria-pressed={chosen}>
-      <Paper withBorder p="xs" h="100%" style={{ borderColor: chosen ? `var(--mantine-color-${COLOUR[category]}-5)` : undefined,
+      <Paper withBorder p="xs" h="100%" style={{ borderColor: chosen ? `var(--neon-contrast, var(--mantine-color-${COLOUR[category]}-5))` : undefined,
         borderWidth: chosen ? 2 : 1 }}>
         <Text size="sm" ff="monospace" fw={600} style={{ overflowWrap: "anywhere" }}>{component.name}</Text>
         <Text size="xs" c="dimmed" lineClamp={3} mt={4}>{component.summary ?? ""}</Text>
@@ -65,7 +66,7 @@ function FileCard({ path, chosen, included, onChoose, onInsert }: {
   const components = useSharedComponents(path);
   return (
     <UnstyledButton onClick={onChoose} onDoubleClick={included ? undefined : onInsert} aria-label={path} aria-pressed={chosen}>
-      <Paper withBorder p="xs" h="100%" style={{ borderColor: chosen ? "var(--mantine-color-cyan-5)" : undefined, borderWidth: chosen ? 2 : 1,
+      <Paper withBorder p="xs" h="100%" style={{ borderColor: chosen ? "var(--neon-contrast, var(--mantine-color-cyan-5))" : undefined, borderWidth: chosen ? 2 : 1,
         opacity: included ? 0.6 : 1 }}>
         <Text size="sm" ff="monospace" fw={600} truncate>{path.split("/").at(-1)}</Text>
         <Text size="xs" c="dimmed" truncate>{path}</Text>
@@ -240,7 +241,7 @@ export function InsertPicker({ opened, catalog, components, only, shared, includ
         </Group>
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>Cancel</Button>
-          <Button onClick={insert} disabled={!fits}>Insert</Button>
+          <Button leftSection={<ActionGlyph action="insert" />} onClick={insert} disabled={!fits}>Insert</Button>
         </Group>
       </Stack>
     </Modal>

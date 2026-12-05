@@ -124,7 +124,8 @@ test("a mission's page stars, tags and notes it, and groups its failures when as
         experiments: [{ experiment: "run/seeds/001", attempt: 1, state: "failed (exit 137)", detail: "see logs/run/1_1.out", error: null }] },
     ],
   });
-  fireEvent.click(await screen.findByRole("button", { name: "Tags and note" }));
+  fireEvent.click(await screen.findByText("More actions"));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit mission annotations" }));
   const bar = await screen.findByLabelText(`Annotations of ${MISSION}`);
   fireEvent.click(within(bar).getByRole("button", { name: `Star ${MISSION}` }));
   await waitFor(() => expect(within(bar).getByRole("button", { name: `Unstar ${MISSION}` })).toBeTruthy());
@@ -144,22 +145,22 @@ test("a mission's page stars, tags and notes it, and groups its failures when as
     { target: { mission: MISSION }, kind: "note", value: "try a smaller batch", present: true },
     { target: { mission: MISSION }, kind: "tag", value: "oom", present: false },
   ]);
+  fireEvent.click(screen.getByRole("button", { name: "Close mission annotations" }));
   const experiments = screen.getByRole("table", { name: "Experiments" });
   expect(within(experiments).getByRole("button", { name: `Star ${MISSION} run/seeds/000` })).toBeTruthy();
 
   expect(bridge.asked.some((url) => url.pathname.endsWith("/failures"))).toBe(false);      // read only when asked
-  fireEvent.click(screen.getByRole("button", { name: "Failures" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Group failures" }));
-  const groups = await screen.findByLabelText("Failures", { selector: "[aria-label]" });
+  const run = screen.getByRole("region", { name: "Experiment Run" });
+  fireEvent.click(within(run).getByRole("button", { name: "Common errors" }));
+  const groups = await within(run).findByLabelText("Experiment error groups", { selector: "[aria-label]" });
   expect(within(groups).getByText("RuntimeError: CUDA out of memory. Tried to allocate <n> GiB")).toBeTruthy();
   expect(within(groups).getByText("failed (exit 137)")).toBeTruthy();
   // A closed panel is rendered as React's hidden Activity, at idle priority: waited for.
   expect((await within(groups).findByLabelText("An example error: RuntimeError: CUDA out of memory. Tried to allocate <n> GiB", { selector: "pre" })).textContent).toBe(error);
 });
 
-test("a mission without failures says so", async () => {
+test("an empty result from common errors is explained", async () => {
   missionPage(annotationStore([]), { warnings: [], mission: MISSION, problem: null, groups: [] });
-  fireEvent.click(await screen.findByRole("button", { name: "Failures" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Group failures" }));
-  expect(await screen.findByText("no experiment failed")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Common errors" }));
+  expect(await screen.findByText("No experiment errors reported")).toBeTruthy();
 });

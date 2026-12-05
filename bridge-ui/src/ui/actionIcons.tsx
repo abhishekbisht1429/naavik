@@ -1,0 +1,29 @@
+import {
+  IconArrowBackUp, IconArrowForwardUp, IconClockPlus, IconDeviceFloppy, IconDownload, IconFilePlus, IconFileText,
+  IconGitCompare, IconPlayerPlay, IconPlayerStop, IconPlus, IconRefresh, IconRestore, IconRocket,
+  IconSettings, type IconProps,
+} from "@tabler/icons-react";
+
+export const actionIcons = {
+  launch: IconRocket,
+  insert: IconPlus,
+  newMission: IconFilePlus,
+  viewConfig: IconFileText,
+  resume: IconPlayerPlay,
+  extend: IconClockPlus,
+  cancel: IconPlayerStop,
+  fetch: IconDownload,
+  sync: IconRefresh,
+  compare: IconGitCompare,
+  save: IconDeviceFloppy,
+  undo: IconArrowBackUp,
+  redo: IconArrowForwardUp,
+  resetLayout: IconRestore,
+  settings: IconSettings,
+};
+
+/** The surrounding control supplies the action's accessible name. */
+export function ActionGlyph({ action, size = 14, ...props }: IconProps & { action: keyof typeof actionIcons }) {
+  const Icon = actionIcons[action];
+  return <Icon size={size} {...props} aria-hidden />;
+}
