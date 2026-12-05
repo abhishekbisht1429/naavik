@@ -52,7 +52,8 @@ export interface paths {
         };
         /**
          * Mission Status
-         * @description A mission's experiments and setup steps, read on its host and queue.
+         * @description A mission's experiments and setup steps; with `setup_stages`, also their stage progress and
+         *     what each login-node step did with the jobs held for it.
          */
         get: operations["mission_status_api_v1_missions__mission__get"];
         put?: never;
@@ -95,6 +96,46 @@ export interface paths {
          * @description The mission's own events, as launch, resume and cancel write them.
          */
         get: operations["mission_events_snapshot_api_v1_missions__mission__events_snapshot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/missions/{mission}/steps/{step}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Setup Step Events
+         * @description A setup or data preparation step's structured events, read on its host.
+         */
+        get: operations["setup_step_events_api_v1_missions__mission__steps__step__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/missions/{mission}/steps/{step}/events/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Setup Step Events Snapshot
+         * @description A setup or data preparation step's structured events, read on its host.
+         */
+        get: operations["setup_step_events_snapshot_api_v1_missions__mission__steps__step__events_snapshot_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3372,6 +3413,14 @@ export interface components {
             experiments: components["schemas"]["ExperimentState"][];
             /** Steps */
             steps: components["schemas"]["ExperimentState"][];
+            /** Setup Stages */
+            setup_stages: {
+                [key: string]: components["schemas"]["StepStageProgress"][];
+            };
+            /** Setup Releases */
+            setup_releases: {
+                [key: string]: components["schemas"]["StepRelease"];
+            };
         };
         /**
          * NewCampaign
@@ -3771,6 +3820,19 @@ export interface components {
             relation: string;
             /** At */
             at: (string | number)[] | null;
+        };
+        /**
+         * ReleasedJob
+         * @description One held job, as the step's `step.released` says: whether its
+         *     scheduler did what was asked, in the scheduler's own words.
+         */
+        ReleasedJob: {
+            /** Job Ref */
+            job_ref: string;
+            /** Ok */
+            ok: boolean;
+            /** Said */
+            said: string;
         };
         /**
          * ResolvedView
@@ -4456,6 +4518,49 @@ export interface components {
             missing: number;
         };
         /**
+         * StepRelease
+         * @description What a step on the login node did with the jobs held for it, from its
+         *     latest execution's `step.released`: `release` when it succeeded,
+         *     `cancel` otherwise.
+         */
+        StepRelease: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "release" | "cancel";
+            /** At */
+            at: string;
+            /** Jobs */
+            jobs: components["schemas"]["ReleasedJob"][];
+        };
+        /**
+         * StepStage
+         * @description The stages a step goes through, in the order they can come.
+         * @enum {string}
+         */
+        StepStage: "wait_for_lease" | "create_environment" | "install_requirements" | "check_requirements" | "preflight" | "prepare_data" | "mark_ready";
+        /**
+         * StepStageProgress
+         * @description A stage from the step's plan, with evidence from its latest execution.
+         */
+        StepStageProgress: {
+            stage: components["schemas"]["StepStage"];
+            /** Label */
+            label: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "running" | "done" | "failed" | "stopped" | "blocked" | "unknown";
+            /** Started At */
+            started_at: string | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** Seconds */
+            seconds: number | null;
+        };
+        /**
          * StreamSnapshot
          * @description Where a stream stands (`naavik.events.Snapshot`): the last event of
          *     each type, whether its writer closed it (and how) or is gone, and the
@@ -4702,7 +4807,9 @@ export interface operations {
     };
     mission_status_api_v1_missions__mission__get: {
         parameters: {
-            query?: never;
+            query?: {
+                setup_stages?: boolean;
+            };
             header?: never;
             path: {
                 mission: string;
@@ -4774,6 +4881,76 @@ export interface operations {
             header?: never;
             path: {
                 mission: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamSnapshot"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    setup_step_events_api_v1_missions__mission__steps__step__events_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                types?: string | null;
+                follow?: boolean;
+            };
+            header?: {
+                "Last-Event-ID"?: string | null;
+            };
+            path: {
+                mission: string;
+                step: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description server-sent events: `events` messages (`{events, reset}`); not following, `end` once caught up */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    setup_step_events_snapshot_api_v1_missions__mission__steps__step__events_snapshot_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mission: string;
+                step: string;
             };
             cookie?: never;
         };

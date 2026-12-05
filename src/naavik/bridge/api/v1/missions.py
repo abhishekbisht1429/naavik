@@ -20,6 +20,7 @@ from naavik.bridge.api.v1.routing import (
     StreamFrom,
     domain_stream,
 )
+from naavik.launcher.services.step_progress import StepRelease, StepStageProgress
 
 router = APIRouter(tags=["missions"])
 
@@ -115,6 +116,10 @@ class MissionStatus(Reported):
     problem: str | None
     experiments: list[ExperimentState]
     steps: list[ExperimentState]
+    #: The requested stages, in core execution order, indexed by setup step name.
+    setup_stages: dict[str, list[StepStageProgress]] = Field(default_factory=dict)
+    #: What each step on the login node did with the jobs held for it (`step.released`), by step name.
+    setup_releases: dict[str, StepRelease] = Field(default_factory=dict)
 
 
 class Attempt(FromDomain):
@@ -179,11 +184,12 @@ def list_missions(since: str | None = None, name: str | None = None, live: bool 
 
 
 @domain_route(router, "/missions/{mission}", MissionStatus)
-def mission_status(mission: str, reading: Reading = Depends()):
-    """A mission's experiments and setup steps, read on its host and queue."""
+def mission_status(mission: str, setup_stages: bool = False, reading: Reading = Depends()):
+    """A mission's experiments and setup steps; with `setup_stages`, also their stage progress and
+    what each login-node step did with the jobs held for it."""
     from naavik.launcher.actions.listing import mission_status as status
 
-    return status(mission, **reading.arguments)
+    return status(mission, setup_stages=setup_stages, **reading.arguments)
 
 
 #: An experiment's routes: `/missions/MISSION/experiments/JOB/RECIPE/NNN`.
@@ -199,6 +205,14 @@ def mission_events(mission: str):
     from naavik.launcher.actions.listing import mission_events as events
 
     return events(mission, receipts_dir=None)
+
+
+@domain_stream(router, "/missions/{mission}/steps/{step}/events")
+def setup_step_events(mission: str, step: str, reading: Reading = Depends()):
+    """A setup or data preparation step's structured events, read on its host."""
+    from naavik.launcher.actions.listing import setup_step_events as events
+
+    return events(mission, step, **reading.arguments)
 
 
 @domain_stream(router, f"{EXPERIMENT}/events")

@@ -180,7 +180,7 @@
           "missions"
         ],
         "summary": "Mission Status",
-        "description": "A mission's experiments and setup steps, read on its host and queue.",
+        "description": "A mission's experiments and setup steps; with `setup_stages`, also their stage progress and\nwhat each login-node step did with the jobs held for it.",
         "operationId": "mission_status_api_v1_missions__mission__get",
         "parameters": [
           {
@@ -190,6 +190,16 @@
             "schema": {
               "type": "string",
               "title": "Mission"
+            }
+          },
+          {
+            "name": "setup_stages",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Setup Stages"
             }
           }
         ],
@@ -330,6 +340,164 @@
             "schema": {
               "type": "string",
               "title": "Mission"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamSnapshot"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/missions/{mission}/steps/{step}/events": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Setup Step Events",
+        "description": "A setup or data preparation step's structured events, read on its host.",
+        "operationId": "setup_step_events_api_v1_missions__mission__steps__step__events_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Step"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Types"
+            }
+          },
+          {
+            "name": "follow",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Follow"
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "server-sent events: `events` messages (`{events, reset}`); not following, `end` once caught up",
+            "content": {
+              "text/event-stream": {}
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/missions/{mission}/steps/{step}/events/snapshot": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Setup Step Events Snapshot",
+        "description": "A setup or data preparation step's structured events, read on its host.",
+        "operationId": "setup_step_events_snapshot_api_v1_missions__mission__steps__step__events_snapshot_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Step"
             }
           }
         ],
@@ -9211,6 +9379,23 @@
             },
             "type": "array",
             "title": "Steps"
+          },
+          "setup_stages": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/StepStageProgress"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Setup Stages"
+          },
+          "setup_releases": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StepRelease"
+            },
+            "type": "object",
+            "title": "Setup Releases"
           }
         },
         "type": "object",
@@ -9220,7 +9405,9 @@
           "host",
           "problem",
           "experiments",
-          "steps"
+          "steps",
+          "setup_stages",
+          "setup_releases"
         ],
         "title": "MissionStatus"
       },
@@ -10275,6 +10462,30 @@
         ],
         "title": "ReferenceView",
         "description": "`source` names `target` by `relation` (includes, runs, uses_project,\ninstalls), written at `at` in `source` (None: not where it is written)."
+      },
+      "ReleasedJob": {
+        "properties": {
+          "job_ref": {
+            "type": "string",
+            "title": "Job Ref"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "said": {
+            "type": "string",
+            "title": "Said"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_ref",
+          "ok",
+          "said"
+        ],
+        "title": "ReleasedJob",
+        "description": "One held job, as the step's `step.released` says: whether its\nscheduler did what was asked, in the scheduler's own words."
       },
       "ResolvedView": {
         "properties": {
@@ -11972,6 +12183,119 @@
         ],
         "title": "StatsView",
         "description": "A metric field over a group's members (`reporting.Stats`)."
+      },
+      "StepRelease": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "release",
+              "cancel"
+            ],
+            "title": "Action"
+          },
+          "at": {
+            "type": "string",
+            "title": "At"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/ReleasedJob"
+            },
+            "type": "array",
+            "title": "Jobs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "at",
+          "jobs"
+        ],
+        "title": "StepRelease",
+        "description": "What a step on the login node did with the jobs held for it, from its\nlatest execution's `step.released`: `release` when it succeeded,\n`cancel` otherwise."
+      },
+      "StepStage": {
+        "type": "string",
+        "enum": [
+          "wait_for_lease",
+          "create_environment",
+          "install_requirements",
+          "check_requirements",
+          "preflight",
+          "prepare_data",
+          "mark_ready"
+        ],
+        "title": "StepStage",
+        "description": "The stages a step goes through, in the order they can come."
+      },
+      "StepStageProgress": {
+        "properties": {
+          "stage": {
+            "$ref": "#/components/schemas/StepStage"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "done",
+              "failed",
+              "stopped",
+              "blocked",
+              "unknown"
+            ],
+            "title": "State"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stage",
+          "label",
+          "state",
+          "started_at",
+          "ended_at",
+          "seconds"
+        ],
+        "title": "StepStageProgress",
+        "description": "A stage from the step's plan, with evidence from its latest execution."
       },
       "StreamSnapshot": {
         "properties": {

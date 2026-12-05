@@ -29,10 +29,10 @@ export function launching(mission: Model<"Mission">): boolean {
 
 /** A mission's status, read again while it may be launching or any of its
  * experiments or steps is active: one query, shared by its page and by its notifications. */
-export function useMissionStatus(mission: string) {
+export function useMissionStatus(mission: string, setupStages = false) {
   return useDomain(
     "/api/v1/missions/{mission}",
-    { params: { path: { mission } } },
+    { params: { path: { mission }, ...(setupStages ? { query: { setup_stages: true } } : {}) } },
     {
       refetchInterval: (query) => {
         const data = query.state.data;

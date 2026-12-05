@@ -22,7 +22,7 @@ export function MissionTimeline({ phases, goTo }: {
           const title = phaseTitles[phase];
           const Icon = phaseIcons[phase];
           return (
-            <li key={phase} className="mission-timeline-phase" data-tone={status.tone}>
+            <li key={phase} className="mission-timeline-phase mission-stage-status" data-tone={status.tone}>
               <UnstyledButton type="button" className="mission-timeline-link" onClick={() => goTo(phase)}
                 aria-label={`Go to ${title}, ${status.label}`}>
                 <span className="mission-timeline-ring"><Icon size={17} stroke={2} aria-hidden /></span>

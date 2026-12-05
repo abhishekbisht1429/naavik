@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from naavik.launcher.actions.hosts import (
     HostSelection,
@@ -15,7 +15,10 @@ from naavik.launcher.actions.hosts import (
 )
 from naavik.launcher.actions.receipts import load_launch, load_receipt, queued_states, receipt_host
 from naavik.launcher.actions.reporting import Reporter
-from naavik.launcher.errors import HpcError
+from naavik.launcher.errors import HpcError, NotFound
+
+if TYPE_CHECKING:
+    from naavik.launcher.services.step_progress import StepRelease, StepStageProgress
 
 
 @dataclass
@@ -30,6 +33,9 @@ class MissionStatus:
     #: (`services.mission_lock.LaunchState`); None otherwise.
     launch: str | None = None
     receipt_path: Path | None = None
+    setup_stages: dict[str, list[StepStageProgress]] = field(default_factory=dict)
+    #: What each step on the login node did with the jobs held for it, once it said.
+    setup_releases: dict[str, StepRelease] = field(default_factory=dict)
 
     @property
     def mission(self):
@@ -55,8 +61,8 @@ class MissionStatus:
 
 
 def mission_status(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
-                   report: Reporter) -> MissionStatus:
-    """A launched mission's experiments, from its files and the queue."""
+                   report: Reporter, setup_stages: bool = False) -> MissionStatus:
+    """A mission's experiments and steps, with recorded stage progress when asked."""
     from naavik.launcher.scheduler import get_scheduler
     from naavik.launcher.services.status import fetch_batches, missing_files, task_rows
 
@@ -64,12 +70,30 @@ def mission_status(mission: str, *, receipts_dir: Path | None, selection: HostSe
     # The mission went where its receipt says.
     host, scheduler, _ = receipt_host(receipt, selection, report)
     require_tools(*host.tools(transfer=False))
-    executor = target_ports(host, report).executor
+    ports = target_ports(host, report)
+    executor = ports.executor
     live = queued_states(get_scheduler(scheduler), executor, receipt)
     files = fetch_batches(executor, [receipt["batch_dir"]]).get(receipt["batch_dir"])
     if problem := missing_files(receipt, files):
         return MissionStatus(receipt, host, None, f"{problem} on {host}", launch, path)
-    return MissionStatus(receipt, host, task_rows(receipt, files, live), launch=launch, receipt_path=path)
+    status = MissionStatus(receipt, host, task_rows(receipt, files, live), launch=launch, receipt_path=path)
+    if setup_stages:
+        from naavik.launcher.services.step_progress import read_step_progress, step_event_store, step_stages
+
+        for step in status.steps:
+            if not step_stages(step.name):
+                continue
+            try:
+                store = step_event_store(ports.filesystem, receipt["batch_dir"], step.name) if receipt.get("staged") else None
+                progress = read_step_progress(store, step, launch_interrupted=launch == "interrupted")
+            except HpcError as error:
+                report.warning(f"Could not read the stages of {step.name}: {error}")
+                continue
+            if progress.stages:
+                status.setup_stages[step.name] = progress.stages
+            if progress.release:
+                status.setup_releases[step.name] = progress.release
+    return status
 
 
 @dataclass
@@ -197,3 +221,16 @@ def mission_events(mission: str, *, receipts_dir: Path | None):
 
     path, _ = load_receipt(mission, receipts_dir)
     return mission_event_store(path)
+
+
+def setup_step_events(mission: str, step: str, *, receipts_dir: Path | None, selection: HostSelection,
+                      report: Reporter):
+    """A setup or preparation node's own structured events, read on its host."""
+    from naavik.launcher.services.step_progress import step_event_store, step_stages
+
+    _, receipt = load_receipt(mission, receipts_dir)
+    if step not in receipt["nodes"] or not step_stages(step):
+        raise NotFound(f"{step!r} is not a setup step of {receipt['batch_id']}")
+    host, _, _ = receipt_host(receipt, selection, report)
+    require_tools(*host.tools(transfer=False))
+    return step_event_store(target_ports(host, report).filesystem, receipt["batch_dir"], step)

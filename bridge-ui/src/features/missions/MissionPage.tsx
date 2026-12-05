@@ -21,6 +21,7 @@ import { MissionLaunch } from "./Launch";
 import { MissionFailures } from "./Failures";
 import { MissionRunEvents } from "./RunEvents";
 import { MissionTimeline } from "./MissionTimeline";
+import { SetupPipeline } from "./SetupPipeline";
 import { NotifyToggle } from "./notifications";
 import { MissionUsage } from "./Usage";
 import { OperationAction } from "../operations/OperationAction";
@@ -99,7 +100,10 @@ const setupWait = new Map([
 ]);
 
 /** The setup steps, each with its output (live while it runs). */
-function Steps({ mission, steps, openSetup }: { mission: string; steps: Experiment[]; openSetup?: string }) {
+function Steps({ mission, steps, stages, releases, openSetup }: {
+  mission: string; steps: Experiment[]; stages: Model<"MissionStatus">["setup_stages"];
+  releases: Model<"MissionStatus">["setup_releases"]; openSetup?: string;
+}) {
   const [shown, setShown] = useState<string | null>(openSetup ?? null);
   useEffect(() => {
     if (openSetup) setShown(openSetup);
@@ -127,6 +131,7 @@ function Steps({ mission, steps, openSetup }: { mission: string; steps: Experime
             </Group>
             {reason && <Text size="xs" c="dimmed">{reason}</Text>}
             {detail && <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>{detail}</Text>}
+            <SetupPipeline step={name} stages={stages?.[name]} release={releases?.[name]} />
             {showing && (
               <Stack gap="xs" mt="xs">
                 <Title order={5}>Setup log · {name}</Title>
@@ -235,7 +240,8 @@ function MissionDetail({ mission, data, openSetup }: { mission: string; data: Mo
       </MissionPhase>
       <MissionPhase phase="setup" status={phases.setup}>
         {data.steps.length > 0
-          ? <Steps key={openSetup} mission={mission} steps={data.steps} openSetup={openSetup} />
+          ? <Steps key={openSetup} mission={mission} steps={data.steps} stages={data.setup_stages}
+              releases={data.setup_releases} openSetup={openSetup} />
           : <Text size="sm" c="dimmed">No setup steps reported</Text>}
       </MissionPhase>
       <MissionPhase phase="run" status={phases.run}>
@@ -259,7 +265,7 @@ function MissionDetail({ mission, data, openSetup }: { mission: string; data: Mo
 }
 
 export function MissionPage({ mission, openSetup }: { mission: string; openSetup?: string }) {
-  const status = useMissionStatus(mission);
+  const status = useMissionStatus(mission, true);
   return (
     <Loading query={status}>
       {(data) => <MissionDetail mission={mission} data={data} openSetup={openSetup} />}

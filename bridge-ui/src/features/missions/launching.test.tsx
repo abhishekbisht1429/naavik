@@ -31,7 +31,10 @@ function followed(events: ReturnType<typeof event>[]): Response {
 }
 
 function open(state: string, launch_notice: string | null, events: ReturnType<typeof event>[] = [],
-  { run = experiment, steps = [setup] }: { run?: Row; steps?: Row[] } = {}) {
+  { run = experiment, steps = [setup], stages = {}, releases = {} }: {
+    run?: Row; steps?: Row[]; stages?: Model<"MissionStatus">["setup_stages"];
+    releases?: Model<"MissionStatus">["setup_releases"];
+  } = {}) {
   const mission = { mission: "m1", created: null, host: null, launched_with_host: null, batch_dir: null, description: null,
                     experiment_count: 1, status: state === "succeeded" || state === "running" ? "submitted" : "submitting",
                     error: null, origin: "local", submitted_from: null, now: null,
@@ -41,7 +44,7 @@ function open(state: string, launch_notice: string | null, events: ReturnType<ty
     if (url.pathname === "/api/v1/annotations") return json({ warnings: [], items: [] });
     if (url.pathname === "/api/v1/missions/m1") {
       return json({ warnings: [], mission, host: { transport: "local", name: "here" }, problem: null,
-        experiments: [run], steps });
+        experiments: [run], steps, setup_stages: stages, setup_releases: releases });
     }
     if (url.pathname === "/api/v1/missions/m1/events") {
       const types = url.searchParams.get("types") ?? "";
@@ -175,4 +178,31 @@ test("setup and preparation have their own summaries and log controls", async ()
   expect(environment.queryByRole("heading", { name: "Setup log · setup" })).toBeNull();
   expect(data.getByRole("heading", { name: "Setup log · prepare-data" })).toBeTruthy();
   await waitFor(() => expect(bridge.asked.some((url) => url.pathname === "/api/v1/missions/m1/experiments/prepare-data/output")).toBe(true));
+});
+
+test("the setup pipeline uses the stage labels, order and states from the Bridge", async () => {
+  const unset = { started_at: null, ended_at: null, seconds: null };
+  const bridge = open("running", null, [], { stages: { setup: [
+    { ...unset, stage: "create_environment", label: "Build environment", state: "done" },
+    { ...unset, stage: "check_requirements", label: "Verify packages", state: "running" },
+    { ...unset, stage: "mark_ready", label: "Write ready marker", state: "pending" },
+  ] } });
+  const pipeline = await screen.findByRole("list", { name: "Stages for setup" });
+  const items = within(pipeline).getAllByRole("listitem");
+  expect(items.map((item) => item.textContent)).toEqual([
+    "Build environmentCompleted", "Verify packagesRunning", "Write ready markerPending",
+  ]);
+  expect(items.map((item) => item.getAttribute("data-tone"))).toEqual(["done", "running", "pending"]);
+  expect(bridge.asked.some((url) => url.pathname === "/api/v1/missions/m1" && url.searchParams.get("setup_stages") === "true")).toBe(true);
+});
+
+test("a login-node step says what it did with the jobs held for it, naming each one its scheduler refused", async () => {
+  open("running", null, [], { releases: { setup: { action: "cancel", at: "2026-12-05T10:00:00Z", jobs: [
+    { job_ref: "101", ok: true, said: "" },
+    { job_ref: "102", ok: false, said: "Invalid job id specified" },
+  ] } } });
+  const held = await screen.findByRole("group", { name: "Held jobs of setup" });
+  expect(within(held).getByText(/Cancelled 2 held jobs/)).toBeTruthy();
+  expect(within(held).getByText("Could not cancel job 102: Invalid job id specified")).toBeTruthy();
+  expect(within(held).queryByText(/job 101/)).toBeNull();
 });

@@ -1071,6 +1071,17 @@ bootstrap writes them with no environment, standard library only. They
 notify: a step's state still comes from its record, and a store that cannot
 be written never fails the step.
 
+The bridge reads them on the host. `GET /api/v1/missions/<mission>/steps/<step>/events`
+streams a step's events as they are written (404 for a node that is not a
+setup step). `GET /api/v1/missions/<mission>?setup_stages=true` adds two
+fields to the mission's status: `setup_stages`, each step's applicable stages
+in order with their state (`pending`, `running`, `done`, `failed`, `stopped`,
+`blocked`, or `unknown` when nothing confirms it), from its latest
+execution; and `setup_releases`, what each login-node step did with the jobs
+held for it (`release` or `cancel`, and for each job whether its scheduler
+did it and what it said). A reused step lists only the stages it ran. The
+mission page shows both under each setup step.
+
 Launch, resume and cancel change a mission one at a
 time: while one runs, another is refused with who is running it (`mission
 ... is being changed by resume (cli, pid ...)`); try again once it has

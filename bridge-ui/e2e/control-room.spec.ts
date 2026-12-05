@@ -60,6 +60,13 @@ test("a mission leads to its experiment: progress, output and config", async ({ 
   const setup = page.getByRole("region", { name: "Setup" });
   await expect(setup.getByRole("list", { name: "Setup steps" }).getByRole("heading", { name: "Environment setup" })).toBeVisible();
   await expect(setup.getByRole("table")).toHaveCount(0);
+  const stages = setup.getByRole("list", { name: "Stages for setup" });
+  const lease = stages.getByRole("listitem").filter({ hasText: "Acquire lease" });
+  const build = stages.getByRole("listitem").filter({ hasText: "Create environment" });
+  await expect(build).toHaveAttribute("data-tone", "done");
+  await expect(build.locator("svg")).toBeVisible();
+  await expect(build.locator(".mission-timeline-ring")).toHaveCSS("width", "22px");
+  expect((await build.boundingBox())!.x).toBeGreaterThan((await lease.boundingBox())!.x);
   await page.getByRole("link", { name: experiment }).click();
   await expect(page.getByRole("heading", { name: experiment })).toBeVisible();
   await expect(page.getByText("iteration 12 of 100")).toBeVisible();
