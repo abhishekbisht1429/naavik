@@ -315,11 +315,12 @@ class _Repository:
         self.root = os.path.realpath(GitRepository(root).root)
         self._graph = read_config_file_graph(self.root, kinds, reader=reader)
 
-    def affected_by(self, path: str, kinds: tuple[str, ...]) -> list[str]:
-        """The files of `kinds` a change of `path` changes (full paths)."""
+    def affected_by(self, path: str, kinds: tuple[str, ...], *, component: str | None = None) -> list[str]:
+        """The files of `kinds` a change of `path` changes (full paths);
+        `component`: a change of that component's entry only (`ConfigFileGraph.affected_by`)."""
         named = os.path.relpath(os.path.realpath(path), self.root)
-        return [os.path.join(self.root, item.path) for item in self._graph.affected_by(named)
-                if item.kind in kinds]
+        return [os.path.join(self.root, item.path)
+                for item in self._graph.affected_by(named, component=component) if item.kind in kinds]
 
 
 class _Refused(Exception):
@@ -360,9 +361,23 @@ def _place(edit: SessionEdit, index: int, change: SessionChange, resolved, graph
         raise refused(f"{described} is set by several files ({', '.join(files)}); "
                       "change each part where it is set")
     file = files[0] if files else edit.session_file      # a new value: the session's own file
-    shared_with = tuple(path for path in graph.affected_by(file, (SESSION, MISSION))
+    shared_with = tuple(path for path in graph.affected_by(file, (SESSION, MISSION),
+                                                           component=_component_at(concrete))
                         if path != edit.session_file)
     return PlacedChange(index, change, file, shared_with)
+
+
+def _component_at(path) -> str | None:
+    """The component whose entry holds the session path `path` (a top-level
+    key, or a group's member); None for a group itself or no path, whose
+    change may reach any component."""
+    from naavik.components.config import COMPONENT_GROUPS
+
+    if not path:
+        return None
+    if path[0] in COMPONENT_GROUPS:
+        return str(path[1]) if len(path) > 1 else None
+    return str(path[0])
 
 
 def _sources_of(file: str, edit: SessionEdit, reader) -> tuple[ConfigSource, ...]:
@@ -434,9 +449,10 @@ class _Move:
     #: IncludeShared: that name alone.
     fragment_text: bytes | None = None
     include: str | None = None
-    #: KeepInThisSession: the entry as the session gets it, and the includes to drop (as written).
+    #: KeepInThisSession: the entry as the session gets it, and the includes items to drop
+    #: (as written: a path, or a `{file, components}` mapping).
     value: Any = None
-    drop_includes: tuple[str, ...] = ()
+    drop_includes: tuple[Any, ...] = ()
 
 
 def _own_part(file: str, reader) -> Any:
@@ -452,8 +468,14 @@ def _place_move(edit: SessionEdit, index: int, change, resolved, graph, reader) 
 
     from naavik.config_files.campaigns import campaign_folder, campaign_of
     from naavik.config_files import writing
-    from naavik.config_files.edits import _at, _has, _leaves
-    from naavik.config_files.loading import INCLUDES_KEY, SESSIONS_KEY
+    from naavik.config_files.edits import _at, _has, _leaves, _taken_parts
+    from naavik.config_files.loading import (
+        INCLUDE_COMPONENTS_KEY,
+        INCLUDE_FILE_KEY,
+        INCLUDES_KEY,
+        SESSIONS_KEY,
+        taken_entries,
+    )
     from naavik.config_files.new_files import project_layout
 
     where = Location(path=("changes", Item(index)))
@@ -473,7 +495,10 @@ def _place_move(edit: SessionEdit, index: int, change, resolved, graph, reader) 
     if isinstance(top, Mapping) and isinstance(top.get(SESSIONS_KEY), list):
         raise refused(f"{edit.session_file} is written in the earlier form (`sessions: [entry]`); "
                       "save it once in the current form first")
-    included = [source.path for source in edit.sources[1:] if _has(_own_part(source.path, reader), entry_path)]
+    # Read again for what each included file gives (an item may take only some of a file).
+    sources = load_session(edit.session_file, reader=reader, allow_path_placeholders=True).sources
+    parts = _taken_parts(sources, {source.path: reader.read(source.path) or b"" for source in sources})
+    included = [source.path for source in sources[1:] if _has(parts[source.path], entry_path)]
     own = _own_part(edit.session_file, reader)
 
     if isinstance(change, KeepInThisSession):
@@ -481,11 +506,14 @@ def _place_move(edit: SessionEdit, index: int, change, resolved, graph, reader) 
             raise refused(f"{change.entry} is set by this session's own file only already")
         written = top.get(INCLUDES_KEY) if isinstance(top, Mapping) else None
         drop = []
-        for name in (written if isinstance(written, list) else ()):
-            path = reader.resolve(name, edit.session_file)
+        for item in (written if isinstance(written, list) else ()):
+            selective = isinstance(item, Mapping)
+            path = reader.resolve(item[INCLUDE_FILE_KEY] if selective else item, edit.session_file)
             values = load_session(path, reader=reader, allow_path_placeholders=True).session
+            if selective:
+                values = taken_entries(values, item[INCLUDE_COMPONENTS_KEY])
             if all(leaf[:len(entry_path)] == tuple(entry_path) for leaf in _leaves(values)):
-                drop.append(name)
+                drop.append(item)
         return _Move(PlacedChange(index, change, edit.session_file, ()), tuple(entry_path),
                      value=_at(resolved.session, entry_path), drop_includes=tuple(drop))
 

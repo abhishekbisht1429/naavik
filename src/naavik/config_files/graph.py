@@ -42,6 +42,8 @@ from typing import Any, Protocol
 import yaml
 
 from naavik.config_files.loading import (
+    INCLUDE_COMPONENTS_KEY,
+    INCLUDE_FILE_KEY,
     INCLUDES_KEY,
     SESSIONS_KEY,
     ConfigFileError,
@@ -102,6 +104,8 @@ class NamedFile:
     relation: Relation
     name: str
     at: tuple[str | int, ...] | None
+    #: The components an `includes` item takes from the file (None: the whole file).
+    components: tuple[str, ...] | None = None
 
 
 class ConfigFileKind(Protocol):
@@ -139,12 +143,14 @@ class ConfigFile:
 @dataclass(frozen=True)
 class Reference:
     """One edge: `source` names `target` (both relative to the root) by
-    `relation`, written at `at` in `source`."""
+    `relation`, written at `at` in `source`; an `includes` item taking only
+    some components of `target` says which (`components`; None: all of it)."""
 
     source: str
     target: str
     relation: Relation
     at: tuple[str | int, ...] | None
+    components: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -170,13 +176,19 @@ class ConfigFileGraph:
         """The references made to `path`."""
         return [reference for reference in self.references if reference.target == path]
 
-    def affected_by(self, path: str) -> list[ConfigFile]:
+    def affected_by(self, path: str, *, component: str | None = None) -> list[ConfigFile]:
         """Every file a change of `path` changes: those naming it, those
-        naming them, and so on (sorted by path; `path` itself left out)."""
+        naming them, and so on (sorted by path; `path` itself left out).
+        `component`: a change of that component's entry only, which an
+        `includes` item taking other components of a file does not pass on
+        (None: any change, passed on by every reference)."""
         found: set[str] = set()
         waiting = deque([path])
         while waiting:
             for reference in self.used_by(waiting.popleft()):
+                if (component is not None and reference.components is not None
+                        and component not in reference.components):
+                    continue
                 if reference.source not in found and reference.source != path:
                     found.add(reference.source)
                     waiting.append(reference.source)
@@ -288,7 +300,7 @@ class _Reading:
             except ConfigFileError as error:
                 self._problem(str(error), ProblemKind.INVALID_VALUE, node.path, item.at)
                 continue
-            found.append(Reference(node.path, target, item.relation, item.at))
+            found.append(Reference(node.path, target, item.relation, item.at, item.components))
         return found
 
     def _includes(self, node: _Node) -> list[NamedFile]:
@@ -302,8 +314,17 @@ class _Reading:
         includes = entry[INCLUDES_KEY]
         if not isinstance(includes, list):
             return []       # loading the session says what is wrong with it
-        return [NamedFile(INCLUDES, name, (*at, INCLUDES_KEY, index))
-                for index, name in enumerate(includes) if isinstance(name, str) and name]
+        named = []
+        for index, item in enumerate(includes):
+            if isinstance(item, str) and item:
+                named.append(NamedFile(INCLUDES, item, (*at, INCLUDES_KEY, index)))
+            elif isinstance(item, Mapping):
+                name, components = item.get(INCLUDE_FILE_KEY), item.get(INCLUDE_COMPONENTS_KEY)
+                if (isinstance(name, str) and name and isinstance(components, list) and components
+                        and all(isinstance(component, str) and component for component in components)):
+                    named.append(NamedFile(INCLUDES, name, (*at, INCLUDES_KEY, index, INCLUDE_FILE_KEY),
+                                           tuple(components)))
+        return named        # an item that does not read: loading the session says what is wrong
 
     def _modified(self, path: str) -> str | None:
         try:

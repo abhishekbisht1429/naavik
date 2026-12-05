@@ -28,6 +28,7 @@ import yaml
 
 from naavik.config_files.interpolation import check_no_interpolation
 from naavik.config_files.loading import (
+    INCLUDE_FILE_KEY,
     INCLUDES_KEY,
     SESSIONS_KEY,
     ConfigFileError,
@@ -36,6 +37,7 @@ from naavik.config_files.loading import (
     LocalFiles,
     load_session,
     read_yaml,
+    taken_entries,
 )
 from naavik.launcher import framework
 from naavik.config_files import address as addresses
@@ -315,7 +317,7 @@ def resolve(edit: ConfigEdit, *, reader: ConfigReader | None = None,
     base = loaded.session
 
     raw = {source.path: reader.read(source.path) or b"" for source in loaded.sources}
-    files = {source.path: _session_part(raw[source.path]) for source in loaded.sources}
+    files = _taken_parts(loaded.sources, raw)
     depth = _depths(loaded.sources)
     texts_of = {path: scalar_texts(data) for path, data in raw.items()}
 
@@ -381,6 +383,31 @@ def _session_part(data: bytes) -> Any:
     if isinstance(loaded, dict):
         loaded.pop(INCLUDES_KEY, None)
     return loaded
+
+
+def _taken_parts(sources: Sequence[ConfigSource], raw: Mapping[str, bytes]) -> dict[str, Any]:
+    """What the session takes from each file it is built from (by path; the
+    file's own part, without its includes): all of it, or, through
+    `includes` items taking only some components, those components' entries.
+    What a file includes is taken only as far as the items above it take
+    it; a file the session reaches twice gives what either reach takes."""
+    taken: dict[str, frozenset[str] | None] = {}
+    latest: dict[str, frozenset[str] | None] = {}     # the reach being read, by path
+    for source in sources:          # in the order read: each file right after the one including it
+        above = latest.get(source.included_by) if source.included_by is not None else None
+        own = None if source.components is None else frozenset(source.components)
+        reach = own if above is None else above if own is None else above & own
+        latest[source.path] = reach
+        if source.path in taken:
+            before = taken[source.path]
+            taken[source.path] = None if before is None or reach is None else before | reach
+        else:
+            taken[source.path] = reach
+    parts = {}
+    for path, components in taken.items():
+        part = _session_part(raw[path])
+        parts[path] = part if components is None else taken_entries(part, sorted(components))
+    return parts
 
 
 def _depths(sources) -> dict[str, int]:
@@ -756,11 +783,14 @@ def edited_file_text(edit: ConfigEdit, target: str, *, reader: ConfigReader | No
         raise PlanError(problems)
     includes = own.get(INCLUDES_KEY)
     if isinstance(includes, list):
-        for index, name in enumerate(includes):
+        for index, item in enumerate(includes):
+            # An item taking some components names its file under `file`.
+            holder, key = (item, INCLUDE_FILE_KEY) if isinstance(item, Mapping) else (includes, index)
+            name = holder[key]
             included = reader.resolve(name, base_path)
             relative = os.path.relpath(included, os.path.dirname(target_path))
             if relative != name:
-                includes[index] = relative
+                holder[key] = relative
 
     data = writing.dumped(yaml_rt, own)
     _check_written(data, target_path, result.session, reader)

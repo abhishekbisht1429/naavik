@@ -31,14 +31,20 @@ anything you write against the Python API below.
   repository.
 - **references** `source -> target`, each a verb: `includes`, `runs` (a
   mission's `base.config_file` and its recipes' `config_file(s)`),
-  `uses_project`, `installs`; `at` is the key path in the source.
+  `uses_project`, `installs`; `at` is the key path in the source. An
+  `includes` item taking only some components of a file
+  (`{file, components}`) is a reference saying which (`components`), at
+  its `file` key.
 - **problems** as data, never raised: an unreadable file, an include cycle,
   a mission running a file that is not a session.
 
 `affected_by(path)` is every file that reaches `path` through references,
 transitively: for a fragment, the sessions that include it (directly or
 through another fragment) and the missions that run them. That set is what
-"shared with N sessions" counts.
+"shared with N sessions" counts. `affected_by(path, component=NAME)` is the
+same for a change of one component's entry: an item taking other
+components of a file does not pass it on, so a shared change of a
+component reaches only the sessions that take it.
 
 The kinds are passed explicitly (`kinds=`); the launcher's
 `naavik.launcher.config.config_file_kinds.REPOSITORY_KINDS` are the mission
