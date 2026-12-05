@@ -134,3 +134,34 @@ def test_the_bridge_serves_its_page_and_says_when_the_ui_is_not_built(repository
     # The UI built here or not (`npm run build` writes it beside the package).
     assert ("UI is not built" in errors) == (not web.built())
     assert ("is not built" in page.text) == (not web.built())
+
+
+def _children(pid: int) -> list[tuple[int, list[str]]]:
+    """(pid, command line) of each process whose parent is `pid`."""
+    found = []
+    for entry in os.listdir("/proc"):
+        try:
+            with open(f"/proc/{entry}/stat") as status:
+                parent = int(status.read().rsplit(") ", 1)[1].split()[1])
+            if parent == pid:
+                with open(f"/proc/{entry}/cmdline", "rb") as line:
+                    found.append((int(entry), line.read().decode().split("\0")))
+        except (OSError, ValueError, IndexError):
+            continue
+    return found
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc"), reason="reads the process table from /proc")
+def test_the_bridge_starts_the_base_process_and_ends_it_with_itself(repository, environment):
+    bridge = start(repository, environment, "--no-browser", "--port", "0")
+    try:
+        held(environment)
+        [base] = [pid for pid, line in _children(bridge.pid)
+                  if line[1:4] == ["-m", "naavik.component_services", "--base"]]
+    finally:
+        bridge.terminate()
+        bridge.communicate(timeout=30)
+    deadline = time.monotonic() + 10
+    while os.path.exists(f"/proc/{base}") and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert not os.path.exists(f"/proc/{base}")

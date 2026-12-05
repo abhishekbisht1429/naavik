@@ -131,7 +131,30 @@ There are two ways to get one:
   any key is unknown. `ExecutionGraph.planned` says which one you have.
 
 The bridge plans the graph in a separate process (the project's code never
-runs in the bridge), cached by the repository's code state.
+runs in the bridge), cached by the repository's code state. That process is
+a components process (`naavik.component_services`): one per components
+package, kept running while the files it imported are the same, so a graph
+after an edit is planned without importing the package again (milliseconds,
+not the seconds an import of torch and the project takes). Each is forked
+from the repository's base process, which the bridge starts with itself and
+which has naavik imported already, so even the first question imports only
+the project's package. The base also learns the third-party libraries a
+components package imports (torchvision, say) and imports them itself, so
+the next components process starts with them (its first answer in tens of
+milliseconds). It never learns the project's own code, nor a library whose
+import registers a component, role, session type or event type, or leaves a
+thread running: trying one replaces the base with a clean one, which never
+tries it again.
+
+Only a change to what a process imported replaces it: a components process
+when a repository file it imported changed (or a module was added to or
+removed from a package folder it imported from); the base and every
+components process when naavik's own source changed (when naavik runs from
+a Git checkout) or a learned library was reinstalled. Editing session YAML,
+or writing logs, results and data, replaces nothing: the next graph is
+answered in milliseconds. A data file a module reads while it is imported is
+not something it imported; edit the module, or restart the bridge, to read it
+again.
 
 ## The session edit
 

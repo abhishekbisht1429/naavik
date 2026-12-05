@@ -65,6 +65,7 @@ def main(argv: list[str] | None = None, prog: str = "naavik bridge") -> int:
               "pip install 'naavik[bridge]'", file=sys.stderr)
         return 2
     from naavik.bridge import web
+    from naavik.component_services import services_for
     from naavik.launcher.errors import HpcError
     from naavik.launcher.ports.repository import GitRepository
 
@@ -85,6 +86,9 @@ def main(argv: list[str] | None = None, prog: str = "naavik bridge") -> int:
         token = new_token()
         claim(port, token)
         app = create_app(BridgeSettings(repository=repository), token=token, port=port)
+        # The base process imports naavik while the bridge starts, so the
+        # canvas's first question does not wait for it (ended at exit).
+        services_for(repository).start()
         web.mount(app)
         url = bridge_url(port, token)
         print(f"naavik bridge for {repository}\n  {url}\n"
