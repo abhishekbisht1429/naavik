@@ -7,6 +7,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 from naavik.config_files import edits
@@ -17,9 +18,11 @@ from naavik.config_files.new_files import new_campaign
 from naavik.config_files.session_edit import (
     SHARED,
     SHARED_IN_REPOSITORY,
+    IncludeShared,
     KeepInThisSession,
     SessionChange,
     ShareComponent,
+    StopTakingComponent,
     plan_session_edit,
     save_session_edit,
     start_session_edit,
@@ -169,3 +172,108 @@ def test_a_session_saved_in_another_folder_names_the_items_file_from_there(tmp_p
         {"file": "../../configs/common/hooks.yaml", "components": ["checkpointer"]}]
     assert load_session(copy).session["checkpointer"] == {"checkpoint_every": 5}
 
+
+# -- including some components of a shared file, and no longer taking one --------------------
+
+def _shared_repository(tmp_path: Path, session: str, shared: str = HOOKS) -> Path:
+    return _repository(tmp_path, {"configs/small.yaml": session, "shared-components/hooks.yaml": shared})
+
+
+def test_some_components_of_a_shared_file_are_included_and_only_they_must_not_clash(tmp_path):
+    root = _shared_repository(tmp_path, SETTINGS + "timer: {call_every: 3}\n")
+    edit = start_session_edit(root / "configs/small.yaml", changes=[
+        IncludeShared("shared-components/hooks.yaml", components=("checkpointer",))])
+
+    save_session_edit(edit, root=root)
+
+    assert _written(root / "configs/small.yaml")["includes"] == [
+        {"file": "../shared-components/hooks.yaml", "components": ["checkpointer"]}]
+    session = load_session(root / "configs/small.yaml").session
+    assert session["checkpointer"] == {"checkpoint_every": 10} and session["timer"] == {"call_every": 3}
+
+
+def test_more_components_of_a_file_taken_in_part_can_be_included(tmp_path):
+    root = _shared_repository(tmp_path, _taking("../shared-components/hooks.yaml", "timer") + SETTINGS)
+
+    save_session_edit(start_session_edit(root / "configs/small.yaml", changes=[
+        IncludeShared("shared-components/hooks.yaml", components=("checkpointer",))]), root=root)
+
+    assert load_session(root / "configs/small.yaml").session["checkpointer"] == {"checkpoint_every": 10}
+
+
+@pytest.mark.parametrize(("session", "change", "message"), [
+    (SETTINGS, IncludeShared("shared-components/hooks.yaml", components=("scheduler",)),
+     "lists no component scheduler"),
+    (SETTINGS + "timer: {call_every: 3}\n", IncludeShared("shared-components/hooks.yaml"),
+     "sets timer, which the session sets already"),
+    ("includes: [../shared-components/hooks.yaml]\n" + SETTINGS,
+     IncludeShared("shared-components/hooks.yaml", components=("timer",)),
+     "includes shared-components/hooks.yaml already"),
+    (SETTINGS + "timer: {call_every: 3}\n", StopTakingComponent("timer"), "set by this session's own file only"),
+])
+def test_an_include_or_stop_that_cannot_be_made_is_refused(tmp_path, session, change, message):
+    root = _shared_repository(tmp_path, session)
+    edit = start_session_edit(root / "configs/small.yaml", changes=[change])
+
+    problems = plan_session_edit(edit, root=root).problems
+
+    assert any(message in problem.message for problem in problems), problems
+
+
+def test_a_component_no_longer_taken_from_a_whole_file_is_kept_and_can_then_be_shared(tmp_path):
+    root = _shared_repository(tmp_path, "includes: [../shared-components/hooks.yaml]\n" + SETTINGS
+                              + "checkpointer: {checkpoint_every: 7}\n")
+    session = root / "configs/small.yaml"
+    before = load_session(session).session
+
+    save_session_edit(start_session_edit(session, changes=[StopTakingComponent("checkpointer")]), root=root)
+
+    written = _written(session)
+    assert written["includes"] == [{"file": "../shared-components/hooks.yaml", "components": ["timer"]}]
+    assert written["checkpointer"] == {"checkpoint_every": 7}
+    assert load_session(session).session == before
+
+    save_session_edit(start_session_edit(session, changes=[
+        ShareComponent("checkpointer", SHARED_IN_REPOSITORY, fragment="checkpoints.yaml")]), root=root)
+
+    assert _written(root / "shared-components/checkpoints.yaml") == {"checkpointer": {"checkpoint_every": 7}}
+    assert load_session(session).session == before
+
+
+def test_no_longer_taking_the_only_component_an_item_takes_drops_it(tmp_path):
+    root = _shared_repository(tmp_path, _taking("../shared-components/hooks.yaml", "checkpointer") + SETTINGS)
+    session = root / "configs/small.yaml"
+    before = load_session(session).session
+
+    save_session_edit(start_session_edit(session, changes=[StopTakingComponent("checkpointer")]), root=root)
+
+    assert "includes" not in _written(session)
+    assert load_session(session).session == before
+
+
+def test_a_whole_file_giving_more_than_components_is_not_narrowed(tmp_path):
+    root = _shared_repository(tmp_path, "includes: [../shared-components/hooks.yaml]\n" + SETTINGS,
+                              shared=HOOKS + "role_bindings: {}\n")
+    edit = start_session_edit(root / "configs/small.yaml", changes=[StopTakingComponent("checkpointer")])
+
+    problems = plan_session_edit(edit, root=root).problems
+
+    assert any("gives role_bindings besides components" in problem.message for problem in problems), problems
+
+
+@pytest.mark.parametrize("change", [
+    IncludeShared("shared-components/hooks.yaml"),
+    IncludeShared("shared-components/hooks.yaml", components=("checkpointer", "timer")),
+    StopTakingComponent("checkpointer"),
+])
+def test_the_changes_are_written_and_read_as_mappings(change):
+    written = change.to_mapping()
+
+    assert type(change).from_mapping(written) == change
+    assert yaml.safe_load(yaml.safe_dump(written)) == written
+
+
+@pytest.mark.parametrize("components", [[], "checkpointer", ["checkpointer", "checkpointer"], [""]])
+def test_an_include_naming_components_badly_is_not_read(components):
+    with pytest.raises(ValueError, match="components are one or more distinct component names"):
+        IncludeShared.from_mapping({"kind": "include_shared", "file": "a.yaml", "components": components})

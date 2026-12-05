@@ -50,14 +50,20 @@ function issueSummary(message: string): string {
   return message.split(/[.!?](?:\s|$)/)[0]?.slice(0, 140) || "The edit could not be checked.";
 }
 export type Scope = "this_session" | "shared";
-/** A component's entry moved: into a shared fragment, or back into the session's own file. */
-export type Move = Model<"ShareComponentView"> | Model<"KeepInThisSessionView">;
+/** A component's entry moved: into a shared fragment, or back into the session's own file
+ * (kept there over its shared file, or no longer taken from that file). */
+export type Move = Model<"ShareComponentView"> | Model<"KeepInThisSessionView"> | Model<"StopTakingComponentView">;
+/** A shared file about to be included: its path (all of it), or the components taken from it. */
+export type PendingInclude = string | Model<"IncludeComponentsView">;
+
+/** The file a pending include names. */
+export const includedFile = (item: PendingInclude): string => (typeof item === "string" ? item : item.file);
 
 type EditSnapshot = {
   overrides: Override[];
   scopes: Record<string, Scope>;
   moves: Move[];
-  includes: string[];
+  includes: PendingInclude[];
   addedFor: Record<string, string>;
   layout: string | null;
 };
@@ -65,6 +71,7 @@ type EditSnapshot = {
 /** What `move` does, in words. */
 export function moveText(move: Move): string {
   if (move.kind === "keep_in_this_session") return "kept in this session alone";
+  if (move.kind === "stop_taking_component") return "taken out of its shared file into this session";
   return move.level === "campaign" ? "shared in its campaign" : "shared across campaigns";
 }
 
@@ -104,6 +111,11 @@ function Sharing({ group, entry, move, onMove, onUndo }: {
         <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "keep_in_this_session", entry })}>
           Keep in this session
         </Button>
+        <Tooltip label="Write it into this session's file and take the shared file's other components only; then it can be shared on its own" multiline w={280}>
+          <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "stop_taking_component", entry })}>
+            Take out of the shared file
+          </Button>
+        </Tooltip>
       </Group>
     );
   return null;
@@ -285,9 +297,9 @@ function Review({
 }: {
   overrides: Override[];
   moves: Move[];
-  /** Shared files the session is about to include. */
-  includes?: string[];
-  onUndoInclude?: (file: string) => void;
+  /** Shared files the session is about to include (all of each, or some of its components). */
+  includes?: PendingInclude[];
+  onUndoInclude?: (item: PendingInclude) => void;
   scopes: Record<string, Scope>;
   plan: Model<"SessionEditPlanView"> | undefined;
   waiting: boolean;
@@ -327,18 +339,23 @@ function Review({
             </List.Item>
           );
         })}
-        {includes.map((file) => (
-          <List.Item key={`include ${file}`}>
+        {includes.map((item) => {
+          const file = includedFile(item);
+          const taken = typeof item === "string" ? null : item.components;
+          return (
+          <List.Item key={`include ${file} ${taken?.join(",") ?? ""}`}>
             <Group gap={6} wrap="nowrap" justify="space-between">
               <Text size="sm">
                 includes <Code>{file}</Code>
+                {taken && <Text span size="xs" c="dimmed">{" "}· only {taken.join(", ")}</Text>}
               </Text>
-              <Button size="compact-xs" variant="subtle" onClick={() => onUndoInclude?.(file)} aria-label={`Undo including ${file}`}>
+              <Button size="compact-xs" variant="subtle" onClick={() => onUndoInclude?.(item)} aria-label={`Undo including ${file}`}>
                 undo
               </Button>
             </Group>
           </List.Item>
-        ))}
+          );
+        })}
         {moves.map((move) => (
           <List.Item key={`move ${move.entry}`}>
             <Group gap={6} wrap="nowrap" justify="space-between">
@@ -424,7 +441,7 @@ interface SavedEdit {
   overrides: Override[];
   scopes: Record<string, Scope>;
   moves: Move[];
-  includes: string[];
+  includes: PendingInclude[];
 }
 
 function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{ isError: boolean }> }) {
@@ -433,7 +450,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
   const [scopes, setScopes] = useState<Record<string, Scope>>({});
   const [moves, setMoves] = useState<Move[]>([]);
   // Shared component files the session is about to include (paths from the repository's root).
-  const [includes, setIncludes] = useState<string[]>([]);
+  const [includes, setIncludes] = useState<PendingInclude[]>([]);
   const [addedFor, setAddedFor] = useState<Record<string, string>>({});
   const [history, setHistory] = useState<{ past: EditSnapshot[]; future: EditSnapshot[] }>({ past: [], future: [] });
   const [canvasRevision, setCanvasRevision] = useState(0);
@@ -523,7 +540,8 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
       sources,
       // The overrides first: a placed change's index is its override's.
       changes: [...overrides.map((override) => ({ override, scope: scopeOf(scopes, override.path) })), ...moves,
-        ...includes.map((file) => ({ kind: "include_shared" as const, file }))],
+        ...includes.map((item) => (typeof item === "string" ? { kind: "include_shared" as const, file: item }
+          : { kind: "include_shared" as const, ...item }))],
     }),
     [view, sources, overrides, scopes, moves, includes],
   );
@@ -723,7 +741,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
         onReset={onReset}
         onUndoMove={onUndoMove}
         includes={includes}
-        onUndoInclude={(file) => { checkpoint(); setIncludes((items) => items.filter((item) => item !== file)); }}
+        onUndoInclude={(undone) => { checkpoint(); setIncludes((items) => items.filter((item) => item !== undone)); }}
       />
   );
   const problems = [...(planned.data?.problems ?? []), ...(planned.error?.problems ?? [])];
@@ -892,10 +910,11 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
         catalog={[...catalog.components.values()]}
         only={picker?.only}
         shared={sharedFiles}
-        included={new Set([...view.sources.map((source) => source.path), ...includes])}
-        onPickShared={(file, instance) => {
+        included={new Set([...view.sources.map((source) => source.path), ...includes.map(includedFile)])}
+        onPickShared={(file, instance, taken) => {
           checkpoint();
-          setIncludes((items) => (items.includes(file) ? items : [...items, file]));
+          setIncludes((items) => (items.some((item) => includedFile(item) === file) ? items
+            : [...items, taken ? { file, components: taken } : file]));
           const into = picker?.into && instance ? writing(picker.into.consumer) : undefined;
           if (into && instance) {
             apply(wire(into, picker!.into!.pin, instance));

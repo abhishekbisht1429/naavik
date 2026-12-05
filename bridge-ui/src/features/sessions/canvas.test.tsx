@@ -1016,6 +1016,55 @@ test("a shared component file of the campaign or the repository is inserted: the
     .toContainEqual({ kind: "include_shared", file: repositoryFile }));
 }, 20_000);
 
+test("only the components ticked of a shared file are taken: the session includes those", async () => {
+  const answer = editingBridge();
+  const repositoryFile = "shared-components/hooks.yaml";
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => {
+    if (url.pathname === "/api/v1/campaigns") return json([]);
+    if (url.pathname === "/api/v1/outside-campaigns") return json({ shared_components: [repositoryFile], in_no_campaign: [] });
+    if (url.pathname === `/api/v1/configs/${repositoryFile}`)
+      return json({ ...VIEW, path: repositoryFile, components: [
+        { instance: "timer", component: "timer", path: ["timer"] },
+        { instance: "metrics_recorder", component: "metrics_recorder", path: ["metrics_recorder"] }] });
+    return answer(url, request);
+  });
+  await canvasNode("train");
+  fireEvent.click(await screen.findByRole("button", { name: "Insert" }));
+  const picker = await screen.findByRole("dialog", { name: "Insert" });
+  fireEvent.click(within(picker).getByText("In the repository"));
+  fireEvent.click(await within(picker).findByRole("button", { name: repositoryFile }));
+  // All ticked at first (the whole file); none ticked, nothing to insert.
+  const take = await within(picker).findByRole("checkbox", { name: "metrics_recorder" });
+  expect((take as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(take);
+  fireEvent.click(within(picker).getByRole("checkbox", { name: "timer" }));
+  expect((within(picker).getByRole("button", { name: "Insert" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(within(picker).getByRole("checkbox", { name: "timer" }));
+  fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
+
+  const taking = { file: repositoryFile, components: ["timer"] };
+  await waitFor(() => expect((posted(sent, "/api/v1/configs/resolve").at(-1)?.body as { includes: unknown[] }).includes)
+    .toEqual([taking]));
+  const changes = await screen.findByRole("region", { name: "Changes" });
+  expect(within(changes).getByText(/only timer/)).toBeTruthy();
+  await waitFor(() => expect((posted(sent, "/api/v1/session-edits/plan").at(-1)?.body as { changes: unknown[] }).changes)
+    .toContainEqual({ kind: "include_shared", ...taking }));
+}, 20_000);
+
+test("a component taken from a shared file is taken out of it into the session", async () => {
+  const { sent } = renderAt(`/sessions/${FILE}`, bridge());
+  fireEvent.click(await canvasNode("optimizer"));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Take out of the shared file" }));
+  expect(within(dialog).getByText(/taken out of its shared file into this session when saved/)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+
+  const changes = await screen.findByRole("region", { name: "Changes" });
+  expect(within(changes).getByText(/taken out of its shared file into this session/)).toBeTruthy();
+  await waitFor(() => expect((posted(sent, "/api/v1/session-edits/plan").at(-1)?.body as { changes: unknown[] }).changes)
+    .toEqual([{ kind: "stop_taking_component", entry: "optimizer" }]));
+}, 20_000);
+
 describe("what is wrong with an edit's components", () => {
   it("gathers what each one's node says and the edit's problems inside its entry", () => {
     const components = [{ instance: "adam", component: "adam", path: ["adam"] }, { instance: "timer", component: "timer", path: ["hooks", "timer"] }];

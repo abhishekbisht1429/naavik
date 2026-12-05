@@ -201,20 +201,22 @@ class ConfigEdit:
     """A base session file, the files it was built from when the edit
     started (with their content hashes), and the overrides on top;
     `includes`, files it includes besides (after its own), as its
-    `includes:` would name them -- a shared file about to be included."""
+    `includes:` would name them -- a shared file about to be included: a
+    path, or `{file, components}` for only some of its components."""
 
     base_file: str
     sources: tuple[ConfigSource, ...]
     overrides: tuple[Mapping, ...] = ()
-    includes: tuple[str, ...] = ()
+    includes: tuple[str | Mapping, ...] = ()
 
     def with_overrides(self, overrides) -> ConfigEdit:
         return ConfigEdit(self.base_file, self.sources, tuple(overrides), self.includes)
 
 
-def with_includes(text: bytes, includes: Sequence[str]) -> bytes:
-    """A session file's `text` also including `includes` (after what it
-    includes already; one it includes already is not named twice)."""
+def with_includes(text: bytes, includes: Sequence[str | Mapping]) -> bytes:
+    """A session file's `text` also including `includes` (paths, or
+    `{file, components}` items; after what it includes already; an item it
+    has already is not written twice)."""
     from naavik.config_files import writing
 
     if not includes:

@@ -5,10 +5,11 @@
  * middle, what is chosen on the right, Insert (or a double-click) at the
  * bottom. Search filters every source. Opened from a pin, only what fits it
  * is offered. A new component is named before it is inserted: its registered
- * name and a suffix (`InstanceNameField`). Without shared files (the
+ * name and a suffix (`InstanceNameField`). A shared file is included whole,
+ * or only the components ticked under **Take**. Without shared files (the
  * configuration editor), only new components are offered. */
 
-import { Badge, Button, Group, Modal, NavLink, Paper, Radio, ScrollArea, SimpleGrid, Stack, Tabs, Text, TextInput, UnstyledButton } from "@mantine/core";
+import { Badge, Button, Checkbox, Group, Modal, NavLink, Paper, Radio, ScrollArea, SimpleGrid, Stack, Tabs, Text, TextInput, UnstyledButton } from "@mantine/core";
 import { CATEGORY_COLOURS } from "../../ui/theme";
 import { type Origin, useOriginNames } from "../components/origins";
 import { useEffect, useMemo, useState } from "react";
@@ -93,8 +94,9 @@ export function InsertPicker({ opened, catalog, components, only, shared, includ
   included?: Set<string>;
   /** A new `component`, under the instance name chosen for it. */
   onPick: (component: CatalogComponent, instance: string) => void;
-  /** A shared file to include; `instance`, its component a pin is wired to (opened from a pin). */
-  onPickShared?: (file: string, instance?: string) => void;
+  /** A shared file to include; `instance`, its component a pin is wired to (opened from a pin);
+   * `components`, only those of its components (none given: all of it). */
+  onPickShared?: (file: string, instance?: string, components?: string[]) => void;
   /** Where a new instance goes in the session, in words. */
   placement?: (component: CatalogComponent, instance: string) => string;
   onClose: () => void;
@@ -105,6 +107,8 @@ export function InsertPicker({ opened, catalog, components, only, shared, includ
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
   const [instance, setInstance] = useState<string | null>(null);
+  // The components of the chosen shared file to take (null: all of them).
+  const [taking, setTaking] = useState<string[] | null>(null);
   // The new component's instance suffix (after its fixed registered name).
   const [suffix, setSuffix] = useState("");
   useEffect(() => {
@@ -118,6 +122,7 @@ export function InsertPicker({ opened, catalog, components, only, shared, includ
     setSearch("");
     setChosen(null);
     setInstance(null);
+    setTaking(null);
     setSuffix("");
   }, [opened, only]); // eslint-disable-line react-hooks/exhaustive-deps
   const words = search.trim().toLowerCase();
@@ -132,16 +137,22 @@ export function InsertPicker({ opened, catalog, components, only, shared, includ
   const fileComponents = useSharedComponents(!isCatalog(source) ? chosen : null)
     .filter((item) => !only || categoryOf(byName.get(item.component)?.kind) === only);
   const picked = isCatalog(source) ? catalog.find((component) => component.name === chosen) : undefined;
+  // Some of the file's components ticked (not all): only they are taken.
+  const takingSome = !only && taking !== null && taking.length < fileComponents.length;
   const fits = isCatalog(source) ? picked !== undefined && instanceNameProblem(picked.name, suffix, components) === null
-    : chosen !== null && !included.has(chosen) && (!only || (fileComponents.length > 0 && (fileComponents.length === 1 || instance !== null)));
+    : chosen !== null && !included.has(chosen) && (!only || (fileComponents.length > 0 && (fileComponents.length === 1 || instance !== null)))
+      && (taking === null || taking.length > 0);
   const insert = () => {
     if (isCatalog(source) && picked && fits) onPick(picked, instanceName(picked.name, suffix));
-    else if (!isCatalog(source) && chosen && fits) onPickShared(chosen, only ? instance ?? fileComponents[0]?.instance : undefined);
+    else if (!isCatalog(source) && chosen && fits)
+      onPickShared(chosen, only ? instance ?? fileComponents[0]?.instance : undefined,
+        takingSome ? fileComponents.map((item) => item.instance).filter((name) => taking!.includes(name)) : undefined);
   };
   const choose = (next: Source) => {
     setSource(next);
     setChosen(null);
     setInstance(null);
+    setTaking(null);
   };
   return (
     <Modal opened={opened} onClose={onClose} size="90%" title={only ? `Insert a ${only}` : "Insert"}>
@@ -194,6 +205,7 @@ export function InsertPicker({ opened, catalog, components, only, shared, includ
                     onChoose={() => {
                       setChosen(path);
                       setInstance(null);
+                      setTaking(null);
                     }}
                     onInsert={() => {
                       setChosen(path);
@@ -226,6 +238,15 @@ export function InsertPicker({ opened, catalog, components, only, shared, includ
               <>
                 <SharedFile path={chosen} users={[]} catalog={byName} />
                 {included.has(chosen) && <Text size="xs" c="dimmed">The session includes it already.</Text>}
+                {!only && !included.has(chosen) && fileComponents.length > 1 && (
+                  <Checkbox.Group label="Take" description="All: the whole file. Some: only those components."
+                    value={taking ?? fileComponents.map((item) => item.instance)} onChange={setTaking}>
+                    <Stack gap={4} mt={4}>
+                      {fileComponents.map((item) => <Checkbox key={item.instance} value={item.instance} label={item.instance} />)}
+                    </Stack>
+                  </Checkbox.Group>
+                )}
+                {taking !== null && taking.length === 0 && <Text size="xs" c="dimmed">Tick a component to take.</Text>}
                 {only && fileComponents.length > 1 && (
                   <Radio.Group label="Wire the pin to" value={instance} onChange={setInstance}>
                     <Stack gap={4} mt={4}>

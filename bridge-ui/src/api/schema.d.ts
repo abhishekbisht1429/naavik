@@ -2111,8 +2111,9 @@ export interface components {
         };
         /**
          * ConfigSourceView
-         * @description A file a config is built from: its path, its content's hash, and the
-         *     file that includes it (None: the file itself).
+         * @description A file a config is built from: its path, its content's hash, the
+         *     file that includes it (None: the file itself), and the components taken
+         *     from it by an `includes` item taking only some (None: all of it).
          */
         ConfigSourceView: {
             /** Path */
@@ -2121,6 +2122,8 @@ export interface components {
             sha256: string;
             /** Included By */
             included_by: string | null;
+            /** Components */
+            components: string[] | null;
         };
         /**
          * ConfigView
@@ -2252,7 +2255,8 @@ export interface components {
          * Edit
          * @description A session file (`base_file`), the files it was built from when the
          *     edit started, and the overrides on top; `includes`, shared files it is
-         *     about to include besides (paths from the repository's root).
+         *     about to include besides (paths from the repository's root; an item
+         *     with `components` takes only those).
          */
         Edit: {
             /** Base File */
@@ -2268,7 +2272,7 @@ export interface components {
              * Includes
              * @default []
              */
-            includes?: string[];
+            includes?: (string | components["schemas"]["IncludeComponentsView"])[];
         };
         /**
          * EditSource
@@ -2893,9 +2897,21 @@ export interface components {
             entry: string;
         };
         /**
+         * IncludeComponentsView
+         * @description An `includes` item taking only some components of a file: the file
+         *     (its path from the repository's root) and the components taken.
+         */
+        IncludeComponentsView: {
+            /** File */
+            file: string;
+            /** Components */
+            components: string[];
+        };
+        /**
          * IncludeSharedView
          * @description Have the session include a shared component file, by its path from
-         *     the repository's root (`session_edit.IncludeShared`).
+         *     the repository's root (`session_edit.IncludeShared`); `components`:
+         *     only those of its components (None: all of it).
          */
         IncludeSharedView: {
             /**
@@ -2905,6 +2921,8 @@ export interface components {
             kind: "include_shared";
             /** File */
             file: string;
+            /** Components */
+            components?: string[] | null;
         };
         /**
          * JobToCancel
@@ -4282,7 +4300,7 @@ export interface components {
              * Changes
              * @default []
              */
-            changes?: (components["schemas"]["SessionChangeView"] | components["schemas"]["ShareComponentView"] | components["schemas"]["KeepInThisSessionView"] | components["schemas"]["IncludeSharedView"])[];
+            changes?: (components["schemas"]["SessionChangeView"] | components["schemas"]["ShareComponentView"] | components["schemas"]["KeepInThisSessionView"] | components["schemas"]["IncludeSharedView"] | components["schemas"]["StopTakingComponentView"])[];
             /**
              * Allow Invalid Sessions
              * @default false
@@ -4559,6 +4577,21 @@ export interface components {
             ended_at: string | null;
             /** Seconds */
             seconds: number | null;
+        };
+        /**
+         * StopTakingComponentView
+         * @description Write a component the session takes from its included files into its
+         *     own file, each include giving it taking the file's other components only
+         *     (`session_edit.StopTakingComponent`).
+         */
+        StopTakingComponentView: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "stop_taking_component";
+            /** Entry */
+            entry: string;
         };
         /**
          * StreamSnapshot

@@ -5747,16 +5747,31 @@
               }
             ],
             "title": "Included By"
+          },
+          "components": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Components"
           }
         },
         "type": "object",
         "required": [
           "path",
           "sha256",
-          "included_by"
+          "included_by",
+          "components"
         ],
         "title": "ConfigSourceView",
-        "description": "A file a config is built from: its path, its content's hash, and the\nfile that includes it (None: the file itself)."
+        "description": "A file a config is built from: its path, its content's hash, the\nfile that includes it (None: the file itself), and the components taken\nfrom it by an `includes` item taking only some (None: all of it)."
       },
       "ConfigView": {
         "properties": {
@@ -6104,7 +6119,14 @@
           },
           "includes": {
             "items": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/components/schemas/IncludeComponentsView"
+                }
+              ]
             },
             "type": "array",
             "title": "Includes",
@@ -6117,7 +6139,7 @@
           "sources"
         ],
         "title": "Edit",
-        "description": "A session file (`base_file`), the files it was built from when the\nedit started, and the overrides on top; `includes`, shared files it is\nabout to include besides (paths from the repository's root)."
+        "description": "A session file (`base_file`), the files it was built from when the\nedit started, and the overrides on top; `includes`, shared files it is\nabout to include besides (paths from the repository's root; an item\nwith `components` takes only those)."
       },
       "EditSource": {
         "properties": {
@@ -7894,6 +7916,28 @@
         ],
         "title": "ImportedComponentView"
       },
+      "IncludeComponentsView": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "components": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Components"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "components"
+        ],
+        "title": "IncludeComponentsView",
+        "description": "An `includes` item taking only some components of a file: the file\n(its path from the repository's root) and the components taken."
+      },
       "IncludeSharedView": {
         "properties": {
           "kind": {
@@ -7904,6 +7948,20 @@
           "file": {
             "type": "string",
             "title": "File"
+          },
+          "components": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Components"
           }
         },
         "type": "object",
@@ -7912,7 +7970,7 @@
           "file"
         ],
         "title": "IncludeSharedView",
-        "description": "Have the session include a shared component file, by its path from\nthe repository's root (`session_edit.IncludeShared`)."
+        "description": "Have the session include a shared component file, by its path from\nthe repository's root (`session_edit.IncludeShared`); `components`:\nonly those of its components (None: all of it)."
       },
       "JobToCancel": {
         "properties": {
@@ -11563,6 +11621,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/IncludeSharedView"
+                },
+                {
+                  "$ref": "#/components/schemas/StopTakingComponentView"
                 }
               ]
             },
@@ -12296,6 +12357,26 @@
         ],
         "title": "StepStageProgress",
         "description": "A stage from the step's plan, with evidence from its latest execution."
+      },
+      "StopTakingComponentView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "stop_taking_component",
+            "title": "Kind"
+          },
+          "entry": {
+            "type": "string",
+            "title": "Entry"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "entry"
+        ],
+        "title": "StopTakingComponentView",
+        "description": "Write a component the session takes from its included files into its\nown file, each include giving it taking the file's other components only\n(`session_edit.StopTakingComponent`)."
       },
       "StreamSnapshot": {
         "properties": {

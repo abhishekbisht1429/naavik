@@ -217,6 +217,8 @@ planned, checked and saved as above (all files or none).
 | `ShareComponent(entry, SHARED_IN_REPOSITORY, fragment="optim/adamw")` | the same, as `shared-components/optim/adamw.yaml` at the repository's root |
 | `KeepInThisSession(entry)` | the entry, as the session gets it, into the session's own file; an included fragment whose every value is in the entry is no longer included, one holding more stays (the session's values on top) |
 | `IncludeShared(file)` | `file` (from the repository's root; one in its campaign's or the repository's `shared-components/`) added to the session's `includes`; no entry moves |
+| `IncludeShared(file, components=("optimizer",))` | the same, as an item taking only those components (`{file, components}`); only they must not clash with the session's |
+| `StopTakingComponent(entry)` | the entry, as the session gets it, into the session's own file; each of the session's `includes` items giving it takes the file's other components only (an item left with none is dropped). Then `ShareComponent` can give it a file of its own: this is how one component leaves a shared file that holds several |
 
 ```python
 edit = session_edit.start_session_edit("campaigns/vit/sessions/small.yaml", changes=[
@@ -230,9 +232,14 @@ fragment that exists (never written over; name another); sharing in the
 campaign for a session outside campaigns; a move and another change of the
 same entry in one edit (save one, then the other); including a file outside
 the session's campaign's or the repository's `shared-components/`, one
-included already, or one setting a component the session sets already. Each
+included already (whole; more components of a file taken in part can be
+included), a component the file does not list, or one setting a component
+the session sets already; no longer taking an entry the session's own file
+alone sets, or one a whole file gives with more than components (its
+`session_config`, `role_bindings`: keep it in the session instead). Each
 change has `to_mapping()` / `from_mapping()` (`kind: share_component` /
-`keep_in_this_session` / `include_shared`), as a client sends it. An edit
+`keep_in_this_session` / `include_shared` / `stop_taking_component`), as a
+client sends it. An edit
 about to include files resolves with them (`ConfigEdit(..., includes=)`),
 so what it adds is seen before it is saved. A fragment that no session
 includes any more is kept: deleting a file is always yours to do.
@@ -328,7 +335,9 @@ fields (no `config_schema`) takes any key, or its whole entry as YAML. A
 value of a shared component asks whether the change is for this session only
 (the default) or for every session sharing it. A component of this session's
 own file can be **Shared in campaign** or **Shared across campaigns**, a shared
-one **Kept in this session** (see [Sharing a component](#sharing-a-component-its-level)); each is a
+one **Kept in this session** or **Taken out of the shared file** (written into
+this session's file, the shared file's other components still taken; then it
+can be shared on its own) (see [Sharing a component](#sharing-a-component-its-level)); each is a
 change of the edit like any other. **Session settings** offers the
 `session_config` fields not written yet: those with a default, and how long
 it runs (`max_iterations` or `epochs`, while it gives neither), to be filled in.
@@ -350,7 +359,8 @@ apply yet, a value still to be filled in, say):
   **Insert** (or a double-click, under the suggested name) adds it. The
   configuration editor's **Add component** opens the same dialog, new
   components only. A new component is added as an
-  empty entry, a shared file is included by the session (`include_shared`;
+  empty entry, a shared file is included by the session, whole or only the
+  components ticked under **Take** (`include_shared`;
   refused for one setting a component the session sets already); either is
   drawn at once where it goes: a step in the iteration among the hooks
   around it, a hook around the steps, a resource outside. Search filters

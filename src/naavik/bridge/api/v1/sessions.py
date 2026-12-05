@@ -277,10 +277,21 @@ class KeepInThisSessionView(ApiModel):
 
 class IncludeSharedView(ApiModel):
     """Have the session include a shared component file, by its path from
-    the repository's root (`session_edit.IncludeShared`)."""
+    the repository's root (`session_edit.IncludeShared`); `components`:
+    only those of its components (None: all of it)."""
 
     kind: Literal["include_shared"]
     file: str
+    components: list[str] | None = None
+
+
+class StopTakingComponentView(ApiModel):
+    """Write a component the session takes from its included files into its
+    own file, each include giving it taking the file's other components only
+    (`session_edit.StopTakingComponent`)."""
+
+    kind: Literal["stop_taking_component"]
+    entry: str
 
 
 def _change_kind(value: Any) -> str:
@@ -293,7 +304,8 @@ AnySessionChangeView = Annotated[
     Annotated[SessionChangeView, Tag("override")]
     | Annotated[ShareComponentView, Tag("share_component")]
     | Annotated[KeepInThisSessionView, Tag("keep_in_this_session")]
-    | Annotated[IncludeSharedView, Tag("include_shared")],
+    | Annotated[IncludeSharedView, Tag("include_shared")]
+    | Annotated[StopTakingComponentView, Tag("stop_taking_component")],
     Discriminator(_change_kind)]
 
 
@@ -323,7 +335,9 @@ class SessionEditRequest(ApiModel):
             elif isinstance(change, ShareComponentView):
                 changes.append(session_edit.ShareComponent.from_mapping(change.model_dump(exclude_none=True)))
             elif isinstance(change, IncludeSharedView):
-                changes.append(session_edit.IncludeShared.from_mapping(change.model_dump()))
+                changes.append(session_edit.IncludeShared.from_mapping(change.model_dump(exclude_none=True)))
+            elif isinstance(change, StopTakingComponentView):
+                changes.append(session_edit.StopTakingComponent.from_mapping(change.model_dump()))
             else:
                 changes.append(session_edit.KeepInThisSession.from_mapping(change.model_dump()))
         return session_edit.SessionEdit(str(file), sources, tuple(changes))
