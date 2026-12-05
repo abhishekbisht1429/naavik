@@ -1,0 +1,81 @@
+.mission-timeline {
+  --phase-ring-size: 2rem;
+  --phase-ring-gap: var(--mantine-spacing-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mission-timeline-phase {
+  --phase-ring: var(--mantine-color-dimmed);
+  --phase-glow: transparent;
+  position: relative;
+  padding-block-end: var(--mantine-spacing-xs);
+}
+
+.mission-timeline-phase:last-child { padding-block-end: 0; }
+
+.mission-timeline-phase:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset-block: var(--phase-ring-size) 0;
+  inset-inline-start: calc(var(--phase-ring-size) / 2 - 0.5px);
+  width: 1px;
+  background: var(--mantine-color-default-border);
+}
+
+.mission-timeline-phase[data-tone="done"] { --phase-ring: var(--mantine-color-green-text); }
+.mission-timeline-phase[data-tone="running"] { --phase-ring: var(--mantine-color-yellow-text); }
+.mission-timeline-phase[data-tone="failed"] { --phase-ring: var(--mantine-color-red-text); }
+
+.mission-timeline-phase:is([data-tone="done"], [data-tone="running"], [data-tone="failed"]) {
+  --phase-glow: color-mix(in srgb, var(--phase-ring) 52%, transparent);
+}
+
+.mission-timeline-link {
+  display: flex;
+  align-items: center;
+  gap: var(--phase-ring-gap);
+  width: fit-content;
+  max-width: 100%;
+  padding-inline-end: var(--phase-ring-gap);
+  border-radius: calc(var(--phase-ring-size) / 2);
+}
+
+.mission-timeline-link:hover { background: var(--mantine-color-default-hover); }
+
+.mission-timeline-ring {
+  display: grid;
+  place-items: center;
+  flex: 0 0 var(--phase-ring-size);
+  width: var(--phase-ring-size);
+  height: var(--phase-ring-size);
+  border: 2px solid var(--phase-ring);
+  border-radius: 50%;
+  color: var(--phase-ring);
+  background: var(--mantine-color-body);
+  box-shadow: 0 0 8px var(--phase-glow);
+}
+
+.mission-timeline-status { color: var(--phase-ring); }
+
+.mission-timeline-events {
+  list-style: none;
+  margin: 0;
+  padding: var(--mantine-spacing-xs) 0;
+  padding-inline-start: calc(var(--phase-ring-size) + var(--phase-ring-gap));
+  overflow-wrap: anywhere;
+}
+
+.mission-timeline-events > li + li { margin-block-start: 4px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .mission-timeline-phase[data-tone="running"] .mission-timeline-ring {
+    animation: mission-ring-pulse 1.8s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes mission-ring-pulse {
+  from { box-shadow: 0 0 5px var(--phase-glow); }
+  to { box-shadow: 0 0 15px var(--phase-glow), inset 0 0 6px var(--phase-glow); }
+}

@@ -7,14 +7,18 @@ import { afterEach, expect, test } from "vitest";
 
 import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
+import type { Model } from "../../api/models";
 import { event, fakeBridge, json, message } from "../../api/testing";
 import { routeTree } from "../../app/router";
 
 afterEach(cleanup);
 
-const experiment = { name: "run/seeds/000", values: "", variant: null, state: "not submitted yet", detail: "", attempt: 1,
-                     live: false, in_queue: false, waiting: null, config_file: null, blocked_by: null, log: null };
-const setup = { ...experiment, name: "setup", state: "running on login", log: "logs/setup/login.out" };
+type Row = Model<"ExperimentState">;
+const experiment: Row = {
+  name: "run/seeds/000", values: "", variant: null, state: "not submitted yet", detail: "", attempt: 1,
+  live: false, in_queue: false, waiting: null, config_file: null, blocked_by: null, log: null, waiting_for: null, location: null,
+};
+const setup: Row = { ...experiment, name: "setup", state: "running", location: "login", log: "logs/setup/login.out" };
 
 /** A stream left open: a closed one is asked again. */
 function followed(events: ReturnType<typeof event>[]): Response {
@@ -26,7 +30,8 @@ function followed(events: ReturnType<typeof event>[]): Response {
   return new Response(body, { headers: { "content-type": "text/event-stream" } });
 }
 
-function open(state: string, launch_notice: string | null, events: ReturnType<typeof event>[] = [], runState = experiment.state) {
+function open(state: string, launch_notice: string | null, events: ReturnType<typeof event>[] = [],
+  { run = experiment, step = setup }: { run?: Row; step?: Row } = {}) {
   const mission = { mission: "m1", created: null, host: null, launched_with_host: null, batch_dir: null, description: null,
                     experiment_count: 1, status: state === "succeeded" || state === "running" ? "submitted" : "submitting",
                     error: null, origin: "local", submitted_from: null, now: null,
@@ -36,7 +41,7 @@ function open(state: string, launch_notice: string | null, events: ReturnType<ty
     if (url.pathname === "/api/v1/annotations") return json({ warnings: [], items: [] });
     if (url.pathname === "/api/v1/missions/m1") {
       return json({ warnings: [], mission, host: { transport: "local", name: "here" }, problem: null,
-        experiments: [{ ...experiment, state: runState }], steps: [setup] });
+        experiments: [run], steps: [step] });
     }
     if (url.pathname === "/api/v1/missions/m1/events") {
       const types = url.searchParams.get("types") ?? "";
@@ -67,6 +72,9 @@ test("while it is launching it says so, and its experiments are not pending", as
   expect(await screen.findByText("launching")).toBeTruthy();
   expect(screen.getByText("not submitted yet")).toBeTruthy();
   expect(screen.queryByText(/interrupted/)).toBeNull();
+  const timeline = within(screen.getByRole("list", { name: "Mission lifecycle" }));
+  expect(timeline.getByRole("button", { name: "Go to Launch, Running" })).toBeTruthy();
+  expect(timeline.getByRole("button", { name: "Go to Experiment Run, Pending" })).toBeTruthy();
 });
 
 test("an interrupted launch says where it was and what to do", async () => {
@@ -84,6 +92,7 @@ test("one that cannot be told is not called interrupted", async () => {
 test("while it launches, its lines show", async () => {
   open("launching", null, LINES);
   expect(await screen.findByText("building the environment")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Events" })).queryByText("building the environment")).toBeNull();
 });
 
 test("a launch that ended is folded, and shows why it failed when opened", async () => {
@@ -104,18 +113,36 @@ test("a mission shows its phases in order even without a recorded launch log", a
   expect(within(launch).getByText("No launch log recorded")).toBeTruthy();
 });
 
-test("recorded and live event dots take focus to their mission phases", async () => {
-  open("running", null, [event("mission.submitted", 1, { experiments: [experiment.name], jobs: {} })], "running");
-  const launched = await screen.findByRole("button", { name: /Submitted 1 experiment.*Go to Launch/ });
-  fireEvent.click(launched);
+test("the phase rings navigate independently of the recorded milestones", async () => {
+  const submitted = event("mission.submitted", 1, { experiments: [experiment.name], jobs: {} });
+  open("running", null, [submitted], { run: { ...experiment, state: "running" } });
+  const milestones = await screen.findByRole("list", { name: "Launch milestones" });
+  expect(within(milestones).getByText("Submitted 1 experiment as 0 jobs")).toBeTruthy();
+  expect(milestones.querySelector("time")?.dateTime).toBe(submitted.time);
+  fireEvent.click(screen.getByRole("button", { name: "Go to Launch, Completed" }));
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Launch" }));
-  fireEvent.click(screen.getByRole("button", { name: "Setup running. Go to Setup" }));
+  fireEvent.click(screen.getByRole("button", { name: "Go to Setup, Running" }));
   expect(document.activeElement).toBe(screen.getByRole("region", { name: "Setup" }));
-  fireEvent.click(screen.getByRole("button", { name: "Experiments running. Go to Experiment Run" }));
+  fireEvent.click(screen.getByRole("button", { name: "Go to Experiment Run, Running" }));
   const run = screen.getByRole("region", { name: "Experiment Run" });
   expect(document.activeElement).toBe(run);
   expect(within(run).getByText("Running")).toBeTruthy();
   expect(within(run).getByText("1 total · 1 running")).toBeTruthy();
+});
+
+test("a completed launch can leave setup held and experiments blocked", async () => {
+  open("running", null, [], {
+    step: { ...setup, state: "held", location: "job", waiting_for: "held", waiting: "native scheduler reason" },
+    run: { ...experiment, state: "not started", blocked_by: setup.name },
+  });
+  const timeline = within(await screen.findByRole("list", { name: "Mission lifecycle" }));
+  expect(timeline.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
+    "Go to Launch, Completed", "Go to Setup, Held", "Go to Experiment Run, Blocked",
+  ]);
+  const steps = within(screen.getByRole("table", { name: "Setup steps" }));
+  expect(steps.getByText("Scheduled job")).toBeTruthy();
+  expect(steps.getByText("Waiting for release")).toBeTruthy();
+  expect(steps.getByText("native scheduler reason")).toBeTruthy();
 });
 
 test("a step's output opens on the page", async () => {

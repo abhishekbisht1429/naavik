@@ -1,17 +1,14 @@
 /** One mission: where it went and how it stands, its experiments and setup
  * steps (refreshed while any is queued or running), and its own events. */
 
-import { Accordion, ActionIcon, Alert, Box, Button, Group, Modal, Stack, Text, Timeline, Title, Tooltip } from "@mantine/core";
-import { IconActivity, IconCheck, IconClock, IconLoader2, IconMinus, IconX } from "@tabler/icons-react";
+import { Accordion, Alert, Box, Button, Group, Modal, Stack, Text, Title } from "@mantine/core";
+import { IconCheck, IconClock, IconLoader2, IconMinus, IconX } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
-import { useStream } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { streamUrl, type StreamedEvent } from "../../api/stream";
 import { DataTable, columnsOf } from "../../ui/DataTable";
-import { ErrorPanel } from "../../ui/ErrorPanel";
-import { ago, at } from "../../ui/format";
+import { ago } from "../../ui/format";
 import { AnchorLink, ButtonLink } from "../../ui/links";
 import { comparisonSearch } from "../comparisons/search";
 import { Loading } from "../../ui/Loading";
@@ -22,14 +19,14 @@ import { ExtendForm } from "./Extend";
 import { Output } from "../experiments/stages";
 import { MissionLaunch } from "./Launch";
 import { MissionFailures } from "./Failures";
+import { MissionTimeline } from "./MissionTimeline";
 import { NotifyToggle } from "./notifications";
 import { MissionUsage } from "./Usage";
 import { OperationAction } from "../operations/OperationAction";
 import { OperationsTable } from "../operations/OperationsPage";
 import { StateBadge } from "../../ui/StateBadge";
-import { hasExperimentError, missionPhases, type PhaseStatus } from "./phases";
+import { hasExperimentError, missionPhases, phaseTitles, type Phase, type PhaseStatus } from "./phases";
 import { isActive, isRunning, launching, useMissionStatus } from "./status";
-import { describe, foldTimeline, TIMELINE_TYPES } from "./timeline";
 
 type Experiment = Model<"ExperimentState">;
 
@@ -90,11 +87,38 @@ function MissionSection({ title, children }: { title: string; children: ReactNod
   );
 }
 
+const setupWait = new Map([
+  ["priority", "Waiting for scheduling priority"],
+  ["resources", "Waiting for resources"],
+  ["dependency", "Waiting for a prerequisite"],
+  ["held", "Waiting for release"],
+  ["gpus", "Waiting for GPUs"],
+  ["limit", "Waiting on a scheduler limit"],
+  ["other", "Waiting on the scheduler"],
+]);
 const stepColumn = columnsOf<Experiment>();
 const stepColumns = (shown: string | null, onShow: (step: string | null) => void) => [
   stepColumn.accessor("name", { header: "Step" }),
-  stepColumn.accessor("state", { header: "State", cell: (cell) => <StateBadge state={cell.getValue()} /> }),
-  stepColumn.accessor((row) => row.waiting ?? row.detail, { id: "detail", header: "Detail", enableSorting: false }),
+  stepColumn.accessor("location", {
+    header: "Location",
+    cell: ({ getValue }) => {
+      const location = getValue();
+      return location === "login" ? "Login node" : location === "job" ? "Scheduled job" : location;
+    },
+  }),
+  stepColumn.accessor("state", {
+    header: "State",
+    cell: ({ getValue, row: { original } }) => {
+      const reason = original.waiting_for && setupWait.get(original.waiting_for);
+      return (
+        <Stack gap={4}>
+          <StateBadge state={getValue()} />
+          {reason && <Text size="xs" c="dimmed">{reason}</Text>}
+        </Stack>
+      );
+    },
+  }),
+  stepColumn.accessor((row) => row.detail || row.waiting, { id: "detail", header: "Detail", enableSorting: false }),
   stepColumn.display({
     id: "output",
     header: "Output",
@@ -133,64 +157,11 @@ function Steps({ mission, steps, openSetup }: { mission: string; steps: Experime
   );
 }
 
-const phaseTitles = { launch: "Launch", setup: "Setup", run: "Experiment Run" } as const;
-type Phase = keyof typeof phaseTitles;
-
-function eventPhase(event: StreamedEvent): Phase {
-  return event.type === "mission.submitted" || event.type.startsWith("mission.launch_") ? "launch" : "run";
-}
-
-function MissionTimeline({ mission, phases, goTo }: {
-  mission: string; phases: Record<Phase, PhaseStatus>; goTo: (phase: Phase) => void;
-}) {
-  const url = streamUrl("/api/v1/missions/{mission}/events", { path: { mission }, query: { types: TIMELINE_TYPES } });
-  const timeline = useStream(url, foldTimeline, []);
-  const live = (["launch", "setup", "run"] as const).filter((phase) => phases[phase].tone === "running");
-  const runningLabels = { launch: "Launch in progress", setup: "Setup running", run: "Experiments running" };
-  const bullet = (label: string, phase: Phase, icon: ReactNode) => (
-    <ActionIcon size={28} variant="light" radius="xl" aria-label={`${label}. Go to ${phaseTitles[phase]}`}
-      onClick={() => goTo(phase)}>
-      {icon}
-    </ActionIcon>
-  );
-  return (
-    <Stack gap="xs">
-      <Title order={4}>Events</Title>
-      {timeline.error && <ErrorPanel error={timeline.error} title="Events could not be read" />}
-      {timeline.state.length + live.length === 0 && !timeline.error && <Text size="sm" c="dimmed">No events yet</Text>}
-      <Timeline active={timeline.state.length + live.length - 1} bulletSize={30} lineWidth={2}>
-        {timeline.state.map((event) => {
-          const phase = eventPhase(event);
-          const title = describe(event);
-          const icon = phase === "launch" ? <ActionGlyph action="launch" />
-            : event.type.startsWith("mission.cancel_") ? <ActionGlyph action="cancel" />
-            : event.type === "mission.experiments_ended" ? <IconCheck size={14} aria-hidden />
-            : <ActionGlyph action="resume" />;
-          return (
-            <Timeline.Item key={`${event.epoch}:${event.seq}`} title={title} bullet={bullet(title, phase, icon)}>
-              <Tooltip label={at(event.time)}>
-                <Text size="xs" c="dimmed" w="fit-content">{ago(event.time)}</Text>
-              </Tooltip>
-            </Timeline.Item>
-          );
-        })}
-        {live.map((phase) => (
-          <Timeline.Item key={phase} title={runningLabels[phase]} bullet={bullet(runningLabels[phase], phase,
-            phase === "launch" ? <ActionGlyph action="launch" /> : phase === "setup"
-              ? <ActionGlyph action="settings" /> : <IconActivity size={14} aria-hidden />)}>
-            <Text size="xs" c="dimmed">Live status</Text>
-          </Timeline.Item>
-        ))}
-      </Timeline>
-    </Stack>
-  );
-}
-
 const statusStyles = {
   done: [IconCheck, "green"],
   failed: [IconX, "red"],
-  pending: [IconClock, "yellow"],
-  running: [IconLoader2, "orange"],
+  pending: [IconClock, "gray"],
+  running: [IconLoader2, "yellow"],
   neutral: [IconMinus, "gray"],
 } as const;
 

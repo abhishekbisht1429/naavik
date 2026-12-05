@@ -106,10 +106,10 @@ test("the right panel groups launches by state first and then by mission", async
   }), [current, alsoRunning, failed, completed, other]);
 
   const panel = within(await screen.findByRole("region", { name: "Launches" }));
-  const running = within(await panel.findByRole("region", { name: "Running" }));
-  const failures = within(panel.getByRole("region", { name: "Failed" }));
-  const finished = within(panel.getByRole("region", { name: "Completed" }));
-  const unknown = within(panel.getByRole("region", { name: "State not known" }));
+  const running = within(await panel.findByRole("region", { name: "Running (2)" }));
+  const failures = within(panel.getByRole("region", { name: "Failed (1)" }));
+  const finished = within(panel.getByRole("region", { name: "Completed (1)" }));
+  const unknown = within(panel.getByRole("region", { name: "State not known (1)" }));
   expect(unknown.getByRole("button", { name: /^other \(1\)/ })).toBeTruthy();
   fireEvent.click(running.getByRole("button", { name: /^demo \(2\)/ }));
   fireEvent.click(failures.getByRole("button", { name: /^demo \(1\)/ }));
@@ -118,4 +118,23 @@ test("the right panel groups launches by state first and then by mission", async
   expect(await running.findByRole("link", { name: alsoRunning.mission })).toBeTruthy();
   expect(await failures.findByRole("link", { name: failed.mission })).toBeTruthy();
   expect(await finished.findByRole("link", { name: completed.mission })).toBeTruthy();
+  fireEvent.click(panel.getByRole("button", { name: "Running (2)", expanded: true }));
+  expect(panel.getByRole("button", { name: "Running (2)", expanded: false })).toBeTruthy();
+  expect(panel.queryByRole("link", { name: current.mission })).toBeNull();
+  expect(failures.getByRole("link", { name: failed.mission })).toBeTruthy();
+  fireEvent.click(panel.getByRole("button", { name: "Running (2)", expanded: false }));
+  expect(await running.findByRole("link", { name: current.mission })).toBeTruthy();
+});
+
+test("a collapsed group stays closed as host status updates its count", async () => {
+  const current = launch("a");
+  const other = launch("b");
+  let answer!: (response: Response) => void;
+  const hostStatus = new Promise<Response>((resolve) => { answer = resolve; });
+  await openLaunches(() => hostStatus, [current, other]);
+  const panel = within(await screen.findByRole("region", { name: "Launches" }));
+  fireEvent.click(await panel.findByRole("button", { name: "State not known (2)", expanded: true }));
+  answer(json({ items: [{ ...current, state: "running", active: true }, other], next_cursor: null, warnings: [], unreachable_hosts: [] }));
+  expect(await panel.findByRole("button", { name: "State not known (1)", expanded: false })).toBeTruthy();
+  expect(panel.getByRole("button", { name: "Running (1)", expanded: true })).toBeTruthy();
 });

@@ -41,7 +41,12 @@ test("a mission leads to its experiment: progress, output and config", async ({ 
   await page.getByRole("link", { name: mission }).click();
   await expect(page).toHaveURL(new RegExp(`/missions/${mission}$`));
   await expect(page.getByRole("heading", { name: `Mission: ${mission}` })).toBeVisible();
-  await page.getByRole("button", { name: /Submitted .* Go to Launch/ }).click();
+  const lifecycle = page.getByRole("list", { name: "Mission lifecycle" });
+  const launch = lifecycle.getByRole("button", { name: "Go to Launch, Completed" });
+  await expect(lifecycle.getByText(/^Submitted .* as .* job/)).toBeVisible();
+  await expect(launch.locator("svg")).toBeVisible();
+  await expect(launch.locator(".mission-timeline-ring")).toHaveCSS("border-top-style", "solid");
+  await launch.click();
   await expect(page.getByRole("region", { name: "Launch" })).toBeFocused();
   await page.getByRole("link", { name: experiment }).click();
   await expect(page.getByRole("heading", { name: experiment })).toBeVisible();

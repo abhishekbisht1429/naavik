@@ -1,4 +1,5 @@
 import { Accordion, Button, Divider, Group, Paper, Stack, Text, Tooltip } from "@mantine/core";
+import { useState } from "react";
 
 import { usePaged } from "../../api/hooks";
 import type { Model } from "../../api/models";
@@ -117,22 +118,45 @@ function CompactLaunches({ launches, live, asking }: LaunchRows) {
 }
 
 function GlobalLaunches({ launches, live, asking }: LaunchRows) {
-  return byState(launches, live).map(([state, rows]) => (
-    <Stack key={state} gap={4} component="section" aria-label={state}>
-      <Divider label={`${state} (${rows.length})`} labelPosition="left" />
-      <Accordion multiple>
-        {byMission(rows).map(({ key, name, campaign, launches }) => (
-          <Accordion.Item key={key} value={key}>
-            <Accordion.Control>
-              <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>{name} ({launches.length})</Text>
-              {campaign && <Text size="xs" c="dimmed">{campaign}</Text>}
-            </Accordion.Control>
-            <Accordion.Panel><CompactLaunches launches={launches} live={live} asking={asking} /></Accordion.Panel>
-          </Accordion.Item>
-        ))}
-      </Accordion>
-    </Stack>
-  ));
+  const groups = byState(launches, live).map(([state, rows]) => ({ state, rows, value: encodeURIComponent(state) }));
+  // Track closures so states that appear during polling open by default.
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const opened = groups.map(({ value }) => value).filter((value) => !collapsed.has(value));
+  const onChange = (next: string[]) => {
+    const expanded = new Set(next);
+    setCollapsed((previous) => {
+      const closed = new Set(previous);
+      for (const { value } of groups) {
+        if (expanded.has(value)) closed.delete(value);
+        else closed.add(value);
+      }
+      return closed;
+    });
+  };
+  return (
+    <Accordion multiple value={opened} onChange={onChange} order={5} transitionDuration={0}>
+      {groups.map(({ state, rows, value }) => (
+        <Accordion.Item key={value} value={value}>
+          <Accordion.Control>
+            <Text size="sm" fw={600}>{state} ({rows.length})</Text>
+          </Accordion.Control>
+          <Accordion.Panel>
+            <Accordion multiple order={6}>
+              {byMission(rows).map(({ key, name, campaign, launches }) => (
+                <Accordion.Item key={key} value={encodeURIComponent(key)}>
+                  <Accordion.Control>
+                    <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>{name} ({launches.length})</Text>
+                    {campaign && <Text size="xs" c="dimmed">{campaign}</Text>}
+                  </Accordion.Control>
+                  <Accordion.Panel><CompactLaunches launches={launches} live={live} asking={asking} /></Accordion.Panel>
+                </Accordion.Item>
+              ))}
+            </Accordion>
+          </Accordion.Panel>
+        </Accordion.Item>
+      ))}
+    </Accordion>
+  );
 }
 
 function LaunchTable({ title, launches, live, asking }: LaunchGroup) {
