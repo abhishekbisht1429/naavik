@@ -6,6 +6,7 @@
 
 import { Button, Group, Modal, Paper, Stack, Table, Text } from "@mantine/core";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { describePin, type Pin, type Wiring } from "./wiring";
 
 export function PinDialog({ consumer, pin, wiring, onWire, onBindRole, onUnwire, onInsert, onClose }: {
@@ -67,7 +68,7 @@ export function PinDialog({ consumer, pin, wiring, onWire, onBindRole, onUnwire,
           </Table>
         )}
         <Group justify="space-between">
-          <Button size="xs" variant="filled" color="blue" onClick={onInsert}>
+          <Button size="xs" variant="filled" color="blue" leftSection={<ActionGlyph action="insert" />} onClick={onInsert}>
             Insert a new {pin.category}...
           </Button>
           {pin.state === "wired" && (

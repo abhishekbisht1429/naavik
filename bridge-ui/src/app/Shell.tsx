@@ -38,7 +38,8 @@ function TopBar({ repository, version }: { repository?: string; version?: string
         </AnchorLink>
         <Group gap="md" wrap="nowrap" component="nav" aria-label="Pages">
           {PAGES.map((page) => (
-            <AnchorLink key={page.to} to={page.to} size="sm" c="dimmed" activeProps={{ c: "var(--mantine-color-text)" }}>
+            <AnchorLink key={page.to} to={page.to} size="sm" c="dimmed"
+              activeProps={{ c: "var(--neon-contrast, var(--mantine-color-text))" }}>
               {page.label}
             </AnchorLink>
           ))}
@@ -80,7 +81,7 @@ export function NotFound() {
       <Title order={3}>No such page</Title>
       <Text size="sm">
         The control room has <Link to="/campaigns">campaigns</Link>, <Link to="/missions">missions</Link>,{" "}
-        <Link to="/configs">session files</Link> and <Link to="/operations">operations</Link>; the tool windows on the
+        <Link to="/configs">session files</Link> and <Link to="/operations">action history</Link>. The tool windows on the
         edges open them too.
       </Text>
     </Stack>

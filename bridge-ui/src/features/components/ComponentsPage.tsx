@@ -5,8 +5,8 @@
  * component's values, filled in a form, saved as a shared component file. */
 
 import { Badge, Button, Divider, Group, Modal, Select, Stack, Switch, Table, Tabs, Text, TextInput, Title } from "@mantine/core";
+import { ActionGlyph } from "../../ui/actionIcons";
 import { CATEGORY_COLOURS } from "../../ui/theme";
-import { IconPlus } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -238,7 +238,7 @@ export function NewComponent({ catalog, onClose }: { catalog: Map<string, Catalo
               setSaved(written.path);
               for (const key of [...FILE_QUERIES, "/api/v1/campaigns", "/api/v1/outside-campaigns"]) void queries.invalidateQueries({ queryKey: [key] });
             },
-          })}>
+          })} leftSection={<ActionGlyph action="save" />}>
           Save
         </Button>
       </Group>
@@ -259,7 +259,7 @@ export function ComponentsPage() {
           <TextInput size="xs" w={280} label="Project components package" placeholder="as a session's components_package"
             value={typed} onChange={(event) => setTyped(event.currentTarget.value)}
             onBlur={() => setComponentsPackage(typed)} onKeyDown={(event) => event.key === "Enter" && setComponentsPackage(typed)} />
-          <Button size="xs" leftSection={<IconPlus size={14} />} onClick={() => setCreating(true)}>
+          <Button size="xs" leftSection={<ActionGlyph action="insert" />} onClick={() => setCreating(true)}>
             New component
           </Button>
         </Group>

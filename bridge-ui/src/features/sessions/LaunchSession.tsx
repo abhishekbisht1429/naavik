@@ -4,6 +4,7 @@
 import { Alert, Button, Checkbox, Group, Modal, NumberInput, Select, Stack, Text, TextInput } from "@mantine/core";
 import { useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { type OperationRequest, useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { WalltimeInput } from "../../ui/DurationInputs";
@@ -111,7 +112,7 @@ export function LaunchSession({ edit, disabled = false }: { edit: Edit; disabled
   return (
     <OperationAction kind="launch" request={{ edit }} label="Launch" trigger={(prepare, preparing) => (
       <>
-        <Button variant="filled" size="compact-xs" disabled={disabled || !meta.data} loading={preparing} onClick={() => setAsking(true)}>
+        <Button variant="filled" size="compact-xs" leftSection={<ActionGlyph action="launch" />} disabled={disabled || !meta.data} loading={preparing} onClick={() => setAsking(true)}>
           Launch
         </Button>
         <Modal opened={asking} onClose={() => setAsking(false)} title="Launch with" overlayProps={{ blur: 2 }}>

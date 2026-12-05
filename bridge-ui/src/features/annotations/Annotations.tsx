@@ -5,6 +5,7 @@
 import { ActionIcon, Badge, Button, CloseButton, Group, Stack, Text, Textarea, TextInput, Tooltip } from "@mantine/core";
 import { useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { annotationsOf, type Target, useAnnotate, useAnnotations } from "./annotations";
 
@@ -104,10 +105,12 @@ export function AnnotationBar({ target, compact = false }: { target: Target; com
           value={shownNote}
           onChange={(event) => setNote(event.currentTarget.value)}
           w={480}
+          maw="100%"
         />
         <Button
           size="xs"
           variant="light"
+          leftSection={<ActionGlyph action="save" />}
           disabled={note === null || !note.trim() || note === now.note}
           onClick={() => void change.annotate(target, "note", note, true).then(close)}
         >

@@ -59,7 +59,7 @@ function showLocalNeon(root: HTMLElement) {
     const now = new Date();
     const hour = now.getHours();
     const period = [...PERIODS].reverse().find(([start]) => start <= hour) ?? PERIODS[3];
-    root.dataset.neonPeriod = period[1];
+    if (root.dataset.neonPeriod !== period[1]) root.dataset.neonPeriod = period[1];
     // A short maximum delay also detects clock changes while focused.
     const next = new Date(now);
     const boundary = PERIODS.find(([start]) => start > hour);

@@ -38,11 +38,16 @@ const COLOURS: Record<string, string> = {
   cancelled: "gray",
 };
 
+export function stateLabel(state: string): string {
+  const label = state.replaceAll("_", " ");
+  return label === "already ready" || label === "reused" ? "Reused" : label;
+}
+
 export function StateBadge({ state }: { state: string }) {
   return (
     <Badge color={COLOURS[state] ?? (state.startsWith("failed") ? "red" : "gray")} variant="light" tt="none"
       style={{ width: "max-content", maxWidth: "none", flexShrink: 0 }}>
-      {state.replace(/_/g, " ")}
+      {stateLabel(state)}
     </Badge>
   );
 }

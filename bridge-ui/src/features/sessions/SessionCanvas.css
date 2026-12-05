@@ -70,6 +70,15 @@
   --pin-write: #ff5ad1;
   --pin-read: #22e6ff;
 }
+[data-neon][data-mantine-color-scheme="dark"] .session-canvas {
+  --run-neon: var(--neon);
+  --run-number-lit: var(--ui-highlight);
+}
+[data-neon][data-mantine-color-scheme="dark"] .session-canvas .react-flow__node.selected {
+  outline: 2px solid var(--ui-highlight);
+  outline-offset: 2px;
+  border-radius: var(--mantine-radius-sm);
+}
 .run-ribbon {
   position: relative;
   background: var(--run-ribbon);

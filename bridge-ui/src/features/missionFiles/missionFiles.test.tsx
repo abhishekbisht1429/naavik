@@ -143,7 +143,7 @@ test("a new mission file from a session file: a vary row picked from its places,
     if (url.pathname === "/api/v1/mission-files" && sent.method === "POST") return json({ path: "missions/base.yaml", sha256: "s1" }, 201);
     return undefined;
   });
-  expect(await screen.findByText("New mission file")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "New mission config" })).toBeTruthy();
   expect(screen.getByLabelText("Mission file")).toHaveProperty("value", "missions/base.yaml");
   fireEvent.click(screen.getByRole("button", { name: "Add a vary row to recipe 1 in run" }));
   fireEvent.click(screen.getByRole("combobox", { name: "Vary 1 of recipe 1 in run: address" }));
@@ -163,14 +163,16 @@ test("a new mission file from a session file: a vary row picked from its places,
   expect(firstRecipe(body.mission).vary).toEqual([{ path: ["session_config", "rng_seed"], values: [1, 2, 3] }]);
   expect(screen.getByRole("button", { name: "Launch" })).toHaveProperty("disabled", true);
 
-  // The working tree picked: it is checked, and launched, as a snapshot.
-  fireEvent.click(screen.getByRole("combobox", { name: "Code to run" }));
+  // The host and working tree are used by preview and launch.
+  fireEvent.click(screen.getByRole("combobox", { name: "Launch host" }));
+  fireEvent.click(await screen.findByRole("option", { name: "cluster", hidden: true }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Code override for this launch" }));
   fireEvent.click(await screen.findByRole("option", { name: "the working tree, as a snapshot", hidden: true }));
   expect((await screen.findByLabelText("How it runs the code", {}, { timeout: 3000 })).textContent).toContain("picked here");
   expect(screen.queryByText("project file 'p.yaml' does not exist")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Launch" }));
   await waitFor(() => expect(bridge.sent.find((item) => item.url.pathname === "/api/v1/operations/launch/prepare")?.body)
-    .toEqual({ mission_file: "missions/base.yaml", host: null, code_from: "working_tree" }));
+    .toEqual({ mission_file: "missions/base.yaml", host: "cluster", code_from: "working_tree" }));
 });
 
 test("on a host that runs the working tree, Launch says what its snapshot takes", async () => {
@@ -188,7 +190,7 @@ test("on a host that runs the working tree, Launch says what its snapshot takes"
   fireEvent.click(await screen.findByRole("button", { name: "Save mission" }));
   expect((await screen.findByLabelText("How it runs the code")).textContent).toContain(note);
   await waitFor(() => expect(screen.getByRole("button", { name: "Launch" })).toHaveProperty("disabled", false));
-  expect(screen.getByRole("combobox", { name: "Code to run" }).getAttribute("placeholder")).toBe("the working tree, as a snapshot (code_to_run)");
+  expect(screen.getByRole("combobox", { name: "Code override for this launch" }).getAttribute("placeholder")).toBe("the working tree, as a snapshot (code_to_run)");
 });
 
 test("a vary row the session refuses shows its problem on that row", async () => {

@@ -4,6 +4,7 @@
 
 import { Badge, Button, Group, Modal, Stack, Table, Text } from "@mantine/core";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import type { Wiring } from "./wiring";
 
 export function RoleDialog({ role, wiring, onFill, onInsert, onClose }: {
@@ -57,7 +58,7 @@ export function RoleDialog({ role, wiring, onFill, onInsert, onClose }: {
           </Table>
         )}
         <Group justify="space-between">
-          <Button size="xs" variant="default" onClick={onInsert}>Insert a new {object.category}...</Button>
+          <Button size="xs" variant="default" leftSection={<ActionGlyph action="insert" />} onClick={onInsert}>Insert a new {object.category}...</Button>
           <Button size="xs" onClick={onClose}>Done</Button>
         </Group>
       </Stack>

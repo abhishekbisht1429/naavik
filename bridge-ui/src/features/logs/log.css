@@ -32,3 +32,11 @@
 }
 
 [data-mantine-color-scheme="light"] .log-line[data-level="warning"] { --log-color: #805300; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .log-stage-spinner { animation: log-stage-spin 1s linear infinite; }
+}
+
+@keyframes log-stage-spin {
+  to { transform: rotate(1turn); }
+}

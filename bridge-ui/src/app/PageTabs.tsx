@@ -339,7 +339,7 @@ export function PageTabs() {
                     borderRight:
                       "1px solid var(--mantine-color-default-border)",
                     borderBottom: selected
-                      ? "2px solid var(--mantine-primary-color-filled)"
+                      ? "2px solid var(--ui-highlight)"
                       : "2px solid transparent",
                     background: selected
                       ? "var(--mantine-color-body)"

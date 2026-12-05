@@ -6,6 +6,7 @@
 import { ActionIcon, Alert, Anchor, Button, Code, Group, List, Loader, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import type { ApiError } from "../../api/client";
 import { useDomainChange, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
@@ -103,7 +104,7 @@ function SaveAs({ edit, baseFile }: { edit: Edit | null; baseFile: string }) {
           }}
           style={{ flex: 1 }}
         />
-        <Button size="xs" disabled={edit === null || !target.trim()} loading={save.isPending} onClick={() => edit && save.mutate({ edit, target: target.trim() })}>
+        <Button size="xs" leftSection={<ActionGlyph action="save" />} disabled={edit === null || !target.trim()} loading={save.isPending} onClick={() => edit && save.mutate({ edit, target: target.trim() })}>
           Save
         </Button>
       </Group>

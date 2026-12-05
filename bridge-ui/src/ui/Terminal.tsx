@@ -15,7 +15,7 @@ import type { Output } from "./output";
 
 /** Its colours in Neon (else xterm's own). */
 const NEON: ITheme = {
-  background: "#05060b", foreground: "#d6e6ff", cursor: "#22e6ff", selectionBackground: "#22e6ff55",
+  background: "#05060b", foreground: "#d6e6ff",
   black: "#16233d", red: "#ff5a72", green: "#3dff9e", yellow: "#ffcf5c", blue: "#4da3ff", magenta: "#ff5ad1", cyan: "#22e6ff", white: "#d6e6ff",
   brightBlack: "#6b80a8", brightRed: "#ff8296", brightGreen: "#8affc4", brightYellow: "#ffe08a", brightBlue: "#8cc4ff", brightMagenta: "#ff9be4", brightCyan: "#8af2ff", brightWhite: "#ffffff",
 };
@@ -44,10 +44,26 @@ export function Terminal({ output, height = 420 }: { output: Output; height?: nu
 
   const neon = useShownScheme() === "neon";
   useEffect(() => {
+    const term = terminal.current;
+    const host = element.current;
+    if (!term || !host) return;
     // Its theme is a style element too: with the page's nonce.
-    withStyleNonce(() => {
-      if (terminal.current) terminal.current.options.theme = neon ? NEON : {};
+    const applyTheme = () => withStyleNonce(() => {
+      if (!neon) {
+        term.options.theme = {};
+        return;
+      }
+      const styles = getComputedStyle(host);
+      const highlight = styles.getPropertyValue("--ui-highlight").trim();
+      const ink = styles.getPropertyValue("--ui-highlight-ink").trim();
+      term.options.theme = { ...NEON, cursor: highlight || undefined, selectionBackground: highlight || undefined, selectionForeground: ink || undefined };
     });
+    applyTheme();
+    if (!neon) return;
+    // Both Neon modes share a scheme, so time changes do not remount the terminal.
+    const observer = new MutationObserver(applyTheme);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-neon-period"] });
+    return () => observer.disconnect();
   }, [neon]);
 
   useEffect(() => {

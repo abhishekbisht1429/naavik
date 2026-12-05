@@ -4,7 +4,7 @@
  * YAML (`code`, `code_transfer`, ...). Each changes the draft through
  * `draft`'s pure functions; what is wrong with it is preview's to say. */
 
-import { Accordion, ActionIcon, Group, MultiSelect, NumberInput, Stack, Text, TextInput, Textarea, Tooltip } from "@mantine/core";
+import { Accordion, ActionIcon, Code, Group, MultiSelect, NumberInput, Stack, Text, TextInput, Textarea, Tooltip } from "@mantine/core";
 import { lazy, Suspense, useState } from "react";
 import { parse, stringify } from "yaml";
 
@@ -33,7 +33,7 @@ const YamlEditor = lazy(() => import("../../ui/YamlEditor"));
 export type Change = (change: (mission: Mission) => Mission) => void;
 
 /** The sections said as YAML, in the Advanced part. */
-export const YAML_SECTIONS = ["code", "code_to_run", "code_transfer", "python_packages", "data_sources"] as const;
+const YAML_SECTIONS = ["code", "code_transfer", "python_packages", "data_sources"] as const;
 
 export function MissionFields({ mission, change }: { mission: Mission; change: Change }) {
   return (
@@ -272,6 +272,21 @@ function YamlSection({ mission, section, change }: { mission: Mission; section: 
         </Text>
       )}
     </Stack>
+  );
+}
+
+export function SavedCodeSettings({ mission, change }: { mission: Mission; change: Change }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Saved code to run</summary>
+      <Stack gap="xs" mt="xs">
+        <Text size="sm" c="dimmed">
+          Save mission writes <Code>code_to_run</Code> to this config. Leave it blank to use the project setting or default.
+        </Text>
+        {open && <YamlSection mission={mission} section="code_to_run" change={change} />}
+      </Stack>
+    </details>
   );
 }
 

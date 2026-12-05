@@ -6,6 +6,7 @@ import { Badge, Button, Group, Modal, Select, Stack, Tabs, Text, Title } from "@
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink, NavLinkLink } from "../../ui/links";
@@ -58,7 +59,7 @@ function Missions({ campaign }: { campaign: Campaign }) {
   return (
     <Stack gap="sm">
       <Group>
-        <Button size="xs" variant="light" onClick={() => setCreating(true)} disabled={campaign.sessions.length === 0}>
+        <Button size="xs" variant="light" leftSection={<ActionGlyph action="newMission" />} onClick={() => setCreating(true)} disabled={campaign.sessions.length === 0}>
           New mission
         </Button>
         {campaign.sessions.length === 0 && (

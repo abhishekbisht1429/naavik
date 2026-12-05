@@ -69,7 +69,7 @@ export function OperationsTable({ mission }: { mission?: string }) {
         rows={operations.items}
         columns={columns}
         rowKey={(row) => row.operation}
-        label="Operations"
+        label="Action history"
         empty={operations.isPending ? "reading the operations…" : "no operations yet"}
       />
       {operations.hasNextPage && (
@@ -84,7 +84,7 @@ export function OperationsTable({ mission }: { mission?: string }) {
 export function OperationsPage() {
   return (
     <Stack>
-      <Title order={3}>Operations</Title>
+      <Title order={3}>Action history</Title>
       <Text size="sm" c="dimmed">
         What the control room did and is doing: each action as it was confirmed, its log and how it ended.
       </Text>

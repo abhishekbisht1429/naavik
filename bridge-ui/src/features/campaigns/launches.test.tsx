@@ -88,22 +88,34 @@ test("a launch still submitting is launching, apart from the ended, before and a
   expect(within(running).getByText("launching")).toBeTruthy();
 });
 
-test("the right panel groups repeat launches by mission, then by the campaign tab's states", async () => {
+test("the right panel groups launches by state first and then by mission", async () => {
   const current = launch("demo-20261204T110000Z-0123456789ab");
-  const earlier = launch("demo-20261204T100000Z-abcdef012345");
+  const alsoRunning = launch("demo-20261204T103000Z-0123456789ac");
+  const failed = launch("demo-20261204T100000Z-abcdef012345");
+  const completed = launch("demo-20261204T090000Z-abcdef012346");
   const other = launch("other-20261204T100000Z-abcdef012345");
   await openLaunches(async () => json({
-    items: [{ ...current, active: true, state: "running" }, { ...earlier, active: false, state: "failed" }, other],
+    items: [
+      { ...current, active: true, state: "running" },
+      { ...alsoRunning, active: true, state: "running" },
+      { ...failed, active: false, state: "failed" },
+      { ...completed, active: false, state: "succeeded" },
+      other,
+    ],
     next_cursor: null, warnings: [], unreachable_hosts: [],
-  }), [current, earlier, other]);
+  }), [current, alsoRunning, failed, completed, other]);
 
   const panel = within(await screen.findByRole("region", { name: "Launches" }));
-  const mission = await panel.findByRole("button", { name: /^demo \(2\)/ });
-  expect(panel.getByRole("button", { name: /^other \(1\)/ })).toBeTruthy();
-  fireEvent.click(mission);
-  const running = within(await panel.findByRole("region", { name: "Running or queued" }));
-  const ended = within(await panel.findByRole("region", { name: "Not running" }));
-  expect(running.getByRole("link", { name: current.mission }).getAttribute("href")).toBe(`/missions/${current.mission}`);
-  expect(ended.getByRole("link", { name: earlier.mission }).getAttribute("href")).toBe(`/missions/${earlier.mission}`);
-  expect(ended.getByText("failed")).toBeTruthy();
+  const running = within(await panel.findByRole("region", { name: "Running" }));
+  const failures = within(panel.getByRole("region", { name: "Failed" }));
+  const finished = within(panel.getByRole("region", { name: "Completed" }));
+  const unknown = within(panel.getByRole("region", { name: "State not known" }));
+  expect(unknown.getByRole("button", { name: /^other \(1\)/ })).toBeTruthy();
+  fireEvent.click(running.getByRole("button", { name: /^demo \(2\)/ }));
+  fireEvent.click(failures.getByRole("button", { name: /^demo \(1\)/ }));
+  fireEvent.click(finished.getByRole("button", { name: /^demo \(1\)/ }));
+  expect((await running.findByRole("link", { name: current.mission })).getAttribute("href")).toBe(`/missions/${current.mission}`);
+  expect(await running.findByRole("link", { name: alsoRunning.mission })).toBeTruthy();
+  expect(await failures.findByRole("link", { name: failed.mission })).toBeTruthy();
+  expect(await finished.findByRole("link", { name: completed.mission })).toBeTruthy();
 });

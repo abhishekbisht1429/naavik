@@ -7,11 +7,16 @@ import { REFRESH_MS } from "./MissionsPage";
 
 type Experiment = Model<"ExperimentState">;
 
-const ACTIVE_STATES = new Set(["running", "pending", "queued", "submitted", "staged"]);
+const ACTIVE_STATES = new Set(["running", "pending", "waiting", "held", "queued", "submitted", "staged"]);
+const RUNNING_STATES = new Set(["running", "running on login", "completing"]);
+
+export function isRunning(row: Experiment): boolean {
+  return RUNNING_STATES.has(row.state);
+}
 
 /** Whether an experiment (or step) may still change: refresh while one may. */
 export function isActive(row: Experiment): boolean {
-  return row.in_queue || ACTIVE_STATES.has(row.state);
+  return row.in_queue || ACTIVE_STATES.has(row.state) || isRunning(row);
 }
 
 /** Whether the launch may still be submitting it: its experiments come then. */
