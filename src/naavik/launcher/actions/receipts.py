@@ -100,8 +100,12 @@ def mission_on_host(receipt: dict, selection: HostSelection, report: Reporter) -
 
 
 def job_refs(receipt: dict) -> list[str]:
-    """The scheduler's references of the receipt's submitted jobs."""
-    return [node["job_ref"] for node in receipt["nodes"].values() if node.get("job_ref")]
+    """The scheduler's references of the receipt's submitted jobs (not the
+    steps started on the login node, which the scheduler does not know)."""
+    from naavik.launcher.services.login_step import is_login_ref
+
+    return [node["job_ref"] for node in receipt["nodes"].values()
+            if node.get("job_ref") and not is_login_ref(node["job_ref"])]
 
 
 def queued_states(scheduler, executor, receipt: dict) -> dict:

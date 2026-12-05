@@ -24,8 +24,13 @@ IDENTITY = {"implementation": "cpython", "version": "3.12.4",
 FS = LocalFilesystem()
 
 
+STEP_PROCESS = {"host": "login1", "pid": 4242, "start_time": 1}
+
+
 class ScriptedExecutor:
-    """Answers the identity probe, preflight, and login-node steps."""
+    """Answers the identity probe, preflight, steps run to their end, and
+    steps started detached on the login node (which run on there: nothing
+    of them happens here). `fail`: steps whose start fails."""
 
     def __init__(self, plan, identity=None, fail=()):
         self.plan, self.identity, self.fail = plan, identity or IDENTITY, set(fail)
@@ -33,6 +38,11 @@ class ScriptedExecutor:
 
     def run(self, argv, context=None, timeout=None):
         self.calls.append(argv)
+        if "--detach" in argv or argv[1].endswith("login_step.py"):
+            step = "setup" if "--detach" in argv else argv[argv.index("--prepare") + 1]
+            if step in self.fail:
+                return ExecResult(1, "", f"the step could not be started; see logs/{step}/login.out")
+            return ExecResult(0, "naavik: started detached: " + json.dumps(STEP_PROCESS) + "\n", "")
         if "-c" in argv:
             return ExecResult(0, json.dumps(self.identity) + "\n", "")
         if "--preflight" in argv:
@@ -115,20 +125,32 @@ def test_a_ready_environment_skips_setup_and_is_preflighted(tmp_path):
     assert any("--preflight" in call for call in executor.calls)
 
 
-def test_setup_on_the_login_node_runs_during_submit(tmp_path):
+def test_setup_on_the_login_node_is_handed_over_and_releases_the_held_jobs(tmp_path):
     compiled = compiled_for(tmp_path, setup_location="login")
-    receipt, submitter = run(compiled, tmp_path)
-    assert receipt.node("setup")["status"] == "ran on login"
+    executor = ScriptedExecutor(compiled.plan)
+    receipt, submitter = run(compiled, tmp_path, executor=executor)
+    # The launch ends once it is started: the groups are submitted held, first,
+    # and the setup releases them when it succeeds (cancels them otherwise).
+    assert receipt.status == "submitted"
     assert [node for _, node, _, _ in submitter.submitted] == ["group-probes"]
+    assert submitter.held == {"1000"}
+    setup = receipt.node("setup")
+    assert (setup["status"], setup["job_ref"], setup["releases"]) == ("submitted", "login:setup", ["group-probes"])
+    assert setup["process"] == STEP_PROCESS
+    assert receipt.node("group-probes")["held_until"] == "setup"
+    dependents = json.loads(Path(compiled.plan.batch_dir, "nodes/setup/dependents.json").read_text())
+    assert (dependents["release"], dependents["after"]) == (["1000"], [])
+    # The environment built now is checked where it is built, not here.
+    assert not any("--preflight" in call for call in executor.calls)
 
 
-def test_a_failed_login_setup_fails_the_submit_with_no_jobs(tmp_path):
+def test_a_login_setup_that_cannot_start_cancels_the_held_jobs(tmp_path):
     compiled = compiled_for(tmp_path, setup_location="login")
     submitter = FakeSubmitter()
-    with pytest.raises(HpcError, match="environment setup failed"):
+    with pytest.raises(HpcError, match="setup could not be started on the login node"):
         run(compiled, tmp_path, submitter=submitter,
             executor=ScriptedExecutor(compiled.plan, fail={"setup"}))
-    assert not submitter.submitted
+    assert submitter.cancelled == ["1000"]
 
 
 # Uploads -----------------------------------------------------------------------
@@ -249,5 +271,13 @@ def test_prepare_on_the_login_node_needs_the_environment_ready_first(tmp_path):
         run(compiled, tmp_path)
     compiled = prepare_batch(tmp_path / "2", prepare_location="login", setup_location="login")
     receipt, submitter = run(compiled, tmp_path / "2")
-    assert receipt.node("prepare-inat-0")["status"] == "ran on login"
+    # Both start on the login node, the prepare step after the setup; the
+    # groups are released by the last of them.
+    prepare = receipt.node("prepare-inat-0")
+    assert (prepare["status"], prepare["job_ref"]) == ("submitted", "login:prepare-inat-0")
+    assert receipt.data["submission_order"] == ["group-probes", "setup", "prepare-inat-0"]
+    assert receipt.node("group-probes")["held_until"] == "prepare-inat-0"
+    assert (receipt.node("setup")["releases"], prepare["releases"]) == ([], ["group-probes"])
+    dependents = json.loads(Path(compiled.plan.batch_dir, "nodes/prepare-inat-0/dependents.json").read_text())
+    assert dependents["after"] == [f"{compiled.plan.batch_dir}/nodes/setup/login"]
     assert [node for _, node, _, _ in submitter.submitted] == ["group-probes"]

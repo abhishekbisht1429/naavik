@@ -9,6 +9,7 @@ with. `start` returns once the step runs. What is in `directory`:
 - `process.json`: the supervising process (host, pid, start_time);
 - `beat`: a number that grows while that process lives;
 - `cancel`: made by whoever wants the step stopped;
+- `waiting`: while it waits for a step it runs after, which;
 - `exit.json`: how it ended ({"status": N, "stopped": null or why,
   "dependents": what was done to its held jobs, when it has any}).
 
@@ -34,6 +35,8 @@ PROCESS_FILE = "process.json"
 BEAT_FILE = "beat"
 CANCEL_FILE = "cancel"
 EXIT_FILE = "exit.json"
+#: While it waits for a step it runs after: for which.
+WAITING_FILE = "waiting"
 #: Before its process, on the line that says it was started.
 STARTED = "naavik: started detached: "
 #: Seconds between heartbeats, and between a step's SIGTERM and its SIGKILL.
@@ -82,10 +85,23 @@ def _gone(directory, seen):
 
 
 def _wait_for_steps_before(dependents, directory, stopped, beat):
-    """None once every step it runs after succeeded; else why it must not run."""
+    """None once every step it runs after succeeded; else why it must not
+    run. While it waits, `WAITING_FILE` says for what."""
+    try:
+        return _wait_for_each(dependents, directory, stopped, beat)
+    finally:
+        try:
+            os.remove(directory + "/" + WAITING_FILE)
+        except FileNotFoundError:
+            pass
+
+
+def _wait_for_each(dependents, directory, stopped, beat):
     seen = {}
     for before in dependents.get("after") or []:
         name = os.path.basename(os.path.dirname(before))
+        StdlibFilesystem().write(directory + "/" + WAITING_FILE,
+                                 "waiting for {} to finish first".format(name).encode())
         while True:
             beat()
             if stopped:

@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import json
 import sys
+import time
 from pathlib import Path
 
 import yaml
@@ -15,6 +16,19 @@ from naavik.hpc.__main__ import main
 from tests.hpc.batch_repo import MANIFEST, PROFILE, make_repo
 from tests.hpc.fake_cluster import fake_cluster, submitted_jobs  # noqa: F401 (fixture)
 from tests.hpc.stub_framework import FILES, build_wheel, pinned_line
+
+
+def handed_over_steps_ended(batch_dir: Path, timeout: float = 300) -> dict:
+    """Wait until every step a launch started on the login node has ended
+    (a launch hands them over and returns): their ends, by node id."""
+    deadline = time.monotonic() + timeout
+    ends = {}
+    for directory in sorted(Path(batch_dir).glob("nodes/*/login")):
+        end = directory / "exit.json"
+        while not end.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        ends[directory.parent.name] = json.loads(end.read_text())
+    return ends
 
 
 def setup(tmp_path, monkeypatch, identity=None):
@@ -55,13 +69,16 @@ def test_probe_python_then_submit_runs_the_whole_protocol(fake_cluster, tmp_path
 
     (job,) = submitted_jobs(fake_cluster)
     batch_dir = Path(output.split("submitted: ")[1].splitlines()[0])
-    assert job["argv"] == ["--parsable", "--kill-on-invalid-dep=yes",
+    # Held until the build, started on the login node, succeeds.
+    assert job["argv"] == ["--parsable", "--kill-on-invalid-dep=yes", "--hold",
                            f"{batch_dir}/groups/probes/group-probes.sbatch"]
-    setup_record = json.loads((batch_dir / "nodes" / "setup" / "record.json").read_text())
-    assert setup_record["status"] == "built"
     receipt = json.loads((batch_dir / "receipt.json").read_text())
     assert receipt["status"] == "submitted"
-    assert receipt["nodes"]["setup"]["status"] == "ran on login"
+    assert (receipt["nodes"]["setup"]["status"], receipt["nodes"]["setup"]["job_ref"]) == ("submitted", "login:setup")
+    assert receipt["nodes"]["group-probes"]["held_until"] == "setup"
+    assert handed_over_steps_ended(batch_dir)["setup"]["dependents"]["action"] == "release"
+    setup_record = json.loads((batch_dir / "nodes" / "setup" / "record.json").read_text())
+    assert setup_record["status"] == "built"
     assert (batch_dir / "source" / "batch.yaml").exists()      # staged by bundle
 
 

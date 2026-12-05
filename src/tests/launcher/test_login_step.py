@@ -21,7 +21,7 @@ from naavik.launcher.ports.ssh import TransportError
 from naavik.launcher.remote.bootstrap import render_login_step
 from naavik.launcher.services import login_step
 from naavik.launcher.services.login_step import LoginStep, StepStopped, run_login_step
-from naavik.launcher.services.status import launch_notice
+from naavik.launcher.services.status import fetch_batches, launch_notice, task_rows
 from tests.hpc.fake_cluster import fake_cluster  # noqa: F401 (fixture)
 from tests.hpc.services import test_artifact_services as services
 from tests.hpc.test_cli_submit import probed_identity, setup as cli_setup
@@ -271,17 +271,31 @@ def test_the_builds_log_is_the_missions_and_naavik_logs_prints_it(fake_cluster, 
     root, path = cli_setup(tmp_path / "second", monkeypatch, identity)
     assert naavik_cli(["launch", str(root / "batch.yaml"), "--hosts-file", str(path), "--yes"]) == 0
     output = capsys.readouterr().out
-    assert "setup: [hpc setup" in output and "environment ready" in output
+    # The launch ends once the build is started; the build goes on there.
+    assert "started setup on the login node" in output and "naavik status" in output
     batch_dir = Path(output.split("submitted: ")[1].splitlines()[0])
     receipt = json.loads((batch_dir / "receipt.json").read_text())
-    assert receipt["nodes"]["setup"]["log"] == "logs/setup/login.out"
+    setup = receipt["nodes"]["setup"]
+    assert (setup["job_ref"], setup["log"]) == ("login:setup", "logs/setup/login.out")
+    end = wait_for(lambda: _json(batch_dir / "nodes" / "setup" / "login" / "exit.json"), "the build's end", 300)
+    # It succeeded, and released the groups held for it.
+    assert end["status"] == 0 and end["dependents"]["action"] == "release"
+    assert all(result["ok"] for result in end["dependents"]["results"].values())
     assert "environment ready" in (batch_dir / "logs" / "setup" / "login.out").read_text()
     assert naavik_cli(["logs", batch_dir.name, "setup"]) == 0
     assert "environment ready" in capsys.readouterr().out
 
 
+def _json(path: Path):
+    try:
+        return json.loads(path.read_text())
+    except (FileNotFoundError, ValueError):
+        return None
+
+
 class LoginExecutor(services.ScriptedExecutor):
-    """The launch's other questions as scripted; the step itself, `script`."""
+    """The launch's other questions as scripted; the step itself, `script`,
+    started detached for real (with its dependents)."""
 
     def __init__(self, plan, script):
         super().__init__(plan)
@@ -290,17 +304,21 @@ class LoginExecutor(services.ScriptedExecutor):
     def run(self, argv, context=None, timeout=None):
         if "--detach" in argv:
             directory, log = argv[argv.index("--detach") + 1:][:2]
+            dependents = argv[argv.index("--dependents") + 1]
             runner = Path(self.plan.batch_dir, "login_step.py")
             runner.write_text(render_login_step())
-            return self.local.run([sys.executable, str(runner), directory, log, "sh", "-c", self.script])
+            return self.local.run([sys.executable, str(runner), "--dependents", dependents, directory, log,
+                                   "sh", "-c", self.script])
         if argv[:2] == ["sh", "-c"]:
             return self.local.run(argv, None, timeout)
         return super().run(argv, context, timeout)
 
 
-def launch(tmp_path, script, progress, **kwargs):
+def launch(tmp_path, script, progress=lambda text: None, **kwargs):
     compiled = services.compiled_for(tmp_path, setup_location="login")
-    return services.run(compiled, tmp_path, executor=LoginExecutor(compiled.plan, script), progress=progress, **kwargs)
+    executor = LoginExecutor(compiled.plan, script)
+    receipt, submitter = services.run(compiled, tmp_path, executor=executor, progress=progress, **kwargs)
+    return receipt, submitter, executor
 
 
 def saved(tmp_path) -> dict:
@@ -308,47 +326,51 @@ def saved(tmp_path) -> dict:
     return json.loads(path.read_text())
 
 
-def test_while_it_runs_the_receipt_says_where_and_its_log_can_be_read(tmp_path):
-    seen = []
-
-    def progress(text):
-        if text == "setup: building":
-            seen.append(saved(tmp_path))
-
-    with pytest.raises(HpcError, match="environment setup failed:\nbuilding"):
-        launch(tmp_path, "echo building; sleep 0.5; exit 1", progress)
-    node = seen[0]["nodes"]["setup"]
-    assert node["status"] == "running on login" and node["log"] == "logs/setup/login.out"
-    notice = launch_notice({**seen[0], "status": "submitting"}, "interrupted")
-    assert f"process {node['process']['pid']}" in notice and "naavik logs" in notice and "login/cancel" in notice
-    ended = saved(tmp_path)
-    assert ended["status"] == "failed" and ended["nodes"]["setup"]["status"] == "failed"
-    assert ended["nodes"]["setup"]["log"] == "logs/setup/login.out"
+def rows_of(receipt: dict) -> dict:
+    files = fetch_batches(LocalExecutor(), [receipt["batch_dir"]]).get(receipt["batch_dir"])
+    return {row.name: row for row in task_rows(receipt, files, {})}
 
 
-def test_a_cancelled_launch_says_that_its_step_was_stopped(tmp_path):
+def test_the_launch_ends_once_the_step_runs_and_status_follows_it(tmp_path):
+    flag = tmp_path / "go-on"
+    receipt, _, _ = launch(tmp_path, f"echo building; while [ ! -e {flag} ]; do sleep 0.1; done; exit 1")
+    # Handed over: the launch is done while the step still runs there.
+    assert receipt.status == "submitted"
+    node = receipt.node("setup")
+    assert node["status"] == "submitted" and node["log"] == "logs/setup/login.out"
+    row = wait_for(lambda: (r := rows_of(receipt.data)["setup"]).state == "running" and r, "the step running")
+    assert row.live and "on the login node" in row.detail and row.log == "logs/setup/login.out"
+    flag.touch()
+    ended = wait_for(lambda: (r := rows_of(receipt.data)["setup"]).state != "running" and r, "the step's end")
+    assert not ended.live and ended.log == "logs/setup/login.out"
+    assert "building" in Path(receipt.data["batch_dir"], "logs/setup/login.out").read_text()
+
+
+def test_a_launch_cancelled_before_the_hand_over_starts_nothing(tmp_path):
     cancellation = Cancellation()
-
-    def progress(text):
-        if text == "setup: building":
-            cancellation.cancel()
-
-    with pytest.raises(StepStopped):
-        launch(tmp_path, "echo building; sleep 300", progress, cancellation=cancellation)
+    cancellation.cancel()
+    with pytest.raises(HpcError):
+        launch(tmp_path, "echo never", cancellation=cancellation)
     ended = saved(tmp_path)
-    assert ended["status"] == "failed" and "setup was stopped" in ended["error"]
-    assert ended["nodes"]["setup"]["status"] == "cancelled" and ended["nodes"]["setup"]["cancel"]["ok"]
+    # Staged, nothing handed over: no job, and no step started.
+    assert ended["status"] == "staged" and ended["submission_order"] == []
+    assert ended["nodes"]["setup"]["status"] == "pending"
+    assert not list(Path(ended["batch_dir"]).glob("nodes/*/login"))
 
 
-def test_a_ctrl_c_during_the_build_is_an_interrupted_launch_not_an_uncertain_one(tmp_path):
+def test_a_ctrl_c_during_the_hand_over_cancels_the_held_jobs_and_starts_no_step(tmp_path):
+    submitter = services.FakeSubmitter()
+
     def progress(text):
-        if text == "setup: building":
+        if text.startswith("submitted group-probes"):
             raise KeyboardInterrupt
 
     with pytest.raises(KeyboardInterrupt):
-        launch(tmp_path, "echo building; sleep 300", progress)
+        launch(tmp_path, "echo never", progress, submitter=submitter)
     ended = saved(tmp_path)
-    assert ended["status"] == "failed" and "setup was stopped" in ended["error"]
+    assert ended["status"] == "failed" and "no jobs left submitted" in ended["error"]
+    assert submitter.cancelled == ["1000"]
+    assert not Path(ended["batch_dir"], "nodes/setup/login").exists()
 
 
 def test_a_data_step_on_the_login_node_stages_what_runs_it(tmp_path):

@@ -125,9 +125,8 @@ def test_a_step_releases_slurm_jobs_the_same_way(tmp_path, fake_cluster):  # noq
 # The login node as a submitter ---------------------------------------------------------------
 
 
-class Plan:
-    def __init__(self, batch):
-        self.batch_dir, self.scheduler, self.protocol_version = str(batch), "host", 2
+def login_submitter(batch):
+    return LoginSubmitter(str(batch), "host", LocalExecutor(), LocalFilesystem(), protocol_version=2)
 
 
 def step_node(node_id, kind="prepare"):
@@ -135,7 +134,7 @@ def step_node(node_id, kind="prepare"):
 
 
 def test_a_login_step_is_never_held_and_never_waits_for_a_job(tmp_path):
-    submitter = LoginSubmitter(Plan(tmp_path), LocalExecutor(), LocalFilesystem())
+    submitter = login_submitter(tmp_path)
     with pytest.raises(HpcError, match="never held"):
         submitter.submit(step_node("prepare"), "", [], held=True)
     with pytest.raises(HpcError, match="cannot wait for job"):
@@ -145,7 +144,7 @@ def test_a_login_step_is_never_held_and_never_waits_for_a_job(tmp_path):
 
 def test_a_login_step_that_cannot_start_is_a_definite_failure(tmp_path):
     # No login_step.py staged: the start command fails, so nothing runs.
-    submitter = LoginSubmitter(Plan(tmp_path), LocalExecutor(), LocalFilesystem())
+    submitter = login_submitter(tmp_path)
     with pytest.raises(SubmissionFailed, match="could not be started"):
         submitter.submit(step_node("prepare"), "", [], releases=["h1.2"])
     written = json.loads((tmp_path / "nodes" / "prepare" / "dependents.json").read_text())
@@ -153,7 +152,8 @@ def test_a_login_step_that_cannot_start_is_a_definite_failure(tmp_path):
 
 
 def test_cancelling_a_login_step_asks_it_to_stop(tmp_path):
-    submitter = LoginSubmitter(Plan(tmp_path), LocalExecutor(), LocalFilesystem())
+    # Cancelling needs no protocol version (`naavik cancel` knows the receipt only).
+    submitter = LoginSubmitter(str(tmp_path), "host", LocalExecutor(), LocalFilesystem())
     (tmp_path / "nodes" / "setup" / "login").mkdir(parents=True)
     assert submitter.cancel(login_ref("setup")).ok
     assert (tmp_path / "nodes" / "setup" / "login" / "cancel").exists()

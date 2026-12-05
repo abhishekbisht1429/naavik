@@ -235,10 +235,12 @@ def prepare_cancel(mission: str, *, receipts_dir: Path | None, selection: HostSe
     """Which jobs of a launched mission would be cancelled (all, or those
     of `experiments`). Cancels nothing."""
     from naavik.launcher.services import control
+    from naavik.launcher.services.status import mission_live
 
     path, data = load_receipt(mission, receipts_dir)
     found = mission_on_host(data, selection, report)
-    live = queued_states(found.scheduler, found.ports.executor, data)
+    # Its steps still running on the login node are cancelled too.
+    live = mission_live(data, found.files, queued_states(found.scheduler, found.ports.executor, data))
     chosen, notes = control.to_cancel(data, found.files.tables, experiments, live)
     again = functools.partial(prepare_cancel, mission, receipts_dir=receipts_dir,
                               selection=selection, experiments=experiments)
@@ -253,6 +255,7 @@ def cancel_jobs(plan: CancelPlan, *, report: Reporter,
     receipt. Cancelled itself, it stops before the next job, keeping those
     already cancelled."""
     from naavik.launcher.services import control
+    from naavik.launcher.services.login_step import LoginSubmitter, NodeSubmitter
     from naavik.launcher.services.receipt import Receipt
 
     from naavik.launcher.services.mission_events import MissionCancelRequested
@@ -264,7 +267,9 @@ def cancel_jobs(plan: CancelPlan, *, report: Reporter,
         plan = _prepared_again(plan, report)
         receipt = Receipt(str(plan.receipt_path), plan.receipt)
         receipt.mirror_to(plan.ports.filesystem, f"{plan.receipt['batch_dir']}/receipt.json")
-        submitter = plan.scheduler.submitter(plan.ports.executor)
+        # A job through the scheduler, a step on the login node through its directory.
+        submitter = NodeSubmitter(plan.scheduler.submitter(plan.ports.executor), LoginSubmitter(
+            plan.receipt["batch_dir"], plan.receipt.get("scheduler"), plan.ports.executor, plan.ports.filesystem))
         lock.emit(MissionCancelRequested(tuple(item.label for item in plan.chosen),
                                          tuple(item.job_ref for item in plan.chosen)))
         for item in plan.chosen:

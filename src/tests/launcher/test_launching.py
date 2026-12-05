@@ -24,7 +24,7 @@ from naavik.launcher.services.status import BatchFiles, mission_state, summarize
 from tests.hpc.fakes import Crash, FakeSubmitter
 from tests.hpc.services.test_submission import run as submit_it
 from tests.hpc.services.test_submission import compile_repo, make_repo, profile_for, two_groups
-from tests.launcher.test_login_step import launch as launch_with_step
+from tests.launcher.test_login_step import launch as launch_with_step, wait_for
 
 TABLE = "index\ttask\tvariant\tconfig\thash\n0\tg/e/000\t[]\ttasks/g/e/000/config.yaml\tx\n"
 
@@ -303,11 +303,13 @@ def test_a_launch_that_crashes_records_no_end_and_the_notice_has_its_last_line(c
 
 
 def test_what_a_step_prints_is_in_its_log_and_not_in_the_missions_events(tmp_path):
-    with pytest.raises(HpcError):
-        launch_with_step(tmp_path, "echo a line of the build; exit 1", lambda text: None)
+    receipt, _, _ = launch_with_step(tmp_path, "echo a line of the build; exit 1")
+    log = Path(receipt.data["batch_dir"], receipt.node("setup")["log"])
+    wait_for(lambda: Path(receipt.data["batch_dir"], "nodes/setup/login/exit.json").exists(), "the step's end")
+    assert "a line of the build" in log.read_text()
     (receipt_file,) = (tmp_path / "receipts").glob("*.json")
     store = mission_event_store(receipt_file)
     texts = [event.data["text"] for event in events.EventReader(store).read().events
              if event.type == "mission.launch_progress"]
-    assert any("building the environment" in text for text in texts)
+    assert any("started setup on the login node" in text for text in texts)
     assert not any("a line of the build" in text for text in texts)

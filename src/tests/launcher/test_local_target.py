@@ -10,6 +10,7 @@ import json
 import os
 import socket
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -136,6 +137,13 @@ def launched(fake_cluster, tmp_path, monkeypatch, capsys):
     assert naavik_cli(["launch", str(root / "batch.yaml"), "--targets", str(targets), "--yes"]) == 0
     output = capsys.readouterr().out
     batch_dir = Path(output.split("submitted: ")[1].splitlines()[0])
+    # The launch ends once the build is started on the login node (here);
+    # it releases the held job when it ends.
+    end = batch_dir / "nodes" / "setup" / "login" / "exit.json"
+    deadline = time.monotonic() + 300
+    while not end.exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert json.loads(end.read_text())["status"] == 0, (batch_dir / "logs" / "setup" / "login.out").read_text()
     return batch_dir, targets, ssh_log, fake_cluster
 
 

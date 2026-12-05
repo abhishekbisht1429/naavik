@@ -16,6 +16,7 @@ import dataclasses
 from dataclasses import dataclass
 
 from naavik.launcher.ports import LiveStates
+from naavik.launcher.services.login_step import is_login_ref
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,8 @@ class Row:
     config_file: str | None = None
     #: Why a queued job or element has not started, when its scheduler says.
     waiting: str | None = None
+    #: What it waits for, one of `ports.WAITING_FOR`, when that is known.
+    waiting_for: str | None = None
     #: The scheduler's state of its job (element) when it was read; None
     #: when the scheduler no longer has it. A live row's is its `state`; an
     #: experiment's is set also after its record is written, while its
@@ -80,9 +83,11 @@ def _variant_text(variant: list) -> str:
 
 # Reading the cluster -----------------------------------------------------------
 
-# For each batch directory given: every task and node record, and every
-# group's task table. Lines: `R <dir> <relative path> <json>` and
-# `T <dir> <group> <base64 of tasks.tsv>`, tab-separated.
+# For each batch directory given: every task and node record, every
+# group's task table, and how each step started on the login node stands.
+# Lines: `R <dir> <relative path> <json>`, `T <dir> <group> <base64 of
+# tasks.tsv>`, and `L <dir> <step> <seconds since its heartbeat, or empty>
+# <exit.json, or empty> <what it waits for, or empty>`, tab-separated.
 _FETCH = r'''
 for dir in "$@"; do
   cd "$dir" 2>/dev/null || continue
@@ -92,16 +97,40 @@ for dir in "$@"; do
   for t in groups/*/tasks.tsv; do
     [ -f "$t" ] && { g=${t#groups/}; printf 'T\t%s\t%s\t' "$dir" "${g%/tasks.tsv}"; base64 < "$t" | tr -d '\n'; echo; }
   done
+  for d in nodes/*/login; do
+    [ -d "$d" ] || continue
+    s=${d#nodes/}; age=""
+    if [ -f "$d/beat" ]; then b=$(stat -c %Y "$d/beat" 2>/dev/null) && age=$(( $(date +%s) - b )); fi
+    printf 'L\t%s\t%s\t%s\t' "$dir" "${s%/login}" "$age"
+    [ -f "$d/exit.json" ] && tr -d '\n\t' < "$d/exit.json"
+    printf '\t'
+    [ -f "$d/waiting" ] && tr -d '\n\t' < "$d/waiting"
+    echo
+  done
 done
 true
 '''
 
 
+@dataclass(frozen=True)
+class LoginStepState:
+    """How a step started on the login node stands, as its directory says."""
+
+    #: Seconds since its heartbeat last changed (None: none yet, or unknown).
+    beat_age: int | None
+    #: Its `exit.json` (None: it has not ended).
+    end: dict | None
+    #: What it waits for before it runs (None: it does not wait).
+    waiting: str | None
+
+
 @dataclass
 class BatchFiles:
-    """What a batch directory holds: records by relative path, task tables by group."""
+    """What a batch directory holds: records by relative path, task tables
+    by group, and the steps started on the login node by node id."""
     records: dict
     tables: dict
+    login_steps: dict = dataclasses.field(default_factory=dict)
 
 
 def fetch_batches(executor, batch_dirs: list[str]) -> dict[str, BatchFiles]:
@@ -123,9 +152,48 @@ def fetch_batches(executor, batch_dirs: list[str]) -> dict[str, BatchFiles]:
                 files.records[key] = json.loads(payload)
             elif kind == "T":
                 files.tables[key] = base64.b64decode(payload).decode()
+            elif kind == "L":
+                age, end, waiting = (payload.split("\t") + ["", ""])[:3]
+                files.login_steps[key] = LoginStepState(
+                    int(age) if age.lstrip("-").isdigit() else None,
+                    json.loads(end) if end else None, waiting or None)
         except ValueError:      # a record being written, or a damaged file
             continue
     return found
+
+
+#: A login-node step whose heartbeat has not changed for this long is gone
+#: (`remote.login_step.BEAT_LOST`).
+LOGIN_BEAT_LOST = 120
+
+
+def mission_live(receipt: dict, files: BatchFiles | None, live: dict) -> LiveStates:
+    """The scheduler's live states of a mission's jobs (`live`), with those
+    of its steps started on the login node, read from their directories
+    (`files`): running or waiting while they run, and why one ended without
+    a record when it says (`ended`)."""
+    merged = LiveStates(live, getattr(live, "details", None), getattr(live, "ended", None),
+                        getattr(live, "waiting_for", None))
+    steps = (files.login_steps if files else {}) or {}
+    for node_id, node in receipt["nodes"].items():
+        ref = node.get("job_ref") or ""
+        state = steps.get(node_id)
+        if not is_login_ref(ref) or state is None:
+            continue
+        if state.end is not None:
+            if state.end.get("stopped"):
+                merged.ended[ref] = state.end["stopped"]
+            continue
+        if state.beat_age is not None and state.beat_age >= LOGIN_BEAT_LOST:
+            merged.ended[ref] = (f"its process on the login node is gone (no heartbeat for "
+                                 f"{state.beat_age} s)")
+            continue
+        if state.waiting:
+            merged[ref] = "pending"
+            merged.details[ref], merged.waiting_for[ref] = state.waiting, "dependency"
+        else:
+            merged[ref] = "running"
+    return merged
 
 
 # Rows ---------------------------------------------------------------------------
@@ -162,7 +230,13 @@ def expand_ranges(live: dict) -> dict:
             if first.isdigit() and (not last or last.isdigit()):
                 for index in range(int(first), int(last or first) + 1):
                     expanded.setdefault(f"{job}_{index}", state)
-    return LiveStates(expanded, getattr(live, "details", None), getattr(live, "ended", None))
+    waiting_for = dict(getattr(live, "waiting_for", None) or {})
+    for element, kind in list(waiting_for.items()):
+        match = _RANGE.match(element)
+        if match is not None:     # a pending range waits as a whole
+            waiting_for.update({key: kind for key in expanded
+                                if key.startswith(f"{match.group(1)}_") and key not in live})
+    return LiveStates(expanded, getattr(live, "details", None), getattr(live, "ended", None), waiting_for)
 
 
 def _live_row(name: str, values: str, live: dict, key: str, suffix: str = "") -> Row:
@@ -170,9 +244,11 @@ def _live_row(name: str, values: str, live: dict, key: str, suffix: str = "") ->
     id as the detail, and why it waits when the scheduler says (a step's
     single element is `<job>_0`)."""
     details = getattr(live, "details", None) or {}
+    kinds = getattr(live, "waiting_for", None) or {}
     reason = details.get(key) or details.get(f"{key}_0")
     detail = f"job {key}: {reason}" if reason else f"job {key}"
-    return Row(name, values, live[key], detail + suffix, True, waiting=reason, queue_state=live[key])
+    return Row(name, values, live[key], detail + suffix, True, waiting=reason, queue_state=live[key],
+               waiting_for=kinds.get(key) or kinds.get(f"{key}_0"))
 
 
 def _is_group(node_id: str, node: dict) -> bool:
@@ -230,7 +306,7 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
     `fetch_batches` found for it (None: nothing on the cluster); `live` maps
     job and array element ids to scheduler states."""
     files = files or BatchFiles({}, {})
-    live = expand_ranges(live)
+    live = expand_ranges(mission_live(receipt, files, live))
     nodes = receipt["nodes"]
     rows = []
     attempts = latest_attempts(receipt)
@@ -238,19 +314,27 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
         if node_id.startswith("group-"):
             continue
         record = files.records.get(f"nodes/{node_id}/record.json")
-        if node.get("job_ref") in live:
-            rows.append(_live_row(node_id, "", live, node["job_ref"]))
+        ref = node.get("job_ref")
+        if ref in live and is_login_ref(ref):
+            reason = live.details.get(ref)
+            rows.append(Row(node_id, "", live[ref], "on the login node" + (f": {reason}" if reason else ""),
+                            True, waiting=reason, queue_state=live[ref], waiting_for=live.waiting_for.get(ref)))
+            continue
+        if ref in live:
+            rows.append(_live_row(node_id, "", live, ref))
             continue
         if record:
             state, detail = _record_state(record)
         elif node["status"] == "submitted":
-            state, detail = NO_RECORD, live.ended.get(node.get("job_ref")) or f"see logs/{node_id}/{node['job_ref']}.out"
+            where = node.get("log") if is_login_ref(ref or "") else f"logs/{node_id}/{ref}.out"
+            state, detail = NO_RECORD, live.ended.get(ref) or f"see {where}"
         else:
             state, detail = _node_state(node, receipt), ""
         rows.append(Row(node_id, "", state, detail, record=record))
     rows = [dataclasses.replace(row, log=step_log(receipt, row.name)) for row in rows]
     steps = {row.name: row for row in rows}
     rows = [_blocked(row, nodes, steps, receipt) if row.state == NO_RECORD else row for row in rows]
+    rows = [_held_alone(row, nodes[row.name], steps, receipt) for row in rows]
     for node_id, node in nodes.items():
         if not _is_group(node_id, node):
             continue
@@ -264,6 +348,7 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
             _task_row(line, group, files, receipt, attempts, live, node, rows)
             if rows[start].state == NO_RECORD and (rows[start].attempt or 1) == 1:
                 rows[start] = _blocked(rows[start], nodes, steps, receipt, node_id)
+            rows[start] = _held_alone(rows[start], node, steps, receipt)
             # A table of 6 columns names each experiment's config file.
             config_file = (line.split("\t")[5:6] or [""])[0] or None
             if config_file:
@@ -308,7 +393,7 @@ def step_log(receipt: dict, name: str) -> str | None:
     run, or ran on the login node before those kept their output)."""
     node = receipt["nodes"][name]
     ref = node.get("job_ref")
-    return f"logs/{name}/{ref}.out" if ref else node.get("log")
+    return f"logs/{name}/{ref}.out" if ref and not is_login_ref(ref) else node.get("log")
 
 
 def _blocked(row: Row, nodes: dict, steps: dict[str, Row], receipt: dict, node_id: str | None = None) -> Row:
@@ -325,6 +410,18 @@ def _blocked(row: Row, nodes: dict, steps: dict[str, Row], receipt: dict, node_i
         row, state="not started", blocked_by=blocking.name,
         detail=f"{blocking.name} {'failed' if _short(blocking.state) == 'failed' else blocking.state}{reason}; "
                f"see: naavik logs {receipt['batch_id']} {blocking.name}")
+
+
+def _held_alone(row: Row, node: dict, steps: dict[str, Row], receipt: dict) -> Row:
+    """`row`, a job still held for a login-node step that ended without
+    releasing it (its process died, or the release failed), saying so and
+    how to end it; else as it is. Nothing else releases it."""
+    step = steps.get(node.get("held_until") or "")
+    if not (row.live and row.waiting_for == "held") or step is None or step.live:
+        return row
+    return dataclasses.replace(
+        row, detail=f"held until {step.name} succeeds, but {step.name} ended ({step.state}) without "
+                    f"releasing it; naavik cancel {receipt['batch_id']} cancels it")
 
 
 def _task_row(line, group, files, receipt, attempts, live, node, rows) -> None:
@@ -479,7 +576,8 @@ def missing_files(receipt: dict, files: BatchFiles | None) -> str | None:
 def batch_status(receipt: dict, filesystem, executor, job_states) -> list[Row]:
     """The rows of one batch (`status BATCH`). `job_states` queries the
     scheduler for the receipt's job references (None: no live states)."""
-    refs = [node["job_ref"] for node in receipt["nodes"].values() if node.get("job_ref")]
+    refs = [node["job_ref"] for node in receipt["nodes"].values()
+            if node.get("job_ref") and not is_login_ref(node["job_ref"])]
     live = job_states(refs) if job_states else {}
     files = fetch_batches(executor, [receipt["batch_dir"]]).get(receipt["batch_dir"])
     return task_rows(receipt, files, live)

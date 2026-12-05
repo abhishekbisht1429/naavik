@@ -72,6 +72,9 @@ class Receipt:
                     "job_ref": None,
                     "depends_on": list(node.depends_on),
                     "cancel": None,
+                    # Where it runs: `job` (the scheduler) or `login` (the
+                    # login node); receipts from before say nothing: `job`.
+                    "location": node.location,
                 }
                 for node in plan.nodes
             },
@@ -119,26 +122,26 @@ class Receipt:
         self.node(node_id)["status"] = "submitting"
         self.save()
 
-    def node_submitted(self, node_id: str, job_ref: str) -> None:
+    def node_submitted(self, node_id: str, job_ref: str, *, held_until: str | None = None) -> None:
+        """Handed to the scheduler; `held_until`: submitted held, released
+        by that login-node step when it succeeds (cancelled otherwise)."""
         node = self.node(node_id)
         node["status"], node["job_ref"] = "submitted", job_ref
+        if held_until is not None:
+            node["held_until"] = held_until
         self.data["submission_order"].append(node_id)
         self.save()
 
-    def node_on_login(self, node_id: str, log: str, owner: dict) -> None:
-        """A step that runs on the login node now, detached: its log
-        (relative to the batch directory) and its process there."""
-        self.node(node_id).update(status="running on login", log=log, process=owner)
+    def node_started_on_login(self, node_id: str, job_ref: str, log: str, owner: dict,
+                              releases: list[str]) -> None:
+        """Handed to the login node: started there detached, where it runs
+        on (`log`, relative to the batch directory; `owner`, its process);
+        `releases`: the nodes whose held jobs it releases."""
+        node = self.node(node_id)
+        node.update(status="submitted", job_ref=job_ref, log=log, process=owner, releases=list(releases))
+        self.data["submission_order"].append(node_id)
         self.save()
 
-    def node_failed(self, node_id: str) -> None:
-        self.node(node_id)["status"] = "failed"
-        self.save()
-
-    def node_ran(self, node_id: str) -> None:
-        """A step that ran on the login node during submit (no job)."""
-        self.node(node_id)["status"] = "ran on login"
-        self.save()
 
     def node_skipped(self, node_id: str) -> None:
         """A step whose artifact was already ready."""

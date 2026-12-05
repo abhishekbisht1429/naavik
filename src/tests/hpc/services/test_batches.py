@@ -16,7 +16,7 @@ from naavik.launcher.ports.targets import Target
 from naavik.hpc.services import batches as listing
 from naavik.hpc.services.status import Row, summarize
 from tests.hpc.fake_cluster import fake_cluster, submitted_jobs  # noqa: F401 (fixture)
-from tests.hpc.test_cli_submit import probed_identity, setup as cli_setup
+from tests.hpc.test_cli_submit import handed_over_steps_ended, probed_identity, setup as cli_setup
 from tests.hpc.test_logs_and_status import _batch
 
 NOW = datetime(2026, 10, 15, 12, 0, tzinfo=timezone.utc)
@@ -172,6 +172,7 @@ def submitted_batch(fake_cluster, tmp_path, monkeypatch, capsys):
     assert main(["submit", str(root / "batch.yaml"), "--profiles", str(path), "--yes"]) == 0
     output = capsys.readouterr().out
     batch_dir = Path(output.split("submitted: ")[1].splitlines()[0])
+    handed_over_steps_ended(batch_dir)
     bin_dir = tmp_path / "squeue-bin"
     bin_dir.mkdir()
     (bin_dir / "squeue").write_text(f"#!{sys.executable}\n{SQUEUE}")

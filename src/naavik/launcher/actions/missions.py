@@ -781,7 +781,23 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
     )
     # Said where it matters, once per launch: every session file sets
     # sessions_dir, and a mission puts each experiment's sessions elsewhere.
-    return LaunchResult(receipt, [
-        f"each experiment's sessions are in {plan.batch_dir}/tasks/<experiment>/"
-        "sessions: a mission sets session_config.sessions_dir; the session file's "
-        "value is not used"])
+    notes = [f"each experiment's sessions are in {plan.batch_dir}/tasks/<experiment>/"
+             "sessions: a mission sets session_config.sessions_dir; the session file's "
+             "value is not used"]
+    return LaunchResult(receipt, setup_notes(receipt.data, plan) + notes)
+
+
+def setup_notes(receipt: dict, plan) -> list[str]:
+    """What still runs on the host before the experiments when a launch has
+    handed it over: its setup and prepare steps, where, and how to follow
+    them (the launch never waits for them)."""
+    if receipt.get("status") != "submitted":
+        return []
+    steps = [node for node in plan.nodes if node.kind in ("setup", "prepare")
+             and receipt["nodes"][node.id]["status"] == "submitted"]
+    if not steps:
+        return []
+    where = ", ".join(f"{node.id} ({'on the login node' if node.location == 'login' else 'as a job'})"
+                      for node in steps)
+    return [f"the launch handed over {where}; they run on the host before the experiments. Follow them: "
+            f"naavik status {plan.batch_id} (a step's output: naavik logs {plan.batch_id} STEP)"]

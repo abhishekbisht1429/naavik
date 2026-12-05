@@ -16,11 +16,9 @@ import inspect
 import json
 import socket
 
-from naavik.launcher import task_module
 from naavik.launcher.compile.plan import Artifact, ExecutionContext, ExecutionPlan
 from naavik.launcher.errors import HpcError
 from naavik.launcher.ports import Owner
-from naavik.launcher.services.login_step import LoginStep, run_login_step
 from naavik.launcher.remote import runtime
 from naavik.launcher.remote.lease import (
     KeyMismatch,
@@ -126,18 +124,6 @@ class EnvironmentCache:
         return check_marker(self.filesystem, self.plan.environment["location"],
                             self.plan.environment["key"])
 
-    def build_on_login(self, **follow) -> None:
-        """Build it on the login node, detached, to its end (`follow`: what
-        `run_login_step` takes)."""
-        context = self.plan.node("setup").context
-        step = LoginStep.of(self.plan.batch_dir, "setup")
-        end = run_login_step(
-            step, [context.interpreter, f"{self.plan.batch_dir}/bootstrap.py",
-                   "--plan", f"{self.plan.batch_dir}/plan.json", "--detach", step.directory, step.log],
-            context, executor=self.executor, filesystem=self.filesystem, **follow)
-        if end.status != 0:
-            raise HpcError(f"environment setup failed:\n{end.output}")
-
 
 #: Next to an upload in progress: the key being uploaded. rsync never deletes
 #: at the destination, so resuming an interrupted upload with different
@@ -215,18 +201,3 @@ class DataPreparer:
             return check_marker(self.filesystem, artifact.location, artifact.key)
         except KeyMismatch as error:
             raise HpcError(f"data source '{artifact.source}': {error}") from error
-
-    def run_on_login(self, node, **follow) -> None:
-        """Prepare it on the login node, detached, to its end (`follow`: what
-        `run_login_step` takes)."""
-        context = node.context
-        step = LoginStep.of(self.plan.batch_dir, node.id)
-        end = run_login_step(
-            step, [context.interpreter, f"{self.plan.batch_dir}/login_step.py", step.directory, step.log,
-                   context.interpreter, "-m", task_module(self.plan.protocol_version), "--prepare", node.id,
-                   "--plan", f"{self.plan.batch_dir}/plan.json"],
-            context, executor=self.executor, filesystem=self.filesystem, **follow)
-        if end.status != 0:
-            record = self.filesystem.read(f"{self.plan.batch_dir}/nodes/{node.id}/record.json")
-            detail = json.loads(record)["error"] if record else end.output[-2000:]
-            raise HpcError(f"prepare step {node.id} failed: {detail}")

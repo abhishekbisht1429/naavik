@@ -268,35 +268,39 @@ def dependents_path(node_id: str) -> str:
     return f"nodes/{node_id}/dependents.json"
 
 
-def login_start_command(plan, node, dependents: str) -> list[str]:
-    """The command that starts `node` (setup or prepare) detached on the
-    login node, with its dependents file."""
+def login_start_command(batch_dir: str, protocol_version: int, node, dependents: str) -> list[str]:
+    """The command that starts `node` (setup or prepare) of the mission in
+    `batch_dir` detached on the login node, with its dependents file."""
     from naavik.launcher import task_module
 
-    batch, context = plan.batch_dir, node.context
-    step = LoginStep.of(batch, node.id)
+    context = node.context
+    step = LoginStep.of(batch_dir, node.id)
     if node.kind == "setup":
-        return [context.interpreter, f"{batch}/bootstrap.py", "--plan", f"{batch}/plan.json",
+        return [context.interpreter, f"{batch_dir}/bootstrap.py", "--plan", f"{batch_dir}/plan.json",
                 "--detach", step.directory, step.log, "--dependents", dependents]
     if node.kind == "prepare":
-        return [context.interpreter, f"{batch}/login_step.py", "--dependents", dependents,
-                step.directory, step.log, context.interpreter, "-m", task_module(plan.protocol_version),
-                "--prepare", node.id, "--plan", f"{batch}/plan.json"]
+        return [context.interpreter, f"{batch_dir}/login_step.py", "--dependents", dependents,
+                step.directory, step.log, context.interpreter, "-m", task_module(protocol_version),
+                "--prepare", node.id, "--plan", f"{batch_dir}/plan.json"]
     raise HpcError(f"{node.id}: only setup and prepare steps run on the login node, not a {node.kind}")
 
 
 class LoginSubmitter:
-    """The login node as a `SchedulerSubmitter`: a step "submitted" here is
-    started detached on the login node (`remote.login_step`) and runs on
-    without anyone following it. Its reference is `login_ref(node.id)`; its
-    dependencies are the login steps it runs after (their references).
-    `releases`: the held jobs of the mission's scheduler that wait for it,
-    which it releases when it succeeds and cancels otherwise. It is never
-    held itself. `owners` keeps each started step's process."""
+    """The login node as a `SchedulerSubmitter` for the mission in
+    `batch_dir`: a step "submitted" here is started detached on the login
+    node (`remote.login_step`) and runs on without anyone following it. Its
+    reference is `login_ref(node.id)`; its dependencies are the login steps
+    it runs after (their references). `releases`: the held jobs of the
+    mission's `scheduler` that wait for it, which it releases when it
+    succeeds and cancels otherwise. It is never held itself. `owners` keeps
+    each started step's process. Starting a step needs the mission's
+    `protocol_version`; cancelling one does not."""
 
-    def __init__(self, plan, executor: RemoteExecutor, filesystem: RemoteFilesystem, *,
-                 progress: Callable[[str], None] = lambda text: None, poll: float = POLL, sleep=time.sleep):
-        self.plan, self.executor, self.filesystem = plan, executor, filesystem
+    def __init__(self, batch_dir: str, scheduler: str, executor: RemoteExecutor, filesystem: RemoteFilesystem,
+                 *, protocol_version: int | None = None, progress: Callable[[str], None] = lambda text: None,
+                 poll: float = POLL, sleep=time.sleep):
+        self.batch_dir, self.scheduler, self.protocol_version = batch_dir, scheduler, protocol_version
+        self.executor, self.filesystem = executor, filesystem
         self.progress, self.poll, self.sleep = progress, poll, sleep
         self.owners: dict[str, dict] = {}
 
@@ -306,13 +310,15 @@ class LoginSubmitter:
         foreign = [ref for ref in dependencies if not is_login_ref(ref)]
         if foreign:
             raise HpcError(f"{node.id} runs on the login node and cannot wait for job(s) {', '.join(foreign)}")
-        batch = self.plan.batch_dir
+        if self.protocol_version is None:
+            raise HpcError(f"{node.id}: starting a login-node step needs the mission's protocol version")
+        batch = self.batch_dir
         dependents = f"{batch}/{dependents_path(node.id)}"
         self.filesystem.write(dependents, json.dumps({
-            "scheduler": self.plan.scheduler, "batch_dir": batch,
+            "scheduler": self.scheduler, "batch_dir": batch,
             "after": [login_directory(batch, ref[len(LOGIN_REF_PREFIX):]) for ref in dependencies],
             "release": list(releases)}, indent=2, sort_keys=True).encode())
-        start = login_start_command(self.plan, node, dependents)
+        start = login_start_command(batch, self.protocol_version, node, dependents)
         for attempt in range(1, STARTS + 1):
             try:
                 result = self.executor.run(start, node.context)
@@ -337,11 +343,41 @@ class LoginSubmitter:
         """Ask the step to stop (it then cancels the jobs it holds)."""
         node_id = job_ref[len(LOGIN_REF_PREFIX):]
         try:
-            self.filesystem.write(f"{login_directory(self.plan.batch_dir, node_id)}/{CANCEL_FILE}", b"")
+            self.filesystem.write(f"{login_directory(self.batch_dir, node_id)}/{CANCEL_FILE}", b"")
         except (HpcError, OSError, subprocess.TimeoutExpired) as error:
             return CancelResult(False, f"{node_id} could not be asked to stop: {error}")
         return CancelResult(True, "asked to stop")
 
 
-__all__ = ["LOGIN_REF_PREFIX", "LoginStep", "LoginSubmitter", "StepEnd", "StepStopped", "dependents_path",
-           "is_login_ref", "login_directory", "login_log", "login_ref", "login_start_command", "run_login_step"]
+class NodeSubmitter:
+    """A mission's `SchedulerSubmitter`: each node submitted where it runs
+    (its `location`: a login-node step through `login`, any other node
+    through the mission's `scheduler` submitter), and each reference
+    cancelled or released by whichever made it."""
+
+    def __init__(self, scheduler, login: LoginSubmitter):
+        self.scheduler, self.login = scheduler, login
+
+    def submit(self, node, script_path, dependencies, *, held: bool = False, releases=()) -> str:
+        if node.location == "login":
+            return self.login.submit(node, script_path, dependencies, held=held, releases=releases)
+        if releases:
+            raise HpcError(f"{node.id}: only a login-node step releases held jobs")
+        if held:
+            return self.scheduler.submit(node, script_path, dependencies, held=True)
+        # Asked as before holding existed: a submitter that predates it still works.
+        return self.scheduler.submit(node, script_path, dependencies)
+
+    def _of(self, job_ref: str):
+        return self.login if is_login_ref(job_ref) else self.scheduler
+
+    def release(self, job_ref: str) -> ReleaseResult:
+        return self._of(job_ref).release(job_ref)
+
+    def cancel(self, job_ref: str) -> CancelResult:
+        return self._of(job_ref).cancel(job_ref)
+
+
+__all__ = ["LOGIN_REF_PREFIX", "LoginStep", "LoginSubmitter", "NodeSubmitter", "StepEnd", "StepStopped",
+           "dependents_path", "is_login_ref", "login_directory", "login_log", "login_ref", "login_start_command",
+           "run_login_step"]

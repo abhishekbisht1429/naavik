@@ -30,7 +30,7 @@ from tests.hpc.fake_cluster import fake_cluster, submitted_jobs  # noqa: F401 (f
 from tests.hpc.fakes import FakeSubmitter, LocalScheduler
 from tests.hpc.remote import test_bootstrap, test_prepare
 from tests.hpc.services import test_submission
-from tests.hpc.test_cli_submit import probed_identity, setup as cli_setup
+from tests.hpc.test_cli_submit import handed_over_steps_ended, probed_identity, setup as cli_setup
 
 
 # Task wrapper and task entry point -----------------------------------------------
@@ -319,6 +319,7 @@ def test_the_status_command_after_a_submit(fake_cluster, tmp_path, monkeypatch, 
     output = capsys.readouterr().out
     (job,) = submitted_jobs(fake_cluster)
     batch_id = Path(output.split("submitted: ")[1].splitlines()[0]).name
+    handed_over_steps_ended(Path(output.split("submitted: ")[1].splitlines()[0]))
 
     bin_dir = tmp_path / "squeue-bin"
     bin_dir.mkdir()
