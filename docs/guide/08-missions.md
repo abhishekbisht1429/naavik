@@ -335,6 +335,16 @@ its checkpoints are; it says so when your hosts file no longer lists that
 host), and you can pick another; then save, commit and launch it as any
 mission file.
 
+The grid also shows what the missions analysing this one found: the
+results of every mission found by `naavik missions --analysing` (read as the
+Comparisons page reads them; one that ran elsewhere and is not fetched here
+is offered to fetch). Pick the **Analysis** (its session file; when it
+varied settings of its own, which of them), the **Metric** and the value
+shown (last, best), and whether the highest or the lowest is best (marked
+★). Each result links to its analysis experiment; a checkpoint analysed by
+several missions shows the newest one's result and how many there are. A
+checkpoint whose result is shown can still be picked to analyse again.
+
 ### Analysing another mission's checkpoints: `from_mission`
 
 An [analysis session](07-analysis-sessions.md) evaluates one trained
@@ -405,6 +415,12 @@ ok: 6 experiment(s) in 1 job(s); commit ...
   the results by those training settings, so analyses of training runs
   that differ only in their seed are one group
   ([Comparing sessions](12-comparing-sessions.md#analysis-missions-compared-by-their-training)).
+- **A training mission's analyses are found by it.** The receipt of an
+  analysis mission names the missions it analyses (`source_missions`), so
+  `naavik missions --analysing <id>` lists the missions analysing `<id>`'s
+  checkpoints, as the control room's checkpoint grid does. An analysis
+  mission whose receipt was written before receipts recorded this is not
+  found; compare it by its id instead.
 
 ### Sharing settings: the project file
 

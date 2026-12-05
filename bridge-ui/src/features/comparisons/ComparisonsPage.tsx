@@ -7,17 +7,15 @@
  * them again. */
 
 import { Accordion, Alert, Button, Code, CopyButton, Group, List, MultiSelect, Stack, Switch, TagsInput, Text, Title } from "@mantine/core";
-import { useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
 
 import { useDomain, usePaged } from "../../api/hooks";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { at, valueText } from "../../ui/format";
 import { Loading } from "../../ui/Loading";
 import { REFRESH_MS } from "../missions/MissionsPage";
-import { OperationAction } from "../operations/OperationAction";
 import { AcrossCheckpointsSection } from "./AcrossCheckpointsSection";
 import { CurvesSection } from "./CurvesSection";
+import { FetchMetrics, NotFetched } from "./FetchMetrics";
 import { type ComparisonSearch, comparisonQuery, comparisonSearch, hasSources, missionsToFetch } from "./search";
 import {
   type GroupRow,
@@ -159,33 +157,6 @@ function Sources({ search, onSearch }: { search: ComparisonSearch; onSearch: (se
 
 type Searched = { search: ComparisonSearch; onSearch: (search: ComparisonSearch) => void };
 
-const COMPARED_PATHS: readonly unknown[] = ["/api/v1/comparisons/summary", "/api/v1/comparisons/curves"];
-
-/** Asks the comparison again (its summary and curves), once a fetch has
- * brought what it reads. */
-function useCompareAgain() {
-  const client = useQueryClient();
-  return useCallback(
-    () => void client.invalidateQueries({ predicate: (query) => COMPARED_PATHS.includes(query.queryKey[0]) }),
-    [client],
-  );
-}
-
-/** Fetch a mission's metrics into the repository's copy: every file of its
- * experiments but checkpoints and logs, of running experiments too. */
-function FetchMetrics({ mission, label }: { mission: string; label: string }) {
-  const compareAgain = useCompareAgain();
-  return (
-    <OperationAction
-      kind="fetch"
-      request={{ mission, state: "all", checkpoints: "none", logs: false }}
-      label={label}
-      variant="light"
-      onSucceeded={compareAgain}
-    />
-  );
-}
-
 /** Where each mission is read: a fetched copy says from where and when, and
  * can be fetched again (it is not refreshed by itself). */
 function ReadFrom({ summary }: { summary: Summary }) {
@@ -230,25 +201,6 @@ function TensorBoardCommand({ command }: { command: string | null }) {
         {command}
       </Code>
     </Stack>
-  );
-}
-
-/** The missions that ran elsewhere and are not fetched here yet. */
-function NotFetched({ missions }: { missions: string[] }) {
-  return (
-    <Alert color="blue" title="Not fetched yet">
-      <Stack gap="xs">
-        <Text size="sm">
-          These missions ran elsewhere; their metrics are compared from a copy fetched into this repository.
-        </Text>
-        {missions.map((mission) => (
-          <Group key={mission} gap="xs">
-            <Code>{mission}</Code>
-            <FetchMetrics mission={mission} label={`Fetch ${mission}'s metrics`} />
-          </Group>
-        ))}
-      </Stack>
-    </Alert>
   );
 }
 

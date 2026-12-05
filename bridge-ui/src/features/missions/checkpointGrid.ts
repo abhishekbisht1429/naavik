@@ -87,8 +87,10 @@ export function groupableSettings(listed: Listed): string[] {
   return [...values].filter(([, seen]) => seen.size > 1).map(([label]) => label);
 }
 
-/** The grid, its columns grouped by `groupBy` (a setting's label) or not. */
-export function checkpointGrid(listed: Listed, groupBy: string | null): Grid {
+/** The grid, its columns grouped by `groupBy` (a setting's label) or not;
+ * `alsoAt`: iterations with a row though no checkpoint is listed there (an
+ * analysed checkpoint since deleted, say). */
+export function checkpointGrid(listed: Listed, groupBy: string | null, alsoAt: number[] = []): Grid {
   const columns: GridColumn[] = listed.experiments.map((item) => {
     const settings = settingsOf(item);
     const grouping = groupBy === null ? undefined : settings.find((setting) => setting.label === groupBy);
@@ -117,7 +119,7 @@ export function checkpointGrid(listed: Listed, groupBy: string | null): Grid {
     if (last && last.group === column.group) last.span += 1;
     else groups.push({ group: column.group, span: 1 });
   }
-  const iterations = [...new Set(columns.flatMap((column) => [...column.at.keys()]))].sort((a, b) => a - b);
+  const iterations = [...new Set([...columns.flatMap((column) => [...column.at.keys()]), ...alsoAt])].sort((a, b) => a - b);
   return { iterations, columns, groups };
 }
 

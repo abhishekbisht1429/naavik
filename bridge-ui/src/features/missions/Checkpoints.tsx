@@ -4,7 +4,8 @@
  * sweep varies several. Checkpoints are picked one by one, or a whole row,
  * column or group at once, and **Analyse picked** opens the sweep builder
  * on a new analysis mission over them, with the analysis session file
- * chosen here (only analysis session files are offered). */
+ * chosen here (only analysis session files are offered). The missions
+ * analysing it so far put their results in the grid (`AnalysisResults`). */
 
 import { Button, Checkbox, Code, Group, Select, Stack, Switch, Table, Text } from "@mantine/core";
 import { useMemo, useState } from "react";
@@ -14,6 +15,7 @@ import { ago } from "../../ui/format";
 import { ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { sessionFileChoices } from "../configs/sessionFiles";
+import { AnalysisResults, ResultValue, type ShownResults } from "./AnalysisResults";
 import {
   checkpointGrid,
   type GridColumn,
@@ -51,11 +53,17 @@ function cellTitle(column: GridColumn, iteration: number): string {
   return `${column.experiment} at ${iteration}${total}${written}\n${checkpoint.path}`;
 }
 
-function Grid({ listed, picked, onPicked }: { listed: Listed; picked: Set<string>; onPicked: (next: Set<string>) => void }) {
+function Grid({ listed, picked, onPicked, results }: {
+  listed: Listed;
+  picked: Set<string>;
+  onPicked: (next: Set<string>) => void;
+  results: ShownResults | null;
+}) {
   const settings = useMemo(() => groupableSettings(listed), [listed]);
   const [groupBy, setGroupBy] = useState<string | null>(null);
   const grouping = groupBy !== null && settings.includes(groupBy) ? groupBy : null;
-  const grid = useMemo(() => checkpointGrid(listed, grouping), [listed, grouping]);
+  const analysedAt = results?.iterations;
+  const grid = useMemo(() => checkpointGrid(listed, grouping, analysedAt), [listed, grouping, analysedAt]);
   const pick = { picked, onPicked };
   let start = 0;
   return (
@@ -120,19 +128,23 @@ function Grid({ listed, picked, onPicked }: { listed: Listed; picked: Set<string
                 </Table.Th>
                 {grid.columns.map((column) => {
                   const key = pickKey(column.experiment, iteration);
+                  const result = results?.cells.get(key);
+                  const listedHere = column.at.has(iteration);
                   return (
                     <Table.Td key={column.experiment}>
-                      {column.at.has(iteration) ? (
-                        <Checkbox
-                          size="xs"
-                          aria-label={`Pick ${column.experiment} at ${iteration}`}
-                          title={cellTitle(column, iteration)}
-                          checked={picked.has(key)}
-                          onChange={() => onPicked(toggled(picked, [key]))}
-                        />
-                      ) : (
-                        <Text size="xs" c="dimmed">-</Text>
-                      )}
+                      <Group gap={6} wrap="nowrap">
+                        {listedHere && (
+                          <Checkbox
+                            size="xs"
+                            aria-label={`Pick ${column.experiment} at ${iteration}`}
+                            title={cellTitle(column, iteration)}
+                            checked={picked.has(key)}
+                            onChange={() => onPicked(toggled(picked, [key]))}
+                          />
+                        )}
+                        {result && <ResultValue cell={result} />}
+                        {!listedHere && !result && <Text size="xs" c="dimmed">-</Text>}
+                      </Group>
                     </Table.Td>
                   );
                 })}
@@ -172,7 +184,9 @@ function Listing({ listed, host }: { listed: Listed; host: string | null }) {
       <Text size="xs" c="dimmed">
         {total} checkpoint{total === 1 ? "" : "s"}, read {listed.where}
       </Text>
-      <Grid listed={listed} picked={picked} onPicked={setPicked} />
+      <AnalysisResults mission={listed.mission}>
+        {(results) => <Grid listed={listed} picked={picked} onPicked={setPicked} results={results} />}
+      </AnalysisResults>
       <Group align="end">
         <Button size="xs" variant="light" onClick={() => setPicked(latestOfEach(listed))}>
           Pick the latest of each

@@ -169,8 +169,12 @@ const SWEEP: Model<"MissionCheckpointsView"> = {
   ],
 };
 
-async function listedGrid() {
+const NO_ANALYSES = { items: [], next_cursor: null, unreachable_hosts: [], warnings: [] };
+
+async function listedGrid(analyses: (url: URL) => Response | undefined = (url) => (url.pathname === "/api/v1/missions" ? json(NO_ANALYSES) : undefined)) {
   const { router } = renderWithRouter(`/missions/${SOURCE}`, (url) => {
+    const answered = analyses(url);
+    if (answered) return answered;
     if (url.pathname === `/api/v1/missions/${SOURCE}`) return json(sourceStatus());
     if (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints`) return json(SWEEP);
     if (url.pathname === "/api/v1/configs") {
@@ -244,4 +248,65 @@ test("the checkpoints picked open the analysis builder with each experiment's it
   expect(router.state.location.search).toMatchObject({
     from: ANALYSIS, analyse: SOURCE, picks: { "lr1/s1": [4], "lr1/s2": [2], "lr2/s1": [4] },
   });
+});
+
+function analysisSession(id: string, experiment: string, iteration: number, acc: number, loss: number): Model<"SummaryView">["sessions"][number] {
+  const metric = (tag: string, value: number) => ({
+    tag, last: value, last_step: 1, best: value, best_step: 1, mean_last_n: null, points: 1, rewritten: 0, nonfinite: 0, duration_s: 1,
+  });
+  return {
+    session_id: id, group: null, hyperparameters: {}, metrics: { acc: metric("acc", acc), loss: metric("loss", loss) },
+    record: {
+      session_dir: `/repo/hpc-results/eval-1/tasks/${id}`, task: id, variant: {}, extensions: 0, writers: [], attempts: [], rewritten: {},
+      problems: [], code: null, config_file: ANALYSIS, note: null,
+      source: { mission: SOURCE, experiment, iteration, checkpoint: `/runs/${experiment}/${iteration}` },
+    },
+  };
+}
+
+const ANALYSED: Model<"SummaryView"> = {
+  metrics: [{ tag: "acc", direction: null }, { tag: "loss", direction: null }], last_n: null, fields: ["last", "best"],
+  columns: [], groups: null, seed_keys: [], shared: {}, unknown_config_sessions: [], ignored_keys: [], sort: null, problems: [],
+  tensorboard_command: null,
+  sources: [{ mission: "eval-1", path: "/repo/hpc-results/eval-1", fetched: true, host: null, fetched_at: null }],
+  sessions: [analysisSession("eval/test/000", "lr1/s1", 4, 0.71, 0.3), analysisSession("eval/test/001", "lr2/s1", 4, 0.64, 0.5)],
+};
+
+function answerAnalyses(asked: URL[]) {
+  return (url: URL) => {
+    if (url.pathname === "/api/v1/missions") {
+      asked.push(url);
+      return json({ ...NO_ANALYSES, items: [{ mission: "eval-1" }] });
+    }
+    if (url.pathname === "/api/v1/comparisons/summary") {
+      asked.push(url);
+      return json(ANALYSED);
+    }
+    return undefined;
+  };
+}
+
+test("the missions analysing a mission put their results in its checkpoint grid, linked to each analysis", async () => {
+  const asked: URL[] = [];
+  const { grid } = await listedGrid(answerAnalyses(asked));
+  const result = await within(grid).findByRole("link", { name: "0.71" });
+  expect(result.getAttribute("href")).toBe("/missions/eval-1/experiments/eval/test/000");
+  expect(within(grid).getByRole("link", { name: "0.64" })).toBeTruthy();
+  expect(asked.find((url) => url.pathname === "/api/v1/missions")?.searchParams.get("analysing")).toBe(SOURCE);
+  const compared = asked.find((url) => url.pathname === "/api/v1/comparisons/summary")!;
+  expect([compared.searchParams.getAll("mission"), compared.searchParams.get("seed_groups")]).toEqual([["eval-1"], "false"]);
+  expect(screen.getByText(/1 analysis mission, 2 results placed on the grid/)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("combobox", { name: "Metric" }));
+  fireEvent.click(await screen.findByRole("option", { name: "loss", hidden: true }));
+  expect(await within(grid).findByRole("link", { name: "0.3" })).toBeTruthy();
+  fireEvent.click(screen.getByText("lowest best"));
+  expect(await within(grid).findByRole("link", { name: "0.3 ★" })).toBeTruthy();
+  expect(box("Pick lr1/s1 at 4")).toBeTruthy();                                 // still pickable beside its result
+});
+
+test("a mission no analysis has used yet says so, and that older analyses are not found here", async () => {
+  await listedGrid();
+  expect(await screen.findByText("No analysis mission analyses its checkpoints yet.")).toBeTruthy();
+  expect(screen.getByText(/receipts were written before receipts named what they analyse/)).toBeTruthy();
 });
