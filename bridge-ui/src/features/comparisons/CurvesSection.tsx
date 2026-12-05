@@ -8,6 +8,7 @@ import { useDomain } from "../../api/hooks";
 import { useShownScheme } from "../../ui/appearance";
 import { Chart } from "../../ui/Chart";
 import { Loading } from "../../ui/Loading";
+import { axisColor } from "../../ui/palette";
 import { REFRESH_MS } from "../missions/MissionsPage";
 import { type Curves, tagChart } from "./curves";
 import { type ComparisonSearch, comparisonQuery } from "./search";
@@ -16,7 +17,11 @@ import type { Summary } from "./tables";
 /** How many tags are drawn when none is picked. */
 export const FIRST_CURVES = 4;
 
-const AXIS = { light: "#5f5e5a", dark: "#c3c2b7", neon: "#8fa3c8" } as const;
+/** The tags drawn: those picked (kept in the address), else the first
+ * metrics reported. */
+export function tagsDrawn(summary: Summary, search: ComparisonSearch): string[] {
+  return search.curve ?? summary.metrics.map((metric) => metric.tag).slice(0, FIRST_CURVES);
+}
 
 function Charts({ curves, summary }: { curves: Curves; summary: Summary }) {
   const scheme = useShownScheme();
@@ -38,7 +43,7 @@ function Charts({ curves, summary }: { curves: Curves; summary: Summary }) {
           return (
             <Stack key={tag} gap={4}>
               <Title order={6}>{tag}</Title>
-              <Chart data={chart.data} label={`${tag} curves`} axisColor={AXIS[scheme]} />
+              <Chart data={chart.data} label={`${tag} curves`} axisColor={axisColor(scheme)} />
               {chart.notes.length > 0 && (
                 <List size="xs" c="dimmed" aria-label={`${tag} notes`}>
                   {chart.notes.map((note) => (
@@ -64,7 +69,7 @@ export function CurvesSection({
   onSearch: (search: ComparisonSearch) => void;
 }) {
   const tags = summary.metrics.map((metric) => metric.tag);
-  const shown = search.curve ?? tags.slice(0, FIRST_CURVES);
+  const shown = tagsDrawn(summary, search);
   const curves = useDomain(
     "/api/v1/comparisons/curves",
     { params: { query: { ...comparisonQuery(search), curve: shown } } },

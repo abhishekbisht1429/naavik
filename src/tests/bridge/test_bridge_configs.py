@@ -80,6 +80,15 @@ def test_the_session_files_of_the_repository_are_listed_with_their_problems(repo
     assert listed["configs/base.yaml"] is None and "missing.yaml" in listed["configs/broken.yaml"]
 
 
+def test_each_session_file_is_listed_with_its_session_type(repository, api):
+    (repository / "configs" / "probe.yaml").write_text(
+        "session_type: analysis\nsession_config: {max_iterations: 2}\n")
+    listed = {item["path"]: item["session_type"] for item in api.get("/api/v1/configs").json()}
+    assert listed["configs/probe.yaml"] == "analysis"
+    assert listed["configs/base.yaml"] == "training"          # none named: training
+    assert listed["configs/broken.yaml"] is None              # does not load
+
+
 def test_a_config_is_read_as_written_and_as_the_session_it_makes(repository, api):
     read = config(api)
     assert read["text"] == BASE and read["problems"] == []

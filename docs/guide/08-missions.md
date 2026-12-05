@@ -314,12 +314,18 @@ says what the snapshot takes. Launching runs `naavik launch MISSION_FILE` as the
 command line does.
 
 **Analysing a mission's checkpoints from the control room.** On a
-mission's page, **List its checkpoints** reads them as `naavik checkpoints`
-does (where the mission ran, read-only, or from its fetched copy here):
-each experiment with what it varied, and each checkpoint's iteration and
-when it was written. Tick the checkpoints to analyse (**Pick the latest of
-each** ticks each experiment's newest), choose the analysis session file,
-and **Analyse picked** opens the builder on a new mission file analysing
+mission's page, **List checkpoints** reads them as `naavik checkpoints`
+does (where the mission ran, read-only, or from its fetched copy here), as
+a grid: a row per iteration any experiment saved a checkpoint at, a column
+per experiment with what it varied (hover a checkpoint for its path and when
+it was written). When the mission varies several settings, **Group columns
+by** puts the experiments sharing one setting's value side by side under
+it. Tick the checkpoints to analyse, one by one, or a whole row (every
+experiment at that iteration), column (every checkpoint of that experiment)
+or group at once; **Pick the latest of each** ticks each experiment's
+newest. Choose the analysis session file (only the repository's analysis
+session files are offered; one that does not load is shown with why), and
+**Analyse picked** opens the builder on a new mission file analysing
 exactly those: a recipe per set of iterations, each with its
 [`from_mission`](#analysing-another-missions-checkpoints-from_mission)
 (`checkpoint: [iterations]`). The builder shows each recipe's `from_mission`

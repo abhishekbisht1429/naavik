@@ -1,6 +1,8 @@
 /** A line chart over steps (uPlot; the only file that knows it): lines,
  * filled bands between two of them, a crosshair whose legend reads every
- * line's value at the step hovered. One y axis. */
+ * line's value at the step hovered. One y axis. The x axis is named `step`
+ * unless `xLabel` says otherwise; `markers` draws a point at each value
+ * (for lines with few of them). */
 
 import { Text } from "@mantine/core";
 import { useEffect, useRef } from "react";
@@ -37,16 +39,28 @@ function canDraw(): boolean {
   return document.createElement("canvas").getContext("2d") !== null;
 }
 
-function options(data: ChartData, width: number, axisColor: string): uPlot.Options {
+interface Look {
+  axisColor: string;
+  xLabel: string;
+  markers: boolean;
+}
+
+function options(data: ChartData, width: number, { axisColor, xLabel, markers }: Look): uPlot.Options {
   const axis = { stroke: axisColor, grid: { stroke: "rgba(128, 128, 128, 0.15)", width: 1 }, ticks: { show: false } };
   return {
     width,
     height: HEIGHT,
     scales: { x: { time: false } },
-    axes: [{ ...axis, label: "step" }, axis],
+    axes: [{ ...axis, label: xLabel }, axis],
     series: [
-      { label: "step" },
-      ...data.lines.map((line) => ({ label: line.label, stroke: line.color, width: line.width, spanGaps: true, points: { show: false } })),
+      { label: xLabel },
+      ...data.lines.map((line) => ({
+        label: line.label,
+        stroke: line.color,
+        width: line.width,
+        spanGaps: true,
+        points: { show: markers && line.width > 0, size: 6, fill: line.color },
+      })),
     ],
     bands: data.bands.map((band) => ({ series: [band.upper + 1, band.lower + 1] as [number, number], fill: band.fill })),
     hooks: {
@@ -63,20 +77,32 @@ function options(data: ChartData, width: number, axisColor: string): uPlot.Optio
   };
 }
 
-export function Chart({ data, label, axisColor }: { data: ChartData; label: string; axisColor: string }) {
+export function Chart({
+  data,
+  label,
+  axisColor,
+  xLabel = "step",
+  markers = false,
+}: {
+  data: ChartData;
+  label: string;
+  axisColor: string;
+  xLabel?: string;
+  markers?: boolean;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const drawable = canDraw();
   useEffect(() => {
     const element = box.current;
     if (!element || !drawable) return;
-    const chart = new uPlot(options(data, element.clientWidth || 600, axisColor), [data.steps, ...data.lines.map((line) => line.values)], element);
+    const chart = new uPlot(options(data, element.clientWidth || 600, { axisColor, xLabel, markers }), [data.steps, ...data.lines.map((line) => line.values)], element);
     const resized = new ResizeObserver(() => chart.setSize({ width: element.clientWidth, height: HEIGHT }));
     resized.observe(element);
     return () => {
       resized.disconnect();
       chart.destroy();
     };
-  }, [data, axisColor, drawable]);
+  }, [data, axisColor, xLabel, markers, drawable]);
   return (
     <figure aria-label={label} style={{ margin: 0 }}>
       {drawable ? (

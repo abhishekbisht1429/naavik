@@ -1,46 +1,164 @@
 /** A mission's checkpoints, read where it ran when asked (`naavik
- * checkpoints`): each experiment with what it varied and its complete
- * checkpoints. Some are picked, and **Analyse picked** opens the sweep
- * builder on a new analysis mission over them, with the analysis session
- * file chosen here. */
+ * checkpoints`), as a grid: a row per training iteration, a column per
+ * experiment (with what it varied), grouped by one varied setting when the
+ * sweep varies several. Checkpoints are picked one by one, or a whole row,
+ * column or group at once, and **Analyse picked** opens the sweep builder
+ * on a new analysis mission over them, with the analysis session file
+ * chosen here (only analysis session files are offered). */
 
 import { Button, Checkbox, Code, Group, Select, Stack, Switch, Table, Text } from "@mantine/core";
 import { useMemo, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
-import type { Model } from "../../api/models";
 import { ago } from "../../ui/format";
 import { ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
-import { addressLabel, type MissionAddress, type Picks, valueText } from "../missionFiles/draft";
+import { sessionFileChoices } from "../configs/sessionFiles";
+import {
+  checkpointGrid,
+  type GridColumn,
+  groupableSettings,
+  keysIn,
+  latestOfEach,
+  type Listed,
+  pickedState,
+  pickKey,
+  picksOf,
+  toggled,
+} from "./checkpointGrid";
 
-type Listed = Model<"MissionCheckpointsView">;
-
-/** A pick's key: one experiment's checkpoint at one iteration. */
-function pickKey(experiment: string, iteration: number): string {
-  return `${iteration}@${experiment}`;
+/** A checkbox picking every checkpoint in `keys` (none: disabled). */
+function PickAll({ label, keys, picked, onPicked }: { label: string; keys: string[]; picked: Set<string>; onPicked: (next: Set<string>) => void }) {
+  const state = pickedState(picked, keys);
+  return (
+    <Checkbox
+      size="xs"
+      aria-label={label}
+      disabled={keys.length === 0}
+      checked={state === "all"}
+      indeterminate={state === "some"}
+      onChange={() => onPicked(toggled(picked, keys))}
+    />
+  );
 }
 
-/** The picks as the analysis draft takes them: experiment -> iterations. */
-export function picksOf(picked: Set<string>): Picks {
-  const picks: Picks = {};
-  for (const key of picked) {
-    const at = key.indexOf("@");
-    const experiment = key.slice(at + 1);
-    (picks[experiment] ??= []).push(Number(key.slice(0, at)));
-  }
-  for (const iterations of Object.values(picks)) iterations.sort((a, b) => a - b);
-  return picks;
+const STICKY = { position: "sticky", left: 0, zIndex: 1, background: "var(--mantine-color-body)" } as const;
+
+function cellTitle(column: GridColumn, iteration: number): string {
+  const checkpoint = column.at.get(iteration)!;
+  const total = checkpoint.total_iterations !== null ? ` of ${checkpoint.total_iterations}` : "";
+  const written = checkpoint.created_at ? `, written ${ago(checkpoint.created_at)}` : "";
+  return `${column.experiment} at ${iteration}${total}${written}\n${checkpoint.path}`;
 }
 
-/** Each experiment's newest checkpoint with an iteration. */
-export function latestOfEach(listed: Listed): Set<string> {
-  const picked = new Set<string>();
-  for (const item of listed.experiments) {
-    const iterations = item.checkpoints.map((checkpoint) => checkpoint.iteration).filter((value): value is number => value !== null);
-    if (iterations.length) picked.add(pickKey(item.experiment, Math.max(...iterations)));
-  }
-  return picked;
+function Grid({ listed, picked, onPicked }: { listed: Listed; picked: Set<string>; onPicked: (next: Set<string>) => void }) {
+  const settings = useMemo(() => groupableSettings(listed), [listed]);
+  const [groupBy, setGroupBy] = useState<string | null>(null);
+  const grouping = groupBy !== null && settings.includes(groupBy) ? groupBy : null;
+  const grid = useMemo(() => checkpointGrid(listed, grouping), [listed, grouping]);
+  const pick = { picked, onPicked };
+  let start = 0;
+  return (
+    <Stack gap="xs">
+      {settings.length > 1 && (
+        <Select
+          size="xs"
+          label="Group columns by"
+          placeholder="no grouping"
+          data={settings}
+          value={grouping}
+          onChange={setGroupBy}
+          clearable
+          w={320}
+        />
+      )}
+      <Table.ScrollContainer minWidth={160 + 150 * grid.columns.length} type="native">
+        <Table withTableBorder withColumnBorders aria-label="Checkpoints">
+          <Table.Thead>
+            {grid.groups.length > 0 && (
+              <Table.Tr>
+                <Table.Th style={STICKY} />
+                {grid.groups.map((group) => {
+                  const members = grid.columns.slice(start, (start += group.span));
+                  return (
+                    <Table.Th key={group.group} colSpan={group.span}>
+                      <Group gap={6} wrap="nowrap">
+                        <PickAll label={`Pick every checkpoint of ${group.group}`} keys={keysIn(members, grid.iterations)} {...pick} />
+                        <Text size="xs" fw={600}>{group.group}</Text>
+                      </Group>
+                    </Table.Th>
+                  );
+                })}
+              </Table.Tr>
+            )}
+            <Table.Tr>
+              <Table.Th style={STICKY}>Iteration</Table.Th>
+              {grid.columns.map((column) => (
+                <Table.Th key={column.experiment}>
+                  <Group gap={6} wrap="nowrap" align="flex-start">
+                    <PickAll label={`Pick every checkpoint of ${column.experiment}`} keys={keysIn([column], grid.iterations)} {...pick} />
+                    <Stack gap={0}>
+                      <Code>{column.experiment}</Code>
+                      {column.settings && <Text size="xs">{column.settings}</Text>}
+                      {column.at.size === 0 && column.unknown === 0 && (
+                        <Text size="xs" c="dimmed">no complete checkpoint yet</Text>
+                      )}
+                    </Stack>
+                  </Group>
+                </Table.Th>
+              ))}
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {grid.iterations.map((iteration) => (
+              <Table.Tr key={iteration}>
+                <Table.Th scope="row" style={STICKY}>
+                  <Group gap={6} wrap="nowrap">
+                    <PickAll label={`Pick every checkpoint at ${iteration}`} keys={keysIn(grid.columns, [iteration])} {...pick} />
+                    <Text size="sm">{iteration}</Text>
+                  </Group>
+                </Table.Th>
+                {grid.columns.map((column) => {
+                  const key = pickKey(column.experiment, iteration);
+                  return (
+                    <Table.Td key={column.experiment}>
+                      {column.at.has(iteration) ? (
+                        <Checkbox
+                          size="xs"
+                          aria-label={`Pick ${column.experiment} at ${iteration}`}
+                          title={cellTitle(column, iteration)}
+                          checked={picked.has(key)}
+                          onChange={() => onPicked(toggled(picked, [key]))}
+                        />
+                      ) : (
+                        <Text size="xs" c="dimmed">-</Text>
+                      )}
+                    </Table.Td>
+                  );
+                })}
+              </Table.Tr>
+            ))}
+            {grid.columns.some((column) => column.unknown > 0) && (
+              <Table.Tr>
+                <Table.Th scope="row" style={STICKY}>
+                  <Text size="sm" c="dimmed">unknown</Text>
+                </Table.Th>
+                {grid.columns.map((column) => (
+                  <Table.Td key={column.experiment}>
+                    {column.unknown > 0 && (
+                      <Text size="xs" c="dimmed">
+                        {column.unknown} without an iteration, not pickable
+                      </Text>
+                    )}
+                  </Table.Td>
+                ))}
+              </Table.Tr>
+            )}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
+    </Stack>
+  );
 }
 
 function Listing({ listed, host }: { listed: Listed; host: string | null }) {
@@ -48,91 +166,27 @@ function Listing({ listed, host }: { listed: Listed; host: string | null }) {
   const [sessionFile, setSessionFile] = useState<string | null>(null);
   const sessions = useDomain("/api/v1/configs", {});
   const picks = useMemo(() => picksOf(picked), [picked]);
-  const toggle = (key: string) =>
-    setPicked((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
   const total = listed.experiments.reduce((count, item) => count + item.checkpoints.length, 0);
   return (
     <Stack gap="xs">
       <Text size="xs" c="dimmed">
         {total} checkpoint{total === 1 ? "" : "s"}, read {listed.where}
       </Text>
-      <Table striped withTableBorder aria-label="Checkpoints">
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th />
-            <Table.Th>Experiment</Table.Th>
-            <Table.Th>Varies</Table.Th>
-            <Table.Th>Iteration</Table.Th>
-            <Table.Th>Written</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {listed.experiments.map((item) =>
-            item.checkpoints.length === 0 ? (
-              <Table.Tr key={item.experiment}>
-                <Table.Td />
-                <Table.Td>
-                  <Code>{item.experiment}</Code>
-                </Table.Td>
-                <Table.Td colSpan={3}>
-                  <Text size="xs" c="dimmed">
-                    no complete checkpoint yet
-                  </Text>
-                </Table.Td>
-              </Table.Tr>
-            ) : (
-              item.checkpoints.map((checkpoint) => {
-                const key = checkpoint.iteration === null ? null : pickKey(item.experiment, checkpoint.iteration);
-                return (
-                  <Table.Tr key={checkpoint.path}>
-                    <Table.Td>
-                      {key && (
-                        <Checkbox
-                          aria-label={`Pick ${item.experiment} at ${checkpoint.iteration}`}
-                          checked={picked.has(key)}
-                          onChange={() => toggle(key)}
-                        />
-                      )}
-                    </Table.Td>
-                    <Table.Td>
-                      <Code>{item.experiment}</Code>
-                    </Table.Td>
-                    <Table.Td>
-                      <Text size="xs">
-                        {item.variant
-                          .map((entry) => `${addressLabel(entry.address as MissionAddress)}=${valueText(entry.value)}`)
-                          .join(", ")}
-                      </Text>
-                    </Table.Td>
-                    <Table.Td>
-                      {checkpoint.iteration ?? "?"}
-                      {checkpoint.total_iterations !== null ? ` / ${checkpoint.total_iterations}` : ""}
-                    </Table.Td>
-                    <Table.Td>
-                      <Text size="xs">{checkpoint.created_at ? ago(checkpoint.created_at) : "-"}</Text>
-                    </Table.Td>
-                  </Table.Tr>
-                );
-              })
-            ),
-          )}
-        </Table.Tbody>
-      </Table>
+      <Grid listed={listed} picked={picked} onPicked={setPicked} />
       <Group align="end">
         <Button size="xs" variant="light" onClick={() => setPicked(latestOfEach(listed))}>
           Pick the latest of each
+        </Button>
+        <Button size="xs" variant="subtle" onClick={() => setPicked(new Set())} disabled={picked.size === 0}>
+          Clear picks
         </Button>
         <Select
           size="xs"
           label="Analyse with the session file"
           placeholder="an analysis session file"
           searchable
-          data={(sessions.data ?? []).map((file) => file.path)}
+          nothingFoundMessage="no analysis session file in the repository"
+          data={sessionFileChoices(sessions.data ?? [], "analysis")}
           value={sessionFile}
           onChange={setSessionFile}
           w={320}

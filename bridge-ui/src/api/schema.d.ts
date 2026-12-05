@@ -4298,6 +4298,8 @@ export interface components {
             path: string;
             /** Problem */
             problem: string | null;
+            /** Session Type */
+            session_type: string | null;
         };
         /**
          * SessionRecordView

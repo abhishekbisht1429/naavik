@@ -10,7 +10,7 @@ import type { Model } from "../../api/models";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
 import type { Mission } from "../missionFiles/draft";
-import { latestOfEach, picksOf } from "./Checkpoints";
+import { latestOfEach, picksOf } from "./checkpointGrid";
 
 afterEach(cleanup);
 
@@ -143,4 +143,105 @@ test("a launch host the hosts file no longer lists is said, and the default host
   expect(screen.getByRole("combobox", { name: "Launch host" })).toHaveProperty("value", "");
   await waitFor(() => expect(previewedFor(bridge).length).toBeGreaterThan(0), { timeout: 3000 });
   expect(previewedFor(bridge).every((host) => host === null || host === undefined)).toBe(true);
+});
+
+function sourceStatus() {
+  return {
+    warnings: [],
+    mission: { mission: SOURCE, created: null, host: null, launched_with_host: null, batch_dir: null, description: null,
+               experiment_count: 3, status: "completed", error: null, origin: "local", submitted_from: null, now: null,
+               problem: null, attempts: [] },
+    host: { transport: "local", name: "this-machine" },
+    problem: null,
+    experiments: [],
+    steps: [],
+  };
+}
+
+const SWEEP: Model<"MissionCheckpointsView"> = {
+  warnings: [],
+  mission: SOURCE,
+  where: "here",
+  experiments: [
+    { experiment: "lr1/s1", variant: [{ address: { path: ["lr"] }, value: 1 }, { address: { path: ["seed"] }, value: 1 }], checkpoints: [checkpoint(2), checkpoint(4)] },
+    { experiment: "lr1/s2", variant: [{ address: { path: ["lr"] }, value: 1 }, { address: { path: ["seed"] }, value: 2 }], checkpoints: [checkpoint(2)] },
+    { experiment: "lr2/s1", variant: [{ address: { path: ["lr"] }, value: 2 }, { address: { path: ["seed"] }, value: 1 }], checkpoints: [checkpoint(4), checkpoint(null)] },
+  ],
+};
+
+async function listedGrid() {
+  const { router } = renderWithRouter(`/missions/${SOURCE}`, (url) => {
+    if (url.pathname === `/api/v1/missions/${SOURCE}`) return json(sourceStatus());
+    if (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints`) return json(SWEEP);
+    if (url.pathname === "/api/v1/configs") {
+      return json([{ path: "configs/train.yaml", problem: null, session_type: "training" }, { path: ANALYSIS, problem: null, session_type: "analysis" }]);
+    }
+    return undefined;
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Checkpoints" }));
+  fireEvent.click(await screen.findByRole("button", { name: "List checkpoints" }));
+  return { router, grid: await screen.findByRole("table", { name: "Checkpoints" }) };
+}
+
+function renderWithRouter(path: string, answer: (url: URL, sent: Sent) => Response | undefined) {
+  const bridge = fakeBridge((url, sent) => (url.pathname === "/api/v1/meta" ? json(META) : answer(url, sent)));
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={queries}>
+        <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
+          <RouterProvider router={router} />
+        </BridgeProvider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  return { router };
+}
+
+const box = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+
+test("a mission's checkpoints are a grid of iterations by experiments, picked by cell, row or column", async () => {
+  const { grid } = await listedGrid();
+  const rows = within(grid).getAllByRole("row");
+  expect(rows.map((row) => row.querySelector("th")?.textContent)).toEqual(["Iteration", "2", "4", "unknown"]);
+  expect(within(grid).getByText("lr=1, seed=2")).toBeTruthy();
+  expect(within(grid).getByText("1 without an iteration, not pickable")).toBeTruthy();
+  expect(within(grid).queryByRole("checkbox", { name: "Pick lr2/s1 at 2" })).toBeNull();     // it saved none at 2
+
+  fireEvent.click(box("Pick every checkpoint at 2"));
+  expect([box("Pick lr1/s1 at 2").checked, box("Pick lr1/s2 at 2").checked, box("Pick lr1/s1 at 4").checked]).toEqual([true, true, false]);
+  fireEvent.click(box("Pick every checkpoint of lr1/s1"));
+  expect(box("Pick lr1/s1 at 4").checked).toBe(true);
+  fireEvent.click(box("Pick every checkpoint of lr1/s1"));                                        // all picked: unpicked
+  expect([box("Pick lr1/s1 at 2").checked, box("Pick lr1/s1 at 4").checked, box("Pick lr1/s2 at 2").checked]).toEqual([false, false, true]);
+  expect(screen.getByRole("button", { name: "Analyse picked (1)" })).toBeTruthy();
+});
+
+test("a sweep over several settings groups its columns by one of them, and a group is picked whole", async () => {
+  await listedGrid();
+  const group = screen.getByRole("combobox", { name: "Group columns by" });
+  fireEvent.click(group);
+  fireEvent.click(await screen.findByRole("option", { name: "lr", hidden: true }));
+  const grid = screen.getByRole("table", { name: "Checkpoints" });
+  expect(within(grid).getByText("lr=1")).toBeTruthy();
+  expect(within(grid).getAllByText("seed=1")).toHaveLength(2);
+  fireEvent.click(box("Pick every checkpoint of lr=1"));
+  expect(screen.getByRole("button", { name: "Analyse picked (3)" })).toBeTruthy();
+});
+
+test("the checkpoints picked open the analysis builder with each experiment's iterations", async () => {
+  const { router } = await listedGrid();
+  fireEvent.click(box("Pick every checkpoint at 4"));
+  fireEvent.click(box("Pick lr1/s2 at 2"));
+  const session = screen.getByRole("combobox", { name: "Analyse with the session file" });
+  fireEvent.click(session);
+  const offered = await screen.findByRole("option", { name: ANALYSIS, hidden: true });
+  expect(screen.queryByRole("option", { name: "configs/train.yaml", hidden: true })).toBeNull();   // only analysis files
+  fireEvent.click(offered);
+  fireEvent.click(await screen.findByRole("link", { name: "Analyse picked (3)" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/mission-files/new"));
+  expect(router.state.location.search).toMatchObject({
+    from: ANALYSIS, analyse: SOURCE, picks: { "lr1/s1": [4], "lr1/s2": [2], "lr2/s1": [4] },
+  });
 });

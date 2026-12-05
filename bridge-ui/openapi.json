@@ -11600,12 +11600,24 @@
               }
             ],
             "title": "Problem"
+          },
+          "session_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Type"
           }
         },
         "type": "object",
         "required": [
           "path",
-          "problem"
+          "problem",
+          "session_type"
         ],
         "title": "SessionFileView",
         "description": "A session file of the repository (`edits.SessionFile`)."

@@ -16,6 +16,7 @@ import { at, valueText } from "../../ui/format";
 import { Loading } from "../../ui/Loading";
 import { REFRESH_MS } from "../missions/MissionsPage";
 import { OperationAction } from "../operations/OperationAction";
+import { AcrossCheckpointsSection } from "./AcrossCheckpointsSection";
 import { CurvesSection } from "./CurvesSection";
 import { type ComparisonSearch, comparisonQuery, comparisonSearch, hasSources, missionsToFetch } from "./search";
 import {
@@ -273,6 +274,7 @@ function Comparison({ summary, search, onSearch }: { summary: Summary } & Search
       )}
       <Title order={5}>Sessions</Title>
       <DataTable rows={summary.sessions} columns={sessionColumns(summary)} rowKey={(row) => row.session_id} label="Sessions" />
+      <AcrossCheckpointsSection summary={summary} search={search} />
       <CurvesSection summary={summary} search={search} onSearch={onSearch} />
       <TensorBoardCommand command={summary.tensorboard_command} />
       <Accordion variant="contained">

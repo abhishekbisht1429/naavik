@@ -226,3 +226,29 @@ test("a comparison gives the command that shows its sessions in TensorBoard, and
   await screen.findByRole("table", { name: "Sessions" });
   expect(screen.queryByLabelText("The TensorBoard command")).toBeNull();
 });
+
+test("analyses of checkpoints at several training iterations are also drawn across those checkpoints", async () => {
+  const analyses: Model<"SummaryView"> = {
+    ...SUMMARY,
+    groups: null,
+    fields: ["last", "best", "mean_last_n"],
+    last_n: 5,
+    columns: [{ name: "source iteration", source: "config", seed: false }],
+    sessions: [
+      { ...SUMMARY.sessions[0]!, session_id: "at-100", hyperparameters: { "source iteration": 100 } },
+      { ...SUMMARY.sessions[1]!, session_id: "at-200", hyperparameters: { "source iteration": 200 } },
+    ],
+  };
+  renderAt("/comparisons?mission=analysis-1", (url) => (url.pathname === "/api/v1/comparisons/summary" ? json(analyses) : undefined));
+  const section = await screen.findByLabelText("Across checkpoints");
+  expect(within(section).getByLabelText("loss across checkpoints")).toBeTruthy();
+  expect(within(section).getByText("loss mean5")).toBeTruthy();                // the mean of the last points when reported
+  fireEvent.click(within(section).getByText("best"));
+  expect(await within(section).findByText("loss best")).toBeTruthy();
+});
+
+test("sessions that analysed no checkpoints, or all at one iteration, are not drawn across checkpoints", async () => {
+  renderAt("/comparisons?mission=sweep-1", (url) => (url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY) : undefined));
+  await screen.findByRole("table", { name: "Sessions" });
+  expect(screen.queryByLabelText("Across checkpoints")).toBeNull();
+});

@@ -136,6 +136,8 @@ class SessionFileView(FromDomain):
     path: str
     #: Why it cannot be loaded; None when it loads.
     problem: str | None
+    #: Its session's type (`training` when it names none); None when it does not load.
+    session_type: str | None
 
 
 @domain_route(router, "/configs", list[SessionFileView])

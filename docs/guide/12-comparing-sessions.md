@@ -278,6 +278,13 @@ the shared settings, and the problems, and below them each metric's curves:
 a line per session and, for each seed group, its mean with a ±std band and a
 lighter min-max band. A long curve is thinned for drawing (its highest and
 lowest points kept) and the page says so. It refreshes while sessions run.
+When the sessions are [analyses](#analysis-missions-compared-by-their-training)
+of checkpoints from more than one point of training (`source iteration`
+differs), an **Across checkpoints** section comes before the curves: for each metric, its
+value (last, best, or mean of the last N, picked there) against the
+iteration of the checkpoint analysed, a line per other setting that differs
+(a seed group's mean, with a ±std band), so how a trained model's analysis
+changes over its training is read at a glance.
 Like the command, it reads only what is on this machine. A mission that ran
 elsewhere and is not fetched yet is named with a "Fetch its metrics" button:
 it is the Fetch operation of the mission page (shown, then confirmed) with

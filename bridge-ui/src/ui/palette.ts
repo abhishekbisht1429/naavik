@@ -11,11 +11,18 @@ const SERIES = {
 
 const OTHER = { light: "#8a8a85", dark: "#8f8e88", neon: "#8fa3c8" } as const;
 
+const AXIS = { light: "#5f5e5a", dark: "#c3c2b7", neon: "#8fa3c8" } as const;
+
 export type Scheme = keyof typeof SERIES;
 
 /** The color of the series in `slot` (0 first). */
 export function seriesColor(slot: number, scheme: Scheme): string {
   return SERIES[scheme][slot] ?? OTHER[scheme];
+}
+
+/** The color of a chart's axes and their labels. */
+export function axisColor(scheme: Scheme): string {
+  return AXIS[scheme];
 }
 
 /** `color` (#rrggbb) at `alpha` (0..1), as rgba(). */
