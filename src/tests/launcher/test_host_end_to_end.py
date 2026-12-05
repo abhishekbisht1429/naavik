@@ -50,7 +50,10 @@ def here(tmp_path, monkeypatch, environment):
     for item in jobs.glob("h*.json") if jobs.exists() else ():
         ref = item.stem
         if host_runner.ref_alive(ref):
-            os.killpg(host_runner.parse_ref(ref)[0], signal.SIGKILL)
+            try:
+                os.killpg(host_runner.parse_ref(ref)[0], signal.SIGKILL)
+            except ProcessLookupError:
+                pass    # it ended (and was reaped) since it was seen alive: what was wanted
 
 
 def repo(tmp_path, config_session, seeds):
