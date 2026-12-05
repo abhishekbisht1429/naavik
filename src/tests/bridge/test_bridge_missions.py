@@ -43,6 +43,25 @@ def test_missions_are_listed_newest_first_a_page_at_a_time(hosts, api, tmp_path)
         "older-mission"
 
 
+def test_a_missions_analyses_are_listed_by_the_mission_they_analyse(hosts, api, tmp_path):
+    batch_dir, *_ = hosts
+    launched = json.loads((receipts(tmp_path) / f"{batch_dir.name}.json").read_text())
+    for mission, extra in (("eval-mission", {"source_missions": [batch_dir.name]}), ("before-mission", None)):
+        copy = {**launched, "batch_id": mission}
+        if extra is None:
+            copy.pop("source_missions", None)              # a receipt from before they were recorded
+        else:
+            copy.update(extra)
+        (receipts(tmp_path) / f"{mission}.json").write_text(json.dumps(copy))
+
+    listed = {item["mission"]: item["source_missions"] for item in api.get("/api/v1/missions").json()["items"]}
+    analyses = api.get("/api/v1/missions", params={"analysing": batch_dir.name}).json()["items"]
+
+    assert listed == {batch_dir.name: [], "eval-mission": [batch_dir.name], "before-mission": []}
+    assert [item["mission"] for item in analyses] == ["eval-mission"]
+    assert api.get("/api/v1/missions", params={"analysing": "eval-mission"}).json()["items"] == []
+
+
 def test_a_live_listing_says_what_each_mission_does_now(hosts, api):
     (item,) = api.get("/api/v1/missions", params={"live": True}).json()["items"]
     assert item["now"] or item["problem"]

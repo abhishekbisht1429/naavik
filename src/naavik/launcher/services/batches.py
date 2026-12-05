@@ -42,6 +42,16 @@ _AGE = re.compile(r"\A(\d+)([mhdw])\Z")
 _AGE_UNITS = {"m": "minutes", "h": "hours", "d": "days", "w": "weeks"}
 
 
+
+def receipt_source_missions(receipt: dict) -> list[str]:
+    """The missions whose checkpoints a mission's experiments analyse, as its
+    receipt records them; none for a training mission, and for a receipt
+    written before receipts recorded them (such an analysis mission is not
+    known as one)."""
+    found = receipt.get("source_missions")
+    return [item for item in found if isinstance(item, str)] if isinstance(found, list) else []
+
+
 @dataclass
 class BatchView:
     receipt: dict
@@ -130,6 +140,12 @@ class BatchView:
         from naavik.config_files.campaigns import launch_campaign
 
         return launch_campaign(self.receipt)
+
+    @property
+    def source_missions(self) -> list[str]:
+        """The missions whose checkpoints its experiments analyse
+        (`receipt_source_missions`)."""
+        return receipt_source_missions(self.receipt)
 
     @property
     def batch_dir(self) -> str | None:
@@ -221,9 +237,11 @@ def remote_receipts(executor, batches_root: str) -> list[dict]:
 
 def select(views: list[BatchView], *, since: timedelta | None = None, name: str | None = None,
            active: bool = False, limit: int | None = None,
-           now: datetime | None = None, campaign: str | None = None) -> list[BatchView]:
+           now: datetime | None = None, campaign: str | None = None,
+           analysing: str | None = None) -> list[BatchView]:
     """Filter: submitted within `since`; batch name containing `name`;
-    launched from the campaign `campaign` (`BatchView.campaign`); only
+    launched from the campaign `campaign` (`BatchView.campaign`); analysing
+    the checkpoints of the mission `analysing` (`BatchView.source_missions`); only
     batches launching or with queued or running tasks (`active`, needs live state);
     the newest `limit`."""
     now = now or datetime.now(timezone.utc)
@@ -234,6 +252,8 @@ def select(views: list[BatchView], *, since: timedelta | None = None, name: str 
         if name and name not in view.batch_id:
             continue
         if campaign is not None and view.campaign != campaign:
+            continue
+        if analysing is not None and analysing not in view.source_missions:
             continue
         if active and not view.active:
             continue
@@ -394,6 +414,7 @@ def as_json(views: list[BatchView], *, tasks: bool) -> list[dict]:
     output = []
     for view in views:
         receipt = view.receipt
+        sources = receipt_source_missions(receipt)
         entry = {
             "batch_id": view.batch_id,
             "created": receipt.get("created"),
@@ -402,6 +423,7 @@ def as_json(views: list[BatchView], *, tasks: bool) -> list[dict]:
             "target": receipt.get("target"),
             "batch_dir": receipt.get("batch_dir"),
             **({"description": receipt["description"]} if receipt.get("description") else {}),
+            **({"source_missions": sources} if sources else {}),
             "task_count": receipt.get("task_count"),
             "status": receipt.get("status"),
             "error": receipt.get("error"),

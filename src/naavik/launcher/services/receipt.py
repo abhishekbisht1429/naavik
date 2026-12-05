@@ -33,6 +33,12 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def source_missions(plan: ExecutionPlan) -> list[str]:
+    """The missions whose checkpoints `plan`'s experiments analyse (each
+    task's `source`, from a recipe's `from_mission`), sorted."""
+    return sorted({task.source["mission"] for task in plan.tasks if task.source})
+
+
 def receipt_path(directory: str, plan: ExecutionPlan) -> str:
     """Where the receipt of `plan`'s mission is."""
     return os.path.join(directory, f"{plan.batch_id}.json")
@@ -60,6 +66,9 @@ class Receipt:
             "scheduler": plan.scheduler,
             "task_count": len(plan.tasks),
             "group_count": sum(node.kind == "task_set" for node in plan.nodes),
+            # The missions whose checkpoints its experiments analyse
+            # (`from_mission`); none for a training mission.
+            "source_missions": source_missions(plan),
             **(info or {}),
             "status": SUBMITTING,
             "staged": False,

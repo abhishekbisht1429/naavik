@@ -16,7 +16,7 @@ afterEach(cleanup);
 const launch = (mission: string, more: object = {}) => ({
   mission, status: "submitted", created: new Date(Date.now() - 3 * 3600_000).toISOString(), host: null, launched_with_host: "box",
   batch_dir: null, description: null, experiment_count: 2, error: null, origin: "local", submitted_from: null, now: null, problem: null,
-  attempts: [], campaign: "vit", state: null, active: null, experiment_states: null, ...more,
+  attempts: [], campaign: "vit", source_missions: [], state: null, active: null, experiment_states: null, ...more,
 });
 const IDS = ["a", "b", "c"];
 const LIVE = [

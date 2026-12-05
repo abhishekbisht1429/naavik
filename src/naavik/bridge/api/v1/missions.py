@@ -68,6 +68,9 @@ class Mission(FromDomain):
     #: The campaign of the file it was launched from; None outside
     #: campaigns, or when that cannot be known.
     campaign: str | None
+    #: The missions whose checkpoints its experiments analyse; none for a
+    #: training mission (and for one launched before receipts recorded them).
+    source_missions: list[str]
 
 
 class UnreachableHost(FromDomain):
@@ -170,14 +173,16 @@ class ExperimentDetail(Reported):
 @domain_route(router, "/missions", MissionList)
 def list_missions(since: str | None = None, name: str | None = None, live: bool = False,
                   active: bool = False, all_hosts: bool = False, cursor: str | None = None,
-                  limit: int = Query(50), campaign: str | None = None, reading: Reading = Depends()):
+                  limit: int = Query(50), campaign: str | None = None, analysing: str | None = None,
+                  reading: Reading = Depends()):
     """Every mission launched from here, newest first (`all_hosts`: and
     those found on every host; `campaign`: only those launched from that
-    campaign's files); `live` adds what each is doing now."""
+    campaign's files; `analysing`: only those analysing that mission's
+    checkpoints); `live` adds what each is doing now."""
     from naavik.launcher.actions.listing import list_missions as listed
 
     found = listed(**reading.arguments, since=since, name=name, live=live, active=active,
-                   all_hosts=all_hosts, campaign=campaign)
+                   all_hosts=all_hosts, campaign=campaign, analysing=analysing)
     items, next_cursor = page(found.views, lambda view: view.batch_id, cursor=cursor, limit=limit)
     return {"items": items, "next_cursor": next_cursor,
             "unreachable_hosts": found.unreachable_hosts}

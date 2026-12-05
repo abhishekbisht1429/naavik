@@ -38,7 +38,8 @@ function open(state: string, launch_notice: string | null, events: ReturnType<ty
   const mission = { mission: "m1", created: null, host: null, launched_with_host: null, batch_dir: null, description: null,
                     experiment_count: 1, status: state === "succeeded" || state === "running" ? "submitted" : "submitting",
                     error: null, origin: "local", submitted_from: null, now: null,
-                    state, active: null, experiment_states: null, problem: null, launch_notice, attempts: [], campaign: null };
+                    state, active: null, experiment_states: null, problem: null, launch_notice, attempts: [], campaign: null,
+                    source_missions: [] };
   const bridge = fakeBridge((url: URL) => {
     if (url.pathname === "/api/v1/meta") return json({ naavik_version: "0.9", api_version: 1, repository: "/r" });
     if (url.pathname === "/api/v1/annotations") return json({ warnings: [], items: [] });

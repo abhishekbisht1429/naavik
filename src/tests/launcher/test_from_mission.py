@@ -317,6 +317,28 @@ def test_an_analysis_mission_runs_over_a_trained_missions_checkpoints(tmp_path, 
         assert source["checkpoint"].startswith(str(train_dir))
 
 
+def test_a_mission_analysing_another_is_listed_as_its_analysis(tmp_path, here, capsys):
+    from naavik.cli import main as naavik_cli
+
+    root = trained_and_analysis_repo(tmp_path)
+    train_dir, train_receipt = launch(root, here, capsys)
+    names = ["cpu/seeds/000", "cpu/seeds/001"]
+    wait_for(lambda: all(record(train_dir, name) for name in names), "the training records")
+    commit(root, "missions/eval.yaml", analysis_mission(train_receipt["batch_id"]))
+    assert naavik_cli(["launch", str(root / "missions/eval.yaml"), "--targets", str(here), "--yes"]) == 0
+    eval_dir = Path(capsys.readouterr().out.split("submitted: ")[1].splitlines()[0])
+
+    assert naavik_cli(["missions", "--json", "--analysing", train_receipt["batch_id"]]) == 0
+    analyses = json.loads(capsys.readouterr().out)
+    assert naavik_cli(["missions", "--json"]) == 0
+    every = {entry["batch_id"]: entry for entry in json.loads(capsys.readouterr().out)}
+
+    assert [entry["batch_id"] for entry in analyses] == [eval_dir.name]
+    assert analyses[0]["source_missions"] == [train_receipt["batch_id"]]
+    assert "source_missions" not in every[train_receipt["batch_id"]]       # a training mission analyses none
+    assert train_receipt["source_missions"] == []
+
+
 def test_all_checkpoints_and_an_unmatched_glob(tmp_path, here, capsys):
     from naavik.cli import main as naavik_cli
 

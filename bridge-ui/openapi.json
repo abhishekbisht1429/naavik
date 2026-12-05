@@ -42,7 +42,7 @@
           "missions"
         ],
         "summary": "List Missions",
-        "description": "Every mission launched from here, newest first (`all_hosts`: and\nthose found on every host; `campaign`: only those launched from that\ncampaign's files); `live` adds what each is doing now.",
+        "description": "Every mission launched from here, newest first (`all_hosts`: and\nthose found on every host; `campaign`: only those launched from that\ncampaign's files; `analysing`: only those analysing that mission's\ncheckpoints); `live` adds what each is doing now.",
         "operationId": "list_missions_api_v1_missions_get",
         "parameters": [
           {
@@ -147,6 +147,22 @@
                 }
               ],
               "title": "Campaign"
+            }
+          },
+          {
+            "name": "analysing",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Analysing"
             }
           }
         ],
@@ -8865,6 +8881,13 @@
               }
             ],
             "title": "Campaign"
+          },
+          "source_missions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Source Missions"
           }
         },
         "type": "object",
@@ -8887,7 +8910,8 @@
           "problem",
           "launch_notice",
           "attempts",
-          "campaign"
+          "campaign",
+          "source_missions"
         ],
         "title": "Mission",
         "description": "A launched mission (`services.batches.BatchView`)."

@@ -32,7 +32,8 @@ export interface paths {
          * List Missions
          * @description Every mission launched from here, newest first (`all_hosts`: and
          *     those found on every host; `campaign`: only those launched from that
-         *     campaign's files); `live` adds what each is doing now.
+         *     campaign's files; `analysing`: only those analysing that mission's
+         *     checkpoints); `live` adds what each is doing now.
          */
         get: operations["list_missions_api_v1_missions_get"];
         put?: never;
@@ -3217,6 +3218,8 @@ export interface components {
             }[];
             /** Campaign */
             campaign: string | null;
+            /** Source Missions */
+            source_missions: string[];
         };
         /**
          * MissionAddress
@@ -4780,6 +4783,7 @@ export interface operations {
                 cursor?: string | null;
                 limit?: number;
                 campaign?: string | null;
+                analysing?: string | null;
             };
             header?: never;
             path?: never;

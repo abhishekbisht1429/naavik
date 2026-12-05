@@ -108,11 +108,13 @@ class MissionList:
 def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report: Reporter,
                   since: str | None = None, name: str | None = None, limit: int | None = None,
                   live: bool = False, active: bool = False, remote: bool = False,
-                  all_hosts: bool = False, campaign: str | None = None) -> MissionList:
+                  all_hosts: bool = False, campaign: str | None = None,
+                  analysing: str | None = None) -> MissionList:
     """The missions launched from this machine (their receipts), and with
     `remote` those on the selected host, or with `all_hosts` on every host
     of the hosts file. `campaign`: only those launched from that campaign's
-    files (`BatchView.campaign`). `live` adds each one's state from its host and queue;
+    files (`BatchView.campaign`). `analysing`: only those whose experiments
+    analyse that mission's checkpoints (`BatchView.source_missions`). `live` adds each one's state from its host and queue;
     `active` keeps those with jobs still queued or running."""
     from naavik.launcher.ports.targets import target_of_profile
     from naavik.launcher.scheduler import get_scheduler
@@ -157,7 +159,8 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
                 views.append(listing.BatchView(receipt, "cluster"))
         views = listing.sort_views(views)
     # Cheap filters first, so a live listing only reads the missions shown.
-    views = listing.select(views, since=age, name=name, campaign=campaign, limit=None if active else limit)
+    views = listing.select(views, since=age, name=name, campaign=campaign, analysing=analysing,
+                           limit=None if active else limit)
     if live:
         def fallback():
             selected = profile or load_host(selection, report)

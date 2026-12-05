@@ -310,6 +310,9 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                          help="only missions with queued or running experiments (implies --live)")
     listing.add_argument("--since", metavar="AGE", help="only missions launched within AGE: 30m, 12h, 7d, 2w")
     listing.add_argument("--name", help="only missions whose id contains NAME")
+    listing.add_argument("--analysing", metavar="MISSION",
+                         help="only the missions analysing MISSION's checkpoints (from_mission); "
+                              "those launched before naavik recorded this are not found")
     listing.add_argument("--limit", type=count(1), help="only the newest LIMIT missions (at least 1)")
     listing.add_argument("--json", action="store_true", help="print JSON instead of a table")
     receipts(listing)
@@ -625,7 +628,7 @@ def _batches(args) -> int:
     found = list_missions(receipts_dir=args.receipts, selection=_selection(args), report=_REPORT,
                           since=args.since, name=args.name, limit=args.limit,
                           live=live, active=args.active, remote=args.remote,
-                          all_hosts=args.all_hosts)
+                          all_hosts=args.all_hosts, analysing=args.analysing)
     views, unreachable_targets = found.views, found.unreachable_hosts
     if args.json:
         print(json.dumps(listing.as_json(views, tasks=args.tasks)
