@@ -11,7 +11,10 @@ from typing import TYPE_CHECKING, Annotated, Any, ClassVar, override
 
 import torch
 
-from torch.utils.tensorboard import SummaryWriter
+try:
+    from torch.utils.tensorboard import SummaryWriter
+except ImportError:                 # optional: naavik[tensorboard]; the resource is refused without it
+    SummaryWriter = None
 
 from naavik.components import (
     ExtendableComponent,
@@ -30,6 +33,7 @@ from naavik.components.config_schema import (
     positive_every,
 )
 from naavik.components.json_schema import Description, Minimum
+from naavik.components.optional import TENSORBOARD_MISSING, tensorboard_installed
 
 if TYPE_CHECKING:
     from naavik.session import Session, TrainingSession
@@ -243,6 +247,8 @@ class Tensorboard(Resource):
 
     def __init__(self, config: dict):
         parse_component_config(type(self), config)
+        if not tensorboard_installed():
+            raise ImportError(f"the tensorboard resource writes TensorBoard files, and {TENSORBOARD_MISSING}")
         self._config = config
         self._tb_process: subprocess.Popen | None = None
         self._tb_summary_writer = None

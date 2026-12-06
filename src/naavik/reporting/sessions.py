@@ -26,6 +26,7 @@ import yaml
 
 from naavik.components.config import COMPONENT_GROUPS
 from naavik.reporting.config_paths import format_path
+from naavik.components.optional import TENSORBOARD_MISSING, tensorboard_installed
 from naavik.reporting.events import Point, read_event_file
 from naavik.reporting.session_metrics import event_store_metrics
 from naavik.session.session_events import SESSION_EVENTS_FILE
@@ -361,6 +362,9 @@ def _load(session_id: str, entry: _Located) -> SessionRecord:
     from_events = event_store_metrics(session_dir)
     if not by_writer and from_events is None:
         problems.append("no TensorBoard event files")
+    if by_writer and not tensorboard_installed():
+        problems.append(f"its TensorBoard files are not read: {TENSORBOARD_MISSING}")
+        by_writer = {}
     writers = sorted(by_writer)
     attempts: list[Attempt] = []
     scalars: dict[str, list[Point]] = {}

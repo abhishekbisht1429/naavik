@@ -250,7 +250,10 @@ describes the checkpoint; see
 ### `tensorboard`
 
 The TensorBoard resource starts the external `tensorboard` command, creates a
-PyTorch `SummaryWriter`, and exposes it through `summary_writer`:
+PyTorch `SummaryWriter`, and exposes it through `summary_writer`. It needs
+the `tensorboard` extra (`pip install 'naavik[tensorboard]'`); without it a
+session naming it is refused when it is built. Comparing sessions does not
+need it: `metrics_recorder`'s events are compared.
 
 ```python
 # In a component that declares @requires_resource("tensorboard")

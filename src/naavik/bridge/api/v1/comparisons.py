@@ -212,7 +212,8 @@ class SummaryView(ApiModel):
     problems: list[str]
     sources: list[MissionSourceView]
     #: The command showing the sessions compared in TensorBoard, each under
-    #: its session id (`reporting.sources.tensorboard_command`); None for none.
+    #: its session id (`reporting.sources.tensorboard_command`), of those with
+    #: TensorBoard files; None for none.
     tensorboard_command: str | None
 
     @classmethod
@@ -220,7 +221,8 @@ class SummaryView(ApiModel):
         from naavik.reporting.sources import tensorboard_command
 
         return cls(tensorboard_command=tensorboard_command(
-                       {session.session_id: session.record.session_dir for session in summary.sessions}),
+                       {session.session_id: session.record.session_dir for session in summary.sessions
+                        if session.record.writers}),         # those with TensorBoard files
                    metrics=[MetricView.model_validate(metric) for metric in summary.metrics],
                    last_n=summary.last_n, fields=summary.fields,
                    columns=[ColumnView.model_validate(column) for column in summary.columns],

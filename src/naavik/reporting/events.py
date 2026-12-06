@@ -19,10 +19,6 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 
-from tensorboard.compat.proto import event_pb2
-from tensorboard.compat.tensorflow_stub.pywrap_tensorflow import masked_crc32c
-from tensorboard.util import tensor_util
-
 #: The plugin TensorBoard writes tensor-valued scalars under.
 _SCALARS_PLUGIN = "scalars"
 
@@ -63,6 +59,7 @@ _remembering = threading.Lock()
 
 
 def read_event_file(path: str) -> EventFileScalars:
+    # Needs tensorboard (`naavik.components.optional.tensorboard_installed`); ImportError without it.
     """Every scalar in the event file at `path`.
 
     Raises OSError when the file cannot be opened; a damaged record ends
@@ -105,6 +102,8 @@ def _copy(scalars: EventFileScalars) -> EventFileScalars:
 
 
 def _read_event_file(path: str) -> EventFileScalars:
+    from tensorboard.compat.proto import event_pb2      # optional: naavik[tensorboard]
+
     with open(path, "rb") as handle:
         data = handle.read()
     result = EventFileScalars(path=path)
@@ -146,6 +145,8 @@ def _read_event_file(path: str) -> EventFileScalars:
 
 def _record_damage(data: bytes, offset: int) -> str | None:
     """Why the record at `offset` cannot be read, or None when it can."""
+    from tensorboard.compat.tensorflow_stub.pywrap_tensorflow import masked_crc32c
+
     size = len(data)
     if size - offset < 12:
         return "truncated record header"
@@ -172,6 +173,8 @@ def _scalar(value, plugins: dict[str, str]) -> float | None:
         plugins[value.tag] = value.metadata.plugin_data.plugin_name
     if kind != "tensor" or plugins.get(value.tag) != _SCALARS_PLUGIN:
         return None
+    from tensorboard.util import tensor_util
+
     array = tensor_util.make_ndarray(value.tensor)
     if array.size != 1:
         return None

@@ -28,7 +28,9 @@ and each named value, a mapping's entries as `name/key`), so a session
 recording only events compares with one recording TensorBoard files. When a
 session has both, a tag its TensorBoard files have is read from them (as
 before events were read; they are usually written more often), and a tag
-only its events have is added and listed in its problems.
+only its events have is added and listed in its problems. TensorBoard files
+are read only where `tensorboard` is installed (`naavik[tensorboard]`);
+elsewhere the session's problems say they were not read.
 
 ## A first report
 

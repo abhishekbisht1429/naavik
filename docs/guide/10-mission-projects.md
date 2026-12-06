@@ -160,7 +160,11 @@ dependencies = [
 ]
 ```
 
-Leave out `[vision]` if you do not use the built-in image datasets.
+Leave out `[vision]` if you do not use the built-in image datasets. Add
+`tensorboard` (`naavik[vision,tensorboard]`) if your sessions use the
+[`tensorboard`](../reference/builtin-components.md#tensorboard) resource:
+it is not installed otherwise, and such a session is refused when it is
+built.
 
 ### 4. Generate the requirements
 

@@ -7,6 +7,7 @@ missing. Kept free of imports so the lookup never needs the dependency.
 A test checks it against what each package registers.
 """
 
+import importlib.util
 from typing import NamedTuple
 
 
@@ -19,6 +20,16 @@ VISION_DATASETS = OptionalPackage(
     module="naavik.components.builtin.datasets",
     extra="vision",
 )
+
+#: Said when TensorBoard files cannot be written or read: the `tensorboard`
+#: resource, `tensorboard_summaries` and reading such files in reports need it.
+TENSORBOARD_MISSING = "tensorboard is not installed (pip install 'naavik[tensorboard]')"
+
+
+def tensorboard_installed() -> bool:
+    """Whether the optional `tensorboard` package is installed here."""
+    return importlib.util.find_spec("tensorboard") is not None
+
 
 #: Component name -> the package that registers it.
 OPTIONAL_COMPONENTS: dict[str, OptionalPackage] = {

@@ -66,7 +66,7 @@ The package currently declares:
 - NumPy 2.4.4 or newer
 - OmegaConf 2.3 or newer
 - Matplotlib 3.10.9 or newer
-- TensorBoard 2.20 or newer
+- TensorBoard 2.20 or newer, optional (the `tensorboard` extra: the `tensorboard` resource and `tensorboard_summaries`)
 - PyYAML
 - pytest
 
@@ -92,7 +92,13 @@ python -m pip install -e .
 
 Missions need nothing extra: the launcher is part of the core install. For
 the built-in image datasets, install the `vision` extra; from a clone, use
-`python -m pip install -e '.[vision]'`. See
+`python -m pip install -e '.[vision]'`. For the `tensorboard` resource and
+`tensorboard_summaries` (writing TensorBoard files, and reading them in
+reports), install the `tensorboard` extra: sessions are compared by the
+metrics their events record without it. A project upgrading from a version
+that required TensorBoard and using that resource adds the extra to its
+dependency (`naavik[tensorboard] @ ...`); without it such a session is
+refused when it is built, saying so. See
 [mission setup](docs/guide/10-mission-projects.md) for environment and CUDA
 considerations.
 

@@ -24,7 +24,6 @@ dependencies = [
     "pyyaml",
     "OmegaConf",
     "pytest",
-    "tensorboard>=2.20.0",
     # The launcher (naavik.launcher) evaluates pinned requirements and
     # requires-python with it. 22.0 removed the legacy (non-PEP 440)
     # versions and specifiers the strict checks rely on.
@@ -48,6 +47,12 @@ navik = "naavik.cli:main"
 vision = [
     "torchvision==0.28.0",
     "scipy",
+]
+# The `tensorboard` resource and `tensorboard_summaries` (writing TensorBoard
+# files), and reading such files in reports; metrics are compared from a
+# session's events without it.
+tensorboard = [
+    "tensorboard>=2.20.0",
 ]
 # The control room's server (`naavik bridge`, naavik.bridge).
 bridge = [
