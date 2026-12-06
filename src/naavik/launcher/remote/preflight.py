@@ -6,7 +6,15 @@ and runs it before any environment (or `packaging`) exists. Every check is an
 exact comparison; nothing here parses versions or specifiers.
 """
 
-from typing import Dict, List
+from typing import Dict, Iterable, List
+
+
+PREPARE_ARTIFACT_BINDING = "prepare-artifact-binding"
+
+
+def requires_prepare_binding(prepare_keys: Iterable[str]) -> bool:
+    keys = tuple(prepare_keys)
+    return len(keys) != len(set(keys))
 
 
 def _under(path, directory):
@@ -14,7 +22,8 @@ def _under(path, directory):
     return path == directory[:-1] or path.startswith(directory)
 
 
-def compare(facts: Dict, expected: Dict, source_dir: str) -> List[str]:
+def compare(facts: Dict, expected: Dict, source_dir: str, *,
+            prepare_keys: Iterable[str] = ()) -> List[str]:
     problems = []  # type: List[str]
 
     version = expected.get("protocol_version")
@@ -24,6 +33,12 @@ def compare(facts: Dict, expected: Dict, source_dir: str) -> List[str]:
             "the remote naavik.hpc supports execution protocol "
             "versions {} but this plan uses {}; install a framework version "
             "that supports it".format(supported or "none", version)
+        )
+    if (PREPARE_ARTIFACT_BINDING not in (facts.get("capabilities") or [])
+            and requires_prepare_binding(prepare_keys)):
+        problems.append(
+            "this plan prepares the same data content at multiple destinations; "
+            "update naavik in the remote environment to support it"
         )
 
     interpreter = facts.get("interpreter") or {}

@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 import yaml
 
 from naavik.launcher import EXECUTION_PROTOCOL_VERSION
+from naavik.launcher.remote.preflight import PREPARE_ARTIFACT_BINDING
 from naavik.launcher.remote.runtime import interpreter_identity
 from naavik.runs.facts import environment_hash
 
@@ -36,8 +37,8 @@ from naavik.runs.facts import environment_hash
 #: framework still runs missions launched before the rename.
 SUPPORTED_PROTOCOL_VERSIONS = (1, EXECUTION_PROTOCOL_VERSION)
 INTERRUPTED_EXIT = 75
-#: What this remote side can do beyond the protocol; `resume` checks for it.
-CAPABILITIES = ("resume", "restart", "extend")
+#: Additional behavior checked by the workstation or bootstrap.
+CAPABILITIES = ("resume", "restart", "extend", PREPARE_ARTIFACT_BINDING)
 #: `--resume` value of a later attempt that starts again from the config
 #: (the task had no checkpoint; `resume --restart`).
 RESTART = "-"

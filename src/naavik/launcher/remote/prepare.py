@@ -37,9 +37,12 @@ def _terminated(signum, frame):
 def run_prepare(plan_path: str, node_id: str) -> int:
     with open(plan_path) as handle:
         plan = json.load(handle)
-    node = next(node for node in plan["nodes"] if node["id"] == node_id)
-    artifact = next(a for a in plan["artifacts"]
-                    if a["kind"] == "prepare" and a["key"] == node["artifact"])
+    nodes = (item for item in plan["nodes"] if item["kind"] == "prepare")
+    artifacts = (item for item in plan["artifacts"] if item["kind"] == "prepare")
+    node, artifact = next((step, item) for step, item in zip(nodes, artifacts, strict=True)
+                          if step["id"] == node_id)
+    if artifact["key"] != node["artifact"]:
+        raise RuntimeError(f"data preparation step {node_id} does not match its artifact")
     location, key = artifact["location"], artifact["key"]
     filesystem = StdlibFilesystem()
     record = {"node": node_id, "batch_id": plan["batch_id"], "sha": plan["sha"],

@@ -192,11 +192,12 @@ class DataPreparer:
         self.filesystem = filesystem
         self.executor = executor
 
-    def _artifact(self, node) -> Artifact:
-        return next(a for a in self.plan.artifacts if a.kind == "prepare" and a.key == node.artifact)
-
     def ready(self, node) -> bool:
-        artifact = self._artifact(node)
+        nodes = (item for item in self.plan.nodes if item.kind == "prepare")
+        artifacts = (item for item in self.plan.artifacts if item.kind == "prepare")
+        artifact = next(item for step, item in zip(nodes, artifacts, strict=True) if step.id == node.id)
+        if artifact.key != node.artifact:
+            raise HpcError(f"data preparation step {node.id} does not match its artifact")
         try:
             return check_marker(self.filesystem, artifact.location, artifact.key)
         except KeyMismatch as error:

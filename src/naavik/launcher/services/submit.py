@@ -96,7 +96,10 @@ def run_preflight(plan: ExecutionPlan, executor: RemoteExecutor) -> dict:
         facts = json.loads(result.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
         raise PreflightFailed([f"preflight printed no facts: {result.stdout[-2000:]}"])
-    problems = preflight.compare(facts, plan.preflight, f"{plan.batch_dir}/source")
+    problems = preflight.compare(
+        facts, plan.preflight, f"{plan.batch_dir}/source",
+        prepare_keys=(artifact.key for artifact in plan.artifacts if artifact.kind == "prepare"),
+    )
     requires = plan.preflight.get("requires_python")
     version = (facts.get("interpreter") or {}).get("version")
     if requires and version and not SpecifierSet(requires).contains(version, prereleases=True):

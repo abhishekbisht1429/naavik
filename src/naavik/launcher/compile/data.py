@@ -519,8 +519,8 @@ def compile_requirements(
     # (mode, address, requirement name, the path the host gives or None)
     # -> {value: task indices}  (upload, present)
     plain: dict[tuple, dict[str, list[int]]] = {}
-    # location -> (key, requirement, address, mapped path, class, entry, task indices)
-    fetches: dict[str, list] = {}
+    # location -> (key, requirement, class, entry, {(address, mapped root): task indices})
+    fetches: dict[str, tuple[str, DataRequirement, str, dict, dict[tuple[Address, str], list[int]]]] = {}
     for index, requirements in enumerate(per_task):
         for item in requirements:
             requirement = DataRequirement(**item.requirement)
@@ -562,9 +562,8 @@ def compile_requirements(
             if known is None:
                 entry = dict(framework.component_entry_of(sessions[index], item.component))
                 entry[requirement.path] = mapped
-                known = fetches[location] = [key, requirement, address, mapped,
-                                             item.class_path, entry, []]
-            known[6].append(index)
+                known = fetches[location] = (key, requirement, item.class_path, entry, {})
+            known[4].setdefault((address, mapped), []).append(index)
 
     def unique(name: str) -> str:
         chosen, number = name, 2
@@ -578,9 +577,10 @@ def compile_requirements(
                         {} if given is None else {"path": given})
         (_upload if mode == "upload" else _cluster)(
             source, values, profile, facts, None, None, problems, result)
-    for number, (location, (key, requirement, address, mapped, class_path, entry, indices)) \
+    for number, (location, (key, requirement, class_path, entry, consumers)) \
             in enumerate(sorted(fetches.items())):
         name = unique(requirement.name)
+        address, _ = next(iter(consumers))
         source = Source(name, address, "prepare", {},
                         resources=profile.preparation_resources if profile.prepare_location == "job" else None)
         artifact = Artifact("prepare", name, key, location, "user-chosen", {
@@ -590,8 +590,10 @@ def compile_requirements(
         node_id = f"fetch-{name}-{number}"
         result.artifacts.append(artifact)
         result.prepare_nodes.append((node_id, artifact, source, location))
-        result.users[node_id] = set(indices)
-        _rewrite(result, indices, address, mapped)
+        result.users[node_id] = set()
+        for (address, mapped), indices in consumers.items():
+            result.users[node_id].update(indices)
+            _rewrite(result, indices, address, mapped)
         result.rows.append({"source": name, "value": location, "location": location,
                             "size": "" if requirement.size_hint is None else str(requirement.size_hint),
                             "kind": f"fetch ({requirement.name} {requirement.version})"})
