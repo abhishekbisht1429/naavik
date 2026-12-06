@@ -40,6 +40,11 @@ export function addressable(path: Path): boolean {
   return path.every((segment) => typeof segment === "number" || (segment !== "" && !/[.[\]]/.test(segment)));
 }
 
+/** A session's effective config contains its settings, even when their value needs fixing. */
+export function hasSessionConfig(config: ConfigNode): boolean {
+  return nodeAt(config, ["session_config"]) !== undefined;
+}
+
 /** The override's path for `path` (`optimizer.kwargs.lr`, a list position
  * as `param_groups.0`). */
 export function addressOf(path: Path): string {

@@ -130,3 +130,41 @@ test("a session component with both shared values and local overrides opens that
   expect(destination.pathname).toBe(`/sessions/${SESSION}`);
   expect(destination.searchParams.get("focus")).toBe("checkpointer");
 });
+
+test("Open canvas from a shared analysis YAML file opens its component with the analysis catalog", async () => {
+  const { sent } = renderAt(`/configs/${SHARED}`, (url) => {
+    if (url.pathname === `/api/v1/configs/${SHARED}`) return json(config("shared", 10));
+    if (url.pathname === "/api/v1/config-graph") return json({
+      files: [{ path: SESSION, kind: "session", session_type: "analysis" }],
+      references: [{ source: SESSION, target: SHARED, relation: "includes" }],
+    });
+    return undefined;
+  });
+
+  fireEvent.click(await screen.findByRole("link", { name: "Open canvas" }));
+  expect(await screen.findByRole("figure", { name: "Component canvas" })).toBeTruthy();
+  expect((screen.getByLabelText("Component catalog") as HTMLSelectElement).value).toBe("analysis");
+  expect(sent.some(({ url }) => url.pathname.endsWith("/execution-graph"))).toBe(false);
+});
+
+test("an existing session canvas link to a shared YAML file lets you choose its component", async () => {
+  const data = config("shared", 10);
+  const { sent } = renderAt(`/sessions/${SHARED}`, (url) => {
+    if (url.pathname === `/api/v1/configs/${SHARED}`) return json({
+      ...data,
+      components: [...data.components, { instance: "checkpointer#extra", component: "checkpointer", path: ["checkpointer#extra"] }],
+      session: { ...data.session, entries: [
+        ...data.session.entries,
+        { key: "checkpointer#extra", node: mapping({ checkpoint_every: scalar("40", "int") }) },
+      ] },
+    });
+    if (url.pathname === "/api/v1/config-graph") return json({ files: [], references: [] });
+    return undefined;
+  });
+
+  expect(await screen.findByRole("heading", { name: "Choose a component" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("link", { name: "checkpointer#extra" }));
+  expect(await screen.findByRole("figure", { name: "Component canvas" })).toBeTruthy();
+  expect((await screen.findByLabelText("checkpointer#extra.checkpoint_every") as HTMLInputElement).value).toBe("40");
+  expect(sent.some(({ url }) => url.pathname.endsWith("/execution-graph"))).toBe(false);
+});

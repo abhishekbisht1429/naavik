@@ -122,6 +122,24 @@ const componentCanvas = createRoute({
   },
 });
 
+const SharedFileCanvasPage = lazyRouteComponent(
+  () => import("../features/components/ComponentCanvasPage"), "SharedFileCanvasPage",
+);
+
+function canvasFocus(search: Record<string, unknown>): { focus?: string } {
+  return { focus: typeof search.focus === "string" ? search.focus : undefined };
+}
+
+const sharedFileCanvas = createRoute({
+  getParentRoute: () => root, path: "/component-files/$",
+  staticData: { title: ({ params }) => `Components · ${params._splat}`, kind: "components" },
+  validateSearch: canvasFocus,
+  component: function SharedFileCanvas() {
+    const file = sharedFileCanvas.useParams()._splat ?? "";
+    return <SharedFileCanvasPage key={file} file={file} focus={sharedFileCanvas.useSearch().focus} />;
+  },
+});
+
 const run = createRoute({
   getParentRoute: () => root,
   path: "/runs/$run", staticData: { title: ({ params }) => `Run record · ${params.run}`, kind: "run" },
@@ -237,7 +255,7 @@ const config = createRoute({
 // A session, opened as its canvas (/configs/$ edits it as fields).
 const session = createRoute({
   getParentRoute: () => root,
-  validateSearch: (search: Record<string, unknown>): { focus?: string } => ({ focus: typeof search.focus === "string" ? search.focus : undefined }),
+  validateSearch: canvasFocus,
   path: "/sessions/$", staticData: { title: ({ params }) => `Session · ${params._splat}`, kind: "session" },
   component: function Session() {
     const file = session.useParams()._splat ?? "";
@@ -283,6 +301,7 @@ export const routeTree = root.addChildren([
   campaign,
   components,
   componentCanvas,
+  sharedFileCanvas,
   missions,
   annotated,
   mission,

@@ -8,6 +8,7 @@
 import { ActionIcon, Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Paper, Radio, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
 import { IconForms } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Navigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
@@ -21,7 +22,7 @@ import { placeOf } from "../configs/AddComponent";
 import { freeInstanceName } from "../configs/InstanceName";
 import { type CatalogComponent, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
-import { addressOf, changeText, nodeAt, nodeOf, type Override, type Path, type Schema, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
+import { addressOf, changeText, hasSessionConfig, nodeAt, nodeOf, type Override, type Path, type Schema, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { LaunchSession } from "./LaunchSession";
 import { type Origin, useOriginNames } from "../components/origins";
@@ -1051,5 +1052,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
 
 export function SessionPage({ file, focus }: { file: string; focus?: string }) {
   const view = useDomain("/api/v1/configs/{path}", { params: { path: { path: file } } }, { refetchOnWindowFocus: false });
-  return <Loading query={view}>{(data) => <Session view={data} focus={focus} onSaved={() => view.refetch()} />}</Loading>;
+  return <Loading query={view}>{(data) => hasSessionConfig(data.session)
+    ? <Session view={data} focus={focus} onSaved={() => view.refetch()} />
+    : <Navigate to="/component-files/$" params={{ _splat: data.path }} search={{ focus }} replace />
+  }</Loading>;
 }

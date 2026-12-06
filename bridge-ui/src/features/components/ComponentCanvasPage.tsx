@@ -1,23 +1,28 @@
-import { Alert, Button, Group, NativeSelect, Paper, Stack, Text, Title } from "@mantine/core";
+import { Alert, Button, Center, Group, Loader, NativeSelect, Paper, Stack, Text, Title } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Navigate, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
 import { useDomain, useDomainChange, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { AnchorLink } from "../../ui/links";
+import { AnchorLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import type { Catalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
-import { type Override, type Path, type Schema, type SessionComponent, withOverride, withoutOverride } from "../configs/session";
-import { canvasLayout, originFiles } from "../sessions/canvas";
+import { hasSessionConfig, nodeAt, type Override, type Path, type Schema, type SessionComponent, withOverride, withoutOverride } from "../configs/session";
+import { canvasLayout, originFiles, sessionsSharing } from "../sessions/canvas";
 import { PinDialog } from "../sessions/PinDialog";
 import SessionCanvas from "../sessions/SessionCanvas";
 import { categoryOf, type Changes, type Pin, unwire, wire, wiringOf } from "../sessions/wiring";
 import { useComponentsPackage, useProjectCatalog } from "./projectCatalog";
+
+function componentFile(view: Model<"ConfigView">, item: SessionComponent): string {
+  const files = originFiles(view.session, item.path);
+  return files.has(view.path) ? view.path : [...files][0] ?? view.path;
+}
 
 interface ComponentCanvasLocation {
   file: string;
@@ -69,11 +74,7 @@ function SharedComponentCanvas({ view: latestView, item: selectedItem, component
   const busy = save.isPending || reloading;
   const editable = !busy && !refreshFailed;
 
-  const definingFile = (component: SessionComponent) => {
-    const files = originFiles(view.session, component.path);
-    return files.has(view.path) ? view.path : [...files][0] ?? view.path;
-  };
-  const components = current.components.filter((component) => definingFile(component) === view.path);
+  const components = current.components.filter((component) => componentFile(view, component) === view.path);
   const wiring = wiringOf(components, current.session, catalog);
   const inputs = wiring.pins.get(item.instance) ?? [];
   const surrounding = new Set([item.instance, ...inputs.map((input) => input.filler)]);
@@ -125,7 +126,12 @@ function SharedComponentCanvas({ view: latestView, item: selectedItem, component
       <Group justify="space-between">
         <Stack gap={2}>
           <Title order={3}>{item.instance}</Title>
-          <AnchorLink to="/configs/$" params={{ _splat: view.path }} size="xs" ff="monospace">{view.path}</AnchorLink>
+          <Group gap="xs">
+            <AnchorLink to="/configs/$" params={{ _splat: view.path }} size="xs" ff="monospace">{view.path}</AnchorLink>
+            {view.components.length > 1 && (
+              <AnchorLink to="/component-files/$" params={{ _splat: view.path }} size="xs">Choose component</AnchorLink>
+            )}
+          </Group>
         </Stack>
         <Group align="end">
           <NativeSelect size="xs" label="Component catalog"
@@ -216,5 +222,48 @@ export function ComponentCanvasPage({ file, instance, componentsPackage, session
     return item ? <SharedComponentCanvas view={data} item={item}
       componentsPackage={componentsPackage ?? projectPackage} sessionType={sessionType} onSaved={() => view.refetch()} />
       : <Alert color="orange" title="Component not found">{instance} is absent from {file}.</Alert>;
+  }}</Loading>;
+}
+
+
+export function SharedFileCanvasPage({ file, focus }: { file: string; focus?: string }) {
+  const view = useDomain("/api/v1/configs/{path}", { params: { path: { path: file } } });
+  const files = useDomain("/api/v1/config-graph", {});
+  return <Loading query={view}>{(data) => {
+    if (hasSessionConfig(data.session))
+      return <Navigate to="/sessions/$" params={{ _splat: data.path }} search={{ focus }} replace />;
+
+    const written = nodeAt(data.session, ["session_type"]);
+    const writtenType = written?.kind === "scalar" ? written.text : null;
+    const consumers = files.data && new Set(sessionsSharing(files.data, file, file));
+    const types = new Set(files.data?.files
+      .filter((item) => consumers?.has(item.path) && item.session_type)
+      .map((item) => item.session_type));
+    const sessionType = writtenType === "analysis" || (!writtenType && types.size === 1 && types.has("analysis"))
+      ? "analysis" as const : undefined;
+
+    const selected = data.components.find((item) => item.instance === focus)
+      ?? (data.components.length === 1 ? data.components[0] : undefined);
+    if (!writtenType && data.components.length > 0 && files.isLoading)
+      return <Center p="xl"><Loader size="sm" aria-label="Opening component canvas" /></Center>;
+    if (selected)
+      return <Navigate to="/components/$instance/$"
+        params={{ instance: selected.instance, _splat: componentFile(data, selected) }} search={{ sessionType }} replace />;
+
+    return (
+      <Stack gap="sm">
+        <Title order={3}>Choose a component</Title>
+        <AnchorLink to="/configs/$" params={{ _splat: data.path }} size="sm" ff="monospace">{data.path}</AnchorLink>
+        {data.components.length ? (
+          <Stack gap="xs" align="flex-start" aria-label="Components in this file">
+            {data.components.map((item) => (
+              <ButtonLink key={item.instance} to="/components/$instance/$"
+                params={{ instance: item.instance, _splat: componentFile(data, item) }} search={{ sessionType }}
+                variant="light" size="sm">{item.instance}</ButtonLink>
+            ))}
+          </Stack>
+        ) : <Text c="dimmed">This file has no component declarations.</Text>}
+      </Stack>
+    );
   }}</Loading>;
 }
