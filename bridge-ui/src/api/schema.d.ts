@@ -2200,6 +2200,38 @@ export interface components {
             /** Readers */
             readers: string[];
         };
+        /** DatasetMigrationDelivery */
+        DatasetMigrationDelivery: {
+            /** Address */
+            address: string;
+            /** Old Destination */
+            old_destination: string;
+            /** New Destination */
+            new_destination: string | null;
+            /** Session Value */
+            session_value: string;
+            /** Datasets */
+            datasets: {
+                [key: string]: unknown;
+            };
+            /** Dataset Preparations */
+            dataset_preparations: {
+                [key: string]: unknown;
+            };
+            /** Review */
+            review: string | null;
+        };
+        /** DatasetMigrationPreview */
+        DatasetMigrationPreview: {
+            /** Host */
+            host: string;
+            /** Data Sources File */
+            data_sources_file: string;
+            /** Deliveries */
+            deliveries: components["schemas"]["DatasetMigrationDelivery"][];
+            /** Warnings */
+            warnings: string[];
+        };
         /**
          * Dependency
          * @description A component another requires (`catalog.Dependency`).
@@ -2250,6 +2282,11 @@ export interface components {
             recipes?: string[];
             /** Code From */
             code_from?: ("commit" | "working_tree") | null;
+            /**
+             * Preview Data Migration
+             * @default false
+             */
+            preview_data_migration?: boolean;
         };
         /**
          * Edit
@@ -3831,6 +3868,7 @@ export interface components {
             code_from: "commit" | "working_tree";
             /** Snapshot */
             snapshot: string | null;
+            data_migration: components["schemas"]["DatasetMigrationPreview"] | null;
         };
         /**
          * PreviewedExperiment

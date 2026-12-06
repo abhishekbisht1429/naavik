@@ -303,6 +303,36 @@ function SavedMissionYaml({ path, sha256 }: { path: string; sha256: string }) {
   );
 }
 
+function DataMigration({ migration }: { migration: Model<"DatasetMigrationPreview"> }) {
+  return (
+    <Stack gap="xs" mt="xs">
+      <Text size="sm">Host <Code>{migration.host}</Code></Text>
+      {migration.warnings.map((warning) => <Alert key={warning} color="yellow">{warning}</Alert>)}
+      {migration.deliveries.length > 0 && (
+        <Text size="sm">
+          Update the session fields below and remove the corresponding legacy entries from
+          <Code ml={4}>{migration.data_sources_file}</Code> where applicable.
+        </Text>
+      )}
+      {migration.deliveries.map((item, index) => (
+        <Paper withBorder p="sm" key={index}>
+          <Text size="sm" fw={600}>{item.address}</Text>
+          <Text size="sm">Current destination <Code>{item.old_destination}</Code></Text>
+          {item.new_destination && <Text size="sm">Proposed destination <Code>{item.new_destination}</Code></Text>}
+          {item.review && <Alert color="yellow" mt="xs">{item.review}</Alert>}
+          <Text size="sm" mt="xs">Session value <Code>{item.session_value}</Code></Text>
+          <Text size="sm" mt="xs">Hosts file</Text>
+          <Code block>{JSON.stringify({ datasets: item.datasets }, null, 2)}</Code>
+          {Object.keys(item.dataset_preparations).length > 0 && <>
+            <Text size="sm" mt="xs">Project file</Text>
+            <Code block>{JSON.stringify({ dataset_preparations: item.dataset_preparations }, null, 2)}</Code>
+          </>}
+        </Paper>
+      ))}
+    </Stack>
+  );
+}
+
 function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newPath }: {
   initial: Mission;
   /** The file it was read from; null: a new one. */
@@ -343,9 +373,13 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   const places = useMemo(() => (addresses.data?.places ?? []).map((place) => place.address), [addresses.data]);
   // Null: as `code_to_run` says.
   const [codeFrom, setCodeFrom] = useState<keyof typeof CODE | null>(null);
+  const [showMigration, setShowMigration] = useState(false);
   const draft = useMemo(
-    () => ({ path, mission, host, ...(codeFrom ? { code_from: codeFrom } : {}) }),
-    [path, mission, host, codeFrom],
+    () => ({
+      path, mission, host, ...(codeFrom ? { code_from: codeFrom } : {}),
+      ...(showMigration ? { preview_data_migration: true } : {}),
+    }),
+    [path, mission, host, codeFrom, showMigration],
   );
   const settled = useDebounced(draft, PREVIEW_AFTER_MS);
   const preview = useDomainPost("/api/v1/mission-files/preview", settled);
@@ -418,6 +452,17 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
             onChange={(value) => setCodeFrom(value as keyof typeof CODE | null)}
           />
         </Group>
+        <details onToggle={(event) => setShowMigration(event.currentTarget.open)}>
+          <summary>Preview dataset migration</summary>
+          {showMigration && settled.preview_data_migration && (
+            <Loading query={preview}>
+              {(data) => data.data_migration ? <DataMigration migration={data.data_migration} />
+                : <Text size="sm">{data.experiments.length
+                    ? "This mission has no legacy data rules to migrate on the selected host."
+                    : "Resolve the preview problems to see the migration."}</Text>}
+            </Loading>
+          )}
+        </details>
         {suggestedHost !== null && hosts.data && !suggestionListed && picked === undefined && (
           <Text size="xs" c="yellow.8">
             Its checkpoints were written on host <Code>{suggestedHost}</Code>, which the hosts file no longer lists.

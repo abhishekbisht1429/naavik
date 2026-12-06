@@ -311,6 +311,19 @@ The explicit reference owns delivery for that field. A legacy
 `dataset_delivery` still applies to other fields. Set a built-in dataset's
 `download` to false or omit it when using this reference.
 
+To preview a migration for one mission and host, run
+`naavik validate MISSION_FILE --host HOST --preview-data-migration`, or open
+**Preview dataset migration** under **Launch options** in the mission editor.
+The preview uses the mission's expanded experiment configs. It shows each
+field, its current destination, and the corresponding host, project, and
+session settings. Review other missions before removing a default delivery
+rule or path mapping. The preview leaves the files and datasets untouched.
+
+An ordinary copy can reuse its existing cache where the source and
+destination match. Versioned legacy copies and recipes that track the whole
+commit need a cache review. A recipe with explicit input paths can reuse its
+output when the input contents, command, and environment stay the same.
+
 ### local_to_host_paths
 
 ```yaml

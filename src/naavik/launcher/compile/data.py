@@ -17,6 +17,7 @@ from naavik.config_files.address import Address
 from naavik.data import DataRequirement, requirement_key
 from naavik.launcher.names import check_name, hash_value
 from naavik.launcher.compile.plan import Artifact
+from naavik.launcher.compile.data_migration import LegacyDelivery, placement
 from naavik.launcher.config.schema import (
     PREPARATION_TOKEN,
     DatasetCopy,
@@ -78,6 +79,7 @@ class PlannedDownload:
     resources: Resources | None
     named: bool = False
     consumers: dict[tuple[Address, str], set[int]] = field(default_factory=dict)
+    legacy_consumers: set[tuple[Address, str, str]] = field(default_factory=set)
 
     @property
     def location(self) -> str:
@@ -100,6 +102,7 @@ class DataResult:
     users: dict[str, set[int]]
     cluster_paths: list[str]
     rows: list[dict]
+    legacy: list[LegacyDelivery] = field(default_factory=list)
 
 
 def parse_sources(raw: tuple, problems: Problems, profile: Profile, notes: list[str] | None = None) -> list[Source]:
@@ -268,6 +271,14 @@ def _upload(source, values, profile, facts, _env, _code, problems, result):
         )
         if artifact is not None and record_upload(result, artifact, problems):
             _rewrite(result, indices, source.address, artifact.location)
+            options = {"source": value}
+            options.update({"destination": destination} if destination is not None else {
+                "cache_directory": cache_directory,
+            })
+            review = ("This legacy copy uses a declared content version. Named copies use a content key. "
+                      "Choose a fresh destination before migrating." if source.spec.get("version") else None)
+            result.legacy.append(LegacyDelivery(source.name, source.address, artifact.location,
+                                                {"copy_from_here": options}, review=review))
 
 
 def _upload_artifact(name: str, value: str, facts: LocalFacts, problems: Problems, where: str, *,
@@ -372,6 +383,8 @@ def _cluster(source, values, profile, _facts, _env, _code, problems, result):
             continue
         _rewrite(result, indices, source.address, location)
         record_existing_dataset(result, source.name, value, location)
+        result.legacy.append(LegacyDelivery(source.name, source.address, location,
+                                            {"already_on_host": {"root": location}}))
 
 
 def record_existing_dataset(result: DataResult, name: str, value: str, location: str) -> None:
@@ -405,6 +418,16 @@ def _prepare(source, values, profile, _facts, environment_key, code_identity, pr
         node_id = f"prepare-{source.name}-{number}"
         _record_preparation(result, PrepareStep(node_id, artifact, profile.prepare_location, source.resources), indices)
         _rewrite(result, indices, source.address, location)
+        runs_on, review = placement(profile.prepare_location, source.resources)
+        recipe_config = {"command": list(recipe.command), "content_version": recipe.content_version}
+        if inputs:
+            recipe_config["rerun_when_changed"] = inputs
+        result.legacy.append(LegacyDelivery(
+            source.name, source.address, location,
+            {"prepare_on_host": {"root": location, "recipe": source.name, "runs_on": runs_on}},
+            recipe_config,
+            review or (None if inputs else "This recipe tracks the whole commit. Migrating changes the cache key."),
+        ))
 
 
 def _preparation_artifact(name: str, recipe_name: str, location: str, recipe: PreparationRecipe,
@@ -591,6 +614,7 @@ def fetch_command(class_path: str, entry: Mapping, requirement: str) -> list[str
 def queue_download(downloads: dict[str, PlannedDownload], item: PlannedDownload, address: Address,
                    task: int, problems: Problems) -> None:
     location = item.location
+    was_legacy = not item.named
     known = downloads.setdefault(location, item)
     if requirement_key(known.requirement) != requirement_key(item.requirement):
         problems.add(f"data '{item.name}' and '{known.name}' would be fetched "
@@ -602,6 +626,8 @@ def queue_download(downloads: dict[str, PlannedDownload], item: PlannedDownload,
         return
     known.named |= item.named
     known.consumers.setdefault((address, item.root), set()).add(task)
+    if was_legacy:
+        known.legacy_consumers.add((address, item.root, item.name))
 
 
 def _unique_source_name(name: str, taken: set[str]) -> str:
@@ -628,6 +654,13 @@ def record_downloads(downloads: dict[str, PlannedDownload], sources: list[Source
         for (address, root), indices in download.consumers.items():
             users.update(indices)
             _rewrite(result, indices, address, root)
+        if download.legacy_consumers:
+            runs_on, review = placement(download.runs_on, download.resources)
+            for address, root, legacy_name in sorted(download.legacy_consumers,
+                                                     key=lambda entry: (entry[2], entry[0].describe(), entry[1])):
+                result.legacy.append(LegacyDelivery(legacy_name, address, location,
+                                                    {"download_on_host": {"root": root, "runs_on": runs_on}},
+                                                    review=review))
         result.rows.append({"source": name, "value": location, "location": location,
                             "size": "" if requirement.size_hint is None else str(requirement.size_hint),
                             "kind": f"fetch ({requirement.name} {requirement.version})"})

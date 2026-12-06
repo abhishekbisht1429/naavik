@@ -99,6 +99,7 @@ class Compiled:
     snapshot: Snapshot | None = None
     #: How the code is taken, and who says so.
     code: CodeSource | None = None
+    data_migration: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -288,6 +289,7 @@ def compile_plan(
         checkpoint_facts: CheckpointFactsPort | None = None,
         preview: bool = False,
         whole_gpu_pool: bool = False,
+        preview_data_migration: bool = False,
 ) -> Compiled:
     """`manifest_data`: a manifest given as data rather than read from the
     repository (`naavik run` builds one); `manifest_path` then only names
@@ -337,6 +339,7 @@ def compile_plan(
     # A project file the mission file names adds the keys a project's
     # missions share; read at the same commit as the mission file.
     project_path = project_bytes = None
+    data_sources_file = manifest_path
     recipes: Mapping[str, PreparationRecipe] = {}
     if isinstance(raw_manifest, Mapping) and raw_manifest.get("project_file") is not None:
         project_path = raw_manifest["project_file"]
@@ -351,6 +354,8 @@ def compile_plan(
         project_raw = _load_yaml(project_bytes, project_path, problems)
         problems.raise_if_any()
         project = parse_project(project_raw, project_path)
+        if "data_sources" in project.mission_file_keys:
+            data_sources_file = project_path
         recipes = project.dataset_preparations
         renamed += [f"{project_path}: {item}" for item in project.renamed]
         raw_manifest = with_project(raw_manifest, project, manifest_path, project_path)
@@ -719,7 +724,10 @@ def compile_plan(
         description=manifest.description,
         selection=selection.as_json() if selection else None,
     )
-    return Compiled(plan, manifest, suggestions, facts_found, tuple(renamed), snapshot, code)
+    from naavik.launcher.compile.data_migration import preview as migration_preview
+
+    migration = migration_preview(data.legacy, profile, recipes, data_sources_file) if preview_data_migration else None
+    return Compiled(plan, manifest, suggestions, facts_found, tuple(renamed), snapshot, code, migration)
 
 
 # Helpers -----------------------------------------------------------------------

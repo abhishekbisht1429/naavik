@@ -147,6 +147,7 @@ def _report_compiled(compiled, repository, report: Reporter) -> None:
 def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, report: Reporter,
                     jobs: Sequence[str] = (), recipes: Sequence[str] = (),
                     fresh_env: bool = False, fetch_here: bool = False,
+                    preview_data_migration: bool = False,
                     cancellation: Cancellation | None = None) -> CompiledMission:
     """Compile a committed mission file for `profile`'s host (every check;
     nothing is staged). `jobs` / `recipes` select part of it."""
@@ -174,6 +175,7 @@ def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, rep
                          if fetch_here else None),
         selection=Selection(tuple(jobs), tuple(recipes)),
         checkpoint_facts=checkpoint_lookup(profile, report),
+        preview_data_migration=preview_data_migration,
     )
     _report_compiled(compiled, repository, report)
     return CompiledMission(compiled, repository, manifest_path)
@@ -256,11 +258,13 @@ class MissionPreview:
     #: What the working tree's snapshot would take, when it would run one
     #: and differs from HEAD (`Snapshot.note`); None otherwise.
     snapshot: str | None = None
+    data_migration: dict | None = None
 
 
 def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
                     selection: HostSelection, facts_for: FactsFactory, report: Reporter,
                     jobs: Sequence[str] = (), recipes: Sequence[str] = (),
+                    preview_data_migration: bool = False,
                     cancellation: Cancellation | None = None) -> MissionPreview:
     """Compile the mission file `mission` (a mapping, as its YAML says) as if
     saved at `path` (relative to the repository at `repository_root`) for
@@ -301,13 +305,14 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
             code_facts=code_check(repository, profile, report, cancellation=cancellation),
             selection=Selection(tuple(jobs), tuple(recipes)),
             checkpoint_facts=checkpoint_lookup(profile, report),
+            preview_data_migration=preview_data_migration,
         )
     except PlanError as error:
         return MissionPreview((), crossing + tuple(error.located) + launch_only, code_from)
     snapshot = compiled.snapshot.note() if compiled.snapshot is not None and compiled.snapshot.snapshot else None
     if crossing:
         return MissionPreview((), crossing + launch_only, code_from, snapshot)
-    return MissionPreview(tuple(compiled.plan.tasks), launch_only, code_from, snapshot)
+    return MissionPreview(tuple(compiled.plan.tasks), launch_only, code_from, snapshot, compiled.data_migration)
 
 
 def session_host(session_file: Path, selection: HostSelection, report: Reporter):

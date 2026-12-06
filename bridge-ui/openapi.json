@@ -5980,6 +5980,99 @@
         ],
         "title": "DataflowKeyView"
       },
+      "DatasetMigrationDelivery": {
+        "properties": {
+          "address": {
+            "type": "string",
+            "title": "Address"
+          },
+          "old_destination": {
+            "type": "string",
+            "title": "Old Destination"
+          },
+          "new_destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Destination"
+          },
+          "session_value": {
+            "type": "string",
+            "title": "Session Value"
+          },
+          "datasets": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Datasets"
+          },
+          "dataset_preparations": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Dataset Preparations"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review"
+          }
+        },
+        "type": "object",
+        "required": [
+          "address",
+          "old_destination",
+          "new_destination",
+          "session_value",
+          "datasets",
+          "dataset_preparations",
+          "review"
+        ],
+        "title": "DatasetMigrationDelivery"
+      },
+      "DatasetMigrationPreview": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "data_sources_file": {
+            "type": "string",
+            "title": "Data Sources File"
+          },
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetMigrationDelivery"
+            },
+            "type": "array",
+            "title": "Deliveries"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "host",
+          "data_sources_file",
+          "deliveries",
+          "warnings"
+        ],
+        "title": "DatasetMigrationPreview"
+      },
       "Dependency": {
         "properties": {
           "name": {
@@ -6086,6 +6179,11 @@
               }
             ],
             "title": "Code From"
+          },
+          "preview_data_migration": {
+            "type": "boolean",
+            "title": "Preview Data Migration",
+            "default": false
           }
         },
         "type": "object",
@@ -10487,6 +10585,16 @@
               }
             ],
             "title": "Snapshot"
+          },
+          "data_migration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetMigrationPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -10495,7 +10603,8 @@
           "experiments",
           "problems",
           "code_from",
-          "snapshot"
+          "snapshot",
+          "data_migration"
         ],
         "title": "Preview",
         "description": "The experiments a draft would launch (none when it does not compile)\nand every problem, located; `launch_only` ones block only launching it\n(not committed as it is, uncommitted changes)."

@@ -211,6 +211,8 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
         if name == "validate":
             command.add_argument("--suggest-data", action="store_true",
                                  help="print data_sources entries for uncovered local paths")
+            command.add_argument("--preview-data-migration", action="store_true",
+                                 help="show how existing data rules map to named datasets")
         elif name == "render":
             command.add_argument("--output", type=Path, required=True)
         else:
@@ -515,7 +517,7 @@ def _profile(args):
 def _compile(args, profile, fresh_env=False, fetch_here=False) -> CompiledMission:
     return compile_mission(Path(args.batch), profile, facts_for=WorkstationFacts, report=_REPORT,
                            jobs=args.job, recipes=args.recipe, fresh_env=fresh_env,
-                           fetch_here=fetch_here)
+                           fetch_here=fetch_here, preview_data_migration=getattr(args, "preview_data_migration", False))
 
 
 def _cluster(profile):
@@ -1536,6 +1538,11 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
               f"{plan.environment['key'] or plan.environment['location']}")
         if args.suggest_data and compiled.suggestions:
             print(yaml.safe_dump({"data_sources": compiled.suggestions}, sort_keys=False))
+        if args.preview_data_migration:
+            if compiled.data_migration is None:
+                print("This mission has no legacy data rules to migrate on the selected host.")
+            else:
+                print(yaml.safe_dump({"data_migration": compiled.data_migration}, sort_keys=False))
         return 0
     from naavik.launcher.compile.render import write_plan
 
