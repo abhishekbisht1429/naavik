@@ -5,7 +5,9 @@ import { Alert, Button, Code, Group, List, Progress, Stack, Table, Text, Title }
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-import { ActionGlyph } from "../../ui/actionIcons";
+import { IconCheck, IconX } from "@tabler/icons-react";
+
+import { ActionGlyph, actionIcons } from "../../ui/actionIcons";
 import { markChanged, type Operation, useAnswerOperation, useCancelOperation, useDomain, useStream } from "../../api/hooks";
 import { streamUrl } from "../../api/stream";
 import { ErrorPanel } from "../../ui/ErrorPanel";
@@ -59,44 +61,74 @@ export function FollowLink({
 export const RUNNING_REFRESH_MS = 1_000;
 
 /** How far each long step is: a bar while it runs, full once done. */
-function Amounts({ amounts }: { amounts: Amount[] }) {
+/** How a long step ended, or that it goes on: what its bar shows. */
+const amountEnds = {
+  done: { Icon: IconCheck, color: "green", label: "done" },
+  failed: { Icon: IconX, color: "red", label: "failed" },
+  stopped: { Icon: actionIcons.cancel, color: "orange", label: "stopped" },
+} as const;
+
+/** A step not finished when its operation ended stopped with it (`ended`:
+ * the operation's state once it is not running). */
+function amountEnd(amount: Amount, ended: string | null): keyof typeof amountEnds | null {
+  if (amount.finished) return "done";
+  if (ended === null) return null;
+  return ended === "cancelled" ? "stopped" : "failed";
+}
+
+function Amounts({ amounts, ended }: { amounts: Amount[]; ended: string | null }) {
   if (amounts.length === 0) return null;
   return (
     <Stack gap="xs" aria-label="How far it is">
-      {amounts.map((amount) => (
-        <Stack key={amount.key} gap={2}>
-          <Text size="sm">{amount.text}</Text>
-          <Progress
-            value={amount.finished ? 100 : amount.total ? (100 * amount.done) / amount.total : 0}
-            animated={!amount.finished}
-            aria-label={amount.text}
-          />
-        </Stack>
-      ))}
+      {amounts.map((amount) => {
+        const end = amountEnd(amount, ended);
+        const style = end === null ? null : amountEnds[end];
+        const value = amount.finished || amount.checking ? 100 : amount.total ? (100 * amount.done) / amount.total : 0;
+        return (
+          <Stack key={amount.key} gap={2}>
+            <Group gap={6} wrap="nowrap" align="flex-start">
+              {style && <style.Icon size={16} aria-label={style.label} color={`var(--mantine-color-${style.color}-text)`}
+                style={{ flexShrink: 0, marginTop: 2 }} />}
+              <Text size="sm">{amount.text}</Text>
+            </Group>
+            <Progress
+              value={value}
+              color={style?.color ?? (amount.checking ? "gray" : undefined)}
+              striped={end === null && amount.checking}
+              animated={end === null}
+              aria-label={amount.text}
+            />
+          </Stack>
+        );
+      })}
     </Stack>
   );
 }
 
 const EMPTY_LOG = { lines: [], amounts: [] };
 
-function Log({ operation, title }: { operation: string; title: string }) {
+/** How far its long steps are, and (`lines`) its log's lines. `ended`: the
+ * operation's state once it is not running (null while it runs). */
+function Log({ operation, title, lines = true, ended = null }: {
+  operation: string; title: string; lines?: boolean; ended?: string | null;
+}) {
   const url = streamUrl("/api/v1/operations/{operation}/events", { path: { operation } });
   const log = useStream(url, foldOperationLog, EMPTY_LOG);
   if (log.error) return <ErrorPanel error={log.error} title={`${title} could not be read`} />;
   return (
     <Stack gap={2} aria-label={title}>
-      <Amounts amounts={log.state.amounts} />
-      {log.state.lines.length === 0 && log.state.amounts.length === 0 && (
+      <Amounts amounts={log.state.amounts} ended={ended} />
+      {lines && log.state.lines.length === 0 && log.state.amounts.length === 0 && (
         <Text size="sm" c="dimmed">
           nothing reported yet
         </Text>
       )}
-      <LogLines entries={log.state.lines.map(({ level, ...line }) => ({
+      {lines && <LogLines entries={log.state.lines.map(({ level, ...line }) => ({
         ...line,
         level: level === "finished"
           ? line.text === "finished: failed" ? "error" : line.text === "finished: succeeded" ? "success" : "note"
           : level,
-      }))} />
+      }))} />}
       {log.dropped && (
         <Text size="xs" c="yellow">
           connection lost, reconnecting…
@@ -183,24 +215,89 @@ function Question({ operation, asked }: { operation: string; asked: Asked }) {
   );
 }
 
-export function OperationPanel({ operation, onSucceeded }: {
-  operation: string;
-  /** Called once, when the operation is seen to have succeeded. */
-  onSucceeded?: () => void;
-}) {
-  const record = useDomain(
+/** The operation's record, read again while it runs (one query, wherever it is shown). */
+function useOperationRecord(operation: string) {
+  return useDomain(
     "/api/v1/operations/{operation}",
     { params: { path: { operation } } },
     { refetchInterval: (query) => (query.state.data?.state === "running" ? RUNNING_REFRESH_MS : false) },
   );
+}
+
+/** An operation as it goes: how far its long steps are, the question it
+ * waits on, its log (`showLog`: its lines too), and Cancel while it runs. */
+export function OperationLive({ operation, title, showLog = true }: {
+  operation: string;
+  title: string;
+  showLog?: boolean;
+}) {
+  const record = useOperationRecord(operation);
   const cancel = useCancelOperation();
   const { refetch } = record;
   useEffect(() => {
     if (cancel.isSuccess) void refetch();
   }, [cancel.isSuccess, refetch]);
+  const data = record.data;
+  const running = data?.state === "running";
+  return (
+    <Stack gap="sm">
+      {running && data?.question && <Question operation={operation} asked={data.question} />}
+      <Log operation={operation} title={title} lines={showLog}
+        ended={data === undefined || running ? null : data.state} />
+      {running && (
+        <Group>
+          <Button
+            color="red"
+            variant="light"
+            leftSection={<ActionGlyph action="cancel" />}
+            onClick={() => cancel.mutate(operation)}
+            loading={cancel.isPending}
+            disabled={data.cancel_requested}
+          >
+            {data.cancel_requested ? "Cancel asked: stopping at its next step" : "Cancel"}
+          </Button>
+        </Group>
+      )}
+      {cancel.error && <ErrorPanel error={cancel.error} title="It could not be cancelled" />}
+    </Stack>
+  );
+}
+
+/** What the action says it would do (its plan), one line each. */
+export function OperationPlan({ summary }: { summary: Operation["summary"] }) {
+  return (
+    <List size="sm">
+      {summaryLines(summary).map((line) => (
+        <List.Item key={line}>
+          <Code>{line}</Code>
+        </List.Item>
+      ))}
+    </List>
+  );
+}
+
+/** Where to follow it: its experiment, its mission. */
+function Follow({ operation }: { operation: Operation }) {
+  const at = followedAt(operation);
+  if (at.length === 0) return null;
+  return (
+    <Group gap="xs" aria-label="Follow it">
+      {at.map((where, index) => <FollowLink key={where.page} at={where} variant={index === 0 ? "filled" : "light"} />)}
+    </Group>
+  );
+}
+
+export function OperationPanel({ operation, onSucceeded }: {
+  operation: string;
+  /** Called once, when the operation is seen to have succeeded. */
+  onSucceeded?: () => void;
+}) {
+  const record = useOperationRecord(operation);
   const succeeded = record.data?.state === "succeeded";
   const isLaunch = record.data?.kind === "launch";
   const logTitle = isLaunch ? "Launch log" : "Operation log";
+  /** A launch whose mission is made shows itself as it goes on that mission's page. */
+  const onMissionPage = isLaunch && Boolean(record.data?.mission);
   // An operation seen to end has changed what other screens show.
   const queries = useQueryClient();
   const state = record.data?.state;
@@ -239,17 +336,20 @@ export function OperationPanel({ operation, onSucceeded }: {
             {data.finished ? ` · ended ${ago(data.finished)}` : ""}
             {data.cancel_requested ? " · cancel asked" : ""}
           </Text>
+          {onMissionPage && <Follow operation={data} />}
+          {onMissionPage && data.state === "running" && data.question && (
+            <Question operation={operation} asked={data.question} />
+          )}
           <Title order={5}>{isLaunch ? "Launch plan" : "Operation plan"}</Title>
-          <List size="sm">
-            {summaryLines(data.summary).map((line) => (
-              <List.Item key={line}>
-                <Code>{line}</Code>
-              </List.Item>
-            ))}
-          </List>
-          {data.state === "running" && data.question && <Question operation={operation} asked={data.question} />}
-          <Title order={5}>{logTitle}</Title>
-          <Log operation={operation} title={logTitle} />
+          <OperationPlan summary={data.summary} />
+          {onMissionPage ? (
+            <Text size="sm" c="dimmed">Its launch log, how far its uploads are and Cancel are on its mission’s page.</Text>
+          ) : (
+            <>
+              <Title order={5}>{logTitle}</Title>
+              <OperationLive operation={operation} title={logTitle} />
+            </>
+          )}
           {data.result && (
             <Alert color="green" title="It did">
               {resultLines(data.result).map((line) => (
@@ -262,32 +362,7 @@ export function OperationPanel({ operation, onSucceeded }: {
           {data.error && (
             <ErrorPanel error={data.error} title={data.state === "cancelled" ? "It was cancelled" : "It failed"} />
           )}
-          {followedAt(data).length > 0 && (
-            <Group gap="xs" aria-label="Follow it">
-              {followedAt(data).map((at, index) => (
-                <FollowLink
-                  key={at.page}
-                  at={at}
-                  variant={index === 0 ? "filled" : "light"}
-                />
-              ))}
-            </Group>
-          )}
-          {data.state === "running" && (
-            <Group>
-              <Button
-                color="red"
-                variant="light"
-                leftSection={<ActionGlyph action="cancel" />}
-                onClick={() => cancel.mutate(operation)}
-                loading={cancel.isPending}
-                disabled={data.cancel_requested}
-              >
-                {data.cancel_requested ? "Cancel asked: stopping at its next step" : "Cancel"}
-              </Button>
-            </Group>
-          )}
-          {cancel.error && <ErrorPanel error={cancel.error} title="It could not be cancelled" />}
+          {!onMissionPage && <Follow operation={data} />}
         </Stack>
       )}
     </Loading>

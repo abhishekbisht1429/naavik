@@ -23,6 +23,7 @@ from naavik.launcher.ports.ssh import (
     parallel_ssh_options,
     shared_connections,
     ssh_options,
+    ssh_options_for_long_commands,
     upload_parts,
 )
 from tests.hpc.batch_repo import PROFILE
@@ -206,3 +207,55 @@ def test_a_hosts_upload_streams_is_read_with_a_default():
 def test_a_hosts_upload_streams_must_be_a_positive_integer(value):
     with pytest.raises(PlanError, match="upload_streams must be an integer >= 1"):
         host(upload_streams=value)
+
+
+# Connection 0 is for short commands -------------------------------------------------------
+
+
+def test_long_commands_get_connections_of_their_own_never_the_short_commands_one(ssh, tmp_path):  # noqa: F811
+    short = control_path(ssh_options(ssh, "cluster"))
+    long = [control_path(options) for options in ssh_options_for_long_commands(ssh, "cluster", 3)]
+    assert len(set(long)) == 3 and None not in long and short not in long
+    assert [control_path(options) for options in ssh_options_for_long_commands(ssh, "cluster", 3)] == long
+    assert kinds(tmp_path) == ["opened"] * 4                                # kept open: none opened again
+
+
+def test_where_no_connection_of_their_own_can_be_had_long_commands_run_as_every_command(ssh, tmp_path,  # noqa: F811
+                                                                                       monkeypatch):
+    monkeypatch.setenv("FAKE_SSH_NO_SHARING", "1")
+    (only,) = ssh_options_for_long_commands(ssh, "cluster", 4)
+    assert control_path(only) is None
+
+
+@pytest.mark.parametrize("count", [0, -2, 1.5, True])
+def test_a_count_of_long_command_connections_must_be_a_positive_integer(ssh, count):  # noqa: F811
+    with pytest.raises(ValueError, match="count must be an integer >= 1"):
+        ssh_options_for_long_commands(ssh, "cluster", count)
+
+
+def test_parallel_ssh_options_is_deprecated_and_still_starts_with_connection_0(ssh):  # noqa: F811
+    with pytest.warns(DeprecationWarning, match="ssh_options_for_long_commands"):
+        first = parallel_ssh_options(ssh, "cluster", 2)[0]
+    assert control_path(first) == control_path(ssh_options(ssh, "cluster"))
+
+
+@pytest.mark.parametrize("streams", [1, 3])
+def test_an_upload_never_runs_over_the_short_commands_connection(ssh, tmp_path, streams):  # noqa: F811
+    source = tree(tmp_path / "data", DATA)
+    short = control_path(ssh_options(ssh, "cluster"))
+    RsyncTransfer("cluster", ssh=ssh, upload_streams=streams).sync(str(source), str(tmp_path / "host" / "data"))
+    assert ssh_tree(tmp_path / "host" / "data") == DATA
+    used = {call["options"]["ControlPath"] for call in calls(tmp_path) if call["kind"] == "shared"}
+    assert used and short not in used and len(used) == streams
+
+
+def test_downloads_never_run_over_the_short_commands_connection(ssh, tmp_path):  # noqa: F811
+    remote = tree(tmp_path / "host" / "results", {"a/log.txt": "a", "b/log.txt": "b"})
+    short = control_path(ssh_options(ssh, "cluster"))
+    transfer = RsyncTransfer("cluster", ssh=ssh)
+    transfer.pull_tree(str(remote), str(tmp_path / "here" / "tree"))
+    transfer.fetch(str(remote), ["a/log.txt"], str(tmp_path / "here" / "fetched"))
+    assert ssh_tree(tmp_path / "here" / "tree") == {"a/log.txt": "a", "b/log.txt": "b"}
+    assert ssh_tree(tmp_path / "here" / "fetched") == {"a/log.txt": "a"}
+    used = {call["options"]["ControlPath"] for call in calls(tmp_path) if call["kind"] == "shared"}
+    assert used and short not in used

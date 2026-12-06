@@ -1,17 +1,18 @@
 /** One mission: where it went and how it stands, its experiments and setup
  * steps (refreshed while any is queued or running), and its own events. */
 
-import { Accordion, Alert, Box, Button, Group, Modal, Stack, Text, Title } from "@mantine/core";
+import { Accordion, Alert, Box, Button, Group, Loader, Modal, Stack, Text, Title } from "@mantine/core";
 import { IconCheck, IconClock, IconLoader2, IconMinus, IconX } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { ActionGlyph, actionIcons } from "../../ui/actionIcons";
 import type { Model } from "../../api/models";
 import { DataTable, columnsOf } from "../../ui/DataTable";
+import { ErrorPanel } from "../../ui/ErrorPanel";
+import { Loading } from "../../ui/Loading";
 import { ago } from "../../ui/format";
 import { AnchorLink, ButtonLink } from "../../ui/links";
 import { comparisonSearch } from "../comparisons/search";
-import { Loading } from "../../ui/Loading";
 import { AnnotationBar, StarToggle, TagBadges } from "../annotations/Annotations";
 import { MissionChain } from "./Chain";
 import { MissionCheckpoints } from "./Checkpoints";
@@ -264,11 +265,46 @@ function MissionDetail({ mission, data, openSetup }: { mission: string; data: Mo
   );
 }
 
+/** The launch phase's status while the host has not said how the mission is. */
+const READING_THE_HOST: PhaseStatus = { tone: "neutral", label: "Reading its status on the host" };
+
+/** How long the host may take before the page shows what this machine knows. */
+export const HOST_SLOW_MS = 1500;
+
+/** Whether `pending` has gone on for `ms`. */
+function useSlow(pending: boolean, ms: number): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!pending) return setSlow(false);
+    const timer = setTimeout(() => setSlow(true), ms);
+    return () => clearTimeout(timer);
+  }, [pending, ms]);
+  return slow;
+}
+
+/** A mission's page. When its host is slow to answer (a transfer keeps it
+ * busy) or cannot, its launch shows as this machine knows it. */
 export function MissionPage({ mission, openSetup }: { mission: string; openSetup?: string }) {
   const status = useMissionStatus(mission, true);
+  const slow = useSlow(status.data === undefined && !status.error, HOST_SLOW_MS);
+  if (status.data !== undefined) return <MissionDetail mission={mission} data={status.data} openSetup={openSetup} />;
+  if (status.error?.code === "not_found" || (!status.error && !slow)) {
+    return <Loading query={status}>{() => null}</Loading>;
+  }
   return (
-    <Loading query={status}>
-      {(data) => <MissionDetail mission={mission} data={data} openSetup={openSetup} />}
-    </Loading>
+    <Stack>
+      <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Mission: {mission}</Title>
+      {status.error
+        ? <ErrorPanel error={status.error} title="Its status on the host could not be read" />
+        : (
+          <Group gap="xs">
+            <Loader size="xs" />
+            <Text size="sm" c="dimmed">reading its status on the host…</Text>
+          </Group>
+        )}
+      <MissionPhase phase="launch" status={READING_THE_HOST}>
+        <MissionLaunch mission={mission} launching={false} />
+      </MissionPhase>
+    </Stack>
   );
 }

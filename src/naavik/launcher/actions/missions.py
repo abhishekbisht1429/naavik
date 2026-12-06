@@ -773,7 +773,7 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
         report.note(note)
     if mission.compiled.code is not None:
         report.info(mission.compiled.code.describe())
-    ports = host_ports(profile, report)
+    ports = host_ports(profile, report, cancellation)
     bundle = get_scheduler(profile.scheduler)
     manifest = mission.compiled.manifest
     problems = (bundle.target_check(ports["executor"], profile.scheduler_settings, plan)

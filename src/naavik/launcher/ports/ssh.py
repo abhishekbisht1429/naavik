@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import posixpath
+import queue
 import re
 import shlex
 import shutil
@@ -54,11 +55,14 @@ class SharedConnections:
     its own (`ControlPath`): one the user keeps (e.g. for two-factor login)
     is used as it was.
 
-    A caller that needs several connections to a host at once (transfers in
-    parallel: one TCP stream's speed is capped by the round trip) asks for
-    them by number (`options(..., connection=k)`) or for up to a count of
-    them (`parallel_options`). Connection 0 is the one every other command
-    uses; each is opened, shared and ended as it is.
+    Connection 0 is for short commands (reading a mission's files, asking
+    the scheduler): every command uses it unless it asks for another. A
+    long command (a transfer, which keeps its connection busy for minutes
+    or hours) asks for connections 1, 2, ... (`options_for_long_commands`),
+    so the short ones are never queued behind it; several at once move
+    several times as much (one TCP stream's speed is capped by the round
+    trip). A command may also ask for one by number (`options(...,
+    connection=k)`). Each is opened, shared and ended as connection 0 is.
 
     The connections are this process's, their sockets in its own new folder
     (`mkdtemp`: random name, 0700): `close()` ends them (also at exit); one
@@ -91,16 +95,30 @@ class SharedConnections:
         `connection`'s, once it is open (opening it first when it is not)."""
         return self._host(ssh, host, connection).options()
 
+    def options_for_long_commands(self, ssh: tuple[str, ...], host: str,
+                                  count: int) -> list[tuple[str, ...]]:
+        """The options of up to `count` separate connections to `host` for
+        long commands run at the same time: those of connections 1, 2, ...
+        that are open (opened first), never connection 0 (short commands').
+        Fewer when one cannot be opened; where none can (a login that needs a
+        prompt, or the user's configuration keeps its own control connection),
+        connection 0's alone, as every command has without sharing."""
+        _require_count(count)
+        found = self._open_connections(ssh, host, range(1, count + 1))
+        return found or [self.options(ssh, host)]
+
     def parallel_options(self, ssh: tuple[str, ...], host: str, count: int) -> list[tuple[str, ...]]:
-        """The options of up to `count` separate connections to `host`, for
-        commands run at the same time: connection 0's (as `options`), then
-        those of connections 1, 2, ... that are open (opened first). Fewer
-        when one cannot be opened (a login that needs a prompt) or the user's
-        configuration keeps its own control connection (all would share it)."""
-        if isinstance(count, bool) or not isinstance(count, int) or count < 1:
-            raise ValueError(f"count must be an integer >= 1, not {count!r}")
-        found = [self.options(ssh, host)]
-        for connection in range(1, count):
+        """Deprecated: `options_for_long_commands`, which keeps connection 0
+        for short commands. Connection 0's options, then those of connections
+        1 .. `count`-1 that are open."""
+        _require_count(count)
+        return [self.options(ssh, host), *self._open_connections(ssh, host, range(1, count))]
+
+    def _open_connections(self, ssh: tuple[str, ...], host: str, numbers: range) -> list[tuple[str, ...]]:
+        """The options of connections `numbers` in turn (each opened first),
+        up to the first that cannot be opened."""
+        found = []
+        for connection in numbers:
             shared = self._host(ssh, host, connection)
             options = shared.options()
             if not shared.is_open():
@@ -382,11 +400,28 @@ def ssh_options(ssh: tuple[str, ...], host: str, *, connection: int = 0) -> tupl
     return (*SSH_OPTIONS, *shared_connections.options(ssh, host, connection=connection))
 
 
+def ssh_options_for_long_commands(ssh: tuple[str, ...], host: str, count: int) -> list[tuple[str, ...]]:
+    """Every option of each of up to `count` long commands to `host` (a
+    transfer) run at the same time, each over a connection of its own other
+    than short commands' (`SharedConnections.options_for_long_commands`):
+    at least one."""
+    return [(*SSH_OPTIONS, *options)
+            for options in shared_connections.options_for_long_commands(ssh, host, count)]
+
+
 def parallel_ssh_options(ssh: tuple[str, ...], host: str, count: int) -> list[tuple[str, ...]]:
-    """Every option of each of up to `count` commands to `host` run at the
-    same time, each over a connection of its own
-    (`SharedConnections.parallel_options`): at least one."""
+    """Deprecated: `ssh_options_for_long_commands`, which keeps connection 0
+    for short commands. As before: connection 0's options first."""
+    import warnings
+
+    warnings.warn("parallel_ssh_options is deprecated: use ssh_options_for_long_commands, which keeps "
+                  "connection 0 for short commands", DeprecationWarning, stacklevel=2)
     return [(*SSH_OPTIONS, *options) for options in shared_connections.parallel_options(ssh, host, count)]
+
+
+def _require_count(count) -> None:
+    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+        raise ValueError(f"count must be an integer >= 1, not {count!r}")
 
 
 class TransportError(HpcError):
@@ -667,6 +702,40 @@ def upload_parts(local: str, wanted: int) -> list[list[str]]:
     return [names[index::count] for index in range(count)]
 
 
+#: How often a running transfer looks at how far it is, and whether it was cancelled.
+_TICK_SECONDS = 0.1
+CANCEL_CHECK_SECONDS = _TICK_SECONDS
+#: Seconds of silence from rsync before an upload says it is checking what
+#: the host has (a quick transfer never says it).
+_CHECKING_AFTER = 1.0
+
+
+class _Reader:
+    """`read()` on a thread of its own; `done(timeout)` waits for it,
+    `result()` is what it returned (or raises what it raised)."""
+
+    def __init__(self, read):
+        self._result, self._error = None, None
+
+        def run():
+            try:
+                self._result = read()
+            except BaseException as error:      # handed to the caller
+                self._error = error
+
+        self._thread = threading.Thread(target=run, daemon=True)
+        self._thread.start()
+
+    def done(self, timeout: float | None) -> bool:
+        self._thread.join(timeout)
+        return not self._thread.is_alive()
+
+    def result(self):
+        if self._error is not None:
+            raise self._error
+        return self._result
+
+
 def _human(size: int) -> str:
     value = float(size)
     for unit in ("B", "KiB", "MiB", "GiB"):
@@ -694,17 +763,22 @@ class RsyncTransfer:
     consoles, where an upload of hours would otherwise print nothing);
     `amounts` receives how far it is (`TransferProgress`) at most every
     `amount_interval` seconds and when it ends (for a progress bar).
+    `raise_if_cancelled` is called about every `CANCEL_CHECK_SECONDS` while
+    rsync runs: what it raises ends the rsyncs and is raised on (an upload
+    of hours can be cancelled; it resumes where it stopped).
 
     With `upload_streams` > 1, a directory is uploaded in up to that many
     rsync streams at once, each over a shared connection of its own
-    (`parallel_ssh_options`: one stream's speed is capped by the round trip,
-    not the link), in parts (`upload_parts`); in one stream, and saying why,
-    when only one connection can be had."""
+    (`ssh_options_for_long_commands`: one stream's speed is capped by the
+    round trip, not the link), in parts (`upload_parts`); in one stream, and
+    saying why, when only one connection can be had. Every rsync runs over
+    connections kept for long commands, so the short ones (a page reading
+    the mission's files) are never queued behind a transfer."""
 
     def __init__(self, host: str, ssh: tuple[str, ...] = ("ssh",), rsync: str = "rsync",
                  show_progress: bool = False, report=None, report_interval: float = 30.0,
                  amounts=None, amount_interval: float = 1.0, clock=time.monotonic,
-                 upload_streams: int = 1):
+                 upload_streams: int = 1, raise_if_cancelled=None):
         _require_destination(host)
         if isinstance(upload_streams, bool) or not isinstance(upload_streams, int) or upload_streams < 1:
             raise ValueError(f"upload_streams must be an integer >= 1, not {upload_streams!r}")
@@ -718,13 +792,15 @@ class RsyncTransfer:
         self.amount_interval = amount_interval
         self.clock = clock
         self.upload_streams = upload_streams
+        self.raise_if_cancelled = raise_if_cancelled
         self._told_one_stream = False
 
     def sync(self, local: str, remote: str, *, size: int | None = None) -> int:
         if self.upload_streams > 1 and os.path.isdir(local):
             parts = upload_parts(local, self.upload_streams * PARTS_PER_STREAM)
             if len(parts) > 1:
-                connections = parallel_ssh_options(self.ssh, self.host, min(self.upload_streams, len(parts)))
+                connections = ssh_options_for_long_commands(self.ssh, self.host,
+                                                            min(self.upload_streams, len(parts)))
                 if len(connections) > 1:
                     return self._sync_parts(local, remote, parts, size, connections)
                 if not self._told_one_stream:
@@ -738,11 +814,12 @@ class RsyncTransfer:
         parent = remote.rstrip("/") if is_dir else posixpath.dirname(remote)
         command = [
             self.rsync, *RSYNC_ARCHIVE, "--partial", "--protect-args", "--stats",
-            "-e", shlex.join([*self.ssh, *ssh_options(self.ssh, self.host)]),
+            "-e", shlex.join([*self.ssh, *self._long_command_options()]),
             "--rsync-path", f"mkdir -p {shlex.quote(parent)} && rsync",
             source, f"{self.host}:{target}",
         ]
-        if self.show_progress or self.report is not None or self.amounts is not None:
+        if (self.show_progress or self.report is not None or self.amounts is not None
+                or self.raise_if_cancelled is not None):
             command.insert(1, "--info=progress2")
             stdout = self._stream(command, f"upload to {self.host}:{remote}", remote, size)
             returncode, stderr = self._returncode, self._stderr
@@ -761,7 +838,7 @@ class RsyncTransfer:
         os.makedirs(local_dir, exist_ok=True)
         command = [
             self.rsync, *RSYNC_ARCHIVE, "--protect-args", "--stats",
-            "-e", shlex.join([*self.ssh, *ssh_options(self.ssh, self.host)]),
+            "-e", shlex.join([*self.ssh, *self._long_command_options()]),
             f"{self.host}:{remote_dir.rstrip('/')}/", local_dir.rstrip("/") + "/",
         ]
         result = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -782,7 +859,7 @@ class RsyncTransfer:
             command = [
                 self.rsync, *RSYNC_ARCHIVE, "--partial", "--protect-args", "--stats",
                 f"--files-from={listing.name}",
-                "-e", shlex.join([*self.ssh, *ssh_options(self.ssh, self.host)]),
+                "-e", shlex.join([*self.ssh, *self._long_command_options()]),
                 f"{self.host}:{remote_root.rstrip('/')}/", local_root.rstrip("/") + "/",
             ]
             where = f"download from {self.host}:{remote_root}"
@@ -820,31 +897,54 @@ class RsyncTransfer:
             if finished and size is not None:
                 done = size                   # all of it is in place once rsync ends well
             return TransferProgress(remote, done, size, _bytes_per_second(match.group(3)) if match else None,
-                                    self.clock() - started, finished)
-
-        latest, last_report, last_amount = None, None, None
+                                    self.clock() - started, finished, checking=match is None and not finished)
 
         def passed_on(chunk: bytes) -> None:
             if self.show_progress:
                 sys.stderr.write(chunk.decode(errors="replace"))
                 sys.stderr.flush()
 
-        def told(match) -> None:
-            nonlocal latest, last_report, last_amount
-            latest = match
-            now = self.clock()
-            if self.report is not None and (last_report is None or now - last_report >= self.report_interval):
-                self.report(self._progress_line(destination, latest))
-                last_report = now
-            if amounts is not None and (last_amount is None or now - last_amount >= self.amount_interval):
-                amounts(progress(latest))
-                last_amount = now
+        latest, last_report, last_amount = None, None, None
+        told: "queue.SimpleQueue" = queue.SimpleQueue()
 
-        # One merged pipe: reading two pipes in turn could deadlock.
-        # The context manager closes the pipe and reaps the process, also
-        # when reading is interrupted (Ctrl-C).
+        def tell_progress() -> None:
+            """Each new progress line, in order, as rsync wrote them."""
+            nonlocal latest, last_report, last_amount
+            while True:
+                try:
+                    latest = told.get_nowait()
+                except queue.Empty:
+                    return
+                now = self.clock()
+                if self.report is not None and (last_report is None or now - last_report >= self.report_interval):
+                    self.report(self._progress_line(destination, latest))
+                    last_report = now
+                if amounts is not None and (last_amount is None or now - last_amount >= self.amount_interval):
+                    amounts(progress(latest))
+                    last_amount = now
+
+        # rsync's output is read on a thread of its own, so this one tells
+        # how far it is, and stops it when cancelled, also while rsync says
+        # nothing (listing, or checking a large tree on the host: then, after
+        # `_CHECKING_AFTER` seconds, it says it is checking).
+        silent_since, said_checking = time.monotonic(), None
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
-            output = _follow(process, passed_on, told)
+            reader = _Reader(lambda: _follow(process, passed_on, told.put))
+            try:
+                while not reader.done(timeout=_TICK_SECONDS):
+                    self._check_cancelled()
+                    tell_progress()
+                    quiet = time.monotonic()
+                    if (amounts is not None and latest is None and quiet - silent_since >= _CHECKING_AFTER
+                            and (said_checking is None or quiet - said_checking >= self.amount_interval)):
+                        amounts(progress(None))
+                        said_checking = quiet
+                tell_progress()
+            except BaseException:
+                process.terminate()
+                reader.done(timeout=None)
+                raise
+            output = reader.result()
             self._returncode = process.wait()
         if self.show_progress:
             sys.stderr.write("\n")
@@ -855,6 +955,14 @@ class RsyncTransfer:
             if amounts is not None:
                 amounts(progress(latest, finished=True))
         return output
+
+    def _long_command_options(self) -> tuple[str, ...]:
+        """One rsync's SSH options: a connection other than short commands'."""
+        return ssh_options_for_long_commands(self.ssh, self.host, 1)[0]
+
+    def _check_cancelled(self) -> None:
+        if self.raise_if_cancelled is not None:
+            self.raise_if_cancelled()
 
     def _note(self, text: str) -> None:
         import sys
@@ -869,13 +977,12 @@ class RsyncTransfer:
         """Upload directory `local` to `remote` as `parts` (`upload_parts`),
         one rsync at a time over each of `connections` (SSH options);
         tells how far all of it is (summed). One part failing stops the rest."""
-        import queue
         import sys
 
         destination = f"upload to {self.host}:{remote}"
         streams = len(connections)
         lock = threading.Lock()
-        in_place, rates = [0] * len(parts), [None] * len(parts)
+        in_place, rates, counted = [0] * len(parts), [None] * len(parts), [False] * len(parts)
         outputs: list[str | None] = [None] * len(parts)
         failures: list[str] = []
         running: set[subprocess.Popen] = set()
@@ -889,10 +996,11 @@ class RsyncTransfer:
             with lock:
                 done = sum(in_place)
                 rate = sum(value for value in rates if value) or None
+                checking = not any(counted) and not finished
             if finished and size is not None:
                 done = size                       # all of it is in place once every part ended well
             return TransferProgress(remote, done, size, None if finished else rate,
-                                    self.clock() - started, finished)
+                                    self.clock() - started, finished, checking=checking)
 
         def upload(index: int, listings: str, options: tuple[str, ...]) -> None:
             listing = os.path.join(listings, f"part-{index}")
@@ -910,6 +1018,7 @@ class RsyncTransfer:
                 with lock:
                     in_place[index] = int(match.group(1).replace(",", ""))
                     rates[index] = _bytes_per_second(match.group(3))
+                    counted[index] = True
 
             with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
                 with lock:
@@ -953,7 +1062,8 @@ class RsyncTransfer:
             last: list = [None, None]
             try:
                 while any(worker.is_alive() for worker in workers):
-                    next(worker for worker in workers if worker.is_alive()).join(timeout=0.25)
+                    next(worker for worker in workers if worker.is_alive()).join(timeout=_TICK_SECONDS)
+                    self._check_cancelled()
                     tell(last)
             except BaseException:                 # Ctrl-C, or the operation stopping: end every stream
                 stop.set()
@@ -983,8 +1093,9 @@ class RsyncTransfer:
         of = "" if progress.size is None else f" of {_human(progress.size)}"
         rate = "" if not progress.bytes_per_second else f", {_human(int(progress.bytes_per_second))}/s"
         ended = sum(output is not None for output in outputs)
-        return (f"{destination}: {_human(progress.bytes_in_place)}{of} in place "
-                f"({ended} of {len(parts)} parts done, {streams} streams){rate}")
+        where = (f"checking which files are there already{of and f' ({of.strip()})'}" if progress.checking
+                 else f"{_human(progress.bytes_in_place)}{of} in place")
+        return f"{destination}: {where} ({ended} of {len(parts)} parts done, {streams} streams){rate}"
 
     @staticmethod
     def _finished_line(destination: str, latest, output: str) -> str:

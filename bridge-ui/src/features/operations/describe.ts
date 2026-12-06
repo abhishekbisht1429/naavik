@@ -124,6 +124,8 @@ export interface Amount {
   done: number;
   total: number | null;
   finished: boolean;
+  /** Nothing counted yet: it is still working out what to do (an upload checking the host). */
+  checking: boolean;
   text: string;
 }
 
@@ -140,9 +142,12 @@ export function describeAmount(data: Record<string, unknown>): string {
     return `${data.finished ? "Checked" : "Checking"} ${target}: ${count} files${bytes}${read}`;
   }
   if (data.activity === "upload") {
-    const details = (data.details ?? {}) as { bytes_per_second?: number; seconds_left?: number };
+    const details = (data.details ?? {}) as { bytes_per_second?: number; seconds_left?: number; checking?: boolean };
     const of = total === null ? "" : ` of ${size(total)}`;
     if (data.finished) return `Uploaded to ${target}: ${size(done)}${of} in place`;
+    if (details.checking) {
+      return `Uploading to ${target}: checking which files are there already${total === null ? "" : ` (${size(total)})`}`;
+    }
     const rate = details.bytes_per_second ? `, ${size(details.bytes_per_second)}/s` : "";
     const left = details.seconds_left === undefined ? "" : `, about ${duration(details.seconds_left)} left`;
     return `Uploading to ${target}: ${size(done)}${of} in place${rate}${left}`;
@@ -170,6 +175,7 @@ export function foldAmounts(amounts: Amount[], batch: StreamBatch): Amount[] {
       done: Number(data.done ?? 0),
       total: data.total === null || data.total === undefined ? null : Number(data.total),
       finished: Boolean(data.finished),
+      checking: Boolean((data.details as { checking?: boolean } | undefined)?.checking) && !data.finished,
       text: describeAmount(data),
     };
     const at = next.findIndex((known) => known.key === amount.key);
