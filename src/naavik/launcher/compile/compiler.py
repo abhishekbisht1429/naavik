@@ -63,7 +63,10 @@ from naavik.launcher.config.schema import (
     CodeSource,
     CodeToRun,
     DatasetDownload,
+    DatasetPreparation,
     MissionFile,
+    PROJECT_FILE,
+    PreparationRecipe,
     Profile,
     code_source,
     declared_code,
@@ -334,6 +337,7 @@ def compile_plan(
     # A project file the mission file names adds the keys a project's
     # missions share; read at the same commit as the mission file.
     project_path = project_bytes = None
+    recipes: Mapping[str, PreparationRecipe] = {}
     if isinstance(raw_manifest, Mapping) and raw_manifest.get("project_file") is not None:
         project_path = raw_manifest["project_file"]
         if not isinstance(project_path, str) or not project_path:
@@ -347,6 +351,7 @@ def compile_plan(
         project_raw = _load_yaml(project_bytes, project_path, problems)
         problems.raise_if_any()
         project = parse_project(project_raw, project_path)
+        recipes = project.dataset_preparations
         renamed += [f"{project_path}: {item}" for item in project.renamed]
         raw_manifest = with_project(raw_manifest, project, manifest_path, project_path)
     manifest = parse_mission_file(raw_manifest, manifest_path)
@@ -520,14 +525,14 @@ def compile_plan(
                 break
     problems.raise_if_any()
 
-    def code_identity(inputs):
+    def code_identity(inputs, *, where="prepare inputs"):
         if not inputs:
             return {"sha": sha}
         identity = {}
         for path in inputs:
             object_id = repository.object_id(sha, path)
             if object_id is None:
-                problems.add(f"prepare inputs: '{path}' does not exist at {sha[:12]}")
+                problems.add(f"{where}: '{path}' does not exist at {sha[:12]}")
             identity[path] = object_id
         return identity
 
@@ -538,7 +543,15 @@ def compile_plan(
     for artifact in copies:
         data_module.record_upload(data, artifact, problems)
     downloads: dict[str, data_module.PlannedDownload] = {}
-    legacy_facts = _compile_named_datasets(tasks_raw, profile, facts_found, data, copies, downloads, problems)
+    legacy_facts, preparations = _compile_named_datasets(tasks_raw, profile, facts_found, data, copies,
+                                                         downloads, problems)
+    if preparations and project_path is None:
+        problems.add(f"{manifest_path}.project_file is required for named prepare_on_host recipes")
+        problems.raise_if_any()
+    prepared_paths = data_module.record_named_preparations(
+        preparations, profile, recipes, project_path or PROJECT_FILE,
+        environment.get("key"), code_identity, data, problems,
+    )
     per_task = _data_requirements(tasks_raw, profile, legacy_facts, problems)
     if per_task is not None:
         data_module.refuse_copies_placed_by_host(per_task, profile, problems, placed_by_host)
@@ -551,6 +564,7 @@ def compile_plan(
     data_module.refuse_named_destination_conflicts(data.artifacts, (
         *(("upload", artifact.location) for artifact in copies),
         *(("prepare", location) for location, download in downloads.items() if download.named),
+        *(("prepare", location) for location in prepared_paths),
     ), problems)
     # A path the host gives is no path of this machine to suggest.
     suggestions = data_module.suggest_sources(written, sources, facts, [
@@ -970,12 +984,14 @@ def _code_check_switch() -> str:
     return switch_name()
 
 
-def _compile_named_datasets(tasks_raw, profile, code_facts, result, copies, downloads, problems) -> CodeFacts | None:
+def _compile_named_datasets(tasks_raw, profile, code_facts, result, copies, downloads,
+                            problems) -> tuple[CodeFacts | None, dict[str, set[int]]]:
     """Record resolved host data and leave other requirements to legacy delivery."""
     if not profile.datasets:
-        return code_facts
+        return code_facts, {}
     requirements = dict(code_facts.requirements) if code_facts is not None else {}
     paths_to_check = {artifact.location for artifact in copies}
+    preparations: dict[str, set[int]] = {}
     for index, (group, experiment, number, _, session, *_, written) in enumerate(tasks_raw):
         refs = dataset_references(written)
         if not refs:
@@ -987,6 +1003,8 @@ def _compile_named_datasets(tasks_raw, profile, code_facts, result, copies, down
                 data_module.record_existing_dataset(result, ref.name, location, location)
             elif isinstance(location, DatasetDownload):
                 unresolved[ref.path] = ref
+            elif isinstance(location, DatasetPreparation):
+                preparations.setdefault(ref.name, set()).add(index)
         task = f"{group.name}/{experiment.name}/{number:03d}"
         legacy = []
         for item in requirements.get(task, ()):
@@ -1008,7 +1026,7 @@ def _compile_named_datasets(tasks_raw, profile, code_facts, result, copies, down
                     dataset, requirement, item.class_path, entry, placement.root,
                     placement.runs_on, placement.resources, named=True,
                 ), address, index, problems)
-            elif item.requirement.get("subpath"):
+            elif not isinstance(placement, DatasetPreparation) and item.requirement.get("subpath"):
                 paths_to_check.add(item.location)
         for ref in unresolved.values():
             reason = (f"needs the code check ({_code_check_switch()} is off)" if code_facts is None
@@ -1017,7 +1035,8 @@ def _compile_named_datasets(tasks_raw, profile, code_facts, result, copies, down
                          f"and {reason}", kind=ProblemKind.INVALID_VALUE)
         requirements[task] = tuple(legacy)
     result.cluster_paths.extend(sorted(paths_to_check.difference(result.cluster_paths)))
-    return dataclasses.replace(code_facts, requirements=requirements) if code_facts is not None else None
+    filtered = dataclasses.replace(code_facts, requirements=requirements) if code_facts is not None else None
+    return filtered, preparations
 
 
 def _data_requirements(tasks_raw, profile, code_facts, problems) -> list[tuple] | None:
@@ -1074,7 +1093,7 @@ def _host_paths_filler(profile, facts, problems, uploads: dict[str, Artifact | N
             if isinstance(dataset, str):
                 roots[ref.name] = dataset
                 continue
-            if isinstance(dataset, DatasetDownload):
+            if isinstance(dataset, (DatasetDownload, DatasetPreparation)):
                 roots[ref.name] = dataset.root
                 continue
             if ref.name not in uploads:

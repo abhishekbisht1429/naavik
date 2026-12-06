@@ -68,7 +68,7 @@ HOST_BY_HAND = (
            "It is set when the host is added.", "missions_directory: /data/me/missions"),
     ByHand(("datasets_directory",), "Datasets already prepared stay where they are. It is set when the host "
            "is added.", "datasets_directory: /data/me/datasets"),
-    ByHand(("datasets",), "Each entry says where a named dataset is read, copied, or downloaded for this host.",
+    ByHand(("datasets",), "Each entry says how a named dataset reaches this host and where it lives.",
            "datasets:\n  imagenet:\n    already_on_host: {root: /data/shared/imagenet}"),
     ByHand(("scheduler",), "Which one it is decides how every job runs. It is set when the host is added.",
            "scheduler: {slurm: {max_array_size: 1001}}"),
@@ -127,6 +127,9 @@ PROJECT_BY_HAND = (
            "python_packages: {requirements_file: requirements.txt, python_version: \"3.12\"}"),
     ByHand(("data_sources",), "It can run preparation commands and copy files.",
            "data_sources: []"),
+    ByHand(("dataset_preparations",), "These commands can run when a host prepares a named dataset.",
+           "dataset_preparations:\n  places:\n    command: [python, -m, my_project.prepare_places, '{path}']\n"
+           "    content_version: '1'"),
     ByHand(("layout",), "Changing a folder does not move the files already in it.",
            "layout: {sessions: configs, missions: missions}"),
 )

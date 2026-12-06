@@ -17,7 +17,16 @@ from naavik.config_files.address import Address
 from naavik.data import DataRequirement, requirement_key
 from naavik.launcher.names import check_name, hash_value
 from naavik.launcher.compile.plan import Artifact
-from naavik.launcher.config.schema import DatasetCopy, Profile, Resources, parse_resources
+from naavik.launcher.config.schema import (
+    PREPARATION_TOKEN,
+    DatasetCopy,
+    DatasetPreparation,
+    PreparationRecipe,
+    Profile,
+    Resources,
+    parse_preparation_recipe,
+    parse_resources,
+)
 from naavik.launcher.errors import Problems
 
 KINDS = ("upload", "cluster", "prepare")
@@ -27,7 +36,6 @@ WRITTEN_KINDS = {"copy_from_here": "upload", "already_on_host": "cluster",
 #: A kind's settings as written -> their names inside (`Source.spec`).
 WRITTEN_SPEC = {"content_version": "version", "path": "path", "command": "command",
                 "rerun_when_changed": "inputs", "allocation": "resources"}
-_PLACEHOLDER = re.compile(r"\{\{|\}\}|\{[^{}]*\}")
 
 
 class LocalFacts(Protocol):
@@ -157,24 +165,7 @@ def _check_spec(kind, spec, where, problems, profile, notes) -> Resources | None
         problems.add(f"{where}.path must be an absolute path on the host")
     if kind != "prepare":
         return None
-    command = spec.get("command")
-    if not isinstance(command, list) or not command or not all(
-            isinstance(part, str) for part in command):
-        problems.add(f"{where}.command must be a non-empty list of strings")
-    else:
-        for part in command:
-            for token in _PLACEHOLDER.findall(part):
-                if token not in ("{path}", "{{", "}}"):
-                    problems.add(
-                        f"{where}.command: unknown placeholder {token} (only "
-                        "{path}; write {{ and }} for literal braces)"
-                    )
-    if not isinstance(spec.get("version"), str) or not spec.get("version"):
-        problems.add(f"{where}.content_version is required (a non-empty string)")
-    inputs = spec.get("inputs")
-    if inputs is not None and (not isinstance(inputs, list) or not inputs or not all(
-            isinstance(path, str) and path and not posixpath.isabs(path) for path in inputs)):
-        problems.add(f"{where}.rerun_when_changed must be a non-empty list of repository paths")
+    parse_preparation_recipe(spec.get("command"), spec.get("version"), spec.get("inputs"), where, problems)
     resources = None
     if "resources" in spec:
         resources = parse_resources(spec["resources"], f"{where}.allocation", problems)
@@ -346,7 +337,7 @@ def record_upload(result: DataResult, artifact: Artifact, problems: Problems) ->
 def refuse_named_destination_conflicts(
         artifacts: list[Artifact], destinations: Iterable[tuple[str, str]], problems: Problems,
 ) -> None:
-    """A named copy or download owns its destination, including its contents."""
+    """A named dataset writer owns its destination, including its contents."""
     writers = {(kind, posixpath.normpath(path)) for kind, path in destinations}
     if not writers:
         return
@@ -406,33 +397,82 @@ def _prepare(source, values, profile, _facts, environment_key, code_identity, pr
             continue
         paths.setdefault(location, set()).update(indices)
     for number, (location, indices) in enumerate(sorted(paths.items())):
-        key = hash_value({
-            "name": source.name,
-            "version": source.spec.get("version"),
-            "command": source.spec.get("command"),
-            "environment": environment_key,
-            "hooks": [list(profile.hooks["common"]), list(profile.hooks["prepare"])],
-            "code": code_identity(source.spec.get("inputs")),
-        })
-        artifact = Artifact("prepare", source.name, key, location, "user-chosen", {
-            "command": list(source.spec.get("command") or []),
-            "version": source.spec.get("version"),
-            "inputs": source.spec.get("inputs"),
-        })
+        inputs = source.spec.get("inputs")
+        recipe = PreparationRecipe(tuple(source.spec["command"]), source.spec["version"],
+                                   tuple(inputs) if inputs is not None else None)
+        artifact = _preparation_artifact(source.name, source.name, location, recipe, profile,
+                                         environment_key, code_identity(inputs))
         node_id = f"prepare-{source.name}-{number}"
-        result.artifacts.append(artifact)
-        result.prepare_nodes.append(PrepareStep(node_id, artifact, profile.prepare_location, source.resources))
-        result.users[node_id] = set(indices)
+        _record_preparation(result, PrepareStep(node_id, artifact, profile.prepare_location, source.resources), indices)
         _rewrite(result, indices, source.address, location)
-        result.rows.append({
-            "source": source.name, "value": location, "location": location,
-            "size": "", "kind": "prepare",
-        })
+
+
+def _preparation_artifact(name: str, recipe_name: str, location: str, recipe: PreparationRecipe,
+                          profile: Profile, environment_key: str | None, revision: Mapping) -> Artifact:
+    command = list(recipe.command)
+    key = hash_value({
+        "name": recipe_name,
+        "version": recipe.content_version,
+        "command": command,
+        "environment": environment_key,
+        "hooks": [list(profile.hooks["common"]), list(profile.hooks["prepare"])],
+        "code": revision,
+    })
+    return Artifact("prepare", name, key, location, "user-chosen", {
+        "command": command,
+        "version": recipe.content_version,
+        "inputs": list(recipe.rerun_when_changed) if recipe.rerun_when_changed is not None else None,
+    })
+
+
+def _record_preparation(result: DataResult, step: PrepareStep, indices: set[int]) -> None:
+    artifact = step.artifact
+    result.artifacts.append(artifact)
+    result.prepare_nodes.append(step)
+    result.users[step.id] = indices
+    result.rows.append({"source": artifact.source, "value": artifact.location, "location": artifact.location,
+                        "size": "", "kind": "prepare"})
+
+
+def record_named_preparations(
+        consumers: Mapping[str, set[int]], profile: Profile, recipes: Mapping[str, PreparationRecipe],
+        recipes_file: str, environment_key: str | None, code_identity: Callable, result: DataResult,
+        problems: Problems,
+) -> list[str]:
+    names = {row["source"] for row in result.rows}
+    nodes = {(step.artifact.location, step.artifact.key): step for step in result.prepare_nodes}
+    locations = []
+    for name, indices in sorted(consumers.items()):
+        placement = profile.datasets[name]
+        assert isinstance(placement, DatasetPreparation)
+        host_key = f"hosts.{profile.name}.datasets.{name}.prepare_on_host"
+        project_key = f"{recipes_file}.dataset_preparations.{placement.recipe}"
+        recipe = recipes.get(placement.recipe)
+        if recipe is None:
+            problems.add(f"{host_key}.recipe refers to missing {project_key}")
+            continue
+        revision = code_identity(recipe.rerun_when_changed, where=f"{project_key}.rerun_when_changed")
+        source = _unique_source_name(name, names)
+        artifact = _preparation_artifact(source, placement.recipe, placement.root, recipe, profile,
+                                         environment_key, revision)
+        locations.append(artifact.location)
+        identity = (artifact.location, artifact.key)
+        if (shared := nodes.get(identity)) is not None:
+            if (shared.runs_on, shared.resources) != (placement.runs_on, placement.resources):
+                problems.add(f"{host_key} uses different preparation settings than '{shared.artifact.source}' "
+                             f"for the shared destination {artifact.location}")
+            else:
+                result.users[shared.id].update(indices)
+            continue
+        step = PrepareStep(f"prepare-{source}-0", artifact, placement.runs_on, placement.resources)
+        _record_preparation(result, step, indices)
+        nodes[identity] = step
+    return locations
 
 
 def expand_command(command: list[str], path: str) -> list[str]:
     def substitute(part: str) -> str:
-        return _PLACEHOLDER.sub(
+        return PREPARATION_TOKEN.sub(
             lambda match: {"{path}": path, "{{": "{", "}}": "}"}[match.group(0)],
             part,
         )

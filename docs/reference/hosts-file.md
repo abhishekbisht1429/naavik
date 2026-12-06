@@ -262,6 +262,11 @@ datasets:
     download_on_host:
       root: /scratch/vision/cifar10
       runs_on: login_node
+  places:
+    prepare_on_host:
+      root: /scratch/vision/places
+      recipe: build_places
+      runs_on: {compute_node: {cpus: 8, memory: 24G}}
 ```
 
 In a session, set the dataset's path field to `${dataset:imagenet}`. Use the
@@ -290,6 +295,12 @@ Set `runs_on: login_node` or `runs_on: {compute_node: {walltime, cpus, memory, g
 inside the dataset entry. The default is a compute job with the standard
 preparation allocation. Login-node preparation needs an existing or ready
 environment, or a managed environment built on the login node.
+
+Use `prepare_on_host` when a custom command produces the dataset. Set its
+absolute `root`, a `recipe` from the project's
+[`dataset_preparations`](mission-files.md#dataset_preparations), and optional
+`runs_on` with the same choices as for a download. The prepared root and
+the recipe's content identity determine whether setup can reuse the output.
 
 The explicit reference owns delivery for that field. A legacy
 `data_sources` entry for the same field is an error. Legacy
