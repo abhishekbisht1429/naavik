@@ -29,3 +29,18 @@ test("a missing import leaves the session editable, and a shared component saves
   await page.reload();
   await expect(field).toHaveValue("12");
 });
+
+test("shared YAML opens in the component canvas from Open canvas and from existing links", async ({ page }) => {
+  await page.goto(address);
+  await expect(page).toHaveURL(/\/campaigns$/);
+
+  const file = "shared-components/periodic.yaml";
+  await page.goto(new URL(`/configs/${file}`, address).toString());
+  await page.getByRole("link", { name: "Open canvas", exact: true }).click();
+  await expect(page.getByRole("figure", { name: "Component canvas" })).toBeVisible();
+  await expect(page.getByLabel("timer.call_every", { exact: true })).toBeVisible();
+
+  await page.goto(new URL(`/sessions/${file}`, address).toString());
+  await expect(page.getByRole("figure", { name: "Component canvas" })).toBeVisible();
+  await expect(page.getByLabel("timer.call_every", { exact: true })).toBeVisible();
+});
