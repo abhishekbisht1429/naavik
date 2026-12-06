@@ -27,6 +27,8 @@ import yaml
 from naavik.components.config import COMPONENT_GROUPS
 from naavik.reporting.config_paths import format_path
 from naavik.reporting.events import Point, read_event_file
+from naavik.reporting.session_metrics import event_store_metrics
+from naavik.session.session_events import SESSION_EVENTS_FILE
 
 SESSION_DIR_PREFIX = "session_"
 CONFIG_FILE = "config.yaml"
@@ -356,7 +358,8 @@ def _load(session_id: str, entry: _Located) -> SessionRecord:
     for path in entry.event_files:
         writer = os.path.relpath(os.path.dirname(path), session_dir).replace(os.sep, "/")
         by_writer.setdefault(writer, []).append(path)
-    if not by_writer:
+    from_events = event_store_metrics(session_dir)
+    if not by_writer and from_events is None:
         problems.append("no TensorBoard event files")
     writers = sorted(by_writer)
     attempts: list[Attempt] = []
@@ -370,6 +373,8 @@ def _load(session_id: str, entry: _Located) -> SessionRecord:
             scalars[prefix + tag] = points
             if count:
                 rewritten[prefix + tag] = count
+    if from_events is not None:
+        _add_event_metrics(from_events, scalars, rewritten, attempts, problems, by_writer=bool(by_writer))
     for tag, points in scalars.items():
         bad = sum(1 for point in points if not math.isfinite(point.value))
         if bad:
@@ -388,6 +393,28 @@ def _load(session_id: str, entry: _Located) -> SessionRecord:
         rewritten=rewritten,
         problems=problems,
     )
+
+
+def _add_event_metrics(from_events, scalars: dict[str, list[Point]], rewritten: dict[str, int],
+                       attempts: list[Attempt], problems: list[str], *, by_writer: bool) -> None:
+    """The metrics a session's events recorded, added to what its TensorBoard
+    files hold: a tag those files have keeps their points (as reports did
+    before the events were read); a tag only the events have is added, and
+    said when the session has TensorBoard files too (two sources, so no tag
+    is taken from them silently)."""
+    problems.extend(from_events.problems)
+    added = [tag for tag in from_events.scalars if tag not in scalars]
+    for tag in added:
+        scalars[tag] = from_events.scalars[tag]
+        if tag in from_events.rewritten:
+            rewritten[tag] = from_events.rewritten[tag]
+    if by_writer and added:
+        problems.append(f"from its {SESSION_EVENTS_FILE} (its TensorBoard files do not have them): "
+                        + ", ".join(added))
+    if not by_writer:
+        # The launches that recorded, as attempts (a TensorBoard writer's are its files).
+        attempts.extend(Attempt(path=SESSION_EVENTS_FILE, first_wall_time=first, points=points, damage=None)
+                        for _, (first, points) in sorted(from_events.launches.items()))
 
 
 def _merge_writer(

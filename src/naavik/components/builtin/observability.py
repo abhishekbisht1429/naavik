@@ -473,6 +473,8 @@ class SessionMetrics:
     lrs: tuple | None = None
     grad_norm: float | None = None
     loss: float | None = None
+    #: The optimizer's completed steps (None: not reported; events written before it was recorded).
+    completed_steps: int | None = None
     #: Each configured value (mappings flattened to `name/key`).
     values: dict = field(default_factory=dict)
 
@@ -597,15 +599,18 @@ class MetricsRecorder(LifecycleHook, ExtendableComponent):
         values: dict[str, float] = {}
         for name, key in self._cfg.values.items():
             values.update(_scalars(name, reads[key], "metrics_recorder value"))
-        lrs = grad_norm = loss = None
+        lrs = grad_norm = loss = completed_steps = None
         if self._cfg.optimizer:
             reported_lrs = reported(session, "current_lrs")
             lrs = None if reported_lrs is None else tuple(float(lr) for lr in reported_lrs)
             grad_norm = _number(reported(session, "grad_norm"))
             loss = _number(reported(session, "last_loss"))
+            steps = reported(session, "completed_steps")
+            completed_steps = None if steps is None else int(steps)
         return SessionMetrics(iteration=session.iteration,
                               max_iterations=session.session_config.max_iterations,
-                              lrs=lrs, grad_norm=grad_norm, loss=loss, values=values)
+                              lrs=lrs, grad_norm=grad_norm, loss=loss, completed_steps=completed_steps,
+                              values=values)
 
 
 @rank_zero_only

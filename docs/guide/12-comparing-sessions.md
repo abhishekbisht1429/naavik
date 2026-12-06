@@ -3,7 +3,7 @@
 [← Docs](../README.md) · [Project README](../../README.md)
 
 After a sweep you have many sessions, each in its session directory with
-its TensorBoard events and the config it ran with. `summarize` reads them
+its recorded metrics and the config it ran with. `summarize` reads them
 all and writes one report: the hyperparameters that differ between the
 sessions, each metric you ask for, and the sessions that differ only in
 their seed grouped into mean ± std. It works the same on local sessions, on
@@ -14,10 +14,21 @@ It compares **sessions**, not runs: a session resumed or extended is several
 runs (launches of the engine) but one session directory, and one row
 ([the terms](../concepts/missions-sessions-runs.md)).
 
-It assumes the sessions use the [`tensorboard`](../reference/builtin-components.md#tensorboard)
-resource, usually with
-[`tensorboard_summaries`](../reference/builtin-components.md#tensorboard_summaries)
-writing the values you want to compare.
+A session's metrics come from two places:
+- its events: [`metrics_recorder`](../reference/builtin-components.md#training-built-ins),
+  on by default, records the optimizer's values and the `values` you name in
+  it as `session.metrics` events (in the session's `events.jsonl`);
+- its TensorBoard files, when it uses the
+  [`tensorboard`](../reference/builtin-components.md#tensorboard) resource
+  with [`tensorboard_summaries`](../reference/builtin-components.md#tensorboard_summaries).
+
+Both name a value the same way (`optimizer/last_loss`,
+`optimizer/lr/group_0`, `optimizer/grad_norm`, `optimizer/completed_steps`,
+and each named value, a mapping's entries as `name/key`), so a session
+recording only events compares with one recording TensorBoard files. When a
+session has both, a tag its TensorBoard files have is read from them (as
+before events were read; they are usually written more often), and a tag
+only its events have is added and listed in its problems.
 
 ## A first report
 
@@ -124,8 +135,9 @@ control room's comparison page shows it to copy. Nothing is served for you:
 TensorBoard has no sign-in, so whoever runs it decides where it listens.
 
 **Resumed sessions.** A resume is a new run of the same session: it adds a
-new event file to the same writer directory and writes again the steps after
-the checkpoint it started from. The files are ordered by when they were
+new event file to the same writer directory (and a new writer to its
+`events.jsonl`) and writes again the steps after the checkpoint it started
+from. The files are ordered by when they were
 written and merged by step, the later attempt winning: the values you get
 are the ones the finished session actually went through. The `attempts`
 column shows how many launches (runs) the session had and how many steps the
