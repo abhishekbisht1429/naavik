@@ -92,14 +92,15 @@ def require_tools(*names: str) -> None:
         )
 
 
-def target_ports(target, report: Reporter):
+def target_ports(target, report: Reporter, *, upload_streams: int = 1):
     """The executor, filesystem and transfer reaching `target`, reporting a
-    transfer's progress to `report` (lines, and how far each upload is)."""
+    transfer's progress to `report` (lines, and how far each upload is);
+    a directory is uploaded in up to `upload_streams` rsyncs at once."""
     from naavik.launcher.actions.reporting import upload_amounts
     from naavik.launcher.ports.targets import ports_for
 
     return ports_for(target, progress=report.progress, amounts=upload_amounts(report),
-                     live_terminal=report.live_terminal)
+                     live_terminal=report.live_terminal, upload_streams=upload_streams)
 
 
 def host_ports(profile: Profile, report: Reporter) -> dict:
@@ -110,7 +111,7 @@ def host_ports(profile: Profile, report: Reporter) -> dict:
     from naavik.launcher.scheduler import get_scheduler
     from naavik.launcher.services.artifacts import WorkstationProbe
 
-    ports = target_ports(target_of_profile(profile), report)
+    ports = target_ports(target_of_profile(profile), report, upload_streams=profile.upload_streams)
     executor = ports.executor
     scheduler = get_scheduler(profile.scheduler)
     return {

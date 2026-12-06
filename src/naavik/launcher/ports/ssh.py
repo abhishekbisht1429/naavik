@@ -54,6 +54,12 @@ class SharedConnections:
     its own (`ControlPath`): one the user keeps (e.g. for two-factor login)
     is used as it was.
 
+    A caller that needs several connections to a host at once (transfers in
+    parallel: one TCP stream's speed is capped by the round trip) asks for
+    them by number (`options(..., connection=k)`) or for up to a count of
+    them (`parallel_options`). Connection 0 is the one every other command
+    uses; each is opened, shared and ended as it is.
+
     The connections are this process's, their sockets in its own new folder
     (`mkdtemp`: random name, 0700): `close()` ends them (also at exit); one
     left behind ends itself once idle for `IDLE_SECONDS`. A connection that
@@ -79,15 +85,38 @@ class SharedConnections:
         self._directory: str | None = None
         self._recorded = False
 
-    def options(self, ssh: tuple[str, ...], host: str) -> tuple[str, ...]:
+    def options(self, ssh: tuple[str, ...], host: str, *, connection: int = 0) -> tuple[str, ...]:
         """The options a command to `host` adds to `SSH_OPTIONS`: the
-        timeouts the configuration lacks, and the shared connection's, once
-        it is open (opening it first when it is not)."""
+        timeouts the configuration lacks, and shared connection number
+        `connection`'s, once it is open (opening it first when it is not)."""
+        return self._host(ssh, host, connection).options()
+
+    def parallel_options(self, ssh: tuple[str, ...], host: str, count: int) -> list[tuple[str, ...]]:
+        """The options of up to `count` separate connections to `host`, for
+        commands run at the same time: connection 0's (as `options`), then
+        those of connections 1, 2, ... that are open (opened first). Fewer
+        when one cannot be opened (a login that needs a prompt) or the user's
+        configuration keeps its own control connection (all would share it)."""
+        if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+            raise ValueError(f"count must be an integer >= 1, not {count!r}")
+        found = [self.options(ssh, host)]
+        for connection in range(1, count):
+            shared = self._host(ssh, host, connection)
+            options = shared.options()
+            if not shared.is_open():
+                break
+            found.append(options)
+        return found
+
+    def _host(self, ssh: tuple[str, ...], host: str, connection: int) -> "_SharedHost":
+        if isinstance(connection, bool) or not isinstance(connection, int) or connection < 0:
+            raise ValueError(f"connection must be an integer >= 0, not {connection!r}")
         with self._lock:
-            shared = self._hosts.get((ssh, host))
+            shared = self._hosts.get((ssh, host, connection))
             if shared is None:
-                shared = self._hosts[(ssh, host)] = _SharedHost(self, ssh, host, self._socket(ssh, host))
-        return shared.options()
+                shared = self._hosts[(ssh, host, connection)] = _SharedHost(
+                    self, ssh, host, self._socket(ssh, host, connection), connection)
+        return shared
 
     def share_with_other_processes(self) -> None:
         """Record this process's connections folder, so other naavik
@@ -127,8 +156,8 @@ class SharedConnections:
             atexit.register(self.close)
         return self._directory
 
-    def _socket(self, ssh: tuple[str, ...], host: str) -> str | None:
-        path = os.path.join(self._folder(), _socket_name(ssh, host))
+    def _socket(self, ssh: tuple[str, ...], host: str, connection: int = 0) -> str | None:
+        path = os.path.join(self._folder(), _socket_name(ssh, host, connection))
         return path if len(path) <= self._MAX_SOCKET_PATH else None
 
 
@@ -140,10 +169,12 @@ def record_path() -> Path:
     return app_dir("state") / "ssh" / "connections.json"
 
 
-def _socket_name(ssh: tuple[str, ...], host: str) -> str:
+def _socket_name(ssh: tuple[str, ...], host: str, connection: int = 0) -> str:
     """A connection's socket name: the same in every process for the same
-    ssh command and host, so one process finds another's."""
-    return hashlib.sha256(repr((ssh, host)).encode()).hexdigest()[:16]
+    ssh command, host and connection number, so one process finds another's
+    (connection 0's is the name a host's one connection always had)."""
+    named = (ssh, host) if connection == 0 else (ssh, host, connection)
+    return hashlib.sha256(repr(named).encode()).hexdigest()[:16]
 
 
 def _boot_id() -> str | None:
@@ -194,9 +225,9 @@ def _private_folder(path: str) -> bool:
             and not status.st_mode & 0o077)
 
 
-def _recorded_socket(ssh: tuple[str, ...], host: str) -> str | None:
-    """The socket of the recorded process's connection to `host` (same ssh
-    command), when this process may use it: the record is from this machine
+def _recorded_socket(ssh: tuple[str, ...], host: str, connection: int = 0) -> str | None:
+    """The socket of the recorded process's connection `connection` to
+    `host` (same ssh command), when this process may use it: the record is from this machine
     and boot, by another live process; its folder is a private folder of
     this user's; the socket is there and its connection answers."""
     record = _read_record()
@@ -206,7 +237,7 @@ def _recorded_socket(ssh: tuple[str, ...], host: str) -> str | None:
     folder = record.get("folder")
     if not isinstance(folder, str) or not _private_folder(folder):
         return None
-    path = os.path.join(folder, _socket_name(ssh, host))
+    path = os.path.join(folder, _socket_name(ssh, host, connection))
     if not os.path.exists(path):
         return None
     try:
@@ -258,8 +289,9 @@ class _SharedHost:
     """`SharedConnections`' connection to one host: its own, or the
     recorded process's (`_recorded_socket`)."""
 
-    def __init__(self, owner: SharedConnections, ssh: tuple[str, ...], host: str, socket: str | None):
-        self.ssh, self.host, self.socket = ssh, host, socket
+    def __init__(self, owner: SharedConnections, ssh: tuple[str, ...], host: str, socket: str | None,
+                 connection: int = 0):
+        self.ssh, self.host, self.socket, self.connection = ssh, host, socket, connection
         self._lock = threading.Lock()
         self._timeouts: tuple[str, ...] = ()
         self._configured = False
@@ -276,7 +308,7 @@ class _SharedHost:
                 if self._borrowed is not None and not os.path.exists(self._borrowed):
                     self._borrowed = None   # its process stopped it
                 if self._borrowed is None:
-                    self._borrowed = _recorded_socket(self.ssh, self.host)
+                    self._borrowed = _recorded_socket(self.ssh, self.host, self.connection)
                 if self._borrowed is not None:
                     return (*self._timeouts, "-o", f"ControlPath={self._borrowed}", "-o", "ControlMaster=no")
                 if self._tried is None or time.monotonic() - self._tried >= SharedConnections.RETRY_AFTER:
@@ -295,6 +327,11 @@ class _SharedHost:
                                 "stop" if stop else "exit", "--", self.host],
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, timeout=CONNECT_TIMEOUT, check=False)
+
+    def is_open(self) -> bool:
+        """Commands go over it: its own connection, or the recorded process's."""
+        with self._lock:
+            return self._open() or (self._borrowed is not None and os.path.exists(self._borrowed))
 
     def _open(self) -> bool:
         return self._shares and self.socket is not None and os.path.exists(self.socket)
@@ -339,9 +376,17 @@ class _SharedHost:
 shared_connections = SharedConnections()
 
 
-def ssh_options(ssh: tuple[str, ...], host: str) -> tuple[str, ...]:
-    """Every option a command to `host` runs with."""
-    return (*SSH_OPTIONS, *shared_connections.options(ssh, host))
+def ssh_options(ssh: tuple[str, ...], host: str, *, connection: int = 0) -> tuple[str, ...]:
+    """Every option a command to `host` runs with (over shared connection
+    `connection`; see `SharedConnections`)."""
+    return (*SSH_OPTIONS, *shared_connections.options(ssh, host, connection=connection))
+
+
+def parallel_ssh_options(ssh: tuple[str, ...], host: str, count: int) -> list[tuple[str, ...]]:
+    """Every option of each of up to `count` commands to `host` run at the
+    same time, each over a connection of its own
+    (`SharedConnections.parallel_options`): at least one."""
+    return [(*SSH_OPTIONS, *options) for options in shared_connections.parallel_options(ssh, host, count)]
 
 
 class TransportError(HpcError):
@@ -566,6 +611,62 @@ def _bytes_per_second(rate: str) -> float | None:
     return float(match.group(1)) * _RATE_UNITS[match.group(2)] if match else None
 
 
+def _follow(process, on_chunk, on_progress) -> str:
+    """Read `process`'s merged output as it arrives (`read1`: `read` would
+    wait for 4096 bytes, ~70 progress lines): each chunk to `on_chunk`, each
+    new `--info=progress2` line's match to `on_progress`; return its tail."""
+    tail, pending = bytearray(), ""
+    for chunk in iter(lambda: process.stdout.read1(4096), b""):
+        tail += chunk
+        del tail[:-_TAIL]
+        on_chunk(chunk)
+        pieces = re.split(r"[\r\n]", pending + chunk.decode(errors="replace"))
+        pending = pieces.pop()
+        latest = None
+        for piece in pieces:
+            if match := _PROGRESS.match(piece):
+                latest = match
+        if latest is not None:          # nothing new: a piece of a line, or other output
+            on_progress(latest)
+    return bytes(tail).decode(errors="replace")
+
+
+def _count(pattern: re.Pattern, output: str) -> int | None:
+    match = pattern.search(output)
+    return int(match.group(1).replace(",", "")) if match else None
+
+
+#: A directory upload in several streams is split into this many parts per
+#: stream, so a stream done early takes the next (parts' sizes are not known).
+PARTS_PER_STREAM = 4
+#: How many directory levels a split looks into (never the whole tree).
+PART_DEPTH = 3
+
+
+def upload_parts(local: str, wanted: int) -> list[list[str]]:
+    """The entries of directory `local` (paths relative to it) in at most
+    `wanted` parts, for uploading in parallel: its entries, or, while they
+    are fewer than `wanted`, its subdirectories' (up to `PART_DEPTH` levels),
+    dealt in turn so each part has some of every directory."""
+    def entries(relative: str) -> list[tuple[str, bool]]:
+        with os.scandir(os.path.join(local, relative)) as listed:
+            return sorted((os.path.join(relative, entry.name), entry.is_dir(follow_symlinks=False))
+                          for entry in listed)
+
+    found = entries("")
+    for _ in range(PART_DEPTH - 1):
+        if len(found) >= wanted or not any(is_dir for _, is_dir in found):
+            break
+        expanded = []
+        for relative, is_dir in found:
+            inside = entries(relative) if is_dir else []
+            expanded.extend(inside or [(relative, is_dir)])
+        found = expanded
+    names = [relative for relative, _ in found]
+    count = min(wanted, len(names))
+    return [names[index::count] for index in range(count)]
+
+
 def _human(size: int) -> str:
     value = float(size)
     for unit in ("B", "KiB", "MiB", "GiB"):
@@ -592,12 +693,21 @@ class RsyncTransfer:
     `report_interval` seconds and when the transfer ends (for logs and IDE
     consoles, where an upload of hours would otherwise print nothing);
     `amounts` receives how far it is (`TransferProgress`) at most every
-    `amount_interval` seconds and when it ends (for a progress bar)."""
+    `amount_interval` seconds and when it ends (for a progress bar).
+
+    With `upload_streams` > 1, a directory is uploaded in up to that many
+    rsync streams at once, each over a shared connection of its own
+    (`parallel_ssh_options`: one stream's speed is capped by the round trip,
+    not the link), in parts (`upload_parts`); in one stream, and saying why,
+    when only one connection can be had."""
 
     def __init__(self, host: str, ssh: tuple[str, ...] = ("ssh",), rsync: str = "rsync",
                  show_progress: bool = False, report=None, report_interval: float = 30.0,
-                 amounts=None, amount_interval: float = 1.0, clock=time.monotonic):
+                 amounts=None, amount_interval: float = 1.0, clock=time.monotonic,
+                 upload_streams: int = 1):
         _require_destination(host)
+        if isinstance(upload_streams, bool) or not isinstance(upload_streams, int) or upload_streams < 1:
+            raise ValueError(f"upload_streams must be an integer >= 1, not {upload_streams!r}")
         self.host = host
         self.ssh = tuple(ssh)
         self.rsync = rsync
@@ -607,8 +717,21 @@ class RsyncTransfer:
         self.amounts = amounts
         self.amount_interval = amount_interval
         self.clock = clock
+        self.upload_streams = upload_streams
+        self._told_one_stream = False
 
     def sync(self, local: str, remote: str, *, size: int | None = None) -> int:
+        if self.upload_streams > 1 and os.path.isdir(local):
+            parts = upload_parts(local, self.upload_streams * PARTS_PER_STREAM)
+            if len(parts) > 1:
+                connections = parallel_ssh_options(self.ssh, self.host, min(self.upload_streams, len(parts)))
+                if len(connections) > 1:
+                    return self._sync_parts(local, remote, parts, size, connections)
+                if not self._told_one_stream:
+                    self._told_one_stream = True
+                    self._note(f"uploading in one stream: only one SSH connection to {self.host} could be "
+                               "opened (a new one needs a login prompt, or ~/.ssh/config keeps its own "
+                               "ControlPath)")
         is_dir = os.path.isdir(local)
         source = local.rstrip("/") + "/" if is_dir else local
         target = remote.rstrip("/") + "/" if is_dir else remote
@@ -699,42 +822,32 @@ class RsyncTransfer:
             return TransferProgress(remote, done, size, _bytes_per_second(match.group(3)) if match else None,
                                     self.clock() - started, finished)
 
+        latest, last_report, last_amount = None, None, None
+
+        def passed_on(chunk: bytes) -> None:
+            if self.show_progress:
+                sys.stderr.write(chunk.decode(errors="replace"))
+                sys.stderr.flush()
+
+        def told(match) -> None:
+            nonlocal latest, last_report, last_amount
+            latest = match
+            now = self.clock()
+            if self.report is not None and (last_report is None or now - last_report >= self.report_interval):
+                self.report(self._progress_line(destination, latest))
+                last_report = now
+            if amounts is not None and (last_amount is None or now - last_amount >= self.amount_interval):
+                amounts(progress(latest))
+                last_amount = now
+
         # One merged pipe: reading two pipes in turn could deadlock.
         # The context manager closes the pipe and reaps the process, also
         # when reading is interrupted (Ctrl-C).
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
-            tail = bytearray()
-            pending, latest, last_report, last_amount = "", None, None, None
-            # read1: what is there now (read would wait for 4096 bytes, ~70 progress lines).
-            for chunk in iter(lambda: process.stdout.read1(4096), b""):
-                tail += chunk
-                del tail[:-_TAIL]
-                if self.show_progress:
-                    sys.stderr.write(chunk.decode(errors="replace"))
-                    sys.stderr.flush()
-                if self.report is None and amounts is None:
-                    continue
-                pieces = re.split(r"[\r\n]", pending + chunk.decode(errors="replace"))
-                pending = pieces.pop()
-                fresh = False
-                for piece in pieces:
-                    if match := _PROGRESS.match(piece):
-                        latest, fresh = match, True
-                if not fresh:                 # nothing new to tell (a piece of a line, or other output)
-                    continue
-                now = self.clock()
-                if self.report is not None and (last_report is None
-                                                or now - last_report >= self.report_interval):
-                    self.report(self._progress_line(destination, latest))
-                    last_report = now
-                if amounts is not None and (last_amount is None
-                                            or now - last_amount >= self.amount_interval):
-                    amounts(progress(latest))
-                    last_amount = now
+            output = _follow(process, passed_on, told)
             self._returncode = process.wait()
         if self.show_progress:
             sys.stderr.write("\n")
-        output = bytes(tail).decode(errors="replace")
         self._stderr = output[-2000:]
         if self._returncode == 0:
             if self.report is not None:
@@ -742,6 +855,136 @@ class RsyncTransfer:
             if amounts is not None:
                 amounts(progress(latest, finished=True))
         return output
+
+    def _note(self, text: str) -> None:
+        import sys
+
+        if self.report is not None:
+            self.report(text)
+        elif self.show_progress:
+            print(text, file=sys.stderr, flush=True)
+
+    def _sync_parts(self, local: str, remote: str, parts: list[list[str]], size: int | None,
+                    connections: list[tuple[str, ...]]) -> int:
+        """Upload directory `local` to `remote` as `parts` (`upload_parts`),
+        one rsync at a time over each of `connections` (SSH options);
+        tells how far all of it is (summed). One part failing stops the rest."""
+        import queue
+        import sys
+
+        destination = f"upload to {self.host}:{remote}"
+        streams = len(connections)
+        lock = threading.Lock()
+        in_place, rates = [0] * len(parts), [None] * len(parts)
+        outputs: list[str | None] = [None] * len(parts)
+        failures: list[str] = []
+        running: set[subprocess.Popen] = set()
+        stop = threading.Event()
+        waiting: "queue.Queue[int]" = queue.Queue()
+        for index in range(len(parts)):
+            waiting.put(index)
+        started = self.clock()
+
+        def summed(finished: bool = False) -> TransferProgress:
+            with lock:
+                done = sum(in_place)
+                rate = sum(value for value in rates if value) or None
+            if finished and size is not None:
+                done = size                       # all of it is in place once every part ended well
+            return TransferProgress(remote, done, size, None if finished else rate,
+                                    self.clock() - started, finished)
+
+        def upload(index: int, listings: str, options: tuple[str, ...]) -> None:
+            listing = os.path.join(listings, f"part-{index}")
+            with open(listing, "w") as file:
+                file.write("".join(f"{name}\n" for name in parts[index]))
+            command = [
+                self.rsync, "--info=progress2", *RSYNC_ARCHIVE, "-r", "--partial", "--protect-args",
+                "--stats", f"--files-from={listing}",
+                "-e", shlex.join([*self.ssh, *options]),
+                "--rsync-path", f"mkdir -p {shlex.quote(remote.rstrip('/'))} && rsync",
+                local.rstrip("/") + "/", f"{self.host}:{remote.rstrip('/')}/",
+            ]
+
+            def told(match) -> None:
+                with lock:
+                    in_place[index] = int(match.group(1).replace(",", ""))
+                    rates[index] = _bytes_per_second(match.group(3))
+
+            with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+                with lock:
+                    running.add(process)
+                output = _follow(process, lambda chunk: None, told)
+                returncode = process.wait()
+                with lock:
+                    running.discard(process)
+            with lock:
+                rates[index], outputs[index] = None, output
+                if returncode != 0 and not stop.is_set():
+                    failures.append(output[-2000:].strip())
+                    stop.set()
+
+        def stream(listings: str, options: tuple[str, ...]) -> None:
+            while not stop.is_set():
+                try:
+                    index = waiting.get_nowait()
+                except queue.Empty:
+                    return
+                upload(index, listings, options)
+
+        def tell(last: list) -> None:
+            now = self.clock()
+            progress = summed()
+            if self.report is not None and (last[0] is None or now - last[0] >= self.report_interval):
+                self.report(self._parts_line(destination, progress, parts, outputs, streams))
+                last[0] = now
+            if self.amounts is not None and (last[1] is None or now - last[1] >= self.amount_interval):
+                self.amounts(progress)
+                last[1] = now
+            if self.show_progress:
+                sys.stderr.write("\r\033[K" + self._parts_line(destination, progress, parts, outputs, streams))
+                sys.stderr.flush()
+
+        with tempfile.TemporaryDirectory(prefix="naavik-upload-") as listings:
+            workers = [threading.Thread(target=stream, args=(listings, options), daemon=True)
+                       for options in connections]
+            for worker in workers:
+                worker.start()
+            last: list = [None, None]
+            try:
+                while any(worker.is_alive() for worker in workers):
+                    next(worker for worker in workers if worker.is_alive()).join(timeout=0.25)
+                    tell(last)
+            except BaseException:                 # Ctrl-C, or the operation stopping: end every stream
+                stop.set()
+                with lock:
+                    for process in running:
+                        process.terminate()
+                for worker in workers:
+                    worker.join()
+                raise
+        if self.show_progress:
+            sys.stderr.write("\n")
+        if failures:
+            raise HpcError(f"rsync to {self.host}:{remote} failed: {failures[0]}")
+        done = [output for output in outputs if output is not None]
+        if self.report is not None:
+            files = sum(_count(_FILES, output) or 0 for output in done)
+            sent = sum(_count(_FILES_SENT, output) or 0 for output in done)
+            self.report(f"{destination} finished: {_human(summed(finished=True).bytes_in_place)} in place in "
+                        f"{streams} streams; {sent:,} of {files:,} files sent now, "
+                        f"{files - sent:,} were already there")
+        if self.amounts is not None:
+            self.amounts(summed(finished=True))
+        return sum(_count(_TRANSFERRED, output) or 0 for output in done)
+
+    @staticmethod
+    def _parts_line(destination: str, progress: TransferProgress, parts, outputs, streams: int) -> str:
+        of = "" if progress.size is None else f" of {_human(progress.size)}"
+        rate = "" if not progress.bytes_per_second else f", {_human(int(progress.bytes_per_second))}/s"
+        ended = sum(output is not None for output in outputs)
+        return (f"{destination}: {_human(progress.bytes_in_place)}{of} in place "
+                f"({ended} of {len(parts)} parts done, {streams} streams){rate}")
 
     @staticmethod
     def _finished_line(destination: str, latest, output: str) -> str:

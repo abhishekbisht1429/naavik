@@ -105,18 +105,20 @@ class Ports:
 
 def ports_for(target: Target, progress: Callable[[str], None] | None = None, *,
               amounts: Callable[[TransferProgress], None] | None = None,
-              live_terminal: bool = True) -> Ports:
+              live_terminal: bool = True, upload_streams: int = 1) -> Ports:
     """The executor, filesystem, and file transfer reaching `target`.
     `progress` receives the transfer's periodic progress lines when standard
     error is not a terminal (an IDE console, a log); on a terminal the
     transfer shows its own live line, unless `live_terminal` is False (a
     server whose clients are elsewhere): then `progress` always gets them,
-    and `amounts` how far each copy is, about every second (a progress bar)."""
+    and `amounts` how far each copy is, about every second (a progress bar).
+    `upload_streams`: how many rsyncs at once a directory is uploaded in."""
     if target.is_local:
         return Ports(LocalExecutor(), LocalFilesystem(), LocalFileTransfer())
     executor = SshExecutor(target.host)
     if live_terminal and (sys.stderr.isatty() or progress is None):
-        transfer = RsyncTransfer(target.host, show_progress=sys.stderr.isatty())
+        transfer = RsyncTransfer(target.host, show_progress=sys.stderr.isatty(), upload_streams=upload_streams)
     else:
-        transfer = RsyncTransfer(target.host, report=progress, amounts=None if live_terminal else amounts)
+        transfer = RsyncTransfer(target.host, report=progress, amounts=None if live_terminal else amounts,
+                                 upload_streams=upload_streams)
     return Ports(executor, SshFilesystem(executor), transfer)

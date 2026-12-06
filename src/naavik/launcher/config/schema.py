@@ -25,11 +25,15 @@ _WALLTIME = re.compile(r"\A(?:(\d+)-)?(\d{1,2}):(\d{2}):(\d{2})\Z")
 _DURATION = re.compile(r"\A(\d+)([smh])\Z")
 _DURATION_FACTORS = {"s": 1, "m": 60, "h": 3600}
 
+#: Upload streams where a host's `upload_streams` says none: several TCP
+#: streams to a distant host move several times what one does.
+DEFAULT_UPLOAD_STREAMS = 4
+
 #: The keys of one host in the hosts file (`hosts.yaml`).
 HOST_KEYS = frozenset({
     "connection", "scheduler", "missions_directory", "datasets_directory",
     "python_environment", "data_preparation_runs_on", "shell_commands_before",
-    "local_to_host_paths", "paths", "confirm_uploads_over", "dataset_delivery", "datasets",
+    "local_to_host_paths", "paths", "confirm_uploads_over", "upload_streams", "dataset_delivery", "datasets",
 })
 #: A host's earlier keys that are still read as they are: how the code is
 #: taken where neither the mission nor the project says it.
@@ -345,6 +349,9 @@ class Profile:
     host_worktree: str | None = None
     #: Most bytes of untracked files a snapshot may take into Git.
     snapshot_limit: int = 50 * 1024 ** 2
+    #: How many rsync streams (each over an SSH connection of its own) a
+    #: directory is uploaded in at once (`upload_streams`).
+    upload_streams: int = DEFAULT_UPLOAD_STREAMS
     #: How data requirements reach this host; None: not managed.
     data: "DataModes | None" = None
     #: Named directories of the host (name -> absolute path), which must exist.
@@ -509,6 +516,7 @@ def _parse_profile(raw, where, name, problems) -> Profile:
     upload_limit = parse_size(reader.get("confirm_uploads_over", "20G"))
     if upload_limit is None:
         problems.add(f"{where}.confirm_uploads_over must be a size such as 20G")
+    upload_streams = reader.positive_int("upload_streams", DEFAULT_UPLOAD_STREAMS)
     snapshot_limit = parse_size(reader.get("working_tree_untracked_limit", DEFAULT_SNAPSHOT_LIMIT))
     if snapshot_limit is None:
         problems.add(f"{where}.working_tree_untracked_limit must be a size such as 50M")
@@ -526,6 +534,7 @@ def _parse_profile(raw, where, name, problems) -> Profile:
         prepare_location=prepare_location,
         path_map=tuple(sorted(path_map)),
         upload_limit=upload_limit or 0,
+        upload_streams=upload_streams,
         setup_resources=setup_resources,
         local=local,
         worktree=CODE_FROM[code_from],
