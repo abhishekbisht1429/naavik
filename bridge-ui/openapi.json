@@ -3283,6 +3283,90 @@
         }
       }
     },
+    "/api/v1/shared-component-edits/plan": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Plan Shared Component Edit",
+        "description": "Preview an edit to one shared component in its defining file.",
+        "operationId": "plan_shared_component_edit_api_v1_shared_component_edits_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedComponentEditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedComponentEditPlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shared-component-edits": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Save Shared Component Edit",
+        "description": "Write one shared component edit if the file and its checks still agree.",
+        "operationId": "save_shared_component_edit_api_v1_shared_component_edits_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedComponentEditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sessions/new": {
       "post": {
         "tags": [
@@ -6667,6 +6751,14 @@
             "type": "array",
             "title": "Imported"
           },
+          "import_previews": {
+            "items": {
+              "$ref": "#/components/schemas/ImportPreviewView"
+            },
+            "type": "array",
+            "title": "Import Previews",
+            "default": []
+          },
           "dataflow": {
             "items": {
               "$ref": "#/components/schemas/DataflowKeyView"
@@ -6733,6 +6825,7 @@
           "role_bindings",
           "consumer_bindings",
           "imported",
+          "import_previews",
           "dataflow",
           "setup",
           "pre_iteration",
@@ -8151,6 +8244,58 @@
         ],
         "title": "HostUsageView",
         "description": "What a host is doing now for this user (`actions.hosts.HostUsage`)."
+      },
+      "ImportPreviewView": {
+        "properties": {
+          "entry": {
+            "type": "string",
+            "title": "Entry"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entry",
+          "path",
+          "checkpoint",
+          "problem"
+        ],
+        "title": "ImportPreviewView"
       },
       "ImportedComponentView": {
         "properties": {
@@ -12574,6 +12719,76 @@
         ],
         "title": "ShareComponentView",
         "description": "Move a component's entry from the session's own file into a new\nfragment of its campaign's (`campaign`) or the repository's\n(`repository`) shared components (`session_edit.ShareComponent`);\n`fragment`: its name there (default `<entry>.yaml`)."
+      },
+      "SharedComponentEditPlanView": {
+        "properties": {
+          "would_write": {
+            "$ref": "#/components/schemas/FileText"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/SessionCheckView"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
+          "saveable": {
+            "type": "boolean",
+            "title": "Saveable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "would_write",
+          "problems",
+          "checks",
+          "saveable"
+        ],
+        "title": "SharedComponentEditPlanView"
+      },
+      "SharedComponentEditRequest": {
+        "properties": {
+          "edit": {
+            "$ref": "#/components/schemas/Edit"
+          },
+          "instance": {
+            "type": "string",
+            "title": "Instance"
+          },
+          "session_type": {
+            "type": "string",
+            "enum": [
+              "training",
+              "analysis"
+            ],
+            "title": "Session Type",
+            "default": "training"
+          },
+          "components_package": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Components Package"
+          }
+        },
+        "type": "object",
+        "required": [
+          "edit",
+          "instance"
+        ],
+        "title": "SharedComponentEditRequest"
       },
       "SkippedExperiment": {
         "properties": {

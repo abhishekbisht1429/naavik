@@ -8,8 +8,9 @@ import { CATEGORY_COLOURS } from "../../ui/theme";
 import { useDomain } from "../../api/hooks";
 import type { CatalogComponent } from "../configs/catalog";
 import { leaves, nodeAt } from "../configs/session";
+import { originFiles } from "../sessions/canvas";
 import { categoryOf } from "../sessions/wiring";
-import { AnchorLink } from "../../ui/links";
+import { AnchorLink, ButtonLink } from "../../ui/links";
 
 
 /** How many values a component shows before "and N more". */
@@ -48,12 +49,16 @@ export function SharedFile({ path, users, catalog }: {
           const category = categoryOf(catalog?.get(item.component)?.kind);
           const node = nodeAt(view.data!.session, item.path);
           const values = node ? leaves(node) : [];
+          const files = originFiles(view.data!.session, item.path);
+          const defining = files.has(path) ? path : [...files][0] ?? path;
           return (
             <Stack key={item.instance} gap={2} pl="xs">
               <Group gap={6}>
                 <Text size="sm" ff="monospace" fw={600}>{item.instance}</Text>
                 {item.component !== item.instance && <Text size="xs" c="dimmed" ff="monospace">{item.component}</Text>}
                 {category && <Badge size="xs" variant="light" color={CATEGORY_COLOURS[category]}>{category}</Badge>}
+                <ButtonLink to="/components/$instance/$" params={{ instance: item.instance, _splat: defining }}
+                  size="compact-xs" variant="light">Open in canvas</ButtonLink>
               </Group>
               {values.length > 0 && (
                 <Code block fz="xs" py={2}>

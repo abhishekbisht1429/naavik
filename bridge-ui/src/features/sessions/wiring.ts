@@ -40,6 +40,7 @@ export interface Pin {
   filler: string | null;
   /** The role it goes through (a declared role, or a bound name). */
   role?: string;
+  unavailable?: boolean;
 }
 
 export interface RoleObject {
@@ -84,7 +85,7 @@ export function automaticFiller(dependency: { name: string; local: boolean }, bo
  * `components`; `present`: every other instance drawn (a framework default
  * filling a dependency by its name) with its category. */
 export function wiringOf(components: SessionComponent[], session: ConfigNode, catalog: Catalog,
-  present: Map<string, Category> = new Map()): Wiring {
+  present: Map<string, Category> = new Map(), recordedRoles: ReadonlyMap<string, string> = new Map()): Wiring {
   const categories = new Map(present);
   for (const item of components) {
     const category = categoryOf(catalog.components.get(item.component)?.kind);
@@ -92,6 +93,7 @@ export function wiringOf(components: SessionComponent[], session: ConfigNode, ca
   }
   const declared = new Map(catalog.roles.map((role) => [role.name, role]));
   const bound = new Map(keysOf(nodeAt(session, ["role_bindings"])).map((name) => [name, text(nodeAt(session, ["role_bindings", name]))]));
+  for (const [role, target] of recordedRoles) if (!bound.has(role)) bound.set(role, target);
   const pins = new Map<string, Pin[]>();
   const needed = new Map<string, Category>();
   for (const item of components) {
@@ -185,6 +187,7 @@ export function insertion(component: CatalogComponent, components: SessionCompon
 
 /** What fills a pin, in words. */
 export function describePin(pin: Pin): string {
+  if (pin.unavailable) return `${pin.filler} is unavailable in this preview.`;
   switch (pin.state) {
     case "wired":
       return `wired here to ${pin.filler}`;

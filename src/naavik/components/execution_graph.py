@@ -136,6 +136,16 @@ class ImportedComponent:
 
 
 @dataclass(frozen=True)
+class ImportPreview:
+    """One configured import and why its instances are unavailable, if so."""
+
+    entry: str
+    path: tuple[str | int, ...]
+    checkpoint: str | None
+    problem: str | None = None
+
+
+@dataclass(frozen=True)
 class ExecutionGraph:
     """The session's components and the calls of a run, in order."""
 
@@ -164,6 +174,8 @@ class ExecutionGraph:
     #: keeping invalid components: a name nothing is registered under, a
     #: session-wide binding to none, its session_config); empty otherwise.
     problems: tuple[str, ...] = ()
+
+    import_previews: tuple[ImportPreview, ...] = ()
 
     def node(self, name: str) -> ExecutionNode:
         return next(node for node in self.nodes if node.name == name)
@@ -197,6 +209,8 @@ class ExecutionGraph:
                                 for item in data["role_bindings"]),
             consumer_bindings=tuple(ConsumerBinding(**item) for item in data["consumer_bindings"]),
             imported=tuple(ImportedComponent(**item) for item in data["imported"]),
+            import_previews=tuple(ImportPreview(**{**item, "path": tuple(item["path"])})
+                                  for item in data.get("import_previews", ())),
             dataflow=tuple(DataflowKey(**{**item, "readers": tuple(item["readers"])})
                            for item in data["dataflow"]),
             setup=calls("setup"), pre_iteration=calls("pre_iteration"), steps=calls("steps"),
