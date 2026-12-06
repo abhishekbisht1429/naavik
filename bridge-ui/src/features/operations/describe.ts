@@ -139,7 +139,22 @@ export function describeAmount(data: Record<string, unknown>): string {
     const read = hashed === undefined ? "" : ` (${hashed.toLocaleString()} read, the rest unchanged since the last check)`;
     return `${data.finished ? "Checked" : "Checking"} ${target}: ${count} files${bytes}${read}`;
   }
+  if (data.activity === "upload") {
+    const details = (data.details ?? {}) as { bytes_per_second?: number; seconds_left?: number };
+    const of = total === null ? "" : ` of ${size(total)}`;
+    if (data.finished) return `Uploaded to ${target}: ${size(done)}${of} in place`;
+    const rate = details.bytes_per_second ? `, ${size(details.bytes_per_second)}/s` : "";
+    const left = details.seconds_left === undefined ? "" : `, about ${duration(details.seconds_left)} left`;
+    return `Uploading to ${target}: ${size(done)}${of} in place${rate}${left}`;
+  }
   return `${String(data.activity)} ${target}: ${count} ${String(data.unit ?? "")}`.trim();
+}
+
+/** Seconds as h:mm:ss. */
+function duration(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${Math.floor(whole / 3600)}:${pad(Math.floor(whole / 60) % 60)}:${pad(whole % 60)}`;
 }
 
 /** The latest amount of each long step, in the order the steps began. */

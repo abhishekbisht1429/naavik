@@ -22,6 +22,7 @@ from typing import Callable, Literal, Protocol, Sequence
 
 from naavik import events
 from naavik.launcher.errors import HpcError
+from naavik.launcher.ports import TransferProgress
 
 EventKind = Literal["progress", "info", "note", "warning"]
 
@@ -93,19 +94,21 @@ class AmountActivity(str, Enum):
 
     #: Reading an upload source's files for its content key (`compile.content`).
     CHECK_UPLOAD_SOURCE = "check_upload_source"
+    #: Copying an upload source to the host (`ports.FileTransfer.sync`): bytes in place.
+    UPLOAD = "upload"
 
 
 @events.event_type("operation.amount_done")
 @dataclass(frozen=True)
 class OperationAmountDone:
     """How far a long step is: `done` of `total` `unit`s of `activity` on
-    `target`. Every one is kept (delivery "all"): its producer,
-    `AmountProgress`, already tells at most a few a second, so a step's last
-    one (`finished`) is never coalesced away."""
+    `target`. Every one is kept (delivery "all"): its producers
+    (`AmountProgress`, `upload_amounts`) already tell at most a few a second,
+    so a step's last one (`finished`) is never coalesced away."""
 
     #: An `AmountActivity` value.
     activity: str
-    #: What the step works on (for `check_upload_source`: the local path).
+    #: What the step works on (`check_upload_source`: the local path; `upload`: the host path).
     target: str
     done: int
     #: None: not known.
@@ -265,12 +268,44 @@ def describe_amount(data: OperationAmountDone) -> str:
                 f"{format_size(data.bytes_done or 0)}")
         if hashed is not None:
             line += f" ({hashed:,} hashed, {data.done - hashed:,} unchanged since the last run)"
+    elif data.activity == AmountActivity.UPLOAD.value:
+        of = "" if data.total is None else f" of {format_size(data.total)}"
+        line = f"uploading to {data.target}: {format_size(data.done)}{of} in place"
+        rate, left = data.details.get("bytes_per_second"), data.details.get("seconds_left")
+        if rate and not data.finished:
+            line += f", {format_size(rate)}/s"
+        if left is not None and not data.finished:
+            line += f", about {_duration(left)} left"
     else:
         total = "" if data.total is None else f"/{data.total:,}"
         line = f"{data.activity} {data.target}: {data.done:,}{total} {data.unit}"
     if data.finished:
         line += f", done in {data.elapsed_seconds:.0f}s"
     return line
+
+
+def _duration(seconds: float) -> str:
+    minutes, seconds = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02d}:{seconds:02d}"
+
+
+def upload_amounts(report: Reporter) -> Callable[[TransferProgress], None]:
+    """How far each copy to the host is (a transfer's `TransferProgress`),
+    told to `report` as `OperationAmountDone` (activity `upload`, in bytes):
+    the time left is the rest of the source's size at the current rate."""
+    def tell(progress: TransferProgress) -> None:
+        details = {}
+        if progress.bytes_per_second:
+            details["bytes_per_second"] = progress.bytes_per_second
+            if progress.size is not None:
+                details["seconds_left"] = max(progress.size - progress.bytes_in_place, 0) / progress.bytes_per_second
+        report.amount_done(OperationAmountDone(
+            AmountActivity.UPLOAD.value, progress.destination, progress.bytes_in_place, progress.size, "bytes",
+            bytes_done=progress.bytes_in_place, elapsed_seconds=progress.elapsed_seconds,
+            finished=progress.finished, details=details))
+
+    return tell
 
 
 class AmountProgress:

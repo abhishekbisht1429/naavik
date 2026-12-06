@@ -59,7 +59,7 @@ class LocalFileTransfer:
     """`FileTransfer` between local paths; resumable in that files already
     present with the same size and mtime are skipped."""
 
-    def sync(self, local: str, remote: str) -> int:
+    def sync(self, local: str, remote: str, *, size: int | None = None) -> int:
         transferred = 0
         if os.path.isfile(local):
             pairs = [(local, remote)]

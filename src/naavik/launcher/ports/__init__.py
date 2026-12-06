@@ -68,10 +68,22 @@ class FetchSummary:
     bytes: int            # bytes copied this time
 
 
+@dataclass(frozen=True)
+class TransferProgress:
+    """How far a copy to the host is, as the transfer counts it."""
+    destination: str
+    bytes_in_place: int           # of the source, at the destination (sent now or there already)
+    size: int | None              # the source's size, when the caller knows it
+    bytes_per_second: float | None
+    elapsed_seconds: float
+    finished: bool = False
+
+
 class FileTransfer(Protocol):
-    def sync(self, local: str, remote: str) -> int:
+    def sync(self, local: str, remote: str, *, size: int | None = None) -> int:
         """Resumable one-way copy of `local` to `remote`; returns the bytes
-        transferred."""
+        transferred. `size` (of `local`, when known) lets a transfer that
+        tells its progress say how far it is of the whole."""
 
     def fetch(self, remote_root: str, paths: list[str], local_root: str) -> FetchSummary:
         """Resumable copy of `paths` (relative to `remote_root`) from the

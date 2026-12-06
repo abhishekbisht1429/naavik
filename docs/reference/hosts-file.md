@@ -102,8 +102,12 @@ reading them. The launch reads them when it runs (its progress shows how
 far), then looks up which the host has already. When the pending uploads
 are over the threshold, or one has an unknown size, the launch asks before
 uploading, with their sizes and the threshold: **Upload and launch** goes
-on; **Don't upload**, or no answer within 10 minutes, leaves the mission
-staged and uploads nothing. The command line asks at the same point
+on, and its progress shows how much of each source is on the host (a bar
+of the source's size, its rate and the time left, about every second;
+`operation.amount_done` with activity `upload`); **Don't upload**, or no
+answer within 10 minutes, leaves the mission staged and uploads nothing.
+Jobs are submitted only once the uploads are done, so `squeue` shows
+nothing while they run. The command line asks at the same point
 (`--yes` accepts).
 
 ### Schedulers

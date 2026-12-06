@@ -31,8 +31,8 @@ class InterruptedTransfer(LocalFileTransfer):
     def __init__(self):
         self.interrupted = False
 
-    def sync(self, local, remote):
-        sent = super().sync(local, remote)
+    def sync(self, local, remote, size=None):
+        sent = super().sync(local, remote, size=size)
         if not self.interrupted:
             self.interrupted = True
             raise KeyboardInterrupt

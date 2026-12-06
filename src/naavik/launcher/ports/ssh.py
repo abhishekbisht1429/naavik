@@ -35,7 +35,7 @@ from naavik import events
 from naavik.launcher.errors import HpcError
 from naavik.launcher.names import check_command_argument
 from naavik.launcher.compile.plan import ExecutionContext
-from naavik.launcher.ports import ExecResult, FetchSummary, Stat
+from naavik.launcher.ports import ExecResult, FetchSummary, Stat, TransferProgress
 from naavik.launcher.ports.shell import exec_script
 
 SSH_OPTIONS = ("-o", "BatchMode=yes", "-T")
@@ -556,6 +556,16 @@ _FILES = re.compile(r"Number of files: [\d,]+ \(reg: ([\d,]+)")
 _FILES_SENT = re.compile(r"Number of regular files transferred: ([\d,]+)")
 
 
+_RATE = re.compile(r"\A([\d.]+)([kMGT]?)B/s\Z")
+_RATE_UNITS = {"": 1, "k": 1024, "M": 1024 ** 2, "G": 1024 ** 3, "T": 1024 ** 4}
+
+
+def _bytes_per_second(rate: str) -> float | None:
+    """rsync's rate (`2.36MB/s`, powers of 1024) in bytes per second."""
+    match = _RATE.match(rate)
+    return float(match.group(1)) * _RATE_UNITS[match.group(2)] if match else None
+
+
 def _human(size: int) -> str:
     value = float(size)
     for unit in ("B", "KiB", "MiB", "GiB"):
@@ -580,11 +590,13 @@ class RsyncTransfer:
     `show_progress` passes rsync's live progress through to stderr (for a
     terminal); `report` instead receives a progress line at most every
     `report_interval` seconds and when the transfer ends (for logs and IDE
-    consoles, where an upload of hours would otherwise print nothing)."""
+    consoles, where an upload of hours would otherwise print nothing);
+    `amounts` receives how far it is (`TransferProgress`) at most every
+    `amount_interval` seconds and when it ends (for a progress bar)."""
 
     def __init__(self, host: str, ssh: tuple[str, ...] = ("ssh",), rsync: str = "rsync",
                  show_progress: bool = False, report=None, report_interval: float = 30.0,
-                 clock=time.monotonic):
+                 amounts=None, amount_interval: float = 1.0, clock=time.monotonic):
         _require_destination(host)
         self.host = host
         self.ssh = tuple(ssh)
@@ -592,9 +604,11 @@ class RsyncTransfer:
         self.show_progress = show_progress
         self.report = report
         self.report_interval = report_interval
+        self.amounts = amounts
+        self.amount_interval = amount_interval
         self.clock = clock
 
-    def sync(self, local: str, remote: str) -> int:
+    def sync(self, local: str, remote: str, *, size: int | None = None) -> int:
         is_dir = os.path.isdir(local)
         source = local.rstrip("/") + "/" if is_dir else local
         target = remote.rstrip("/") + "/" if is_dir else remote
@@ -605,9 +619,9 @@ class RsyncTransfer:
             "--rsync-path", f"mkdir -p {shlex.quote(parent)} && rsync",
             source, f"{self.host}:{target}",
         ]
-        if self.show_progress or self.report is not None:
+        if self.show_progress or self.report is not None or self.amounts is not None:
             command.insert(1, "--info=progress2")
-            stdout = self._stream(command, f"upload to {self.host}:{remote}")
+            stdout = self._stream(command, f"upload to {self.host}:{remote}", remote, size)
             returncode, stderr = self._returncode, self._stderr
         else:
             result = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -668,42 +682,65 @@ class RsyncTransfer:
             int(size.group(1).replace(",", "")) if size else 0,
         )
 
-    def _stream(self, command: list[str], destination: str) -> str:
-        """Run rsync, passing its progress on (see the class); return the
-        tail of its output (the --stats summary is at the end)."""
+    def _stream(self, command: list[str], destination: str, remote: str | None = None,
+                size: int | None = None) -> str:
+        """Run rsync, passing its progress on (see the class; `amounts` only
+        for an upload to `remote`, of `size` when known); return the tail of
+        its output (the --stats summary is at the end)."""
         import sys
+
+        started = self.clock()
+        amounts = self.amounts if remote is not None else None
+
+        def progress(match, finished: bool = False) -> TransferProgress:
+            done = int(match.group(1).replace(",", "")) if match else 0
+            if finished and size is not None:
+                done = size                   # all of it is in place once rsync ends well
+            return TransferProgress(remote, done, size, _bytes_per_second(match.group(3)) if match else None,
+                                    self.clock() - started, finished)
 
         # One merged pipe: reading two pipes in turn could deadlock.
         # The context manager closes the pipe and reaps the process, also
         # when reading is interrupted (Ctrl-C).
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
             tail = bytearray()
-            pending, latest, last_report = "", None, None
-            for chunk in iter(lambda: process.stdout.read(4096), b""):
+            pending, latest, last_report, last_amount = "", None, None, None
+            # read1: what is there now (read would wait for 4096 bytes, ~70 progress lines).
+            for chunk in iter(lambda: process.stdout.read1(4096), b""):
                 tail += chunk
                 del tail[:-_TAIL]
                 if self.show_progress:
                     sys.stderr.write(chunk.decode(errors="replace"))
                     sys.stderr.flush()
-                if self.report is None:
+                if self.report is None and amounts is None:
                     continue
                 pieces = re.split(r"[\r\n]", pending + chunk.decode(errors="replace"))
                 pending = pieces.pop()
+                fresh = False
                 for piece in pieces:
                     if match := _PROGRESS.match(piece):
-                        latest = match
+                        latest, fresh = match, True
+                if not fresh:                 # nothing new to tell (a piece of a line, or other output)
+                    continue
                 now = self.clock()
-                if latest is not None and (last_report is None
-                                           or now - last_report >= self.report_interval):
+                if self.report is not None and (last_report is None
+                                                or now - last_report >= self.report_interval):
                     self.report(self._progress_line(destination, latest))
                     last_report = now
+                if amounts is not None and (last_amount is None
+                                            or now - last_amount >= self.amount_interval):
+                    amounts(progress(latest))
+                    last_amount = now
             self._returncode = process.wait()
         if self.show_progress:
             sys.stderr.write("\n")
         output = bytes(tail).decode(errors="replace")
         self._stderr = output[-2000:]
-        if self.report is not None and self._returncode == 0:
-            self.report(self._finished_line(destination, latest, output))
+        if self._returncode == 0:
+            if self.report is not None:
+                self.report(self._finished_line(destination, latest, output))
+            if amounts is not None:
+                amounts(progress(latest, finished=True))
         return output
 
     @staticmethod

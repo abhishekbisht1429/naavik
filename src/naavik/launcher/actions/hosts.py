@@ -94,10 +94,12 @@ def require_tools(*names: str) -> None:
 
 def target_ports(target, report: Reporter):
     """The executor, filesystem and transfer reaching `target`, reporting a
-    transfer's progress to `report`."""
+    transfer's progress to `report` (lines, and how far each upload is)."""
+    from naavik.launcher.actions.reporting import upload_amounts
     from naavik.launcher.ports.targets import ports_for
 
-    return ports_for(target, progress=report.progress, live_terminal=report.live_terminal)
+    return ports_for(target, progress=report.progress, amounts=upload_amounts(report),
+                     live_terminal=report.live_terminal)
 
 
 def host_ports(profile: Profile, report: Reporter) -> dict:

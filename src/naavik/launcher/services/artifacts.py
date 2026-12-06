@@ -188,7 +188,8 @@ class DataUploader:
                     )
             else:
                 self.filesystem.write(pending_path, json.dumps({"key": artifact.key}).encode())
-            sent = self.transfer.sync(artifact.details["local"], artifact.location)
+            sent = self.transfer.sync(artifact.details["local"], artifact.location,
+                                      size=artifact.details.get("size"))
             write_marker(self.filesystem, artifact.location, artifact.key)
             self.filesystem.delete(pending_path)
             return sent

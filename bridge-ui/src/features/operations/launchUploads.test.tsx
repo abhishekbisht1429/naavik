@@ -119,3 +119,16 @@ test("reading a copy shows how far it is, and its latest amount only", async () 
     .toBeTruthy();
   expect(far.queryByText(/100 \/ 400/)).toBeNull();
 });
+
+test("an upload shows how much of the data source is on the host, and its time left", async () => {
+  const GIB = 1024 ** 3;
+  renderOperation(null, [event("operation.amount_done", 1, {
+    activity: "upload", target: "/remote/abc/local/images", done: 66 * GIB, total: 155 * GIB, unit: "bytes",
+    bytes_done: 66 * GIB, elapsed_seconds: 30, finished: false,
+    details: { bytes_per_second: 2.5 * 1024 ** 2, seconds_left: 3 * 3600 + 5 * 60 + 9 },
+  })]);
+  const far = within(await screen.findByLabelText("How far it is"));
+  expect(Number(far.getByRole("progressbar").getAttribute("aria-valuenow"))).toBeCloseTo((100 * 66) / 155, 5);
+  expect(far.getByText("Uploading to /remote/abc/local/images: 66 GiB of 155 GiB in place, 2.5 MiB/s, about 3:05:09 left"))
+    .toBeTruthy();
+});

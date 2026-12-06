@@ -122,8 +122,8 @@ def test_the_command_line_logs_lines_without_a_terminal():
 def test_the_console_draws_amounts_and_says_what_other_steps_count(capsys):
     print_operation_event(dataclasses.replace(EXAMPLE, target="/data/first-of-its-name", finished=True))
     assert "[hpc] checking /data/first-of-its-name (upload source)" in capsys.readouterr().err
-    other = OperationAmountDone("upload", "imagenet", 5, None, "MiB")
-    assert describe_amount(other) == "upload imagenet: 5 MiB"
+    other = OperationAmountDone("convert", "imagenet", 5, None, "shards")
+    assert describe_amount(other) == "convert imagenet: 5 shards"
 
 
 def test_preparing_again_passes_amounts_on():
