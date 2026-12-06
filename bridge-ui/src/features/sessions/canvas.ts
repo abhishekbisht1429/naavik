@@ -25,7 +25,7 @@ import type { Model } from "../../api/models";
 import { endsAt, type KeyLine, keyLines, type KeyPair, type Rows } from "./keylines";
 import { framesCrossed, type Rect, routeWires, type Wire } from "./orthogonal";
 import { type FlankSide, gapFor, LINE_GAP, type LaneLink, type Link, type PanelShape, type Point, routeEdges, type SideLink, spread, type Stub } from "./routes";
-import { addressOf, componentAt, type ConfigNode, leaves, type Path, type Problem, type SessionComponent } from "../configs/session";
+import { addressOf, componentAt, type ConfigNode, nodeAt, type Path, type Problem, type SessionComponent } from "../configs/session";
 
 export type ExecutionGraph = Model<"ExecutionGraphView">;
 export type ConfigFileGraph = Model<"ConfigFileGraphView">;
@@ -208,14 +208,14 @@ export const headOf = (node: Pick<CanvasNode, "head">) => node.head ?? FRAME_HEA
 
 /** The files the values under `path` of the base session come from. */
 export function originFiles(base: ConfigNode, path: Path): Set<string> {
-  const address = addressOf(path);
   const files = new Set<string>();
-  for (const leaf of leaves(base)) {
-    const at = addressOf(leaf.path);
-    if ((at === address || at.startsWith(`${address}.`) || at.startsWith(`${address}[`)) && leaf.scalar.origin?.file) {
-      files.add(leaf.scalar.origin.file);
-    }
-  }
+  const collect = (node: ConfigNode) => {
+    if (node.origin?.file) files.add(node.origin.file);
+    if (node.kind === "mapping") node.entries.forEach(({ node }) => collect(node));
+    if (node.kind === "list") node.items.forEach(collect);
+  };
+  const entry = nodeAt(base, path);
+  if (entry) collect(entry);
   return files;
 }
 
@@ -248,6 +248,8 @@ export interface CanvasInput {
   fragment?: boolean;
   /** The session as read (each value's origin), its file, its components. */
   base: ConfigNode;
+  /** Where existing components came from before values were overridden. */
+  savedBase?: ConfigNode;
   sessionFile: string;
   components: SessionComponent[];
   files: ConfigFileGraph | undefined;
@@ -333,7 +335,8 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     const entry = checkpointImports.get(name)?.path ?? entries.get(name);
     // Not written (a default instance, or pulled in by a dependency): the session's all the same.
     if (!entry) return { group: "own", changed: 0 };
-    const origin = [...originFiles(base, entry)].find((file) => file !== sessionFile);
+    const sharedOrigin = (config: ConfigNode) => [...originFiles(config, entry)].find((file) => file !== sessionFile);
+    const origin = (input.savedBase && sharedOrigin(input.savedBase)) ?? sharedOrigin(base);
     if (origin === undefined) return { group: "own", entry, changed: changedUnder(changed, entry) };
     return {
       group: "shared",
@@ -404,9 +407,18 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   const others = [...graph.nodes.filter(
     (node) => input.fragment || (node.category !== "step" && !iterationHooks.includes(node.name) && !sessionHooks.includes(node.name)),
   ), ...placeholders];
-  const groupOf = new Map(others.map((node) => [node.name, placed(node.name).group!]));
+  const sharedPanel = "panel-shared";
+  const ownPanel = "panel-own";
+  const filesByPanel = new Map<string, string>();
+  const panelOf = new Map(others.map(({ name }) => {
+    const origin = placed(name).origin;
+    if (!origin) return [name, ownPanel] as const;
+    const panel = `${sharedPanel}:${origin}`;
+    filesByPanel.set(panel, origin);
+    return [name, panel] as const;
+  }));
   // A role nothing fills: a box in this session's panel, needed as a component filling it would be.
-  for (const role of unfilledRoles) groupOf.set(`role:${role.name}`, "own");
+  for (const role of unfilledRoles) panelOf.set(`role:${role.name}`, ownPanel);
   const allEdges: ExecutionGraph["edges"] = [...graph.edges, ...unfilledRoles.flatMap((role) => (role.neededBy ?? [])
     .map((consumer) => ({ source: consumer, target: `role:${role.name}`, kind: "requires", asked: role.name })))];
   const framedNames = new Set([...steps, ...iterationHooks]);
@@ -414,18 +426,18 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     edge.kind === "reads" ? [edge.target, edge.source] as const : [edge.source, edge.target] as const;
   const idOf = (edge: ExecutionGraph["edges"][number]) => `${edge.kind}-${edge.source}-${edge.target}-${edge.asked}`;
   // Inside a panel: what needs, what is needed, and what activates or wraps another.
-  const links: (Link & { group: Group })[] = allEdges.flatMap((edge) => {
-    const group = groupOf.get(edge.source);
-    if (edge.kind === "reads" || edge.source === edge.target || !group || groupOf.get(edge.target) !== group) return [];
-    return [{ id: idOf(edge), source: edge.source, target: edge.target, group }];
+  const links: (Link & { panel: string })[] = allEdges.flatMap((edge) => {
+    const panel = panelOf.get(edge.source);
+    if (edge.kind === "reads" || edge.source === edge.target || !panel || panelOf.get(edge.target) !== panel) return [];
+    return [{ id: idOf(edge), source: edge.source, target: edge.target, panel }];
   });
   // Between the iteration and a panel.
   const lanes: LaneLink[] = allEdges.flatMap((edge): LaneLink[] => {
     // Not drawn: keys passed on (a line per pair, in the iteration), what wraps what.
     if (edge.kind === "reads" || edge.kind === "wraps") return [];
     const [source, target] = oriented(edge);
-    if (framedNames.has(source) && groupOf.has(target)) return [{ id: idOf(edge), framed: source, member: target, reversed: false }];
-    if (groupOf.has(source) && framedNames.has(target)) return [{ id: idOf(edge), framed: target, member: source, reversed: true }];
+    if (framedNames.has(source) && panelOf.has(target)) return [{ id: idOf(edge), framed: source, member: target, reversed: false }];
+    if (panelOf.has(source) && framedNames.has(target)) return [{ id: idOf(edge), framed: target, member: source, reversed: true }];
     return [];
   });
   // A step needing a step or a hook.
@@ -433,9 +445,9 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     && framedNames.has(edge.source) && framedNames.has(edge.target) ? [{ id: idOf(edge), consumer: edge.source, provider: edge.target }] : []));
   // Any other: between the panels, or to or from a hook around the session.
   const otherLinks: SideLink[] = allEdges.flatMap((edge) => {
-    const known = (name: string) => framedNames.has(name) || groupOf.has(name) || sessionHooks.includes(name);
-    const alike = (framedNames.has(edge.source) && (framedNames.has(edge.target) || groupOf.has(edge.target)))
-      || (groupOf.has(edge.source) && (framedNames.has(edge.target) || groupOf.get(edge.source) === groupOf.get(edge.target)));
+    const known = (name: string) => framedNames.has(name) || panelOf.has(name) || sessionHooks.includes(name);
+    const alike = (framedNames.has(edge.source) && (framedNames.has(edge.target) || panelOf.has(edge.target)))
+      || (panelOf.has(edge.source) && (framedNames.has(edge.target) || panelOf.get(edge.source) === panelOf.get(edge.target)));
     return edge.kind === "requires" && edge.source !== edge.target && known(edge.source) && known(edge.target) && !alike
       ? [{ id: idOf(edge), consumer: edge.source, provider: edge.target }] : [];
   });
@@ -469,19 +481,32 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   const shapes: PanelShape[] = [];
   // The panels' margins with columns of lines in them, left and right.
   const margins: [number, number][] = [];
-  const panelOf = new Map<string, string>();
   let panelX = 0;
   let panelsHeight = 0;
+  let sharedLeft = 0;
+  let sharedStart = 0;
+  let sharedHeight = 0;
+  const fileNames = [...filesByPanel.values()].map((file) => file.split("/").at(-1)!);
+  const repeated = new Set(fileNames.filter((name, index) => fileNames.indexOf(name) !== index));
   // A role nothing fills: a box of its category's look in this session's panel, above what needs it.
   const roleBoxes = new Map(unfilledRoles.map((role): [string, Unplaced] => [`role:${role.name}`, {
     id: `role:${role.name}`, kind: "role", label: role.name, role: role.name, component: role.category, group: "own", changed: 0 }]));
-  for (const group of ["own", "shared"] as Group[]) {
-    const members = others.filter((node) => groupOf.get(node.name) === group);
-    if (members.length === 0 && (group !== "own" || roleBoxes.size === 0)) continue;
-    const panel = `panel-${group}`;
+  for (const panel of [ownPanel, ...filesByPanel.keys()]) {
+    const origin = filesByPanel.get(panel);
+    const group = origin ? "shared" : "own";
+    const members = others.filter((node) => panelOf.get(node.name) === panel);
+    if (members.length === 0 && roleBoxes.size === 0) continue;
+    const fileName = origin?.split("/").at(-1);
+    const label = fileName ? (repeated.has(fileName) ? origin! : fileName) : input.fragment ? "Component file" : GROUP_TITLES.own;
+    if (origin && sharedHeight === 0) {
+      sharedLeft = panelX;
+      sharedStart = nodes.length;
+      panelX += PAD;
+    }
+    const panelTop = origin ? top + HEAD : top;
     const inside = new Map(members.map((node) => [node.name, component(node.name, node.category === "hook" || node.category === "step" ? node.category : "resource")]));
-    if (group === "own") for (const [id, box] of roleBoxes) inside.set(id, box);
-    const own = links.filter((link) => link.group === group);
+    if (!origin) for (const [id, box] of roleBoxes) inside.set(id, box);
+    const own = links.filter((link) => link.panel === panel);
     const layered = (ranksep: number, columns: number) => {
       const graph = new dagre.graphlib.Graph({ multigraph: true });
       graph.setGraph({ rankdir: "TB", nodesep: 28, ranksep, marginx: PAD + columns * LINE_GAP, marginy: PAD });
@@ -506,7 +531,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
       return [at.x - at.width / 2, at.x + at.width / 2] as const;
     };
     let columns = 0;
-    for (const lane of lanes.filter((item) => groupOf.get(item.member) === group)) {
+    for (const lane of lanes.filter((item) => panelOf.get(item.member) === panel)) {
       const rank = first.rankOf.get(lane.member)!;
       const [left, right] = spans(lane.member);
       const under = [...first.rankOf].some(([other, below]) => below > rank && spans(other)[0] < right && left < spans(other)[1]);
@@ -517,10 +542,11 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     }
     const { graph: final, centres, rankOf } = layered(Math.max(56, gapFor(Math.max(0, ...demand))), columns);
     const size = final.graph();
-    const panelWidth = Math.max(MIN_WIDTH + 2 * PAD, size.width ?? 0, boxWidth(GROUP_TITLES[group]) + 2 * PAD);
+    const panelWidth = Math.max(MIN_WIDTH + 2 * PAD, size.width ?? 0, titleWidth(label) + 2 * PAD);
     const panelHeight = (size.height ?? 0) + HEAD;
-    const [offsetX, offsetY] = [panelX, top + HEAD];
-    nodes.push({ id: panel, kind: "panel", label: input.fragment ? "Component file" : GROUP_TITLES[group], group, changed: 0, x: panelX, y: top, width: panelWidth, height: panelHeight });
+    const [offsetX, offsetY] = [panelX, panelTop + HEAD];
+    nodes.push({ id: panel, kind: "panel", label, group, origin, parent: origin ? sharedPanel : undefined,
+      changed: 0, x: panelX, y: panelTop, width: panelWidth, height: panelHeight });
     const ranks = centres.map(() => ({ top: Infinity, bottom: -Infinity }));
     for (const [name, node] of inside) {
       const at = final.node(name);
@@ -529,7 +555,6 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
       const rank = ranks[rankOf.get(name)!]!;
       rank.top = Math.min(rank.top, box.y);
       rank.bottom = Math.max(rank.bottom, box.y + box.height);
-      panelOf.set(name, panel);
     }
     const passes = new Map(own.map((link) => {
       const points: { x: number; y: number }[] = final.edge(link.target, link.source, link.id)?.points ?? [];
@@ -540,13 +565,22 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
       });
       return [link.id, at];
     }));
-    shapes.push({ id: panel, box: { id: panel, x: panelX, y: top, width: panelWidth, height: panelHeight }, rankOf, ranks, passes });
+    shapes.push({ id: panel, box: { id: panel, x: panelX, y: panelTop, width: panelWidth, height: panelHeight }, rankOf, ranks, passes });
     if (columns) {
       const wide = PAD + columns * LINE_GAP;
       margins.push([panelX, panelX + wide], [panelX + panelWidth - wide, panelX + panelWidth]);
     }
     panelX += panelWidth + PANEL_GAP;
-    panelsHeight = Math.max(panelsHeight, panelHeight);
+    if (origin) sharedHeight = Math.max(sharedHeight, panelHeight);
+    else panelsHeight = panelHeight;
+  }
+  if (sharedHeight) {
+    const width = panelX - PANEL_GAP + PAD - sharedLeft;
+    const height = sharedHeight + HEAD + PAD;
+    nodes.splice(sharedStart, 0, { id: sharedPanel, kind: "panel", label: GROUP_TITLES.shared, group: "shared",
+      changed: 0, x: sharedLeft, y: top, width, height });
+    panelX = sharedLeft + width + PANEL_GAP;
+    panelsHeight = Math.max(panelsHeight, height);
   }
   // The gap under the panels has a lane for each edge from the iteration up to one.
   const laneTop = top + panelsHeight + 16;

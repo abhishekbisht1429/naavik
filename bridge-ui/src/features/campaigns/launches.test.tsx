@@ -107,6 +107,9 @@ test("the right panel groups launches by state first and then by mission", async
 
   const panel = within(await screen.findByRole("region", { name: "Launches" }));
   const running = within(await panel.findByRole("region", { name: "Running (2)" }));
+  for (const name of ["Failed (1)", "Completed (1)", "State not known (1)"]) {
+    fireEvent.click(panel.getByRole("button", { name, expanded: false }));
+  }
   const failures = within(panel.getByRole("region", { name: "Failed (1)" }));
   const finished = within(panel.getByRole("region", { name: "Completed (1)" }));
   const unknown = within(panel.getByRole("region", { name: "State not known (1)" }));
@@ -126,15 +129,16 @@ test("the right panel groups launches by state first and then by mission", async
   expect(await running.findByRole("link", { name: current.mission })).toBeTruthy();
 });
 
-test("a collapsed group stays closed as host status updates its count", async () => {
+test("an expanded group stays open as host status updates its count", async () => {
   const current = launch("a");
   const other = launch("b");
   let answer!: (response: Response) => void;
   const hostStatus = new Promise<Response>((resolve) => { answer = resolve; });
   await openLaunches(() => hostStatus, [current, other]);
   const panel = within(await screen.findByRole("region", { name: "Launches" }));
-  fireEvent.click(await panel.findByRole("button", { name: "State not known (2)", expanded: true }));
+  const unknown = await panel.findByRole("button", { name: "State not known (2)", expanded: false });
+  fireEvent.click(unknown);
   answer(json({ items: [{ ...current, state: "running", active: true }, other], next_cursor: null, warnings: [], unreachable_hosts: [] }));
-  expect(await panel.findByRole("button", { name: "State not known (1)", expanded: false })).toBeTruthy();
+  expect(await panel.findByRole("button", { name: "State not known (1)", expanded: true })).toBeTruthy();
   expect(panel.getByRole("button", { name: "Running (1)", expanded: true })).toBeTruthy();
 });

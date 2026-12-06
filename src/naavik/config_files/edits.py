@@ -28,6 +28,7 @@ import yaml
 
 from naavik.config_files.interpolation import check_no_interpolation
 from naavik.config_files.loading import (
+    INCLUDE_COMPONENTS_KEY,
     INCLUDE_FILE_KEY,
     INCLUDES_KEY,
     SESSIONS_KEY,
@@ -222,11 +223,12 @@ def with_includes(text: bytes, includes: Sequence[str | Mapping]) -> bytes:
     if not includes:
         return text
     writer, document = writing.round_trip(text.decode("utf-8"))
-    written = document.get(INCLUDES_KEY)
+    own = document[SESSIONS_KEY][0] if SESSIONS_KEY in document else document
+    written = own.get(INCLUDES_KEY)
     if isinstance(written, list):
         written.extend(name for name in includes if name not in written)
     else:
-        document.insert(0, INCLUDES_KEY, list(includes))
+        own.insert(0, INCLUDES_KEY, list(includes))
     return writing.dumped(writer, document)
 
 
@@ -311,7 +313,8 @@ def resolve(edit: ConfigEdit, *, reader: ConfigReader | None = None,
     loaded = load_session(edit.base_file, reader=reader, allow_path_placeholders=True)
     problems: list[Problem] = list(_conflicts(edit.sources, loaded.sources))
     if edit.includes:       # read as if the base file included them already
-        reader = PendingFiles(reader, {edit.base_file: with_includes(reader.read(edit.base_file) or b"", edit.includes)})
+        base_path = loaded.sources[0].path
+        reader = PendingFiles(reader, {base_path: with_includes(reader.read(base_path) or b"", edit.includes)})
         try:
             loaded = load_session(edit.base_file, reader=reader, allow_path_placeholders=True)
         except ConfigFileError as error:
@@ -767,18 +770,18 @@ def edited_file_text(edit: ConfigEdit, target: str, *, reader: ConfigReader | No
     result = resolve(edit, reader=reader, owned=())
     if result.problems:
         raise PlanError(list(result.problems))
-    loaded = load_session(edit.base_file, reader=reader, allow_path_placeholders=True)
-    base_path = loaded.sources[0].path
+    base_path = reader.resolve(edit.base_file, None)
+    text = with_includes(reader.read(base_path) or b"", edit.includes)
+    loaded = load_session(base_path, reader=PendingFiles(reader, {base_path: text}), allow_path_placeholders=True)
 
-    text = (reader.read(base_path) or b"").decode("utf-8")
-    yaml_rt, document = writing.round_trip(text)
+    yaml_rt, document = writing.round_trip(text.decode("utf-8"))
     own = document
     if loaded.wrapped:
         own = document[SESSIONS_KEY][0]       # written in the current form
     problems: list[Problem] = []
     for override in overrides_between(loaded.session, result.session):
         try:
-            _apply_to_file(own, loaded.session, result.session, override)
+            _apply_to_file(own, loaded.session, result.session, override, base_path, reader)
         except ValueError as error:
             problems.append(Problem(str(error), ProblemKind.INVALID_VALUE))
     if problems:
@@ -826,15 +829,22 @@ def _check_written(data: bytes, target_path: str, session: dict, reader: ConfigR
                                  "nothing was written")])
 
 
-def _apply_to_file(own, merged: dict, edited: dict, override: Mapping) -> None:
+def _apply_to_file(own, merged: dict, edited: dict, override: Mapping,
+                   file: str, reader: ConfigReader) -> None:
     """Make `override` (an override from the merged base to the edited
     session) in the file's own content `own`: at the place it has in the
     merged session, so a grouped component's change lands in its group."""
     from naavik.config_files import writing
 
     if override.get("remove") is True and "path" not in override:
-        path = framework.find_entry_path(merged, override["component"])
-        _remove_from_file(own, path)
+        component = override["component"]
+        path = framework.find_entry_path(merged, component)
+        includes = own.get(INCLUDES_KEY)
+        replacements = narrowed_includes(includes, file, component, path, reader)
+        if replacements:
+            replace_includes(own, replacements)
+        if _has(own, path) or not replacements:
+            _remove_from_file(own, path)
         return
     target, _ = addresses.parse_address(override, "")
     removing = override.get("remove") is True
@@ -845,6 +855,45 @@ def _apply_to_file(own, merged: dict, edited: dict, override: Mapping) -> None:
         _remove_from_file(own, where)
     else:
         writing.set_in(own, where, edited)
+
+
+def narrowed_includes(includes: Any, file: str, component: str, path: Path,
+                      reader: ConfigReader) -> list[tuple[Any, Any]]:
+    """Replace each direct include that supplies this component, keeping its other entries."""
+    replacements = []
+    for item in (includes if isinstance(includes, list) else ()):
+        selective = isinstance(item, Mapping)
+        name = item[INCLUDE_FILE_KEY] if selective else item
+        values = load_session(reader.resolve(name, file), reader=reader, allow_path_placeholders=True).session
+        given = taken_entries(values, item[INCLUDE_COMPONENTS_KEY]) if selective else values
+        if not _has(given, path):
+            continue
+        others = [name for name in framework.component_names(given) if name != component]
+        if not selective:
+            retained = taken_entries(given, others)
+            extra = [leaf for leaf in _leaves(given) if leaf[:len(path)] != tuple(path) and not _has(retained, leaf)]
+            if extra:
+                names = ", ".join(sorted({str(leaf[0]) for leaf in extra if leaf}))
+                raise ValueError(f"{name} gives {names} besides components, which an include "
+                                 f"taking some of its components cannot keep; keep {component} in this session instead")
+        replacements.append((item, {INCLUDE_FILE_KEY: name, INCLUDE_COMPONENTS_KEY: others} if others else None))
+    return replacements
+
+
+def replace_includes(own, replacements: Sequence[tuple[Any, Any]]) -> None:
+    """Replace include entries in place, retaining the other entries and their order."""
+    includes = own.get(INCLUDES_KEY)
+    if not replacements or not isinstance(includes, list):
+        return
+    for item, replacement in replacements:
+        if item in includes:
+            index = includes.index(item)
+            if replacement is None:
+                del includes[index]
+            else:
+                includes[index] = replacement
+    if not includes:
+        del own[INCLUDES_KEY]
 
 
 def _remove_from_file(own, path: Path) -> None:

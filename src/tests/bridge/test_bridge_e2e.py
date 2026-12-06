@@ -309,6 +309,23 @@ def test_checkpoint_imports_and_shared_component_edits_in_the_canvas(bridge_repo
         "  model: {checkpoint: runs/missing, instance_name: teacher}\n",
     )
 
+    (root / "canvas_components.py").write_text(
+        "from naavik.components import Resource, resource\n"
+        "@resource('canvas_resource')\n"
+        "class CanvasResource(Resource):\n"
+        "    def setup(self, session): pass\n"
+        "    def teardown(self, session): pass\n"
+    )
+    (root / "shared-components" / "whole.yaml").write_text("canvas_resource#keep: {}\ncanvas_resource#remove: {}\n")
+    (root / "shared-components" / "selective.yaml").write_text("canvas_resource#other: {}\n")
+    (root / "shared-mix.yaml").write_text(
+        "includes:\n"
+        "  - shared-components/whole.yaml\n"
+        "  - {file: shared-components/selective.yaml, components: ['canvas_resource#other']}\n"
+        "session_config: {rng_seed: 0, sessions_dir: runs, max_iterations: 2, device: cpu, "
+        "components_package: canvas_components}\n"
+    )
+
     run_flows(root, "component-canvas.spec.ts")
     assert (root / "shared-components" / "periodic.yaml").read_text() == (
         "# Keep this comment\ntimer: {call_every: 12}\n"

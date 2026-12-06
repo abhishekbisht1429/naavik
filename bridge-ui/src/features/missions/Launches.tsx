@@ -119,19 +119,14 @@ function CompactLaunches({ launches, live, asking }: LaunchRows) {
 
 function GlobalLaunches({ launches, live, asking }: LaunchRows) {
   const groups = byState(launches, live).map(([state, rows]) => ({ state, rows, value: encodeURIComponent(state) }));
-  // Track closures so states that appear during polling open by default.
-  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
-  const opened = groups.map(({ value }) => value).filter((value) => !collapsed.has(value));
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
+  const opened = groups.filter(({ state, value }) => choices[value] ?? state === "Running").map(({ value }) => value);
   const onChange = (next: string[]) => {
     const expanded = new Set(next);
-    setCollapsed((previous) => {
-      const closed = new Set(previous);
-      for (const { value } of groups) {
-        if (expanded.has(value)) closed.delete(value);
-        else closed.add(value);
-      }
-      return closed;
-    });
+    setChoices((previous) => ({
+      ...previous,
+      ...Object.fromEntries(groups.map(({ value }) => [value, expanded.has(value)])),
+    }));
   };
   return (
     <Accordion multiple value={opened} onChange={onChange} order={5} transitionDuration={0}>

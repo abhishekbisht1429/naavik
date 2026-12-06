@@ -458,7 +458,8 @@ def _place(edit: SessionEdit, index: int, change: SessionChange, resolved, graph
     if change.scope not in SCOPES:
         raise refused(f"scope must be one of {', '.join(SCOPES)}; got {change.scope!r}")
     removing = change.override.get("remove") is True
-    if removing and "path" not in change.override and isinstance(change.override.get("component"), str):
+    whole_component = removing and "path" not in change.override and isinstance(change.override.get("component"), str)
+    if whole_component:
         # A whole component (`edits`' `{component, remove: true}`).
         described = change.override["component"]
         concrete = framework.find_entry_path(resolved.session, described)
@@ -468,11 +469,15 @@ def _place(edit: SessionEdit, index: int, change: SessionChange, resolved, graph
             raise _Refused(Problem("; ".join(found), ProblemKind.INVALID_VALUE, where))
         described = target.describe()
         concrete = addresses.concrete_path(resolved.session, target)
+        component = _component_at(concrete)
+        whole_component = (removing and component is not None
+                           and framework.is_listed_component(resolved.session, component)
+                           and concrete == framework.find_entry_path(resolved.session, component))
     files = sorted({origin.file for path, origin in resolved.origins.items()
                     if concrete is not None and path[:len(concrete)] == tuple(concrete)})
     included = [file for file in files if file != edit.session_file]
     if change.scope == THIS_SESSION:
-        if removing and included:
+        if removing and included and not whole_component:
             raise refused(
                 f"{described} is set by {', '.join(included)}, which this session "
                 "includes; a session's own file cannot remove what it includes. Remove it "
@@ -597,7 +602,7 @@ def _place_move(edit: SessionEdit, index: int, change, resolved, graph, reader) 
 
     from naavik.config_files.campaigns import campaign_folder, campaign_of
     from naavik.config_files import writing
-    from naavik.config_files.edits import _at, _has, _leaves, _taken_parts
+    from naavik.config_files.edits import _at, _has, _leaves, _taken_parts, narrowed_includes
     from naavik.config_files.loading import (
         INCLUDE_COMPONENTS_KEY,
         INCLUDE_FILE_KEY,
@@ -651,24 +656,10 @@ def _place_move(edit: SessionEdit, index: int, change, resolved, graph, reader) 
         if not included:
             raise refused(f"{change.entry} is set by this session's own file only already")
         written = top.get(INCLUDES_KEY) if isinstance(top, Mapping) else None
-        replaced = []
-        for item in (written if isinstance(written, list) else ()):
-            selective = isinstance(item, Mapping)
-            name = item[INCLUDE_FILE_KEY] if selective else item
-            values = load_session(reader.resolve(name, edit.session_file), reader=reader,
-                                  allow_path_placeholders=True).session
-            given = taken_entries(values, item[INCLUDE_COMPONENTS_KEY]) if selective else values
-            if not _has(given, entry_path):
-                continue
-            others = [component for component in framework.component_names(given) if component != change.entry]
-            if not selective:
-                rest, kept = _without_entry(given, entry_path), taken_entries(given, others)
-                if kept != rest:
-                    extra = sorted(str(key) for key in rest if key not in kept)
-                    raise refused(f"{name} gives {', '.join(extra)} besides components, which an include "
-                                  f"taking some of its components cannot keep; keep {change.entry} in this "
-                                  "session instead")
-            replaced.append((item, {INCLUDE_FILE_KEY: name, INCLUDE_COMPONENTS_KEY: others} if others else None))
+        try:
+            replaced = narrowed_includes(written, edit.session_file, change.entry, tuple(entry_path), reader)
+        except ValueError as error:
+            raise refused(str(error)) from None
         return _Move(PlacedChange(index, change, edit.session_file, ()), tuple(entry_path),
                      value=_at(resolved.session, entry_path), replaced_includes=tuple(replaced))
 
@@ -824,6 +815,7 @@ def _moved(edit: SessionEdit, moves: Sequence[_Move], would_write: Mapping[str, 
     """The session file with every move made (on top of what the plan
     writes there already), and each new fragment."""
     from naavik.config_files import writing
+    from naavik.config_files.edits import replace_includes
     from naavik.config_files.loading import INCLUDES_KEY
 
     session = edit.session_file
@@ -851,17 +843,7 @@ def _moved(edit: SessionEdit, moves: Sequence[_Move], would_write: Mapping[str, 
             for key in reversed(move.entry_path):
                 nested = {key: nested}
             writing.set_in(document, move.entry_path, nested)
-            includes = document.get(INCLUDES_KEY)
-            if move.replaced_includes and isinstance(includes, list):
-                for item, replacement in move.replaced_includes:
-                    if item in includes:
-                        at = includes.index(item)
-                        if replacement is None:
-                            del includes[at]
-                        else:
-                            includes[at] = replacement
-                if not includes:
-                    del document[INCLUDES_KEY]
+            replace_includes(document, move.replaced_includes)
     files[session] = writing.dumped(writer, document)
     return files
 

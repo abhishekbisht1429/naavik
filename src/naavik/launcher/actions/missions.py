@@ -417,7 +417,7 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
                             gpus: int | None = None, walltime: str | None = None,
                             fresh_env: bool = False, cancellation: Cancellation | None = None,
                             override_entries: Sequence[Mapping] = (), fetch_here: bool = True,
-                            after: Sequence[str] = ()):
+                            after: Sequence[str] = (), engine_options: Sequence[str] = ()):
     """A session file as a mission of one experiment, built from its
     repository's project file: (CompiledMission, host profile).
     `override_entries`: overrides as a recipe holds them, after
@@ -444,7 +444,7 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     manifest = quick_run.run_manifest(
         config=relative, project=PROJECT_FILE, run_defaults=project.run_defaults,
         overrides=list(overrides), note=note, gpus=gpus, walltime=walltime,
-        override_entries=list(override_entries), after=list(after))
+        override_entries=override_entries, after=after, engine_options=engine_options)
     label = f"{SESSION_LAUNCH_LABEL}{relative}"
     compiled = compile_plan(
         manifest_path=label, repository=repository, profile=profile,
@@ -519,7 +519,7 @@ def prepare_session_launch(session_file: Path, selection: HostSelection, *, fact
                            report: Reporter, override_entries: Sequence[Mapping] = (),
                            note: str | None = None, gpus: int | None = None,
                            walltime: str | None = None, fresh_env: bool = False,
-                           fetch_here: bool = True) -> LaunchPlan:
+                           fetch_here: bool = True, engine_options: Sequence[str] = ()) -> LaunchPlan:
     """What launching a session file (with `override_entries`, as a recipe
     holds them) as a mission of one experiment would do: compiled with
     every check, nothing staged (`compile_session_mission`)."""
@@ -527,7 +527,7 @@ def prepare_session_launch(session_file: Path, selection: HostSelection, *, fact
         mission, profile = compile_session_mission(
             session_file, selection, facts_for=facts_for, report=report, note=note, gpus=gpus,
             walltime=walltime, fresh_env=fresh_env, override_entries=override_entries,
-            fetch_here=fetch_here)
+            fetch_here=fetch_here, engine_options=engine_options)
         return LaunchPlan(mission, profile, again=prepare)
 
     return prepare(report)

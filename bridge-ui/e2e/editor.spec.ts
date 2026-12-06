@@ -82,6 +82,29 @@ test("a session file is edited, checked, launched and its mission followed", asy
   await expect(drawer.getByRole("alert").filter({ hasText: "It did" })).toContainText(/attempt 2: 1 experiments resubmitted/);
 });
 
+test("session launch validates engine parameters and sends explicit overrides for preparation", async ({ page }) => {
+  await open(page, `/sessions/${sessionFile}`);
+  await page.getByRole("button", { name: "Launch", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Launch with" });
+  await dialog.getByText("Engine parameters", { exact: true }).click();
+  const heartbeat = dialog.getByLabel("Heartbeat timeout");
+  const poll = dialog.getByLabel("Stop sync poll interval");
+  await expect(heartbeat).toHaveAttribute("placeholder", "30");
+  await poll.fill("0");
+  await expect(dialog.getByText("Enter a number greater than zero.")).toBeVisible();
+  const next = dialog.getByRole("button", { name: "Continue" });
+  await expect(next).toBeDisabled();
+  await poll.fill("");
+  await heartbeat.fill("45");
+
+  const prepared = page.waitForResponse((response) => response.url().endsWith("/operations/launch/prepare"));
+  await next.click();
+  const response = await prepared;
+  expect(response.ok(), await response.text()).toBeTruthy();
+  expect(response.request().postDataJSON().engine_options).toEqual(["--heartbeat-timeout=45"]);
+  await expect(page.getByRole("dialog", { name: "Launch", exact: true })).toBeVisible();
+});
+
 test("a session opens as its canvas, drawn under the bridge's policy, and a component opens from it", async ({ page }) => {
   const errors: string[] = [];
   page.on("console", (message) => {

@@ -54,4 +54,14 @@ test("a mission file is built from a session file, previewed and saved", async (
   expect(await yaml.evaluate((item) => item.compareDocumentPosition(
     [...document.querySelectorAll("h5")].find((heading) => heading.textContent?.startsWith("Launch preview"))!,
   ) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+
+  const code = page.getByRole("combobox", { name: "Code override for this launch" });
+  await code.click();
+  await page.getByRole("option", { name: "the working tree, as a snapshot", exact: true }).click();
+  await page.getByRole("button", { name: "Remember choices" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Choices remembered" })).toBeVisible();
+  await page.goto(new URL("/mission-files/missions/base.yaml", address).toString());
+  await expect(code).toHaveValue("the working tree, as a snapshot");
+  await page.getByText("Mission YAML", { exact: true }).click();
+  await expect(yaml.locator("pre")).toContainText(/code_to_run:\s+commit:/);
 });

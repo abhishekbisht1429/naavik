@@ -542,6 +542,7 @@ function Area({ data }: NodeProps<Node<Data>>) {
     <div
       role="group"
       aria-label={node.label}
+      title={node.origin}
       style={{
         width: "100%",
         height: "100%",
@@ -727,7 +728,7 @@ function edgeOf(edge: CanvasEdge, lit: boolean, faded: boolean, placed: RoutedWi
  * for a role nothing fills), solid when wired here, dashed when filled as
  * the session says. */
 /** Where a node was moved to (in its parent); a frame or area made larger, its size too. */
-type Placed = { x: number; y: number; width?: number; height?: number };
+type Placed = { x: number; y: number; width?: number; height?: number; parent?: string };
 
 /** How far above the frames round a consumer a dependency added for it goes. */
 const ABOVE = 40;
@@ -737,7 +738,8 @@ const INSET = { side: 10, top: 30 };
 /** Whether a node is where the layout puts it: the steps, their ribbon, and what is inside the iteration's outermost
  * frame, which is dragged as one. */
 const fixed = (node: CanvasNode) =>
-  node.kind === "step" || node.kind === "run-order" || (node.parent !== undefined && !node.parent.startsWith("panel-"));
+  node.kind === "step" || node.kind === "run-order" ||
+  (node.parent !== undefined && (node.kind === "panel" || !node.parent.startsWith("panel-")));
 
 /** Where `added`, a dependency just added for `consumer`, is drawn (in its
  * parent, as `Placed`): above the outermost frame or area round the
@@ -805,11 +807,21 @@ function readMoved(session: string): Moved {
  * empty panel, or one as laid out, stays as laid out. */
 export function fittedPanels(nodes: CanvasNode[], moved: Moved): Map<string, { shift: { x: number; y: number }; width: number; height: number }> {
   const fitted = new Map<string, { shift: { x: number; y: number }; width: number; height: number }>();
-  for (const panel of nodes.filter((node) => node.kind === "panel")) {
+  for (const panel of nodes.filter((node) => node.kind === "panel").reverse()) {
     const inside = nodes.filter((node) => node.parent === panel.id);
     if (inside.length === 0) continue;
     const laid = inside.map((node) => ({ x: node.x - panel.x, y: node.y - panel.y, width: node.width, height: node.height }));
-    const now = inside.map((node, at) => ({ ...laid[at]!, ...(moved[node.id] ? { x: moved[node.id]!.x, y: moved[node.id]!.y } : {}) }));
+    const now = inside.map((node, index) => {
+      const original = laid[index]!;
+      const placed = moved[node.id] ?? original;
+      const fit = fitted.get(node.id);
+      return {
+        x: placed.x + (fit?.shift.x ?? 0),
+        y: placed.y + (fit?.shift.y ?? 0),
+        width: fit?.width ?? original.width,
+        height: fit?.height ?? original.height,
+      };
+    });
     const bounds = (boxes: typeof laid) => ({
       left: Math.min(...boxes.map((box) => box.x)), top: Math.min(...boxes.map((box) => box.y)),
       right: Math.max(...boxes.map((box) => box.x + box.width)), bottom: Math.max(...boxes.map((box) => box.y + box.height)),
@@ -845,7 +857,7 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       parentId: parent?.id,
       // In a panel: never past its left or top; dragged (`onNodeDragStart`), it grows the panel as it goes.
       extent: parent && !fixed(node) ? [[2, INSET.top - 4], [Infinity, Infinity]] : undefined,
-      position: fit ? { x: at.x + fit.shift.x, y: at.y + fit.shift.y } : { x: at.x - back.x, y: at.y - back.y },
+      position: { x: at.x + (fit?.shift.x ?? 0) - back.x, y: at.y + (fit?.shift.y ?? 0) - back.y },
       data: { node, onOpen, ...(fit ? { shift: fit.shift } : {}) },
       // A panel as large as what is in it; a frame or tier keeps the size it was made (never below its laid-out one).
       width: fit ? fit.width : Math.max(node.width, placed?.width ?? 0),
@@ -855,7 +867,7 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       ...(fixed(node) ? { draggable: false } : {}),
       // The run order ribbon: under the cards it cuts.
       ...(node.kind === "run-order" ? { selectable: false } : {}),
-      zIndex: area ? 0 : node.kind === "run-order" ? 5 : 10,
+      zIndex: area ? (node.kind === "panel" && node.parent ? 1 : 0) : node.kind === "run-order" ? 5 : 10,
     };
     if (node.kind !== "run-order") return [item];
     const glow = { ...item, id: GLOW, type: "glow", zIndex: GLOW_LEVEL, focusable: false, style: { pointerEvents: "none" as const } };
@@ -940,6 +952,8 @@ export default function SessionCanvas({
     return Object.fromEntries(Object.entries(kept).flatMap(([id, placed]) => {
       const node = byId.get(id);
       if (!node || fixed(node)) return [];
+      const parent = node.parent ? byId.get(node.parent) : undefined;
+      if ((placed.parent || (parent?.kind === "panel" && parent.parent)) && placed.parent !== node.parent) return [];
       return [[id, node.kind === "panel" ? placed : { x: placed.x, y: placed.y }]];
     })) as Moved;
   }, [kept, nodes]);
@@ -998,7 +1012,8 @@ export default function SessionCanvas({
         const own = shiftOf(each.id);
         const parent = shiftOf(each.parentId);
         // Moved, a panel keeps its size.
-        next[each.id] = { ...next[each.id], x: each.position.x - own.x + parent.x, y: each.position.y - own.y + parent.y };
+        next[each.id] = { ...next[each.id], parent: each.parentId,
+          x: each.position.x - own.x + parent.x, y: each.position.y - own.y + parent.y };
       }
       return next;
       });

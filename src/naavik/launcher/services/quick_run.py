@@ -59,7 +59,8 @@ def experiment_name(config: str) -> str:
 
 def run_manifest(*, config: str, project: str, run_defaults, overrides: list[str],
                  note: str | None, gpus: int | None, walltime: str | None,
-                 override_entries: Sequence[Mapping] = (), after: Sequence[str] = ()) -> dict:
+                 override_entries: Sequence[Mapping] = (), after: Sequence[str] = (),
+                 engine_options: Sequence[str] = ()) -> dict:
     """The mission file of `naavik run`, in the current names
     (repository-relative `config` and `project`). `overrides` are as the
     command line writes them; `override_entries` already as a recipe holds
@@ -77,6 +78,8 @@ def run_manifest(*, config: str, project: str, run_defaults, overrides: list[str
         job["max_parallel_experiments"] = run_defaults.max_parallel
     manifest = {"format_version": 1, "name": experiment_name(config), "project_file": project,
                 "base": {"config_file": config}, "jobs": {GROUP: job}}
+    if engine_options:
+        manifest["base"]["engine_options"] = list(engine_options)
     if note:
         manifest["note"] = note
     if after:

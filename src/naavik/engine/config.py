@@ -19,6 +19,7 @@ from naavik.components.config import (
     reject_legacy_components_entry,
 )
 from naavik.engine.topology import TOPOLOGY_KEYS
+from naavik.engine_options import ENGINE_OPTION_DEFAULTS
 from naavik.session.checkpoint_format import (
     CheckpointFormatError,
     is_checkpoint,
@@ -132,11 +133,11 @@ class Configurator:
             action="store_true",
             help="Wait for worker processes using joins without monitoring",
         )
-        self._parser.add_argument("--heartbeat-timeout", type=float, default=30.0)
+        self._parser.add_argument("--heartbeat-timeout", type=float, default=ENGINE_OPTION_DEFAULTS["--heartbeat-timeout"])
         self._parser.add_argument(
             "--stop-sync-grace-period",
             type=self._non_negative_finite_float,
-            default=0.01,
+            default=ENGINE_OPTION_DEFAULTS["--stop-sync-grace-period"],
             help=(
                 "Seconds to poll a DDP stop collective before sleeping"
             ),
@@ -144,7 +145,7 @@ class Configurator:
         self._parser.add_argument(
             "--stop-sync-poll-interval",
             type=self._positive_finite_float,
-            default=0.005,
+            default=ENGINE_OPTION_DEFAULTS["--stop-sync-poll-interval"],
             help=(
                 "Seconds to sleep between DDP stop-collective polls after "
                 "the grace period"
@@ -153,7 +154,7 @@ class Configurator:
         self._parser.add_argument(
             "--process_timeout_on_join",
             type=float,
-            default=30.0,
+            default=ENGINE_OPTION_DEFAULTS["--process_timeout_on_join"],
         )
 
         self._args = self._parser.parse_args(argv)

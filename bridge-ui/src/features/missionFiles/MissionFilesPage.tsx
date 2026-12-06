@@ -22,6 +22,7 @@ import { newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
 import { OperationAction } from "../operations/OperationAction";
 import { CODE } from "../sessions/LaunchSession";
+import { keepMissionChoices, readMissionChoices } from "../sessions/launchChoices";
 import { AdvancedFields, JobFields, MissionFields, RecipeSessions, ResourceFields, SavedCodeSettings } from "./MissionParts";
 import {
   addressKey,
@@ -353,11 +354,19 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   );
   // undefined: none picked yet (the suggested host when listed, else the default).
   const [picked, setHost] = useState<string | null | undefined>(undefined);
+  const [pickedCode, setCodeFrom] = useState<keyof typeof CODE | null | undefined>(undefined);
+  const [remembered, setRemembered] = useState<string | null>(null);
+  const [rememberFailed, setRememberFailed] = useState(false);
+  const repository = useDomain("/api/v1/meta", {}, { staleTime: Infinity }).data?.repository;
+  const kept = useMemo(() => repository && openedPath ? readMissionChoices(repository, openedPath) : null, [repository, openedPath]);
   const change: Change = (step) => setMission((current) => step(current));
   const hosts = useDomain("/api/v1/hosts", {});
   const hostNames = (hosts.data?.items ?? []).map((item) => item.name);
   const suggestionListed = suggestedHost !== null && hostNames.includes(suggestedHost);
-  const host = picked !== undefined ? picked : suggestionListed ? suggestedHost : null;
+  const rememberedHost = kept?.host && hostNames.includes(kept.host) ? kept.host : null;
+  const host = picked !== undefined ? picked : rememberedHost ?? (suggestionListed ? suggestedHost : null);
+  const codeFrom = pickedCode !== undefined ? pickedCode : kept?.code_from ?? null;
+  const choiceKey = JSON.stringify([path, host, codeFrom]);
   const baseFile = baseFileOf(mission);
   const addresses = useDomain(
     "/api/v1/session-addresses/{path}",
@@ -373,8 +382,6 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   const scheduler = host === null ? defaults.data?.scheduler : hosts.data?.items.find((item) => item.name === host)?.scheduler;
   const slurm = scheduler ? scheduler === "slurm" : null;
   const places = useMemo(() => (addresses.data?.places ?? []).map((place) => place.address), [addresses.data]);
-  // Null: as `code_to_run` says.
-  const [codeFrom, setCodeFrom] = useState<keyof typeof CODE | null>(null);
   const [showMigration, setShowMigration] = useState(false);
   const draft = useMemo(
     () => ({
@@ -453,7 +460,19 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
             value={codeFrom}
             onChange={(value) => setCodeFrom(value as keyof typeof CODE | null)}
           />
+          <Button variant="default" disabled={!repository || saved?.path !== path} onClick={() => {
+            if (!repository) return;
+            try {
+              keepMissionChoices(repository, path, { host, code_from: codeFrom });
+              setRemembered(choiceKey);
+              setRememberFailed(false);
+            } catch {
+              setRememberFailed(true);
+            }
+          }}>Remember choices</Button>
         </Group>
+        {rememberFailed ? <Text role="status" size="sm" c="red">This browser could not remember the choices.</Text>
+          : remembered === choiceKey && <Text role="status" size="sm">Choices remembered in this browser.</Text>}
         <details onToggle={(event) => setShowMigration(event.currentTarget.open)}>
           <summary>Preview dataset migration</summary>
           {showMigration && settled.preview_data_migration && (

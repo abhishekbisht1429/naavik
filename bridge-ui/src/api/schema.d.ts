@@ -3267,6 +3267,10 @@ export interface components {
             gpu_pool: string | null;
             /** Refused */
             refused: string | null;
+            /** Engine Options */
+            engine_options: {
+                [key: string]: number;
+            };
         };
         /**
          * LaunchDone
@@ -3328,6 +3332,11 @@ export interface components {
             fresh_env?: boolean;
             /** Code From */
             code_from?: ("commit" | "working_tree") | null;
+            /**
+             * Engine Options
+             * @default []
+             */
+            engine_options?: string[];
         };
         /**
          * LaunchSummary
@@ -3390,6 +3399,7 @@ export interface components {
         };
         /** ListNode */
         ListNode: {
+            origin?: components["schemas"]["ValueOrigin"] | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -3407,6 +3417,7 @@ export interface components {
         };
         /** MappingNode */
         MappingNode: {
+            origin?: components["schemas"]["ValueOrigin"] | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}

@@ -66,3 +66,58 @@ def test_a_component_taken_from_a_shared_file_stops_being_taken_from_it(api, rep
     written = yaml.safe_load((repository / "configs/a.yaml").read_text())
     assert written["includes"] == [{"file": "../shared-components/hooks.yaml", "components": ["metrics_recorder"]}]
     assert written["checkpointer"] == {"checkpoint_every": 10}
+
+
+@pytest.mark.parametrize("whole_first", [True, False])
+def test_saving_a_draft_preserves_both_include_forms(api, repository, whole_first):
+    (repository / "shared-components/timer.yaml").write_text("timer: {call_every: 4}\n")
+    whole = "shared-components/timer.yaml"
+    selective = {"file": "shared-components/hooks.yaml", "components": ["metrics_recorder"]}
+    includes = [whole, selective] if whole_first else [selective, whole]
+    (repository / "configs/a.yaml").write_text(SETTINGS)
+    started = _started(api, "configs/a.yaml")
+
+    saved = api.post("/api/v1/configs", json={
+        "target": "configs/copy.yaml",
+        "edit": {"base_file": "configs/a.yaml", "sources": started["sources"], "includes": includes},
+    })
+
+    assert saved.status_code == 201, saved.text
+    copy = yaml.safe_load((repository / "configs/copy.yaml").read_text())
+    expected_whole = f"../{whole}"
+    expected_selective = {**selective, "file": f"../{selective['file']}"}
+    assert copy["includes"] == ([expected_whole, expected_selective] if whole_first else
+                                [expected_selective, expected_whole])
+    reopened = api.get("/api/v1/configs/configs/copy.yaml")
+    assert reopened.status_code == 200, reopened.text
+    assert {item["instance"] for item in reopened.json()["components"]} == {"timer", "metrics_recorder"}
+
+
+def test_removing_shared_components_narrows_only_their_include(api, repository):
+    (repository / "shared-components/timer.yaml").write_text("timer: {call_every: 4}\n")
+    (repository / "shared-components/logger.yaml").write_text("logger: {}\n")
+    file = repository / "configs/a.yaml"
+    file.write_text("includes:\n"
+                    "  - ../shared-components/hooks.yaml\n"
+                    "  - {file: ../shared-components/timer.yaml, components: [timer]}\n"
+                    "  - ../shared-components/logger.yaml\n" + SETTINGS
+                    + "checkpointer: {checkpoint_every: 4}\n")
+    timer = {"file": "../shared-components/timer.yaml", "components": ["timer"]}
+    logger = "../shared-components/logger.yaml"
+
+    def remove(name):
+        saved = api.post("/api/v1/session-edits", json={
+            **_started(api, "configs/a.yaml"), "allow_invalid_sessions": True,
+            "changes": [{"override": {"path": name, "remove": True}, "scope": "this_session"}],
+        })
+        assert saved.status_code == 201, saved.text
+        reopened = api.get("/api/v1/configs/configs/a.yaml")
+        assert reopened.status_code == 200, reopened.text
+        assert name not in {item["instance"] for item in reopened.json()["components"]}
+        return yaml.safe_load(file.read_text())
+
+    after_one = remove("checkpointer")
+    assert "checkpointer" not in after_one
+    assert after_one["includes"] == [
+        {"file": "../shared-components/hooks.yaml", "components": ["metrics_recorder"]}, timer, logger]
+    assert remove("metrics_recorder")["includes"] == [timer, logger]

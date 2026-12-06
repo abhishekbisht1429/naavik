@@ -15,13 +15,14 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from naavik.bridge.api.errors import ApiError, ErrorProblem
 from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.paths import ConfinedFiles, confined
 from naavik.bridge.api.v1.routing import FromDomain, Reading, Reported, domain_route
 from naavik.config_files import edits
+from naavik.engine_options import ENGINE_OPTION_DEFAULTS
 
 #: How a launch takes the code (`naavik launch --code-from`): the commit
 #: made, or the working tree as a snapshot commit on HEAD.
@@ -87,12 +88,19 @@ class MappingEntry(ApiModel):
     node: ConfigNode
 
 
-class MappingNode(ApiModel):
+class CollectionNode(ApiModel):
+    """An empty collection has its own origin. Other collections get theirs from their contents."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=False)
+    origin: ValueOrigin | None = None
+
+
+class MappingNode(CollectionNode):
     kind: Literal["mapping"] = "mapping"
     entries: list[MappingEntry]
 
 
-class ListNode(ApiModel):
+class ListNode(CollectionNode):
     kind: Literal["list"] = "list"
     items: list[ConfigNode]
 
@@ -104,15 +112,16 @@ ListNode.model_rebuild()
 
 def _tree(resolved: edits.ResolvedEdit, root: Path):
     def node(value: Any, path: tuple) -> Any:
+        source = resolved.origins.get(path)
+        origin = None if source is None else ValueOrigin(
+            kind=source.kind, file=_shown(source.file, root), override=source.override)
         if isinstance(value, dict):
             return MappingNode(entries=[MappingEntry(key=str(key), node=node(item, (*path, key)))
-                                        for key, item in value.items()])
+                                        for key, item in value.items()], origin=origin)
         if isinstance(value, list):
-            return ListNode(items=[node(item, (*path, index)) for index, item in enumerate(value)])
+            return ListNode(items=[node(item, (*path, index)) for index, item in enumerate(value)], origin=origin)
         text = resolved.texts.get(path) or edits.scalar_text(value)
-        origin = resolved.origins.get(path)
-        return ScalarNode(text=text.text, tag=text.tag, origin=None if origin is None else ValueOrigin(
-            kind=origin.kind, file=_shown(origin.file, root), override=origin.override))
+        return ScalarNode(text=text.text, tag=text.tag, origin=origin)
 
     return node(resolved.session, ())
 
@@ -277,6 +286,7 @@ class LaunchDefaults(Reported):
     gpu_pool: str | None
     #: Why the host takes no session as it is (a mission file is needed).
     refused: str | None
+    engine_options: dict[str, float] = Field(default_factory=ENGINE_OPTION_DEFAULTS.copy)
 
 
 @domain_route(router, "/launch-defaults/{path:path}", LaunchDefaults)
@@ -473,10 +483,15 @@ def checked_edit(edit: Edit, root: Path) -> edits.ConfigEdit:
     """`edit` in the domain's terms, refused unless it applies as its files
     are now, inside the repository (`edits.resolve_or_refuse`)."""
     domain = edit.domain(root)
-    edits.resolve_or_refuse(domain, reader=ConfinedFiles([root]))
-    return domain
-
-
+    reader = ConfinedFiles([root])
+    resolved = edits.resolve_or_refuse(domain, reader=reader)
+    if not domain.includes:
+        return domain
+    # The compiler launches the saved base with recipe overrides. Carry the
+    # draft includes in those overrides so the launch matches its canvas.
+    base = edits.ConfigEdit(domain.base_file, domain.sources)
+    saved = edits.resolve_or_refuse(base, reader=reader)
+    return base.with_overrides(edits.overrides_between(saved.session, resolved.session))
 
 
 class LaunchRequest(ApiModel):
@@ -497,6 +512,7 @@ class LaunchRequest(ApiModel):
     walltime: str | None = None
     fresh_env: bool = False
     code_from: CodeFrom | None = None
+    engine_options: list[str] = []
 
     @model_validator(mode="after")
     def _one_subject(self) -> "LaunchRequest":
@@ -507,6 +523,14 @@ class LaunchRequest(ApiModel):
         if self.mission_file is not None and any(
                 value is not None for value in (self.note, self.gpus, self.walltime)):
             raise ValueError("'note', 'gpus' and 'walltime' are an edit's; a mission file sets its own")
+        if self.engine_options:
+            if self.mission_file is not None:
+                raise ValueError("'engine_options' belong in the mission file for a mission launch")
+            from naavik.launcher.config.topology import parse_engine_options
+
+            _, problems = parse_engine_options(tuple(self.engine_options))
+            if problems:
+                raise ValueError("; ".join(problems))
         return self
 
 
@@ -528,7 +552,8 @@ def prepare_launch(request: LaunchRequest, root: Path, report, *, fetch_here: bo
     return prepare_session_launch(
         Path(edit.base_file), HostSelection(host=request.host, code_from=request.code_from), facts_for=WorkstationFacts,
         report=report, override_entries=edit.overrides, note=request.note, gpus=request.gpus,
-        walltime=request.walltime, fresh_env=request.fresh_env, fetch_here=fetch_here)
+        walltime=request.walltime, fresh_env=request.fresh_env, fetch_here=fetch_here,
+        engine_options=request.engine_options)
 
 
 class Checked(ApiModel):

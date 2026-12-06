@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 
+from naavik.engine_options import ENGINE_OPTION_DEFAULTS
 from naavik.launcher import framework
 from naavik.launcher.config.schema import WHOLE_POOL, Resources
 
@@ -14,13 +15,8 @@ from naavik.launcher.config.schema import WHOLE_POOL, Resources
 #: `--override` would make the task run something other than its config,
 #: `--debug` bypasses the supervision loop that handles interrupts, and
 #: argparse prefix abbreviations would hide either.
-ENGINE_OPTIONS = (
-    "--heartbeat-timeout",
-    "--stop-sync-grace-period",
-    "--stop-sync-poll-interval",
-    "--process_timeout_on_join",
-)
-DEFAULT_PROCESS_TIMEOUT_ON_JOIN = 30.0
+ENGINE_OPTIONS = tuple(ENGINE_OPTION_DEFAULTS)
+DEFAULT_PROCESS_TIMEOUT_ON_JOIN = ENGINE_OPTION_DEFAULTS["--process_timeout_on_join"]
 
 
 def check_topology(session: Mapping, resources: Resources, pool: int | None = None) -> list[str]:
@@ -155,6 +151,8 @@ def parse_engine_options(options: tuple[str, ...]) -> tuple[float, list[str]]:
                 f"training.engine_options: '{name}' needs a finite "
                 f"non-negative number; got {value!r}"
             )
+        elif name == "--stop-sync-poll-interval" and number == 0:
+            problems.append(f"training.engine_options: '{name}' needs a positive number; got {value!r}")
         elif name == "--process_timeout_on_join":
             timeout = number
     return timeout, problems

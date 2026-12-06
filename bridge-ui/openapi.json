@@ -8823,6 +8823,13 @@
               }
             ],
             "title": "Refused"
+          },
+          "engine_options": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Engine Options"
           }
         },
         "type": "object",
@@ -8837,7 +8844,8 @@
           "cpus",
           "memory",
           "gpu_pool",
-          "refused"
+          "refused",
+          "engine_options"
         ],
         "title": "LaunchDefaults",
         "description": "What launching a session runs with where nothing is chosen\n(`actions.missions.SessionLaunchDefaults`)."
@@ -8995,6 +9003,14 @@
               }
             ],
             "title": "Code From"
+          },
+          "engine_options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Engine Options",
+            "default": []
           }
         },
         "type": "object",
@@ -9153,6 +9169,16 @@
       },
       "ListNode": {
         "properties": {
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "type": "string",
             "const": "list",
@@ -9187,7 +9213,6 @@
         },
         "type": "object",
         "required": [
-          "kind",
           "items"
         ],
         "title": "ListNode"
@@ -9230,6 +9255,16 @@
       },
       "MappingNode": {
         "properties": {
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "type": "string",
             "const": "mapping",
@@ -9246,7 +9281,6 @@
         },
         "type": "object",
         "required": [
-          "kind",
           "entries"
         ],
         "title": "MappingNode"

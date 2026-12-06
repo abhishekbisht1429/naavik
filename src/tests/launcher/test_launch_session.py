@@ -335,3 +335,19 @@ def test_overrides_as_a_recipe_holds_them_come_after_the_command_lines():
     (recipe,) = manifest["jobs"]["run"]["recipes"]
     assert recipe["overrides"] == [{"path": "session_config.max_iterations", "value": 5},
                                    {"path": "model", "remove": True}]
+
+
+def test_engine_options_are_in_the_prepared_session_launch(tmp_path, here):
+    from naavik.launcher.__main__ import WorkstationFacts
+    from naavik.launcher.actions.hosts import HostSelection
+    from naavik.launcher.actions.missions import prepare_session_launch
+    from naavik.launcher.actions.reporting import RecordingReporter
+
+    root = project(tmp_path)
+    options = ("--heartbeat-timeout=45", "--process_timeout_on_join=6")
+    prepared = prepare_session_launch(
+        root / "configs/model/base.yaml", HostSelection(here), facts_for=WorkstationFacts,
+        report=RecordingReporter(), fetch_here=False, engine_options=options,
+    )
+
+    assert prepared.mission.plan.engine_options == options

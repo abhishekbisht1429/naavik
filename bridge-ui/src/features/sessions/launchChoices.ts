@@ -14,11 +14,26 @@ export interface LaunchChoices {
 export const NO_CHOICES: LaunchChoices = { host: null, gpus: null, walltime: null, code_from: null, fresh_env: false };
 
 const keyOf = (repository: string) => `naavik.launchChoices.v1:${repository}`;
+const missionKey = (repository: string, mission: string) => `naavik.missionLaunchChoices.v1:${JSON.stringify([repository, mission])}`;
+
+export type MissionLaunchChoices = Pick<LaunchChoices, "host" | "code_from">;
+
+export function readMissionChoices(repository: string, mission: string): MissionLaunchChoices | null {
+  return readStoredChoices(missionKey(repository, mission), localStorage);
+}
+
+export function keepMissionChoices(repository: string, mission: string, choices: MissionLaunchChoices): void {
+  localStorage.setItem(missionKey(repository, mission), JSON.stringify(choices));
+}
 
 /** The choices kept for `repository`; null: none (or unreadable). */
 export function readChoices(repository: string, storage: Pick<Storage, "getItem"> = localStorage): LaunchChoices | null {
+  return readStoredChoices(keyOf(repository), storage);
+}
+
+function readStoredChoices(key: string, storage: Pick<Storage, "getItem">): LaunchChoices | null {
   try {
-    const kept = JSON.parse(storage.getItem(keyOf(repository)) ?? "null") as Partial<LaunchChoices> | null;
+    const kept = JSON.parse(storage.getItem(key) ?? "null") as Partial<LaunchChoices> | null;
     if (!kept || typeof kept !== "object") return null;
     return {
       host: typeof kept.host === "string" ? kept.host : null,

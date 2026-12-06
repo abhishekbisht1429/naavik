@@ -190,19 +190,39 @@ describe("the canvas laid out", () => {
   it("draws a role nothing fills in this session's panel, above what needs it, with a line from it", () => {
     const roles = canvasLayout({ ...input, unfilledRoles: [{ name: "dataset", category: "resource", neededBy: ["model"] }] });
     const at = new Map(roles.nodes.map((item) => [item.id, item]));
-    expect(roles.nodes.filter((item) => item.kind === "panel").map((item) => item.label)).toEqual(["This session", "Shared"]);
+    expect(roles.nodes.filter((item) => item.kind === "panel" && !item.parent).map((item) => item.label)).toEqual(["This session", "Shared"]);
     expect(at.get("role:dataset")).toMatchObject({ kind: "role", role: "dataset", component: "resource", parent: "panel-own" });
     expect(at.get("role:dataset")!.y + at.get("role:dataset")!.height).toBeLessThan(at.get("model")!.y);
     // Needed as a component filling it would be: a line from what needs it, drawn as any other.
     expect(roles.edges.find((edge) => edge.target === "role:dataset")).toMatchObject({ source: "model", kind: "requires", onRequest: false });
   });
 
+  it("groups shared components by their full source paths and keeps links between those files", () => {
+    const otherFile = `another/${SHARED.split("/").at(-1)}`;
+    const multiple = canvasLayout({ ...input,
+      components: [...COMPONENTS, { instance: "model", component: "vit", path: ["model"] }],
+      base: { kind: "mapping", entries: [
+        ...(SESSION as { entries: unknown[] }).entries,
+        { key: "model", node: mapping([["depth", scalar("12", "int", otherFile)]]) },
+      ] } as never,
+    });
+    const grouped = new Map(multiple.nodes.map((item) => [item.id, item]));
+    const optimizerPanel = grouped.get(grouped.get("optimizer")!.parent!);
+    const modelPanel = grouped.get(grouped.get("model")!.parent!);
+    expect(optimizerPanel).toMatchObject({ label: SHARED, parent: "panel-shared" });
+    expect(modelPanel).toMatchObject({ label: otherFile, parent: "panel-shared" });
+    expect(multiple.edges.find(({ source, target }) => source === "optimizer" && target === "model"))
+      .toMatchObject({ kind: "requires", route: expect.any(Array) });
+  });
+
   it("puts the other components in a panel per group above the iteration, what is needed above what needs it", () => {
     // What the session gets without writing it is in its own panel: there is no panel of defaults.
-    expect(layout.nodes.filter((item) => item.kind === "panel").map((item) => item.label)).toEqual(["This session", "Shared"]);
-    expect(byId.get("optimizer")).toMatchObject({ kind: "resource", parent: "panel-shared", group: "shared", origin: SHARED, sharedWith: 1, changed: 1 });
+    expect(layout.nodes.filter((item) => item.kind === "panel" && !item.parent).map((item) => item.label)).toEqual(["This session", "Shared"]);
+    const filePanel = layout.nodes.find((item) => item.kind === "panel" && item.origin === SHARED)!;
+    expect(filePanel.parent).toBe("panel-shared");
+    expect(byId.get("optimizer")).toMatchObject({ kind: "resource", parent: filePanel.id, group: "shared", origin: SHARED, sharedWith: 1, changed: 1 });
     expect(byId.get("model")).toMatchObject({ parent: "panel-own", group: "own" });
-    expect(inside("optimizer", "panel-shared") && inside("model", "panel-own")).toBe(true);
+    expect(inside("optimizer", filePanel.id) && inside(filePanel.id, "panel-shared") && inside("model", "panel-own")).toBe(true);
     for (const panel of ["panel-own", "panel-shared"]) {
       expect(byId.get(panel)!.y + byId.get(panel)!.height).toBeLessThan(byId.get("tier-outermost")!.y);
     }
@@ -1190,11 +1210,14 @@ test("a panel is drawn round what is in it, which stays where it was put", async
   };
   renderAt(`/sessions/${FILE}`, bridge());
   await canvasNode("optimizer");
-  const [panel, member] = [position("panel-shared"), position("optimizer")];
+  const filePanel = `panel-shared:${SHARED}`;
+  const [panel, source, member] = [position("panel-shared"), position(filePanel), position("optimizer")];
   expect(screen.queryByLabelText("Resize Shared")).toBeNull();
   cleanup();
   // Its only member moved right and down within it (as a drag keeps it): the panel follows, the same size.
-  localStorage.setItem(`naavik.canvas.v1:${FILE}`, JSON.stringify({ optimizer: { x: member.x - panel.x + 40, y: member.y - panel.y + 30 } }));
+  localStorage.setItem(`naavik.canvas.v1:${FILE}`, JSON.stringify({
+    optimizer: { parent: filePanel, x: member.x - source.x + 40, y: member.y - source.y + 30 },
+  }));
   renderAt(`/sessions/${FILE}`, bridge());
   await canvasNode("optimizer");
   await waitFor(() => expect(position("optimizer")).toMatchObject({ x: member.x + 40, y: member.y + 30 }));

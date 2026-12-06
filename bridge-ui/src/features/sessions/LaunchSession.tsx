@@ -18,6 +18,19 @@ type Defaults = Model<"LaunchDefaults">;
 
 /** The code a launch can run, as `--code-from` names it. */
 export const CODE = { commit: "the commit", working_tree: "the working tree, as a snapshot" } as const;
+const ENGINE_LABELS: Record<string, string> = {
+  "--heartbeat-timeout": "Heartbeat timeout",
+  "--stop-sync-grace-period": "Stop sync grace period",
+  "--stop-sync-poll-interval": "Stop sync poll interval",
+  "--process_timeout_on_join": "Process join timeout",
+};
+
+function engineError(option: string, value: string | number): string | undefined {
+  if (value === "") return;
+  if (!Number.isFinite(Number(value)) || Number(value) < 0) return "Enter a finite, non-negative number.";
+  if (option === "--stop-sync-poll-interval" && Number(value) === 0) return "Enter a number greater than zero.";
+}
+
 const HOST_FROM = { chosen: "", project: "the project file's earlier quick_run_defaults", hosts_file: "the hosts file's default" } as const;
 
 /** The GPUs where no number is chosen: the project's earlier one, or the
@@ -35,7 +48,7 @@ function source(chosen: boolean, otherwise: string, from: string): string {
 function Choices({ repository, session, onLaunch, onClose }: {
   repository: string;
   session: string;
-  onLaunch: (choices: LaunchChoices, note: string | null) => void;
+  onLaunch: (choices: LaunchChoices, note: string | null, engineOptions: string[]) => void;
   onClose: () => void;
 }) {
   const hosts = useDomain("/api/v1/hosts", {});
@@ -43,6 +56,7 @@ function Choices({ repository, session, onLaunch, onClose }: {
   const [choices, setChoices] = useState<LaunchChoices>(kept ?? NO_CHOICES);
   const [remember, setRemember] = useState(kept !== null);
   const [note, setNote] = useState("");
+  const [engine, setEngine] = useState<Record<string, string | number>>({});
   const change = (part: Partial<LaunchChoices>) => setChoices((current) => ({ ...current, ...part }));
   const names = hosts.data?.items.map((item) => item.name);
   // A host kept from before that the hosts file no longer lists.
@@ -52,6 +66,8 @@ function Choices({ repository, session, onLaunch, onClose }: {
   const found = useDomain("/api/v1/launch-defaults/{path}",
     { params: { path: { path: session }, query: chosen.host ? { host: chosen.host } : {} } }, { enabled: !hosts.isPending });
   const defaults = found.data;
+  const engineFields = Object.entries(defaults?.engine_options ?? {});
+  const invalidEngine = Object.entries(engine).some(([option, value]) => engineError(option, value));
   const pending = found.error ? "not known" : "reading…";
   const gpus = defaults ? gpusOf(defaults) : pending;
   const walltime = defaults ? defaults.walltime ?? "no limit" : pending;
@@ -88,6 +104,17 @@ function Choices({ repository, session, onLaunch, onClose }: {
           Also: {defaults.cpus === null ? "CPUs no limit" : `${defaults.cpus} CPUs`}, {defaults.memory === null ? "memory no limit" : `${defaults.memory} memory`}
         </Text>
       )}
+      {engineFields.length > 0 && <details>
+        <summary>Engine parameters</summary>
+        <Stack gap="xs" mt="xs">
+          {engineFields.map(([option, fallback]) => (
+            <NumberInput key={option} label={ENGINE_LABELS[option] ?? option} description="Seconds"
+              placeholder={String(fallback)} value={engine[option] ?? ""} clampBehavior="none"
+              error={engineError(option, engine[option] ?? "")}
+              onChange={(value) => setEngine((current) => ({ ...current, [option]: value }))} />
+          ))}
+        </Stack>
+      </details>}
       <TextInput label="Note" placeholder="what this launch is for" value={note} onChange={(event) => setNote(event.currentTarget.value)} />
       <Checkbox label="Build a fresh environment" checked={chosen.fresh_env} onChange={(event) => change({ fresh_env: event.currentTarget.checked })} />
       <Checkbox label="Remember these choices" description="for the next launch, in this browser (not the note)" checked={remember}
@@ -95,9 +122,11 @@ function Choices({ repository, session, onLaunch, onClose }: {
       <Group justify="flex-end">
         <Button variant="default" onClick={onClose}>Cancel</Button>
         {/* A remembered host is checked against the hosts file first. */}
-        <Button disabled={hosts.isPending || Boolean(defaults?.refused)} onClick={() => {
+        <Button disabled={hosts.isPending || Boolean(defaults?.refused) || invalidEngine} onClick={() => {
           keepChoices(repository, remember ? chosen : null);
-          onLaunch(chosen, note.trim() || null);
+          const engineOptions = Object.entries(engine).flatMap(([option, value]) =>
+            value === "" ? [] : [`${option}=${value}`]);
+          onLaunch(chosen, note.trim() || null, engineOptions);
         }}>
           Continue
         </Button>
@@ -117,9 +146,9 @@ export function LaunchSession({ edit, disabled = false }: { edit: Edit; disabled
         </Button>
         <Modal opened={asking} onClose={() => setAsking(false)} title="Launch with" overlayProps={{ blur: 2 }}>
           <Choices repository={meta.data?.repository ?? ""} session={edit?.base_file ?? ""} onClose={() => setAsking(false)}
-            onLaunch={(choices, note) => {
+            onLaunch={(choices, note, engineOptions) => {
               setAsking(false);
-              prepare({ edit, ...choices, note });
+              prepare({ edit, ...choices, note, ...(engineOptions.length ? { engine_options: engineOptions } : {}) });
             }} />
         </Modal>
       </>

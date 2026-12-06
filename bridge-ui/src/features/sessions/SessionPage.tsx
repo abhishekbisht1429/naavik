@@ -740,6 +740,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
         ? canvasLayout({
             graph: drawnGraph,
             base: drawnFrom.session,
+            savedBase: view.session,
             sessionFile: view.path,
             components: drawnFrom.components,
             files: files.data,
@@ -752,7 +753,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
             pinsOf: new Map([...wiring.pins].map(([instance, pins]) => [instance, pins.map((pin) => pin.name)])),
           })
         : null,
-    [drawnGraph, drawnFrom, view.path, files.data, overrides, faulty, wiring],
+    [drawnGraph, drawnFrom, view.path, view.session, files.data, overrides, faulty, wiring],
   );
   /** What a red component is called where it is listed to be fixed. */
   const fixName = (instance: string) => (instance === SETTINGS ? "session settings" : instance);

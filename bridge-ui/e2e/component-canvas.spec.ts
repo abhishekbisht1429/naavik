@@ -44,3 +44,32 @@ test("shared YAML opens in the component canvas from Open canvas and from existi
   await expect(page.getByRole("figure", { name: "Component canvas" })).toBeVisible();
   await expect(page.getByLabel("timer.call_every", { exact: true })).toBeVisible();
 });
+
+
+test("the session canvas groups mixed includes by file and keeps the groups after removing a component", async ({ page }) => {
+  await page.goto(address);
+  await expect(page).toHaveURL(/\/campaigns$/);
+  await page.goto(new URL("/sessions/shared-mix.yaml", address).toString());
+
+  const canvas = page.getByRole("figure", { name: "Session canvas" });
+  await expect(canvas.getByRole("group", { name: "Shared", exact: true })).toBeVisible();
+  await expect(canvas.getByRole("group", { name: "whole.yaml", exact: true })).toBeVisible();
+  await expect(canvas.getByRole("group", { name: "selective.yaml", exact: true })).toBeVisible();
+  await canvas.getByRole("button", { name: "Open canvas_resource#remove", exact: true }).click();
+  await page.getByRole("dialog", { name: "canvas_resource#remove" })
+    .getByRole("button", { name: "Remove from the session" }).click();
+
+  const saved = page.waitForResponse((response) => response.url().endsWith("/api/v1/session-edits") && response.request().method() === "POST");
+  const changes = page.getByRole("region", { name: "Changes" });
+  await changes.getByRole("button", { name: "Save", exact: true }).click();
+  const response = await saved;
+  expect(response.ok(), await response.text()).toBeTruthy();
+  await expect(changes).toHaveCount(0);
+  await page.reload();
+
+  await expect(canvas.getByRole("group", { name: "whole.yaml", exact: true })).toBeVisible();
+  await expect(canvas.getByRole("group", { name: "selective.yaml", exact: true })).toBeVisible();
+  await expect(canvas.getByRole("button", { name: "Open canvas_resource#keep", exact: true })).toBeVisible();
+  await expect(canvas.getByRole("button", { name: "Open canvas_resource#other", exact: true })).toBeVisible();
+  await expect(canvas.getByRole("button", { name: "Open canvas_resource#remove", exact: true })).toHaveCount(0);
+});
