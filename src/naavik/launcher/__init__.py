@@ -24,6 +24,13 @@ side that consumes it. Any change to the plan files, record formats, or
 wrapper/task arguments bumps it. Version 2: the host runs the framework
 under its name naavik (version 1 ran it as training_framework)."""
 
+#: A task source's key (in the plan) for a checkpoint the task chooses when
+#: it starts: `{"mission_dir": ...}`, the folder of the mission it analyses
+#: on the host. Its plan needs the remote capability of the same name, so an
+#: older task entry point refuses it at preflight instead of running without it.
+CHOSEN_AT_START = "chosen_at_start"
+CHOOSE_CHECKPOINT_AT_START = "choose_checkpoint_at_start"
+
 #: What a plan of each protocol version runs on the host: its task entry
 #: point and its data module. A mission keeps running the modules its own
 #: plan's version names (its environment may hold only those), so resume,

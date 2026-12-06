@@ -78,7 +78,7 @@ def _read(mission_id, profile, receipts_dir, fetched, require_tools):
         {name: tuple(SourceCheckpoint(checkpoint.path, checkpoint.iteration)
                      for checkpoint in found.get(name, []) if checkpoint.iteration is not None)
          for name in names},
-        [], where, variants)
+        [], where, variants, mission_dir if source == host else None)
 
 
 def fetched_copy(mission_id: str, fetched: str | os.PathLike = FETCHED, *, missing: str | None = None):

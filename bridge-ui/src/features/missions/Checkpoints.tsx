@@ -253,6 +253,15 @@ function Listing({ listed, host }: { listed: Listed; host: string | null }) {
             Analyse picked ({picked.size})
           </Button>
         )}
+        {sessionFile ? (
+          <ButtonLink to="/mission-files/new" variant="light"
+            search={{ from: sessionFile, analyse: listed.mission, afterIt: true, ...(host ? { host } : {}) }} size="xs"
+            title="An analysis that runs after this mission, on each experiment's newest checkpoint when it ends">
+            Analyse when it ends
+          </ButtonLink>
+        ) : (
+          <Button size="xs" variant="light" disabled>Analyse when it ends</Button>
+        )}
       </Group>
     </Stack>
   );

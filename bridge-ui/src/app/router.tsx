@@ -264,10 +264,15 @@ const newMissionFile = createRoute({
   // `analyse` and `picks` (experiment -> iterations): a new analysis
   // mission over another mission's checkpoints, previewed first for `host`
   // (the one it was launched with). Picks of any other shape are kept as
-  // null, for the page to say so.
-  validateSearch: (search: Record<string, unknown>): { from: string; analyse?: string; picks?: Picks | null; host?: string } => ({
+  // null, for the page to say so. `analyse` with `afterIt`: an analysis of
+  // that mission when it ends (run after it), no checkpoint picked.
+  validateSearch: (search: Record<string, unknown>): {
+    from: string; analyse?: string; picks?: Picks | null; afterIt?: boolean; host?: string;
+  } => ({
     from: typeof search.from === "string" ? search.from : "",
-    ...(typeof search.analyse === "string" ? { analyse: search.analyse, picks: picksOrNull(search.picks) } : {}),
+    ...(typeof search.analyse === "string"
+      ? search.afterIt === true ? { analyse: search.analyse, afterIt: true } : { analyse: search.analyse, picks: picksOrNull(search.picks) }
+      : {}),
     ...(typeof search.host === "string" ? { host: search.host } : {}),
   }),
   component: function NewMissionFile() {

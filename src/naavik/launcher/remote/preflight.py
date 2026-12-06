@@ -26,6 +26,14 @@ def compare(facts: Dict, expected: Dict, source_dir: str) -> List[str]:
             "that supports it".format(supported or "none", version)
         )
 
+    having = facts.get("capabilities") or []
+    lacking = [name for name in expected.get("capabilities") or [] if name not in having]
+    if lacking:
+        problems.append(
+            "the mission's naavik cannot {} (its task entry point predates it); "
+            "use a newer framework".format(", ".join(lacking).replace("_", " "))
+        )
+
     interpreter = facts.get("interpreter") or {}
     expectation = expected.get("interpreter") or {}
     identity = expectation.get("identity")

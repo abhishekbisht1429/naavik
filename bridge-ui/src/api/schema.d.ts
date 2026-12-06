@@ -1235,6 +1235,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mission-draft/analysis-after": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Analysis After Draft
+         * @description A new mission file's mapping analysing a mission when it ends
+         *     (`actions.missions.analysis_after_draft`), for the builder to start from.
+         */
+        post: operations["analysis_after_draft_api_v1_mission_draft_analysis_after_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mission-files/{path}": {
         parameters: {
             query?: never;
@@ -1797,6 +1818,17 @@ export interface components {
             mission: string;
             /** Jobs */
             jobs: string[];
+        };
+        /**
+         * AnalysisAfter
+         * @description An analysis of a mission when it ends: the analysis session file and
+         *     the mission.
+         */
+        AnalysisAfter: {
+            /** Session File */
+            session_file: string;
+            /** Mission */
+            mission: string;
         };
         /**
          * AnalysisPicks
@@ -6840,6 +6872,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AnalysisPicks"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    analysis_after_draft_api_v1_mission_draft_analysis_after_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisAfter"];
             };
         };
         responses: {

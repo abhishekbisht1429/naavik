@@ -31,7 +31,7 @@ from naavik.config_files import (
     path_placeholders,
     read_yaml,
 )
-from naavik.launcher import EXECUTION_PROTOCOL_VERSION, task_module
+from naavik.launcher import CHOOSE_CHECKPOINT_AT_START, CHOSEN_AT_START, EXECUTION_PROTOCOL_VERSION, task_module
 from naavik.config_files import address as addresses
 from naavik.launcher.compile import data as data_module
 from naavik.launcher.compile.data import LocalFacts
@@ -183,6 +183,18 @@ class SourceCheckpoint:
     iteration: int
 
 
+@dataclass(frozen=True)
+class CheckpointChosenAtStart:
+    """A checkpoint of a mission this one runs after (`after`): it does not
+    exist yet, so the task chooses it when it starts, once that mission has
+    succeeded: the experiment's newest complete checkpoint, or the one at
+    `iteration`."""
+
+    #: The source mission's folder on the host (where the task looks).
+    mission_dir: str
+    iteration: int | None = None
+
+
 @dataclass
 class SourceMission:
     """The answer of the `checkpoint_facts` port of `compile_plan`: a
@@ -198,6 +210,9 @@ class SourceMission:
     #: Experiment name -> its varied values, as its plan has them
     #: ([{address, value}]), so summaries compare what trained each checkpoint.
     variants: dict[str, tuple[dict, ...]] = field(default_factory=dict)
+    #: Its folder on the host this mission runs on; None when it is read
+    #: elsewhere (a fetched copy).
+    mission_dir: str | None = None
 
 
 #: `checkpoint_facts(mission_id)`: another mission's complete checkpoints,
@@ -673,6 +688,9 @@ def compile_plan(
             "cluster_paths": sorted({*data.cluster_paths, *(
                 profile.paths[item.name] for item in path_placeholders(written))}),
             "requires_python": str(requires_python) if requires_python else None,
+            # What the host's task entry point must be able to do for this plan.
+            **({"capabilities": [CHOOSE_CHECKPOINT_AT_START]}
+               if any(task.source and CHOSEN_AT_START in task.source for task in tasks) else {}),
         },
         engine_options=manifest.engine_options,
         scheduler_settings=_settings_json(profile.scheduler_settings),
@@ -1042,16 +1060,18 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
     for group, recipe_index, experiment in wanted:
         origin = experiment.from_mission
         where = f"jobs.{group.name}.recipes[{experiment.name}].from_mission"
-        if origin.id in manifest.after:
-            # Its checkpoints' paths (under the session directory the engine
-            # names when it starts) do not exist before it has run.
+        # A mission this one runs after has no checkpoints yet: each task
+        # chooses its own when it starts (`CheckpointChosenAtStart`).
+        at_start = origin.id in manifest.after
+        if at_start and origin.checkpoint == "all":
             problems.add(
-                f"{where}.id: {origin.id} is a mission this one runs after (`after`): its "
-                "checkpoints are written only once it has run, so they cannot be chosen now; "
-                "launch this analysis once it has ended",
+                f"{where}.checkpoint: {origin.id} is a mission this one runs after (`after`), so how "
+                "many checkpoints it will have is not known now, and `all` would make one experiment "
+                "per checkpoint; choose `latest` or a list of iterations, or launch this analysis "
+                "once it has ended",
                 kind=ProblemKind.CONFLICT,
                 at=Location(path=("jobs", group.name, "recipes", Item(recipe_index, experiment.name),
-                                  "from_mission", "id"), file_in_text=False))
+                                  "from_mission", "checkpoint"), file_in_text=False))
             continue
         if origin.id not in missions:
             missions[origin.id] = found = checkpoint_facts(origin.id)
@@ -1072,6 +1092,19 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
                     or any(fnmatch.fnmatchcase(name, p) for p in origin.experiments)]
         picked, left_out = [], []
         listed = origin.checkpoint if isinstance(origin.checkpoint, tuple) else None
+        if at_start:
+            if source.mission_dir is None:
+                problems.add(f"{where}.id: {origin.id} is not read on the host this mission runs on "
+                             f"({source.where}), so its tasks could not find its checkpoints")
+                continue
+            for name in selected:
+                for iteration in (listed or (None,)):
+                    picked.append((name, CheckpointChosenAtStart(source.mission_dir, iteration),
+                                   tuple(source.variants.get(name, ()))))
+            notes.append(f"{group.name}/{experiment.name}: each checkpoint of {origin.id} is chosen "
+                         f"when its task starts (after {origin.id} has succeeded)")
+            chosen[(group.name, experiment.name)] = picked
+            continue
         for name in selected:
             checkpoints = sorted(source.experiments[name], key=lambda c: (c.iteration, c.path))
             if listed is not None:
@@ -1103,6 +1136,24 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
                          "checkpoint, so it makes no experiment")
         chosen[(group.name, experiment.name)] = picked
     return chosen
+
+
+def _source_of(mission, name, checkpoint, into, variant) -> dict:
+    """A task's source: {mission, experiment, checkpoint, iteration, into,
+    variant}; a checkpoint chosen when the task starts has no path yet, and
+    says where to look (`chosen_at_start`: {mission_dir})."""
+    source = {"mission": mission, "experiment": name, "into": into.as_json() if into is not None else None,
+              "variant": [dict(item) for item in variant], "iteration": checkpoint.iteration}
+    if isinstance(checkpoint, CheckpointChosenAtStart):
+        return {**source, "checkpoint": None, CHOSEN_AT_START: {"mission_dir": checkpoint.mission_dir}}
+    return {**source, "checkpoint": checkpoint.path}
+
+
+def _chosen_at_start_text(source) -> str:
+    """What a task's config holds at `into` until it starts and chooses its checkpoint."""
+    which = "newest complete" if source["iteration"] is None else f"iteration {source['iteration']}"
+    return (f"(chosen when the task starts: the {which} checkpoint of {source['mission']} "
+            f"{source['experiment']})")
 
 
 def _check_into(experiment, origin, base_session, overrides, matrix, e_where, problems):
@@ -1197,10 +1248,7 @@ def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of
                 into = per_file[0][3]
                 # `into` and the source's own varied values: what summaries
                 # compare in place of the checkpoint's path.
-                sources = [{"mission": origin.id, "experiment": name, "checkpoint": checkpoint.path,
-                            "iteration": checkpoint.iteration,
-                            "into": into.as_json() if into is not None else None,
-                            "variant": [dict(item) for item in variant]}
+                sources = [_source_of(origin.id, name, checkpoint, into, variant)
                            for name, checkpoint, variant in chosen.get((group.name, experiment.name), [])]
                 if any(item[3] is None for item in per_file):
                     sources = []
@@ -1213,7 +1261,8 @@ def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of
                         task_session = session
                         if source is not None:
                             try:
-                                task_session = addresses.write(task_session, into, source["checkpoint"])
+                                task_session = addresses.write(
+                                    task_session, into, source["checkpoint"] or _chosen_at_start_text(source))
                             except ValueError as error:
                                 problems.add(f"{e_where}.from_mission.into: {error}")
                         variant = []

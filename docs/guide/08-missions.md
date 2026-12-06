@@ -411,7 +411,9 @@ ok: 6 experiment(s) in 1 job(s); commit ...
 - **Chosen when the mission is compiled.** The plan names each
   experiment's exact checkpoint, so `validate` shows what will run, and
   `resume` continues with the same checkpoints. A training mission still
-  running gives the checkpoints written so far.
+  running gives the checkpoints written so far -- unless the analysis runs
+  `after` it: then each task chooses its checkpoint when it starts
+  ([below](#running-after-another-mission-after)).
 - **Where the source is read.** On the host the analysis runs on, if the
   training ran there. For a mission on this machine, a training mission
   from another host is read from its fetched copy, `./hpc-results/<id>`
@@ -789,11 +791,27 @@ Every job of the mission waits, its setup job included. What runs on the
 login node (an environment built there, `prepare` steps at `location:
 login`) runs when it is launched, not after the other.
 
-A recipe cannot take its checkpoints (`from_mission`) from a mission it runs
-after: each checkpoint's path is written into the analysis config when the
-mission is compiled, and that mission's checkpoints do not exist until it
-has run. `validate` says so; launch the analysis once that mission has
-ended.
+**Analysing a training mission when it ends.** A recipe may take its
+checkpoints (`from_mission`) from a mission it runs after: launch the
+analysis while the training is queued or running, and it runs once the
+training has succeeded, on the checkpoints it wrote. Those do not exist when
+the analysis is compiled, so each source experiment makes one experiment
+whose checkpoint its task chooses when it starts: with `checkpoint: latest`
+the experiment's newest complete checkpoint, with a list of iterations the
+one at each (an experiment per iteration). The task writes the path at
+`into`, keeps its choice (`source.json` beside its config, so a resume
+analyses the same checkpoint) and records it as its source, as a checkpoint
+chosen when compiling is; `validate` notes "each checkpoint ... is chosen
+when its task starts". A task whose checkpoint is not there fails, saying
+which iterations the experiment has. `checkpoint: all` is refused: how many
+experiments it would make is not known before the training has run. The
+training must be on the same host (as `after` requires), and the mission's
+naavik must be one that chooses checkpoints at start (its setup says so
+otherwise). In the control room, a training mission's checkpoint grid has
+**Analyse when it ends** (beside **Analyse picked**): it opens the builder
+with such an analysis, and the builder's **Run after it** on a recipe's
+`from_mission` turns the waiting on or off. The grid names the analyses not
+ended yet; their results are placed when they end.
 
 In the control room, the sweep builder's **After** picks the missions a
 mission file runs after, and a mission's page says what it runs after and

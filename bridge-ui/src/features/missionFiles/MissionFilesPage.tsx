@@ -6,7 +6,7 @@
  * committed (the bridge never commits), or as a snapshot of the working
  * tree (`code_from: working_tree`, as `naavik launch --code-from` does). */
 
-import { ActionIcon, Alert, Badge, Button, Code, Group, MultiSelect, Paper, Select, Stack, Text, TextInput, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Button, Code, Group, MultiSelect, Paper, Select, Stack, Switch, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { useMemo, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
@@ -251,6 +251,8 @@ function JobForm({ name, mission, slurm, places, problems, change }: {
               {recipe.from_mission !== undefined && (
                 <FromMission
                   origin={recipe.from_mission}
+                  runsAfter={afterOf(mission)}
+                  onRunsAfter={(missions) => change((current) => withAfter(current, missions))}
                   onRemove={() => change((current) => withRecipeKey(current, name, index, "from_mission", undefined))}
                 />
               )}
@@ -282,7 +284,7 @@ function experimentColumns() {
     ),
     // The checkpoint it analyses (a recipe with from_mission).
     column.accessor(
-      (experiment) => (experiment.source ? `${String(experiment.source.experiment)} @ ${String(experiment.source.iteration)}` : ""),
+      (experiment) => (experiment.source ? `${String(experiment.source.experiment)} @ ${sourceCheckpointText(experiment.source)}` : ""),
       { id: "source", header: "Analyses" },
     ),
   ];
@@ -465,7 +467,10 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
 
 /** A new mission file that starts as the session file `from` runs alone,
  * or (`analyse`, `picks`) analyses those checkpoints of that mission. */
-export function NewMissionFilePage({ from, analyse, picks, host }: { from: string; analyse?: string; picks?: Picks | null; host?: string }) {
+export function NewMissionFilePage({ from, analyse, picks, afterIt, host }: {
+  from: string; analyse?: string; picks?: Picks | null; afterIt?: boolean; host?: string;
+}) {
+  if (analyse !== undefined && afterIt) return <NewAnalysisAfterPage from={from} mission={analyse} host={host ?? null} />;
   if (analyse !== undefined) return <NewAnalysisPage from={from} mission={analyse} picks={picks ?? null} host={host ?? null} />;
   return <NewDraftPage from={from} />;
 }
@@ -489,6 +494,23 @@ function NewDraftPage({ from }: { from: string }) {
   );
 }
 
+/** Which checkpoint of its source an experiment analyses: its iteration, or
+ * -- chosen when its task starts -- the newest, or the iteration listed. */
+export function sourceCheckpointText(source: Record<string, unknown>): string {
+  const iteration = source.iteration == null ? null : String(source.iteration);
+  if (source.checkpoint != null || !("chosen_at_start" in source)) return iteration ?? "?";
+  return iteration === null ? "newest, when it starts" : `${iteration}, when it starts`;
+}
+
+/** A new analysis of `mission` when it ends (run after it, its checkpoints
+ * chosen as each task starts). */
+function NewAnalysisAfterPage({ from, mission, host }: { from: string; mission: string; host: string | null }) {
+  const draft = useDomainPost("/api/v1/mission-draft/analysis-after", { session_file: from, mission });
+  return (
+    <Loading query={draft}>{(data) => <Builder initial={data} path={null} sha256={null} suggestedHost={host} />}</Loading>
+  );
+}
+
 function NewAnalysisPage({ from, mission, picks, host }: { from: string; mission: string; picks: Picks | null; host: string | null }) {
   const draft = useDomainPost("/api/v1/mission-draft/analysis", picks ? { session_file: from, mission, picks } : null);
   if (!picks) {
@@ -504,10 +526,17 @@ function NewAnalysisPage({ from, mission, picks, host }: { from: string; mission
 }
 
 /** A recipe's `from_mission`, as the file says it (its experiments are made
- * from that mission's checkpoints when it is compiled). */
-function FromMission({ origin, onRemove }: { origin: unknown; onRemove: () => void }) {
+ * from that mission's checkpoints when it is compiled -- or, when the
+ * mission runs after it (`runsAfter`), chosen as each task starts). */
+function FromMission({ origin, runsAfter, onRunsAfter, onRemove }: {
+  origin: unknown;
+  runsAfter: string[];
+  onRunsAfter: (missions: string[]) => void;
+  onRemove: () => void;
+}) {
   if (typeof origin !== "object" || origin === null) return null;
   const { id, experiments, checkpoint, into } = origin as Record<string, unknown>;
+  const after = runsAfter.includes(String(id));
   return (
     <Group gap="xs" aria-label="Checkpoints analysed">
       <Badge variant="light" tt="none">
@@ -520,7 +549,12 @@ function FromMission({ origin, onRemove }: { origin: unknown; onRemove: () => vo
         {Array.isArray(experiments) && experiments.length ? experiments.join(", ") : "every experiment"} · checkpoint{" "}
         {Array.isArray(checkpoint) ? checkpoint.join(", ") : String(checkpoint ?? "latest")}
         {into ? ` · into ${addressLabel(into as MissionAddress)}` : ""}
+        {after ? " · chosen when each task starts" : ""}
       </Text>
+      <Switch size="xs" label="Run after it" checked={after}
+        title="Wait for it to succeed, and take the checkpoints it has then (else: those it has now)"
+        onChange={(event) => onRunsAfter(event.currentTarget.checked
+          ? [...runsAfter, String(id)] : runsAfter.filter((item) => item !== String(id)))} />
       <Button size="compact-xs" variant="subtle" color="red" onClick={onRemove}>
         Remove
       </Button>

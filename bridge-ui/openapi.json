@@ -3611,6 +3611,50 @@
         }
       }
     },
+    "/api/v1/mission-draft/analysis-after": {
+      "post": {
+        "tags": [
+          "mission files"
+        ],
+        "summary": "Analysis After Draft",
+        "description": "A new mission file's mapping analysing a mission when it ends\n(`actions.missions.analysis_after_draft`), for the builder to start from.",
+        "operationId": "analysis_after_draft_api_v1_mission_draft_analysis_after_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisAfter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Analysis After Draft Api V1 Mission Draft Analysis After Post"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mission-files/{path}": {
       "get": {
         "tags": [
@@ -4929,6 +4973,25 @@
         ],
         "title": "AfterMissionView",
         "description": "A mission another runs after, and the jobs of it that one waited for\nwhen it was launched (none: it had ended)."
+      },
+      "AnalysisAfter": {
+        "properties": {
+          "session_file": {
+            "type": "string",
+            "title": "Session File"
+          },
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_file",
+          "mission"
+        ],
+        "title": "AnalysisAfter",
+        "description": "An analysis of a mission when it ends: the analysis session file and\nthe mission."
       },
       "AnalysisPicks": {
         "properties": {

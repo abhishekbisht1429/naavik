@@ -144,8 +144,20 @@ export function AnalysisResults({ mission, children }: { mission: string; childr
       </Stack>
     );
   }
+  // Analyses still queued or running (one run after this mission waits for it to end).
+  const pending = (analyses.data?.items ?? []).filter((item) => item.active);
   return (
     <Stack gap="xs">
+      {pending.length > 0 && (
+        <Group gap={6} aria-label="Analyses not ended">
+          <Text size="xs">Waiting or running, placed when they end:</Text>
+          {pending.map((item) => (
+            <AnchorLink key={item.mission} to="/missions/$mission" params={{ mission: item.mission }} size="xs" ff="monospace">
+              {item.mission}
+            </AnchorLink>
+          ))}
+        </Group>
+      )}
       {panel}
       {children(results)}
     </Stack>

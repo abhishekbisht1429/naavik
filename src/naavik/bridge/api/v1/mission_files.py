@@ -80,6 +80,24 @@ def analysis_draft(body: AnalysisPicks, request: Request) -> Any:
                    body.picks)
 
 
+class AnalysisAfter(ApiModel):
+    """An analysis of a mission when it ends: the analysis session file and
+    the mission."""
+
+    session_file: str
+    mission: str
+
+
+@router.post("/mission-draft/analysis-after", response_model=dict[str, Any])
+def analysis_after_draft(body: AnalysisAfter, request: Request) -> Any:
+    """A new mission file's mapping analysing a mission when it ends
+    (`actions.missions.analysis_after_draft`), for the builder to start from."""
+    from naavik.launcher.actions.missions import analysis_after_draft as drafted
+
+    root = _root(request)
+    return drafted(_existing(_config_file(body.session_file, root), body.session_file), body.mission)
+
+
 @domain_route(router, "/mission-files/{path:path}", MissionFileView)
 def mission_file(path: str, request: Request):
     """A mission file of the repository, as written and as its mapping."""

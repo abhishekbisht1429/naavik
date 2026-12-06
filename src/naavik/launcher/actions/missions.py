@@ -241,6 +241,21 @@ def analysis_draft(session_file: Path, mission: str, picks: Mapping[str, Sequenc
     return draft
 
 
+def analysis_after_draft(session_file: Path, mission: str) -> dict:
+    """A mission file's mapping that analyses `mission` when it ends: run
+    `after` it, one recipe taking each of its experiments' newest checkpoint
+    (`from_mission: {id, checkpoint: latest}`), chosen when each task starts."""
+    from naavik.launcher.names import check_mission_id
+
+    if problem := check_mission_id(mission, "mission"):
+        raise HpcError(problem)
+    draft = mission_draft(session_file)
+    (job,) = draft["jobs"].values()
+    job["recipes"] = [{"name": "when-it-ends", "from_mission": {"id": mission, "checkpoint": "latest"}}]
+    draft["after"] = [mission]
+    return draft
+
+
 @dataclass(frozen=True)
 class MissionPreview:
     """What a mission file's text would launch: its experiments (the plan's

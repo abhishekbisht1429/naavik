@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 
 import yaml
 
-from naavik.launcher import EXECUTION_PROTOCOL_VERSION
+from naavik.launcher import CHOOSE_CHECKPOINT_AT_START, CHOSEN_AT_START, EXECUTION_PROTOCOL_VERSION
 from naavik.launcher.remote.runtime import interpreter_identity
 from naavik.runs.facts import environment_hash
 
@@ -37,7 +37,7 @@ from naavik.runs.facts import environment_hash
 SUPPORTED_PROTOCOL_VERSIONS = (1, EXECUTION_PROTOCOL_VERSION)
 INTERRUPTED_EXIT = 75
 #: What this remote side can do beyond the protocol; `resume` checks for it.
-CAPABILITIES = ("resume", "restart", "extend")
+CAPABILITIES = ("resume", "restart", "extend", CHOOSE_CHECKPOINT_AT_START)
 #: `--resume` value of a later attempt that starts again from the config
 #: (the task had no checkpoint; `resume --restart`).
 RESTART = "-"
@@ -141,6 +141,76 @@ def _previous_attempts(record_path: str) -> list[dict]:
     return [*history, previous]
 
 
+#: Beside a task's config: the checkpoint it chose when it started (a
+#: source `chosen_at_start`), so every later attempt keeps it.
+CHOSEN_SOURCE_FILE = "source.json"
+
+
+def _complete_checkpoints(mission_dir: str, experiment: str) -> list[tuple[str, int]]:
+    """(path, iteration) of each complete checkpoint of `experiment` of the
+    mission in `mission_dir`: a directory with its manifest (written last;
+    one still being written ends in `.tmp`), as `naavik checkpoints` finds them."""
+    found = []
+    pattern = os.path.join(glob.escape(mission_dir), "tasks", glob.escape(experiment),
+                           "sessions", "session_*", "checkpoints*", "*", "manifest.json")
+    for manifest in glob.glob(pattern):
+        directory = os.path.dirname(manifest)
+        if directory.endswith(".tmp"):
+            continue
+        try:
+            with open(manifest) as handle:
+                iteration = json.load(handle).get("iteration")
+        except (OSError, ValueError):
+            continue
+        if isinstance(iteration, int) and not isinstance(iteration, bool):
+            found.append((directory, iteration))
+    return found
+
+
+def choose_source(source: dict | None, config_path: str) -> dict | None:
+    """The task's source with its checkpoint chosen: as planned, or -- for a
+    checkpoint chosen when the task starts -- the one chosen by its first
+    attempt, else now (written into its config at `into`, and kept).
+    Raises RuntimeError when the checkpoint it needs is not there."""
+    if not source or CHOSEN_AT_START not in source:
+        return source
+    planned = {key: value for key, value in source.items() if key != CHOSEN_AT_START}
+    kept = os.path.join(os.path.dirname(config_path), CHOSEN_SOURCE_FILE)
+    try:
+        with open(kept) as handle:
+            return {**planned, **json.load(handle)}
+    except FileNotFoundError:
+        pass
+    mission_dir, experiment, iteration = source[CHOSEN_AT_START]["mission_dir"], source["experiment"], source["iteration"]
+    found = _complete_checkpoints(mission_dir, experiment)
+    if iteration is None:
+        chosen = max(found, key=lambda item: (item[1], item[0]), default=None)
+    else:
+        chosen = max((item for item in found if item[1] == iteration), default=None)
+    if chosen is None:
+        has = ", ".join(str(found_iteration) for found_iteration in sorted({item[1] for item in found})) or "none"
+        which = "complete checkpoint" if iteration is None else f"complete checkpoint at iteration {iteration}"
+        raise RuntimeError(f"{experiment} of {source['mission']} ({mission_dir}) has no {which} "
+                           f"(it has: {has}), so there is nothing to analyse")
+    from naavik.config_files import address as addresses
+
+    into, problems = addresses.parse_address(source["into"], "source.into")
+    if into is None:
+        raise RuntimeError(f"the task's source cannot say where its checkpoint goes: {'; '.join(problems)}")
+    with open(config_path) as handle:
+        config = yaml.safe_load(handle)
+    config["sessions"][0] = addresses.write(config["sessions"][0], into, chosen[0])
+    directory = os.path.dirname(config_path)
+    descriptor, temporary = tempfile.mkstemp(dir=directory, prefix=".tmp-")
+    with os.fdopen(descriptor, "w") as handle:
+        yaml.safe_dump(config, handle, sort_keys=False)
+    os.replace(temporary, config_path)
+    choice = {"checkpoint": chosen[0], "iteration": chosen[1]}
+    _write_atomic(kept, choice)
+    log(f"chose {experiment} of {source['mission']} at iteration {chosen[1]}: {chosen[0]}")
+    return {**planned, **choice}
+
+
 def run_task(config_path: str, record_path: str, plan_path: str,
              engine_options: list[str], resume: str | None = None, attempt: int = 1,
              extend: str | None = None) -> int:
@@ -158,10 +228,17 @@ def run_task(config_path: str, record_path: str, plan_path: str,
 
     with open(plan_path) as handle:
         plan = json.load(handle)
+    task_name = os.path.relpath(os.path.dirname(config_path), os.path.join(plan["batch_dir"], "tasks"))
+    entry = next((task for task in plan.get("tasks", []) if task.get("name") == task_name), {})
+    source, status, error = entry.get("source"), 0, None
+    try:
+        source = choose_source(source, config_path)
+    except (RuntimeError, OSError) as caught:
+        status, error = 1, f"its checkpoint cannot be chosen: {caught}"
+        log(error)
     with open(config_path, "rb") as handle:
         config_bytes = handle.read()
     config = yaml.safe_load(config_bytes)
-    task_name = os.path.relpath(os.path.dirname(config_path), os.path.join(plan["batch_dir"], "tasks"))
     log(f"task {task_name} | {_variant_text(config_path) or 'no matrix values'}")
     log(f"batch {plan['batch_id']} | commit {plan['sha'][:12]} | host {socket.gethostname()} | "
         f"GPUs {os.environ.get('CUDA_VISIBLE_DEVICES', 'not set')}")
@@ -184,7 +261,6 @@ def run_task(config_path: str, record_path: str, plan_path: str,
                              "non-empty list of PATH=VALUE overrides")
         log(f"attempt {attempt}: extending with {' '.join(overrides)}")
     started = datetime.now(timezone.utc).isoformat()
-    status, error = 0, None
     # The engine's run record says which batch task it is, and that the code
     # is the batch's (the staged checkout is not inspected).
     os.environ["NAAVIK_RUN_CONTEXT"] = json.dumps({
@@ -196,6 +272,8 @@ def run_task(config_path: str, record_path: str, plan_path: str,
     })
     engine = None
     try:
+        if error is not None:
+            raise RuntimeError(error)
         from naavik.config_files import SessionsListWarning
         from naavik.engine import Configurator, TrainingEngine
 
@@ -243,11 +321,10 @@ def run_task(config_path: str, record_path: str, plan_path: str,
         "attempt": attempt,
         "run_id": engine.run_id if engine is not None else None,
     }
-    entry = next((task for task in plan.get("tasks", []) if task.get("name") == task_name), {})
     if entry.get("config_file"):
         record["config_file"] = entry["config_file"]
-    if entry.get("source"):
-        record["source"] = entry["source"]
+    if source:
+        record["source"] = source
     if plan.get("description"):
         record["note"] = plan["description"]
     if resume:

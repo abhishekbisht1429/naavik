@@ -330,3 +330,64 @@ test("two results marked in the grid open a comparison of their recorded data", 
   fireEvent.click(within(bar).getByRole("button", { name: "Clear" }));
   expect(screen.queryByRole("group", { name: "Marked to compare" })).toBeNull();
 });
+
+test("a mission is analysed when it ends: the builder opens with an analysis run after it", async () => {
+  const { router } = await listedGrid();
+  expect(screen.getByRole("button", { name: "Analyse when it ends" })).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByRole("combobox", { name: "Analyse with the session file" }));
+  fireEvent.click(await screen.findByRole("option", { name: ANALYSIS, hidden: true }));
+  fireEvent.click(await screen.findByRole("link", { name: "Analyse when it ends" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/mission-files/new"));
+  expect(router.state.location.search).toMatchObject({ from: ANALYSIS, analyse: SOURCE, afterIt: true });
+  expect(router.state.location.search).not.toHaveProperty("picks");
+});
+
+const WHEN_IT_ENDS: Mission = {
+  ...DRAFT,
+  after: [SOURCE],
+  jobs: { analysis: { recipes: [{ name: "when-it-ends", from_mission: { id: SOURCE, checkpoint: "latest" } }] } },
+};
+
+test("an analysis run after its training says each checkpoint is chosen when its task starts, and can stop waiting", async () => {
+  const bridge = renderAt(`/mission-files/new?from=${ANALYSIS}&analyse=${SOURCE}&afterIt=true`, (url, sent) => {
+    if (url.pathname === "/api/v1/mission-draft/analysis-after") return json(WHEN_IT_ENDS);
+    if (url.pathname === `/api/v1/session-addresses/${ANALYSIS}`) return json({ path: ANALYSIS, places: [] });
+    if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
+    if (url.pathname === "/api/v1/mission-files/preview") {
+      const mission = (sent.body as { mission: Mission }).mission;
+      const after = Array.isArray(mission.after);
+      return json({
+        warnings: [],
+        experiments: [{ name: "analysis/when-it-ends/000", group: "analysis", experiment: "when-it-ends", variant: [], config_file: null,
+                        source: after
+                          ? { mission: SOURCE, experiment: "cpu/seeds/000", iteration: null, checkpoint: null, chosen_at_start: { mission_dir: "/m" } }
+                          : { mission: SOURCE, experiment: "cpu/seeds/000", iteration: 4, checkpoint: "/m/iteration_4" } }],
+        problems: [],
+      });
+    }
+    return undefined;
+  });
+  const analysed = await screen.findByLabelText("Checkpoints analysed");
+  expect(within(analysed).getByText(/checkpoint latest · chosen when each task starts/)).toBeTruthy();
+  const table = await screen.findByRole("table", { name: "Experiments" });
+  expect(await within(table).findByText("cpu/seeds/000 @ newest, when it starts")).toBeTruthy();
+  expect(bridge.sent.find((item) => item.url.pathname === "/api/v1/mission-draft/analysis-after")?.body)
+    .toEqual({ session_file: ANALYSIS, mission: SOURCE });
+
+  const waits = within(analysed).getByRole("switch", { name: "Run after it" });
+  expect(waits).toHaveProperty("checked", true);
+  fireEvent.click(waits);
+  expect(await within(table).findByText("cpu/seeds/000 @ 4", {}, { timeout: 3000 })).toBeTruthy();
+  const last = bridge.sent.filter((item) => item.url.pathname === "/api/v1/mission-files/preview").at(-1);
+  expect((last?.body as { mission: Mission }).mission).not.toHaveProperty("after");
+});
+
+test("an analysis not ended yet (one run after the mission waits for it) is named, its results placed when it ends", async () => {
+  const answer = answerAnalyses([]);
+  await listedGrid((url) => (url.pathname === "/api/v1/missions"
+    ? json({ ...NO_ANALYSES, items: [{ mission: "eval-1", active: false }, { mission: "eval-2", active: true }] })
+    : answer(url)));
+  const pending = await screen.findByLabelText("Analyses not ended");
+  expect(within(pending).getByRole("link", { name: "eval-2" }).getAttribute("href")).toBe("/missions/eval-2");
+  expect(within(pending).queryByRole("link", { name: "eval-1" })).toBeNull();
+});
