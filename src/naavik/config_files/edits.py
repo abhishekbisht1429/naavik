@@ -845,6 +845,10 @@ def _apply_to_file(own, merged: dict, edited: dict, override: Mapping,
             replace_includes(own, replacements)
         if _has(own, path) or not replacements:
             _remove_from_file(own, path)
+        # Its group left empty stays in the edited session: keep it in the file too.
+        group = tuple(path)[:-1]
+        if group and not _has(own, group) and _has(edited, group) and _at(edited, group) == {}:
+            writing.set_in(own, group, edited)
         return
     target, _ = addresses.parse_address(override, "")
     removing = override.get("remove") is True

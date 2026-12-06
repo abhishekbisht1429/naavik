@@ -121,3 +121,41 @@ def test_removing_shared_components_narrows_only_their_include(api, repository):
     assert after_one["includes"] == [
         {"file": "../shared-components/hooks.yaml", "components": ["metrics_recorder"]}, timer, logger]
     assert remove("metrics_recorder")["includes"] == [timer, logger]
+
+
+@pytest.mark.parametrize("shared, includes", [
+    ("resources: {tensorboard: {}}\n", None),
+    ("resources: {tensorboard: {}}\nhooks: {metrics_recorder: {call_every: 3}}\n",
+     [{"file": "../shared-components/observing.yaml", "components": ["metrics_recorder"]}]),
+])
+def test_removing_the_last_component_of_a_group_taken_from_a_shared_file(api, repository, shared, includes):
+    (repository / "shared-components/observing.yaml").write_text(shared)
+    file = repository / "configs/a.yaml"
+    file.write_text("includes: [../shared-components/observing.yaml]\n" + SETTINGS)
+    edit = {**_started(api, "configs/a.yaml"),
+            "changes": [{"override": {"path": "resources.tensorboard", "remove": True}, "scope": "this_session"}]}
+
+    planned = api.post("/api/v1/session-edits/plan", json=edit)
+    saved = api.post("/api/v1/session-edits", json=edit)
+
+    assert planned.status_code == 200, planned.text
+    assert planned.json()["problems"] == [] and planned.json()["saveable"]
+    assert saved.status_code == 201, saved.text
+    assert yaml.safe_load(file.read_text()).get("includes") == includes
+    reopened = api.get("/api/v1/configs/configs/a.yaml")
+    assert reopened.status_code == 200, reopened.text
+    assert "tensorboard" not in {item["instance"] for item in reopened.json()["components"]}
+
+
+def test_a_component_whose_shared_file_gives_more_than_components_is_refused_as_a_problem(api, repository):
+    (repository / "shared-components/observing.yaml").write_text(
+        "role_bindings: {model: shared_model}\nresources: {tensorboard: {}}\n")
+    (repository / "configs/a.yaml").write_text("includes: [../shared-components/observing.yaml]\n" + SETTINGS)
+
+    planned = api.post("/api/v1/session-edits/plan", json={
+        **_started(api, "configs/a.yaml"),
+        "changes": [{"override": {"path": "resources.tensorboard", "remove": True}, "scope": "this_session"}]})
+
+    assert planned.status_code == 200, planned.text
+    assert not planned.json()["saveable"]
+    assert any("role_bindings" in problem["message"] for problem in planned.json()["problems"])

@@ -298,7 +298,7 @@ def plan_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None
             would_write[file] = edited_file_text(
                 ConfigEdit(file, _sources_of(file, edit, reader), overrides), file, reader=reader)
         except PlanError as error:
-            problems.extend(error.problems)
+            problems.extend(error.located)
     if problems:
         return SessionEditPlan(edit, tuple(placed), {}, tuple(problems))
     if moves:
