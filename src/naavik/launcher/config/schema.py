@@ -292,6 +292,7 @@ class DatasetCopy:
     source: str
     cache_directory: str | None
     destination: str | None
+    fetch_if_missing: bool = False
 
 
 @dataclass(frozen=True)
@@ -590,15 +591,16 @@ def _parse_datasets(raw: Any, where: str | Location, problems: Problems) -> dict
             if root is not None and recipe is not None:
                 datasets[name] = DatasetPreparation(root, recipe, runs_on, resources if runs_on == "job" else None)
             continue
-        entry = _Reader(options, at, problems, {"source", "cache_directory", "destination"})
+        entry = _Reader(options, at, problems, {"source", "cache_directory", "destination", "fetch_if_missing"})
         source = _dataset_path(entry, "source", required=True)
         if len({"cache_directory", "destination"} & entry.raw.keys()) != 1:
             entry._add(f"{at} must have exactly one of cache_directory or destination", _INVALID)
             continue
         cache_directory = _dataset_path(entry, "cache_directory")
         destination = _dataset_path(entry, "destination")
+        fetch_if_missing = entry.boolean("fetch_if_missing", False)
         if source is not None and (cache_directory is not None or destination is not None):
-            datasets[name] = DatasetCopy(source, cache_directory, destination)
+            datasets[name] = DatasetCopy(source, cache_directory, destination, fetch_if_missing)
     return datasets
 
 

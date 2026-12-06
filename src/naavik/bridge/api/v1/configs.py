@@ -543,10 +543,13 @@ def check_edit(request: LaunchRequest, http: Request) -> Any:
     """Check an edit as `launch` would, launching nothing (no data is
     fetched)."""
     from naavik.launcher.errors import PlanError
+    from naavik.launcher.compile.workstation_data import WorkstationDownloadsRequired
 
     root = _root(http)
     try:
         plan = prepare_launch(request, root, Reading().arguments["report"], fetch_here=False)
+    except WorkstationDownloadsRequired as required:
+        return Checked(problems=[], would_do=list(required.would_do))
     except PlanError as error:
         return Checked(problems=_problems(error.located, root), would_do=[])
     return Checked(problems=[], would_do=list(plan.would_do))

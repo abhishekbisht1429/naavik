@@ -79,6 +79,9 @@ export function resultLines(result: Result): string[] {
       ];
     case "sync":
       return result.hosts.map((host) => `${host.host}: ${host.outcome}${host.error ? ` (${host.error})` : ""}`);
+    case "fetch-datasets":
+      return [...result.sources.map((source) => `Downloaded ${source}`),
+        "Choose Launch to review and confirm the uploads."];
     case "launch":
       return [
         result.submitted ? `mission ${result.mission} submitted` : `mission ${result.mission} not submitted (${result.status})`,

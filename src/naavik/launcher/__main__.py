@@ -514,8 +514,8 @@ def _profile(args):
     return load_host(_selection(args), _REPORT)
 
 
-def _compile(args, profile, fresh_env=False, fetch_here=False) -> CompiledMission:
-    return compile_mission(Path(args.batch), profile, facts_for=WorkstationFacts, report=_REPORT,
+def _compile(args, profile, fresh_env=False, fetch_here=False, report=_REPORT) -> CompiledMission:
+    return compile_mission(Path(args.batch), profile, facts_for=WorkstationFacts, report=report,
                            jobs=args.job, recipes=args.recipe, fresh_env=fresh_env,
                            fetch_here=fetch_here, preview_data_migration=getattr(args, "preview_data_migration", False))
 
@@ -565,7 +565,9 @@ def _submit(args, profile) -> int:
         repository = GitRepository(mission_file.parent)
         if not _offer_requirements(profile, repository, os.path.relpath(mission_file, repository.root.resolve())):
             return 1
-    mission = _compile(args, profile, fresh_env=args.fresh_env, fetch_here=True)
+    mission = _launch_with_workstation_data(
+        lambda fetch_here, report: _compile(args, profile, fresh_env=args.fresh_env, fetch_here=fetch_here, report=report),
+        args.yes)
     status, _ = _launch(profile, mission, review=_review(args.yes))
     return status
 
@@ -599,6 +601,22 @@ def _launch(profile, mission: CompiledMission, *, review):
         _REPORT.note(note)
     print(f"receipt: {receipt.path}")
     return (0 if result.submitted else 1), receipt
+
+
+def _launch_with_workstation_data(compile_launch, yes: bool):
+    from naavik.launcher.actions.workstation_data import WorkstationFetchPlan, fetch_workstation_data
+    from naavik.launcher.compile.workstation_data import WorkstationDownloadsRequired
+
+    try:
+        return compile_launch(True, _REPORT)
+    except WorkstationDownloadsRequired as required:
+        for item in required.would_do:
+            print(item)
+        if not _confirmed("Fetch the missing workstation data? [y/N] ", yes):
+            raise HpcError("Workstation downloads were declined") from None
+        plan = WorkstationFetchPlan(required, lambda report: compile_launch(False, report))
+        fetch_workstation_data(plan, report=_REPORT)
+    return compile_launch(True, _REPORT)
 
 
 def _status(args) -> int:
@@ -978,10 +996,11 @@ def _launch_session(args) -> int:
         if not _offer_requirements(session_host(Path(args.session), _selection(args), RecordingReporter()),
                                    repository, args.session, f"project_file: {PROJECT_FILE}\n".encode()):
             return 1
-    mission, profile = compile_session_mission(
-        Path(args.session), _selection(args), facts_for=WorkstationFacts, report=_REPORT,
-        overrides=args.override, note=args.note, gpus=args.gpus, walltime=args.walltime,
-        fresh_env=args.fresh_env, after=args.after)
+    mission, profile = _launch_with_workstation_data(
+        lambda fetch_here, report: compile_session_mission(
+            Path(args.session), _selection(args), facts_for=WorkstationFacts, report=report,
+            overrides=args.override, note=args.note, gpus=args.gpus, walltime=args.walltime,
+            fresh_env=args.fresh_env, after=args.after, fetch_here=fetch_here), args.yes)
     status, receipt = _launch(profile, mission, review=_review(args.yes, only_over_limit=True))
     task = mission.plan.tasks[0].name
     if status != 0 or receipt is None or args.detach:

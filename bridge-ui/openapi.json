@@ -3697,6 +3697,90 @@
         }
       }
     },
+    "/api/v1/operations/fetch-datasets/prepare": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Prepare Fetch-Datasets",
+        "description": "Review the missing workstation data for this launch before starting any downloads.",
+        "operationId": "prepare_fetch_datasets_api_v1_operations_fetch_datasets_prepare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaunchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prepared_WorkstationFetchSummary_"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/fetch-datasets": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Run Fetch-Datasets",
+        "description": "Run a prepared fetch-datasets as an operation; follow it at `/operations/{operation}/events`.",
+        "operationId": "run_fetch_datasets_api_v1_operations_fetch_datasets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/operations/resume/prepare": {
       "post": {
         "tags": [
@@ -9892,6 +9976,9 @@
               },
               {
                 "$ref": "#/components/schemas/LaunchSummary"
+              },
+              {
+                "$ref": "#/components/schemas/WorkstationFetchSummary"
               }
             ],
             "title": "Summary",
@@ -9901,6 +9988,7 @@
                 "cancel": "#/components/schemas/CancelSummary",
                 "extend": "#/components/schemas/ExtendSummary",
                 "fetch": "#/components/schemas/FetchSummary",
+                "fetch-datasets": "#/components/schemas/WorkstationFetchSummary",
                 "launch": "#/components/schemas/LaunchSummary",
                 "resume": "#/components/schemas/ResumeSummary",
                 "sync": "#/components/schemas/SyncSummary"
@@ -9949,6 +10037,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/LaunchDone"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WorkstationFetchDone"
                   }
                 ],
                 "discriminator": {
@@ -9957,6 +10048,7 @@
                     "cancel": "#/components/schemas/CancelDone",
                     "extend": "#/components/schemas/ExtendDone",
                     "fetch": "#/components/schemas/FetchDone",
+                    "fetch-datasets": "#/components/schemas/WorkstationFetchDone",
                     "launch": "#/components/schemas/LaunchDone",
                     "resume": "#/components/schemas/ResumeDone",
                     "sync": "#/components/schemas/SyncDone"
@@ -10542,6 +10634,55 @@
           "summary"
         ],
         "title": "Prepared[SyncSummary]"
+      },
+      "Prepared_WorkstationFetchSummary_": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "prepared": {
+            "type": "string",
+            "title": "Prepared"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "mission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission"
+          },
+          "expires": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/WorkstationFetchSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "prepared",
+          "kind",
+          "mission",
+          "expires",
+          "summary"
+        ],
+        "title": "Prepared[WorkstationFetchSummary]"
       },
       "Preview": {
         "properties": {
@@ -13008,6 +13149,57 @@
           "value"
         ],
         "title": "VariantEntry"
+      },
+      "WorkstationFetchDone": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "fetch-datasets",
+            "title": "Kind",
+            "default": "fetch-datasets"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "sources"
+        ],
+        "title": "WorkstationFetchDone"
+      },
+      "WorkstationFetchSummary": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "fetch-datasets",
+            "title": "Kind",
+            "default": "fetch-datasets"
+          },
+          "mission": {
+            "type": "null",
+            "title": "Mission"
+          },
+          "would_do": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Would Do"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "mission",
+          "would_do"
+        ],
+        "title": "WorkstationFetchSummary"
       }
     }
   }

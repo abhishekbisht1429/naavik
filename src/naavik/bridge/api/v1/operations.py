@@ -425,11 +425,31 @@ class LaunchDone(ApiModel):
                    status=receipt["status"], error=receipt.get("error"), notes=list(result.notes))
 
 
+class WorkstationFetchSummary(ApiModel):
+    kind: Literal["fetch-datasets"] = "fetch-datasets"
+    mission: None = None
+    would_do: list[str]
+
+    @classmethod
+    def of(cls, plan) -> "WorkstationFetchSummary":
+        return cls(would_do=list(plan.would_do))
+
+
+class WorkstationFetchDone(ApiModel):
+    kind: Literal["fetch-datasets"] = "fetch-datasets"
+    sources: list[str]
+
+    @classmethod
+    def of(cls, sources) -> "WorkstationFetchDone":
+        return cls(sources=sources)
+
+
 # -- operations --------------------------------------------------------------------------
 
-Summary = Annotated[ResumeSummary | ExtendSummary | CancelSummary | FetchSummary | SyncSummary | LaunchSummary,
+Summary = Annotated[ResumeSummary | ExtendSummary | CancelSummary | FetchSummary | SyncSummary | LaunchSummary
+                    | WorkstationFetchSummary,
                     Field(discriminator="kind")]
-Result = Annotated[ResumeDone | ExtendDone | CancelDone | FetchDone | SyncDone | LaunchDone,
+Result = Annotated[ResumeDone | ExtendDone | CancelDone | FetchDone | SyncDone | LaunchDone | WorkstationFetchDone,
                    Field(discriminator="kind")]
 
 
@@ -475,6 +495,23 @@ def prepare_launch(request: LaunchRequest, http: Request, reading: Reading = Dep
 
 def _resume(plan, report, cancellation):
     return experiments.resume_experiments(plan, report=report, cancellation=cancellation)
+
+
+def _fetch_datasets(plan, report, cancellation):
+    from naavik.launcher.actions.workstation_data import fetch_workstation_data
+
+    return fetch_workstation_data(plan, report=report, cancellation=cancellation)
+
+
+@domain_operation(router, "fetch-datasets", summary=WorkstationFetchSummary, run=_fetch_datasets,
+                  result=WorkstationFetchDone, started=OperationView)
+def prepare_fetch_datasets(request: LaunchRequest, http: Request, reading: Reading = Depends()):
+    """Review the missing workstation data for this launch before starting any downloads."""
+    from naavik.launcher.actions.workstation_data import prepare_workstation_fetch
+
+    root = Path(http.app.state.settings.repository).resolve()
+    return prepare_workstation_fetch(lambda report: configs.prepare_launch(request, root, report, fetch_here=False),
+                                     reading.arguments["report"])
 
 
 @domain_operation(router, "resume", summary=ResumeSummary, run=_resume, result=ResumeDone,

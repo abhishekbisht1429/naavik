@@ -37,14 +37,20 @@ export function OperationAction<K extends OperationKind>({
   onSucceeded?: () => void;
 }) {
   const { prepare, run } = useOperation(kind);
-  const [following, setFollowing] = useState<string | null>(null);
-  const shown = prepare.data;
+  const fetchDatasets = useOperation("fetch-datasets");
+  const [following, setFollowing] = useState<{ operation: string; fetched: boolean } | null>(null);
+  const shown = fetchDatasets.prepare.data ?? prepare.data;
+  const fetchingDatasets = shown?.summary.kind === "fetch-datasets";
+  const activeRun = fetchingDatasets ? fetchDatasets.run : run;
+  const needsDatasets = kind === "launch" && prepare.error?.code === "dataset_fetch_required";
   const lines = shown ? summaryLines(shown.summary) : [];
   const uploads = shown?.summary.kind === "launch" ? shown.summary.uploads : null;
   const confirmUploads = Boolean(uploads && (uploads.over_limit || uploads.unknown_size));
   const close = () => {
     prepare.reset();
     run.reset();
+    fetchDatasets.prepare.reset();
+    fetchDatasets.run.reset();
   };
   const ask = (asked: OperationRequest<K> = request) => {
     run.reset();
@@ -61,7 +67,13 @@ export function OperationAction<K extends OperationKind>({
       )}
       <Modal opened={prepare.isSuccess || prepare.isError} onClose={close} title={label} size="lg">
         <Stack>
-          {prepare.error && <ErrorPanel error={prepare.error} title="It cannot be done" />}
+          {fetchDatasets.prepare.error && <ErrorPanel error={fetchDatasets.prepare.error} title="Downloads could not be prepared" />}
+          {needsDatasets && !shown && (
+            <Alert color="blue" title="Workstation data is missing">
+              Review the downloads before preparing the upload.
+            </Alert>
+          )}
+          {prepare.error && !needsDatasets && <ErrorPanel error={prepare.error} title="It cannot be done" />}
           {shown && (
             <>
               {shown.warnings?.map((warning) => (
@@ -97,14 +109,26 @@ export function OperationAction<K extends OperationKind>({
               </Text>
             </>
           )}
-          {run.error && <ErrorPanel error={run.error} title="It did not start" />}
+          {activeRun.error && <ErrorPanel error={activeRun.error} title="It did not start" />}
           <Group justify="flex-end">
             <Button variant="default" onClick={close}>
               Close
             </Button>
-            {run.error?.code === "prepared_gone" ? (
-              <Button onClick={() => ask(prepare.variables)} loading={prepare.isPending}>
+            {activeRun.error?.code === "prepared_gone" ? (
+              <Button onClick={() => {
+                if (fetchingDatasets && fetchDatasets.prepare.variables) {
+                  fetchDatasets.run.reset();
+                  fetchDatasets.prepare.mutate(fetchDatasets.prepare.variables);
+                } else {
+                  ask(prepare.variables);
+                }
+              }} loading={prepare.isPending || fetchDatasets.prepare.isPending}>
                 Prepare again
+              </Button>
+            ) : needsDatasets && !shown && prepare.variables ? (
+              <Button loading={fetchDatasets.prepare.isPending}
+                onClick={() => fetchDatasets.prepare.mutate(prepare.variables as OperationRequest<"launch">)}>
+                Review downloads
               </Button>
             ) : (
               shown && (
@@ -112,25 +136,26 @@ export function OperationAction<K extends OperationKind>({
                   color={color}
                   leftSection={<ActionGlyph action={kind} />}
                   disabled={lines.length === 0}
-                  loading={run.isPending}
+                  loading={activeRun.isPending}
                   onClick={() =>
-                    run.mutate(shown.prepared, {
+                    activeRun.mutate(shown.prepared, {
                       onSuccess: (started) => {
                         close();
-                        setFollowing(started.operation);
+                        setFollowing({ operation: started.operation, fetched: fetchingDatasets });
                       },
                     })
                   }
                 >
-                  {confirmUploads ? "Upload and launch" : "Confirm"}
+                  {fetchingDatasets ? "Download on this machine" : confirmUploads ? "Upload and launch" : "Confirm"}
                 </Button>
               )
             )}
           </Group>
         </Stack>
       </Modal>
-      <Drawer opened={following !== null} onClose={() => setFollowing(null)} position="right" size="lg" title={label}>
-        {following && <OperationPanel operation={following} onSucceeded={onSucceeded} />}
+      <Drawer opened={following !== null} onClose={() => setFollowing(null)} position="right" size="lg"
+        title={following?.fetched ? "Download datasets" : label}>
+        {following && <OperationPanel operation={following.operation} onSucceeded={following.fetched ? undefined : onSucceeded} />}
       </Drawer>
     </>
   );

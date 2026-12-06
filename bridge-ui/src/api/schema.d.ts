@@ -1297,6 +1297,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/fetch-datasets/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Fetch-Datasets
+         * @description Review the missing workstation data for this launch before starting any downloads.
+         */
+        post: operations["prepare_fetch_datasets_api_v1_operations_fetch_datasets_prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/fetch-datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Fetch-Datasets
+         * @description Run a prepared fetch-datasets as an operation; follow it at `/operations/{operation}/events`.
+         */
+        post: operations["run_fetch_datasets_api_v1_operations_fetch_datasets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/resume/prepare": {
         parameters: {
             query?: never;
@@ -3617,7 +3657,7 @@ export interface components {
             /** State */
             state: string;
             /** Summary */
-            summary: components["schemas"]["ResumeSummary"] | components["schemas"]["ExtendSummary"] | components["schemas"]["CancelSummary"] | components["schemas"]["FetchSummary"] | components["schemas"]["SyncSummary"] | components["schemas"]["LaunchSummary"];
+            summary: components["schemas"]["ResumeSummary"] | components["schemas"]["ExtendSummary"] | components["schemas"]["CancelSummary"] | components["schemas"]["FetchSummary"] | components["schemas"]["SyncSummary"] | components["schemas"]["LaunchSummary"] | components["schemas"]["WorkstationFetchSummary"];
             /**
              * Created
              * Format: date-time
@@ -3628,7 +3668,7 @@ export interface components {
             /** Cancel Requested */
             cancel_requested: boolean;
             /** Result */
-            result: (components["schemas"]["ResumeDone"] | components["schemas"]["ExtendDone"] | components["schemas"]["CancelDone"] | components["schemas"]["FetchDone"] | components["schemas"]["SyncDone"] | components["schemas"]["LaunchDone"]) | null;
+            result: (components["schemas"]["ResumeDone"] | components["schemas"]["ExtendDone"] | components["schemas"]["CancelDone"] | components["schemas"]["FetchDone"] | components["schemas"]["SyncDone"] | components["schemas"]["LaunchDone"] | components["schemas"]["WorkstationFetchDone"]) | null;
             error: components["schemas"]["ErrorBody"] | null;
         };
         /**
@@ -3844,6 +3884,26 @@ export interface components {
              */
             expires: string;
             summary: components["schemas"]["SyncSummary"];
+        };
+        /** Prepared[WorkstationFetchSummary] */
+        Prepared_WorkstationFetchSummary_: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Prepared */
+            prepared: string;
+            /** Kind */
+            kind: string;
+            /** Mission */
+            mission: string | null;
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            summary: components["schemas"]["WorkstationFetchSummary"];
         };
         /**
          * Preview
@@ -4827,6 +4887,28 @@ export interface components {
             };
             /** Value */
             value: unknown;
+        };
+        /** WorkstationFetchDone */
+        WorkstationFetchDone: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fetch-datasets";
+            /** Sources */
+            sources: string[];
+        };
+        /** WorkstationFetchSummary */
+        WorkstationFetchSummary: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fetch-datasets";
+            /** Mission */
+            mission: null;
+            /** Would Do */
+            would_do: string[];
         };
     };
     responses: never;
@@ -6959,6 +7041,72 @@ export interface operations {
         };
     };
     run_launch_api_v1_operations_launch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    prepare_fetch_datasets_api_v1_operations_fetch_datasets_prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LaunchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prepared_WorkstationFetchSummary_"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    run_fetch_datasets_api_v1_operations_fetch_datasets_post: {
         parameters: {
             query?: never;
             header?: never;

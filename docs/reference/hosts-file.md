@@ -288,6 +288,13 @@ the source path relative to the filesystem root. Named copies use the
 placement in their own entry. Launch review includes pending copies and
 applies the host's `confirm_uploads_over` threshold.
 
+Set `fetch_if_missing: true` under `copy_from_here` to let a component with
+a fetchable data requirement supply a missing workstation source. In the
+control room, choose **Review downloads** and confirm the download. After
+it succeeds, choose **Launch** to review the measured uploads. The CLI asks
+before the download, then applies the host's upload threshold. The launch
+option `--yes` accepts both prompts.
+
 A `download_on_host` entry gives the remote `root` to a component declaring
 a fetchable requirement for that field. It needs the launcher's code check.
 The preparation step fetches and verifies the requirement before its
