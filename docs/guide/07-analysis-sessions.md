@@ -47,6 +47,24 @@ report: {output_path: ./report.json}   # a step that consumes the output
 The `ReportStep` above accesses the model directly. To consume `logits`
 instead, declare `@reads("logits")` and accept `logits` in its `run` method.
 
+## Recording results
+
+A step returns what it computes into the iteration context (`@writes`), and a
+recorder named in the session file records it; a component never writes
+results itself. Numbers go to `metrics_recorder` (enabled by default) and
+appear in comparisons; arrays and tables go to
+[`data_recorder`](../reference/builtin-components.md#data_recorder), which
+writes each to a data file in the session directory:
+
+```yaml
+metrics_recorder: {call_every: 1, values: {test/acc: accuracy}}
+data_recorder:
+  call_every: 1
+  values:
+    layers/stats: layer_stats                          # a table: {column: values}
+    attention/l3: {key: attention_map, view: heatmap}  # an array, with a suggested chart
+```
+
 ## Configuring the source checkpoint
 
 An analysis configuration is a session file like a training one. The shared

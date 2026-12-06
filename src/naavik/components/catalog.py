@@ -38,6 +38,7 @@ from naavik.session.config import ANALYSIS_SESSION_TYPE, TRAINING_SESSION_TYPE
 EVENT_TYPE_MODULES = (
     "naavik.events.event_types",
     "naavik.components.builtin.checkpointing",
+    "naavik.components.builtin.data_recording",
     "naavik.components.builtin.observability",
     "naavik.engine.session_events",
     "naavik.launcher.actions.reporting",

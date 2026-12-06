@@ -12,6 +12,7 @@ from naavik.components.builtin.data import (
     AnalysisDataManager,
     DataManager,
 )
+from naavik.components.builtin.data_recording import DataRecorder, SessionDataSaved
 from naavik.components.builtin.diagram import ModelDiagram
 from naavik.components.builtin.event_emitter import EventEmitter
 from naavik.components.builtin.distributed import DDPResource
@@ -68,6 +69,7 @@ __all__ = [
     "ClipGradients",
     "Compute",
     "DataManager",
+    "DataRecorder",
     "DDPResource",
     "DINOLoss",
     "EMATeacher",
@@ -92,6 +94,7 @@ __all__ = [
     "PooledPatchTransformer",
     "Profiler",
     "ProjectionHead",
+    "SessionDataSaved",
     "Tensorboard",
     "TensorboardSummaries",
     "Timer",

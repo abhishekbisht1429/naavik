@@ -16,6 +16,7 @@ which registers all built-ins. Their classes are also importable from
 | Name | Kind | Purpose and dependencies |
 |---|---|---|
 | `metrics_recorder` | Lifecycle hook | Every `call_every` iterations, after the iteration's steps: records the iteration's values as a `session.metrics` event (through `event_emitter`) and prints `Iteration <current>/<maximum>`, followed by ` \| lr: <lr>` (one value per param group), ` \| grad_norm: <norm>` and ` \| loss: <loss>` when the optimizer reports them (`optimizer: true`, the default), and ` \| <name>: <value>` for each iteration_context key `values` names (`values: {accuracy: accuracy}`); to stdout or `log_file`. A key no step writes is refused when the session is built. Extending a run may change `call_every`. Enabled by default; rank 0 only |
+| `data_recorder` | Lifecycle hook | Every `call_every` iterations, after the iteration's steps: writes each array or table that `values` names to a data file in the session directory and records it as a `session.data_saved` event; rank 0 only; [below](#data_recorder) |
 | `event_emitter` | Resource | How a component emits the session's events (`@requires_resource("event_emitter")`, `emit(event)`); on every rank; activated for any component requiring it, with no config entry. Under the engine the engine writes the events into `{session_dir}/events.jsonl`; a session run without the engine writes that file itself. Listening needs no declaration: `session.events` |
 | `logger` | Lifecycle hook | Deprecated: use `metrics_recorder` (`call_every` instead of `log_every`, the same `log_file`). A config still naming `logger` keeps it, with a warning, and gets no `metrics_recorder` |
 | `checkpointer` | Lifecycle hook | Saves complete session checkpoints and records each as a `checkpoint.saved{path, iteration}` event (through `event_emitter`); enabled by default |
@@ -312,6 +313,46 @@ To compare these values across the runs of a sweep, see
 Summaries are grouped by kind (`scalars`, and `optimizer`) so that other
 kinds -- images, histograms -- can be added as their own sections.
 
+### `data_recorder`
+
+Records arrays and tables the session computes -- per-layer statistics,
+attention maps, confusion matrices, per-sample predictions -- as data files,
+after each recorded iteration's steps. Numbers belong to
+[`metrics_recorder`](#training-built-ins); this is for values too large for an
+event. Each value is written to
+`<session_dir>/data/<name>/<iteration>.<extension>` and described by a
+`session.data_saved{name, iteration, path, kind, shape, dtype, columns, view}`
+event (through `event_emitter`), as `checkpointer` records each checkpoint:
+
+```yaml
+data_recorder:
+  call_every: 100
+  values:
+    layers/stats: layer_stats                          # name -> iteration_context key
+    attention/l3: {key: attention_map, view: heatmap}  # with a suggested chart
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `call_every` | `10` | Record on the first iteration, every `call_every`-th, and the last |
+| `values` | `{}` | Name -> iteration key, or name -> `{key, view}`. A name is its folder under `data/` (letters, digits, `_`, `-`, `.`; `/` nests it); two names may not share a folder (`a` and `a/b`). No part may start with `checkpoints` (fetching leaves such folders out). `view` suggests a chart: `line`, `heatmap`, `histogram`, `image` or `table` |
+
+What a value may be, and the file it becomes:
+
+| Value | File | Event |
+|---|---|---|
+| An array: a tensor or numpy array (a 0-d one too) | `.npy`, exact shape and element type | `kind: array`, `shape`, `dtype` |
+| A table: a mapping of column name to equal-length columns (lists, tuples, 1-D tensors or arrays) of numbers, booleans or strings | `.csv` with a header row | `kind: table`, `shape: [rows, columns]`, `columns` |
+
+Anything else is an error naming the value: a number (record it with
+`metrics_recorder`), a list, a table whose columns differ in length or hold
+other values (a missing number is `nan`), an element type `.npy` has no
+equivalent of (`bfloat16`: convert it first). A file is complete when its
+event is written; a run recording an iteration again replaces its file. The
+values are read from the iteration context the way a step reads its inputs,
+so a key no step writes is an error when the session is built. It runs on
+rank 0 only. Extending a run may change `call_every`.
+
 ### `model_diagram`
 
 Configure `model_diagram: {}` to get pictures of the model and the session
@@ -385,6 +426,7 @@ seen.
 | `trained_model` | Resource | Loads the `model` role from the source training checkpoint; enabled by default |
 | `metrics_recorder` | Lifecycle hook | As in training; its line reads `Analysis iteration <current>/<maximum>`; enabled by default |
 | `logger` | Lifecycle hook | Deprecated: use `metrics_recorder` |
+| `data_recorder` | Lifecycle hook | Shared with training; [below](#data_recorder) |
 | `layer_inspector` | Resource | Captures forward-pass input/output of selected `trained_model` layers via forward hooks; requires `trained_model`; not enabled by default |
 | `data_manager` | Resource | Iterates the `dataset` role once, in order, with a plain `DataLoader`; requires `dataset` (no `ddp`); not enabled by default |
 | `load_batch` | Step | Takes the next batch from the analysis `data_manager` and names its parts; [generic step](generic-steps.md#load_batch) |
