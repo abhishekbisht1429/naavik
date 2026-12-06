@@ -12,8 +12,10 @@ state, moves them to the device and checks their wiring.
 
 A resume, each DDP worker, and anything that later loads this run restores
 the imported components from this run's own checkpoint. **The source
-checkpoint is read only when a fresh session is built**, and may be moved or
-deleted afterwards.
+checkpoint is needed for restoration only when a fresh session is built**,
+and may be moved or deleted afterwards. The session canvas previews local
+imports from their manifest. A checkpoint outside the local repository or
+unavailable to the canvas is shown on its import entry.
 
 ## Example
 

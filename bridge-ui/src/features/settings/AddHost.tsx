@@ -37,11 +37,11 @@ export function AddHost({ onClose }: { onClose: () => void }) {
     python_environment: environment,
     max_array_size: scheduler === "slurm" && /^\d+$/.test(arraySize.trim()) ? Number(arraySize.trim()) : null,
   };
-  const ready = host.name !== "" && host.ssh !== "" && host.directories.missions !== "" && host.directories.datasets !== "" &&
+  const ready = host.name !== "" && host.ssh !== "" && host.directories.missions !== "" &&
     (!builds || host.directories.python_environments !== "") &&
     (scheduler !== "slurm" || host.max_array_size !== null);
-  const directory = (key: keyof typeof directories, label: string) => (
-    <TextInput label={label} description="an absolute path on the host" value={directories[key]}
+  const directory = (key: keyof typeof directories, label: string, description = "an absolute path on the host") => (
+    <TextInput label={label} description={description} value={directories[key]}
       onChange={(event) => { const { value } = event.currentTarget; setDirectories((all) => ({ ...all, [key]: value })); }} />
   );
   return (
@@ -58,7 +58,7 @@ export function AddHost({ onClose }: { onClose: () => void }) {
         <TextInput label="Largest job array" description="MaxArraySize in `scontrol show config`" value={arraySize} onChange={(event) => setArraySize(event.currentTarget.value)} />
       )}
       {directory("missions", "Missions directory")}
-      {directory("datasets", "Datasets directory")}
+      {directory("datasets", "Datasets directory", "Optional absolute path for legacy uploads. Named datasets are configured in hosts.yaml.")}
       <Select label="Python environment" allowDeselect={false} value={environment} onChange={(value) => setEnvironment(value ?? "uv")}
         data={connection === "ssh" ? ENVIRONMENTS.filter((item) => item.value !== "current") : ENVIRONMENTS} />
       {builds && directory("python_environments", "Python environments directory")}

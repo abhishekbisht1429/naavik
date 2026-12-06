@@ -131,6 +131,25 @@ class EnvironmentCache:
 PENDING_SUFFIX = ".tf-hpc-pending"
 
 
+def pending_uploads(plan: ExecutionPlan, filesystem) -> list[Artifact]:
+    """Copies whose destination does not have a matching ready marker
+    (HpcError for a copy whose content key the launch has not worked out:
+    `actions.missions.check_upload_sources`)."""
+    pending = []
+    for artifact in plan.artifacts:
+        if artifact.kind != "upload":
+            continue
+        if artifact.key is None:
+            raise HpcError(f"data source '{artifact.source}': its content key is worked out when the "
+                           "mission is launched, not before")
+        try:
+            if not check_marker(filesystem, artifact.location, artifact.key):
+                pending.append(artifact)
+        except KeyMismatch as error:
+            raise HpcError(f"data source '{artifact.source}': {error}") from error
+    return pending
+
+
 class DataUploader:
     def __init__(self, plan: ExecutionPlan, filesystem, transfer, probe, owner: dict):
         self.plan = plan
@@ -140,16 +159,7 @@ class DataUploader:
         self.owner = owner
 
     def pending(self) -> list[Artifact]:
-        pending = []
-        for artifact in self.plan.artifacts:
-            if artifact.kind != "upload":
-                continue
-            try:
-                if not check_marker(self.filesystem, artifact.location, artifact.key):
-                    pending.append(artifact)
-            except KeyMismatch as error:
-                raise HpcError(f"data source '{artifact.source}': {error}") from error
-        return pending
+        return pending_uploads(self.plan, self.filesystem)
 
     @staticmethod
     def total_size(artifacts: list[Artifact]) -> int:
@@ -178,7 +188,8 @@ class DataUploader:
                     )
             else:
                 self.filesystem.write(pending_path, json.dumps({"key": artifact.key}).encode())
-            sent = self.transfer.sync(artifact.details["local"], artifact.location)
+            sent = self.transfer.sync(artifact.details["local"], artifact.location,
+                                      size=artifact.details.get("size"))
             write_marker(self.filesystem, artifact.location, artifact.key)
             self.filesystem.delete(pending_path)
             return sent
@@ -192,11 +203,12 @@ class DataPreparer:
         self.filesystem = filesystem
         self.executor = executor
 
-    def _artifact(self, node) -> Artifact:
-        return next(a for a in self.plan.artifacts if a.kind == "prepare" and a.key == node.artifact)
-
     def ready(self, node) -> bool:
-        artifact = self._artifact(node)
+        nodes = (item for item in self.plan.nodes if item.kind == "prepare")
+        artifacts = (item for item in self.plan.artifacts if item.kind == "prepare")
+        artifact = next(item for step, item in zip(nodes, artifacts, strict=True) if step.id == node.id)
+        if artifact.key != node.artifact:
+            raise HpcError(f"data preparation step {node.id} does not match its artifact")
         try:
             return check_marker(self.filesystem, artifact.location, artifact.key)
         except KeyMismatch as error:

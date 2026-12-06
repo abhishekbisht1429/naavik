@@ -16,6 +16,7 @@ from typing import Any, Callable
 
 from naavik.launcher.errors import HpcError
 from naavik.launcher.names import check_command_argument
+from naavik.launcher.ports import TransferProgress
 from naavik.launcher.ports.local import LocalExecutor, LocalFilesystem, LocalFileTransfer
 from naavik.launcher.ports.ssh import RsyncTransfer, SshExecutor, SshFilesystem
 
@@ -103,17 +104,24 @@ class Ports:
 
 
 def ports_for(target: Target, progress: Callable[[str], None] | None = None, *,
-              live_terminal: bool = True) -> Ports:
+              amounts: Callable[[TransferProgress], None] | None = None,
+              live_terminal: bool = True, upload_streams: int = 1,
+              raise_if_cancelled: Callable[[], None] | None = None) -> Ports:
     """The executor, filesystem, and file transfer reaching `target`.
     `progress` receives the transfer's periodic progress lines when standard
     error is not a terminal (an IDE console, a log); on a terminal the
     transfer shows its own live line, unless `live_terminal` is False (a
-    server whose clients are elsewhere): then `progress` always gets them."""
+    server whose clients are elsewhere): then `progress` always gets them,
+    and `amounts` how far each copy is, about every second (a progress bar).
+    `upload_streams`: how many rsyncs at once a directory is uploaded in;
+    `raise_if_cancelled`: called while one runs, to stop it (`RsyncTransfer`)."""
     if target.is_local:
         return Ports(LocalExecutor(), LocalFilesystem(), LocalFileTransfer())
     executor = SshExecutor(target.host)
     if live_terminal and (sys.stderr.isatty() or progress is None):
-        transfer = RsyncTransfer(target.host, show_progress=sys.stderr.isatty())
+        transfer = RsyncTransfer(target.host, show_progress=sys.stderr.isatty(), upload_streams=upload_streams,
+                                 raise_if_cancelled=raise_if_cancelled)
     else:
-        transfer = RsyncTransfer(target.host, report=progress)
+        transfer = RsyncTransfer(target.host, report=progress, amounts=None if live_terminal else amounts,
+                                 upload_streams=upload_streams, raise_if_cancelled=raise_if_cancelled)
     return Ports(executor, SshFilesystem(executor), transfer)

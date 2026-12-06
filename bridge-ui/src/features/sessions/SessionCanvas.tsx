@@ -173,7 +173,8 @@ function Pins({ node }: { node: CanvasNode }) {
         return (
         <Tip key={pin.name} tip={needsTip(pin)}>
         <Handle id={pinHandle(pin.name)} type="target" position={point ? SIDES[point.side] : Position.Top}
-          aria-label={`Pin ${node.id}.${pin.name}`} tabIndex={0} className={pinClass(pin.state !== "unfilled")}
+          aria-label={`Pin ${node.id}.${pin.name}`} tabIndex={0} className={pinClass(pin.state !== "unfilled" && !pin.unavailable)}
+          isConnectable={!node.checkpointImport}
           onClick={(event) => {
             event.stopPropagation();
             context.onPin(node.id, pin);
@@ -182,7 +183,7 @@ function Pins({ node }: { node: CanvasNode }) {
             ...reach(reachOf(points, at, PIN_SIZE)),
             ...(point ? alongSide(point) : { left: `${(100 * (at + 1)) / (pins.length + 1)}%` }),
             width: PIN_SIZE, height: PIN_SIZE, cursor: "pointer",
-            ...ring(PIN_COLOURS[pin.state]),
+            ...ring(pin.unavailable ? "var(--mantine-color-orange-5)" : PIN_COLOURS[pin.state]),
           }} />
         </Tip>
         );
@@ -370,7 +371,13 @@ function Handles() {
 function Chips({ node }: { node: CanvasNode }) {
   return (
     <Group gap={4} wrap="nowrap">
-      {node.group === "shared" && (
+      {node.checkpointImport && (
+        <Badge size="xs" variant="light" color={node.checkpointImport.problem ? "orange" : "violet"}
+          title={node.checkpointImport.problem ?? undefined}>
+          {node.checkpointImport.problem ? "Checkpoint unavailable" : "Checkpoint import"}
+        </Badge>
+      )}
+      {node.group === "shared" && !node.checkpointImport && (
         <Badge size="xs" variant="light" color="gold">
           shared{node.sharedWith ? ` · ${node.sharedWith}` : ""}
         </Badge>
@@ -844,7 +851,7 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       width: fit ? fit.width : Math.max(node.width, placed?.width ?? 0),
       height: fit ? fit.height : Math.max(node.height, placed?.height ?? 0),
       // Only a component the session writes is removed (Delete), never a default, the settings or an area.
-      deletable: node.entry !== undefined && !area,
+      deletable: node.entry !== undefined && !node.checkpointImport && !area,
       ...(fixed(node) ? { draggable: false } : {}),
       // The run order ribbon: under the cards it cuts.
       ...(node.kind === "run-order" ? { selectable: false } : {}),
@@ -898,6 +905,7 @@ export default function SessionCanvas({
   onRemove,
   addedFor = {},
   onLayoutAction,
+  ariaLabel = "Session canvas",
 }: {
   /** The session file: where its nodes were moved to is kept by it. */
   session: string;
@@ -906,7 +914,8 @@ export default function SessionCanvas({
   nodes: CanvasNode[];
   edges: CanvasEdge[];
   /** The session's settings, opened from a button at the canvas's top left. */
-  settings: CanvasNode;
+  settings?: CanvasNode;
+  ariaLabel?: string;
   onOpen: (node: CanvasNode) => void;
   /** Each component's pins and the roles. */
   wiring?: CanvasWiring;
@@ -1102,7 +1111,7 @@ export default function SessionCanvas({
     if (!wiring) return false;
     const { filler, consumer, pin } = ends(connection);
     const wanted = pin ? wiring.wiring.pins.get(consumer)?.find((item) => item.name === pin) : undefined;
-    return Boolean(wanted) && filler !== consumer && wiring.wiring.categories.get(filler) === wanted!.category;
+    return Boolean(wanted) && !nodes.find((node) => node.id === consumer)?.checkpointImport && filler !== consumer && wiring.wiring.categories.get(filler) === wanted!.category;
   };
   const marked = useMemo(
     () => (lit ? shown.map((node) => (lit.nodes.has(node.id) && node.type === "box" ? { ...node, style: LIT } : node)) : shown),
@@ -1114,7 +1123,7 @@ export default function SessionCanvas({
       <Group gap="md"
         wrap="nowrap"
         justify="space-between"
-        aria-label="Session bar"
+        aria-label={settings ? "Session bar" : "Component bar"}
       >
         <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
           {bar}
@@ -1129,7 +1138,7 @@ export default function SessionCanvas({
       </Group>
       <div
         style={{ flex: 1, minHeight: 420 }}
-        aria-label="Session canvas"
+        aria-label={ariaLabel}
         role="figure"
         className="session-canvas"
       >
@@ -1161,7 +1170,7 @@ export default function SessionCanvas({
             const { filler, consumer, pin } = ends(connection);
             onWire?.(filler, consumer, pin!);
           }}
-          deleteKeyCode={["Delete", "Backspace"]}
+          deleteKeyCode={onRemove ? ["Delete", "Backspace"] : null}
           onNodesDelete={(deleted) => onRemove?.(deleted.map((node) => node.id))}
           fitView
           minZoom={0.1}
@@ -1169,7 +1178,7 @@ export default function SessionCanvas({
         >
           {neon ? <Background variant={BackgroundVariant.Lines} gap={32} color="var(--neon-grid)" /> : <Background gap={24} />}
           <Controls showInteractive={false} />
-          <Panel position="top-left">
+          {settings && <Panel position="top-left">
             <Group gap={4} wrap="nowrap">
               <Tooltip label={["Session settings", ...(settings.problems ?? [])].join("\n")}
                 events={{ hover: true, focus: true, touch: false }} multiline maw={320}>
@@ -1181,7 +1190,7 @@ export default function SessionCanvas({
               </Tooltip>
               {(settings.problems || settings.changed > 0) && <Chips node={settings} />}
             </Group>
-          </Panel>
+          </Panel>}
           <Panel position="top-right">
             <Tooltip label="Legend" events={{ hover: true, focus: true, touch: false }}>
               <ActionIcon variant="default" aria-label={legend ? "Hide legend" : "Legend"} aria-expanded={legend}

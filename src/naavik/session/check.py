@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -76,7 +77,8 @@ def check_session_config(config: Mapping, session_type: str | None = None) -> Co
 
 
 def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
-                         keep_invalid_components: bool = False) -> "ExecutionGraph":
+                         keep_invalid_components: bool = False,
+                         import_root: Path | None = None) -> "ExecutionGraph":
     """The execution graph building the session would print, worked out from
     its config without building it (`ExecutionGraph`, `planned`): the
     components it would construct, each an unconstructed instance
@@ -94,7 +96,10 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
     without a config (with an empty one): its node's `config_problem` says
     why; a dependency no registered component fills is left out, its
     consumer's node's `unfilled` saying why; a step nothing orders runs
-    first, its node's `unplaced` saying so (everything else still raises)."""
+    first, its node's `unplaced` saying so (everything else still raises).
+    With `import_root` as well, checkpoint manifests inside that directory
+    can supply imported nodes and wiring. Unavailable entries are reported
+    in the preview and component state is never read."""
     from naavik.components import Hook, Resource, Step, describe_execution_graph
 
     from naavik.session.components import PlanningGaps
@@ -111,8 +116,9 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         kind, session_class, settings = _settings_as_written(config, session_type)
     unplaced: dict[str, str] | None = {} if keep_invalid_components else None
     missing_reads: dict[str, list[str]] | None = {} if keep_invalid_components else None
-    components, plan, defaults = _plan(config, kind, session_class, settings, gaps)
-    instances, refused = [], dict(gaps.unconfigured) if gaps else {}
+    components, plan, defaults = _plan(config, kind, session_class, settings, gaps, import_root)
+    instances = list(components.components.values())
+    refused = dict(gaps.unconfigured) if gaps else {}
     for planned in plan.components:
         try:
             instances.append(planned.unconstructed_instance())
@@ -129,6 +135,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         epochs=settings.get("epochs"),
         role_bindings=components.role_bindings,
         session_type=kind,
+        imported=components.imported,
         planned=True,
         unfilled={(name, asked) for name, asked_names in (gaps.unfilled if gaps else {}).items()
                   for asked in asked_names},
@@ -140,7 +147,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
 
     if gaps is None:
         return replace(graph, nodes=tuple(replace(node, default_config=default(node)) for node in graph.nodes))
-    return replace(graph, problems=tuple(gaps.problems), nodes=tuple(
+    return replace(graph, problems=tuple(gaps.problems), import_previews=tuple(gaps.import_previews), nodes=tuple(
         replace(node, config_problem=refused.get(node.name),
                 keys_unknown=("Keys known once its config is valid."
                               if refused.get(node.name) and node.keys_unknown else node.keys_unknown),
@@ -225,14 +232,15 @@ def _without_unregistered_targets(view, kind: str, gaps):
     return replace(view, role_bindings=roles, dependency_bindings=wiring)
 
 
-def _plan(config: Mapping, kind: str, session_class, settings, gaps=None):
+def _plan(config: Mapping, kind: str, session_class, settings, gaps=None, import_root=None):
     """(the session's components, before any is built; what building it
     would construct; the default instances it does not write, each with
     its values), its components package imported."""
     from naavik.session.components import SessionComponents, read_session_config
     from naavik.util import import_all_modules
 
-    import_all_modules(settings["components_package"])
+    if package := settings["components_package"]:
+        import_all_modules(package)
     body = {key: value for key, value in config.items()
             if key not in ("session_type", "session_kwargs")}
     view = read_session_config(body, session_type=kind)
@@ -242,7 +250,8 @@ def _plan(config: Mapping, kind: str, session_class, settings, gaps=None):
                                    dependency_bindings=view.dependency_bindings,
                                    session_type=kind)
     defaults = session_class.default_component_configs_for(view.components)
-    plan = components.plan_from_config(body, default_configs=defaults, view=view, gaps=gaps)
+    plan = components.plan_from_config(body, default_configs=defaults, view=view, gaps=gaps,
+                                       import_root=import_root.resolve() if import_root is not None else None)
     written = {components.resolve_name(name) for name in view.components}
     return components, plan, {name: config for name, config in defaults.items() if name not in written}
 

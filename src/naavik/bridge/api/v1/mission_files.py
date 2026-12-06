@@ -124,6 +124,7 @@ class Draft(ApiModel):
     jobs: list[str] = []
     recipes: list[str] = []
     code_from: CodeFrom | None = None
+    preview_data_migration: bool = False
 
 
 class VariantEntry(ApiModel):
@@ -145,6 +146,23 @@ class PreviewedExperiment(FromDomain):
     source: dict[str, Any] | None = None
 
 
+class DatasetMigrationDelivery(ApiModel):
+    address: str
+    old_destination: str
+    new_destination: str | None
+    session_value: str
+    datasets: dict[str, Any]
+    dataset_preparations: dict[str, Any]
+    review: str | None
+
+
+class DatasetMigrationPreview(ApiModel):
+    host: str
+    data_sources_file: str
+    deliveries: list[DatasetMigrationDelivery]
+    warnings: list[str]
+
+
 class Preview(Reported):
     """The experiments a draft would launch (none when it does not compile)
     and every problem, located; `launch_only` ones block only launching it
@@ -157,6 +175,7 @@ class Preview(Reported):
     #: What the working tree's snapshot would take, when a launch would run
     #: one and it differs from HEAD; None otherwise.
     snapshot: str | None = None
+    data_migration: DatasetMigrationPreview | None = None
 
 
 @router.post("/mission-files/preview", response_model=Preview)
@@ -172,10 +191,13 @@ def preview(draft: Draft, request: Request) -> Any:
     reading = Reading()
     found = preview_mission(draft.mission, file.relative_to(root).as_posix(), repository_root=root,
                             selection=HostSelection(host=draft.host, code_from=draft.code_from), facts_for=WorkstationFacts,
-                            report=reading.arguments["report"], jobs=draft.jobs, recipes=draft.recipes)
+                            report=reading.arguments["report"], jobs=draft.jobs, recipes=draft.recipes,
+                            preview_data_migration=draft.preview_data_migration)
     return Preview(experiments=[PreviewedExperiment.model_validate(task) for task in found.experiments],
                    problems=_problems(found.problems, root), code_from=found.code_from,
-                   snapshot=found.snapshot, warnings=reading.warnings)
+                   snapshot=found.snapshot, warnings=reading.warnings,
+                   data_migration=(DatasetMigrationPreview.model_validate(found.data_migration)
+                                   if found.data_migration is not None else None))
 
 
 class SaveMission(ApiModel):

@@ -100,7 +100,7 @@ class JobNode:
     task_count: int = 0
     max_parallel: int | None = None
     stop_grace_seconds: int = 0
-    artifact: str | None = None    # the artifact a setup/prepare node builds
+    artifact: str | None = None    # environment for setup, content key for prepare
     script: str = ""
 
 
@@ -169,6 +169,8 @@ class ExecutionPlan:
             **({"base_sha": self.base_sha, "snapshot": True} if self.base_sha else {}),
             **({"description": self.description} if self.description else {}),
             **({"selection": self.selection} if self.selection else {}),
+            # Prepare nodes and prepare artifacts are emitted in matching order.
+            # Their content key can repeat when the destinations differ.
             "artifacts": [artifact.as_json() for artifact in self.artifacts],
             "nodes": [
                 {

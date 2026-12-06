@@ -13,6 +13,7 @@ export const actionIcons = {
   extend: IconClockPlus,
   cancel: IconPlayerStop,
   fetch: IconDownload,
+  "fetch-datasets": IconDownload,
   sync: IconRefresh,
   compare: IconGitCompare,
   save: IconDeviceFloppy,

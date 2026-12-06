@@ -292,3 +292,24 @@ def test_an_experiments_recorded_data_and_files_in_a_browser(on_a_cluster, bridg
     run_flows(bridge_repository, "session-data.spec.ts", MISSION=on_a_cluster.name,
               EXPERIMENT=first.relative_to(on_a_cluster / "tasks").as_posix(),
               EXPERIMENT_B=second.relative_to(on_a_cluster / "tasks").as_posix())
+
+
+def test_checkpoint_imports_and_shared_component_edits_in_the_canvas(bridge_repository):
+    root = bridge_repository
+    (root / "shared-components").mkdir()
+    (root / "shared-components" / "periodic.yaml").write_text(
+        "# Keep this comment\ntimer: {call_every: 5}\n",
+    )
+    (root / "naavik-project.yaml").write_text("code: {}\n")
+    (root / "settings.yaml").write_text(
+        "includes: [shared-components/periodic.yaml]\n"
+        "session_config: {rng_seed: 0, sessions_dir: runs, max_iterations: 2, device: cpu, "
+        "components_package: naavik.components.builtin}\n"
+        "import_components:\n"
+        "  model: {checkpoint: runs/missing, instance_name: teacher}\n",
+    )
+
+    run_flows(root, "component-canvas.spec.ts")
+    assert (root / "shared-components" / "periodic.yaml").read_text() == (
+        "# Keep this comment\ntimer: {call_every: 12}\n"
+    )

@@ -66,6 +66,7 @@ def main(argv: list[str] | None = None, prog: str = "naavik bridge") -> int:
         return 2
     from naavik.bridge import web
     from naavik.component_services import services_for
+    from naavik.launcher.ports.ssh import shared_connections
     from naavik.launcher.errors import HpcError
     from naavik.launcher.ports.repository import GitRepository
 
@@ -84,12 +85,21 @@ def main(argv: list[str] | None = None, prog: str = "naavik bridge") -> int:
             return 1
         port = listener.getsockname()[1]
         token = new_token()
-        claim(port, token)
         app = create_app(BridgeSettings(repository=repository), token=token, port=port)
         # The base process imports naavik while the bridge starts, so the
         # canvas's first question does not wait for it (ended at exit).
         services_for(repository).start()
+        # CLI commands run meanwhile use the bridge's SSH connections (no login).
+        shared_connections.share_with_other_processes()
         web.mount(app)
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="off",
+                                               timeout_graceful_shutdown=SHUTDOWN_GRACE))
+        # uvicorn raises SIGTERM again once it has shut down; exiting on it
+        # (rather than dying) clears the lockfile on the way out.
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        # The socket already accepts connections. Publish its address only
+        # once the shared SSH record and shutdown handler are in place.
+        claim(port, token)
         url = bridge_url(port, token)
         print(f"naavik bridge for {repository}\n  {url}\n"
               f"from another machine: ssh -L {port}:{ADDRESS}:{port} <this host>, then open the "
@@ -99,11 +109,6 @@ def main(argv: list[str] | None = None, prog: str = "naavik bridge") -> int:
                   f"it): {web.BUILD_COMMAND}", file=sys.stderr, flush=True)
         if not args.no_browser:
             webbrowser.open(url)
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="off",
-                                               timeout_graceful_shutdown=SHUTDOWN_GRACE))
-        # uvicorn raises SIGTERM again once it has shut down; exiting on it
-        # (rather than dying) clears the lockfile on the way out.
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         try:
             server.run(sockets=[listener])
         except KeyboardInterrupt:      # uvicorn raises Ctrl-C again once it has shut down

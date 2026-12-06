@@ -4,12 +4,12 @@
  * YAML (`code`, `code_transfer`, ...). Each changes the draft through
  * `draft`'s pure functions; what is wrong with it is preview's to say. */
 
-import { Accordion, ActionIcon, Code, Group, MultiSelect, NumberInput, Stack, Text, TextInput, Textarea, Tooltip } from "@mantine/core";
+import { Accordion, ActionIcon, Code, Group, MultiSelect, Stack, Text, TextInput, Textarea, Tooltip } from "@mantine/core";
 import { lazy, Suspense, useState } from "react";
 import { parse, stringify } from "yaml";
 
 import { useDomain } from "../../api/hooks";
-import { AmountInput, WalltimeInput } from "../../ui/DurationInputs";
+import { AmountInput, CountInput, MEMORY_UNITS, WalltimeInput } from "../../ui/DurationInputs";
 import {
   engineOptionsOf,
   type Job,
@@ -85,38 +85,9 @@ export function JobFields({ name, change }: { name: string; change: Change }) {
   );
 }
 
-const MEMORY_UNITS = { M: "MiB", G: "GiB", T: "TiB" };
 const DURATION_UNITS = { s: "seconds", m: "minutes", h: "hours" };
 
 const textOf = (value: unknown) => (value === undefined || value === null ? null : String(value));
-
-/** A count, as a number; one written some other way is shown as its text. */
-function CountInput({ label, description, required, error, placeholder, min, value, onChange }: {
-  label: string;
-  description: string;
-  required?: boolean;
-  error?: string;
-  placeholder: string;
-  min: number;
-  value: unknown;
-  onChange: (value: unknown) => void;
-}) {
-  const shared = { size: "xs", label, description, withAsterisk: required, error } as const;
-  if (value !== undefined && typeof value !== "number") {
-    return <TextInput {...shared} value={textOf(value) ?? ""} onChange={(event) => onChange(event.currentTarget.value || undefined)} />;
-  }
-  return (
-    <NumberInput
-      {...shared}
-      placeholder={placeholder}
-      min={min}
-      allowDecimal={false}
-      allowNegative={false}
-      value={value ?? ""}
-      onChange={(next) => onChange(typeof next === "number" ? next : undefined)}
-    />
-  );
-}
 
 /** What each of a job's experiments gets, those its host requires marked;
  * then the job's own limits. `slurm`: whether its host is a Slurm one (null:

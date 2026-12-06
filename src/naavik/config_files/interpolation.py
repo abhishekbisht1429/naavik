@@ -1,19 +1,16 @@
 """What `${...}` may mean in a config.
 
-Nothing resolves a config's values, so `${...}` is refused: it would reach
-a component as the literal text. `\\${` writes a literal `${`.
+Arbitrary interpolation is refused. `\\${` writes a literal `${`.
 
-The one form with a meaning is the path placeholder, `${path:NAME}`: a
-directory whose place is not the config's to say. It may stand anywhere in
-a string (`${path:imagenet}/train`). Whoever knows the places fills them
-(`fill_paths`); until then the config cannot be used, and is refused
-(`UnfilledPathError`) by everything that does not ask for placeholders.
+The launcher resolves named paths (`${path:NAME}`, including inside a
+string) and whole-value dataset references (`${dataset:NAME}`) using the
+selected host.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,15 +20,22 @@ from naavik.config_files.errors import ConfigFileError
 _INTERPOLATION = re.compile(r"(?<!\\)\$\{")
 _ESCAPED = re.compile(r"\\\$\{")
 _PATH_PLACEHOLDER = re.compile(r"(?<!\\)\$\{path:([A-Za-z0-9_-]+)\}")
+_DATASET_REFERENCE = re.compile(r"\$\{dataset:([A-Za-z0-9_-]+)\}")
 
 
 @dataclass(frozen=True)
 class PathPlaceholder:
-    """One `${path:NAME}` in a config."""
+    """One named path or dataset reference in a config."""
 
     #: The value it is in, as problems name it (`dataset.root`).
     where: str
     name: str
+
+
+@dataclass(frozen=True)
+class DatasetReference(PathPlaceholder):
+    #: The path to the field as traversed in the session mapping.
+    path: tuple
 
 
 class UnfilledPathError(ConfigFileError):
@@ -60,6 +64,24 @@ def path_placeholders(value: Any) -> list[PathPlaceholder]:
             for name in _PATH_PLACEHOLDER.findall(text)]
 
 
+def dataset_name(value: Any) -> str | None:
+    """The name in a whole-value dataset reference."""
+    if isinstance(value, str) and (match := _DATASET_REFERENCE.fullmatch(value)):
+        return match[1]
+    return None
+
+
+def dataset_references(value: Any) -> list[DatasetReference]:
+    return [DatasetReference(_location(path), name, path)
+            for path, text in _strings(value, ())
+            if (name := dataset_name(text)) is not None]
+
+
+def fill_dataset_paths(value: Any, roots: Mapping[str, str]) -> Any:
+    """Replace dataset references with the roots the launcher resolved."""
+    return _fill(value, lambda text: roots[name] if (name := dataset_name(text)) is not None else text)
+
+
 def fill_paths(value: Any, paths: Mapping[str, str], where: str) -> Any:
     """`value` with every path placeholder replaced by its path of `paths`.
     Raises `UnfilledPathError` listing every placeholder `paths` has no path
@@ -67,15 +89,22 @@ def fill_paths(value: Any, paths: Mapping[str, str], where: str) -> Any:
     unfilled = [item for item in path_placeholders(value) if item.name not in paths]
     if unfilled:
         raise _unfilled(unfilled, where)
-    return _fill(value, paths)
+    return _fill(value, lambda text: _PATH_PLACEHOLDER.sub(lambda match: paths[match[1]], text))
 
 
 def check_no_interpolation(value: Any, where: str, *, allow_path_placeholders: bool = False) -> None:
     """Refuse `${...}`: the config is never resolved, so an interpolation
     would reach a component as the literal text. Path placeholders are
     refused too (as `UnfilledPathError`) unless `allow_path_placeholders`,
-    for a caller that keeps the text or fills it later."""
+    for a caller that keeps the text or fills it later. The same option
+    permits whole-value dataset references."""
     for path, text in _strings(value, ()):
+        if dataset_name(text) is not None:
+            if not allow_path_placeholders:
+                raise ConfigFileError(
+                    f"{where}: {_location(path)} is {text!r}; use naavik launch with a host "
+                    "that defines this dataset")
+            continue
         # A placeholder leaves a character behind, so that what is around it
         # cannot join up into another `${`.
         if _INTERPOLATION.search(_PATH_PLACEHOLDER.sub("/", text)):
@@ -105,13 +134,13 @@ def _unfilled(unfilled: list[PathPlaceholder], where: str) -> UnfilledPathError:
     return UnfilledPathError(f"{where}: no path is given here for {listed}", unfilled)
 
 
-def _fill(value: Any, paths: Mapping[str, str]) -> Any:
+def _fill(value: Any, replace_text: Callable[[str], str]) -> Any:
     if isinstance(value, str):
-        return _PATH_PLACEHOLDER.sub(lambda match: paths[match.group(1)], value)
+        return replace_text(value)
     if isinstance(value, Mapping):
-        return {key: _fill(item, paths) for key, item in value.items()}
+        return {key: _fill(item, replace_text) for key, item in value.items()}
     if isinstance(value, list):
-        return [_fill(item, paths) for item in value]
+        return [_fill(item, replace_text) for item in value]
     return value
 
 

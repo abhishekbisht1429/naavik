@@ -1143,6 +1143,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shared-component-edits/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Shared Component Edit
+         * @description Preview an edit to one shared component in its defining file.
+         */
+        post: operations["plan_shared_component_edit_api_v1_shared_component_edits_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shared-component-edits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Shared Component Edit
+         * @description Write one shared component edit if the file and its checks still agree.
+         */
+        post: operations["save_shared_component_edit_api_v1_shared_component_edits_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/new": {
         parameters: {
             query?: never;
@@ -1355,6 +1395,46 @@ export interface paths {
          * @description Run a prepared launch as an operation; follow it at `/operations/{operation}/events`.
          */
         post: operations["run_launch_api_v1_operations_launch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/fetch-datasets/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Fetch-Datasets
+         * @description Review the missing workstation data for this launch before starting any downloads.
+         */
+        post: operations["prepare_fetch_datasets_api_v1_operations_fetch_datasets_prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/fetch-datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Fetch-Datasets
+         * @description Run a prepared fetch-datasets as an operation; follow it at `/operations/{operation}/events`.
+         */
+        post: operations["run_fetch_datasets_api_v1_operations_fetch_datasets_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1614,7 +1694,9 @@ export interface paths {
          * Operation Events
          * @description An operation's log, which is all there is of it: `operation.started`,
          *     what it reports as it runs (`operation.progress`, `.info`, `.note`,
-         *     `.warning`), `operation.cancel_requested`, ended by `operation.finished`.
+         *     `.warning`, `.amount_done`), the questions it asks and their answers
+         *     (`operation.question_asked`, `.question_answered`),
+         *     `operation.cancel_requested`, ended by `operation.finished`.
          */
         get: operations["operation_events_api_v1_operations__operation__events_get"];
         put?: never;
@@ -1636,7 +1718,9 @@ export interface paths {
          * Operation Events Snapshot
          * @description An operation's log, which is all there is of it: `operation.started`,
          *     what it reports as it runs (`operation.progress`, `.info`, `.note`,
-         *     `.warning`), `operation.cancel_requested`, ended by `operation.finished`.
+         *     `.warning`, `.amount_done`), the questions it asks and their answers
+         *     (`operation.question_asked`, `.question_answered`),
+         *     `operation.cancel_requested`, ended by `operation.finished`.
          */
         get: operations["operation_events_snapshot_api_v1_operations__operation__events_snapshot_get"];
         put?: never;
@@ -1661,6 +1745,27 @@ export interface paths {
          * @description Ask a running operation to stop at its next step.
          */
         post: operations["cancel_operation_api_v1_operations__operation__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/{operation}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Operation
+         * @description Answer the question a running operation waits on (its record's
+         *     `question`); it goes on with that answer.
+         */
+        post: operations["answer_operation_api_v1_operations__operation__answer_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1915,6 +2020,16 @@ export interface components {
             note: string | null;
             /** Changed */
             changed: string | null;
+        };
+        /**
+         * Answer
+         * @description The answer to a question an operation waits on: one of its `choices`.
+         */
+        Answer: {
+            /** Question Id */
+            question_id: string;
+            /** Answer */
+            answer: string;
         };
         /**
          * Attempt
@@ -2186,8 +2301,9 @@ export interface components {
         };
         /**
          * ConfigSourceView
-         * @description A file a config is built from: its path, its content's hash, and the
-         *     file that includes it (None: the file itself).
+         * @description A file a config is built from: its path, its content's hash, the
+         *     file that includes it (None: the file itself), and the components taken
+         *     from it by an `includes` item taking only some (None: all of it).
          */
         ConfigSourceView: {
             /** Path */
@@ -2196,6 +2312,8 @@ export interface components {
             sha256: string;
             /** Included By */
             included_by: string | null;
+            /** Components */
+            components: string[] | null;
         };
         /**
          * ConfigView
@@ -2272,6 +2390,38 @@ export interface components {
             /** Readers */
             readers: string[];
         };
+        /** DatasetMigrationDelivery */
+        DatasetMigrationDelivery: {
+            /** Address */
+            address: string;
+            /** Old Destination */
+            old_destination: string;
+            /** New Destination */
+            new_destination: string | null;
+            /** Session Value */
+            session_value: string;
+            /** Datasets */
+            datasets: {
+                [key: string]: unknown;
+            };
+            /** Dataset Preparations */
+            dataset_preparations: {
+                [key: string]: unknown;
+            };
+            /** Review */
+            review: string | null;
+        };
+        /** DatasetMigrationPreview */
+        DatasetMigrationPreview: {
+            /** Host */
+            host: string;
+            /** Data Sources File */
+            data_sources_file: string;
+            /** Deliveries */
+            deliveries: components["schemas"]["DatasetMigrationDelivery"][];
+            /** Warnings */
+            warnings: string[];
+        };
         /**
          * Dependency
          * @description A component another requires (`catalog.Dependency`).
@@ -2322,12 +2472,18 @@ export interface components {
             recipes?: string[];
             /** Code From */
             code_from?: ("commit" | "working_tree") | null;
+            /**
+             * Preview Data Migration
+             * @default false
+             */
+            preview_data_migration?: boolean;
         };
         /**
          * Edit
          * @description A session file (`base_file`), the files it was built from when the
          *     edit started, and the overrides on top; `includes`, shared files it is
-         *     about to include besides (paths from the repository's root).
+         *     about to include besides (paths from the repository's root; an item
+         *     with `components` takes only those).
          */
         Edit: {
             /** Base File */
@@ -2343,7 +2499,7 @@ export interface components {
              * Includes
              * @default []
              */
-            includes?: string[];
+            includes?: (string | components["schemas"]["IncludeComponentsView"])[];
         };
         /**
          * EditSource
@@ -2453,6 +2609,11 @@ export interface components {
             consumer_bindings: components["schemas"]["ConsumerBindingView"][];
             /** Imported */
             imported: components["schemas"]["ImportedComponentView"][];
+            /**
+             * Import Previews
+             * @default []
+             */
+            import_previews: components["schemas"]["ImportPreviewView"][];
             /** Dataflow */
             dataflow: components["schemas"]["DataflowKeyView"][];
             /** Setup */
@@ -2918,8 +3079,11 @@ export interface components {
             missions: string;
             /** Python Environments */
             python_environments: string;
-            /** Datasets */
-            datasets: string;
+            /**
+             * Datasets
+             * @default
+             */
+            datasets?: string;
         };
         /**
          * HostEntryView
@@ -2970,6 +3134,17 @@ export interface components {
             /** Jobs */
             jobs: components["schemas"]["JobUsageView"][];
         };
+        /** ImportPreviewView */
+        ImportPreviewView: {
+            /** Entry */
+            entry: string;
+            /** Path */
+            path: (string | number)[];
+            /** Checkpoint */
+            checkpoint: string | null;
+            /** Problem */
+            problem: string | null;
+        };
         /** ImportedComponentView */
         ImportedComponentView: {
             /** Instance */
@@ -2978,9 +3153,21 @@ export interface components {
             entry: string;
         };
         /**
+         * IncludeComponentsView
+         * @description An `includes` item taking only some components of a file: the file
+         *     (its path from the repository's root) and the components taken.
+         */
+        IncludeComponentsView: {
+            /** File */
+            file: string;
+            /** Components */
+            components: string[];
+        };
+        /**
          * IncludeSharedView
          * @description Have the session include a shared component file, by its path from
-         *     the repository's root (`session_edit.IncludeShared`).
+         *     the repository's root (`session_edit.IncludeShared`); `components`:
+         *     only those of its components (None: all of it).
          */
         IncludeSharedView: {
             /**
@@ -2990,6 +3177,8 @@ export interface components {
             kind: "include_shared";
             /** File */
             file: string;
+            /** Components */
+            components?: string[] | null;
         };
         /**
          * JobToCancel
@@ -3144,7 +3333,7 @@ export interface components {
          * LaunchSummary
          * @description What a launch would do (`actions.missions.LaunchPlan`): what is
          *     launched (an edit's `session_file`, or a `mission_file`), the host, its
-         *     experiments, and every check's notes.
+         *     experiments, the copies from this machine, and every check's notes.
          */
         LaunchSummary: {
             /**
@@ -3168,6 +3357,25 @@ export interface components {
             would_do: string[];
             /** Notes */
             notes: string[];
+            /**
+             * Copies
+             * @default []
+             */
+            copies: components["schemas"]["LaunchUpload"][];
+        };
+        /**
+         * LaunchUpload
+         * @description A copy from this machine to the host.
+         */
+        LaunchUpload: {
+            /** Name */
+            name: string;
+            /** Source */
+            source: string;
+            /** Destination */
+            destination: string;
+            /** Bytes */
+            bytes: number | null;
         };
         /**
          * LayoutView
@@ -3608,6 +3816,33 @@ export interface components {
             components_package?: string | null;
         };
         /**
+         * OperationQuestionView
+         * @description A question a running operation waits on (`operation.question_asked`).
+         */
+        OperationQuestionView: {
+            /** Question Id */
+            question_id: string;
+            /** Question */
+            question: string;
+            /** Text */
+            text: string;
+            /** Choices */
+            choices: string[];
+            /** Default */
+            default: string;
+            /** Timeout Seconds */
+            timeout_seconds: number;
+            /**
+             * Answer By
+             * Format: date-time
+             */
+            answer_by: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        /**
          * OperationView
          * @description An operation (`naavik.bridge.operations.Operation`).
          */
@@ -3621,7 +3856,7 @@ export interface components {
             /** State */
             state: string;
             /** Summary */
-            summary: components["schemas"]["ResumeSummary"] | components["schemas"]["ExtendSummary"] | components["schemas"]["CancelSummary"] | components["schemas"]["FetchSummary"] | components["schemas"]["SyncSummary"] | components["schemas"]["LaunchSummary"];
+            summary: components["schemas"]["ResumeSummary"] | components["schemas"]["ExtendSummary"] | components["schemas"]["CancelSummary"] | components["schemas"]["FetchSummary"] | components["schemas"]["SyncSummary"] | components["schemas"]["LaunchSummary"] | components["schemas"]["WorkstationFetchSummary"];
             /**
              * Created
              * Format: date-time
@@ -3632,8 +3867,9 @@ export interface components {
             /** Cancel Requested */
             cancel_requested: boolean;
             /** Result */
-            result: (components["schemas"]["ResumeDone"] | components["schemas"]["ExtendDone"] | components["schemas"]["CancelDone"] | components["schemas"]["FetchDone"] | components["schemas"]["SyncDone"] | components["schemas"]["LaunchDone"]) | null;
+            result: (components["schemas"]["ResumeDone"] | components["schemas"]["ExtendDone"] | components["schemas"]["CancelDone"] | components["schemas"]["FetchDone"] | components["schemas"]["SyncDone"] | components["schemas"]["LaunchDone"] | components["schemas"]["WorkstationFetchDone"]) | null;
             error: components["schemas"]["ErrorBody"] | null;
+            question: components["schemas"]["OperationQuestionView"] | null;
         };
         /**
          * OutsideCampaignsView
@@ -3849,6 +4085,26 @@ export interface components {
             expires: string;
             summary: components["schemas"]["SyncSummary"];
         };
+        /** Prepared[WorkstationFetchSummary] */
+        Prepared_WorkstationFetchSummary_: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Prepared */
+            prepared: string;
+            /** Kind */
+            kind: string;
+            /** Mission */
+            mission: string | null;
+            /**
+             * Expires
+             * Format: date-time
+             */
+            expires: string;
+            summary: components["schemas"]["WorkstationFetchSummary"];
+        };
         /**
          * Preview
          * @description The experiments a draft would launch (none when it does not compile)
@@ -3872,6 +4128,7 @@ export interface components {
             code_from: "commit" | "working_tree";
             /** Snapshot */
             snapshot: string | null;
+            data_migration: components["schemas"]["DatasetMigrationPreview"] | null;
         };
         /**
          * PreviewedExperiment
@@ -4381,7 +4638,7 @@ export interface components {
              * Changes
              * @default []
              */
-            changes?: (components["schemas"]["SessionChangeView"] | components["schemas"]["ShareComponentView"] | components["schemas"]["KeepInThisSessionView"] | components["schemas"]["IncludeSharedView"])[];
+            changes?: (components["schemas"]["SessionChangeView"] | components["schemas"]["ShareComponentView"] | components["schemas"]["KeepInThisSessionView"] | components["schemas"]["IncludeSharedView"] | components["schemas"]["StopTakingComponentView"])[];
             /**
              * Allow Invalid Sessions
              * @default false
@@ -4589,6 +4846,30 @@ export interface components {
             /** Fragment */
             fragment?: string | null;
         };
+        /** SharedComponentEditPlanView */
+        SharedComponentEditPlanView: {
+            would_write: components["schemas"]["FileText"];
+            /** Problems */
+            problems: components["schemas"]["ErrorProblem"][];
+            /** Checks */
+            checks: components["schemas"]["SessionCheckView"][];
+            /** Saveable */
+            saveable: boolean;
+        };
+        /** SharedComponentEditRequest */
+        SharedComponentEditRequest: {
+            edit: components["schemas"]["Edit"];
+            /** Instance */
+            instance: string;
+            /**
+             * Session Type
+             * @default training
+             * @enum {string}
+             */
+            session_type?: "training" | "analysis";
+            /** Components Package */
+            components_package?: string | null;
+        };
         /** SkippedExperiment */
         SkippedExperiment: {
             /** Task */
@@ -4660,6 +4941,21 @@ export interface components {
             ended_at: string | null;
             /** Seconds */
             seconds: number | null;
+        };
+        /**
+         * StopTakingComponentView
+         * @description Write a component the session takes from its included files into its
+         *     own file, each include giving it taking the file's other components only
+         *     (`session_edit.StopTakingComponent`).
+         */
+        StopTakingComponentView: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "stop_taking_component";
+            /** Entry */
+            entry: string;
         };
         /**
          * StreamSnapshot
@@ -4829,6 +5125,28 @@ export interface components {
             };
             /** Value */
             value: unknown;
+        };
+        /** WorkstationFetchDone */
+        WorkstationFetchDone: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fetch-datasets";
+            /** Sources */
+            sources: string[];
+        };
+        /** WorkstationFetchSummary */
+        WorkstationFetchSummary: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "fetch-datasets";
+            /** Mission */
+            mission: null;
+            /** Would Do */
+            would_do: string[];
         };
     };
     responses: never;
@@ -6734,6 +7052,72 @@ export interface operations {
             };
         };
     };
+    plan_shared_component_edit_api_v1_shared_component_edits_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedComponentEditRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedComponentEditPlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    save_shared_component_edit_api_v1_shared_component_edits_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedComponentEditRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     new_session_api_v1_sessions_new_post: {
         parameters: {
             query?: never;
@@ -7063,6 +7447,72 @@ export interface operations {
         };
     };
     run_launch_api_v1_operations_launch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    prepare_fetch_datasets_api_v1_operations_fetch_datasets_prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LaunchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prepared_WorkstationFetchSummary_"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    run_fetch_datasets_api_v1_operations_fetch_datasets_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -7570,6 +8020,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    answer_operation_api_v1_operations__operation__answer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Answer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

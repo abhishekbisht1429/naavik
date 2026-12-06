@@ -82,7 +82,8 @@ export function settingChoices(results: AnalysisResult[], file: string): string[
 
 export interface ResultCell {
   result: AnalysisResult;
-  value: number | null;
+  /** Undefined when no metric is selected; null when the selected value is missing. */
+  value: number | null | undefined;
   /** How many results the checkpoint has for this analysis (the newest shown). */
   count: number;
   /** The best value of the grid (by the metric's direction). */
@@ -93,7 +94,7 @@ export interface ResultCell {
  * `tag`'s `field`, from the newest mission (`newestFirst`: mission ids). */
 export function resultCells(
   results: AnalysisResult[],
-  choice: { file: string; settings: string; tag: string; field: string; direction: string | null },
+  choice: { file: string; settings: string; tag: string | null; field: string; direction: string | null },
   newestFirst: string[],
 ): Map<string, ResultCell> {
   const age = (mission: string) => {
@@ -108,9 +109,12 @@ export function resultCells(
     const key = pickKey(result.sourceExperiment, result.iteration);
     const taken = cells.get(key);
     if (taken) taken.count += 1;
-    else cells.set(key, { result, value: sessionValue(result.row, choice.tag, choice.field), count: 1, best: false });
+    else {
+      const value = choice.tag === null ? undefined : sessionValue(result.row, choice.tag, choice.field);
+      cells.set(key, { result, value, count: 1, best: false });
+    }
   }
-  const values = [...cells.values()].map((cell) => cell.value).filter((value): value is number => value !== null);
+  const values = [...cells.values()].map((cell) => cell.value).filter((value): value is number => typeof value === "number");
   if (choice.direction !== null && values.length > 1) {
     const best = choice.direction === "max" ? Math.max(...values) : Math.min(...values);
     for (const cell of cells.values()) cell.best = cell.value === best;

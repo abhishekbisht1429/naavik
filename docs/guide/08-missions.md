@@ -162,8 +162,15 @@ credentials are stored and MFA is never automated (`BatchMode=yes` fails fast
 instead of prompting). Open a control connection first if your site needs MFA.
 For a host whose configuration sets no control connection (`ControlPath`),
 naavik opens one itself, and every command to that host shares it instead of
-logging in again (each process its own; closed when it exits, or after 10
-minutes unused; if it cannot be opened, each command logs in as before).
+logging in again (closed when its process exits, or after 10 minutes unused;
+if it cannot be opened, each command logs in as before). While `naavik bridge`
+runs, other naavik commands on the same machine (`naavik status`, a launch from
+the terminal) use the bridge's connection to a host instead of logging in: the
+bridge records its connections folder in `~/.local/state/naavik/ssh/connections.json`,
+and a command uses it only when that record is from this machine and boot, the
+bridge is still running, and the folder is a private one of yours; otherwise it
+opens its own. When the bridge stops, commands already running through its
+connection finish.
 Where the configuration sets no `ConnectTimeout` or `ServerAliveInterval`, a
 host that does not answer fails after 15 seconds instead of waiting.
 
@@ -646,13 +653,23 @@ It prints any `note:` lines, then `ok: N experiment(s) in J job(s); commit
 ...; environment ...` and exits 0, or `error: N problems:` with the list and
 exits 2.
 
-Hashing a `copy_from_here` source reads every file the first time; later
-runs only compare each file's size and timestamps with a cache
+`validate` never reads the files of a `copy_from_here` source. A copy's
+content key (which names its place in a datasets cache, and tells whether
+the host has it already) is worked out when the mission is launched, as the
+launch's first step after its host checks: `validate`, `render`, and the
+control room's previews show a cache copy's place as
+`<cache>/<content key>/<path>`. `validate --check-uploads` reads them now,
+as a launch would, and prints each copy's key, size and place.
+
+Reading a source hashes every file the first time; later launches only
+compare each file's size and timestamps with a cache
 (`~/.cache/naavik/hashes.sqlite3`) and read only what changed.
 For large datasets the progress line says which is happening:
 `checking ...: 120,000/1,281,167 files, 14.2 GiB (0 hashed, 120,000
-unchanged since the last run)`. An interrupted run keeps what it hashed.
-Give a huge, fixed dataset a `content_version` to skip hashing entirely.
+unchanged since the last run)`; in the control room it is the launch
+operation's progress bar (`operation.amount_done` events). An interrupted
+run keeps what it hashed. Give a huge, fixed dataset a `content_version` to
+skip reading it entirely.
 
 What `validate` cannot know, because it stays offline, `launch` checks
 next: the site interpreter's identity over SSH, which environments and data
@@ -1060,8 +1077,9 @@ receipt and reads it where the mission ran, also while a step still runs.
 An environment built on the login node, and a `prepare` step at `location:
 login`, are started there detached from the launch's connection, and the
 launch ends: it says what it handed over and how to follow it. The steps
-run one after another, in the mission's order; each starts only once the
-one before it succeeded. A job that needs one of them is submitted held,
+run one after another, in the mission's order. A login-node preparation
+also waits for its environment build when that runs as a compute job. A
+job that needs a login-node step is submitted held,
 and the last of the steps it needs releases it when it succeeds, or cancels
 it when it does not (so nothing runs on an environment that was not built).
 

@@ -22,6 +22,7 @@ from naavik.launcher.ports import (
     SubmissionUncertain,
 )
 from naavik.launcher.ports.ssh import TransportError
+from naavik.launcher.ports.shell import exec_script
 from naavik.launcher.remote.login_step import CANCEL_FILE, STARTED
 
 #: Seconds between two looks at a step.
@@ -268,7 +269,8 @@ def dependents_path(node_id: str) -> str:
     return f"nodes/{node_id}/dependents.json"
 
 
-def login_start_command(batch_dir: str, protocol_version: int, node, dependents: str) -> list[str]:
+def login_start_command(batch_dir: str, protocol_version: int, node, dependents: str,
+                        supervisor_python: str | None = None) -> list[str]:
     """The command that starts `node` (setup or prepare) of the mission in
     `batch_dir` detached on the login node, with its dependents file."""
     from naavik.launcher import task_module
@@ -279,9 +281,13 @@ def login_start_command(batch_dir: str, protocol_version: int, node, dependents:
         return [context.interpreter, f"{batch_dir}/bootstrap.py", "--plan", f"{batch_dir}/plan.json",
                 "--detach", step.directory, step.log, "--dependents", dependents]
     if node.kind == "prepare":
-        return [context.interpreter, f"{batch_dir}/login_step.py", "--dependents", dependents,
-                step.directory, step.log, context.interpreter, "-m", task_module(protocol_version),
-                "--prepare", node.id, "--plan", f"{batch_dir}/plan.json"]
+        command = [context.interpreter, "-m", task_module(protocol_version),
+                   "--prepare", node.id, "--plan", f"{batch_dir}/plan.json"]
+        if supervisor_python is not None:
+            # Launchers such as conda run and the preparation hooks need the built environment.
+            command = ["bash", "-c", exec_script(context), "bash", *command]
+        return [supervisor_python or context.interpreter, f"{batch_dir}/login_step.py",
+                "--dependents", dependents, step.directory, step.log, *command]
     raise HpcError(f"{node.id}: only setup and prepare steps run on the login node, not a {node.kind}")
 
 
@@ -290,7 +296,8 @@ class LoginSubmitter:
     `batch_dir`: a step "submitted" here is started detached on the login
     node (`remote.login_step`) and runs on without anyone following it. Its
     reference is `login_ref(node.id)`; its dependencies are the login steps
-    it runs after (their references). `releases`: the held jobs of the
+    it runs after (their references) and scheduled steps (`after_jobs`).
+    `releases`: the held jobs of the
     mission's `scheduler` that wait for it, which it releases when it
     succeeds and cancels otherwise. It is never held itself. `owners` keeps
     each started step's process. Starting a step needs the mission's
@@ -304,7 +311,8 @@ class LoginSubmitter:
         self.progress, self.poll, self.sleep = progress, poll, sleep
         self.owners: dict[str, dict] = {}
 
-    def submit(self, node, script_path, dependencies, *, held: bool = False, releases=()) -> str:
+    def submit(self, node, script_path, dependencies, *, held: bool = False, releases=(),
+               after_jobs=None, supervisor_python: str | None = None) -> str:
         if held:
             raise HpcError(f"{node.id}: a step on the login node is never held")
         foreign = [ref for ref in dependencies if not is_login_ref(ref)]
@@ -314,14 +322,18 @@ class LoginSubmitter:
             raise HpcError(f"{node.id}: starting a login-node step needs the mission's protocol version")
         batch = self.batch_dir
         dependents = f"{batch}/{dependents_path(node.id)}"
-        self.filesystem.write(dependents, json.dumps({
-            "scheduler": self.scheduler, "batch_dir": batch,
-            "after": [login_directory(batch, ref[len(LOGIN_REF_PREFIX):]) for ref in dependencies],
-            "release": list(releases)}, indent=2, sort_keys=True).encode())
-        start = login_start_command(batch, self.protocol_version, node, dependents)
+        try:
+            self.filesystem.write(dependents, json.dumps({
+                "scheduler": self.scheduler, "batch_dir": batch,
+                "after": [login_directory(batch, ref[len(LOGIN_REF_PREFIX):]) for ref in dependencies],
+                **({"after_jobs": after_jobs} if after_jobs else {}),
+                "release": list(releases)}, indent=2, sort_keys=True).encode())
+        except (HpcError, OSError) as error:
+            raise SubmissionFailed(f"{node.id} could not record its dependencies: {error}") from error
+        start = login_start_command(batch, self.protocol_version, node, dependents, supervisor_python)
         for attempt in range(1, STARTS + 1):
             try:
-                result = self.executor.run(start, node.context)
+                result = self.executor.run(start, None if supervisor_python else node.context)
                 break
             except TransportError as error:
                 # It may have started: asked again, it is not started twice.
@@ -329,6 +341,8 @@ class LoginSubmitter:
                     raise SubmissionUncertain(f"{node.id}: {error}") from error
                 self.progress(f"{node.id}: the connection failed while it was started; trying again")
                 self.sleep(self.poll)
+            except OSError as error:
+                raise SubmissionFailed(f"{node.id} could not be started on the login node: {error}") from error
         process = [line for line in result.stdout.splitlines() if line.startswith(STARTED)]
         if result.status != 0 or not process:
             raise SubmissionFailed(f"{node.id} could not be started on the login node: "
@@ -358,9 +372,11 @@ class NodeSubmitter:
     def __init__(self, scheduler, login: LoginSubmitter):
         self.scheduler, self.login = scheduler, login
 
-    def submit(self, node, script_path, dependencies, *, held: bool = False, releases=()) -> str:
+    def submit(self, node, script_path, dependencies, *, held: bool = False, releases=(),
+               after_jobs=None, supervisor_python: str | None = None) -> str:
         if node.location == "login":
-            return self.login.submit(node, script_path, dependencies, held=held, releases=releases)
+            return self.login.submit(node, script_path, dependencies, held=held, releases=releases,
+                                     after_jobs=after_jobs, supervisor_python=supervisor_python)
         if releases:
             raise HpcError(f"{node.id}: only a login-node step releases held jobs")
         if held:

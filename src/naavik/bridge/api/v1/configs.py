@@ -149,12 +149,14 @@ def configs(request: Request):
 
 
 class ConfigSourceView(ApiModel):
-    """A file a config is built from: its path, its content's hash, and the
-    file that includes it (None: the file itself)."""
+    """A file a config is built from: its path, its content's hash, the
+    file that includes it (None: the file itself), and the components taken
+    from it by an `includes` item taking only some (None: all of it)."""
 
     path: str
     sha256: str
     included_by: str | None
+    components: list[str] | None = None
 
 
 class SessionComponentView(FromDomain):
@@ -187,7 +189,9 @@ class ConfigView(ApiModel):
 
 def _sources(sources, root: Path) -> list[ConfigSourceView]:
     return [ConfigSourceView(path=_shown(source.path, root), sha256=source.sha256,
-                             included_by=_shown(source.included_by, root)) for source in sources]
+                             included_by=_shown(source.included_by, root),
+                             components=None if source.components is None else list(source.components))
+            for source in sources]
 
 
 @domain_route(router, "/configs/{path:path}", ConfigView)
@@ -326,15 +330,24 @@ class EditSource(ApiModel):
     sha256: str
 
 
+class IncludeComponentsView(ApiModel):
+    """An `includes` item taking only some components of a file: the file
+    (its path from the repository's root) and the components taken."""
+
+    file: str
+    components: list[str]
+
+
 class Edit(ApiModel):
     """A session file (`base_file`), the files it was built from when the
     edit started, and the overrides on top; `includes`, shared files it is
-    about to include besides (paths from the repository's root)."""
+    about to include besides (paths from the repository's root; an item
+    with `components` takes only those)."""
 
     base_file: str
     sources: list[EditSource]
     overrides: list[Override] = []
-    includes: list[str] = []
+    includes: list[str | IncludeComponentsView] = []
 
     def domain(self, root: Path) -> edits.ConfigEdit:
         from naavik.config_files import ConfigSource
@@ -342,7 +355,15 @@ class Edit(ApiModel):
         base = _existing(_config_file(self.base_file, root), self.base_file)
         sources = tuple(ConfigSource(str(confined(source.path, [root], what="config")),
                                      source.sha256, None) for source in self.sources)
-        includes = tuple(str(_existing(_config_file(name, root), name)) for name in self.includes)
+        from naavik.config_files import INCLUDE_COMPONENTS_KEY, INCLUDE_FILE_KEY
+
+        def item(include):
+            if isinstance(include, str):
+                return str(_existing(_config_file(include, root), include))
+            return {INCLUDE_FILE_KEY: str(_existing(_config_file(include.file, root), include.file)),
+                    INCLUDE_COMPONENTS_KEY: list(include.components)}
+
+        includes = tuple(item(include) for include in self.includes)
         return edits.ConfigEdit(str(base), sources,
                                 edits.override_entries_keeping_unreadable(
                                     override.domain() for override in self.overrides), includes)
@@ -524,10 +545,13 @@ def check_edit(request: LaunchRequest, http: Request) -> Any:
     """Check an edit as `launch` would, launching nothing (no data is
     fetched)."""
     from naavik.launcher.errors import PlanError
+    from naavik.launcher.compile.workstation_data import WorkstationDownloadsRequired
 
     root = _root(http)
     try:
         plan = prepare_launch(request, root, Reading().arguments["report"], fetch_here=False)
+    except WorkstationDownloadsRequired as required:
+        return Checked(problems=[], would_do=list(required.would_do))
     except PlanError as error:
         return Checked(problems=_problems(error.located, root), would_do=[])
     return Checked(problems=[], would_do=list(plan.would_do))

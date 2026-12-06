@@ -16,7 +16,8 @@ from naavik.hpc.ports.local import LocalFilesystem, LocalFileTransfer, LocalProc
 from naavik.hpc.remote.lease import write_marker
 from naavik.hpc.services.artifacts import WorkstationProbe
 from naavik.hpc.services.submit import submit
-from tests.hpc.batch_repo import CLOCK, PROFILE, TRAINING_CONFIG, FakeFacts, compile_repo, make_repo, manifest
+from tests.hpc.batch_repo import CLOCK, PROFILE, TRAINING_CONFIG, FakeFacts, compile_repo, make_repo, manifest, \
+    with_upload_contents
 from tests.hpc.fakes import FakeJobProbe, FakeSubmitter
 
 IDENTITY = {"implementation": "cpython", "version": "3.12.4",
@@ -172,8 +173,8 @@ def upload_batch(tmp_path, local, **cluster_changes):
             make_repo(root_dir, manifest=data, config=config)
         facts = FakeFacts(root, existing={str(local)},
                           contents={str(local): ("contentkey", 2, 9)})
-        return compile_repo(root, profile_data=profile_for(tmp_path, **cluster_changes),
-                            facts=facts, clock=clock)
+        return with_upload_contents(compile_repo(root, profile_data=profile_for(tmp_path, **cluster_changes),
+                                                 facts=facts, clock=clock), facts)
     return compiled
 
 
@@ -265,10 +266,17 @@ def test_a_pending_prepare_job_feeds_the_groups(tmp_path):
         ("setup", []), ("prepare-inat-0", ["1000"]), ("group-probes", ["1000", "1001"])]
 
 
-def test_prepare_on_the_login_node_needs_the_environment_ready_first(tmp_path):
+def test_prepare_on_the_login_node_waits_for_the_environment_build(tmp_path):
     compiled = prepare_batch(tmp_path, prepare_location="login")
-    with pytest.raises(HpcError, match="build_on: login_node"):
-        run(compiled, tmp_path)
+    receipt, submitter = run(compiled, tmp_path)
+    assert receipt.status == "submitted"
+    assert receipt.data["submission_order"] == ["setup", "group-probes", "prepare-inat-0"]
+    assert receipt.node("group-probes")["held_until"] == "prepare-inat-0"
+    assert [(node, deps) for _, node, _, deps in submitter.submitted] == [
+        ("setup", []), ("group-probes", ["1000"])]
+    dependents = json.loads(Path(compiled.plan.batch_dir, "nodes/prepare-inat-0/dependents.json").read_text())
+    assert dependents["after_jobs"] == {"setup": "1000"}
+
     compiled = prepare_batch(tmp_path / "2", prepare_location="login", setup_location="login")
     receipt, submitter = run(compiled, tmp_path / "2")
     # Both start on the login node, the prepare step after the setup; the

@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping
 import dataclasses
 import itertools
 import json
+import posixpath
 import re
 import shlex
 import tomllib
@@ -33,8 +34,16 @@ from naavik.config_files import (
     path_placeholders,
     read_yaml,
 )
-from naavik.launcher import CHOOSE_CHECKPOINT_AT_START, CHOSEN_AT_START, EXECUTION_PROTOCOL_VERSION, task_module
+from naavik.launcher import (
+    CHOOSE_CHECKPOINT_AT_START,
+    CHOSEN_AT_START,
+    EXECUTION_PROTOCOL_VERSION,
+    framework,
+    task_module,
+)
 from naavik.config_files import address as addresses
+from naavik.config_files.interpolation import dataset_name, dataset_references, fill_dataset_paths
+from naavik.data import DataRequirement
 from naavik.launcher.compile import data as data_module
 from naavik.launcher.compile.data import LocalFacts
 from naavik.launcher.errors import HpcError, Item, Location, Problem, ProblemKind, Problems
@@ -62,7 +71,11 @@ from naavik.launcher.config.schema import (
     WHOLE_POOL,
     CodeSource,
     CodeToRun,
+    DatasetDownload,
+    DatasetPreparation,
     MissionFile,
+    PROJECT_FILE,
+    PreparationRecipe,
     Profile,
     code_source,
     declared_code,
@@ -95,6 +108,7 @@ class Compiled:
     snapshot: Snapshot | None = None
     #: How the code is taken, and who says so.
     code: CodeSource | None = None
+    data_migration: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -314,6 +328,7 @@ def compile_plan(
         checkpoint_facts: CheckpointFactsPort | None = None,
         preview: bool = False,
         whole_gpu_pool: bool = False,
+        preview_data_migration: bool = False,
 ) -> Compiled:
     """`manifest_data`: a manifest given as data rather than read from the
     repository (`naavik run` builds one); `manifest_path` then only names
@@ -363,6 +378,8 @@ def compile_plan(
     # A project file the mission file names adds the keys a project's
     # missions share; read at the same commit as the mission file.
     project_path = project_bytes = None
+    data_sources_file = manifest_path
+    recipes: Mapping[str, PreparationRecipe] = {}
     if isinstance(raw_manifest, Mapping) and raw_manifest.get("project_file") is not None:
         project_path = raw_manifest["project_file"]
         if not isinstance(project_path, str) or not project_path:
@@ -376,6 +393,9 @@ def compile_plan(
         project_raw = _load_yaml(project_bytes, project_path, problems)
         problems.raise_if_any()
         project = parse_project(project_raw, project_path)
+        if "data_sources" in project.mission_file_keys:
+            data_sources_file = project_path
+        recipes = project.dataset_preparations
         renamed += [f"{project_path}: {item}" for item in project.renamed]
         raw_manifest = with_project(raw_manifest, project, manifest_path, project_path)
     manifest = parse_mission_file(raw_manifest, manifest_path)
@@ -513,8 +533,10 @@ def compile_plan(
     # Tasks ------------------------------------------------------------------
     chosen = _choose_checkpoints(manifest, checkpoint_facts, problems, notes)
     problems.raise_if_any()
+    named_uploads: dict[str, Artifact | None] = {}
+    missing_copies = {}
     tasks_raw = _expand(manifest, lambda path: configs[path][0], dialect, problems,
-                        _host_paths_filler(profile, problems), chosen, files_of)
+                        _host_paths_filler(profile, facts, problems, named_uploads, missing_copies), chosen, files_of)
     problems.raise_if_any()
 
     facts_found = None
@@ -541,30 +563,64 @@ def compile_plan(
         return bool(path_placeholders(addresses.read(written[index], address)))
 
     sources = data_module.parse_sources(manifest.data_sources, problems, profile, notes)
+    for source in sources:
+        for session in written:
+            if dataset := dataset_name(addresses.read(session, source.address)):
+                problems.add(f"data source '{source.name}': {source.address.describe()} also references "
+                             f"hosts.{profile.name}.datasets.{dataset}; remove the legacy data source",
+                             kind=ProblemKind.CONFLICT)
+                break
     problems.raise_if_any()
 
-    def code_identity(inputs):
+    if missing_copies:
+        from naavik.launcher.compile.workstation_data import WorkstationDownloadsRequired
+
+        pending_downloads = _missing_workstation_downloads(tasks_raw, profile, facts_found, missing_copies, problems)
+        problems.raise_if_any()
+        if not preview:
+            raise WorkstationDownloadsRequired(pending_downloads, sha, manifest, repository, profile)
+
+    def code_identity(inputs, *, where="prepare inputs"):
         if not inputs:
             return {"sha": sha}
         identity = {}
         for path in inputs:
             object_id = repository.object_id(sha, path)
             if object_id is None:
-                problems.add(f"prepare inputs: '{path}' does not exist at {sha[:12]}")
+                problems.add(f"{where}: '{path}' does not exist at {sha[:12]}")
             identity[path] = object_id
         return identity
 
     data = data_module.compile_sources(
         sources, sessions, profile, facts, environment.get("key"), code_identity, problems, placed_by_host,
     )
-    per_task = _data_requirements(tasks_raw, profile, facts_found, problems)
+    copies = [artifact for artifact in named_uploads.values() if artifact is not None]
+    for artifact in copies:
+        data_module.record_upload(data, artifact, problems)
+    downloads: dict[str, data_module.PlannedDownload] = {}
+    legacy_facts, preparations = _compile_named_datasets(tasks_raw, profile, facts_found, data, copies,
+                                                         downloads, problems, missing_copies)
+    if preparations and project_path is None:
+        problems.add(f"{manifest_path}.project_file is required for named prepare_on_host recipes")
+        problems.raise_if_any()
+    prepared_paths = data_module.record_named_preparations(
+        preparations, profile, recipes, project_path or PROJECT_FILE,
+        environment.get("key"), code_identity, data, problems,
+    )
+    per_task = _data_requirements(tasks_raw, profile, legacy_facts, problems)
     if per_task is not None:
         data_module.refuse_copies_placed_by_host(per_task, profile, problems, placed_by_host)
         problems.raise_if_any()
-        if fetch_data_here is not None:
-            fetch_data_here(sha, manifest, checked, facts_found)
+        if fetch_data_here is not None and any(per_task):
+            fetch_data_here(sha, manifest, checked, legacy_facts)
         data_module.compile_requirements(per_task, sessions, sources, profile, facts, problems, data,
-                                         placed_by_host)
+                                         placed_by_host, downloads)
+    data_module.record_downloads(downloads, sources, data)
+    data_module.refuse_named_destination_conflicts(data.artifacts, (
+        *(("upload", artifact.location) for artifact in copies),
+        *(("prepare", location) for location, download in downloads.items() if download.named),
+        *(("prepare", location) for location in prepared_paths),
+    ), problems)
     # A path the host gives is no path of this machine to suggest.
     suggestions = data_module.suggest_sources(written, sources, facts, [
         addresses.parse_address(experiment.from_mission.into, "")[0]
@@ -612,11 +668,11 @@ def compile_plan(
             resources=profile.setup_resources if profile.setup_location == "job" else None,
         ))
     setup_dep = ("setup",) if environment["managed"] else ()
-    for node_id, artifact, source, _location in data.prepare_nodes:
+    for step in data.prepare_nodes:
         nodes.append(JobNode(
-            id=node_id, kind="prepare", location=profile.prepare_location,
+            id=step.id, kind="prepare", location=step.runs_on,
             depends_on=setup_dep, context=prepare_context,
-            resources=source.resources, artifact=artifact.key,
+            resources=step.resources, artifact=step.artifact.key,
         ))
     for group in manifest.groups:
         if group.resources is not None and group.resources.gpus == WHOLE_POOL:
@@ -674,6 +730,9 @@ def compile_plan(
 
     if environment["managed"]:
         environment["preflight_script"] = exec_script(task_context)
+        if profile.env.bootstrap_python and any(node.kind == "prepare" and node.location == "login"
+                                                for node in nodes):
+            environment["login_supervisor_python"] = profile.env.bootstrap_python
     components_packages = sorted({
         task.config["sessions"][0]["session_config"]["components_package"]
         for task in tasks
@@ -718,7 +777,10 @@ def compile_plan(
         description=manifest.description,
         selection=selection.as_json() if selection else None,
     )
-    return Compiled(plan, manifest, suggestions, facts_found, tuple(renamed), snapshot, code)
+    from naavik.launcher.compile.data_migration import preview as migration_preview
+
+    migration = migration_preview(data.legacy, profile, recipes, data_sources_file) if preview_data_migration else None
+    return Compiled(plan, manifest, suggestions, facts_found, tuple(renamed), snapshot, code, migration)
 
 
 # Helpers -----------------------------------------------------------------------
@@ -1019,6 +1081,62 @@ def _code_check_switch() -> str:
     return switch_name()
 
 
+def _compile_named_datasets(tasks_raw, profile, code_facts, result, copies, downloads,
+                            problems, missing_copies) -> tuple[CodeFacts | None, dict[str, set[int]]]:
+    """Record resolved host data and leave other requirements to legacy delivery."""
+    if not profile.datasets:
+        return code_facts, {}
+    requirements = dict(code_facts.requirements) if code_facts is not None else {}
+    paths_to_check = {artifact.location for artifact in copies}
+    preparations: dict[str, set[int]] = {}
+    for index, (group, experiment, number, _, session, *_, written) in enumerate(tasks_raw):
+        refs = dataset_references(written)
+        if not refs:
+            continue
+        unresolved = {}
+        for ref in refs:
+            location = profile.datasets[ref.name]
+            if isinstance(location, str):
+                data_module.record_existing_dataset(result, ref.name, location, location)
+            elif isinstance(location, DatasetDownload):
+                unresolved[ref.path] = ref
+            elif isinstance(location, DatasetPreparation):
+                preparations.setdefault(ref.name, set()).add(index)
+        task = f"{group.name}/{experiment.name}/{number:03d}"
+        legacy = []
+        for item in requirements.get(task, ()):
+            address = addresses.Address(item.component, (item.requirement["path"],))
+            dataset = dataset_name(addresses.read(written, address))
+            if dataset is None:
+                legacy.append(item)
+            elif isinstance(placement := profile.datasets[dataset], DatasetDownload):
+                field = (*(framework.find_entry_path(written, item.component) or ()), item.requirement["path"])
+                unresolved.pop(field, None)
+                requirement = DataRequirement(**item.requirement)
+                where = f"{task}: {address.describe()} (hosts.{profile.name}.datasets.{dataset}.download_on_host)"
+                if not requirement.fetchable:
+                    problems.add(f"{where}: data '{requirement.name}' cannot be fetched; use already_on_host "
+                                 "or copy_from_here", kind=ProblemKind.INVALID_VALUE)
+                    continue
+                entry = framework.component_entry_of(session, item.component)
+                data_module.queue_download(downloads, data_module.PlannedDownload(
+                    dataset, requirement, item.class_path, entry, placement.root,
+                    placement.runs_on, placement.resources, named=True,
+                ), address, index, problems)
+            elif (dataset not in missing_copies and not isinstance(placement, DatasetPreparation)
+                  and item.requirement.get("subpath")):
+                paths_to_check.add(item.location)
+        for ref in unresolved.values():
+            reason = (f"needs the code check ({_code_check_switch()} is off)" if code_facts is None
+                      else "needs a component data requirement declared for this field")
+            problems.add(f"{task}: {ref.where} uses hosts.{profile.name}.datasets.{ref.name}.download_on_host "
+                         f"and {reason}", kind=ProblemKind.INVALID_VALUE)
+        requirements[task] = tuple(legacy)
+    result.cluster_paths.extend(sorted(paths_to_check.difference(result.cluster_paths)))
+    filtered = dataclasses.replace(code_facts, requirements=requirements) if code_facts is not None else None
+    return filtered, preparations
+
+
 def _data_requirements(tasks_raw, profile, code_facts, problems) -> list[tuple] | None:
     """Declared data (step 4), per task, when the target's profile has
     `data_modes`; None, said once (a note), when it does not."""
@@ -1042,12 +1160,50 @@ def _data_requirements(tasks_raw, profile, code_facts, problems) -> list[tuple] 
     return per_task
 
 
-def _host_paths_filler(profile, problems):
-    """A function giving an experiment's session with its path placeholders
-    filled by the host's `paths` (as it was when one has no path), problems
-    added: names the host does not define said once, for the first
-    experiment with them."""
+def _missing_workstation_downloads(tasks_raw, profile, code_facts, missing, problems):
+    from naavik.data import requirement_key
+    from naavik.launcher.compile.workstation_data import WorkstationDownload
+
+    by_location = {}
+    for group, experiment, number, _, session, *_, written in tasks_raw:
+        task = f"{group.name}/{experiment.name}/{number:03d}"
+        needed = {ref.path: ref for ref in dataset_references(written) if ref.name in missing}
+        matched = set()
+        for item in code_facts.requirements.get(task, ()) if code_facts is not None else ():
+            field = (*(framework.find_entry_path(written, item.component) or ()), item.requirement["path"])
+            ref = needed.get(field)
+            if ref is None:
+                continue
+            matched.add(field)
+            dataset = missing[ref.name]
+            where = f"{task}: {ref.where} (hosts.{profile.name}.datasets.{ref.name}.copy_from_here)"
+            spec = DataRequirement(**item.requirement)
+            expected = posixpath.join(dataset.source, spec.subpath) if spec.subpath else dataset.source
+            if not spec.fetchable or item.path != dataset.source or item.location != expected:
+                problems.add(f"{where} needs a fetchable data requirement at {dataset.source}")
+                continue
+            fetch = WorkstationDownload(ref.name, dataset, item,
+                                        dict(framework.component_entry_of(session, item.component)))
+            key = (dataset.source, requirement_key(spec))
+            previous = by_location.setdefault(expected, (key, fetch))
+            if previous[0] != key:
+                problems.add(f"{where} requests different data at the shared workstation path {expected}")
+        for field, ref in needed.items():
+            if field not in matched:
+                problems.add(f"{task}: {ref.where} uses fetch_if_missing for {ref.name}, which needs "
+                             "a fetchable data requirement from the code check")
+    # Each source is installed as a unit once every split has finished.
+    sources = {fetch.copy.source for _, fetch in by_location.values()}
+    for source in sorted(sources):
+        if any(other != source and posixpath.commonpath((source, other)) == other for other in sources):
+            problems.add(f"fetch_if_missing source {source} overlaps another workstation source")
+    return [fetch for _, (_, fetch) in sorted(by_location.items())]
+
+
+def _host_paths_filler(profile, facts, problems, uploads: dict[str, Artifact | None], missing_copies):
+    """Fill host paths and dataset roots after task expansion."""
     said = set()
+    missing_datasets = set()
 
     def fill(session: dict, name: str) -> dict:
         session_config = session.get("session_config")
@@ -1056,8 +1212,53 @@ def _host_paths_filler(profile, problems):
             problems.add(f"{name}: session_config.sessions_dir cannot have path placeholders: a "
                          f"mission's sessions are kept with the mission; got {sessions_dir!r}")
             return session
+        if dataset_name(sessions_dir):
+            problems.add(f"{name}: session_config.sessions_dir cannot have a dataset reference")
+            return session
+        refs = dataset_references(session)
+        missing = [ref for ref in refs if ref.name not in profile.datasets]
+        for ref in missing:
+            if ref not in missing_datasets:
+                missing_datasets.add(ref)
+                problems.add(f"{name}: {ref.where} references a missing dataset entry "
+                             f"hosts.{profile.name}.datasets.{ref.name}",
+                             kind=ProblemKind.MISSING_REFERENCE)
+        if missing:
+            return session
+        roots = {}
+        for ref in refs:
+            dataset = profile.datasets[ref.name]
+            if isinstance(dataset, str):
+                roots[ref.name] = dataset
+                continue
+            if isinstance(dataset, (DatasetDownload, DatasetPreparation)):
+                roots[ref.name] = dataset.root
+                continue
+            if dataset.fetch_if_missing and not facts.exists(dataset.source):
+                if reason := data_module.refused_upload(dataset.source, facts):
+                    problems.add(f"hosts.{profile.name}.datasets.{ref.name}.copy_from_here: "
+                                 f"{dataset.source} {reason}; refused")
+                missing_copies[ref.name] = dataset
+                roots[ref.name] = dataset.source
+                continue
+            if ref.name not in uploads:
+                uploads[ref.name] = data_module.plan_dataset_copy(ref.name, dataset, profile, facts, problems)
+            if artifact := uploads[ref.name]:
+                roots[ref.name] = artifact.location
+        if any(ref.name not in roots for ref in refs):
+            return session
+        if refs:
+            for component in framework.component_names(session):
+                entry = framework.component_entry_of(session, component)
+                if isinstance(entry, Mapping) and entry.get("download") is True:
+                    for ref in dataset_references(entry):
+                        problems.add(f"{name}: {component}.download: true conflicts with "
+                                     f"hosts.{profile.name}.datasets.{ref.name}; remove download or set it to false",
+                                     kind=ProblemKind.CONFLICT)
         try:
             filled = fill_paths(session, profile.paths, name)
+            if roots:
+                filled = fill_dataset_paths(filled, roots)
         except UnfilledPathError as error:
             if error.unfilled not in said:
                 said.add(error.unfilled)

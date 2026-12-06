@@ -122,6 +122,11 @@ class ComponentImport:
         return f"{IMPORT_COMPONENTS_KEY}.{self.name}{position}"
 
     @property
+    def path(self) -> tuple[str | int, ...]:
+        entry = (IMPORT_COMPONENTS_KEY, self.name)
+        return entry if self.index is None else (*entry, self.index)
+
+    @property
     def rename_suffix(self) -> str | None:
         """The suffix every imported instance is renamed with, if any."""
         if self.legacy:
@@ -300,18 +305,39 @@ class PlannedImport:
         return list(self.components_state)
 
 
-def plan_import(
-        spec: ComponentImport,
-        registry: Mapping[str, type],
-        resolve_local: Callable[[str], str],
-) -> PlannedImport:
-    """Select, from the source checkpoint, what `spec` imports.
+@dataclass(frozen=True)
+class ImportSelection:
+    """The manifest records an import selects, in stored order."""
 
-    `registry` is this session's component registry, for the checks a class
-    decides; `resolve_local` resolves an `overwritten_dependencies` target in
-    this session.
-    """
-    path = spec.checkpoint
+    spec: ComponentImport
+    root: str
+    records: dict[str, Mapping]
+    names: dict[str, str]
+    overwritten_dependencies: dict[str, str]
+
+    @property
+    def instances(self) -> list[str]:
+        return [self.names.get(name, name) for name in self.records]
+
+    def renamed_records(self, records: Mapping[str, Mapping]) -> dict[str, dict]:
+        renamed = {}
+        for name, record in records.items():
+            info = dict(record)
+            info["imported_by"] = self.spec.key
+            if self.spec.legacy:
+                info.pop(IMPORTED_INTO_NAMESPACE_KEY, None)
+            else:
+                info[IMPORTED_INTO_NAMESPACE_KEY] = True
+            info["dependencies"] = {
+                asked: self.names.get(target, target)
+                for asked, target in (info.get("dependencies") or {}).items()
+            }
+            renamed[self.names.get(name, name)] = info
+        return renamed
+
+
+def import_manifest(spec: ComponentImport, path: str) -> dict:
+    """Read a source checkpoint's manifest for the given import."""
     if not os.path.exists(path):
         raise FileNotFoundError(f"{spec.key}.checkpoint does not exist: {path}")
     if not is_checkpoint_directory(path):
@@ -321,7 +347,16 @@ def plan_import(
             "Checkpointer.save_checkpoint(Checkpointer.load_checkpoint(path), "
             "new_path)."
         )
-    manifest = read_manifest(path)
+    return read_manifest(path)
+
+
+def select_import(
+        spec: ComponentImport,
+        manifest: Mapping,
+        registry: Mapping[str, type],
+        resolve_local: Callable[[str], str],
+) -> ImportSelection:
+    """Select and rename an import using only the source's manifest."""
     stored = manifest["components"]
     spec = _labelled_if_not_keyed(spec, manifest)
 
@@ -399,32 +434,33 @@ def plan_import(
     }
     names.update(bound)
 
-    # Stored order, which is prerequisite-first as the source activated them.
-    source_state = read_checkpoint(path, components=reached)["components_state"]
-    components_state = {}
-    for name, info in source_state.items():
-        info = dict(info)
-        # This import brought it in, whatever the source run says: a source
-        # may itself have imported it.
-        info["imported_by"] = spec.key
-        if spec.legacy:
-            info.pop(IMPORTED_INTO_NAMESPACE_KEY, None)
-        else:
-            info[IMPORTED_INTO_NAMESPACE_KEY] = True
-        info["dependencies"] = {
-            asked: names.get(target, target)
-            for asked, target in (info.get("dependencies") or {}).items()
-        }
-        components_state[renamed[name]] = info
-    return PlannedImport(
+    return ImportSelection(
         spec=spec,
         root=renamed[root],
-        components_state=components_state,
+        records={name: info for name, info in stored.items() if name in renamed},
         names=names,
         overwritten_dependencies={
             overwritten_keys[instance]: target
             for instance, target in bound.items()
         },
+    )
+
+
+def plan_import(
+        spec: ComponentImport,
+        registry: Mapping[str, type],
+        resolve_local: Callable[[str], str],
+) -> PlannedImport:
+    """Read the selected component state for runtime restoration."""
+    path = spec.checkpoint
+    selected = select_import(spec, import_manifest(spec, path), registry, resolve_local)
+    state = read_checkpoint(path, components=selected.records)["components_state"]
+    return PlannedImport(
+        spec=selected.spec,
+        root=selected.root,
+        components_state=selected.renamed_records(state),
+        names=selected.names,
+        overwritten_dependencies=selected.overwritten_dependencies,
     )
 
 

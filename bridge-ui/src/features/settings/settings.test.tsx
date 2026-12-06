@@ -159,7 +159,7 @@ test("a value is written as its field's text and read back", () => {
   expect(() => valueOf("json", "{")).toThrow("JSON");
 });
 
-test("an empty field shows the value that holds, or what leaving it empty means", async () => {
+test("the structured fields show the effective defaults without adding overrides", async () => {
   renderAt("/hosts/box/settings", {
     [`GET ${HOST_PATH}`]: () => json({ ...HOST, entries: [
       entry("code_to_run", { default: { commit: { ref: "HEAD" } } }),
@@ -170,7 +170,70 @@ test("an empty field shows the value that holds, or what leaving it empty means"
   });
   const placeholder = async (label: string) => (await screen.findByLabelText<HTMLInputElement>(label, { selector: "input, textarea" })).placeholder;
   expect(await placeholder("Code to run")).toBe('{"commit":{"ref":"HEAD"}}');
-  expect(await placeholder("Confirm uploads over")).toBe("20G");
-  expect(await placeholder("Prepare data on")).toBe("walltime: 01:00:00\ncpus: 4");
-  expect(await placeholder("Dataset delivery")).toBe("not managed");
+  expect(await placeholder("Confirm uploads over: amount")).toBe("20");
+  expect(screen.getByRole("combobox", { name: "Confirm uploads over: unit" })).toHaveProperty("value", "GiB");
+  expect(screen.getByRole("combobox", { name: "Prepare data on" })).toHaveProperty("value", "Use default (compute node)");
+  const allocation = within(screen.getByRole("group", { name: "Prepare data on allocation" }));
+  expect(allocation.getByText("Default: 01:00:00")).toBeTruthy();
+  expect(allocation.getByLabelText("CPU cores")).toHaveProperty("placeholder", "4");
+  expect(await placeholder("Default delivery")).toBe("Unmanaged");
+  expect(screen.getByRole("button", { name: "Review the change" })).toHaveProperty("disabled", true);
+});
+
+test("a compute placement uses the mission resource controls and writes only the chosen allocation", async () => {
+  const posted = renderAt("/hosts/box/settings", {
+    [`GET ${HOST_PATH}`]: () => json(HOST),
+    [`POST ${HOST_PATH}/plan`]: () => json({ file: HOST.file, sha256: "s1", diff: "x" }),
+  });
+  const place = await screen.findByRole("combobox", { name: "Prepare data on" });
+  expect(screen.queryByRole("group", { name: "Prepare data on allocation" })).toBeNull();
+  fireEvent.click(place);
+  fireEvent.click(await screen.findByRole("option", { name: "Compute node", hidden: true }));
+  const allocation = within(screen.getByRole("group", { name: "Prepare data on allocation" }));
+  fireEvent.click(allocation.getByRole("button", { name: "Time limit: 4 h" }));
+  fireEvent.change(allocation.getByLabelText("CPU cores"), { target: { value: "8" } });
+  fireEvent.change(allocation.getByLabelText("Memory: amount"), { target: { value: "32" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review the change" }));
+  await waitFor(() => expect(posted[0]?.body).toMatchObject({
+    changes: [{ path: "data_preparation_runs_on", value: { compute_node: { walltime: "04:00:00", cpus: 8, memory: "32G" } }, remove: false }],
+  }));
+});
+
+test("dataset rules and a byte threshold are edited without typing YAML", async () => {
+  const posted = renderAt("/hosts/box/settings", {
+    [`GET ${HOST_PATH}`]: () => json({ ...HOST, entries: [
+      entry("dataset_delivery", { is_set: true, value: { imagenet: "copy_from_here" } }),
+      entry("confirm_uploads_over", { is_set: true, value: "1" }),
+      entry("datasets", { editable: false, is_set: true, value: { shared: { already_on_host: { root: "/shared" } } } }),
+    ] }),
+    [`POST ${HOST_PATH}/plan`]: () => json({ file: HOST.file, sha256: "s1", diff: "x" }),
+  });
+  expect(await screen.findByRole("combobox", { name: "Default delivery" })).toHaveProperty("placeholder", "Download on host (implicit)");
+  expect(screen.getByRole("combobox", { name: "Delivery for dataset 1" })).toHaveProperty("value", "Copy from here");
+  expect(screen.getByRole("button", { name: /Named datasets/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Add dataset rule" }));
+  expect(screen.getByRole("button", { name: "Review the change" })).toHaveProperty("disabled", true);
+  fireEvent.change(screen.getByLabelText("Dataset 2"), { target: { value: "flowers" } });
+  fireEvent.change(screen.getByLabelText("Confirm uploads over: amount"), { target: { value: "0" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review the change" }));
+  await waitFor(() => expect(posted[0]?.body).toMatchObject({
+    changes: [
+      { path: "dataset_delivery", value: { imagenet: "copy_from_here", flowers: "already_on_host" } },
+      { path: "confirm_uploads_over", value: "0" },
+    ],
+  }));
+});
+
+test("upload streams shows its default and is saved as a whole number", async () => {
+  const posted = renderAt("/hosts/box/settings", {
+    [`GET ${HOST_PATH}`]: () => json({ ...HOST, entries: [entry("upload_streams", { default: 4 })] }),
+    [`POST ${HOST_PATH}/plan`]: () => json({ file: HOST.file, sha256: "s1", diff: "x" }),
+  });
+  const streams = await screen.findByLabelText<HTMLInputElement>("Upload streams", { selector: "input" });
+  expect(streams.placeholder).toBe("4");
+  fireEvent.change(streams, { target: { value: "8" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review the change" }));
+  await waitFor(() => expect(posted[0]?.body).toMatchObject({
+    changes: [{ path: "upload_streams", value: 8, remove: false }],
+  }));
 });

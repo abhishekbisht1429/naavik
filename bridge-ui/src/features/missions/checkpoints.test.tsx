@@ -272,7 +272,7 @@ const ANALYSED: Model<"SummaryView"> = {
   sessions: [analysisSession("eval/test/000", "lr1/s1", 4, 0.71, 0.3), analysisSession("eval/test/001", "lr2/s1", 4, 0.64, 0.5)],
 };
 
-function answerAnalyses(asked: URL[]) {
+function answerAnalyses(asked: URL[], summary = ANALYSED) {
   return (url: URL) => {
     if (url.pathname === "/api/v1/missions" && url.searchParams.get("active") === "true") return json(NO_ANALYSES);
     if (url.pathname === "/api/v1/missions") {
@@ -281,7 +281,7 @@ function answerAnalyses(asked: URL[]) {
     }
     if (url.pathname === "/api/v1/comparisons/summary") {
       asked.push(url);
-      return json(ANALYSED);
+      return json(summary);
     }
     return undefined;
   };
@@ -330,6 +330,26 @@ test("two results marked in the grid open a comparison of their recorded data", 
 
   fireEvent.click(within(bar).getByRole("button", { name: "Clear" }));
   expect(screen.queryByRole("group", { name: "Marked to compare" })).toBeNull();
+});
+
+test("analyses without scalar metrics can be marked for comparison", async () => {
+  const { grid } = await listedGrid(answerAnalyses([], {
+    ...ANALYSED,
+    metrics: [],
+    sessions: ANALYSED.sessions.map((session) => ({ ...session, metrics: {} })),
+  }));
+  const first = await within(grid).findByRole("button", { name: "Compare the recorded data of eval-1 · eval/test/000" });
+  const second = within(grid).getByRole("button", { name: "Compare the recorded data of eval-1 · eval/test/001" });
+  expect(within(grid).getAllByRole("link", { name: "Open analysis" })).toHaveLength(2);
+  expect(screen.queryByRole("combobox", { name: "Metric" })).toBeNull();
+
+  fireEvent.click(first);
+  fireEvent.click(second);
+  const link = screen.getByRole("link", { name: "Compare their recorded data" });
+  const search = new URL(link.getAttribute("href")!, "http://x").searchParams;
+  expect([search.get("a"), search.get("b")].map((value) => JSON.parse(value!))).toEqual([
+    { mission: "eval-1", experiment: "eval/test/000" }, { mission: "eval-1", experiment: "eval/test/001" },
+  ]);
 });
 
 test("a mission is analysed when it ends: the builder opens with an analysis run after it", async () => {

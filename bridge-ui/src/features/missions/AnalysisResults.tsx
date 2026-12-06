@@ -35,11 +35,11 @@ interface Choice {
   best: Best;
 }
 
-/** A choice with every part picked. */
+/** The selected analysis, with a metric when one is available. */
 interface Shown {
   file: string;
   settings: string;
-  tag: string;
+  tag: string | null;
   field: string;
   best: Best;
 }
@@ -66,12 +66,16 @@ function Controls({ summary, placed, choice, onChoice }: {
         <Select size="xs" label="Its settings" data={settings} value={choice.settings}
                 onChange={(value) => value !== null && set({ settings: value })} w={240} allowDeselect={false} />
       )}
-      <Select size="xs" label="Metric" data={summary.metrics.map((metric) => metric.tag)} value={choice.tag}
-              onChange={(tag) => tag && set({ tag })} w={200} allowDeselect={false} searchable />
-      <SegmentedControl size="xs" aria-label="Value shown" value={choice.field} onChange={(field) => set({ field })}
-                        data={summary.fields.map((field) => ({ value: field, label: fieldHeader("", field, summary.last_n).trim() }))} />
-      <SegmentedControl size="xs" aria-label="Best is" value={choice.best} onChange={(best) => set({ best: best as Best })}
-                        data={[{ value: "max", label: "highest best" }, { value: "min", label: "lowest best" }, { value: "none", label: "no best" }]} />
+      {choice.tag !== null && (
+        <>
+          <Select size="xs" label="Metric" data={summary.metrics.map((metric) => metric.tag)} value={choice.tag}
+                  onChange={(tag) => tag && set({ tag })} w={200} allowDeselect={false} searchable />
+          <SegmentedControl size="xs" aria-label="Value shown" value={choice.field} onChange={(field) => set({ field })}
+                            data={summary.fields.map((field) => ({ value: field, label: fieldHeader("", field, summary.last_n).trim() }))} />
+          <SegmentedControl size="xs" aria-label="Best is" value={choice.best} onChange={(best) => set({ best: best as Best })}
+                            data={[{ value: "max", label: "highest best" }, { value: "min", label: "lowest best" }, { value: "none", label: "no best" }]} />
+        </>
+      )}
     </Group>
   );
 }
@@ -80,9 +84,9 @@ function Controls({ summary, placed, choice, onChoice }: {
 function completed(choice: Choice, summary: Summary, placed: PlacedResults): Shown | null {
   const files = analysisFiles(placed.results);
   const file = choice.file !== null && files.includes(choice.file) ? choice.file : files[0];
+  if (file === undefined) return null;
   const tags = summary.metrics.map((metric) => metric.tag);
-  const tag = choice.tag !== null && tags.includes(choice.tag) ? choice.tag : tags[0];
-  if (file === undefined || tag === undefined) return null;
+  const tag = choice.tag !== null && tags.includes(choice.tag) ? choice.tag : tags[0] ?? null;
   const settings = settingChoices(placed.results, file);
   return {
     file,
@@ -145,7 +149,8 @@ export function AnalysisResults({ mission, children }: { mission: string; childr
           {newestFirst.length} analysis mission{newestFirst.length === 1 ? "" : "s"}, {placed.results.length} result
           {placed.results.length === 1 ? "" : "s"} placed on the grid
         </Text>
-        {shown ? <Controls summary={summary.data} placed={placed} choice={shown} onChoice={setChoice} /> : (
+        {shown && <Controls summary={summary.data} placed={placed} choice={shown} onChoice={setChoice} />}
+        {summary.data.metrics.length === 0 && (
           <Text size="xs" c="dimmed">its analyses recorded no metric to show</Text>
         )}
         {placed.notes.length > 0 && (
@@ -197,7 +202,7 @@ export function ResultValue({ cell, mark, onMark }: { cell: ResultCell; mark?: "
         fw={cell.best ? 700 : undefined}
         title={`${result.mission} · ${result.experiment}${cell.count > 1 ? ` (${cell.count} results, the newest shown)` : ""}`}
       >
-        {cell.value === null ? "no value" : valueText(cell.value)}
+        {cell.value === undefined ? "Open analysis" : cell.value === null ? "no value" : valueText(cell.value)}
         {cell.best ? " ★" : ""}
       </AnchorLink>
       {cell.count > 1 && <Text size="xs" c="dimmed">({cell.count})</Text>}

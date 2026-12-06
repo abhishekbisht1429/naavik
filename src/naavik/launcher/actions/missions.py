@@ -147,6 +147,7 @@ def _report_compiled(compiled, repository, report: Reporter) -> None:
 def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, report: Reporter,
                     jobs: Sequence[str] = (), recipes: Sequence[str] = (),
                     fresh_env: bool = False, fetch_here: bool = False,
+                    preview_data_migration: bool = False,
                     cancellation: Cancellation | None = None) -> CompiledMission:
     """Compile a committed mission file for `profile`'s host (every check;
     nothing is staged). `jobs` / `recipes` select part of it."""
@@ -174,6 +175,7 @@ def compile_mission(mission_file: Path, profile, *, facts_for: FactsFactory, rep
                          if fetch_here else None),
         selection=Selection(tuple(jobs), tuple(recipes)),
         checkpoint_facts=checkpoint_lookup(profile, report),
+        preview_data_migration=preview_data_migration,
     )
     _report_compiled(compiled, repository, report)
     return CompiledMission(compiled, repository, manifest_path)
@@ -271,11 +273,13 @@ class MissionPreview:
     #: What the working tree's snapshot would take, when it would run one
     #: and differs from HEAD (`Snapshot.note`); None otherwise.
     snapshot: str | None = None
+    data_migration: dict | None = None
 
 
 def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
                     selection: HostSelection, facts_for: FactsFactory, report: Reporter,
                     jobs: Sequence[str] = (), recipes: Sequence[str] = (),
+                    preview_data_migration: bool = False,
                     cancellation: Cancellation | None = None) -> MissionPreview:
     """Compile the mission file `mission` (a mapping, as its YAML says) as if
     saved at `path` (relative to the repository at `repository_root`) for
@@ -316,13 +320,14 @@ def preview_mission(mission: Mapping, path: str, *, repository_root: Path,
             code_facts=code_check(repository, profile, report, cancellation=cancellation),
             selection=Selection(tuple(jobs), tuple(recipes)),
             checkpoint_facts=checkpoint_lookup(profile, report),
+            preview_data_migration=preview_data_migration,
         )
     except PlanError as error:
         return MissionPreview((), crossing + tuple(error.located) + launch_only, code_from)
     snapshot = compiled.snapshot.note() if compiled.snapshot is not None and compiled.snapshot.snapshot else None
     if crossing:
         return MissionPreview((), crossing + launch_only, code_from, snapshot)
-    return MissionPreview(tuple(compiled.plan.tasks), launch_only, code_from, snapshot)
+    return MissionPreview(tuple(compiled.plan.tasks), launch_only, code_from, snapshot, compiled.data_migration)
 
 
 def session_host(session_file: Path, selection: HostSelection, report: Reporter):
@@ -545,17 +550,18 @@ def prepare_mission_launch(mission_file: Path, selection: HostSelection, *,
     return prepare(report)
 
 
-def launch_prepared(plan: LaunchPlan, *, review=None, report: Reporter,
+def launch_prepared(plan: LaunchPlan, *, review=None, report: Reporter, content_of: UploadContents,
                     cancellation: Cancellation | None = None) -> LaunchResult:
     """Launch a prepared mission: compiled again first (PlanChanged, nothing
     staged, when it would now do something else: the code, a config, the
-    host changed), then `launch_mission`."""
+    host changed), then `launch_mission` (which checks the upload sources
+    with `content_of`)."""
     from naavik.launcher.actions.preparing import prepared_again
 
     check(cancellation, "compiling the mission again")
     plan = prepared_again(plan, report, subject=plan.mission.label)
     return launch_mission(plan.profile, plan.mission, review=review, report=report,
-                          cancellation=cancellation)
+                          content_of=content_of, cancellation=cancellation)
 
 
 #: A session launch's receipt `manifest`: this, then the session file's
@@ -729,9 +735,38 @@ def _missing_programs(profile, plan, manifest, ports, bundle, report: Reporter) 
     return problems
 
 
+#: `content_of(local path, report)`: the `ContentSummary` of a copy from this
+#: machine, telling `report` how far its walk is (the workstation's:
+#: `naavik.launcher.__main__.check_upload_source`).
+UploadContents = Callable[[str, Reporter], Any]
+
+
+def check_upload_sources(plan, content_of: UploadContents, report: Reporter,
+                         cancellation: Cancellation | None = None):
+    """The launch step that works out the content of each copy from this
+    machine still without its key (`compile.data.resolve_upload_contents`),
+    saying what it found; `plan` with the keys filled in."""
+    from naavik.launcher.actions.reporting import format_size
+    from naavik.launcher.compile.data import resolve_upload_contents
+
+    def checked(local: str):
+        check(cancellation, f"checking the upload source {local}")
+        report.progress(f"checking the upload source {local} (its content key)")
+        summary = content_of(local, report)
+        report.info(f"upload source {local}: {summary.files:,} file(s), {format_size(summary.size)}, "
+                    f"content key {summary.key[:12]}")
+        return summary
+
+    return resolve_upload_contents(plan, checked)
+
+
 def launch_mission(profile, mission: CompiledMission, *, review=None, report: Reporter,
-                   cancellation: Cancellation | None = None) -> LaunchResult:
-    """Stage and submit a compiled mission. The summary (experiments, jobs,
+                   content_of: UploadContents, cancellation: Cancellation | None = None) -> LaunchResult:
+    """Stage and submit a compiled mission. First, once the host can run it,
+    the content of each copy from this machine is worked out
+    (`check_upload_sources`: `content_of(local path, report)`, a walk of its
+    files) and filled into the plan, so what is staged and recorded holds
+    the real keys. The summary (experiments, jobs,
     uploads) is reported once the uploads are known; then `review(plan,
     summary) -> bool` decides whether to submit (None: unless the uploads
     are over the host's limit, `submit.within_upload_limit`). An error (and an
@@ -753,7 +788,7 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
         report.note(note)
     if mission.compiled.code is not None:
         report.info(mission.compiled.code.describe())
-    ports = host_ports(profile, report)
+    ports = host_ports(profile, report, cancellation)
     bundle = get_scheduler(profile.scheduler)
     manifest = mission.compiled.manifest
     problems = (bundle.target_check(ports["executor"], profile.scheduler_settings, plan)
@@ -765,6 +800,7 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
     for item in after:
         report.info(f"after {item.mission}: " + (f"waits for job(s) {', '.join(item.jobs)}" if item.jobs
                                                  else "it has ended; nothing to wait for"))
+    plan = check_upload_sources(plan, content_of, report, cancellation)
     repository = mission.repository
     snapshot_info = {}
     if plan.base_sha:

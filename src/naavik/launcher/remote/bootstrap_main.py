@@ -19,7 +19,7 @@ import time
 
 from naavik.launcher.remote.runtime import StdlibFilesystem, current_owner, owner_probe
 from naavik.launcher.remote.lease import Lease, check_marker, write_marker
-from naavik.launcher.remote.preflight import compare
+from naavik.launcher.remote.preflight import compare, requires_prepare_binding
 from naavik.launcher.remote.login_step import start
 from naavik.launcher.remote.step_events import StepEvents, StepStage, step_outcome
 
@@ -87,14 +87,17 @@ def build_environment(environment, source_dir, events):
 
 
 def run_preflight(plan, plan_path, python, source_dir):
-    log("running preflight in the new environment")
+    log("running preflight in the mission environment")
     script = plan["environment"]["preflight_script"]
     # The entry point the plan's protocol version names (`naavik.launcher.TASK_MODULES`).
     module = {1: "training_framework.hpc.task", 2: "naavik.launcher.task"}[plan["protocol_version"]]
     result = _run(["bash", "-c", script, "bash", python, "-m", module,
                    "--preflight", plan_path], "preflight", capture=True)
     facts = json.loads(result.stdout.strip().splitlines()[-1])
-    problems = compare(facts, plan["preflight"], source_dir)
+    problems = compare(
+        facts, plan["preflight"], source_dir,
+        prepare_keys=(artifact["key"] for artifact in plan["artifacts"] if artifact["kind"] == "prepare"),
+    )
     if problems:
         raise SetupFailed("preflight failed:\n" + "\n".join("- " + p for p in problems))
     log("preflight ok: Python {} | naavik {}".format(
@@ -164,6 +167,11 @@ def main(argv=None):
                     log("environment ready")
             finally:
                 lease.release()
+        # Another mission may have built this environment after submission.
+        if record["status"] != "built" and requires_prepare_binding(
+                artifact["key"] for artifact in plan["artifacts"] if artifact["kind"] == "prepare"):
+            with events.stage(StepStage.PREFLIGHT):
+                record["facts"] = run_preflight(plan, args.plan, environment["interpreter"], source_dir)
         status = 0
     except Exception as error:   # recorded, then reported by the exit status
         record["status"] = "failed"

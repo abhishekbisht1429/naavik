@@ -124,6 +124,7 @@ function previewOf(mission: Mission): Model<"Preview"> {
     problems: [{ message: "missions/base.yaml is not committed", kind: "launch_only", location: null }],
     code_from: "commit",
     snapshot: null,
+    data_migration: null,
   };
 }
 

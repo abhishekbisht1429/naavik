@@ -92,23 +92,32 @@ def require_tools(*names: str) -> None:
         )
 
 
-def target_ports(target, report: Reporter):
+def target_ports(target, report: Reporter, *, upload_streams: int = 1, cancellation=None):
     """The executor, filesystem and transfer reaching `target`, reporting a
-    transfer's progress to `report`."""
+    transfer's progress to `report` (lines, and how far each upload is);
+    a directory is uploaded in up to `upload_streams` rsyncs at once, and a
+    transfer stops as soon as `cancellation` is asked for."""
+    from naavik.launcher.actions.cancellation import check
+    from naavik.launcher.actions.reporting import upload_amounts
     from naavik.launcher.ports.targets import ports_for
 
-    return ports_for(target, progress=report.progress, live_terminal=report.live_terminal)
+    stop = None if cancellation is None else (lambda: check(cancellation, "the transfer ended"))
+    return ports_for(target, progress=report.progress, amounts=upload_amounts(report),
+                     live_terminal=report.live_terminal, upload_streams=upload_streams,
+                     raise_if_cancelled=stop)
 
 
-def host_ports(profile: Profile, report: Reporter) -> dict:
-    """What a launch uses on the host: executor, filesystem, transfer, the
-    scheduler's submitter, and the probe of who holds the host's resources."""
+def host_ports(profile: Profile, report: Reporter, cancellation=None) -> dict:
+    """What a launch uses on the host: executor, filesystem, transfer (which
+    stops when `cancellation` is asked for), the scheduler's submitter, and
+    the probe of who holds the host's resources."""
     from naavik.launcher.ports.local import LocalProcessProbe
     from naavik.launcher.ports.targets import target_of_profile
     from naavik.launcher.scheduler import get_scheduler
     from naavik.launcher.services.artifacts import WorkstationProbe
 
-    ports = target_ports(target_of_profile(profile), report)
+    ports = target_ports(target_of_profile(profile), report, upload_streams=profile.upload_streams,
+                         cancellation=cancellation)
     executor = ports.executor
     scheduler = get_scheduler(profile.scheduler)
     return {

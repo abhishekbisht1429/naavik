@@ -21,7 +21,7 @@ import { placeOf } from "../configs/AddComponent";
 import { freeInstanceName } from "../configs/InstanceName";
 import { type CatalogComponent, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
-import { addressOf, changeText, nodeOf, type Override, type Path, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
+import { addressOf, changeText, nodeAt, nodeOf, type Override, type Path, type Schema, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { LaunchSession } from "./LaunchSession";
 import { type Origin, useOriginNames } from "../components/origins";
@@ -50,14 +50,20 @@ function issueSummary(message: string): string {
   return message.split(/[.!?](?:\s|$)/)[0]?.slice(0, 140) || "The edit could not be checked.";
 }
 export type Scope = "this_session" | "shared";
-/** A component's entry moved: into a shared fragment, or back into the session's own file. */
-export type Move = Model<"ShareComponentView"> | Model<"KeepInThisSessionView">;
+/** A component's entry moved: into a shared fragment, or back into the session's own file
+ * (kept there over its shared file, or no longer taken from that file). */
+export type Move = Model<"ShareComponentView"> | Model<"KeepInThisSessionView"> | Model<"StopTakingComponentView">;
+/** A shared file about to be included: its path (all of it), or the components taken from it. */
+export type PendingInclude = string | Model<"IncludeComponentsView">;
+
+/** The file a pending include names. */
+export const includedFile = (item: PendingInclude): string => (typeof item === "string" ? item : item.file);
 
 type EditSnapshot = {
   overrides: Override[];
   scopes: Record<string, Scope>;
   moves: Move[];
-  includes: string[];
+  includes: PendingInclude[];
   addedFor: Record<string, string>;
   layout: string | null;
 };
@@ -65,6 +71,7 @@ type EditSnapshot = {
 /** What `move` does, in words. */
 export function moveText(move: Move): string {
   if (move.kind === "keep_in_this_session") return "kept in this session alone";
+  if (move.kind === "stop_taking_component") return "taken out of its shared file into this session";
   return move.level === "campaign" ? "shared in its campaign" : "shared across campaigns";
 }
 
@@ -104,6 +111,11 @@ function Sharing({ group, entry, move, onMove, onUndo }: {
         <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "keep_in_this_session", entry })}>
           Keep in this session
         </Button>
+        <Tooltip label="Write it into this session's file and take the shared file's other components only; then it can be shared on its own" multiline w={280}>
+          <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "stop_taking_component", entry })}>
+            Take out of the shared file
+          </Button>
+        </Tooltip>
       </Group>
     );
   return null;
@@ -145,9 +157,11 @@ function ComponentDialog({
   onRemove,
   onClose,
   unwritten = false,
+  recordedPins = [],
 }: {
   /** Not written in the session file: its first value set writes its entry. */
   unwritten?: boolean;
+  recordedPins?: Pin[];
   node: CanvasNode;
   view: ConfigView;
   current: Pick<ConfigView, "session" | "components">;
@@ -168,6 +182,21 @@ function ComponentDialog({
 }) {
   const [selected, setSelected] = useState<Path>(node.entry ?? []);
   const entry = node.entry ? addressOf(node.entry) : null;
+  const checkpoint = node.checkpointImport;
+  const importEntry = checkpoint && nodeAt(current.session, checkpoint.path);
+  const importFields = importEntry && importEntry.kind === "mapping"
+    ? new Set(importEntry.entries.map(({ key }) => key)) : new Set<string>();
+  const legacy = ["resource", "role", "suffix"].some((field) => importFields.has(field));
+  const string: Schema = { type: "string" };
+  const importSchema: Schema | undefined = checkpoint && checkpoint.path.length > 1 ? {
+    type: "object",
+    required: ["checkpoint"],
+    properties: {
+      checkpoint: string,
+      ...(legacy ? { resource: string, role: string, suffix: string } : { instance_name: string }),
+      overwritten_dependencies: { type: "object", additionalProperties: string },
+    },
+  } : undefined;
   const sharing = node.origin && files ? sessionsSharing(files, node.origin, view.path) : [];
   // What is wrong with it, as its red badge says; less what the form shows at one of its fields.
   const atFields = new Set(problems.filter((problem) => entry && problem.location?.path
@@ -205,7 +234,18 @@ function ComponentDialog({
         <ComponentFiles entry={entry} files={node.entry && !unwritten ? [...originFiles(view.session, node.entry)] : []}
           sessionFile={view.path} unwritten={unwritten} sourceFile={implemented?.source_file}
           implementation={implemented?.implementation} repository={meta.data?.repository} />
-        {entry && !unwritten && (
+        {checkpoint && (
+          <>
+            {checkpoint.problem && <Alert color="orange" title="Checkpoint unavailable">{checkpoint.problem}</Alert>}
+            {!checkpoint.problem && <Text size="sm">Restored settings come from the checkpoint.</Text>}
+            {recordedPins.length > 0 && (
+              <List size="sm" aria-label="Recorded dependencies">
+                {recordedPins.map((pin) => <List.Item key={pin.name}>{pin.name} → {pin.filler}</List.Item>)}
+              </List>
+            )}
+          </>
+        )}
+        {entry && !unwritten && !checkpoint && (
           <Sharing group={node.group} entry={entry} move={moves.find((move) => move.entry === entry)}
             onMove={onMove} onUndo={() => onUndoMove(entry)} />
         )}
@@ -214,7 +254,7 @@ function ComponentDialog({
             What it reads and writes is known only once it is built: {node.keysUnknown}
           </Text>
         )}
-        {node.group === "shared" && entry && (
+        {node.group === "shared" && entry && !checkpoint && (
           <Radio.Group
             label="A change here applies to"
             value={scopes[entry] ?? "this_session"}
@@ -245,6 +285,8 @@ function ComponentDialog({
             problems={problems}
             overrides={overrides}
             selected={selected}
+            root={checkpoint?.path}
+            rootSchema={importSchema}
             onSelect={setSelected}
             onOverride={onOverride}
             onReset={onReset}
@@ -285,9 +327,9 @@ function Review({
 }: {
   overrides: Override[];
   moves: Move[];
-  /** Shared files the session is about to include. */
-  includes?: string[];
-  onUndoInclude?: (file: string) => void;
+  /** Shared files the session is about to include (all of each, or some of its components). */
+  includes?: PendingInclude[];
+  onUndoInclude?: (item: PendingInclude) => void;
   scopes: Record<string, Scope>;
   plan: Model<"SessionEditPlanView"> | undefined;
   waiting: boolean;
@@ -327,18 +369,23 @@ function Review({
             </List.Item>
           );
         })}
-        {includes.map((file) => (
-          <List.Item key={`include ${file}`}>
+        {includes.map((item) => {
+          const file = includedFile(item);
+          const taken = typeof item === "string" ? null : item.components;
+          return (
+          <List.Item key={`include ${file} ${taken?.join(",") ?? ""}`}>
             <Group gap={6} wrap="nowrap" justify="space-between">
               <Text size="sm">
                 includes <Code>{file}</Code>
+                {taken && <Text span size="xs" c="dimmed">{" "}· only {taken.join(", ")}</Text>}
               </Text>
-              <Button size="compact-xs" variant="subtle" onClick={() => onUndoInclude?.(file)} aria-label={`Undo including ${file}`}>
+              <Button size="compact-xs" variant="subtle" onClick={() => onUndoInclude?.(item)} aria-label={`Undo including ${file}`}>
                 undo
               </Button>
             </Group>
           </List.Item>
-        ))}
+          );
+        })}
         {moves.map((move) => (
           <List.Item key={`move ${move.entry}`}>
             <Group gap={6} wrap="nowrap" justify="space-between">
@@ -424,16 +471,16 @@ interface SavedEdit {
   overrides: Override[];
   scopes: Record<string, Scope>;
   moves: Move[];
-  includes: string[];
+  includes: PendingInclude[];
 }
 
-function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{ isError: boolean }> }) {
+function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Promise<{ isError: boolean }>; focus?: string }) {
   const [changesOpen, setChangesOpen] = useState(true);
   const [overrides, setOverrides] = useState<Override[]>([]);
   const [scopes, setScopes] = useState<Record<string, Scope>>({});
   const [moves, setMoves] = useState<Move[]>([]);
   // Shared component files the session is about to include (paths from the repository's root).
-  const [includes, setIncludes] = useState<string[]>([]);
+  const [includes, setIncludes] = useState<PendingInclude[]>([]);
   const [addedFor, setAddedFor] = useState<Record<string, string>>({});
   const [history, setHistory] = useState<{ past: EditSnapshot[]; future: EditSnapshot[] }>({ past: [], future: [] });
   const [canvasRevision, setCanvasRevision] = useState(0);
@@ -523,7 +570,8 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
       sources,
       // The overrides first: a placed change's index is its override's.
       changes: [...overrides.map((override) => ({ override, scope: scopeOf(scopes, override.path) })), ...moves,
-        ...includes.map((file) => ({ kind: "include_shared" as const, file }))],
+        ...includes.map((item) => (typeof item === "string" ? { kind: "include_shared" as const, file: item }
+          : { kind: "include_shared" as const, ...item }))],
     }),
     [view, sources, overrides, scopes, moves, includes],
   );
@@ -550,14 +598,15 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
   };
   // What the session gets without writing it (a default instance, or what a dependency pulls in):
   // where its entry goes once written, and the values it starts from.
+  const imported = useMemo(() => new Set((drawnGraph?.imported ?? []).map(({ instance }) => instance)), [drawnGraph]);
   const unwritten = useMemo(() => {
     const written = new Set(current.components.map((item) => item.instance));
     return (drawnGraph?.nodes ?? []).flatMap((node) => {
       const listed = catalog.components.get(node.component);
-      return !written.has(node.name) && listed ? [{ instance: node.name, component: node.component,
+      return !written.has(node.name) && !imported.has(node.name) && listed ? [{ instance: node.name, component: node.component,
         path: placeOf(listed, node.name, current.session).map(String), values: node.default_config ?? {} }] : [];
     });
-  }, [current, drawnGraph, catalog]);
+  }, [current, drawnGraph, catalog, imported]);
   // The pins and roles of the session the edit makes, of what it writes and what it does not alike.
   const wiring = useMemo(() => {
     const written = new Set(current.components.map((item) => item.instance));
@@ -565,8 +614,28 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
       const category = categoryOf(node.category);
       return !written.has(node.name) && category ? [[node.name, category] as const] : [];
     }));
-    return wiringOf([...current.components, ...unwritten], current.session, catalog, present);
-  }, [current, drawnGraph, catalog, unwritten]);
+    const recordedRoles = new Map((drawnGraph?.role_bindings ?? [])
+      .filter(({ target }) => imported.has(target)).map(({ role, target }) => [role, target]));
+    const result = wiringOf([...current.components, ...unwritten], current.session, catalog, present, recordedRoles);
+    for (const edge of drawnGraph?.edges ?? []) {
+      if (edge.kind !== "requires") continue;
+      const pins = result.pins.get(edge.source) ?? [];
+      if (imported.has(edge.source)) {
+        const category = result.categories.get(edge.target);
+        if (category) result.pins.set(edge.source, [...pins, {
+          name: edge.asked, category, local: true, description: null, state: "wired", filler: edge.target,
+        }]);
+      } else if (imported.has(edge.target)) {
+        result.pins.set(edge.source, pins.map((pin) => pin.name !== edge.asked ? pin
+          : { ...pin, filler: edge.target, state: pin.state === "unfilled" ? "auto" : pin.state }));
+      }
+    }
+    if (drawnGraph?.import_previews?.some((preview) => preview.problem)) {
+      for (const [consumer, pins] of result.pins) result.pins.set(consumer, pins.map((pin) =>
+        pin.filler && !result.categories.has(pin.filler) ? { ...pin, unavailable: true } : pin));
+    }
+    return result;
+  }, [current, drawnGraph, catalog, imported, unwritten]);
   // Dependencies added from a pin, each for its consumer (the canvas draws them above it).
   const componentOf = (instance: string) => current.components.find((item) => item.instance === instance);
   /** The component a change is made to, its entry written first when it is not yet (from the values
@@ -589,7 +658,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
   const origins = useOriginNames();
   const canvasWiring: CanvasWiring = {
     wiring,
-    onPin: (consumer, pin) => setPinOpen({ consumer, pin }),
+    onPin: (consumer, pin) => imported.has(consumer) ? openInstance(consumer) : setPinOpen({ consumer, pin }),
     choices: (category) => [
       ...[...wiring.categories].filter(([, kind]) => kind === category).map(([instance]): FillerChoice => (
         { value: `instance:${instance}`, label: instance, group: "In the session" })),
@@ -696,7 +765,21 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
   };
   // The component open in its dialog, as drawn now (written since it was opened, say); one not written:
   // its entry as it would be, with the values it starts from.
-  const openNode = open && ((open.id === SETTINGS ? layout?.settings : layout?.nodes.find((item) => item.id === open.id)) ?? open);
+  const focused = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (focus === focused.current) return;
+    if (!focus) {
+      focused.current = undefined;
+      return;
+    }
+    const node = layout?.nodes.find((item) => item.id === focus);
+    if (node) {
+      focused.current = focus;
+      setOpen(node);
+    }
+  }, [focus, layout]);
+  const openNode = open && ((open.id === SETTINGS ? layout?.settings : layout?.nodes.find((item) => item.id === open.id)
+    ?? layout?.nodes.find((item) => item.checkpointImport && item.checkpointImport.entry === open.checkpointImport?.entry)) ?? open);
   const openEntry = useMemo(() => {
     const item = openNode && !openNode.entry ? unwritten.find((each) => each.instance === openNode.id) : undefined;
     if (!openNode || !item) return undefined;
@@ -723,7 +806,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
         onReset={onReset}
         onUndoMove={onUndoMove}
         includes={includes}
-        onUndoInclude={(file) => { checkpoint(); setIncludes((items) => items.filter((item) => item !== file)); }}
+        onUndoInclude={(undone) => { checkpoint(); setIncludes((items) => items.filter((item) => item !== undone)); }}
       />
   );
   const problems = [...(planned.data?.problems ?? []), ...(planned.error?.problems ?? [])];
@@ -864,6 +947,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
         <ComponentDialog
           node={openEntry?.node ?? openNode!}
           unwritten={openEntry !== undefined}
+          recordedPins={imported.has(open.id) ? wiring.pins.get(open.id) : undefined}
           view={view}
           current={openEntry?.current ?? current}
           files={files.data}
@@ -892,10 +976,11 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
         catalog={[...catalog.components.values()]}
         only={picker?.only}
         shared={sharedFiles}
-        included={new Set([...view.sources.map((source) => source.path), ...includes])}
-        onPickShared={(file, instance) => {
+        included={new Set([...view.sources.map((source) => source.path), ...includes.map(includedFile)])}
+        onPickShared={(file, instance, taken) => {
           checkpoint();
-          setIncludes((items) => (items.includes(file) ? items : [...items, file]));
+          setIncludes((items) => (items.some((item) => includedFile(item) === file) ? items
+            : [...items, taken ? { file, components: taken } : file]));
           const into = picker?.into && instance ? writing(picker.into.consumer) : undefined;
           if (into && instance) {
             apply(wire(into, picker!.into!.pin, instance));
@@ -964,7 +1049,7 @@ function Session({ view, onSaved }: { view: ConfigView; onSaved: () => Promise<{
   );
 }
 
-export function SessionPage({ file }: { file: string }) {
+export function SessionPage({ file, focus }: { file: string; focus?: string }) {
   const view = useDomain("/api/v1/configs/{path}", { params: { path: { path: file } } }, { refetchOnWindowFocus: false });
-  return <Loading query={view}>{(data) => <Session view={data} onSaved={() => view.refetch()} />}</Loading>;
+  return <Loading query={view}>{(data) => <Session view={data} focus={focus} onSaved={() => view.refetch()} />}</Loading>;
 }

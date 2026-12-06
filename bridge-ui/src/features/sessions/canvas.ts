@@ -65,6 +65,7 @@ export interface CanvasNode {
   entry?: Path;
   /** The file its entry comes from, when another (a shared one). */
   origin?: string;
+  checkpointImport?: Model<"ImportPreviewView">;
   /** How many other sessions share that file. */
   sharedWith?: number;
   /** How many of its values the edit changes. */
@@ -236,8 +237,15 @@ export function sessionsSharing(files: ConfigFileGraph, file: string, session: s
   return [...found].filter((path) => sessions.has(path) && path !== session).sort();
 }
 
+type CanvasGraph = Pick<ExecutionGraph, "edges" | "steps" | "setup" | "pre_iteration" | "imported" | "import_previews"> & {
+  nodes: (Pick<ExecutionGraph["nodes"][number], "name" | "component" | "category"> &
+    Partial<Pick<ExecutionGraph["nodes"][number], "keys_unknown" | "unplaced" | "tier" | "default_config" | "reads" | "writes">>)[];
+};
+
 export interface CanvasInput {
-  graph: ExecutionGraph;
+  graph: CanvasGraph;
+  /** A fragment's dependencies use the same layout without execution lanes. */
+  fragment?: boolean;
   /** The session as read (each value's origin), its file, its components. */
   base: ConfigNode;
   sessionFile: string;
@@ -310,9 +318,19 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   { nodes: CanvasNode[]; edges: CanvasEdge[]; settings: CanvasNode; sides: Map<string, FlankSide> } {
   const { graph, base, sessionFile, components, files, changed, roleOf, unfilledRoles = [], pinsOf } = input;
   const entries = new Map(components.map((component) => [component.instance, component.path]));
+  const previews = new Map((graph.import_previews ?? []).map((item) => [item.entry, item]));
+  const checkpointImports = new Map(graph.imported.flatMap(({ instance, entry }) => {
+    const preview = previews.get(entry);
+    return preview ? [[instance, preview] as const] : [];
+  }));
+  const placeholders = [...previews.values()].filter((item) => item.problem).map((item) => {
+    const name = `import:${item.entry}`;
+    checkpointImports.set(name, item);
+    return { name, category: "resource" };
+  });
   const byName = new Map(graph.nodes.map((node) => [node.name, node]));
   const placed = (name: string): Placed => {
-    const entry = entries.get(name);
+    const entry = checkpointImports.get(name)?.path ?? entries.get(name);
     // Not written (a default instance, or pulled in by a dependency): the session's all the same.
     if (!entry) return { group: "own", changed: 0 };
     const origin = [...originFiles(base, entry)].find((file) => file !== sessionFile);
@@ -330,8 +348,9 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     return {
       id: name,
       kind,
-      label: name,
+      label: node ? name : checkpointImports.get(name)?.entry ?? name,
       component: node?.component,
+      checkpointImport: checkpointImports.get(name),
       keysUnknown: node?.keys_unknown,
       orderUnknown: node?.unplaced,
       tier: node?.tier ?? null,
@@ -382,9 +401,9 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   let top = rowHeight ? rowHeight + ROW_GAP : 0;
 
   // The panels in a row, this session's first: above the steps.
-  const others = graph.nodes.filter(
-    (node) => node.category !== "step" && !iterationHooks.includes(node.name) && !sessionHooks.includes(node.name),
-  );
+  const others = [...graph.nodes.filter(
+    (node) => input.fragment || (node.category !== "step" && !iterationHooks.includes(node.name) && !sessionHooks.includes(node.name)),
+  ), ...placeholders];
   const groupOf = new Map(others.map((node) => [node.name, placed(node.name).group!]));
   // A role nothing fills: a box in this session's panel, needed as a component filling it would be.
   for (const role of unfilledRoles) groupOf.set(`role:${role.name}`, "own");
@@ -460,7 +479,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     const members = others.filter((node) => groupOf.get(node.name) === group);
     if (members.length === 0 && (group !== "own" || roleBoxes.size === 0)) continue;
     const panel = `panel-${group}`;
-    const inside = new Map(members.map((node) => [node.name, component(node.name, node.category === "hook" ? "hook" : "resource")]));
+    const inside = new Map(members.map((node) => [node.name, component(node.name, node.category === "hook" || node.category === "step" ? node.category : "resource")]));
     if (group === "own") for (const [id, box] of roleBoxes) inside.set(id, box);
     const own = links.filter((link) => link.group === group);
     const layered = (ranksep: number, columns: number) => {
@@ -501,7 +520,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     const panelWidth = Math.max(MIN_WIDTH + 2 * PAD, size.width ?? 0, boxWidth(GROUP_TITLES[group]) + 2 * PAD);
     const panelHeight = (size.height ?? 0) + HEAD;
     const [offsetX, offsetY] = [panelX, top + HEAD];
-    nodes.push({ id: panel, kind: "panel", label: GROUP_TITLES[group], group, changed: 0, x: panelX, y: top, width: panelWidth, height: panelHeight });
+    nodes.push({ id: panel, kind: "panel", label: input.fragment ? "Component file" : GROUP_TITLES[group], group, changed: 0, x: panelX, y: top, width: panelWidth, height: panelHeight });
     const ranks = centres.map(() => ({ top: Infinity, bottom: -Infinity }));
     for (const [name, node] of inside) {
       const at = final.node(name);

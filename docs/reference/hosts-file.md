@@ -87,14 +87,40 @@ A key written twice in one mapping is refused, here and everywhere in the file.
 | `connection` | yes | | How the host is reached: `local` (this machine; commands run here, without `ssh` or `rsync`) or `{ssh: <name>}` (a host name or an alias from `~/.ssh/config`, which supplies user, key, and connection sharing). |
 | `scheduler` | yes | | What runs the jobs, with its settings inside: `{builtin: {...}}` (naavik's own, for a machine without a scheduler; see [builtin](#scheduler-builtin)) or `{slurm: {...}}` (see [slurm](#scheduler-slurm)). |
 | `missions_directory` | yes | | Absolute directory on the host with one directory per launched mission: source checkout, plan, experiment configs, records, runs, logs. |
-| `datasets_directory` | yes | | Absolute directory of uploaded datasets, stored by content key and reused by later missions (unless `local_to_host_paths` places them). |
+| `datasets_directory` | yes, if `datasets` is omitted | | Absolute cache directory for legacy uploads that have no mapped destination. |
+| `datasets` | no | none | Named datasets for session references such as `${dataset:imagenet}`. See [Named datasets](#named-datasets). |
 | `shell_commands_before` | no | none | Shell lines run before commands; see [shell_commands_before](#shell_commands_before). |
 | `python_environment` | to launch | | Where experiments' Python environment comes from; see [python_environment](#python_environment). |
 | `data_preparation_runs_on` | no | `compute_node` | Where data preparation steps run (`prepare_on_host` sources, and fetches of declared datasets); see [Where setup steps run](#where-setup-steps-run). |
 | `local_to_host_paths` | no | none | Local path prefix → path prefix on the host; see [local_to_host_paths](#local_to_host_paths). |
 | `paths` | no | none | Names → directories of the host, for `${path:NAME}` in session configs; see [paths](#paths). |
 | `confirm_uploads_over` | no | `20G` | Total size of new uploads above which `launch` asks for explicit confirmation (`--yes` also accepts it). |
+| `upload_streams` | no | `4` | How many rsyncs at once a directory is uploaded in, each over an SSH connection of its own (a single stream to a distant host is capped by the round trip; several move several times as much). Every transfer runs over connections apart from the one short commands use (reading a mission's files, asking the scheduler), so pages stay quick while it runs. The directory is split by its folders (up to 3 levels down). Where only one connection can be opened (a new login needs a prompt, or `~/.ssh/config` sets its own `ControlPath`), the upload runs in one stream and says so. `1`: one stream. |
 | `dataset_delivery` | no | not managed | How declared datasets reach this host: `{default: MODE, <requirement name>: MODE}`, MODE one of `download_on_host`, `copy_from_here`, `already_on_host` (`default` defaults to `download_on_host`); see the guide's [Declared data](../guide/08-missions.md#declared-data-dataset_delivery-on-the-host). Without it, declared data is not managed. |
+
+In the control room, **Launch** lists the copies from this machine without
+reading them. The launch reads them when it runs (its progress shows how
+far), then looks up which the host has already. When the pending uploads
+are over the threshold, or one has an unknown size, the launch asks before
+uploading, with their sizes and the threshold: **Upload and launch** goes
+on, and its progress shows how much of each source is on the host (a bar
+of the source's size, its rate and the time left, about every second;
+`operation.amount_done` with activity `upload`); **Don't upload**, or no
+answer within 10 minutes, leaves the mission staged and uploads nothing.
+Jobs are submitted only once the uploads are done, so `squeue` shows
+nothing while they run. The command line asks at the same point
+(`--yes` accepts).
+
+All of this shows on the mission's page, under **Launch**, also while the host is slow to say how the mission is, or cannot: the launch log,
+a bar per upload, the question, and **Cancel**; **Show launch plan** shows
+what the launch was asked to do. The launch operation's own page shows its
+plan and **Open mission**. Before any byte is sent rsync lists the source
+and checks which files the host has already (minutes for a resumed upload
+of many files): the bar then says *checking which files are there already*
+(the amount's `details.checking`). A bar that ends turns green with a check;
+one whose launch failed or was cancelled before it ended, red with a cross
+or orange. **Cancel** stops an upload within a moment, also while it checks,
+and ends its rsyncs; the next launch resumes it where it stopped.
 
 ### Schedulers
 
@@ -159,12 +185,16 @@ no value can add an extra `#SBATCH` line.
 
 | Value | Meaning |
 |---|---|
-| `login_node` | Run directly on the host during `launch` (on a cluster, the login node; use it when compute nodes have no internet). |
+| `login_node` | Run directly on the host (on a cluster, the login node; use it when compute nodes have no internet). Launch starts the step detached. |
 | `{compute_node: {walltime, cpus, memory, gpus}}` (default) | A job of the host's scheduler, which the experiments depend on, with those [resources](mission-files.md#per_experiment). Keys left out are `walltime: "01:00:00"`, `cpus: 4`, `memory: 16G`, `gpus: 0`. On a cluster, make `memory` fit the CPU partition's nodes. |
 
-A data preparation step on `login_node` needs the environment built on
-`login_node` too, unless it is already built. A `prepare_on_host` source may
-give its own `allocation`; see [data_sources](mission-files.md#data_sources).
+Login-node data preparation can wait for a compute job to build its Python
+environment. The detached supervisor uses the configured base or bootstrap
+interpreter when provided, otherwise `python3` on the login node. The
+preparation command and its hooks run after setup succeeds. If setup fails
+or is cancelled, the supervisor cancels the experiments waiting for the
+preparation. A legacy `prepare_on_host` source may give its own
+`allocation`. See [data_sources](mission-files.md#data_sources).
 
 ### shell_commands_before
 
@@ -237,6 +267,91 @@ and `naavik update-requirements` makes the file.
 
 All environments put their `bin` first on `PATH` for experiments, preflight,
 and data preparation.
+
+### Named datasets
+
+Choose how a dataset is made available on each host where it can be used.
+
+```yaml
+datasets:
+  imagenet:
+    already_on_host:
+      root: /shared/vision/imagenet
+  flowers102:
+    copy_from_here:
+      source: /home/me/data/flowers102
+      cache_directory: /scratch/naavik/datasets
+  cifar10:
+    download_on_host:
+      root: /scratch/vision/cifar10
+      runs_on: login_node
+  places:
+    prepare_on_host:
+      root: /scratch/vision/places
+      recipe: build_places
+      runs_on: {compute_node: {cpus: 8, memory: 24G}}
+```
+
+In a session, set the dataset's path field to `${dataset:imagenet}`. Use the
+reference as the entire field value. Naavik fills the root after applying
+includes, overrides, and variant values. For existing datasets and copies,
+launch preflight checks the root and subpaths reported by the project's
+code check. A session can use the same reference on another host with a
+different root.
+
+For `copy_from_here`, set `source` to an existing absolute path on the
+machine launching the mission. Choose either a `cache_directory` to reuse
+uploads by content, or a fixed absolute `destination` on the host. A cache
+uses the same layout as legacy uploads, with the content key followed by
+the source path relative to the filesystem root; the key is worked out when
+the mission is launched, so previews show it as `<content key>`. Named
+copies use the placement in their own entry. Two copies may share a fixed
+`destination` only when their content is the same (one upload); the launch
+refuses them otherwise. The launch's upload review includes pending copies
+and applies the host's `confirm_uploads_over` threshold.
+
+Set `fetch_if_missing: true` under `copy_from_here` to let a component with
+a fetchable data requirement supply a missing workstation source. In the
+control room, choose **Review downloads** and confirm the download. After
+it succeeds, choose **Launch** to review the measured uploads. The CLI asks
+before the download, then applies the host's upload threshold. The launch
+option `--yes` accepts both prompts.
+
+A `download_on_host` entry gives the remote `root` to a component declaring
+a fetchable requirement for that field. It needs the launcher's code check.
+The preparation step fetches and verifies the requirement before its
+experiments run. Later launches reuse matching ready data. For requirements
+with split subpaths, the session receives `root` and preparation uses the
+declared subpaths underneath it.
+
+Set `runs_on: login_node` or `runs_on: {compute_node: {walltime, cpus, memory, gpus}}`
+inside the dataset entry. The default is a compute job with the standard
+preparation allocation. Login-node preparation waits for a pending
+environment build and runs in the resulting environment.
+
+Use `prepare_on_host` when a custom command produces the dataset. Set its
+absolute `root`, a `recipe` from the project's
+[`dataset_preparations`](mission-files.md#dataset_preparations), and optional
+`runs_on` with the same choices as for a download. The prepared root and
+the recipe's content identity determine whether setup can reuse the output.
+
+The explicit reference owns delivery for that field. A legacy
+`data_sources` entry for the same field is an error. Legacy
+`dataset_delivery` still applies to other fields. Set a built-in dataset's
+`download` to false or omit it when using this reference.
+
+To preview a migration for one mission and host, run
+`naavik validate MISSION_FILE --host HOST --preview-data-migration`, or open
+**Preview dataset migration** under **Launch options** in the mission editor.
+The preview uses the mission's expanded experiment configs. It shows each
+field, its current destination, and the corresponding host, project, and
+session settings. Review other missions before removing a default delivery
+rule or path mapping. The preview leaves the files and datasets untouched.
+
+An ordinary copy can reuse its existing cache where the source and
+destination match. Versioned legacy copies and recipes that track the whole
+commit need a cache review. A recipe with explicit input paths can reuse its
+output when the input contents, command, and environment stay the same.
 
 ### local_to_host_paths
 

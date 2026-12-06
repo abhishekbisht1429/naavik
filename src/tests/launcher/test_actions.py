@@ -20,6 +20,7 @@ from naavik.launcher.actions.experiments import fetch_sessions, prepare_cancel, 
 from naavik.launcher.actions.hosts import HostSelection, load_host
 from naavik.launcher.actions.listing import list_missions, mission_status
 from naavik.launcher.actions.missions import compile_mission, launch_mission
+from naavik.launcher.__main__ import check_upload_source
 from naavik.launcher.actions.reporting import ConsoleReporter, RecordingReporter
 from naavik.launcher.compile.content import HashCache, content_summary
 from naavik.launcher.errors import HpcError
@@ -79,7 +80,7 @@ def _launch(host, review=lambda plan, summary: True):
     report = RecordingReporter()
     profile = load_host(selection, report)
     mission = compile_mission(mission_file, profile, facts_for=_Facts, report=report)
-    return launch_mission(profile, mission, review=review, report=report), report
+    return launch_mission(profile, mission, review=review, report=report, content_of=check_upload_source), report
 
 
 def test_a_launch_prints_nothing_and_reports_what_it_does(host, capsys):
@@ -173,7 +174,7 @@ def test_a_launch_reports_its_summary_and_by_default_submits_within_the_upload_l
     report = RecordingReporter()
     profile = load_host(selection, report)
     mission = compile_mission(mission_file, profile, facts_for=_Facts, report=report)
-    result = launch_mission(profile, mission, report=report)
+    result = launch_mission(profile, mission, report=report, content_of=check_upload_source)
 
     assert result.submitted and len(submitted_jobs(fake_cluster)) == 1
     batch_id = result.receipt.data["batch_id"]

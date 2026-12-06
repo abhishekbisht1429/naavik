@@ -31,14 +31,20 @@ anything you write against the Python API below.
   repository.
 - **references** `source -> target`, each a verb: `includes`, `runs` (a
   mission's `base.config_file` and its recipes' `config_file(s)`),
-  `uses_project`, `installs`; `at` is the key path in the source.
+  `uses_project`, `installs`; `at` is the key path in the source. An
+  `includes` item taking only some components of a file
+  (`{file, components}`) is a reference saying which (`components`), at
+  its `file` key.
 - **problems** as data, never raised: an unreadable file, an include cycle,
   a mission running a file that is not a session.
 
 `affected_by(path)` is every file that reaches `path` through references,
 transitively: for a fragment, the sessions that include it (directly or
 through another fragment) and the missions that run them. That set is what
-"shared with N sessions" counts.
+"shared with N sessions" counts. `affected_by(path, component=NAME)` is the
+same for a change of one component's entry: an item taking other
+components of a file does not pass it on, so a shared change of a
+component reaches only the sessions that take it.
 
 The kinds are passed explicitly (`kinds=`); the launcher's
 `naavik.launcher.config.config_file_kinds.REPOSITORY_KINDS` are the mission
@@ -211,6 +217,8 @@ planned, checked and saved as above (all files or none).
 | `ShareComponent(entry, SHARED_IN_REPOSITORY, fragment="optim/adamw")` | the same, as `shared-components/optim/adamw.yaml` at the repository's root |
 | `KeepInThisSession(entry)` | the entry, as the session gets it, into the session's own file; an included fragment whose every value is in the entry is no longer included, one holding more stays (the session's values on top) |
 | `IncludeShared(file)` | `file` (from the repository's root; one in its campaign's or the repository's `shared-components/`) added to the session's `includes`; no entry moves |
+| `IncludeShared(file, components=("optimizer",))` | the same, as an item taking only those components (`{file, components}`); only they must not clash with the session's |
+| `StopTakingComponent(entry)` | the entry, as the session gets it, into the session's own file; each of the session's `includes` items giving it takes the file's other components only (an item left with none is dropped). Then `ShareComponent` can give it a file of its own: this is how one component leaves a shared file that holds several |
 
 ```python
 edit = session_edit.start_session_edit("campaigns/vit/sessions/small.yaml", changes=[
@@ -224,9 +232,14 @@ fragment that exists (never written over; name another); sharing in the
 campaign for a session outside campaigns; a move and another change of the
 same entry in one edit (save one, then the other); including a file outside
 the session's campaign's or the repository's `shared-components/`, one
-included already, or one setting a component the session sets already. Each
+included already (whole; more components of a file taken in part can be
+included), a component the file does not list, or one setting a component
+the session sets already; no longer taking an entry the session's own file
+alone sets, or one a whole file gives with more than components (its
+`session_config`, `role_bindings`: keep it in the session instead). Each
 change has `to_mapping()` / `from_mapping()` (`kind: share_component` /
-`keep_in_this_session` / `include_shared`), as a client sends it. An edit
+`keep_in_this_session` / `include_shared` / `stop_taking_component`), as a
+client sends it. An edit
 about to include files resolves with them (`ConfigEdit(..., includes=)`),
 so what it adds is seen before it is saved. A fragment that no session
 includes any more is kept: deleting a file is always yours to do.
@@ -322,7 +335,9 @@ fields (no `config_schema`) takes any key, or its whole entry as YAML. A
 value of a shared component asks whether the change is for this session only
 (the default) or for every session sharing it. A component of this session's
 own file can be **Shared in campaign** or **Shared across campaigns**, a shared
-one **Kept in this session** (see [Sharing a component](#sharing-a-component-its-level)); each is a
+one **Kept in this session** or **Taken out of the shared file** (written into
+this session's file, the shared file's other components still taken; then it
+can be shared on its own) (see [Sharing a component](#sharing-a-component-its-level)); each is a
 change of the edit like any other. **Session settings** offers the
 `session_config` fields not written yet: those with a default, and how long
 it runs (`max_iterations` or `epochs`, while it gives neither), to be filled in.
@@ -344,7 +359,8 @@ apply yet, a value still to be filled in, say):
   **Insert** (or a double-click, under the suggested name) adds it. The
   configuration editor's **Add component** opens the same dialog, new
   components only. A new component is added as an
-  empty entry, a shared file is included by the session (`include_shared`;
+  empty entry, a shared file is included by the session, whole or only the
+  components ticked under **Take** (`include_shared`;
   refused for one setting a component the session sets already); either is
   drawn at once where it goes: a step in the iteration among the hooks
   around it, a hook around the steps, a resource outside. Search filters

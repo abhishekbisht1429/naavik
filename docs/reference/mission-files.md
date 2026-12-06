@@ -38,7 +38,7 @@ A YAML file committed in your repository; its path is the argument of
 | `format_version` | yes | | Mission file format version; must be `1`. |
 | `name` | yes | | Mission name; mission ids are `<name>-<UTC time>-<short commit>`. |
 | `note` | no | | Why the mission runs; kept in the receipt and each experiment's run record (`naavik launch --session --note`). |
-| `project_file` | no | | A project file (a path in the repository) adding `code_to_run`, `code`, `python_packages`, and `data_sources`; see [The project file](#the-project-file). |
+| `project_file` | no | | A project file at a path in the repository. It can supply shared launch settings and named dataset recipes. See [The project file](#the-project-file). |
 | `code_to_run` | no | bundle of `HEAD` | Whether a commit or the working tree runs, and how a commit reaches the host; see [code_to_run](#code_to_run). |
 | `code` | yes | | How experiments find the framework and your code; see [code](#code). |
 | `python_packages` | no | | What a managed environment installs; see [python_packages](#python_packages). |
@@ -59,9 +59,34 @@ both the mission file and the project file is an error.
 | Key | Meaning |
 |---|---|
 | `code`, `code_to_run`, `python_packages`, `data_sources` | As in a mission file. It says nothing about a host. |
+| `dataset_preparations` | Commands that a host can choose for named datasets. See [dataset_preparations](#dataset_preparations). |
 | `layout.campaigns` | Where the campaigns are: a folder inside the repository, written from its root with `/` (default `campaigns`), one folder per campaign. |
 | `layout.shared_components` | The name of the folder of shared component configurations: the repository's, at its root, and each campaign's, in the campaign's folder (default `shared-components`). One folder name, without `/`; not `sessions` or `missions` (a campaign's own folders), and not the campaigns folder. |
 | `layout.sessions`, `layout.missions` | Where session and mission files outside campaigns are: a folder inside the repository, written from its root with `/` (defaults `configs` and `missions`). |
+
+### dataset_preparations
+
+Define each recipe in the project file. A host can select it for a named
+dataset using [`prepare_on_host`](hosts-file.md#datasets).
+
+```yaml
+dataset_preparations:
+  build_places:
+    command: [python, -m, my_project.prepare_places, "{path}"]
+    content_version: "1"
+    rerun_when_changed: [my_project/prepare_places.py]
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `command` | yes | Argument list run from the staged repository in the mission's Python environment. `{path}` expands to the host's dataset root. Write `{{` and `}}` for literal braces. The command must create or update the destination and exit successfully. |
+| `content_version` | yes | A non-empty string. Change it when the expected output changes, including changes to input data outside the repository. |
+| `rerun_when_changed` | no | A non-empty list of tracked paths relative to the repository root. With this list, changes to the listed paths affect reuse. By default any change to the launched commit affects reuse. |
+
+Naavik also checks the recipe command, environment, and preparation hooks when
+deciding whether to reuse the completed dataset at its destination. A session
+can use `${dataset:places}` for the dataset configured under the host's
+`datasets.places` entry.
 
 ### code_to_run
 

@@ -177,6 +177,13 @@ class ImportedComponentView(FromDomain):
     entry: str
 
 
+class ImportPreviewView(FromDomain):
+    entry: str
+    path: list[str | int]
+    checkpoint: str | None
+    problem: str | None = None
+
+
 class ExecutionGraphView(FromDomain):
     """A session's execution graph (`execution_graph.ExecutionGraph`),
     planned from its config (`planned`): its components in run order, the
@@ -192,6 +199,7 @@ class ExecutionGraphView(FromDomain):
     role_bindings: list[SessionRoleBindingView]
     consumer_bindings: list[ConsumerBindingView]
     imported: list[ImportedComponentView]
+    import_previews: list[ImportPreviewView] = []
     dataflow: list[DataflowKeyView]
     setup: list[ExecutionCallView]
     pre_iteration: list[ExecutionCallView]
@@ -218,7 +226,7 @@ def execution_graph(path: str, request: Request):
     root = _root(request)
     file = _existing(_config_file(path, root), path)
     session = load_session(file, reader=ConfinedFiles([root]), allow_path_placeholders=True).session
-    graph = plan_execution_graph(root, session, keep_invalid_components=True)
+    graph = plan_execution_graph(root, session, keep_invalid_components=True, preview_imports=True)
     return ExecutionGraphView.model_validate({**graph.as_json(), "text": graph.text()})
 
 
@@ -237,7 +245,7 @@ def edited_execution_graph(edit: Edit, request: Request) -> Any:
     resolved = edits.resolve(edit.domain(root), reader=ConfinedFiles([root]), owned=())
     if resolved.conflict:
         raise PlanError(list(resolved.problems))
-    graph = plan_execution_graph(root, resolved.session, keep_invalid_components=True)
+    graph = plan_execution_graph(root, resolved.session, keep_invalid_components=True, preview_imports=True)
     return ExecutionGraphView.model_validate({**graph.as_json(), "text": graph.text()})
 
 
@@ -277,10 +285,21 @@ class KeepInThisSessionView(ApiModel):
 
 class IncludeSharedView(ApiModel):
     """Have the session include a shared component file, by its path from
-    the repository's root (`session_edit.IncludeShared`)."""
+    the repository's root (`session_edit.IncludeShared`); `components`:
+    only those of its components (None: all of it)."""
 
     kind: Literal["include_shared"]
     file: str
+    components: list[str] | None = None
+
+
+class StopTakingComponentView(ApiModel):
+    """Write a component the session takes from its included files into its
+    own file, each include giving it taking the file's other components only
+    (`session_edit.StopTakingComponent`)."""
+
+    kind: Literal["stop_taking_component"]
+    entry: str
 
 
 def _change_kind(value: Any) -> str:
@@ -293,7 +312,8 @@ AnySessionChangeView = Annotated[
     Annotated[SessionChangeView, Tag("override")]
     | Annotated[ShareComponentView, Tag("share_component")]
     | Annotated[KeepInThisSessionView, Tag("keep_in_this_session")]
-    | Annotated[IncludeSharedView, Tag("include_shared")],
+    | Annotated[IncludeSharedView, Tag("include_shared")]
+    | Annotated[StopTakingComponentView, Tag("stop_taking_component")],
     Discriminator(_change_kind)]
 
 
@@ -323,7 +343,9 @@ class SessionEditRequest(ApiModel):
             elif isinstance(change, ShareComponentView):
                 changes.append(session_edit.ShareComponent.from_mapping(change.model_dump(exclude_none=True)))
             elif isinstance(change, IncludeSharedView):
-                changes.append(session_edit.IncludeShared.from_mapping(change.model_dump()))
+                changes.append(session_edit.IncludeShared.from_mapping(change.model_dump(exclude_none=True)))
+            elif isinstance(change, StopTakingComponentView):
+                changes.append(session_edit.StopTakingComponent.from_mapping(change.model_dump()))
             else:
                 changes.append(session_edit.KeepInThisSession.from_mapping(change.model_dump()))
         return session_edit.SessionEdit(str(file), sources, tuple(changes))
@@ -490,6 +512,62 @@ def new_shared_component(body: NewSharedComponent, request: Request) -> Any:
                         components_package=body.components_package),
                     may_write=lambda file: writable_path(file, root))
     return Saved(path=_shown(written.path, root), sha256=written.sha256)
+
+
+class SharedComponentEditRequest(ApiModel):
+    edit: Edit
+    instance: str
+    session_type: Literal["training", "analysis"] = "training"
+    components_package: str | None = None
+
+
+class SharedComponentEditPlanView(ApiModel):
+    would_write: FileText
+    problems: list[ErrorProblem]
+    checks: list[SessionCheckView]
+    saveable: bool
+
+
+def _plan_shared_edit(body: SharedComponentEditRequest, request: Request):
+    from naavik.components.isolated_project import check_component
+
+    root = _root(request)
+    edit = body.edit.domain(root)
+    path = writable_path(edit.base_file, root)
+    plan = session_edit.plan_shared_component_edit(
+        edit, body.instance, root=root, reader=ConfinedFiles([root]),
+        session_type=body.session_type, check_sessions=_check_sessions(root),
+        check_component=lambda component, values: check_component(
+            root, component, values, session_type=body.session_type, components_package=body.components_package),
+    )
+    return root, path, plan
+
+
+@router.post("/shared-component-edits/plan", response_model=SharedComponentEditPlanView)
+def plan_shared_component_edit(body: SharedComponentEditRequest, request: Request) -> Any:
+    """Preview an edit to one shared component in its defining file."""
+    root, path, plan = _plan_shared_edit(body, request)
+    return SharedComponentEditPlanView(
+        would_write=FileText(path=_shown(str(path), root), text=plan.text.decode("utf-8")),
+        problems=_problems(plan.problems, root),
+        checks=[SessionCheckView(session=_shown(file, root), problems=list(problems))
+                for file, problems in plan.checks.items()],
+        saveable=plan.saveable,
+    )
+
+
+@router.post("/shared-component-edits", response_model=Saved)
+def save_shared_component_edit(body: SharedComponentEditRequest, request: Request) -> Any:
+    """Write one shared component edit if the file and its checks still agree."""
+    from naavik.config_files.writing import replace_file
+    from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
+
+    root, path, plan = _plan_shared_edit(body, request)
+    if not plan.saveable:
+        raise PlanError([*plan.problems, *(Problem(
+            f"{file}: {message}", ProblemKind.INVALID_VALUE, Location(file=file),
+        ) for file, problems in plan.checks.items() for message in problems)])
+    return Saved(path=_shown(str(path), root), sha256=replace_file(str(path), plan.text, plan.sha256))
 
 
 @router.post("/sessions/new", response_model=Saved, status_code=201)

@@ -4,20 +4,33 @@ are data. Each source is exactly one of `copy_from_here`, `already_on_host`,
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import posixpath
 import re
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from naavik.config_files import address as addresses
 from naavik.launcher import framework
 from naavik.config_files.address import Address
+from naavik.data import DataRequirement, requirement_key
 from naavik.launcher.names import check_name, hash_value
-from naavik.launcher.compile.plan import Artifact
-from naavik.launcher.config.schema import Profile, Resources, parse_resources
-from naavik.launcher.errors import Problems
+from naavik.launcher.compile.content import ContentSummary
+from naavik.launcher.compile.plan import Artifact, ExecutionPlan
+from naavik.launcher.compile.data_migration import LegacyDelivery, placement
+from naavik.launcher.config.schema import (
+    PREPARATION_TOKEN,
+    DatasetCopy,
+    DatasetPreparation,
+    PreparationRecipe,
+    Profile,
+    Resources,
+    parse_preparation_recipe,
+    parse_resources,
+)
+from naavik.launcher.errors import HpcError, Problems
 
 KINDS = ("upload", "cluster", "prepare")
 #: A data source's kind as written -> its name inside.
@@ -26,19 +39,28 @@ WRITTEN_KINDS = {"copy_from_here": "upload", "already_on_host": "cluster",
 #: A kind's settings as written -> their names inside (`Source.spec`).
 WRITTEN_SPEC = {"content_version": "version", "path": "path", "command": "command",
                 "rerun_when_changed": "inputs", "allocation": "resources"}
-_PLACEHOLDER = re.compile(r"\{\{|\}\}|\{[^{}]*\}")
 
 
 class LocalFacts(Protocol):
-    """What the compiler may learn about the workstation."""
+    """What the compiler may learn about the workstation. It never reads a
+    copy's files: their content key is worked out when the mission is
+    launched (`resolve_upload_contents`)."""
 
     repository_root: str
     home: str
 
     def exists(self, path: str) -> bool: ...
 
-    def content(self, path: str) -> tuple[str, int, int]:
-        """(key, files, size) of a file or directory."""
+
+#: In a compiled plan, the content key's place in the location of a copy
+#: into a datasets cache (`<cache>/<key>/<local path>`) until the launch
+#: works the key out (`resolve_upload_contents`). Not hex, so never a key.
+CONTENT_KEY_AT_LAUNCH = "content-key-checked-at-launch"
+#: How a location holding `CONTENT_KEY_AT_LAUNCH` is shown.
+CONTENT_KEY_SHOWN = "<content key>"
+#: `Artifact.location_kind` of a copy into a datasets cache: its location
+#: holds its content key.
+CONTENT_KEYED = "content-keyed"
 
 
 @dataclass(frozen=True)
@@ -48,6 +70,32 @@ class Source:
     kind: str
     spec: dict
     resources: Resources | None = None
+
+
+@dataclass(frozen=True)
+class PrepareStep:
+    id: str
+    artifact: Artifact
+    runs_on: str
+    resources: Resources | None
+
+
+@dataclass
+class PlannedDownload:
+    name: str
+    requirement: DataRequirement
+    class_path: str
+    entry: Mapping
+    root: str
+    runs_on: str
+    resources: Resources | None
+    named: bool = False
+    consumers: dict[tuple[Address, str], set[int]] = field(default_factory=dict)
+    legacy_consumers: set[tuple[Address, str, str]] = field(default_factory=set)
+
+    @property
+    def location(self) -> str:
+        return posixpath.join(self.root, self.requirement.subpath).rstrip("/") or "/"
 
 
 #: Whether the host gives the place of the value at an address of one
@@ -61,12 +109,12 @@ class DataResult:
     artifacts: list[Artifact]
     # task index -> {address: cluster path}
     rewrites: dict[int, dict[Address, str]]
-    # prepare node id -> (artifact, source, path)
-    prepare_nodes: list[tuple[str, Artifact, Source, str]]
+    prepare_nodes: list[PrepareStep]
     # prepare node id -> task indices that use its path
     users: dict[str, set[int]]
     cluster_paths: list[str]
     rows: list[dict]
+    legacy: list[LegacyDelivery] = field(default_factory=list)
 
 
 def parse_sources(raw: tuple, problems: Problems, profile: Profile, notes: list[str] | None = None) -> list[Source]:
@@ -132,24 +180,7 @@ def _check_spec(kind, spec, where, problems, profile, notes) -> Resources | None
         problems.add(f"{where}.path must be an absolute path on the host")
     if kind != "prepare":
         return None
-    command = spec.get("command")
-    if not isinstance(command, list) or not command or not all(
-            isinstance(part, str) for part in command):
-        problems.add(f"{where}.command must be a non-empty list of strings")
-    else:
-        for part in command:
-            for token in _PLACEHOLDER.findall(part):
-                if token not in ("{path}", "{{", "}}"):
-                    problems.add(
-                        f"{where}.command: unknown placeholder {token} (only "
-                        "{path}; write {{ and }} for literal braces)"
-                    )
-    if not isinstance(spec.get("version"), str) or not spec.get("version"):
-        problems.add(f"{where}.content_version is required (a non-empty string)")
-    inputs = spec.get("inputs")
-    if inputs is not None and (not isinstance(inputs, list) or not inputs or not all(
-            isinstance(path, str) and path and not posixpath.isabs(path) for path in inputs)):
-        problems.add(f"{where}.rerun_when_changed must be a non-empty list of repository paths")
+    parse_preparation_recipe(spec.get("command"), spec.get("version"), spec.get("inputs"), where, problems)
     resources = None
     if "resources" in spec:
         resources = parse_resources(spec["resources"], f"{where}.allocation", problems)
@@ -240,60 +271,129 @@ def _rewrite(result: DataResult, indices, address, path):
 
 def _upload(source, values, profile, facts, _env, _code, problems, result):
     for value, indices in sorted(values.items()):
-        if not posixpath.isabs(value) or not facts.exists(value):
-            problems.add(
-                f"data source '{source.name}': upload value {value!r} must be "
-                "an absolute path that exists on this machine"
-            )
+        destination = map_path(value, profile)
+        cache_directory = profile.roots["data"]
+        if destination is None and cache_directory is None:
+            problems.add(f"data source '{source.name}': host '{profile.name}' must set "
+                         "datasets_directory for legacy uploads without a mapped destination")
             continue
-        if reason := refused_upload(value, facts):
-            problems.add(f"data source '{source.name}': {value} {reason}; refused")
-            continue
-        version = source.spec.get("version")
-        if version is not None:
-            key = hash_value({"source_name": source.name, "version": version})
-            files = size = None
-            details = {"local": value, "version": version, "declared": True}
-        else:
-            try:
-                key, files, size = facts.content(value)
-            except (OSError, ValueError) as error:
-                problems.add(f"data source '{source.name}': {error}")
-                continue
-            details = {"local": value, "files": files, "size": size, "declared": False}
-        mapped = map_path(value, profile)
-        if mapped is not None:
-            location, location_kind = mapped, "user-chosen"
-        else:
-            location = f"{profile.roots['data']}/{key}{value}"
-            location_kind = "key-derived"
-        shared = next((a for a in result.artifacts
-                       if a.kind == "upload" and a.location == location), None)
-        if (shared is not None and shared.key != key and details.get("declared")
-                and shared.details.get("declared") and shared.details["local"] == value
-                and shared.details["version"] == details["version"]):
-            key = shared.key        # one declared dataset under two source names
-        if shared is not None and shared.key != key:
-            problems.add(
-                f"data sources '{shared.source}' and '{source.name}' would upload "
-                f"different content to the same location {location}"
-            )
-            continue
-        _rewrite(result, indices, source.address, location)
-        if shared is not None:
-            # The same local data under another source (e.g. the train and
-            # val components of one dataset): one upload, counted once.
-            result.rows.append({
-                "source": source.name, "value": value, "location": location,
-                "size": "", "kind": f"upload (shared with {shared.source})",
+        artifact = _upload_artifact(
+            source.name, value, facts, problems, f"data source '{source.name}'",
+            destination=destination, cache_directory=cache_directory, version=source.spec.get("version"),
+        )
+        if artifact is not None and record_upload(result, artifact, problems):
+            _rewrite(result, indices, source.address, artifact.location)
+            options = {"source": value}
+            options.update({"destination": destination} if destination is not None else {
+                "cache_directory": cache_directory,
             })
-            continue
-        artifact = Artifact("upload", source.name, key, location, location_kind, details)
+            review = ("This legacy copy uses a declared content version. Named copies use a content key. "
+                      "Choose a fresh destination before migrating." if source.spec.get("version") else None)
+            result.legacy.append(LegacyDelivery(source.name, source.address, artifact.location,
+                                                {"copy_from_here": options}, review=review))
+
+
+def _upload_artifact(name: str, value: str, facts: LocalFacts, problems: Problems, where: str, *,
+                     destination: str | None, cache_directory: str | None, version: str | None = None) -> Artifact | None:
+    if not posixpath.isabs(value) or not facts.exists(value):
+        problems.add(f"{where}: upload value {value!r} must be an absolute path that exists on this machine")
+        return None
+    if reason := refused_upload(value, facts):
+        problems.add(f"{where}: {value} {reason}; refused")
+        return None
+    if version is not None:
+        key = hash_value({"source_name": name, "version": version})
+        details = {"local": value, "version": version, "declared": True}
+    else:
+        # Worked out from its files when it is launched (`resolve_upload_contents`).
+        key = None
+        details = {"local": value, "files": None, "size": None, "declared": False}
+    if destination is not None:
+        return Artifact("upload", name, key, destination, "user-chosen", details)
+    assert cache_directory is not None
+    if key is None:
+        return Artifact("upload", name, None, cache_location(cache_directory, CONTENT_KEY_AT_LAUNCH, value),
+                        CONTENT_KEYED, {**details, "cache_directory": cache_directory})
+    return Artifact("upload", name, key, cache_location(cache_directory, key, value), "key-derived", details)
+
+
+def cache_location(cache_directory: str, key: str, local: str) -> str:
+    """Where a datasets cache keeps the copy of `local` whose content key is `key`."""
+    return f"{cache_directory.rstrip('/')}/{key}{posixpath.normpath(local)}"
+
+
+def shown_location(location: str) -> str:
+    """`location` as people read it: a content key still to be worked out
+    shown as `<content key>`."""
+    return location.replace(CONTENT_KEY_AT_LAUNCH, CONTENT_KEY_SHOWN)
+
+
+def plan_dataset_copy(name: str, copy: DatasetCopy, profile: Profile, facts: LocalFacts,
+                      problems: Problems) -> Artifact | None:
+    where = f"hosts.{profile.name}.datasets.{name}.copy_from_here"
+    artifact = _upload_artifact(name, copy.source, facts, problems, where,
+                                destination=copy.destination, cache_directory=copy.cache_directory)
+    if artifact is not None and profile.local:
+        source, destination = os.path.realpath(copy.source), os.path.realpath(artifact.location)
+        if os.path.commonpath((source, destination)) in (source, destination):
+            problems.add(f"{where}: the local source {source} overlaps the copy destination {destination}")
+            return None
+    return artifact
+
+
+def record_upload(result: DataResult, artifact: Artifact, problems: Problems) -> bool:
+    details = artifact.details
+    location = artifact.location
+    shared = next((a for a in result.artifacts
+                   if a.kind == "upload" and a.location == location), None)
+    if (shared is not None and shared.key is None and artifact.key is None
+            and shared.details["local"] != details["local"]):
+        # Two local paths into one destination: allowed when their content is
+        # the same, which only the launch knows (`resolve_upload_contents`).
+        shared = None
+    elif shared is not None and shared.key != artifact.key:
+        # The same versioned legacy source can be listed under several names.
+        if not (details.get("declared") and shared.details.get("declared")
+                and shared.details["local"] == details["local"]
+                and shared.details["version"] == details["version"]):
+            problems.add(f"data sources '{shared.source}' and '{artifact.source}' would upload "
+                         f"different content to the same location {location}")
+            return False
+    if shared is None:
         result.artifacts.append(artifact)
-        result.rows.append({
-            "source": source.name, "value": value, "location": location,
-            "size": "" if size is None else str(size), "kind": "upload",
-        })
+    size = details.get("size")
+    result.rows.append({
+        "source": artifact.source, "value": details["local"], "location": artifact.location,
+        "size": "" if shared is not None or size is None else str(size),
+        "kind": "upload" if shared is None else f"upload (shared with {shared.source})",
+    })
+    return True
+
+
+def refuse_named_destination_conflicts(
+        artifacts: list[Artifact], destinations: Iterable[tuple[str, str]], problems: Problems,
+) -> None:
+    """A named dataset writer owns its destination, including its contents."""
+    writers = {(kind, posixpath.normpath(path)) for kind, path in destinations}
+    if not writers:
+        return
+    for first in artifacts:
+        first_path = posixpath.normpath(first.location)
+        if (first.kind, first_path) not in writers:
+            continue
+        for second in artifacts:
+            if second is first or (first.kind == second.kind == "upload" and first.key is second.key is None
+                                   and first.location == second.location):
+                # Copies into one destination, their content compared at launch.
+                continue
+            second_path = posixpath.normpath(second.location)
+            if ((second.kind, second_path) in writers
+                    and (second_path, second.kind, second.location) < (first_path, first.kind, first.location)):
+                continue
+            if first_path == second_path or (second.kind != "cluster" and
+                    posixpath.commonpath((first_path, second_path)) in (first_path, second_path)):
+                problems.add(f"data sources '{first.source}' and '{second.source}' have conflicting "
+                             f"destinations at {first_path} and {second_path}")
 
 
 def _cluster(source, values, profile, _facts, _env, _code, problems, result):
@@ -309,15 +409,20 @@ def _cluster(source, values, profile, _facts, _env, _code, problems, result):
             )
             continue
         _rewrite(result, indices, source.address, location)
-        if location not in result.cluster_paths:
-            result.cluster_paths.append(location)
-            result.artifacts.append(Artifact(
-                "cluster", source.name, None, location, "given", {"value": value},
-            ))
-            result.rows.append({
-                "source": source.name, "value": value, "location": location,
-                "size": "", "kind": "cluster",
-            })
+        record_existing_dataset(result, source.name, value, location)
+        result.legacy.append(LegacyDelivery(source.name, source.address, location,
+                                            {"already_on_host": {"root": location}}))
+
+
+def record_existing_dataset(result: DataResult, name: str, value: str, location: str) -> None:
+    if location in result.cluster_paths:
+        return
+    result.cluster_paths.append(location)
+    result.artifacts.append(Artifact("cluster", name, None, location, "given", {"value": value}))
+    result.rows.append({
+        "source": name, "value": value, "location": location,
+        "size": "", "kind": "cluster",
+    })
 
 
 def _prepare(source, values, profile, _facts, environment_key, code_identity, problems, result):
@@ -332,33 +437,92 @@ def _prepare(source, values, profile, _facts, environment_key, code_identity, pr
             continue
         paths.setdefault(location, set()).update(indices)
     for number, (location, indices) in enumerate(sorted(paths.items())):
-        key = hash_value({
-            "name": source.name,
-            "version": source.spec.get("version"),
-            "command": source.spec.get("command"),
-            "environment": environment_key,
-            "hooks": [list(profile.hooks["common"]), list(profile.hooks["prepare"])],
-            "code": code_identity(source.spec.get("inputs")),
-        })
-        artifact = Artifact("prepare", source.name, key, location, "user-chosen", {
-            "command": list(source.spec.get("command") or []),
-            "version": source.spec.get("version"),
-            "inputs": source.spec.get("inputs"),
-        })
+        inputs = source.spec.get("inputs")
+        recipe = PreparationRecipe(tuple(source.spec["command"]), source.spec["version"],
+                                   tuple(inputs) if inputs is not None else None)
+        artifact = _preparation_artifact(source.name, source.name, location, recipe, profile,
+                                         environment_key, code_identity(inputs))
         node_id = f"prepare-{source.name}-{number}"
-        result.artifacts.append(artifact)
-        result.prepare_nodes.append((node_id, artifact, source, location))
-        result.users[node_id] = set(indices)
+        _record_preparation(result, PrepareStep(node_id, artifact, profile.prepare_location, source.resources), indices)
         _rewrite(result, indices, source.address, location)
-        result.rows.append({
-            "source": source.name, "value": location, "location": location,
-            "size": "", "kind": "prepare",
-        })
+        runs_on, review = placement(profile.prepare_location, source.resources)
+        recipe_config = {"command": list(recipe.command), "content_version": recipe.content_version}
+        if inputs:
+            recipe_config["rerun_when_changed"] = inputs
+        result.legacy.append(LegacyDelivery(
+            source.name, source.address, location,
+            {"prepare_on_host": {"root": location, "recipe": source.name, "runs_on": runs_on}},
+            recipe_config,
+            review or (None if inputs else "This recipe tracks the whole commit. Migrating changes the cache key."),
+        ))
+
+
+def _preparation_artifact(name: str, recipe_name: str, location: str, recipe: PreparationRecipe,
+                          profile: Profile, environment_key: str | None, revision: Mapping) -> Artifact:
+    command = list(recipe.command)
+    key = hash_value({
+        "name": recipe_name,
+        "version": recipe.content_version,
+        "command": command,
+        "environment": environment_key,
+        "hooks": [list(profile.hooks["common"]), list(profile.hooks["prepare"])],
+        "code": revision,
+    })
+    return Artifact("prepare", name, key, location, "user-chosen", {
+        "command": command,
+        "version": recipe.content_version,
+        "inputs": list(recipe.rerun_when_changed) if recipe.rerun_when_changed is not None else None,
+    })
+
+
+def _record_preparation(result: DataResult, step: PrepareStep, indices: set[int]) -> None:
+    artifact = step.artifact
+    result.artifacts.append(artifact)
+    result.prepare_nodes.append(step)
+    result.users[step.id] = indices
+    result.rows.append({"source": artifact.source, "value": artifact.location, "location": artifact.location,
+                        "size": "", "kind": "prepare"})
+
+
+def record_named_preparations(
+        consumers: Mapping[str, set[int]], profile: Profile, recipes: Mapping[str, PreparationRecipe],
+        recipes_file: str, environment_key: str | None, code_identity: Callable, result: DataResult,
+        problems: Problems,
+) -> list[str]:
+    names = {row["source"] for row in result.rows}
+    nodes = {(step.artifact.location, step.artifact.key): step for step in result.prepare_nodes}
+    locations = []
+    for name, indices in sorted(consumers.items()):
+        placement = profile.datasets[name]
+        assert isinstance(placement, DatasetPreparation)
+        host_key = f"hosts.{profile.name}.datasets.{name}.prepare_on_host"
+        project_key = f"{recipes_file}.dataset_preparations.{placement.recipe}"
+        recipe = recipes.get(placement.recipe)
+        if recipe is None:
+            problems.add(f"{host_key}.recipe refers to missing {project_key}")
+            continue
+        revision = code_identity(recipe.rerun_when_changed, where=f"{project_key}.rerun_when_changed")
+        source = _unique_source_name(name, names)
+        artifact = _preparation_artifact(source, placement.recipe, placement.root, recipe, profile,
+                                         environment_key, revision)
+        locations.append(artifact.location)
+        identity = (artifact.location, artifact.key)
+        if (shared := nodes.get(identity)) is not None:
+            if (shared.runs_on, shared.resources) != (placement.runs_on, placement.resources):
+                problems.add(f"{host_key} uses different preparation settings than '{shared.artifact.source}' "
+                             f"for the shared destination {artifact.location}")
+            else:
+                result.users[shared.id].update(indices)
+            continue
+        step = PrepareStep(f"prepare-{source}-0", artifact, placement.runs_on, placement.resources)
+        _record_preparation(result, step, indices)
+        nodes[identity] = step
+    return locations
 
 
 def expand_command(command: list[str], path: str) -> list[str]:
     def substitute(part: str) -> str:
-        return _PLACEHOLDER.sub(
+        return PREPARATION_TOKEN.sub(
             lambda match: {"{path}": path, "{{": "{", "}}": "}"}[match.group(0)],
             part,
         )
@@ -474,6 +638,61 @@ def fetch_command(class_path: str, entry: Mapping, requirement: str) -> list[str
             "--requirement", requirement, "--under-lease"]
 
 
+def queue_download(downloads: dict[str, PlannedDownload], item: PlannedDownload, address: Address,
+                   task: int, problems: Problems) -> None:
+    location = item.location
+    was_legacy = not item.named
+    known = downloads.setdefault(location, item)
+    if requirement_key(known.requirement) != requirement_key(item.requirement):
+        problems.add(f"data '{item.name}' and '{known.name}' would be fetched "
+                     f"into the same location {location} with different content")
+        return
+    if (known.runs_on, known.resources) != (item.runs_on, item.resources):
+        problems.add(f"data '{item.name}' and '{known.name}' use different preparation settings "
+                     f"for the shared destination {location}")
+        return
+    known.named |= item.named
+    known.consumers.setdefault((address, item.root), set()).add(task)
+    if was_legacy:
+        known.legacy_consumers.add((address, item.root, item.name))
+
+
+def _unique_source_name(name: str, taken: set[str]) -> str:
+    chosen, number = name, 2
+    while chosen in taken:
+        chosen, number = f"{name}-{number}", number + 1
+    taken.add(chosen)
+    return chosen
+
+
+def record_downloads(downloads: dict[str, PlannedDownload], sources: list[Source], result: DataResult) -> None:
+    names = {source.name for source in sources} | {row["source"] for row in result.rows}
+    for number, (location, download) in enumerate(sorted(downloads.items())):
+        name = _unique_source_name(download.name, names)
+        requirement = download.requirement
+        artifact = Artifact("prepare", name, requirement_key(requirement), location, "user-chosen", {
+            "command": fetch_command(download.class_path, download.entry, requirement.name),
+            "requirement": requirement.as_json(), "component": download.class_path,
+        })
+        node_id = f"fetch-{name}-{number}"
+        result.artifacts.append(artifact)
+        result.prepare_nodes.append(PrepareStep(node_id, artifact, download.runs_on, download.resources))
+        users = result.users[node_id] = set()
+        for (address, root), indices in download.consumers.items():
+            users.update(indices)
+            _rewrite(result, indices, address, root)
+        if download.legacy_consumers:
+            runs_on, review = placement(download.runs_on, download.resources)
+            for address, root, legacy_name in sorted(download.legacy_consumers,
+                                                     key=lambda entry: (entry[2], entry[0].describe(), entry[1])):
+                result.legacy.append(LegacyDelivery(legacy_name, address, location,
+                                                    {"download_on_host": {"root": root, "runs_on": runs_on}},
+                                                    review=review))
+        result.rows.append({"source": name, "value": location, "location": location,
+                            "size": "" if requirement.size_hint is None else str(requirement.size_hint),
+                            "kind": f"fetch ({requirement.name} {requirement.version})"})
+
+
 def refuse_copies_placed_by_host(
         per_task: list[tuple],
         profile: Profile,
@@ -505,6 +724,7 @@ def compile_requirements(
         problems: Problems,
         result: DataResult,
         placed_by_host: PlacedByHost,
+        downloads: dict[str, PlannedDownload],
 ) -> None:
     """Data requirements (`TaskRequirement`, per task index) as data on the
     target, by the profile's `data_modes`: `fetch` (a prepare step at the
@@ -512,15 +732,11 @@ def compile_requirements(
     config's path here), `present` (a given path, as `cluster`). An address a
     hand-written source already covers is left to it. What the host gives
     the place of is used as it is, not mapped."""
-    from naavik.data import DataRequirement, requirement_key
-
     covered = {source.address for source in sources}
-    names = {source.name for source in sources}
+    names = {source.name for source in sources} | {row["source"] for row in result.rows}
     # (mode, address, requirement name, the path the host gives or None)
     # -> {value: task indices}  (upload, present)
     plain: dict[tuple, dict[str, list[int]]] = {}
-    # location -> (key, requirement, address, mapped path, class, entry, task indices)
-    fetches: dict[str, list] = {}
     for index, requirements in enumerate(per_task):
         for item in requirements:
             requirement = DataRequirement(**item.requirement)
@@ -552,46 +768,105 @@ def compile_requirements(
                 problems.add(f"data '{requirement.name}' ({item.component}): {item.path!r} is "
                              "not an absolute path on the host")
                 continue
-            location = posixpath.join(mapped, requirement.subpath) if requirement.subpath else mapped
-            key = requirement_key(requirement)
-            known = fetches.get(location)
-            if known is not None and known[0] != key:
-                problems.add(f"data '{requirement.name}' and '{known[1].name}' would be fetched "
-                             f"into the same location {location} with different content")
-                continue
-            if known is None:
-                entry = dict(framework.component_entry_of(sessions[index], item.component))
-                entry[requirement.path] = mapped
-                known = fetches[location] = [key, requirement, address, mapped,
-                                             item.class_path, entry, []]
-            known[6].append(index)
-
-    def unique(name: str) -> str:
-        chosen, number = name, 2
-        while chosen in names:
-            chosen, number = f"{name}-{number}", number + 1
-        names.add(chosen)
-        return chosen
+            entry = {**framework.component_entry_of(sessions[index], item.component), requirement.path: mapped}
+            resources = profile.preparation_resources if profile.prepare_location == "job" else None
+            queue_download(downloads, PlannedDownload(requirement.name, requirement, item.class_path, entry,
+                                                      mapped, profile.prepare_location, resources),
+                           address, index, problems)
 
     for (mode, address, name, given), values in plain.items():
-        source = Source(unique(name), address, "upload" if mode == "upload" else "cluster",
+        source = Source(_unique_source_name(name, names), address, "upload" if mode == "upload" else "cluster",
                         {} if given is None else {"path": given})
         (_upload if mode == "upload" else _cluster)(
             source, values, profile, facts, None, None, problems, result)
-    for number, (location, (key, requirement, address, mapped, class_path, entry, indices)) \
-            in enumerate(sorted(fetches.items())):
-        name = unique(requirement.name)
-        source = Source(name, address, "prepare", {},
-                        resources=profile.preparation_resources if profile.prepare_location == "job" else None)
-        artifact = Artifact("prepare", name, key, location, "user-chosen", {
-            "command": fetch_command(class_path, entry, requirement.name),
-            "requirement": requirement.as_json(), "component": class_path,
-        })
-        node_id = f"fetch-{name}-{number}"
-        result.artifacts.append(artifact)
-        result.prepare_nodes.append((node_id, artifact, source, location))
-        result.users[node_id] = set(indices)
-        _rewrite(result, indices, address, mapped)
-        result.rows.append({"source": name, "value": location, "location": location,
-                            "size": "" if requirement.size_hint is None else str(requirement.size_hint),
-                            "kind": f"fetch ({requirement.name} {requirement.version})"})
+
+
+def resolve_upload_contents(plan: ExecutionPlan, content_of: Callable[[str], ContentSummary]) -> ExecutionPlan:
+    """`plan` with the content of each copy from this machine worked out:
+    `content_of(local path)` (a walk of its files) once per local path, its
+    key, file count and size in its artifact, and a copy into a datasets
+    cache moved from `CONTENT_KEY_AT_LAUNCH` to its key wherever the
+    compiler placed it (experiment configs, whose hashes follow, and the
+    preflight's paths). Copies of different local paths into one
+    destination must have the same content (one upload), or HpcError.
+    HpcError too when the plan still names `CONTENT_KEY_AT_LAUNCH` after."""
+    unchecked = [artifact for artifact in plan.artifacts if artifact.kind == "upload" and artifact.key is None]
+    if not unchecked:
+        return plan
+    summaries: dict[str, ContentSummary] = {}
+    for artifact in unchecked:
+        local = artifact.details["local"]
+        if local not in summaries:
+            try:
+                summaries[local] = content_of(local)
+            except (OSError, ValueError) as error:
+                raise HpcError(f"data source '{artifact.source}': {error}") from error
+    moved: dict[str, str] = {}
+    artifacts: list[Artifact] = []
+    checked: dict[str, Artifact] = {}
+    for artifact in plan.artifacts:
+        if artifact.kind != "upload" or artifact.key is not None:
+            artifacts.append(artifact)
+            continue
+        local = artifact.details["local"]
+        summary = summaries[local]
+        details = {name: value for name, value in artifact.details.items() if name != "cache_directory"}
+        details.update(files=summary.files, size=summary.size)
+        location, location_kind = artifact.location, artifact.location_kind
+        if location_kind == CONTENT_KEYED:
+            location = cache_location(artifact.details["cache_directory"], summary.key, local)
+            location_kind = "key-derived"
+            moved[artifact.location] = location
+        resolved = Artifact("upload", artifact.source, summary.key, location, location_kind, details)
+        same_place = checked.get(location)
+        if same_place is None:
+            checked[location] = resolved
+            artifacts.append(resolved)
+        elif same_place.key != resolved.key:
+            raise HpcError(f"data sources '{same_place.source}' and '{resolved.source}' would upload "
+                           f"different content to the same location {location}")
+
+    def moved_in(value):
+        if isinstance(value, str):
+            for before, after in moved.items():
+                value = value.replace(before, after)
+            return value
+        if isinstance(value, dict):
+            return {name: moved_in(item) for name, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return type(value)(moved_in(item) for item in value)
+        return value
+
+    tasks = []
+    for task in plan.tasks:
+        config = moved_in(task.config)
+        tasks.append(dataclasses.replace(task, config=config, config_hash=hash_value(config)))
+    resolved_plan = dataclasses.replace(plan, tasks=tuple(tasks), artifacts=tuple(artifacts),
+                                        preflight=moved_in(plan.preflight))
+    if left := unresolved_places(resolved_plan):
+        raise HpcError(f"the mission still names {CONTENT_KEY_AT_LAUNCH} after its uploads were checked, "
+                       f"at {', '.join(left)}")
+    return resolved_plan
+
+
+def unresolved_places(plan: ExecutionPlan) -> list[str]:
+    """Where `plan` still names `CONTENT_KEY_AT_LAUNCH` (a key worked out only
+    at launch), or a copy without its content key; empty when nowhere."""
+    places = [f"data source '{artifact.source}' (content key not worked out)"
+              for artifact in plan.artifacts if artifact.kind == "upload" and artifact.key is None]
+
+    def look(value, where: str) -> None:
+        if isinstance(value, str):
+            if CONTENT_KEY_AT_LAUNCH in value:
+                places.append(where)
+        elif isinstance(value, dict):
+            for name, item in value.items():
+                look(item, f"{where}.{name}")
+        elif isinstance(value, (list, tuple)):
+            for index, item in enumerate(value):
+                look(item, f"{where}[{index}]")
+
+    look(plan.as_json(), "plan")
+    for task in plan.tasks:
+        look(task.config, f"{task.name} config")
+    return places

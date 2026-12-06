@@ -32,6 +32,7 @@ from naavik.launcher.config.hosts_file import read_hosts_file
 from naavik.launcher.config.names import hosts_file_from_earlier, project_file_from_earlier
 from naavik.launcher.config.schema import (
     DEFAULT_SETUP_RESOURCES,
+    DEFAULT_UPLOAD_STREAMS,
     HOST_KEYS,
     PROJECT_FILE,
     PROJECT_KEYS,
@@ -57,6 +58,7 @@ HOST_SAFE = (
     Safe(("data_preparation_runs_on",), default=_COMPUTE_NODE),
     Safe(("dataset_delivery",), unset_means="declared data is not managed"),
     Safe(("confirm_uploads_over",), default="20G"),
+    Safe(("upload_streams",), default=DEFAULT_UPLOAD_STREAMS),
 )
 
 #: The hosts file's own entries; each scheduler's come from its bundle
@@ -68,6 +70,8 @@ HOST_BY_HAND = (
            "It is set when the host is added.", "missions_directory: /data/me/missions"),
     ByHand(("datasets_directory",), "Datasets already prepared stay where they are. It is set when the host "
            "is added.", "datasets_directory: /data/me/datasets"),
+    ByHand(("datasets",), "Each entry says how a named dataset reaches this host and where it lives.",
+           "datasets:\n  imagenet:\n    already_on_host: {root: /data/shared/imagenet}"),
     ByHand(("scheduler",), "Which one it is decides how every job runs. It is set when the host is added.",
            "scheduler: {slurm: {max_array_size: 1001}}"),
     ByHand(("python_environment",), "It names the programs that run your experiments.",
@@ -125,6 +129,9 @@ PROJECT_BY_HAND = (
            "python_packages: {requirements_file: requirements.txt, python_version: \"3.12\"}"),
     ByHand(("data_sources",), "It can run preparation commands and copy files.",
            "data_sources: []"),
+    ByHand(("dataset_preparations",), "These commands can run when a host prepares a named dataset.",
+           "dataset_preparations:\n  places:\n    command: [python, -m, my_project.prepare_places, '{path}']\n"
+           "    content_version: '1'"),
     ByHand(("layout",), "Changing a folder does not move the files already in it.",
            "layout: {sessions: configs, missions: missions}"),
 )
@@ -197,7 +204,7 @@ class NewHost:
     name: str
     ssh: str | None
     scheduler: str
-    #: `missions`, `datasets`, and `python_environments` (for one naavik builds).
+    #: `missions`, optional legacy `datasets`, and `python_environments` (when managed).
     directories: Mapping[str, str]
     python_environment: str
     #: With `scheduler: slurm`, required: the cluster's MaxArraySize.
@@ -543,8 +550,11 @@ def plan_new_host(new: NewHost, selection: HostSelection, report: Reporter) -> S
     settings = {} if new.max_array_size is None else {"max_array_size": new.max_array_size}
     entry: dict[str, Any] = {"connection": "local" if new.ssh is None else {"ssh": new.ssh},
                              "scheduler": {new.scheduler: settings},
-                             "missions_directory": new.directories["missions"],
-                             "datasets_directory": new.directories["datasets"]}
+                             "missions_directory": new.directories["missions"]}
+    if datasets_directory := new.directories.get("datasets"):
+        entry["datasets_directory"] = datasets_directory
+    else:
+        entry["datasets"] = {}
     if (environment := _new_environment(new)) is not None:
         entry["python_environment"] = environment
     _check_value(entry, "the host")

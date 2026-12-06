@@ -82,6 +82,7 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
     from naavik.bridge.operations import OperationEnded, PreparedGone
     from naavik.config_files import ConfigFileError
     from naavik.launcher.actions.cancellation import OperationCancelled
+    from naavik.launcher.compile.workstation_data import WorkstationDownloadsRequired
     from naavik.config_files.edits import UnreadableEdit
     from naavik.launcher.ports.ssh import TransportError
     from naavik.launcher.services.mission_lock import MissionLocked
@@ -109,6 +110,7 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
         (SessionFileTooLarge, 413, "too_large"),
         (Ambiguous, 409, "ambiguous"),
         (PlanChanged, 409, "plan_changed"),
+        (WorkstationDownloadsRequired, 409, "dataset_fetch_required"),
         (MissionLocked, 409, "mission_locked"),
         (OperationEnded, 409, "operation_ended"),
         (OperationCancelled, 409, "cancelled"),

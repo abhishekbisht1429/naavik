@@ -25,11 +25,15 @@ _WALLTIME = re.compile(r"\A(?:(\d+)-)?(\d{1,2}):(\d{2}):(\d{2})\Z")
 _DURATION = re.compile(r"\A(\d+)([smh])\Z")
 _DURATION_FACTORS = {"s": 1, "m": 60, "h": 3600}
 
+#: Upload streams where a host's `upload_streams` says none: several TCP
+#: streams to a distant host move several times what one does.
+DEFAULT_UPLOAD_STREAMS = 4
+
 #: The keys of one host in the hosts file (`hosts.yaml`).
 HOST_KEYS = frozenset({
     "connection", "scheduler", "missions_directory", "datasets_directory",
     "python_environment", "data_preparation_runs_on", "shell_commands_before",
-    "local_to_host_paths", "paths", "confirm_uploads_over", "dataset_delivery",
+    "local_to_host_paths", "paths", "confirm_uploads_over", "upload_streams", "dataset_delivery", "datasets",
 })
 #: A host's earlier keys that are still read as they are: how the code is
 #: taken where neither the mission nor the project says it.
@@ -72,7 +76,7 @@ PROJECT_FILE = "naavik-project.yaml"
 #: project file may not repeat them: one setting has one place).
 PROJECT_MISSION_FILE_KEYS = ("code_to_run", "code_transfer", "code", "python_packages", "data_sources")
 EARLIER_PROJECT_KEYS = frozenset({"quick_run_defaults", "code_transfer"})
-PROJECT_KEYS = (frozenset(PROJECT_MISSION_FILE_KEYS) | {"layout"}) - EARLIER_PROJECT_KEYS
+PROJECT_KEYS = (frozenset(PROJECT_MISSION_FILE_KEYS) | {"layout", "dataset_preparations"}) - EARLIER_PROJECT_KEYS
 HOOK_PHASES = ("common", "setup", "prepare", "task")
 LOCATIONS = ("job", "login")
 
@@ -286,6 +290,35 @@ class EnvSettings:
 
 
 @dataclass(frozen=True)
+class DatasetCopy:
+    """An existing workstation input with explicit placement on the launch host."""
+
+    source: str
+    cache_directory: str | None
+    destination: str | None
+    fetch_if_missing: bool = False
+
+
+@dataclass(frozen=True)
+class DatasetDownload:
+    """A dataset fetched by a preparation step on the selected host."""
+
+    root: str
+    runs_on: str
+    resources: "Resources | None"
+
+
+@dataclass(frozen=True)
+class DatasetPreparation:
+    """A named project recipe placed on the selected host."""
+
+    root: str
+    recipe: str
+    runs_on: str
+    resources: "Resources | None"
+
+
+@dataclass(frozen=True)
 class Profile:
     name: str
     #: The SSH alias of the target, or None for `local: true` (this machine).
@@ -316,10 +349,15 @@ class Profile:
     host_worktree: str | None = None
     #: Most bytes of untracked files a snapshot may take into Git.
     snapshot_limit: int = 50 * 1024 ** 2
+    #: How many rsync streams (each over an SSH connection of its own) a
+    #: directory is uploaded in at once (`upload_streams`).
+    upload_streams: int = DEFAULT_UPLOAD_STREAMS
     #: How data requirements reach this host; None: not managed.
     data: "DataModes | None" = None
     #: Named directories of the host (name -> absolute path), which must exist.
     paths: Mapping[str, str] = field(default_factory=dict)
+    #: Dataset names and their existing roots or delivery settings.
+    datasets: Mapping[str, str | DatasetCopy | DatasetDownload | DatasetPreparation] = field(default_factory=dict)
     #: What a data-preparation job is given (`data_preparation.allocation`).
     preparation_resources: "Resources | None" = None
     #: Earlier names this host's settings were written with (`old -> new`),
@@ -438,7 +476,7 @@ def _parse_profile(raw, where, name, problems) -> Profile:
                      f"{{ssh: <host or ~/.ssh/config alias>}}; got {connection!r}")
 
     roots = {"batches": reader.absolute_path("missions_directory", required=True),
-             "data": reader.absolute_path("datasets_directory", required=True)}
+             "data": reader.absolute_path("datasets_directory", required="datasets" not in reader.raw)}
 
     # The scheduler as written -> its id (builtin -> host).
     kinds = {_kind_name(scheduler): scheduler for scheduler in SCHEDULERS}
@@ -478,6 +516,7 @@ def _parse_profile(raw, where, name, problems) -> Profile:
     upload_limit = parse_size(reader.get("confirm_uploads_over", "20G"))
     if upload_limit is None:
         problems.add(f"{where}.confirm_uploads_over must be a size such as 20G")
+    upload_streams = reader.positive_int("upload_streams", DEFAULT_UPLOAD_STREAMS)
     snapshot_limit = parse_size(reader.get("working_tree_untracked_limit", DEFAULT_SNAPSHOT_LIMIT))
     if snapshot_limit is None:
         problems.add(f"{where}.working_tree_untracked_limit must be a size such as 50M")
@@ -495,6 +534,7 @@ def _parse_profile(raw, where, name, problems) -> Profile:
         prepare_location=prepare_location,
         path_map=tuple(sorted(path_map)),
         upload_limit=upload_limit or 0,
+        upload_streams=upload_streams,
         setup_resources=setup_resources,
         local=local,
         worktree=CODE_FROM[code_from],
@@ -503,8 +543,74 @@ def _parse_profile(raw, where, name, problems) -> Profile:
         data=_parse_data_modes(reader.get("dataset_delivery"), _child(where, "dataset_delivery"),
                                problems),
         paths=_parse_paths(reader.get("paths", {}), _child(where, "paths"), problems),
+        datasets=_parse_datasets(reader.get("datasets", {}), reader.at("datasets"), problems),
         preparation_resources=preparation_resources,
     )
+
+
+def _dataset_path(entry: _Reader, key: str, *, required: bool = False) -> str | None:
+    if key in entry.raw and entry.raw[key] is None:
+        entry._add(f"{entry.where}.{key} must be an absolute path", _INVALID, key)
+        return None
+    path = entry.absolute_path(key, required=required)
+    if path is not None and ("${" in path or "\\" in path):
+        entry._add(f"{entry.where}.{key} cannot contain ${{ or a backslash", _INVALID, key)
+        return None
+    return (path.rstrip("/") or "/") if path is not None else None
+
+
+def _parse_datasets(raw: Any, where: str | Location, problems: Problems) -> dict[
+        str, str | DatasetCopy | DatasetDownload | DatasetPreparation]:
+    if not isinstance(raw, Mapping):
+        problems.add(f"{where} must map dataset names to delivery entries",
+                     kind=_INVALID, at=_location(where))
+        return {}
+    datasets = {}
+    for name, spec in raw.items():
+        if problem := check_name(name, f"{where} (a dataset name)"):
+            problems.add(problem)
+            continue
+        item = _Reader({name: spec}, where, problems, {name})
+        selected = _choice(item, name, ("already_on_host", "copy_from_here", "download_on_host",
+                                        "prepare_on_host"), required=True)
+        if selected is None:
+            continue
+        mode, options = selected
+        at = _child(where, name, mode)
+        if mode == "already_on_host":
+            entry = _Reader(options, at, problems, {"root"})
+            if (root := _dataset_path(entry, "root", required=True)) is not None:
+                datasets[name] = root
+            continue
+        if mode == "download_on_host":
+            entry = _Reader(options, at, problems, {"root", "runs_on"})
+            root = _dataset_path(entry, "root", required=True)
+            runs_on, resources = _runs_on(entry.get("runs_on"), entry.at("runs_on"), problems)
+            if root is not None:
+                datasets[name] = DatasetDownload(root, runs_on, resources if runs_on == "job" else None)
+            continue
+        if mode == "prepare_on_host":
+            entry = _Reader(options, at, problems, {"root", "recipe", "runs_on"})
+            root = _dataset_path(entry, "root", required=True)
+            recipe = entry.get("recipe", required=True)
+            if "recipe" in entry.raw and (problem := check_name(recipe, f"{at}.recipe")):
+                entry._add(problem, _INVALID, "recipe")
+                continue
+            runs_on, resources = _runs_on(entry.get("runs_on"), entry.at("runs_on"), problems)
+            if root is not None and recipe is not None:
+                datasets[name] = DatasetPreparation(root, recipe, runs_on, resources if runs_on == "job" else None)
+            continue
+        entry = _Reader(options, at, problems, {"source", "cache_directory", "destination", "fetch_if_missing"})
+        source = _dataset_path(entry, "source", required=True)
+        if len({"cache_directory", "destination"} & entry.raw.keys()) != 1:
+            entry._add(f"{at} must have exactly one of cache_directory or destination", _INVALID)
+            continue
+        cache_directory = _dataset_path(entry, "cache_directory")
+        destination = _dataset_path(entry, "destination")
+        fetch_if_missing = entry.boolean("fetch_if_missing", False)
+        if source is not None and (cache_directory is not None or destination is not None):
+            datasets[name] = DatasetCopy(source, cache_directory, destination, fetch_if_missing)
+    return datasets
 
 
 def _parse_paths(raw: Any, where: str | Location, problems: Problems) -> dict[str, str]:
@@ -949,6 +1055,7 @@ class Project:
     #: Earlier names it was written with (`old -> new`), for one warning.
     renamed: tuple[str, ...] = ()
     layout: Layout = field(default_factory=lambda: Layout())
+    dataset_preparations: Mapping[str, "PreparationRecipe"] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -967,9 +1074,67 @@ class Layout:
     shared_components: str = "shared-components"
 
 
+PREPARATION_TOKEN = re.compile(r"\{\{|\}\}|\{[^{}]*\}")
+
+
+@dataclass(frozen=True)
+class PreparationRecipe:
+    command: tuple[str, ...]
+    content_version: str
+    rerun_when_changed: tuple[str, ...] | None
+
+
+def parse_preparation_recipe(command: Any, version: Any, inputs: Any, where: str | Location,
+                             problems: Problems) -> PreparationRecipe | None:
+    """Validate the command and content identity shared by both recipe forms."""
+    valid = True
+    if not isinstance(command, list) or not command or not all(isinstance(part, str) for part in command):
+        problems.add(f"{where}.command must be a non-empty list of strings",
+                     kind=_INVALID, at=_location(where, "command"))
+        valid = False
+    else:
+        for part in command:
+            for token in PREPARATION_TOKEN.findall(part):
+                if token not in ("{path}", "{{", "}}"):
+                    problems.add(f"{where}.command: unknown placeholder {token} (only "
+                                 "{path}; write {{ and }} for literal braces)",
+                                 kind=_INVALID, at=_location(where, "command"))
+                    valid = False
+    if not isinstance(version, str) or not version:
+        problems.add(f"{where}.content_version is required (a non-empty string)",
+                     kind=_INVALID, at=_location(where, "content_version"))
+        valid = False
+    if inputs is not None and (not isinstance(inputs, list) or not inputs or not all(
+            isinstance(path, str) and path and not posixpath.isabs(path) for path in inputs)):
+        problems.add(f"{where}.rerun_when_changed must be a non-empty list of repository paths",
+                     kind=_INVALID, at=_location(where, "rerun_when_changed"))
+        valid = False
+    if not valid:
+        return None
+    return PreparationRecipe(tuple(command), version, tuple(inputs) if inputs is not None else None)
+
+
+def _parse_dataset_preparations(raw: Any, where: str | Location, problems: Problems) -> dict[str, PreparationRecipe]:
+    if not isinstance(raw, Mapping):
+        problems.add(f"{where} must map recipe names to preparation recipes", kind=_INVALID, at=_location(where))
+        return {}
+    recipes = {}
+    for name, options in raw.items():
+        if problem := check_name(name, f"{where} (a recipe name)"):
+            problems.add(problem)
+            continue
+        at = _child(where, name)
+        entry = _Reader(options, at, problems, {"command", "content_version", "rerun_when_changed"})
+        recipe = parse_preparation_recipe(entry.get("command"), entry.get("content_version"),
+                                          entry.get("rerun_when_changed"), at, problems)
+        if recipe is not None:
+            recipes[name] = recipe
+    return recipes
+
+
 def parse_project(raw: Any, source: str) -> Project:
     """A project file: `code`, `code_to_run`, `python_packages`,
-    `data_sources` (as in a mission file) and `layout: {sessions, missions,
+    `data_sources` (as in a mission file), `dataset_preparations` and `layout: {sessions, missions,
     campaigns, shared_components}` (`Layout`). Earlier names and forms are
     read too (`config/names.py`), and the earlier `quick_run_defaults:
     {per_experiment, max_parallel_experiments, host}`."""
@@ -1002,6 +1167,8 @@ def parse_project(raw: Any, source: str) -> Project:
     parse_code_to_run(reader, problems)
     if {"code_to_run", "code_transfer"} <= set(reader.raw):
         problems.add(f"{source}: code_transfer is an earlier form of code_to_run; keep code_to_run")
+    recipes = _parse_dataset_preparations(reader.get("dataset_preparations", {}),
+                                         reader.at("dataset_preparations"), problems)
     problems.raise_if_any()
     return Project(
         mission_file_keys={key: reader.raw[key] for key in PROJECT_MISSION_FILE_KEYS
@@ -1009,6 +1176,7 @@ def parse_project(raw: Any, source: str) -> Project:
         run_defaults=RunDefaults(dict(resources), max_parallel, host),
         renamed=tuple(renamed),
         layout=layout,
+        dataset_preparations=recipes,
     )
 
 

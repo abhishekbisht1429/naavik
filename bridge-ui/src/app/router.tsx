@@ -2,7 +2,7 @@
  * (params, search) and hands it to its page, which knows nothing of the
  * router beyond its links. */
 
-import { createRootRoute, createRoute, createRouter, Outlet, redirect } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect } from "@tanstack/react-router";
 import { Text } from "@mantine/core";
 import { lazy, Suspense, useContext } from "react";
 
@@ -103,6 +103,25 @@ const experiment = createRoute({
 
 const components = createRoute({
   getParentRoute: () => root, path: "/components", staticData: { title: () => "Components", kind: "components" }, component: ComponentsPage,
+});
+
+const ComponentCanvasPage = lazyRouteComponent(
+  () => import("../features/components/ComponentCanvasPage"), "ComponentCanvasPage",
+);
+
+const componentCanvas = createRoute({
+  getParentRoute: () => root, path: "/components/$instance/$",
+  staticData: { title: ({ params }) => `Component · ${params.instance}`, kind: "components" },
+  validateSearch: (search: Record<string, unknown>): { componentsPackage?: string; sessionType?: "analysis" } => ({
+    componentsPackage: typeof search.componentsPackage === "string" ? search.componentsPackage : undefined,
+    sessionType: search.sessionType === "analysis" ? "analysis" as const : undefined,
+  }),
+  component: function ComponentCanvas() {
+    const { instance, _splat: file = "" } = componentCanvas.useParams();
+    const { componentsPackage, sessionType } = componentCanvas.useSearch();
+    return <ComponentCanvasPage key={`${file}:${instance}`} file={file} instance={instance}
+      componentsPackage={componentsPackage} sessionType={sessionType} />;
+  },
 });
 
 const run = createRoute({
@@ -246,10 +265,11 @@ const config = createRoute({
 // A session, opened as its canvas (/configs/$ edits it as fields).
 const session = createRoute({
   getParentRoute: () => root,
+  validateSearch: (search: Record<string, unknown>): { focus?: string } => ({ focus: typeof search.focus === "string" ? search.focus : undefined }),
   path: "/sessions/$", staticData: { title: ({ params }) => `Session · ${params._splat}`, kind: "session" },
   component: function Session() {
     const file = session.useParams()._splat ?? "";
-    return <SessionPage key={file} file={file} />;
+    return <SessionPage key={file} file={file} focus={session.useSearch().focus} />;
   },
 });
 
@@ -295,6 +315,7 @@ export const routeTree = root.addChildren([
   campaigns,
   campaign,
   components,
+  componentCanvas,
   missions,
   annotated,
   mission,

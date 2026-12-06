@@ -320,7 +320,10 @@ def test_live_states_list_what_is_still_queued_or_running(host):
     batch, started = host
     ref = submit(batch, started, job(batch, "g", "sleep 60", elements=range(2), max_parallel=1))
     wait_for(lambda: ("g", 0) in intervals(batch), "the first element to start")
-    states = job_states(LocalExecutor())([ref])
+    states_of = job_states(LocalExecutor())
+    wait_for(lambda: states_of([ref]).get(f"{ref}_0") == "running",
+             "the runner to report the first element as running")
+    states = states_of([ref])
     assert states == {ref: "running", f"{ref}_0": "running", f"{ref}_1": "pending"}
     assert user_job_states(LocalExecutor()) == states
     assert job_states(LocalExecutor())(["h1.1"]) == {}
@@ -416,8 +419,15 @@ def test_the_usage_says_which_element_holds_each_gpu_and_why_others_wait(host, t
     with_memory_totals(tmp_path)
     monkeypatch.setenv("FAKE_MEMORY", "GPU-b:9000")
     ref = submit(batch, started, job(batch, "g", "sleep 30", elements=range(2), gpus=1, pool="0"))
-    wait_for(lambda: any(gpu["held_by"] for gpu in runner_usage()["gpus"]), "a GPU held")
-    usage = runner_usage()
+    usage = {}
+
+    def published_usage():
+        nonlocal usage
+        usage = runner_usage()
+        return any(runner["ref"] == ref and runner["elements"].get("0") == "running" and "1" in runner["waiting"]
+                   for runner in usage["runners"])
+
+    wait_for(published_usage, "the runner to report the running element and the waiting element's reason")
     first, second = usage["gpus"]
     assert (first["index"], first["uuid"], first["memory_total_mib"]) == (0, "GPU-a", 16384)
     assert first["held_by"] == {"ref": ref, "element": 0}

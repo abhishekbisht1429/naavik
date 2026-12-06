@@ -9,18 +9,19 @@ import { Button, Group, Modal, Paper, Stack, Table, Text } from "@mantine/core";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { describePin, type Pin, type Wiring } from "./wiring";
 
-export function PinDialog({ consumer, pin, wiring, onWire, onBindRole, onUnwire, onInsert, onClose }: {
+export function PinDialog({ consumer, pin, wiring, onWire, onBindRole, onUnwire, onInsert, onClose, fragment = false }: {
   consumer: string;
   pin: Pin;
   wiring: Wiring;
   /** Wired to `filler` for this component only. */
   onWire: (filler: string) => void;
   /** Filled by `filler` for every component, through the role of the pin's name. */
-  onBindRole: (filler: string) => void;
+  onBindRole?: (filler: string) => void;
   /** This component's own wiring taken away. */
   onUnwire: () => void;
   /** A new component of the pin's category inserted and wired here. */
-  onInsert: () => void;
+  onInsert?: () => void;
+  fragment?: boolean;
   onClose: () => void;
 }) {
   const fitting = [...wiring.categories].filter(([instance, category]) => category === pin.category && instance !== consumer)
@@ -33,12 +34,13 @@ export function PinDialog({ consumer, pin, wiring, onWire, onBindRole, onUnwire,
         <Paper withBorder p="sm" style={{ borderColor: pin.state === "unfilled" ? "var(--mantine-color-red-6)" : undefined }}>
           <Text size="xs" fw={700} c="dimmed">CURRENT STATUS</Text>
           <Text size="sm" c={pin.state === "unfilled" ? "red" : undefined}>{describePin(pin)}</Text>
-          {pin.state === "unfilled" && <Text size="xs">Choose a component before launching.</Text>}
+          {pin.state === "unfilled" && <Text size="xs">{fragment
+            ? "The consuming session can supply this input." : "Choose a component before launching."}</Text>}
         </Paper>
         <Text size="sm" fw={600}>Who can fill it</Text>
-        <Text size="xs" c="dimmed">Use here changes only {consumer}. {!pin.local && "Use everywhere fills this dependency wherever it is needed."}</Text>
+        {onBindRole && <Text size="xs" c="dimmed">Use here changes only {consumer}. {!pin.local && "Use everywhere fills this dependency wherever it is needed."}</Text>}
         {fitting.length === 0 ? (
-          <Text size="sm" c="dimmed">no {pin.category} in the session yet</Text>
+          <Text size="sm" c="dimmed">No {pin.category} available in {fragment ? "this file" : "this session"}.</Text>
         ) : (
           <Table withRowBorders={false} verticalSpacing={2} aria-label="What may fill it">
             <Table.Tbody>
@@ -53,7 +55,7 @@ export function PinDialog({ consumer, pin, wiring, onWire, onBindRole, onUnwire,
                         disabled={pin.state === "wired" && pin.filler === instance}>
                         Use here
                       </Button>
-                      {!pin.local && (
+                      {!pin.local && onBindRole && (
                         <Button size="compact-xs" variant="light" color="cyan" onClick={() => onBindRole(instance)}
                           aria-label="Every component"
                           title={`role_bindings.${pin.name}: every component needing ${pin.name}`}>
@@ -68,12 +70,12 @@ export function PinDialog({ consumer, pin, wiring, onWire, onBindRole, onUnwire,
           </Table>
         )}
         <Group justify="space-between">
-          <Button size="xs" variant="filled" color="blue" leftSection={<ActionGlyph action="insert" />} onClick={onInsert}>
+          {onInsert && <Button size="xs" variant="filled" color="blue" leftSection={<ActionGlyph action="insert" />} onClick={onInsert}>
             Insert a new {pin.category}...
-          </Button>
+          </Button>}
           {pin.state === "wired" && (
             <Button size="xs" variant="subtle" color="red" onClick={onUnwire}>
-              Use session default
+              {fragment ? "Use consuming session" : "Use session default"}
             </Button>
           )}
         </Group>

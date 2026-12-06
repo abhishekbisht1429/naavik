@@ -18,6 +18,36 @@ interface Field {
   onChange: (value: string | undefined) => void;
 }
 
+export const MEMORY_UNITS = { M: "MiB", G: "GiB", T: "TiB" };
+
+/** A count, with a text fallback for values written by hand. */
+export function CountInput({ label, description, required, error, placeholder, min, value, onChange }: {
+  label: string;
+  description?: ReactNode;
+  required?: boolean;
+  error?: ReactNode;
+  placeholder?: string;
+  min: number;
+  value: unknown;
+  onChange: (value: unknown) => void;
+}) {
+  const shared = { size: "xs", label, description, withAsterisk: required, error } as const;
+  if (value !== undefined && typeof value !== "number") {
+    return <TextInput {...shared} value={String(value ?? "")} onChange={(event) => onChange(event.currentTarget.value || undefined)} />;
+  }
+  return (
+    <NumberInput
+      {...shared}
+      placeholder={placeholder}
+      min={min}
+      allowDecimal={false}
+      allowNegative={false}
+      value={value ?? ""}
+      onChange={(next) => onChange(typeof next === "number" ? next : undefined)}
+    />
+  );
+}
+
 function AsText({ label, description, required, error, value, onChange }: Field) {
   return (
     <TextInput
@@ -104,16 +134,20 @@ export function WalltimeInput({ unlimited, ...field }: Field & { unlimited?: str
 }
 
 /** A whole number with its unit (`units`: as written, and as people say it). */
-export function AmountInput({ units, placeholder, initialUnit, ...field }: Field & {
+export function AmountInput({ units, placeholder, initialUnit, bareUnit, min = 1, ...field }: Field & {
   units: Record<string, string>;
   placeholder?: string;
   initialUnit: string;
+  /** The selector's unit for a bare number written in the file. */
+  bareUnit?: string;
+  min?: number;
 }) {
   const { label, description, required, error, value, onChange } = field;
   const [unit, setUnit] = useState(initialUnit);
-  const found = value === null ? null : amountOf(value, Object.keys(units));
+  const found = value === null ? null : amountOf(value, bareUnit ? ["", ...Object.keys(units)] : Object.keys(units));
   if (value !== null && found === null) return <AsText {...field} />;
-  const current = found?.unit ?? unit;
+  const current = found ? found.unit || bareUnit || unit : unit;
+  const writtenUnit = (selected: string) => selected === bareUnit ? "" : selected;
   return (
     <Input.Wrapper size="xs" label={label} description={description} withAsterisk={required} error={error} labelElement="div">
       <Group gap={6} role="group" aria-label={label} wrap="nowrap" mt={4}>
@@ -121,12 +155,12 @@ export function AmountInput({ units, placeholder, initialUnit, ...field }: Field
           size="xs"
           w={90}
           aria-label={`${label}: amount`}
-          placeholder={placeholder}
-          min={1}
+          placeholder={!bareUnit || current === initialUnit ? placeholder : undefined}
+          min={min}
           allowDecimal={false}
           allowNegative={false}
           value={found?.amount ?? ""}
-          onChange={(next) => onChange(typeof next === "number" ? `${next}${current}` : undefined)}
+          onChange={(next) => onChange(typeof next === "number" ? `${next}${writtenUnit(current)}` : undefined)}
         />
         <Select
           size="xs"
@@ -138,7 +172,7 @@ export function AmountInput({ units, placeholder, initialUnit, ...field }: Field
           onChange={(next) => {
             if (!next) return;
             setUnit(next);
-            if (found) onChange(`${found.amount}${next}`);
+            if (found) onChange(`${found.amount}${writtenUnit(next)}`);
           }}
         />
       </Group>

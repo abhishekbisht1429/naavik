@@ -17,7 +17,9 @@ A step may be given its dependents (`--dependents FILE`, JSON): the login
 steps it runs after (`after`: their directories; it runs only once each
 ended with status 0, and not at all when one did not), and the jobs
 submitted held that wait for it (`release`: job references of `scheduler`,
-in the mission `batch_dir`). It releases them when it succeeds and cancels
+in the mission `batch_dir`). Scheduled prerequisites (`after_jobs`: step id
+to job reference) must write a successful setup record. It releases held jobs
+when it succeeds and cancels
 them otherwise, before it writes `exit.json`: an end that is written has
 dealt with its jobs. What it did to them is also `step.released` in the
 step's store (`step_events`), after the step's own events.
@@ -30,7 +32,9 @@ import subprocess
 import sys
 import time
 
-from naavik.launcher.remote.runtime import StdlibFilesystem, control_job, current_process_owner, process_start_time
+from naavik.launcher.remote.runtime import (
+    StdlibFilesystem, control_job, current_process_owner, job_is_active, process_start_time,
+)
 from naavik.launcher.remote.step_events import StepEvents, StepReleased
 
 PROCESS_FILE = "process.json"
@@ -47,6 +51,10 @@ KILL_AFTER = 10.0
 #: A step it runs after whose heartbeat has not changed for this long (seen
 #: from another host, where its process cannot be checked) is gone.
 BEAT_LOST = 120.0
+JOB_CHECK_EVERY = 5.0
+#: Allow a shared filesystem to catch up when the job disappears from the queue.
+JOB_RECORD_GRACE = 5.0
+SETUP_SUCCEEDED = ("built", "already ready", "made ready meanwhile")
 
 
 class _Beat:
@@ -86,11 +94,24 @@ def _gone(directory, seen):
     return now - last[1] >= BEAT_LOST
 
 
-def _wait_for_steps_before(dependents, directory, stopped, beat):
+def _stop_reason(directory, stopped):
+    if not stopped and os.path.exists(directory + "/" + CANCEL_FILE):
+        stopped.append("cancelled")
+    return stopped[0] if stopped else None
+
+
+def _wait_for_steps_before(dependents, directory, stopped, beat, log):
     """None once every step it runs after succeeded; else why it must not
     run. While it waits, `WAITING_FILE` says for what."""
     try:
-        return _wait_for_each(dependents, directory, stopped, beat)
+        reason = _wait_for_each(dependents, directory, stopped, beat)
+        if reason is not None:
+            return reason
+        for name, ref in (dependents.get("after_jobs") or {}).items():
+            reason = _wait_for_job(dependents, name, ref, directory, stopped, beat, log)
+            if reason is not None:
+                return reason
+        return None
     finally:
         try:
             os.remove(directory + "/" + WAITING_FILE)
@@ -106,11 +127,9 @@ def _wait_for_each(dependents, directory, stopped, beat):
                                  "waiting for {} to finish first".format(name).encode())
         while True:
             beat()
-            if stopped:
-                return stopped[0]
-            if os.path.exists(directory + "/" + CANCEL_FILE):
-                stopped.append("cancelled")
-                return "cancelled"
+            reason = _stop_reason(directory, stopped)
+            if reason is not None:
+                return reason
             end = _read_json(before + "/" + EXIT_FILE)
             if end is not None:
                 if end.get("status") != 0 or end.get("stopped"):
@@ -120,6 +139,46 @@ def _wait_for_each(dependents, directory, stopped, beat):
                 return "not run: {}, which it runs after, ended without a record".format(name)
             time.sleep(0.5)
     return None
+
+
+def _wait_for_job(dependents, name, ref, directory, stopped, beat, log):
+    batch_dir, scheduler = dependents["batch_dir"], dependents["scheduler"]
+    record_path = os.path.join(batch_dir, "nodes", name, "record.json")
+    label = "{} (job {})".format(name, ref)
+    StdlibFilesystem().write(directory + "/" + WAITING_FILE,
+                             "waiting for {} to finish first".format(label).encode())
+    next_check, missing_since, query_failed = 0.0, None, False
+    while True:
+        beat()
+        reason = _stop_reason(directory, stopped)
+        if reason is not None:
+            return reason
+        record = _read_json(record_path)
+        if record is not None:
+            if record.get("status") in SETUP_SUCCEEDED:
+                return None
+            error = record.get("error")
+            return "not run: {} did not succeed{}".format(label, ": " + error if error else "")
+        now = time.monotonic()
+        if now >= next_check:
+            next_check = now + JOB_CHECK_EVERY
+            try:
+                active = job_is_active(scheduler, ref, batch_dir)
+            except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+                if not query_failed:
+                    log.write("[login step] could not check {}: {}\n".format(label, error).encode())
+                query_failed, missing_since = True, None
+            else:
+                query_failed = False
+                if active:
+                    missing_since = None
+                elif missing_since is None:
+                    missing_since = now
+                elif now - missing_since >= JOB_RECORD_GRACE:
+                    # The queue check can race a write from the job.
+                    if _read_json(record_path) is None:
+                        return "not run: {} ended without a setup record".format(label)
+        time.sleep(0.5)
 
 
 def _deal_with_dependents(dependents, succeeded, log, directory):
@@ -160,9 +219,10 @@ def _supervise(command, directory, log_path, ready, dependents=None):
     beat = _Beat(directory)
     status, process, why_not = 127, None, None
     if dependents:
-        why_not = _wait_for_steps_before(dependents, directory, stopped, beat)
-        if why_not:
-            log.write("[login step] {}\n".format(why_not).encode())
+        why_not = _wait_for_steps_before(dependents, directory, stopped, beat, log)
+    why_not = why_not or _stop_reason(directory, stopped)
+    if why_not:
+        log.write("[login step] {}\n".format(why_not).encode())
     if why_not is None:
         try:
             # (Ignored signals are inherited, and Python would not handle SIGINT.)
@@ -178,8 +238,7 @@ def _supervise(command, directory, log_path, ready, dependents=None):
             break
         beat()
         now = time.monotonic()
-        if not stopped and os.path.exists(directory + "/" + CANCEL_FILE):
-            stopped.append("cancelled")
+        _stop_reason(directory, stopped)
         if stopped and asked is None:
             asked = now
             os.killpg(process.pid, signal.SIGTERM)

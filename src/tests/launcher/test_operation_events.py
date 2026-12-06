@@ -13,6 +13,7 @@ import pytest
 from naavik import events
 from naavik.launcher.actions.hosts import load_host
 from naavik.launcher.actions.missions import compile_mission, launch_mission
+from naavik.launcher.__main__ import check_upload_source
 from naavik.launcher.actions.reporting import (
     ConsoleReporter, OperationInfo, OperationNote, OperationProgress, OperationReporter,
     OperationWarning, RecordingReporter, print_operation_event,
@@ -62,7 +63,7 @@ def test_a_launch_reports_into_its_operation_log(host, tmp_path):
         profile = load_host(selection, report)
         mission = compile_mission(mission_file, profile, facts_for=_Facts, report=report)
         assert launch_mission(profile, mission, review=lambda plan, summary: True,
-                              report=report).submitted
+                              report=report, content_of=check_upload_source).submitted
 
     from_log = _reports(events.FileStore(path))
     assert [recorded_event.text for recorded_event in recorded.events] == \

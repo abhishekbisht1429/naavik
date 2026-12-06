@@ -12,6 +12,12 @@ session_config: {...}
 optimizer: {optimizer: {kwargs: {lr: 0.0005}}}
 ```
 
+An item may take only some components of a file: `{file: PATH,
+components: [NAME, ...]}`. The file is read as any included file (its own
+includes merged), then only the named components' entries are kept, at
+the keys they have there (top level, or in their group); nothing else of
+the file is. Each name must be a component the file lists.
+
 The earlier form, `sessions: [entry]` with exactly one entry, is still read
 as that entry; `LoadedSession.wrapped` says so, for the caller to warn. A
 `sessions` list with several entries is an error: a file is one session.
@@ -33,7 +39,7 @@ from __future__ import annotations
 import hashlib
 import os
 import posixpath
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -42,9 +48,12 @@ from omegaconf import OmegaConf
 from omegaconf.errors import OmegaConfBaseException
 
 from naavik.config_files.errors import ConfigFileError
-from naavik.config_files.interpolation import check_no_interpolation, path_placeholders
+from naavik.config_files.interpolation import check_no_interpolation, dataset_references, path_placeholders
 
 INCLUDES_KEY = "includes"
+#: The keys of an `includes` item taking only some components of a file.
+INCLUDE_FILE_KEY = "file"
+INCLUDE_COMPONENTS_KEY = "components"
 #: The earlier form's top-level key: `sessions: [entry]`.
 SESSIONS_KEY = "sessions"
 #: Written next to a run's `config.yaml`: the files its config came from.
@@ -67,9 +76,15 @@ class ConfigSource:
     sha256: str
     #: The file that included it; None for the file that was loaded.
     included_by: str | None
+    #: The components taken from it (an `includes` item with `components`);
+    #: None when the whole file is taken.
+    components: tuple[str, ...] | None = None
 
     def as_json(self) -> dict[str, Any]:
-        return {"path": self.path, "sha256": self.sha256, "included_by": self.included_by}
+        written = {"path": self.path, "sha256": self.sha256, "included_by": self.included_by}
+        if self.components is not None:
+            written["components"] = list(self.components)
+        return written
 
 
 @dataclass
@@ -203,9 +218,9 @@ def load_session(path: str | os.PathLike, *, reader: ConfigReader | None = None,
     again; `unescape` it last, where the values are used.
 
     A path placeholder (`${path:NAME}`) is refused with `UnfilledPathError`.
-    `allow_path_placeholders` keeps them, for a caller that fills them
-    (`fill_paths`) or only reads or edits the file; whoever then uses the
-    values must check them (`check_no_interpolation`).
+    `allow_path_placeholders` keeps named paths and dataset references for
+    the launcher and for readers or editors that preserve them. A caller
+    that uses the resulting values must check them (`check_no_interpolation`).
     """
     reader = reader or LocalFiles()
     top = reader.resolve(os.fspath(path), None)
@@ -292,23 +307,15 @@ def _expand(reader, entry, file, chain, sources, where, allow_path_placeholders)
     includes = entry.pop(INCLUDES_KEY, None)
     if includes is None:
         return entry
-    if (
-            not isinstance(includes, list)
-            or not all(isinstance(item, str) and item for item in includes)
-    ):
-        key = f"{where}.{INCLUDES_KEY}" if where else INCLUDES_KEY
+    key = f"{where}.{INCLUDES_KEY}" if where else INCLUDES_KEY
+    items = _include_items(includes, file, key, chain)
+    if path_placeholders(includes) or dataset_references(includes):
         raise ConfigFileError(_with_chain(
-            f"{file}: {key} must be a list of file paths; got {includes!r}",
-            chain[:-1],
-        ))
-    if path_placeholders(includes):
-        key = f"{where}.{INCLUDES_KEY}" if where else INCLUDES_KEY
-        raise ConfigFileError(_with_chain(
-            f"{file}: {key} cannot have path placeholders: the files are read "
+            f"{file}: {key} cannot have path placeholders or dataset references: the files are read "
             f"before any is filled; got {includes!r}", chain[:-1],
         ))
     layers: list[tuple[str, dict]] = []
-    for name in includes:
+    for name, components in items:
         path = reader.resolve(name, file)
         if path in chain:
             cycle = " -> ".join((*chain[chain.index(path):], path))
@@ -320,11 +327,91 @@ def _expand(reader, entry, file, chain, sources, where, allow_path_placeholders)
                 f"{path}: an included file is a fragment of a session and "
                 "cannot have 'sessions'", chain,
             ))
-        sources.append(ConfigSource(path, digest, file))
-        layers.append((path, _expand(reader, fragment, path, (*chain, path), sources, "(fragment)",
-                                     allow_path_placeholders)))
+        sources.append(ConfigSource(path, digest, file, components))
+        expanded = _expand(reader, fragment, path, (*chain, path), sources, "(fragment)",
+                           allow_path_placeholders)
+        if components is not None:
+            expanded = _taken(expanded, components, name, file, chain)
+        layers.append((path, expanded))
     merged = _merge_fragments(layers, file)
     return _overlay(merged, entry)
+
+
+def _include_items(includes: Any, file: str, key: str, chain: tuple) -> list[tuple[str, tuple[str, ...] | None]]:
+    """Each item of `includes` (written at `key` in `file`): the path it
+    names, and the components it takes (None: the whole file)."""
+    def refused(message: str) -> ConfigFileError:
+        return ConfigFileError(_with_chain(f"{file}: {message}", chain[:-1]))
+
+    if not isinstance(includes, list) or not all(
+            (isinstance(item, str) and item) or isinstance(item, Mapping) for item in includes):
+        raise refused(f"{key} must be a list of file paths (or of {{{INCLUDE_FILE_KEY}: PATH, "
+                      f"{INCLUDE_COMPONENTS_KEY}: [NAME, ...]}} items); got {includes!r}")
+    form = f"{{{INCLUDE_FILE_KEY}: PATH, {INCLUDE_COMPONENTS_KEY}: [NAME, ...]}}"
+    items: list[tuple[str, tuple[str, ...] | None]] = []
+    for index, item in enumerate(includes):
+        if isinstance(item, str):
+            items.append((item, None))
+            continue
+        at = f"{key}[{index}]"
+        unknown = [str(name) for name in item if name not in (INCLUDE_FILE_KEY, INCLUDE_COMPONENTS_KEY)]
+        if unknown:
+            raise refused(f"{at} has keys it does not know ({', '.join(unknown)}); an item taking "
+                          f"some components of a file is {form}")
+        if INCLUDE_COMPONENTS_KEY not in item:
+            raise refused(f"{at} names no {INCLUDE_COMPONENTS_KEY}; a whole file is included by its "
+                          f"path alone, some of its components by {form}")
+        name, components = item.get(INCLUDE_FILE_KEY), item[INCLUDE_COMPONENTS_KEY]
+        if not isinstance(name, str) or not name:
+            raise refused(f"{at}.{INCLUDE_FILE_KEY} must be a file path; got {name!r}")
+        if (not isinstance(components, list) or not components
+                or not all(isinstance(component, str) and component for component in components)):
+            raise refused(f"{at}.{INCLUDE_COMPONENTS_KEY} must be a list of one or more component "
+                          f"names; got {components!r}")
+        repeated = sorted({component for component in components if components.count(component) > 1})
+        if repeated:
+            raise refused(f"{at}.{INCLUDE_COMPONENTS_KEY} names {', '.join(repeated)} more than once")
+        items.append((name, tuple(components)))
+    return items
+
+
+def _taken(fragment: dict, components: tuple[str, ...], name: str, file: str, chain: tuple) -> dict:
+    """The entries of `components` in `fragment` (the file `name`, as `file`
+    includes it, its own includes merged), each at the keys it has there."""
+    from naavik.launcher.framework import component_names
+
+    listed = component_names(fragment)
+    for component in components:
+        if component not in listed:
+            raise ConfigFileError(_with_chain(
+                f"{file}: includes takes the component {component!r} from {name}, which lists no "
+                f"such component (it lists: {', '.join(listed) or 'none'})", chain[:-1],
+            ))
+    return taken_entries(fragment, components)
+
+
+def taken_entries(config: Any, components: Iterable[str]) -> dict:
+    """The entries of `components` in `config`, each at the keys it has
+    there (`(name,)` or `(group, name)`); a name `config` does not list is
+    left out, as is everything that is not one of their entries."""
+    from naavik.launcher.framework import component_names, find_entry_path
+
+    if not isinstance(config, Mapping):
+        return {}
+    listed = set(component_names(config))
+    taken: dict = {}
+    for component in components:
+        if component not in listed:
+            continue
+        keys = find_entry_path(config, component)
+        value: Any = config
+        holder = taken
+        for index, entry_key in enumerate(keys):
+            value = value[entry_key]
+            if index < len(keys) - 1:
+                holder = holder.setdefault(entry_key, {})
+        holder[keys[-1]] = value
+    return taken
 
 
 def _merge_fragments(layers: list[tuple[str, dict]], file: str) -> dict:

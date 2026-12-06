@@ -2,7 +2,7 @@
  * after their difference in the file is shown; the others as they are, with
  * how each is changed by hand. */
 
-import { Accordion, Alert, Badge, Button, Checkbox, Code, CopyButton, Group, Modal, Select, Stack, Text, Textarea, TextInput } from "@mantine/core";
+import { Accordion, Alert, Badge, Box, Button, Checkbox, Code, CopyButton, Group, Modal, SimpleGrid, Stack, Text } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -14,6 +14,7 @@ import { Loading } from "../../ui/Loading";
 import { TextBlock } from "../../ui/TextBlock";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { fieldOf, textOf, valueOf } from "./fields";
+import { EntryField } from "./SettingControls";
 
 type Settings = Model<"SettingsView">;
 type Entry = Model<"SettingEntryView">;
@@ -51,7 +52,7 @@ function ByHand({ entry, file, host, onCheck }: { entry: Entry; file: string; ho
     <Accordion.Item value={entry.path}>
       <Accordion.Control>
         <Group gap="xs">
-          <Code>{entry.path}</Code>
+          {entry.path === "datasets" ? <Text size="sm">Named datasets</Text> : <Code>{entry.path}</Code>}
           <Text size="xs" c="dimmed">{entry.is_set ? "set" : "not set"}</Text>
         </Group>
       </Accordion.Control>
@@ -84,19 +85,11 @@ function ByHand({ entry, file, host, onCheck }: { entry: Entry; file: string; ho
   );
 }
 
-function EntryField({ entry, text, problem, onText }: { entry: Entry; text: string; problem: string | undefined; onText: (text: string) => void }) {
-  const field = fieldOf(entry.path);
-  const common = { label: field.label, description: field.help, error: problem, "aria-label": field.label };
-  // What holds while it is empty: the value itself, or what that means.
-  const placeholder = entry.default === null || entry.default === undefined ? entry.unset_means ?? "not set" : textOf(field.kind, entry.default);
-  if (typeof field.kind === "object") {
-    const choices = text === "" || field.kind.choices.includes(text) ? field.kind.choices : [text, ...field.kind.choices];
-    return <Select {...common} data={choices} value={text === "" ? null : text} clearable placeholder={placeholder} onChange={(value) => onText(value ?? "")} />;
-  }
-  if (field.kind === "lines" || field.kind === "place") {
-    return <Textarea {...common} autosize minRows={2} value={text} placeholder={placeholder} onChange={(event) => onText(event.currentTarget.value)} />;
-  }
-  return <TextInput {...common} value={text} placeholder={placeholder} onChange={(event) => onText(event.currentTarget.value)} />;
+function sectionOf(entry: Entry) {
+  if (fieldOf(entry.path).kind === "place") return "Execution";
+  if (entry.path === "dataset_delivery" || entry.path === "confirm_uploads_over" || entry.path === "upload_streams") return "Datasets";
+  if (entry.path.startsWith("scheduler.")) return "Scheduler";
+  return "Other settings";
 }
 
 function SettingsFields({
@@ -117,7 +110,10 @@ function SettingsFields({
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [makeDefault, setMakeDefault] = useState(false);
   const editable = settings.entries.filter((entry) => entry.editable);
-  const byHand = settings.entries.filter((entry) => !entry.editable);
+  const bySection = new Map(["Execution", "Datasets", "Scheduler", "Other settings"].map((title) => [title, [] as Entry[]]));
+  for (const entry of editable) bySection.get(sectionOf(entry))!.push(entry);
+  const namedDatasets = host === null ? undefined : settings.entries.find((entry) => !entry.editable && entry.path === "datasets");
+  const byHand = settings.entries.filter((entry) => !entry.editable && entry !== namedDatasets);
   const problems: Record<string, string> = {};
   const changes: Change[] = [];
   for (const entry of editable) {
@@ -139,6 +135,10 @@ function SettingsFields({
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   useEffect(() => () => onDirty(false), [onDirty]);
   const body: Body = { expected_sha256: settings.sha256, changes, make_default: makeDefault };
+  const renderField = (entry: Entry) => (
+    <EntryField key={entry.path} entry={entry} text={texts[entry.path] ?? textOf(fieldOf(entry.path).kind, entry.value)}
+      problem={problems[entry.path]} onText={(text) => setTexts((all) => ({ ...all, [entry.path]: text }))} />
+  );
   return (
     <Stack>
       {settings.problem && (
@@ -146,9 +146,23 @@ function SettingsFields({
           <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>{settings.problem}</Text>
         </Alert>
       )}
-      {editable.map((entry) => (
-        <EntryField key={entry.path} entry={entry} text={texts[entry.path] ?? textOf(fieldOf(entry.path).kind, entry.value)} problem={problems[entry.path]}
-          onText={(text) => setTexts((all) => ({ ...all, [entry.path]: text }))} />
+      {host === null ? editable.map(renderField) : [...bySection]
+        .filter(([title, entries]) => entries.length > 0 || (title === "Datasets" && namedDatasets))
+        .map(([title, entries]) => (
+        <Stack key={title} gap="sm">
+          <Text component="h3" size="sm" fw={600}>{title}</Text>
+          {title === "Execution" ? (
+            <Box style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))",
+              gap: "var(--mantine-spacing-sm)", alignItems: "start" }}>
+              {entries.map(renderField)}
+            </Box>
+          ) : title === "Scheduler" ? <SimpleGrid cols={{ base: 1, sm: 2 }}>{entries.map(renderField)}</SimpleGrid> : entries.map(renderField)}
+          {title === "Datasets" && namedDatasets && (
+            <Accordion variant="contained">
+              <ByHand entry={namedDatasets} file={settings.file} host={host} onCheck={onCheck} />
+            </Accordion>
+          )}
+        </Stack>
       ))}
       {host !== null && (settings.is_default
         ? <Group><Badge variant="light">the default host</Badge></Group>
@@ -210,7 +224,7 @@ export function HostSettingsPage({ host }: { host: string }) {
   const [dirty, setDirty] = useState(false);
   const leaving = useUnsavedChanges(dirty);
   return (
-    <Stack maw={720}>
+    <Stack maw={920}>
       <Text size="lg" fw={600}>Settings of <Code fz="inherit">{host}</Code></Text>
       {leaving}
       <HostSettingsForm host={host} onDirty={setDirty} />
