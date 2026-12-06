@@ -482,8 +482,9 @@ def compile_plan(
     # Tasks ------------------------------------------------------------------
     chosen = _choose_checkpoints(manifest, checkpoint_facts, problems, notes)
     problems.raise_if_any()
+    named_uploads: dict[str, Artifact | None] = {}
     tasks_raw = _expand(manifest, lambda path: configs[path][0], dialect, problems,
-                        _host_paths_filler(profile, problems), chosen, files_of)
+                        _host_paths_filler(profile, facts, problems, named_uploads), chosen, files_of)
     problems.raise_if_any()
 
     facts_found = None
@@ -531,7 +532,10 @@ def compile_plan(
     data = data_module.compile_sources(
         sources, sessions, profile, facts, environment.get("key"), code_identity, problems, placed_by_host,
     )
-    legacy_facts = _compile_existing_datasets(tasks_raw, profile, facts_found, data)
+    copies = [artifact for artifact in named_uploads.values() if artifact is not None]
+    for artifact in copies:
+        data_module.record_upload(data, artifact, problems)
+    legacy_facts = _compile_named_datasets(tasks_raw, profile, facts_found, data, copies)
     per_task = _data_requirements(tasks_raw, profile, legacy_facts, problems)
     if per_task is not None:
         data_module.refuse_copies_placed_by_host(per_task, profile, problems, placed_by_host)
@@ -540,6 +544,7 @@ def compile_plan(
             fetch_data_here(sha, manifest, checked, legacy_facts)
         data_module.compile_requirements(per_task, sessions, sources, profile, facts, problems, data,
                                          placed_by_host)
+    data_module.refuse_copy_destination_conflicts(data.artifacts, copies, problems)
     # A path the host gives is no path of this machine to suggest.
     suggestions = data_module.suggest_sources(written, sources, facts, [
         addresses.parse_address(experiment.from_mission.into, "")[0]
@@ -958,19 +963,20 @@ def _code_check_switch() -> str:
     return switch_name()
 
 
-def _compile_existing_datasets(tasks_raw, profile, code_facts, result) -> CodeFacts | None:
+def _compile_named_datasets(tasks_raw, profile, code_facts, result, copies) -> CodeFacts | None:
     """Record resolved host data and leave other requirements to legacy delivery."""
     if not profile.datasets:
         return code_facts
     requirements = dict(code_facts.requirements) if code_facts is not None else {}
-    subpaths = set()
+    paths_to_check = {artifact.location for artifact in copies}
     for group, experiment, number, *_, written in tasks_raw:
         refs = dataset_references(written)
         if not refs:
             continue
         for ref in refs:
             location = profile.datasets[ref.name]
-            data_module.record_existing_dataset(result, ref.name, location, location)
+            if isinstance(location, str):
+                data_module.record_existing_dataset(result, ref.name, location, location)
         task = f"{group.name}/{experiment.name}/{number:03d}"
         legacy = []
         for item in requirements.get(task, ()):
@@ -979,9 +985,9 @@ def _compile_existing_datasets(tasks_raw, profile, code_facts, result) -> CodeFa
             if dataset is None:
                 legacy.append(item)
             elif item.requirement.get("subpath"):
-                subpaths.add(item.location)
+                paths_to_check.add(item.location)
         requirements[task] = tuple(legacy)
-    result.cluster_paths.extend(sorted(subpaths.difference(result.cluster_paths)))
+    result.cluster_paths.extend(sorted(paths_to_check.difference(result.cluster_paths)))
     return dataclasses.replace(code_facts, requirements=requirements) if code_facts is not None else None
 
 
@@ -1008,7 +1014,7 @@ def _data_requirements(tasks_raw, profile, code_facts, problems) -> list[tuple] 
     return per_task
 
 
-def _host_paths_filler(profile, problems):
+def _host_paths_filler(profile, facts, problems, uploads: dict[str, Artifact | None]):
     """Fill host paths and dataset roots after task expansion."""
     said = set()
     missing_datasets = set()
@@ -1033,6 +1039,18 @@ def _host_paths_filler(profile, problems):
                              kind=ProblemKind.MISSING_REFERENCE)
         if missing:
             return session
+        roots = {}
+        for ref in refs:
+            dataset = profile.datasets[ref.name]
+            if isinstance(dataset, str):
+                roots[ref.name] = dataset
+                continue
+            if ref.name not in uploads:
+                uploads[ref.name] = data_module.plan_dataset_copy(ref.name, dataset, profile, facts, problems)
+            if artifact := uploads[ref.name]:
+                roots[ref.name] = artifact.location
+        if any(ref.name not in roots for ref in refs):
+            return session
         if refs:
             for component in framework.component_names(session):
                 entry = framework.component_entry_of(session, component)
@@ -1043,8 +1061,8 @@ def _host_paths_filler(profile, problems):
                                      kind=ProblemKind.CONFLICT)
         try:
             filled = fill_paths(session, profile.paths, name)
-            if refs:
-                filled = fill_dataset_paths(filled, profile.datasets)
+            if roots:
+                filled = fill_dataset_paths(filled, roots)
         except UnfilledPathError as error:
             if error.unfilled not in said:
                 said.add(error.unfilled)

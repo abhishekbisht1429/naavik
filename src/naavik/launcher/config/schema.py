@@ -286,6 +286,15 @@ class EnvSettings:
 
 
 @dataclass(frozen=True)
+class DatasetCopy:
+    """An existing workstation input with explicit placement on the launch host."""
+
+    source: str
+    cache_directory: str | None
+    destination: str | None
+
+
+@dataclass(frozen=True)
 class Profile:
     name: str
     #: The SSH alias of the target, or None for `local: true` (this machine).
@@ -320,8 +329,8 @@ class Profile:
     data: "DataModes | None" = None
     #: Named directories of the host (name -> absolute path), which must exist.
     paths: Mapping[str, str] = field(default_factory=dict)
-    #: Dataset names and the existing roots they resolve to on this host.
-    datasets: Mapping[str, str] = field(default_factory=dict)
+    #: Dataset names and their existing roots or copy settings.
+    datasets: Mapping[str, str | DatasetCopy] = field(default_factory=dict)
     #: What a data-preparation job is given (`data_preparation.allocation`).
     preparation_resources: "Resources | None" = None
     #: Earlier names this host's settings were written with (`old -> new`),
@@ -505,12 +514,23 @@ def _parse_profile(raw, where, name, problems) -> Profile:
         data=_parse_data_modes(reader.get("dataset_delivery"), _child(where, "dataset_delivery"),
                                problems),
         paths=_parse_paths(reader.get("paths", {}), _child(where, "paths"), problems),
-        datasets=_parse_existing_datasets(reader.get("datasets", {}), reader.at("datasets"), problems),
+        datasets=_parse_datasets(reader.get("datasets", {}), reader.at("datasets"), problems),
         preparation_resources=preparation_resources,
     )
 
 
-def _parse_existing_datasets(raw: Any, where: str | Location, problems: Problems) -> dict[str, str]:
+def _dataset_path(entry: _Reader, key: str, *, required: bool = False) -> str | None:
+    if key in entry.raw and entry.raw[key] is None:
+        entry._add(f"{entry.where}.{key} must be an absolute path", _INVALID, key)
+        return None
+    path = entry.absolute_path(key, required=required)
+    if path is not None and ("${" in path or "\\" in path):
+        entry._add(f"{entry.where}.{key} cannot contain ${{ or a backslash", _INVALID, key)
+        return None
+    return (path.rstrip("/") or "/") if path is not None else None
+
+
+def _parse_datasets(raw: Any, where: str | Location, problems: Problems) -> dict[str, str | DatasetCopy]:
     if not isinstance(raw, Mapping):
         problems.add(f"{where} must map dataset names to delivery entries",
                      kind=_INVALID, at=_location(where))
@@ -521,21 +541,25 @@ def _parse_existing_datasets(raw: Any, where: str | Location, problems: Problems
             problems.add(problem)
             continue
         item = _Reader({name: spec}, where, problems, {name})
-        selected = _choice(item, name, ("already_on_host",), required=True)
+        selected = _choice(item, name, ("already_on_host", "copy_from_here"), required=True)
         if selected is None:
             continue
         mode, options = selected
-        entry = _Reader(options, _child(where, name, mode), problems, {"root"})
-        if "root" in entry.raw and entry.raw["root"] is None:
-            entry._add(f"{entry.where}.root must be an absolute path", _INVALID, "root")
+        at = _child(where, name, mode)
+        if mode == "already_on_host":
+            entry = _Reader(options, at, problems, {"root"})
+            if (root := _dataset_path(entry, "root", required=True)) is not None:
+                datasets[name] = root
             continue
-        root = entry.absolute_path("root", required=True)
-        if root is None:
+        entry = _Reader(options, at, problems, {"source", "cache_directory", "destination"})
+        source = _dataset_path(entry, "source", required=True)
+        if len({"cache_directory", "destination"} & entry.raw.keys()) != 1:
+            entry._add(f"{at} must have exactly one of cache_directory or destination", _INVALID)
             continue
-        if "${" in root or "\\" in root:
-            entry._add(f"{entry.where}.root cannot contain ${{ or a backslash", _INVALID, "root")
-            continue
-        datasets[name] = root.rstrip("/") or "/"
+        cache_directory = _dataset_path(entry, "cache_directory")
+        destination = _dataset_path(entry, "destination")
+        if source is not None and (cache_directory is not None or destination is not None):
+            datasets[name] = DatasetCopy(source, cache_directory, destination)
     return datasets
 
 

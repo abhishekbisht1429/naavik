@@ -254,6 +254,10 @@ datasets:
   imagenet:
     already_on_host:
       root: /shared/vision/imagenet
+  flowers102:
+    copy_from_here:
+      source: /home/me/data/flowers102
+      cache_directory: /scratch/naavik/datasets
 ```
 
 In a session, set the dataset's path field to `${dataset:imagenet}`. Use the
@@ -261,6 +265,14 @@ reference as the entire field value. Naavik fills the root after applying
 includes, overrides, and variant values. Launch preflight checks the root
 and any required subpaths reported by the project's code check. A session
 can use the same reference on another host with a different root.
+
+For `copy_from_here`, set `source` to an existing absolute path on the
+machine launching the mission. Choose either a `cache_directory` to reuse
+uploads by content, or a fixed absolute `destination` on the host. A cache
+uses the same layout as legacy uploads, with the content key followed by
+the source path relative to the filesystem root. Named copies use the
+placement in their own entry. Launch review includes pending copies and
+applies the host's `confirm_uploads_over` threshold.
 
 The explicit reference owns delivery for that field. A legacy
 `data_sources` entry for the same field is an error. Legacy

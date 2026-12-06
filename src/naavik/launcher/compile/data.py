@@ -16,7 +16,7 @@ from naavik.launcher import framework
 from naavik.config_files.address import Address
 from naavik.launcher.names import check_name, hash_value
 from naavik.launcher.compile.plan import Artifact
-from naavik.launcher.config.schema import Profile, Resources, parse_resources
+from naavik.launcher.config.schema import DatasetCopy, Profile, Resources, parse_resources
 from naavik.launcher.errors import Problems
 
 KINDS = ("upload", "cluster", "prepare")
@@ -240,64 +240,104 @@ def _rewrite(result: DataResult, indices, address, path):
 
 def _upload(source, values, profile, facts, _env, _code, problems, result):
     for value, indices in sorted(values.items()):
-        if not posixpath.isabs(value) or not facts.exists(value):
-            problems.add(
-                f"data source '{source.name}': upload value {value!r} must be "
-                "an absolute path that exists on this machine"
-            )
-            continue
-        if reason := refused_upload(value, facts):
-            problems.add(f"data source '{source.name}': {value} {reason}; refused")
-            continue
-        mapped = map_path(value, profile)
-        if mapped is None and profile.roots["data"] is None:
+        destination = map_path(value, profile)
+        cache_directory = profile.roots["data"]
+        if destination is None and cache_directory is None:
             problems.add(f"data source '{source.name}': host '{profile.name}' must set "
                          "datasets_directory for legacy uploads without a mapped destination")
             continue
-        version = source.spec.get("version")
-        if version is not None:
-            key = hash_value({"source_name": source.name, "version": version})
-            files = size = None
-            details = {"local": value, "version": version, "declared": True}
-        else:
-            try:
-                key, files, size = facts.content(value)
-            except (OSError, ValueError) as error:
-                problems.add(f"data source '{source.name}': {error}")
-                continue
-            details = {"local": value, "files": files, "size": size, "declared": False}
-        if mapped is not None:
-            location, location_kind = mapped, "user-chosen"
-        else:
-            location = f"{profile.roots['data']}/{key}{value}"
-            location_kind = "key-derived"
-        shared = next((a for a in result.artifacts
-                       if a.kind == "upload" and a.location == location), None)
-        if (shared is not None and shared.key != key and details.get("declared")
-                and shared.details.get("declared") and shared.details["local"] == value
+        artifact = _upload_artifact(
+            source.name, value, facts, problems, f"data source '{source.name}'",
+            destination=destination, cache_directory=cache_directory, version=source.spec.get("version"),
+        )
+        if artifact is not None and record_upload(result, artifact, problems):
+            _rewrite(result, indices, source.address, artifact.location)
+
+
+def _upload_artifact(name: str, value: str, facts: LocalFacts, problems: Problems, where: str, *,
+                     destination: str | None, cache_directory: str | None, version: str | None = None) -> Artifact | None:
+    if not posixpath.isabs(value) or not facts.exists(value):
+        problems.add(f"{where}: upload value {value!r} must be an absolute path that exists on this machine")
+        return None
+    if reason := refused_upload(value, facts):
+        problems.add(f"{where}: {value} {reason}; refused")
+        return None
+    if version is not None:
+        key = hash_value({"source_name": name, "version": version})
+        details = {"local": value, "version": version, "declared": True}
+    else:
+        try:
+            key, files, size = facts.content(value)
+        except (OSError, ValueError) as error:
+            problems.add(f"{where}: {error}")
+            return None
+        details = {"local": value, "files": files, "size": size, "declared": False}
+    if destination is not None:
+        location, location_kind = destination, "user-chosen"
+    else:
+        assert cache_directory is not None
+        location = f"{cache_directory.rstrip('/')}/{key}{posixpath.normpath(value)}"
+        location_kind = "key-derived"
+    return Artifact("upload", name, key, location, location_kind, details)
+
+
+def plan_dataset_copy(name: str, copy: DatasetCopy, profile: Profile, facts: LocalFacts,
+                      problems: Problems) -> Artifact | None:
+    where = f"hosts.{profile.name}.datasets.{name}.copy_from_here"
+    artifact = _upload_artifact(name, copy.source, facts, problems, where,
+                                destination=copy.destination, cache_directory=copy.cache_directory)
+    if artifact is not None and profile.local:
+        source, destination = os.path.realpath(copy.source), os.path.realpath(artifact.location)
+        if os.path.commonpath((source, destination)) in (source, destination):
+            problems.add(f"{where}: the local source {source} overlaps the copy destination {destination}")
+            return None
+    return artifact
+
+
+def record_upload(result: DataResult, artifact: Artifact, problems: Problems) -> bool:
+    details = artifact.details
+    location = artifact.location
+    shared = next((a for a in result.artifacts
+                   if a.kind == "upload" and a.location == location), None)
+    if shared is not None and shared.key != artifact.key:
+        # The same versioned legacy source can be listed under several names.
+        if not (details.get("declared") and shared.details.get("declared")
+                and shared.details["local"] == details["local"]
                 and shared.details["version"] == details["version"]):
-            key = shared.key        # one declared dataset under two source names
-        if shared is not None and shared.key != key:
-            problems.add(
-                f"data sources '{shared.source}' and '{source.name}' would upload "
-                f"different content to the same location {location}"
-            )
-            continue
-        _rewrite(result, indices, source.address, location)
-        if shared is not None:
-            # The same local data under another source (e.g. the train and
-            # val components of one dataset): one upload, counted once.
-            result.rows.append({
-                "source": source.name, "value": value, "location": location,
-                "size": "", "kind": f"upload (shared with {shared.source})",
-            })
-            continue
-        artifact = Artifact("upload", source.name, key, location, location_kind, details)
+            problems.add(f"data sources '{shared.source}' and '{artifact.source}' would upload "
+                         f"different content to the same location {location}")
+            return False
+    if shared is None:
         result.artifacts.append(artifact)
-        result.rows.append({
-            "source": source.name, "value": value, "location": location,
-            "size": "" if size is None else str(size), "kind": "upload",
-        })
+    size = details.get("size")
+    result.rows.append({
+        "source": artifact.source, "value": details["local"], "location": artifact.location,
+        "size": "" if shared is not None or size is None else str(size),
+        "kind": "upload" if shared is None else f"upload (shared with {shared.source})",
+    })
+    return True
+
+
+def refuse_copy_destination_conflicts(artifacts: list[Artifact], copies: list[Artifact], problems: Problems) -> None:
+    """A named copy must own its destination, including its contents."""
+    paths = {posixpath.normpath(copy.location) for copy in copies}
+    if not paths:
+        return
+    for first in artifacts:
+        first_path = posixpath.normpath(first.location)
+        if first.kind != "upload" or first_path not in paths:
+            continue
+        for second in artifacts:
+            if second is first:
+                continue
+            second_path = posixpath.normpath(second.location)
+            if (second.kind == "upload" and second_path in paths
+                    and (second_path, second.location) < (first_path, first.location)):
+                continue
+            if first_path == second_path or (second.kind != "cluster" and
+                    posixpath.commonpath((first_path, second_path)) in (first_path, second_path)):
+                problems.add(f"data sources '{first.source}' and '{second.source}' have conflicting "
+                             f"destinations at {first_path} and {second_path}")
 
 
 def _cluster(source, values, profile, _facts, _env, _code, problems, result):
