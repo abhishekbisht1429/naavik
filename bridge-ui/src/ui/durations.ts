@@ -36,6 +36,6 @@ export function walltimeText(total: number): string | undefined {
 
 /** `64G` as its number and unit (one of `units`); null: not written so. */
 export function amountOf(text: string, units: readonly string[]): { amount: number; unit: string } | null {
-  const match = /^(\d+)([A-Za-z]+)$/.exec(text.trim());
+  const match = /^(\d+)([A-Za-z]*)$/.exec(text.trim());
   return match && units.includes(match[2]!) ? { amount: Number(match[1]), unit: match[2]! } : null;
 }

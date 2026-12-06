@@ -2,7 +2,7 @@
  * may be changed is the bridge's answer (`editable`); an entry it adds that
  * is not here is a field of JSON. */
 
-export type FieldKind = "text" | "integer" | "gpus" | "lines" | "place" | "code" | "json" | { choices: string[] };
+export type FieldKind = "text" | "integer" | "gpus" | "lines" | "place" | "delivery" | "size" | "code" | "json" | { choices: string[] };
 
 export interface Field {
   label: string;
@@ -10,7 +10,35 @@ export interface Field {
   kind: FieldKind;
 }
 
-const PLACE = { kind: "place" as const, help: "login_node, or a compute node's allocation, one per line: walltime: 01:00:00, cpus: 4, memory: 16G" };
+export const DELIVERY_MODES = [
+  { value: "download_on_host", label: "Download on host" },
+  { value: "copy_from_here", label: "Copy from here" },
+  { value: "already_on_host", label: "Already on host" },
+];
+
+export interface DeliveryDraft {
+  default: string | null;
+  datasets: { name: string; mode: string }[];
+}
+
+export function mappingOf(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+export function deliveryDraftOf(text: string): DeliveryDraft | null {
+  if (!text) return { default: null, datasets: [] };
+  try {
+    const value = mappingOf(JSON.parse(text));
+    if (!value || (value.default !== null && typeof value.default !== "string") || !Array.isArray(value.datasets)) return null;
+    const datasets = value.datasets.map(mappingOf);
+    if (!datasets.every((row) => row && typeof row.name === "string" && typeof row.mode === "string")) return null;
+    return value as unknown as DeliveryDraft;
+  } catch {
+    return null;
+  }
+}
 
 const FIELDS: Record<string, Field> = {
   "scheduler.builtin.gpus": { label: "GPU pool", kind: "gpus", help: "all, a count (4), or indices in brackets ([0, 1])" },
@@ -20,12 +48,11 @@ const FIELDS: Record<string, Field> = {
   "scheduler.slurm.max_array_size": { label: "Largest job array", kind: "integer", help: "the cluster's MaxArraySize" },
   "scheduler.slurm.sbatch_options.account": { label: "Slurm account", kind: "text" },
   "scheduler.slurm.sbatch_options.qos": { label: "Slurm QOS", kind: "text" },
-  "python_environment.venv.build_on": { label: "Build environments on", ...PLACE },
-  "python_environment.conda.build_on": { label: "Build environments on", ...PLACE },
-  data_preparation_runs_on: { label: "Prepare data on", ...PLACE },
-  dataset_delivery: { label: "Dataset delivery", kind: "lines",
-    help: "one per line: default or a dataset, then download_on_host, copy_from_here or already_on_host" },
-  confirm_uploads_over: { label: "Confirm uploads over", kind: "text", help: "Ask for approval when pending data uploads exceed this total, such as 20G." },
+  "python_environment.venv.build_on": { label: "Build environments on", kind: "place" },
+  "python_environment.conda.build_on": { label: "Build environments on", kind: "place" },
+  data_preparation_runs_on: { label: "Prepare data on", kind: "place" },
+  dataset_delivery: { label: "Dataset delivery", kind: "delivery", help: "Delivery policy for legacy dataset requirements." },
+  confirm_uploads_over: { label: "Confirm uploads over", kind: "size", help: "Ask for approval when pending data uploads exceed this total." },
   code_to_run: { label: "Code to run", kind: "code", help: "commit, or working_tree (a snapshot of it); options in JSON, such as {\"working_tree\": {\"untracked_limit\": \"50M\"}}" },
 };
 
@@ -36,8 +63,15 @@ export function fieldOf(path: string): Field {
 /** A value as its field's text ("" when it is not set). */
 export function textOf(kind: FieldKind, value: unknown): string {
   if (value === null || value === undefined) return "";
-  if (kind === "place" && typeof value === "object" && "compute_node" in value) {
-    return textOf("lines", value.compute_node ?? {}) || "compute_node";
+  if (kind === "delivery") {
+    const mapping = mappingOf(value);
+    if (mapping) {
+      const { default: fallback, ...onlyNamed } = mapping;
+      return JSON.stringify({
+        default: fallback === undefined ? null : String(fallback),
+        datasets: Object.entries(onlyNamed).map(([name, mode]) => ({ name, mode: String(mode) })),
+      });
+    }
   }
   if (kind === "lines" && typeof value === "object" && !Array.isArray(value)) {
     return Object.entries(value).map(([key, item]) => `${key}: ${String(item)}`).join("\n");
@@ -67,7 +101,33 @@ export function valueOf(kind: FieldKind, text: string): unknown {
   }
   if (kind === "place") {
     if (trimmed === "login_node") return trimmed;
-    return { compute_node: trimmed === "compute_node" ? {} : valueOf("lines", trimmed) };
+    if (trimmed === "compute_node") return { compute_node: {} };
+    const mapping = mappingOf(valueOf("json", trimmed));
+    if (!mapping || Object.keys(mapping).length !== 1 ||
+        !(mapping.compute_node === null || mappingOf(mapping.compute_node))) {
+      throw new Error("choose a login node or a compute node allocation");
+    }
+    return mapping;
+  }
+  if (kind === "delivery") {
+    const draft = deliveryDraftOf(trimmed);
+    if (!draft) throw new Error("the dataset delivery policy is invalid");
+    const names = draft.datasets.map(({ name }) => name);
+    if (names.some((name) => !/^[A-Za-z0-9_-]+$/.test(name) || name === "default")) {
+      throw new Error("enter a dataset name using letters, digits, _ or -, or remove the row");
+    }
+    if (new Set(names).size !== names.length) throw new Error("each dataset can only have one delivery rule");
+    const modes = new Set(DELIVERY_MODES.map(({ value }) => value));
+    if (draft.datasets.some(({ mode }) => !modes.has(mode)) || (draft.default && !modes.has(draft.default))) {
+      throw new Error("choose a delivery method for each dataset");
+    }
+    return Object.fromEntries([
+      ...(draft.default ? [["default", draft.default]] : []),
+      ...draft.datasets.map(({ name, mode }) => [name, mode]),
+    ]);
+  }
+  if (kind === "size" && !/^\d+[KMGT]?$/.test(trimmed)) {
+    throw new Error("enter a whole amount in bytes, KiB, MiB, GiB or TiB");
   }
   if (kind === "code") {
     if (trimmed === "commit" || trimmed === "working_tree") return { [trimmed]: {} };
