@@ -31,8 +31,11 @@ export function foldLaunch(events: StreamedEvent[], batch: StreamBatch): Streame
 const LOOKED_AT = 20;
 
 export function MissionLaunch({ mission, launching }: { mission: string; launching: boolean }) {
-  const operations = useDomain("/api/v1/operations", { params: { query: { mission, limit: LOOKED_AT } } },
-    { refetchInterval: launching ? RUNNING_REFRESH_MS * 2 : false });
+  const operations = useDomain("/api/v1/operations", { params: { query: { mission, limit: LOOKED_AT } } }, {
+    // Read again while it launches, as the mission or its launch operation says.
+    refetchInterval: (query) => (launching || query.state.data?.items.some((operation) =>
+      operation.kind === "launch" && operation.state === "running") ? RUNNING_REFRESH_MS * 2 : false),
+  });
   const launched = operations.data?.items.find((operation) => operation.kind === "launch");
   return launched
     ? <LaunchOperation launched={launched} launching={launching} />

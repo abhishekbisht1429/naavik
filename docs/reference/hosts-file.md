@@ -95,7 +95,7 @@ A key written twice in one mapping is refused, here and everywhere in the file.
 | `local_to_host_paths` | no | none | Local path prefix → path prefix on the host; see [local_to_host_paths](#local_to_host_paths). |
 | `paths` | no | none | Names → directories of the host, for `${path:NAME}` in session configs; see [paths](#paths). |
 | `confirm_uploads_over` | no | `20G` | Total size of new uploads above which `launch` asks for explicit confirmation (`--yes` also accepts it). |
-| `upload_streams` | no | `4` | How many rsyncs at once a directory is uploaded in, each over an SSH connection of its own (a single stream to a distant host is capped by the round trip; several move several times as much). The directory is split by its folders (up to 3 levels down). Where only one connection can be opened (a new login needs a prompt, or `~/.ssh/config` sets its own `ControlPath`), the upload runs in one stream and says so. `1`: one stream. |
+| `upload_streams` | no | `4` | How many rsyncs at once a directory is uploaded in, each over an SSH connection of its own (a single stream to a distant host is capped by the round trip; several move several times as much). Every transfer runs over connections apart from the one short commands use (reading a mission's files, asking the scheduler), so pages stay quick while it runs. The directory is split by its folders (up to 3 levels down). Where only one connection can be opened (a new login needs a prompt, or `~/.ssh/config` sets its own `ControlPath`), the upload runs in one stream and says so. `1`: one stream. |
 | `dataset_delivery` | no | not managed | How declared datasets reach this host: `{default: MODE, <requirement name>: MODE}`, MODE one of `download_on_host`, `copy_from_here`, `already_on_host` (`default` defaults to `download_on_host`); see the guide's [Declared data](../guide/08-missions.md#declared-data-dataset_delivery-on-the-host). Without it, declared data is not managed. |
 
 In the control room, **Launch** lists the copies from this machine without
@@ -111,7 +111,7 @@ Jobs are submitted only once the uploads are done, so `squeue` shows
 nothing while they run. The command line asks at the same point
 (`--yes` accepts).
 
-All of this shows on the mission's page, under **Launch**: the launch log,
+All of this shows on the mission's page, under **Launch**, also while the host is slow to say how the mission is, or cannot: the launch log,
 a bar per upload, the question, and **Cancel**; **Show launch plan** shows
 what the launch was asked to do. The launch operation's own page shows its
 plan and **Open mission**. Before any byte is sent rsync lists the source

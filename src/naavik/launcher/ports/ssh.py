@@ -55,11 +55,14 @@ class SharedConnections:
     its own (`ControlPath`): one the user keeps (e.g. for two-factor login)
     is used as it was.
 
-    A caller that needs several connections to a host at once (transfers in
-    parallel: one TCP stream's speed is capped by the round trip) asks for
-    them by number (`options(..., connection=k)`) or for up to a count of
-    them (`parallel_options`). Connection 0 is the one every other command
-    uses; each is opened, shared and ended as it is.
+    Connection 0 is for short commands (reading a mission's files, asking
+    the scheduler): every command uses it unless it asks for another. A
+    long command (a transfer, which keeps its connection busy for minutes
+    or hours) asks for connections 1, 2, ... (`options_for_long_commands`),
+    so the short ones are never queued behind it; several at once move
+    several times as much (one TCP stream's speed is capped by the round
+    trip). A command may also ask for one by number (`options(...,
+    connection=k)`). Each is opened, shared and ended as connection 0 is.
 
     The connections are this process's, their sockets in its own new folder
     (`mkdtemp`: random name, 0700): `close()` ends them (also at exit); one
@@ -92,16 +95,30 @@ class SharedConnections:
         `connection`'s, once it is open (opening it first when it is not)."""
         return self._host(ssh, host, connection).options()
 
+    def options_for_long_commands(self, ssh: tuple[str, ...], host: str,
+                                  count: int) -> list[tuple[str, ...]]:
+        """The options of up to `count` separate connections to `host` for
+        long commands run at the same time: those of connections 1, 2, ...
+        that are open (opened first), never connection 0 (short commands').
+        Fewer when one cannot be opened; where none can (a login that needs a
+        prompt, or the user's configuration keeps its own control connection),
+        connection 0's alone, as every command has without sharing."""
+        _require_count(count)
+        found = self._open_connections(ssh, host, range(1, count + 1))
+        return found or [self.options(ssh, host)]
+
     def parallel_options(self, ssh: tuple[str, ...], host: str, count: int) -> list[tuple[str, ...]]:
-        """The options of up to `count` separate connections to `host`, for
-        commands run at the same time: connection 0's (as `options`), then
-        those of connections 1, 2, ... that are open (opened first). Fewer
-        when one cannot be opened (a login that needs a prompt) or the user's
-        configuration keeps its own control connection (all would share it)."""
-        if isinstance(count, bool) or not isinstance(count, int) or count < 1:
-            raise ValueError(f"count must be an integer >= 1, not {count!r}")
-        found = [self.options(ssh, host)]
-        for connection in range(1, count):
+        """Deprecated: `options_for_long_commands`, which keeps connection 0
+        for short commands. Connection 0's options, then those of connections
+        1 .. `count`-1 that are open."""
+        _require_count(count)
+        return [self.options(ssh, host), *self._open_connections(ssh, host, range(1, count))]
+
+    def _open_connections(self, ssh: tuple[str, ...], host: str, numbers: range) -> list[tuple[str, ...]]:
+        """The options of connections `numbers` in turn (each opened first),
+        up to the first that cannot be opened."""
+        found = []
+        for connection in numbers:
             shared = self._host(ssh, host, connection)
             options = shared.options()
             if not shared.is_open():
@@ -383,11 +400,28 @@ def ssh_options(ssh: tuple[str, ...], host: str, *, connection: int = 0) -> tupl
     return (*SSH_OPTIONS, *shared_connections.options(ssh, host, connection=connection))
 
 
+def ssh_options_for_long_commands(ssh: tuple[str, ...], host: str, count: int) -> list[tuple[str, ...]]:
+    """Every option of each of up to `count` long commands to `host` (a
+    transfer) run at the same time, each over a connection of its own other
+    than short commands' (`SharedConnections.options_for_long_commands`):
+    at least one."""
+    return [(*SSH_OPTIONS, *options)
+            for options in shared_connections.options_for_long_commands(ssh, host, count)]
+
+
 def parallel_ssh_options(ssh: tuple[str, ...], host: str, count: int) -> list[tuple[str, ...]]:
-    """Every option of each of up to `count` commands to `host` run at the
-    same time, each over a connection of its own
-    (`SharedConnections.parallel_options`): at least one."""
+    """Deprecated: `ssh_options_for_long_commands`, which keeps connection 0
+    for short commands. As before: connection 0's options first."""
+    import warnings
+
+    warnings.warn("parallel_ssh_options is deprecated: use ssh_options_for_long_commands, which keeps "
+                  "connection 0 for short commands", DeprecationWarning, stacklevel=2)
     return [(*SSH_OPTIONS, *options) for options in shared_connections.parallel_options(ssh, host, count)]
+
+
+def _require_count(count) -> None:
+    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+        raise ValueError(f"count must be an integer >= 1, not {count!r}")
 
 
 class TransportError(HpcError):
@@ -735,9 +769,11 @@ class RsyncTransfer:
 
     With `upload_streams` > 1, a directory is uploaded in up to that many
     rsync streams at once, each over a shared connection of its own
-    (`parallel_ssh_options`: one stream's speed is capped by the round trip,
-    not the link), in parts (`upload_parts`); in one stream, and saying why,
-    when only one connection can be had."""
+    (`ssh_options_for_long_commands`: one stream's speed is capped by the
+    round trip, not the link), in parts (`upload_parts`); in one stream, and
+    saying why, when only one connection can be had. Every rsync runs over
+    connections kept for long commands, so the short ones (a page reading
+    the mission's files) are never queued behind a transfer."""
 
     def __init__(self, host: str, ssh: tuple[str, ...] = ("ssh",), rsync: str = "rsync",
                  show_progress: bool = False, report=None, report_interval: float = 30.0,
@@ -763,7 +799,8 @@ class RsyncTransfer:
         if self.upload_streams > 1 and os.path.isdir(local):
             parts = upload_parts(local, self.upload_streams * PARTS_PER_STREAM)
             if len(parts) > 1:
-                connections = parallel_ssh_options(self.ssh, self.host, min(self.upload_streams, len(parts)))
+                connections = ssh_options_for_long_commands(self.ssh, self.host,
+                                                            min(self.upload_streams, len(parts)))
                 if len(connections) > 1:
                     return self._sync_parts(local, remote, parts, size, connections)
                 if not self._told_one_stream:
@@ -777,7 +814,7 @@ class RsyncTransfer:
         parent = remote.rstrip("/") if is_dir else posixpath.dirname(remote)
         command = [
             self.rsync, *RSYNC_ARCHIVE, "--partial", "--protect-args", "--stats",
-            "-e", shlex.join([*self.ssh, *ssh_options(self.ssh, self.host)]),
+            "-e", shlex.join([*self.ssh, *self._long_command_options()]),
             "--rsync-path", f"mkdir -p {shlex.quote(parent)} && rsync",
             source, f"{self.host}:{target}",
         ]
@@ -801,7 +838,7 @@ class RsyncTransfer:
         os.makedirs(local_dir, exist_ok=True)
         command = [
             self.rsync, *RSYNC_ARCHIVE, "--protect-args", "--stats",
-            "-e", shlex.join([*self.ssh, *ssh_options(self.ssh, self.host)]),
+            "-e", shlex.join([*self.ssh, *self._long_command_options()]),
             f"{self.host}:{remote_dir.rstrip('/')}/", local_dir.rstrip("/") + "/",
         ]
         result = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -822,7 +859,7 @@ class RsyncTransfer:
             command = [
                 self.rsync, *RSYNC_ARCHIVE, "--partial", "--protect-args", "--stats",
                 f"--files-from={listing.name}",
-                "-e", shlex.join([*self.ssh, *ssh_options(self.ssh, self.host)]),
+                "-e", shlex.join([*self.ssh, *self._long_command_options()]),
                 f"{self.host}:{remote_root.rstrip('/')}/", local_root.rstrip("/") + "/",
             ]
             where = f"download from {self.host}:{remote_root}"
@@ -918,6 +955,10 @@ class RsyncTransfer:
             if amounts is not None:
                 amounts(progress(latest, finished=True))
         return output
+
+    def _long_command_options(self) -> tuple[str, ...]:
+        """One rsync's SSH options: a connection other than short commands'."""
+        return ssh_options_for_long_commands(self.ssh, self.host, 1)[0]
 
     def _check_cancelled(self) -> None:
         if self.raise_if_cancelled is not None:

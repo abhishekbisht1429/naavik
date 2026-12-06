@@ -12,6 +12,7 @@ import { BridgeProvider } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { event, eventStream, fakeBridge, json, message, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
+import { HOST_SLOW_MS } from "../missions/MissionPage";
 import { summaryLines } from "./describe";
 
 afterEach(cleanup);
@@ -49,7 +50,7 @@ function record(overrides: Partial<Model<"OperationView">> = {}): Model<"Operati
   };
 }
 
-type Answer = (url: URL, sent: Sent) => Response | undefined;
+type Answer = (url: URL, sent: Sent) => Response | Promise<Response> | undefined;
 
 /** A followed stream: its events, then open until the test ends (a closed
  * one is reopened after its cursor, which the fake bridge does not read). */
@@ -312,7 +313,8 @@ test("a mission launched from here shows its launch as it goes: how far, what it
     ], reset: false }));
     return undefined;
   });
-  const launchSection = within(await screen.findByRole("region", { name: /Launch/ }));
+  await screen.findByRole("button", { name: "Resume" });                 // the page as the host says it is
+  const launchSection = within(screen.getByRole("region", { name: /Launch/ }));
   expect(await launchSection.findByLabelText("It asks")).toBeTruthy();
   expect(await launchSection.findByText("Uploading to /remote/imagenet: 1.0 KiB of 4.0 KiB in place")).toBeTruthy();
   expect(launchSection.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("25");
@@ -380,10 +382,33 @@ test("a mission's page shows its launch's plan on asking", async () => {
     if (url.pathname === "/api/v1/operations/op-1") return json(launch);
     return undefined;
   });
-  const launchSection = within(await screen.findByRole("region", { name: /Launch/ }));
+  await screen.findByRole("button", { name: "Resume" });                 // the page as the host says it is
+  const launchSection = within(screen.getByRole("region", { name: /Launch/ }));
   const line = summaryLines(launch.summary)[0]!;
   fireEvent.click(await launchSection.findByRole("button", { name: "Show launch plan" }));
   expect(launchSection.getByText(line)).toBeTruthy();
   fireEvent.click(launchSection.getByRole("button", { name: "Hide launch plan" }));
   expect(launchSection.queryByText(line)).toBeNull();
+});
+
+test.each([
+  { host: "is slow to answer", status: () => new Promise<Response>(() => {}) },
+  { host: "cannot be read", status: () => json({ code: "host_unreachable", message: "ssh: timed out", problems: [] }, 502) },
+])("a mission's launch shows while its host $host", async ({ status }) => {
+  const launch = record({ kind: "launch", mission: "busy-1" });
+  renderAt("/missions/busy-1", (url) => {
+    if (url.pathname === "/api/v1/missions/busy-1") return status();
+    if (url.pathname === "/api/v1/missions/busy-1/events") return eventStream(message("events", "c", { events: [], reset: false }));
+    if (url.pathname === "/api/v1/operations" && url.searchParams.get("mission") === "busy-1") {
+      return json({ items: [launch], next_cursor: null });
+    }
+    if (url.pathname === "/api/v1/operations/op-1") return json(launch);
+    if (url.pathname === "/api/v1/operations/op-1/events") return eventStream(message("events", "e", { events: UPLOADING, reset: false }));
+    return undefined;
+  });
+  const launchSection = within(await screen.findByRole("region", { name: /Launch/ }, { timeout: HOST_SLOW_MS + 2000 }));
+  expect(await launchSection.findByText("uploading data source 'imagenet'")).toBeTruthy();
+  expect(launchSection.getByLabelText("How far it is")).toBeTruthy();
+  expect(launchSection.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  expect(screen.getByText("Mission: busy-1")).toBeTruthy();
 });
