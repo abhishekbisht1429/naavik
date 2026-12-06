@@ -1100,6 +1100,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shared-component-edits/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Shared Component Edit
+         * @description Preview an edit to one shared component in its defining file.
+         */
+        post: operations["plan_shared_component_edit_api_v1_shared_component_edits_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shared-component-edits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Shared Component Edit
+         * @description Write one shared component edit if the file and its checks still agree.
+         */
+        post: operations["save_shared_component_edit_api_v1_shared_component_edits_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/new": {
         parameters: {
             query?: never;
@@ -2494,6 +2534,11 @@ export interface components {
             consumer_bindings: components["schemas"]["ConsumerBindingView"][];
             /** Imported */
             imported: components["schemas"]["ImportedComponentView"][];
+            /**
+             * Import Previews
+             * @default []
+             */
+            import_previews: components["schemas"]["ImportPreviewView"][];
             /** Dataflow */
             dataflow: components["schemas"]["DataflowKeyView"][];
             /** Setup */
@@ -3003,6 +3048,17 @@ export interface components {
             gpu_limit: number | null;
             /** Jobs */
             jobs: components["schemas"]["JobUsageView"][];
+        };
+        /** ImportPreviewView */
+        ImportPreviewView: {
+            /** Entry */
+            entry: string;
+            /** Path */
+            path: (string | number)[];
+            /** Checkpoint */
+            checkpoint: string | null;
+            /** Problem */
+            problem: string | null;
         };
         /** ImportedComponentView */
         ImportedComponentView: {
@@ -4688,6 +4744,30 @@ export interface components {
             level: "campaign" | "repository";
             /** Fragment */
             fragment?: string | null;
+        };
+        /** SharedComponentEditPlanView */
+        SharedComponentEditPlanView: {
+            would_write: components["schemas"]["FileText"];
+            /** Problems */
+            problems: components["schemas"]["ErrorProblem"][];
+            /** Checks */
+            checks: components["schemas"]["SessionCheckView"][];
+            /** Saveable */
+            saveable: boolean;
+        };
+        /** SharedComponentEditRequest */
+        SharedComponentEditRequest: {
+            edit: components["schemas"]["Edit"];
+            /** Instance */
+            instance: string;
+            /**
+             * Session Type
+             * @default training
+             * @enum {string}
+             */
+            session_type?: "training" | "analysis";
+            /** Components Package */
+            components_package?: string | null;
         };
         /** SkippedExperiment */
         SkippedExperiment: {
@@ -6786,6 +6866,72 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plan_shared_component_edit_api_v1_shared_component_edits_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedComponentEditRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedComponentEditPlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    save_shared_component_edit_api_v1_shared_component_edits_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedComponentEditRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

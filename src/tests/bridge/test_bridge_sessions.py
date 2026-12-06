@@ -309,3 +309,82 @@ def test_a_graph_whose_components_read_and_write_keys_is_served_with_their_label
     keys = [key for node in response.json()["nodes"] for key in node["reads"] + node["writes"]]
     assert keys, "the project's steps read and write keys"
     assert all(key["label"] == ContextKey(key["name"], key["key"]).label for key in keys)
+
+
+def test_an_unavailable_checkpoint_keeps_the_saved_and_draft_canvases_open(api, repository):
+    session = "configs/a.yaml"
+    file = repository / session
+    file.write_text(file.read_text() + "import_components:\n  model:\n    - {checkpoint: missing, instance_name: teacher}\n")
+
+    response = api.get(f"/api/v1/sessions/{session}/execution-graph")
+    assert response.status_code == 200, response.text
+    graph = response.json()
+    (preview,) = graph["import_previews"]
+    assert preview["path"] == ["import_components", "model", 0]
+    assert "does not exist" in preview["problem"]
+    assert "checkpointer" in {node["name"] for node in graph["nodes"]}
+
+    draft = api.post("/api/v1/session-edits/execution-graph", json={
+        "base_file": session, "sources": edit(api)["sources"],
+        "overrides": [{"path": "timer", "value_yaml": "{call_every: 5}"}],
+    })
+    assert draft.status_code == 200, draft.text
+    assert "timer" in {node["name"] for node in draft.json()["nodes"]}
+    assert draft.json()["import_previews"] == graph["import_previews"]
+
+
+def test_a_shared_component_edit_checks_only_the_sessions_taking_that_entry(api, repository):
+    file = "configs/common/checkpoints.yaml"
+    path = repository / file
+    path.write_text(FRAGMENT + "timer: {call_every: 5}  # another component\n")
+    for name, component in [("a", "checkpointer"), ("b", "timer")]:
+        (repository / "configs" / f"{name}.yaml").write_text(
+            f"includes: [{{file: common/checkpoints.yaml, components: [{component}]}}]\n" + SETTINGS,
+        )
+    started = api.get(f"/api/v1/configs/{file}").json()
+    body = {"instance": "checkpointer", "edit": {
+        "base_file": file, "sources": started["sources"],
+        "overrides": [change(20)["override"]],
+    }}
+
+    planned = api.post("/api/v1/shared-component-edits/plan", json=body)
+    assert planned.status_code == 200, planned.text
+    assert planned.json()["saveable"]
+    assert planned.json()["checks"] == [{"session": "configs/a.yaml", "problems": []}]
+    assert path.read_text().startswith(FRAGMENT)
+    assert "checkpoint_every: 20  # often" in planned.json()["would_write"]["text"]
+
+    saved = api.post("/api/v1/shared-component-edits", json=body)
+    assert saved.status_code == 200, saved.text
+    assert "timer: {call_every: 5}  # another component" in path.read_text()
+    assert "checkpoint_every: 20  # often" in path.read_text()
+
+    stale = api.post("/api/v1/shared-component-edits", json=body)
+    assert stale.status_code >= 400, stale.text
+    assert "changed" in stale.text
+
+
+def test_an_unused_shared_component_is_validated_and_editable_without_a_session(api, repository):
+    file = "shared-components/timer.yaml"
+    path = repository / file
+    path.parent.mkdir()
+    path.write_text("timer: {call_every: 5}\n")
+    started = api.get(f"/api/v1/configs/{file}").json()
+    body = {"instance": "timer", "edit": {
+        "base_file": file, "sources": started["sources"],
+        "overrides": [{"path": "timer.call_every", "value": {"text": "never", "tag": "str"}}],
+    }}
+
+    planned = api.post("/api/v1/shared-component-edits/plan", json=body)
+    assert planned.status_code == 200, planned.text
+    assert planned.json()["checks"] == []
+    assert not planned.json()["saveable"]
+    assert "call_every" in planned.json()["problems"][0]["message"]
+    refused = api.post("/api/v1/shared-component-edits", json=body)
+    assert refused.status_code >= 400, refused.text
+    assert path.read_text() == "timer: {call_every: 5}\n"
+
+    body["edit"]["overrides"][0]["value"] = {"text": "10", "tag": "int"}
+    saved = api.post("/api/v1/shared-component-edits", json=body)
+    assert saved.status_code == 200, saved.text
+    assert "call_every: 10" in path.read_text()

@@ -100,6 +100,7 @@ def read_catalog(repository: str | os.PathLike, *, session_type: str = TRAINING_
 
 def plan_execution_graph(repository: str | os.PathLike, config: Mapping, *,
                          session_type: str | None = None, keep_invalid_components: bool = False,
+                         preview_imports: bool = False,
                          timeout: float = DEFAULT_TIMEOUT):
     """`naavik.session.plan_execution_graph(config, session_type,
     keep_invalid_components=...)` with
@@ -112,7 +113,8 @@ def plan_execution_graph(repository: str | os.PathLike, config: Mapping, *,
 
     return _asked(repository, "execution_graph",
                   {"config": config, "session_type": session_type,
-                   "keep_invalid_components": keep_invalid_components},
+                   "keep_invalid_components": keep_invalid_components,
+                   "preview_imports": preview_imports},
                   timeout, "the execution graph", ProjectCodeError, ProjectCodeTimeout,
                   ExecutionGraph.from_json)
 

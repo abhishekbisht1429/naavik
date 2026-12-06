@@ -1,0 +1,132 @@
+import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test } from "vitest";
+
+import { bridgeClient } from "../../api/client";
+import { BridgeProvider } from "../../api/hooks";
+import { fakeBridge, json, type Sent } from "../../api/testing";
+import { routeTree } from "../../app/router";
+
+const SHARED = "shared-components/checkpointer.yaml";
+const SESSION = "campaigns/example/sessions/train.yaml";
+const scalar = (text: string, tag: string, file = SHARED) => ({
+  kind: "scalar", text, tag, origin: { kind: "base", file, override: null },
+});
+const mapping = (values: Record<string, unknown>) => ({
+  kind: "mapping", entries: Object.entries(values).map(([key, node]) => ({ key, node })),
+});
+const CATALOG = [{
+  name: "checkpointer", kind: "hook", origin: "framework", summary: "Save checkpoints", group: "hooks",
+  implementation: "naavik.components.builtin.Checkpointer", session_types: ["training"],
+  description: null, reads: [], writes: [], activates: [], singleton: false, rank_zero_only: false,
+  deprecated: null, dependencies: [],
+  config_schema: { type: "object", properties: {
+    checkpoint_every: { type: "integer", default: 10 }, checkpoint_first: { type: "boolean", default: false },
+  } },
+}];
+
+function config(hash: string, every: number, first = false, file = SHARED) {
+  return {
+    path: file, sha256: hash, text: "", sources: [{ path: file, sha256: hash }], problems: [],
+    components: [{ instance: "checkpointer", component: "checkpointer", path: ["checkpointer"] }],
+    session: mapping({ checkpointer: mapping({
+      checkpoint_every: scalar(String(every), "int", file), checkpoint_first: scalar(String(first), "bool"),
+    }) }),
+  };
+}
+
+function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | undefined) {
+  const bridge = fakeBridge((url, sent) => {
+    if (url.pathname === "/api/v1/meta") return json({ naavik_version: "0.9", api_version: 1, repository: "/work/repo" });
+    if (url.pathname === "/api/v1/catalog/components") return json(CATALOG);
+    return answer(url, sent);
+  });
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={queries}>
+        <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
+          <RouterProvider router={router} />
+        </BridgeProvider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  return { queries, sent: bridge.sent };
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(cleanup);
+
+test("a shared edit retains its original file version through refreshes and uses a new version after discard or save", async () => {
+  let disk = config("original", 10);
+  const { queries, sent } = renderAt(`/components/checkpointer/${SHARED}`, (url, request) => {
+    if (url.pathname === `/api/v1/configs/${SHARED}`) return json(disk);
+    if (url.pathname === "/api/v1/configs/resolve") return json(disk);
+    if (url.pathname === "/api/v1/shared-component-edits/plan") {
+      const body = request.body as { edit: { sources: { sha256: string }[] } };
+      return body.edit.sources[0]?.sha256 === disk.sha256
+        ? json({ saveable: true, problems: [], checks: [], would_write: { path: SHARED, text: "" } })
+        : json({ code: "conflict", message: "The shared file changed", problems: [] }, 409);
+    }
+    if (url.pathname === "/api/v1/shared-component-edits") {
+      disk = config("saved", 21, true);
+      return json({ path: SHARED, sha256: disk.sha256 });
+    }
+    return undefined;
+  });
+  const field = await screen.findByLabelText("checkpointer.checkpoint_every", { exact: true });
+  fireEvent.change(field, { target: { value: "12" } });
+  const save = screen.getByRole("button", { name: "Save component" });
+  await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+
+  disk = config("external", 20, true);
+  await act(async () => { await queries.invalidateQueries({ queryKey: ["/api/v1/configs/{path}"] }); });
+  fireEvent.change(field, { target: { value: "13" } });
+  await screen.findByText("The shared file changed");
+  const plannedSources = () => (sent.filter(({ url }) => url.pathname === "/api/v1/shared-component-edits/plan")
+    .at(-1)?.body as { edit: { sources: { sha256: string }[] } }).edit.sources;
+  expect(plannedSources()).toEqual([{ path: SHARED, sha256: "original" }]);
+  expect(save.hasAttribute("disabled")).toBe(true);
+
+  fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+  await waitFor(() => expect((field as HTMLInputElement).value).toBe("20"));
+  fireEvent.change(field, { target: { value: "21" } });
+  await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+  expect(plannedSources()).toEqual([{ path: SHARED, sha256: "external" }]);
+  fireEvent.click(save);
+  await screen.findByText("Saved", { selector: '[role="status"]' });
+  await waitFor(() => expect((field as HTMLInputElement).value).toBe("21"));
+  fireEvent.change(field, { target: { value: "22" } });
+  await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+  expect(plannedSources()).toEqual([{ path: SHARED, sha256: "saved" }]);
+});
+
+test("a session component with both shared values and local overrides opens that session's canvas", async () => {
+  renderAt("/components", (url) => {
+    if (url.pathname === "/api/v1/campaigns") return json([{
+      name: "example", description: "", folder: "campaigns/example", problem: null,
+      sessions: [SESSION], missions: [], shared_components: [SHARED],
+    }]);
+    if (url.pathname === "/api/v1/outside-campaigns") return json({ shared_components: [], in_no_campaign: [] });
+    if (url.pathname === "/api/v1/config-graph") return json({ files: [], references: [], problems: [] });
+    if (url.pathname === `/api/v1/configs/${SHARED}`) return json(config("shared", 10));
+    if (url.pathname === `/api/v1/configs/${SESSION}`) return json(config("session", 20, false, SESSION));
+    if (url.pathname === `/api/v1/sessions/${SESSION}/execution-graph`) return json({ nodes: [], imported: [] });
+    return undefined;
+  });
+  fireEvent.click((await screen.findAllByLabelText("Where"))[0]!);
+  fireEvent.click(await screen.findByRole("option", { name: "Campaign example", hidden: true }));
+  const shared = await screen.findByLabelText(`Shared file ${SHARED}`);
+  expect((await within(shared).findByRole("link", { name: "Open in canvas" })).getAttribute("href"))
+    .toBe(`/components/checkpointer/${SHARED}`);
+  fireEvent.click(screen.getAllByLabelText("Session")[0]!);
+  fireEvent.click(await screen.findByRole("option", { name: SESSION, hidden: true }));
+  const table = await screen.findByRole("table", { name: "The session's components" });
+  const link = await within(table).findByRole("link", { name: "Open in canvas" });
+  const destination = new URL(link.getAttribute("href")!, window.location.origin);
+  expect(destination.pathname).toBe(`/sessions/${SESSION}`);
+  expect(destination.searchParams.get("focus")).toBe("checkpointer");
+});

@@ -12,7 +12,7 @@ import { useState } from "react";
 
 import { useDomain, useDomainChange } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { AnchorLink } from "../../ui/links";
+import { AnchorLink, ButtonLink } from "../../ui/links";
 import { usedBy } from "../campaigns/campaigns";
 import { SharedComponents } from "../campaigns/CampaignsPage";
 import type { CatalogComponent } from "../configs/catalog";
@@ -83,6 +83,7 @@ function SessionComponents({ session, campaignShared, repositoryShared, catalog 
   if (view.error) return <ErrorPanel error={view.error} />;
   if (!view.data) return null;
   const written = new Set(view.data.components.map((item) => item.instance));
+  const imported = new Set(graph.data?.imported?.map((item) => item.instance));
   const levelOf = (file: string | undefined) =>
     !file || file === session ? "this session"
       : campaignShared.has(file) ? "shared in campaign"
@@ -93,12 +94,12 @@ function SessionComponents({ session, campaignShared, repositoryShared, catalog 
       return { instance: item.instance, component: item.component, level: levelOf(file), file };
     }),
     ...(graph.data?.nodes ?? []).filter((node) => !written.has(node.name))
-      .map((node) => ({ instance: node.name, component: node.component, level: "framework default", file: null })),
+      .map((node) => ({ instance: node.name, component: node.component, level: imported.has(node.name) ? "checkpoint import" : "framework default", file: null })),
   ];
   return (
     <Table aria-label="The session's components" verticalSpacing={4}>
       <Table.Thead>
-        <Table.Tr><Table.Th>Component</Table.Th><Table.Th>Category</Table.Th><Table.Th>Level</Table.Th><Table.Th>File</Table.Th></Table.Tr>
+        <Table.Tr><Table.Th>Component</Table.Th><Table.Th>Category</Table.Th><Table.Th>Level</Table.Th><Table.Th>File</Table.Th><Table.Th /></Table.Tr>
       </Table.Thead>
       <Table.Tbody>
         {rows.map((row) => (
@@ -111,6 +112,10 @@ function SessionComponents({ session, campaignShared, repositoryShared, catalog 
             <Table.Td><Badge size="xs" variant="light" color={row.level === "this session" ? "blue" : row.level === "framework default" ? "gray" : "violet"}>{row.level}</Badge></Table.Td>
             <Table.Td>
               {row.file && <AnchorLink to="/configs/$" params={{ _splat: row.file }} size="xs" ff="monospace">{row.file}</AnchorLink>}
+            </Table.Td>
+            <Table.Td>
+              <ButtonLink to="/sessions/$" params={{ _splat: session }} search={{ focus: row.instance }}
+                size="compact-xs" variant="light">Open in canvas</ButtonLink>
             </Table.Td>
           </Table.Tr>
         ))}

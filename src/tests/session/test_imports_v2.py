@@ -775,3 +775,29 @@ def test_a_key_that_is_a_role_of_the_source_is_refused(tmp_path):
 def test_a_malformed_import_is_refused(tmp_path, imports, message):
     with pytest.raises(ValueError, match=message):
         importing(tmp_path, imports)
+
+
+def test_canvas_imports_can_be_planned_from_the_manifest_alone(tmp_path):
+    from pathlib import Path
+
+    from naavik.session import plan_execution_graph
+
+    checkpoint, _ = composite_run(tmp_path)
+    preview_source = tmp_path / "manifest-only"
+    preview_source.mkdir()
+    (preview_source / "manifest.json").write_bytes((Path(checkpoint) / "manifest.json").read_bytes())
+    config = importing_config(tmp_path, composite_import(
+        preview_source, instance_name="teacher",
+        overwritten_dependencies={"block": "kimp_block#new"},
+    ), {"net": "kimp_composite#teacher"}, kimp_consumer={}, **{"kimp_block#new": {}})
+
+    graph = plan_execution_graph(config, keep_invalid_components=True, import_root=tmp_path)
+
+    assert [(item.instance, item.entry) for item in graph.imported] == [
+        ("kimp_composite#teacher", "import_components.kimp_composite"),
+    ]
+    assert graph.import_previews[0].problem is None
+    assert {(edge.source, edge.asked, edge.target) for edge in graph.edges} >= {
+        ("kimp_composite#teacher", "block", "kimp_block#new"),
+        ("kimp_consumer", "net", "kimp_composite#teacher"),
+    }

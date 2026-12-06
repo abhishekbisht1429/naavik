@@ -1327,3 +1327,21 @@ test("a component's dialog says which sessions use it", async () => {
   fireEvent.click(await canvasNode("optimizer"));
   expect(within(await screen.findByRole("dialog")).getByLabelText("Where it is used").textContent).toBe("Shared by 2 sessions");
 }, 15_000);
+
+test("checkpoint imports carry their entry and unavailable imports have their own canvas node", () => {
+  const entry = "import_components.model[0]";
+  const graph = { ...GRAPH, imported: [{ instance: "model", entry }],
+    import_previews: [
+      { entry, path: ["import_components", "model", 0], checkpoint: "first", problem: null },
+      { entry: "import_components.model[1]", path: ["import_components", "model", 1], checkpoint: "second", problem: "missing" },
+    ] };
+  const layout = canvasLayout({ graph, base: SESSION, sessionFile: FILE, components: COMPONENTS, files: undefined, changed: [] });
+
+  expect(layout.nodes.find(({ id }) => id === "model")).toMatchObject({
+    entry: ["import_components", "model", 0], checkpointImport: { checkpoint: "first" },
+  });
+  expect(layout.nodes.find(({ id }) => id === "import:import_components.model[1]")).toMatchObject({
+    label: "import_components.model[1]", checkpointImport: { checkpoint: "second", problem: "missing" },
+  });
+  expect(layout.nodes.some(({ id }) => id === "train")).toBe(true);
+});

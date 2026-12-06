@@ -1,6 +1,8 @@
 import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from naavik.components import (
@@ -21,6 +23,7 @@ from naavik.components.base import (
     _given_prerequisites,
 )
 from naavik.components.config_schema import has_all_defaults
+from naavik.components.execution_graph import ImportPreview
 from naavik.components.edges import (
     Edge,
     EdgeKind,
@@ -140,6 +143,7 @@ class PlanningGaps:
         self.unconfigured: dict[str, str] = {}
         self.bindings: dict[str, list[str]] = {}
         self.problems: list[str] = []
+        self.import_previews: list[ImportPreview] = []
 
 
 @dataclass(frozen=True)
@@ -1146,6 +1150,7 @@ class SessionComponents:
             default_configs: Mapping[str, Mapping] | None = None,
             view: SessionConfigView | None = None,
             gaps: "PlanningGaps | None" = None,
+            import_root: Path | None = None,
     ) -> "ActivationPlan":
         """What `register_from_config(config)` would construct, in the order
         it would, with every check that precedes construction (names,
@@ -1153,20 +1158,22 @@ class SessionComponents:
         `gaps` given: what the session cannot build yet is planned anyway
         and noted there instead of raised (`_plan_activation`).
 
-        A config that imports components (`import_components`) is not
-        planned: imports restore components from checkpoints first, which
-        is construction. `ImportsNotPlanned` says so.
+        Import previews are available with `gaps` and an `import_root`.
+        They read manifests inside that root and use recorded wiring.
         """
         from naavik.session.imports import IMPORT_COMPONENTS_KEY
 
         if view is None:
             view = read_session_config(config, session_type=self.session_type)
         self.role_bindings.validate_config(view.components)
-        if config.get(IMPORT_COMPONENTS_KEY):
+        imports = config.get(IMPORT_COMPONENTS_KEY)
+        if imports and (gaps is None or import_root is None):
             raise ImportsNotPlanned(
                 f"{IMPORT_COMPONENTS_KEY} restores components from checkpoints, "
                 "so its plan is only known when the session is built")
         roots, component_configs = self._configured_roots(view, default_configs)
+        if imports and gaps is not None and import_root is not None:
+            roots = self._preview_imports(imports, roots, component_configs, view, gaps, import_root)
         plan = self._plan_activation(roots, component_configs, gaps=gaps)
         order = self._construction_order(plan, roots)
         return ActivationPlan(tuple(
@@ -1192,12 +1199,26 @@ class SessionComponents:
 
         roots, component_configs = self._configured_roots(view, default_configs)
 
-        # Imported lazily: the imports module uses this one's error types.
-        from naavik.session.imports import (
-            IMPORT_COMPONENTS_KEY,
-            parse_imports,
-            plan_import,
+        from naavik.session.imports import IMPORT_COMPONENTS_KEY, parse_imports, plan_import
+
+        imports = self._plan_imports(
+            parse_imports(config.get(IMPORT_COMPONENTS_KEY)), view, component_configs, plan_import,
         )
+        self._check_overwritten_targets(imports)
+        self._check_binding_consumers(
+            set(component_configs) | set(self.imported), suffixed=True,
+        )
+        if imports:
+            self._restore_imports(imports, component_configs)
+        self._activate_all(roots, component_configs)
+        self._binding_check_pending = True
+        # Validate the whole graph -- requirements, wrapping, companions and
+        # dataflow -- while the session is being built, which with the engine
+        # is in the parent process, instead of when a worker first enters it.
+        self._component_order()
+
+    def _plan_imports(self, specs, view, component_configs, select, previews=None):
+        """Resolve imports in declaration order for restoration or preview."""
         # An `overwritten_dependencies` target is resolved like a dependency,
         # against this session's own instances and what an earlier keyed
         # import brought in (never an `#imported` one by itself); what an
@@ -1207,7 +1228,6 @@ class SessionComponents:
         earlier: dict[str, str] = {}
         earlier_in_namespace: set[str] = set()
         imports = []
-        specs = parse_imports(config.get(IMPORT_COMPONENTS_KEY))
         for index, spec in enumerate(specs):
             # Roles are bound in listing order, each as soon as its import
             # is planned, so a later import's `overwritten_dependencies` can
@@ -1231,27 +1251,59 @@ class SessionComponents:
                     target, own | earlier_in_namespace, earlier,
                 )
 
-            planned = plan_import(spec, self.registry, resolve)
+            try:
+                planned = select(spec, self.registry, resolve)
+                # A clash is reported before the role is bound.
+                next_earlier = self._check_imported_names([*imports, planned], component_configs)
+                self._bind_import_role(planned, view.components)
+            except (KeyError, OSError, ValueError, RuntimeError, TypeError) as error:
+                if previews is None:
+                    raise
+                previews.append(ImportPreview(spec.key, spec.path, spec.checkpoint, f"{spec.key}: {error}"))
+                continue
             imports.append(planned)
-            # A clash is reported before the role is bound: it is the cause
-            # of what binding would otherwise refuse.
-            earlier = self._check_imported_names(imports, component_configs)
+            earlier = next_earlier
             if not planned.spec.legacy:
                 earlier_in_namespace.update(planned.instances)
-            self._bind_import_role(planned, view.components)
+            if previews is not None:
+                previews.append(ImportPreview(spec.key, spec.path, spec.checkpoint))
         self.imported.update(earlier)
-        self._check_overwritten_targets(imports)
-        self._check_binding_consumers(
-            set(component_configs) | set(self.imported), suffixed=True,
-        )
-        if imports:
-            self._restore_imports(imports, component_configs)
-        self._activate_all(roots, component_configs)
-        self._binding_check_pending = True
-        # Validate the whole graph -- requirements, wrapping, companions and
-        # dataflow -- while the session is being built, which with the engine
-        # is in the parent process, instead of when a worker first enters it.
-        self._component_order()
+        return imports
+
+    def _preview_imports(self, raw, roots, component_configs, view, gaps, root):
+        from naavik.session.imports import IMPORT_COMPONENTS_KEY, import_manifest, parse_imports, select_import
+
+        try:
+            specs = parse_imports(raw)
+        except ValueError as error:
+            gaps.import_previews.append(ImportPreview(
+                IMPORT_COMPONENTS_KEY, (IMPORT_COMPONENTS_KEY,), None, str(error),
+            ))
+            return roots
+
+        def select(spec, registry, resolve):
+            path = (root / spec.checkpoint).resolve()
+            if not path.is_relative_to(root) or "${" in spec.checkpoint:
+                raise ValueError("Checkpoint is unavailable in the local repository preview")
+            selected = select_import(spec, import_manifest(spec, str(path)), registry, resolve)
+            self._check_overwritten_targets([selected])
+            for name, record in selected.renamed_records(selected.records).items():
+                component_class = self._restorable_class(name, record)
+                self._check_imported_wiring(name, component_class, record["dependencies"])
+            return selected
+
+        selections = self._plan_imports(specs, view, component_configs, select, gaps.import_previews)
+        overwritten = []
+        for selection in selections:
+            overwritten.extend(selection.overwritten_dependencies.values())
+            for name, record in selection.renamed_records(selection.records).items():
+                component = PlannedComponent(name, self._restorable_class(name, record), None).unparsed_instance()
+                _give_prerequisites(component, {
+                    asked: SimpleNamespace(name=target)
+                    for asked, target in record["dependencies"].items()
+                })
+                self.components[name] = component
+        return [*dict.fromkeys(overwritten), *roots]
 
     def activate_component(
             self,
@@ -1694,6 +1746,13 @@ class SessionComponents:
                 edges=edges,
             )
             for edge in list(edges):
+                if (gaps is not None and gaps.import_previews and is_instance_name(edge.target)
+                        and edge.target not in known):
+                    gaps.unfilled.setdefault(name, {})[edge.asked] = (
+                        f"{edge.asked} points to '{edge.target}', which is unavailable in this preview."
+                    )
+                    edges.remove(edge)
+                    continue
                 try:
                     _, target_class = self._registered_component_class(
                         edge.asked,

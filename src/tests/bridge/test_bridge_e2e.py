@@ -255,3 +255,24 @@ def test_a_hosts_and_the_projects_settings_are_changed_in_a_browser(tmp_path, br
     text = hosts_file.read_text()
     assert "# mine" in text and "gpus: 2" in text and "other-login" in text
     assert "# kept" in project_file.read_text() and "working_tree" in project_file.read_text()
+
+
+def test_checkpoint_imports_and_shared_component_edits_in_the_canvas(bridge_repository):
+    root = bridge_repository
+    (root / "shared-components").mkdir()
+    (root / "shared-components" / "periodic.yaml").write_text(
+        "# Keep this comment\ntimer: {call_every: 5}\n",
+    )
+    (root / "naavik-project.yaml").write_text("code: {}\n")
+    (root / "settings.yaml").write_text(
+        "includes: [shared-components/periodic.yaml]\n"
+        "session_config: {rng_seed: 0, sessions_dir: runs, max_iterations: 2, device: cpu, "
+        "components_package: naavik.components.builtin}\n"
+        "import_components:\n"
+        "  model: {checkpoint: runs/missing, instance_name: teacher}\n",
+    )
+
+    run_flows(root, "component-canvas.spec.ts")
+    assert (root / "shared-components" / "periodic.yaml").read_text() == (
+        "# Keep this comment\ntimer: {call_every: 12}\n"
+    )

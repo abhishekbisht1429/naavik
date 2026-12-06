@@ -61,6 +61,10 @@ export interface FormProps {
   problems: Problem[];
   overrides: Override[];
   selected: Path;
+  /** Confine this form to an entry, optionally using a schema for that entry. */
+  root?: Path;
+  rootSchema?: Schema;
+  showDependencyWiring?: boolean;
   onSelect: (path: Path) => void;
   onOverride: (override: Override) => void;
   onReset: (address: string) => void;
@@ -71,6 +75,8 @@ function isComponentEntry(props: FormProps, path: Path): boolean {
 }
 
 function schemaRootAndPath(props: FormProps, path: Path): [Schema | undefined, Path] {
+  if (props.rootSchema && props.root && startsWith(path, props.root))
+    return [props.rootSchema, path.slice(props.root.length)];
   const found = componentAt(props.components, path);
   if (found) return [props.catalog.schemaOf(found.component.component), found.inside];
   if (path[0] === "session_config") return [props.catalog.sessionConfig, path.slice(1)];
@@ -581,16 +587,24 @@ export function Form(props: FormProps) {
   const path = props.selected;
   const node = nodeAt(props.session, path);
   const format = formatOf(props, path);
-  const crumbs = [
+  const root = props.root ?? [];
+  const crumbs = root.length ? [
+    <Anchor key="root" component="button" size="sm" ff="monospace" onClick={() => props.onSelect(root)}>
+      {addressOf(root)}
+    </Anchor>,
+  ] : [
     <Anchor key="session" component="button" size="sm" onClick={() => props.onSelect([])}>
       session
     </Anchor>,
-    ...path.map((segment, index) => (
-      <Anchor key={index} component="button" size="sm" ff="monospace" onClick={() => props.onSelect(path.slice(0, index + 1))}>
-        {String(segment)}
-      </Anchor>
-    )),
   ];
+  for (const [index, segment] of path.slice(root.length).entries()) {
+    crumbs.push(
+      <Anchor key={index} component="button" size="sm" ff="monospace"
+        onClick={() => props.onSelect(path.slice(0, root.length + index + 1))}>
+        {String(segment)}
+      </Anchor>,
+    );
+  }
   const entry = props.components.find((component) => component.path.join(".") === path.join("."));
   const untyped = entry !== undefined && schemaFor(props, path)?.["x-naavik-untyped"] === true;
   // The whole entry edited as YAML (a component with no declared fields), by its address.
@@ -600,7 +614,7 @@ export function Form(props: FormProps) {
     <Stack aria-label="Form">
       <Breadcrumbs separator="›">{crumbs}</Breadcrumbs>
       {path.length === 0 && <RoleWiring props={props} />}
-      {entry && <DependencyWiring props={props} entry={entry} />}
+      {entry && props.showDependencyWiring !== false && <DependencyWiring props={props} entry={entry} />}
       {untyped && (
         <Untyped asYaml={asYaml} onAsYaml={(on) => setYamlAt(on ? addressOf(path) : null)} />
       )}

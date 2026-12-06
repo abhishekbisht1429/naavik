@@ -35,7 +35,7 @@ from typing import Any
 
 from naavik.config_files import address as addresses
 from naavik.config_files.edits import ConfigEdit, PendingFiles, edited_file_text, resolve
-from naavik.config_files.graph import MISSION, SESSION, read_config_file_graph
+from naavik.config_files.graph import FRAGMENT, OTHER, MISSION, SESSION, read_config_file_graph
 from naavik.config_files.loading import ConfigFileError, ConfigSource, LocalFiles, load_session
 from naavik.launcher import framework
 from naavik.launcher.errors import Item, Location, PlanError, Problem, ProblemKind
@@ -346,6 +346,63 @@ def save_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None
     return tuple(ConfigSource(file, sha256, None) for file, sha256 in written.items())
 
 
+@dataclass(frozen=True)
+class SharedComponentEditPlan:
+    """The new text and checks for one declaration in its own fragment."""
+
+    text: bytes
+    sha256: str
+    problems: tuple[Problem, ...]
+    checks: dict[str, tuple[str, ...]]
+
+    @property
+    def saveable(self) -> bool:
+        return not self.problems and not any(self.checks.values())
+
+
+def plan_shared_component_edit(
+        edit: ConfigEdit, instance: str, *, root: str | os.PathLike,
+        check_component: Callable[[str, Mapping], Sequence[str]],
+        session_type: str, reader=None, check_sessions: SessionsCheck = check_in_this_process,
+) -> SharedComponentEditPlan:
+    """Plan an edit to a component defined by a fragment, checking its users."""
+    from naavik.components.config import parse_session_config
+    from naavik.config_files.edits import resolve_or_refuse
+    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
+
+    reader = reader or LocalFiles()
+    graph = _Repository(root, REPOSITORY_KINDS, reader)
+    path = os.path.realpath(edit.base_file)
+    if not graph.is_shared_fragment(path) or edit.includes:
+        raise PlanError([Problem("Select a shared component in its defining file.")])
+    expected = next((source.sha256 for source in edit.sources if source.path == path), None)
+    if expected is None:
+        raise PlanError([Problem("The edit must include the shared file's original hash.")])
+
+    base = resolve_or_refuse(ConfigEdit(path, edit.sources), reader=reader, owned=())
+    resolved = resolve_or_refuse(edit, reader=reader, owned=())
+    own = _own_part(path, reader)
+    entry = framework.find_entry_path(own, instance)
+    if (entry is None or not framework.is_listed_component(own, instance)
+            or framework.find_entry_path(base.session, instance) != entry
+            or framework.find_entry_path(resolved.session, instance) != entry
+            or _without_entry(base.session, entry) != _without_entry(resolved.session, entry)):
+        raise PlanError([Problem(f"Edit only the component '{instance}' defined in this file.")])
+    data = edited_file_text(edit, path, reader=reader)
+    try:
+        selected = parse_session_config(
+            framework.with_entry({}, instance, framework.component_entry_of(resolved.session, instance)),
+            session_type=session_type,
+        ).components[instance]
+        messages = check_component(framework.registered_name_of(instance), selected.config)
+    except (TypeError, ValueError) as error:
+        messages = (str(error),)
+    problems = tuple(Problem(message, ProblemKind.INVALID_VALUE, Location(file=path, path=entry))
+                     for message in messages)
+    users = graph.affected_by(path, (SESSION,), component=instance)
+    return SharedComponentEditPlan(data, expected, problems, _checks(users, {path: data}, reader, check_sessions))
+
+
 class _Repository:
     """The config file graph of the repository at `root`, asked and
     answering by full path (the graph names files relative to its root)."""
@@ -362,6 +419,29 @@ class _Repository:
         named = os.path.relpath(os.path.realpath(path), self.root)
         return [os.path.join(self.root, item.path)
                 for item in self._graph.affected_by(named, component=component) if item.kind in kinds]
+
+
+    def is_shared_fragment(self, path: str) -> bool:
+        from pathlib import PurePosixPath
+
+        from naavik.config_files.campaigns import campaign_folder, campaign_of, in_shared_components
+        from naavik.config_files.new_files import project_layout
+
+        named = os.path.relpath(path, self.root)
+        file = self._graph.file(named)
+        if file is None or file.problem:
+            return False
+        if file.kind == FRAGMENT:
+            return True
+        if file.kind != OTHER:
+            return False
+        layout = project_layout(self.root)
+        if in_shared_components(named, layout):
+            return True
+        campaign = campaign_of(named, layout)
+        return campaign is not None and PurePosixPath(named).is_relative_to(
+            PurePosixPath(campaign_folder(layout, campaign)) / layout.shared_components,
+        )
 
 
 class _Refused(Exception):
