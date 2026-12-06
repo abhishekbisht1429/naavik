@@ -8,6 +8,7 @@ from naavik.components.naming import parse_instance_name
 from naavik.util import CaptureInitMeta, context_entry, context_exit
 
 if TYPE_CHECKING:
+    from naavik.components.optional import OptionalDistribution
     from naavik.session.base import Session
 
 
@@ -192,6 +193,11 @@ class Component(ABC, metaclass=ComponentMeta):
     leaving one out of a rank is what deadlocks a collective, while running
     a rank-zero-only component everywhere merely duplicates its work.
     """
+
+    optional_distributions: ClassVar[tuple["OptionalDistribution", ...]] = ()
+    """Python distributions it needs that naavik does not install with itself
+    (`naavik.components.optional`); `validate` checks the environment a
+    mission builds has them."""
 
     declared_reads: ClassVar[tuple[str, ...]] = ()
     """`iteration_context` keys this component reads; set by `@reads`."""

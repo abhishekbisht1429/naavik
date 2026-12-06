@@ -274,6 +274,7 @@ const ANALYSED: Model<"SummaryView"> = {
 
 function answerAnalyses(asked: URL[]) {
   return (url: URL) => {
+    if (url.pathname === "/api/v1/missions" && url.searchParams.get("active") === "true") return json(NO_ANALYSES);
     if (url.pathname === "/api/v1/missions") {
       asked.push(url);
       return json({ ...NO_ANALYSES, items: [{ mission: "eval-1" }] });
@@ -382,12 +383,28 @@ test("an analysis run after its training says each checkpoint is chosen when its
   expect((last?.body as { mission: Mission }).mission).not.toHaveProperty("after");
 });
 
-test("an analysis not ended yet (one run after the mission waits for it) is named, its results placed when it ends", async () => {
+test("an analysis not ended yet (one run after the mission waits for it) is named, looked up on its host", async () => {
   const answer = answerAnalyses([]);
-  await listedGrid((url) => (url.pathname === "/api/v1/missions"
-    ? json({ ...NO_ANALYSES, items: [{ mission: "eval-1", active: false }, { mission: "eval-2", active: true }] })
-    : answer(url)));
+  // As the bridge lists them: `active` is known only to a listing that looks on the hosts.
+  await listedGrid((url) => {
+    if (url.pathname !== "/api/v1/missions") return answer(url);
+    return url.searchParams.get("active") === "true"
+      ? json({ ...NO_ANALYSES, items: [{ mission: "eval-2", active: true }] })
+      : json({ ...NO_ANALYSES, items: [{ mission: "eval-1", active: null }, { mission: "eval-2", active: null }] });
+  });
   const pending = await screen.findByLabelText("Analyses not ended");
   expect(within(pending).getByRole("link", { name: "eval-2" }).getAttribute("href")).toBe("/missions/eval-2");
   expect(within(pending).queryByRole("link", { name: "eval-1" })).toBeNull();
+});
+
+test("a mission no analysis analyses is not looked up on its host", async () => {
+  const asked: URL[] = [];
+  await listedGrid((url) => {
+    if (url.pathname !== "/api/v1/missions") return undefined;
+    asked.push(url);
+    return json(NO_ANALYSES);
+  });
+  await screen.findByText("No analysis mission analyses its checkpoints yet.");
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.some((url) => url.searchParams.get("active") === "true")).toBe(false);
 });

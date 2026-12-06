@@ -12,14 +12,20 @@ it is written in, it is read here.
 
 from __future__ import annotations
 
+import os
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from naavik.reporting.events import Point
+from naavik.events import Cursor
+from naavik.reporting.events import REMEMBERED_POINTS, Point
 from naavik.session.session_events import SESSION_EVENTS_FILE, session_event_store
 
 #: The event `metrics_recorder` emits (`SessionMetrics`).
 METRICS_EVENT = "session.metrics"
+#: How many events one read of the store asks for.
+_BATCH = 1000
 
 
 @dataclass
@@ -47,50 +53,112 @@ def _tagged(data: dict) -> list[tuple[str, float]]:
     return [(tag, float(value)) for tag, value in pairs if value is not None]
 
 
+@dataclass
+class _Folded:
+    """A session's `session.metrics` events read so far, and where reading
+    stopped (`cursor`): what a later read continues from."""
+
+    cursor: Cursor | None = None
+    by_step: dict[str, dict[int, Point]] = field(default_factory=dict)
+    written_by: dict[str, dict[int, int]] = field(default_factory=dict)
+    rewritten: dict[str, int] = field(default_factory=dict)
+    launches: dict[int, tuple[float, int]] = field(default_factory=dict)
+    problems: list[str] = field(default_factory=list)
+
+    @property
+    def points(self) -> int:
+        return sum(len(points) for points in self.by_step.values())
+
+    def add(self, event) -> None:
+        try:
+            step = int(event.data["iteration"])
+            pairs = _tagged(event.data)
+            wall_time = datetime.fromisoformat(event.time).timestamp()
+        except (KeyError, TypeError, ValueError) as error:
+            self.problems.append(f"{SESSION_EVENTS_FILE}: a {METRICS_EVENT} event (seq {event.seq}) "
+                                 f"cannot be read ({error!r}); left out")
+            return
+        first, count = self.launches.get(event.epoch, (wall_time, 0))
+        self.launches[event.epoch] = (first, count + len(pairs))
+        for tag, value in pairs:
+            writers = self.written_by.setdefault(tag, {})
+            previous = writers.get(step)
+            if previous == event.epoch:
+                self.problems.append(f"{SESSION_EVENTS_FILE}: {tag} is recorded twice at step {step} "
+                                     "by one writer; the later value is used")
+            elif previous is not None:
+                self.rewritten[tag] = self.rewritten.get(tag, 0) + 1
+            writers[step] = event.epoch
+            self.by_step.setdefault(tag, {})[step] = Point(step=step, value=value, wall_time=wall_time)
+
+
+#: Sessions read before, by directory, newest read last; together they
+#: remember at most `REMEMBERED_POINTS` points (a session with none counts
+#: as one), the sessions read longest ago forgotten first.
+_remembered: OrderedDict[str, _Folded] = OrderedDict()
+_remembered_points = 0
+_remembering = threading.Lock()
+
+
+def _weight(folded: _Folded) -> int:
+    return max(folded.points, 1)
+
+
+def _recall(key: str) -> _Folded | None:
+    global _remembered_points
+    with _remembering:
+        folded = _remembered.pop(key, None)
+        if folded is not None:
+            _remembered_points -= _weight(folded)
+        return folded
+
+
+def _remember(key: str, folded: _Folded) -> None:
+    global _remembered_points
+    with _remembering:
+        if (old := _remembered.pop(key, None)) is not None:    # read meanwhile by another caller
+            _remembered_points -= _weight(old)
+        if _weight(folded) <= REMEMBERED_POINTS:
+            _remembered[key] = folded
+            _remembered_points += _weight(folded)
+        while _remembered_points > REMEMBERED_POINTS:
+            _, forgotten = _remembered.popitem(last=False)
+            _remembered_points -= _weight(forgotten)
+
+
 def event_store_metrics(session_dir: str) -> EventStoreMetrics | None:
     """The metrics the session's events recorded; None when they recorded
-    none (no store, or no `session.metrics` in it)."""
-    problems: list[str] = []
+    none (no store, or no `session.metrics` in it).
+
+    Only `session.metrics` events are decoded. A session read before
+    continues from where that read stopped: only what was appended since is
+    read, unless the store was replaced (another file) or no longer has
+    that place, when it is read again from the start."""
+    key = os.path.abspath(session_dir)
+    warnings: list[str] = []
     # A warning starts with the store's file; said here by its name in the session.
-    store = session_event_store(session_dir, on_warning=lambda message: problems.append(
+    store = session_event_store(session_dir, on_warning=lambda message: warnings.append(
         f"{SESSION_EVENTS_FILE}: {message.split(': ', 1)[-1]}"))
-    by_step: dict[str, dict[int, Point]] = {}
-    written_by: dict[str, dict[int, int]] = {}
-    rewritten: dict[str, int] = {}
-    launches: dict[int, tuple[float, int]] = {}
-    cursor = None
+    folded = _recall(key)
+    if folded is None or folded.cursor is None or folded.cursor.identity != store.identity():
+        folded = _Folded()
     while True:
-        result = store.read(cursor, 1000)
-        cursor = result.cursor
+        result = store.read(folded.cursor, _BATCH, types=(METRICS_EVENT,))
+        if result.reset:
+            folded, warnings[:] = _Folded(), []
+            continue
+        folded.cursor = result.cursor
         if not result.events:
             break
         for event in result.events:
-            if event.type != METRICS_EVENT:
-                continue
-            try:
-                step = int(event.data["iteration"])
-                pairs = _tagged(event.data)
-                wall_time = datetime.fromisoformat(event.time).timestamp()
-            except (KeyError, TypeError, ValueError) as error:
-                problems.append(f"{SESSION_EVENTS_FILE}: a {METRICS_EVENT} event (seq {event.seq}) "
-                                f"cannot be read ({error!r}); left out")
-                continue
-            first, count = launches.get(event.epoch, (wall_time, 0))
-            launches[event.epoch] = (first, count + len(pairs))
-            for tag, value in pairs:
-                writers = written_by.setdefault(tag, {})
-                previous = writers.get(step)
-                if previous == event.epoch:
-                    problems.append(f"{SESSION_EVENTS_FILE}: {tag} is recorded twice at step {step} "
-                                    "by one writer; the later value is used")
-                elif previous is not None:
-                    rewritten[tag] = rewritten.get(tag, 0) + 1
-                writers[step] = event.epoch
-                by_step.setdefault(tag, {})[step] = Point(step=step, value=value, wall_time=wall_time)
-    if not by_step:
+            folded.add(event)
+    folded.problems.extend(warnings)
+    _remember(key, folded)
+    if not folded.by_step:
         return None
-    scalars = {tag: [points[step] for step in sorted(points)] for tag, points in sorted(by_step.items())}
-    return EventStoreMetrics(scalars=scalars, rewritten=rewritten, launches=launches, problems=problems)
+    scalars = {tag: [points[step] for step in sorted(points)] for tag, points in sorted(folded.by_step.items())}
+    return EventStoreMetrics(scalars=scalars, rewritten=dict(folded.rewritten), launches=dict(folded.launches),
+                             problems=list(folded.problems))
 
 
 __all__ = ["EventStoreMetrics", "METRICS_EVENT", "event_store_metrics"]

@@ -37,7 +37,7 @@ import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Collection, Iterable
 
 from naavik.events.byte_sources import ByteSource, LocalByteSource
 from naavik.events.file_formats import EVENT_FILE_FORMATS, JSON_LINES, EventFileFormat, recognised_format
@@ -116,14 +116,17 @@ class EventStore(ABC):
     # The readers' side (dequeue, each from its own cursor).
 
     def read(self, since: Cursor | None = None, limit: int = 1000,
-             timeout: float = 0.0) -> ReadResult:
+             timeout: float = 0.0, types: Collection[str] | None = None) -> ReadResult:
         """Up to `limit` events after `since` (from the earliest kept when
         None); never a partly written one. With `timeout`, waits up to that
-        many seconds for events when there are none yet."""
+        many seconds for events when there are none yet. `types`: only
+        events of these types (exact names); the cursor still passes the
+        others, and no events means none of them are left."""
         deadline = time.monotonic() + timeout
+        wanted = None if types is None else frozenset(types)
         with self._lock:
             while True:
-                result = self._read(since, limit)
+                result = self._read(since, limit) if wanted is None else self._read_of_types(since, limit, wanted)
                 remaining = deadline - time.monotonic()
                 if result.events or result.reset or remaining <= 0:
                     return result
@@ -163,6 +166,17 @@ class EventStore(ABC):
 
     @abstractmethod
     def _read(self, since: Cursor | None, limit: int) -> ReadResult: ...
+
+    def _read_of_types(self, since: Cursor | None, limit: int, types: frozenset[str]) -> ReadResult:
+        """`_read`, keeping only events of `types`; reads on past what has
+        none of them, so no events means the end. A store that can skip
+        events without reading them overrides it."""
+        while True:
+            result = self._read(since, limit)
+            kept = [event for event in result.events if event.type in types]
+            if kept or result.reset or not result.events:
+                return replace(result, events=kept)
+            since = result.cursor
 
     @abstractmethod
     def _identity(self) -> str: ...
@@ -394,7 +408,10 @@ class FileStore(EventStore):
                 self._warn(f"{self.source}: skipping the corrupt event at byte {offset} ({error})")
             return None
 
-    def _read(self, since: Cursor | None, limit: int) -> ReadResult:
+    def _read_of_types(self, since: Cursor | None, limit: int, types: frozenset[str]) -> ReadResult:
+        return self._read(since, limit, types)
+
+    def _read(self, since: Cursor | None, limit: int, types: frozenset[str] | None = None) -> ReadResult:
         hint = since.position if since is not None else 0
         found = self.source.stat_and_read(hint, self._CHUNK)
         if found is None:
@@ -404,19 +421,32 @@ class FileStore(EventStore):
         start, floor = records, (since.seq if since is not None else 0)
         if since is not None and since.identity == identity and records < since.position <= size:
             start, floor = since.position, None       # the hint is exact
+        # Whether the place asked for is gone (`reset`) is told by the first
+        # event after it, of any type: so while finding it by seq, every
+        # record is decoded; otherwise records surely of other types are
+        # passed without decoding them.
+        finding = since is not None and floor is not None
+        possibly_wanted = (self._file_format().type_prefilter(types)
+                           if types is not None and not finding else None)
         first = data[start - hint:] if hint <= start <= hint + len(data) else None
         events: list[Event] = []
+        first_after: int | None = None
         position = start
         for offset, end, line in self._lines(start, first, size):
             position = end
+            if possibly_wanted is not None and not possibly_wanted(line):
+                continue
             event = self._parse(offset, line)
             if event is None or (floor is not None and event.seq <= floor):
+                continue
+            if first_after is None:
+                first_after = event.seq
+            if types is not None and event.type not in types:
                 continue
             events.append(event)
             if len(events) >= limit:
                 break
-        reset = bool(since is not None and floor is not None and events
-                     and events[0].seq > since.seq + 1)
+        reset = bool(finding and first_after is not None and first_after > since.seq + 1)
         if events:
             last = events[-1]
             cursor = Cursor(identity, last.epoch, last.seq, position)

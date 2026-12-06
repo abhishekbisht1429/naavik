@@ -157,3 +157,39 @@ def test_text_output_is_read_only_and_never_closes(tmp_path):
     with pytest.raises(RuntimeError, match="before resume_point"):
         store.append([])
     assert store.closed() is None
+
+
+def test_a_corrupt_event_is_said_by_a_read_of_other_types(tmp_path):
+    path = tmp_path / "events.jsonl"
+    _write(events.FileStore(path), 2)
+    lines = path.read_bytes().split(b"\n")
+    lines[1] = lines[1][:10]                        # the first step, cut short
+    path.write_bytes(b"\n".join(lines))
+    warnings = []
+
+    collected = read_all_of(events.FileStore(path, on_warning=warnings.append), {"writer.closed"})
+    assert types_of(collected) == ["writer.closed"]
+    assert len(warnings) == 1 and "corrupt" in warnings[0]
+
+
+def test_a_read_of_some_types_in_a_replaced_file_finds_its_place_without_a_reset(tmp_path):
+    path = tmp_path / "events.jsonl"
+    _write(events.FileStore(path), 4)
+    first = events.FileStore(path).read(None, limit=2)
+
+    copy = tmp_path / "copy.jsonl"
+    shutil.copy(path, copy)
+    os.replace(copy, path)                          # a new file (as a fetch does)
+    result = events.FileStore(path).read(first.cursor, types={"writer.closed"})
+    assert types_of(result.events) == ["writer.closed"]
+    assert result.reset is False
+
+
+def read_all_of(store, types):
+    collected, cursor = [], None
+    while True:
+        result = store.read(cursor, 1000, types=types)
+        collected.extend(result.events)
+        cursor = result.cursor
+        if not result.events:
+            return collected

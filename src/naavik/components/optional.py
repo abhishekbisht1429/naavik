@@ -21,6 +21,20 @@ VISION_DATASETS = OptionalPackage(
     extra="vision",
 )
 
+class OptionalDistribution(NamedTuple):
+    """A Python distribution naavik does not install with itself, which a
+    component needs to run: the component declares it
+    (`Component.optional_distributions`), so `validate` refuses a mission
+    whose built environment would not have it."""
+
+    #: Its name, as a requirements file pins it.
+    name: str
+    #: naavik's extra that brings it (`naavik[<extra>]`).
+    extra: str
+
+
+TENSORBOARD = OptionalDistribution(name="tensorboard", extra="tensorboard")
+
 #: Said when TensorBoard files cannot be written or read: the `tensorboard`
 #: resource, `tensorboard_summaries` and reading such files in reports need it.
 TENSORBOARD_MISSING = "tensorboard is not installed (pip install 'naavik[tensorboard]')"

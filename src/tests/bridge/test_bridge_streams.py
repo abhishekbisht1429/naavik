@@ -89,6 +89,14 @@ def test_a_stream_keeps_only_the_types_asked_for(launched, api, session):
         "writer.opened"]
 
 
+def test_a_stream_of_whole_type_names_keeps_only_them_and_ends(launched, api, session):
+    batch_dir, *_ = launched
+    path = experiment_path(batch_dir, "events")
+    assert types_of(read(api, path, types="mission.submitted, writer.opened")) == [
+        "writer.opened", "mission.submitted"]
+    assert types_of(read(api, path, types="no.such")) == []
+
+
 def test_a_followed_stream_sends_what_is_written_while_it_is_open(launched, api, session,
                                                                  monkeypatch):
     monkeypatch.setattr(routing, "STREAM_WAIT", 0.2)

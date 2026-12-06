@@ -171,7 +171,7 @@ def evaluate_batch(sha, manifest, managed, tasks, repository, profile):
     """The `code_facts` port of `compile_plan`: check every task (name,
     config) with the code of commit `sha`, and collect its data
     requirements."""
-    from naavik.launcher.compile.compiler import CodeFacts, TaskRequirement
+    from naavik.launcher.compile.compiler import CodeFacts, TaskDistribution, TaskRequirement
 
     result = CodeFacts()
     tree, interpreter, env = _tree_environment(sha, manifest, repository, profile)
@@ -208,4 +208,7 @@ def evaluate_batch(sha, manifest, managed, tasks, repository, profile):
             TaskRequirement(item["session"], item["component"], item["class"],
                             item["requirement"], item["path"], item["location"])
             for item in outcome.get("requirements", []))
+        result.distributions[name] = tuple(
+            TaskDistribution(item["session"], item["component"], item["name"], item["extra"])
+            for item in outcome.get("distributions", []))
     return result

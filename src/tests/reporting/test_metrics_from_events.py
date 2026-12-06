@@ -115,3 +115,41 @@ def test_a_session_with_neither_events_nor_tensorboard_files_has_no_metrics(tmp_
     session = _only_session(tmp_path)
     assert session.scalars == {}
     assert "no TensorBoard event files" in session.problems
+
+
+def test_a_session_read_again_has_the_metrics_recorded_since(tmp_path):
+    session_dir = _session_dir(tmp_path)
+    _record(session_dir, _metrics(1, 3.0))
+    assert [point.step for point in _only_session(tmp_path).scalars["optimizer/last_loss"]] == [1]
+
+    _record(session_dir, _metrics(2, 2.0), _metrics(3, 1.0))          # a resume, appended
+    session = _only_session(tmp_path)
+    assert [(point.step, point.value) for point in session.scalars["optimizer/last_loss"]] == [
+        (1, 3.0), (2, 2.0), (3, 1.0)]
+    assert session.problems == []
+
+
+def test_a_replaced_event_file_is_read_again_from_its_start(tmp_path):
+    session_dir = _session_dir(tmp_path)
+    _record(session_dir, _metrics(1, 3.0), _metrics(2, 2.0))
+    _only_session(tmp_path)
+
+    other = tmp_path / "other"
+    other.mkdir()
+    _record(other, _metrics(5, 0.5))
+    (other / SESSION_EVENTS_FILE).replace(session_dir / SESSION_EVENTS_FILE)   # e.g. fetched again
+    assert [(point.step, point.value) for point in _only_session(tmp_path).scalars["optimizer/last_loss"]] == [(5, 0.5)]
+
+
+def test_a_damaged_event_is_still_said_when_the_session_is_read_again(tmp_path):
+    session_dir = _session_dir(tmp_path)
+    _record(session_dir, _metrics(1, 3.0), _metrics(2, 2.0))
+    lines = (session_dir / SESSION_EVENTS_FILE).read_bytes().split(b"\n")
+    lines[2] = lines[2][:10]
+    (session_dir / SESSION_EVENTS_FILE).write_bytes(b"\n".join(lines))
+    _only_session(tmp_path)
+
+    session = _only_session(tmp_path)
+    assert [point.step for point in session.scalars["optimizer/last_loss"]] == [1]
+    assert sum(problem.startswith(f"{SESSION_EVENTS_FILE}: skipping the corrupt event")
+               for problem in session.problems) == 1

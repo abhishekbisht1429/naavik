@@ -6,9 +6,12 @@ Run by `validate`, `render`, and `launch` in a separate process whose
 so the code checked is the code that will run. INPUT is JSON `{"tasks":
 [{"name", "config"}]}` (a task's config file: `{"sessions": [...]}`);
 OUTPUT receives `{"framework": {...}, "tasks": {name: {"problems": [...],
-"notes": [...], "requirements": [...]}}}`, a requirement being the data a
-planned component declares (`naavik.data`): `{"session",
-"component", "class", "requirement", "path", "location"}`. Output goes to
+"notes": [...], "requirements": [...], "distributions": [...]}}}`, a
+requirement being the data a planned component declares (`naavik.data`):
+`{"session", "component", "class", "requirement", "path", "location"}`; a
+distribution, an optional Python distribution one needs
+(`Component.optional_distributions`): `{"session", "component", "name",
+"extra"}`. Output goes to
 a file: what the project's imports print cannot corrupt it.
 """
 
@@ -24,7 +27,7 @@ def evaluate(tasks: list[dict]) -> dict:
 
     results = {}
     for task in tasks:
-        problems, notes, requirements = [], [], []
+        problems, notes, requirements, distributions = [], [], [], []
         sessions = (task.get("config") or {}).get("sessions") or []
         for index, session in enumerate(sessions):
             where = f"session {index}: " if len(sessions) > 1 else ""
@@ -36,8 +39,12 @@ def evaluate(tasks: list[dict]) -> dict:
             found, data_problems = _requirements(check.components, index)
             requirements += found
             problems += [where + problem for problem in data_problems]
+            distributions += [{"session": index, "component": planned.name, "name": needed.name,
+                               "extra": needed.extra}
+                              for planned in check.components
+                              for needed in planned.component_class.optional_distributions]
         results[task["name"]] = {"problems": problems, "notes": notes,
-                                 "requirements": requirements}
+                                 "requirements": requirements, "distributions": distributions}
     return {"framework": framework_facts(), "tasks": results}
 
 

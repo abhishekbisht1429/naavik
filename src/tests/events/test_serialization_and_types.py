@@ -94,3 +94,10 @@ def test_the_events_package_imports_no_other_naavik_module():
             for name in names:
                 if name == "naavik" or name.startswith("naavik."):
                     assert name.startswith("naavik.events"), f"{path.name} imports {name}"
+
+
+def test_type_patterns_that_are_all_whole_names_can_be_skipped_by_the_store():
+    assert events.whole_type_names(["session.metrics", "checkpoint.saved"]) == {"session.metrics", "checkpoint.saved"}
+    assert events.whole_type_names(["session.metrics", "checkpoint.*"]) is None
+    assert events.whole_type_names(["run.[sf]*"]) is None
+    assert events.whole_type_names([]) is None and events.whole_type_names(None) is None

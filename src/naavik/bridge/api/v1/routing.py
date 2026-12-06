@@ -241,6 +241,14 @@ class Following:
         self.types = [item.strip() for item in types.split(",") if item.strip()] if types else None
         self.follow = follow
 
+    @property
+    def whole_types(self) -> frozenset[str] | None:
+        """`types` when each is a whole name: the store then skips the
+        others itself (`naavik.events.whole_type_names`)."""
+        from naavik.events import whole_type_names
+
+        return whole_type_names(self.types)
+
     def keeps(self, event) -> bool:
         return self.types is None or any(fnmatch.fnmatchcase(event.type, pattern)
                                          for pattern in self.types)
@@ -269,7 +277,7 @@ async def _messages(request: Request, stream: StreamFrom, following: Following):
     while not await request.is_disconnected():
         try:
             result = await run_in_threadpool(store.read, cursor, STREAM_BATCH,
-                                             STREAM_WAIT if following.follow else 0.0)
+                                             STREAM_WAIT if following.follow else 0.0, following.whole_types)
         except Exception as error:      # the response has started: said in the stream
             status, code, message, problems = domain_error(error)
             yield _message("error", {"status": status, **error_body(code, message, problems)})

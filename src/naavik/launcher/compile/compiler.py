@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping
 import dataclasses
 import itertools
 import json
+import re
 import shlex
 import tomllib
 from datetime import datetime, timezone
@@ -19,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import yaml
+from packaging.utils import canonicalize_name
 
 from naavik.config_files import (
     SESSIONS_KEY,
@@ -110,6 +112,19 @@ class TaskRequirement:
     location: str
 
 
+@dataclass(frozen=True)
+class TaskDistribution:
+    """An optional Python distribution one component of one task needs
+    (`Component.optional_distributions`)."""
+
+    session: int
+    component: str
+    #: As a requirements file pins it.
+    name: str
+    #: naavik's extra that brings it.
+    extra: str
+
+
 @dataclass
 class CodeFacts:
     """The answer of the `code_facts` port of `compile_plan`."""
@@ -119,6 +134,8 @@ class CodeFacts:
     notes: list[str] = field(default_factory=list)
     #: Task name -> its data requirements.
     requirements: dict[str, tuple[TaskRequirement, ...]] = field(default_factory=dict)
+    #: Task name -> the optional distributions its components need.
+    distributions: dict[str, tuple[TaskDistribution, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -512,6 +529,8 @@ def compile_plan(
         facts_found = code_facts(sha, manifest, bool(environment["managed"]), checked)
         for problem in facts_found.problems:
             problems.add(problem)
+        _check_distributions(facts_found.distributions, environment, requirements, conda_packages,
+                             manifest, profile, problems, notes)
         problems.raise_if_any()
 
     sessions = [session for _, _, _, _, session, *_ in tasks_raw]
@@ -830,6 +849,39 @@ def _framework_expectation(manifest, requirements, managed, problems) -> dict:
         return {"location": "environment", "distribution": None}
     version = pins[0].version if pins and managed else None
     return {"location": "environment", "distribution": version}
+
+
+def _check_distributions(needed: dict[str, tuple[TaskDistribution, ...]], environment, requirements,
+                         conda_packages, manifest, profile, problems, notes) -> None:
+    """Refuse tasks whose components need an optional distribution the
+    environment built for them would not install (only its requirements
+    file's pins are installed, and its conda packages); an existing
+    environment's are not known here, so that is said."""
+    by_distribution: dict[TaskDistribution, list[str]] = {}
+    for task, found in needed.items():
+        for item in found:
+            by_distribution.setdefault(dataclasses.replace(item, session=0), []).append(task)
+    if not by_distribution:
+        return
+    installed = {pin.name for pin in requirements.pins} if requirements is not None else set()
+    installed |= {_conda_name(spec) for spec in conda_packages}
+    for item, tasks in by_distribution.items():
+        users = (f"{item.component} of task {tasks[0]}" if len(tasks) == 1
+                 else f"{item.component} of {len(tasks)} tasks (first: {tasks[0]})")
+        if not environment["managed"]:
+            notes.append(f"{users} needs the Python distribution '{item.name}': host '{profile.name}' uses an "
+                         "existing environment, which is not checked for it")
+        elif requirements is not None and canonicalize_name(item.name) not in installed:
+            problems.add(
+                f"{users} needs the Python distribution '{item.name}', which the environment built for it "
+                f"would not have: python_packages.requirements_file '{manifest.requirements}' does not pin it. "
+                f"Depend on naavik[{item.extra}] in pyproject.toml, then run: {COMMAND}")
+
+
+def _conda_name(spec: str) -> str:
+    """The package a conda spec names (`conda-forge::tensorboard>=2.15`)."""
+    name = spec.split("::")[-1].strip()
+    return canonicalize_name(re.split(r"[\s=<>!~\[]", name, maxsplit=1)[0])
 
 
 def _conda_packages(manifest, profile, managed, problems, notes) -> tuple[str, ...]:

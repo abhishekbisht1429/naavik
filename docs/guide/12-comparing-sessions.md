@@ -32,6 +32,12 @@ only its events have is added and listed in its problems. TensorBoard files
 are read only where `tensorboard` is installed (`naavik[tensorboard]`);
 elsewhere the session's problems say they were not read.
 
+A long session's `events.jsonl` is mostly progress and log messages; only
+its `session.metrics` events are decoded, and a session read before (the
+bridge, a comparison asked again) reads only what was appended since. Both
+kinds of reading are remembered up to two million points, those read
+longest ago forgotten first.
+
 ## A first report
 
 ```bash

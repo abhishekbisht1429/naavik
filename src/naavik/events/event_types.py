@@ -89,6 +89,16 @@ def event_types() -> dict[str, EventTypeInfo]:
     return dict(_REGISTRY)
 
 
+def whole_type_names(patterns) -> frozenset[str] | None:
+    """`patterns` (shell patterns over type names, as `naavik events --type`
+    takes them) when each is a whole name, with no `*`, `?` or `[`: a store
+    then skips the other events itself (`EventStore.read(types=)`). None
+    when any is a pattern, or there are none."""
+    if not patterns or any(char in pattern for pattern in patterns for char in "*?["):
+        return None
+    return frozenset(patterns)
+
+
 def decode(event) -> Any | None:
     """`event`'s data as its type's dataclass; None for a type this process
     does not know. Unknown fields are ignored; fields added since the event
@@ -179,4 +189,4 @@ class OutputText:
 
 __all__ = ["Delivery", "EventTypeInfo", "LOG_MESSAGE_ORIGINS", "WriterAbandoned", "WriterClosed", "WriterConflicting",
            "WriterOpened", "LogMessage", "StoreRepaired", "OutputText", "decode", "event_type",
-           "event_types", "type_info"]
+           "event_types", "type_info", "whole_type_names"]

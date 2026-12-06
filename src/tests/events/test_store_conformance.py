@@ -196,3 +196,32 @@ def test_a_memory_store_beyond_its_retention_says_so():
     assert result.reset is True
     assert result.events[0].seq == store.earliest() == 10
     assert store.guarantees.retention == 3
+
+
+def _read_of_types(store, types, cursor=None, limit=1000):
+    collected = []
+    while True:
+        result = store.read(cursor, limit, types=types)
+        collected.extend(result.events)
+        cursor = result.cursor
+        if not result.events:
+            return collected, cursor
+
+
+def test_a_read_of_some_types_gives_only_them_in_order(make_store):
+    _write(make_store(), 5)
+
+    collected, _ = _read_of_types(make_store(), {"test.step"}, limit=2)
+    assert types_of(collected) == ["test.step"] * 5
+    assert [events.decode(event).index for event in collected] == list(range(5))
+
+
+def test_a_read_of_some_types_passes_the_others_and_continues(make_store):
+    _write(make_store(), 3)
+    first, cursor = _read_of_types(make_store(), {"test.absent"})
+    assert first == []
+    assert make_store().read(cursor).events == []          # it reached the end
+
+    _write(make_store(), 2)
+    later, _ = _read_of_types(make_store(), {"test.step", "writer.closed"}, cursor)
+    assert types_of(later) == ["test.step", "test.step", "writer.closed"]

@@ -33,7 +33,7 @@ from naavik.components.config_schema import (
     positive_every,
 )
 from naavik.components.json_schema import Description, Minimum
-from naavik.components.optional import TENSORBOARD_MISSING, tensorboard_installed
+from naavik.components.optional import TENSORBOARD, TENSORBOARD_MISSING, tensorboard_installed
 
 if TYPE_CHECKING:
     from naavik.session import Session, TrainingSession
@@ -244,6 +244,7 @@ class Tensorboard(Resource):
     unless `serve: false`."""
 
     config_schema = TensorboardConfig
+    optional_distributions = (TENSORBOARD,)
 
     def __init__(self, config: dict):
         parse_component_config(type(self), config)

@@ -16,7 +16,7 @@ from naavik.events.event import (
 )
 from naavik.events.event_types import (
     Delivery, EventTypeInfo, WriterAbandoned, WriterClosed, WriterConflicting, WriterOpened,
-    LogMessage, StoreRepaired, OutputText, decode, event_type, event_types, type_info,
+    LogMessage, StoreRepaired, OutputText, decode, event_type, event_types, type_info, whole_type_names,
 )
 from naavik.events.byte_sources import ByteSource, LocalByteSource
 from naavik.events.writer import EventWriter
@@ -34,5 +34,5 @@ __all__ = [
     "WriterConflicting", "WriterOpened", "LogMessage", "StoreRepaired", "MemoryStore",
     "OutputText", "RECORDED", "ReadOnlyStore", "ReadResult", "ResumePoint", "Snapshot",
     "Subscription", "TeeStore", "TextOutputStore", "decode", "event_type", "event_types",
-    "type_info",
+    "type_info", "whole_type_names",
 ]

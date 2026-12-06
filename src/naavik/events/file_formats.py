@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 from abc import ABC, abstractmethod
-from typing import ClassVar
+from typing import Callable, ClassVar, Collection
 
 from naavik.events.event import Event
 
@@ -56,6 +56,14 @@ class EventFileFormat(ABC):
         """Whether a file starting with `head` (its first bytes, not empty)
         is in this format."""
 
+    def type_prefilter(self, types: Collection[str]) -> Callable[[bytes], bool] | None:
+        """A test of a record, cheaper than decoding it, that is False only
+        for a whole record whose event is of none of `types` (it may be True
+        for others: they are decoded and left out). A damaged record must
+        pass, so that decoding it says it is corrupt. None: the format has
+        none, and every record is decoded."""
+        return None
+
 
 class JsonLinesFormat(EventFileFormat):
     """One compact JSON object per line (`Event.as_json`)."""
@@ -72,6 +80,15 @@ class JsonLinesFormat(EventFileFormat):
 
     def decode(self, record: bytes) -> Event:
         return Event.from_json(json.loads(record))
+
+    def type_prefilter(self, types: Collection[str]) -> Callable[[bytes], bool]:
+        # A type's name (`naavik.events.event_type`: lowercase letters,
+        # digits, `_` and `.`) is never escaped in JSON, so an event of it
+        # has the name, quoted, in its line. A line not shaped as one object
+        # (cut short, overwritten) is passed, to be decoded and said.
+        quoted = [f'"{name}"'.encode() for name in types]
+        return lambda record: (any(name in record for name in quoted)
+                               or not (record.startswith(b"{") and record.endswith(b"}\n")))
 
     def tail_records(self, data: bytes, at_start: bool) -> list[bytes]:
         lines = data.split(b"\n")[:-1]           # the last piece is partial or empty

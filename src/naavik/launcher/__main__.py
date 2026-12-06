@@ -1383,8 +1383,8 @@ def _events(args) -> int:
 
     reader = events.EventReader(store)
     if not args.follow:
-        cursor = None
-        while (result := reader.read(cursor)).events:
+        cursor, types = None, events.whole_type_names(args.types)
+        while (result := reader.read(cursor, types=types)).events:
             for event in result.events:
                 show(event)
             cursor = result.cursor

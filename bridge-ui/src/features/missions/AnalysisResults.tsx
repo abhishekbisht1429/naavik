@@ -20,6 +20,9 @@ import { analysisFiles, type PlacedResults, placeResults, type ResultCell, resul
 
 /** At most this many analysis missions are read. */
 const ANALYSES_READ = 200;
+/** While analyses are still queued or running, how often they and the
+ * results are looked up again (ms). */
+const PENDING_REFRESH = 60_000;
 
 /** Which way a metric's best lies, as picked (none: no best marked). */
 type Best = "max" | "min" | "none";
@@ -95,10 +98,18 @@ function completed(choice: Choice, summary: Summary, placed: PlacedResults): Sho
 export function AnalysisResults({ mission, children }: { mission: string; children: (shown: ShownResults | null) => ReactNode }) {
   const analyses = useDomain("/api/v1/missions", { params: { query: { analysing: mission, limit: ANALYSES_READ } } });
   const newestFirst = useMemo(() => (analyses.data?.items ?? []).map((item) => item.mission), [analyses.data]);
+  // Analyses still queued or running (one run after this mission waits for it to end): their
+  // state is looked up on their hosts, so apart, and the grid does not wait for it.
+  const running = useDomain(
+    "/api/v1/missions",
+    { params: { query: { analysing: mission, active: true, limit: ANALYSES_READ } } },
+    { enabled: newestFirst.length > 0, refetchInterval: (query) => ((query.state.data?.items.length ?? 0) > 0 ? PENDING_REFRESH : false) },
+  );
+  const pending = running.data?.items ?? [];
   const summary = useDomain(
     "/api/v1/comparisons/summary",
     { params: { query: comparisonQuery({ mission: newestFirst, run: [], metric: [], seed_groups: false }) } },
-    { enabled: newestFirst.length > 0 },
+    { enabled: newestFirst.length > 0, refetchInterval: pending.length > 0 ? PENDING_REFRESH : false },
   );
   const placed = useMemo(() => (summary.data ? placeResults(summary.data, mission) : null), [summary.data, mission]);
   const [choice, setChoice] = useState<Choice>({ file: null, settings: null, tag: null, field: null, best: "none" });
@@ -144,10 +155,11 @@ export function AnalysisResults({ mission, children }: { mission: string; childr
       </Stack>
     );
   }
-  // Analyses still queued or running (one run after this mission waits for it to end).
-  const pending = (analyses.data?.items ?? []).filter((item) => item.active);
   return (
     <Stack gap="xs">
+      {running.error && (
+        <Text size="xs" c="dimmed">whether its analyses are still running could not be looked up: {running.error.message}</Text>
+      )}
       {pending.length > 0 && (
         <Group gap={6} aria-label="Analyses not ended">
           <Text size="xs">Waiting or running, placed when they end:</Text>

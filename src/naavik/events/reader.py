@@ -15,7 +15,7 @@ from __future__ import annotations
 import collections
 import threading
 from dataclasses import dataclass
-from typing import Callable, Iterable
+from typing import Callable, Collection, Iterable
 
 from naavik.events.event import DERIVED, Cursor, Event, ReadResult, utc_now
 from naavik.events.event_types import type_info
@@ -189,8 +189,11 @@ class EventReader:
     def __init__(self, store: EventStore):
         self.store = store
 
-    def read(self, since: Cursor | None = None, limit: int = 1000) -> ReadResult:
-        return self.store.read(since, limit)
+    def read(self, since: Cursor | None = None, limit: int = 1000,
+             types: Collection[str] | None = None) -> ReadResult:
+        """`EventStore.read`: up to `limit` events after `since`; `types`:
+        only those of these types."""
+        return self.store.read(since, limit, types=types)
 
     def snapshot(self, *, producer_gone: Callable[[], bool] | None = None) -> Snapshot:
         """The last event of each type, from the store's summary when it

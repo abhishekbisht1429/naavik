@@ -97,8 +97,8 @@ the built-in image datasets, install the `vision` extra; from a clone, use
 reports), install the `tensorboard` extra: sessions are compared by the
 metrics their events record without it. A project upgrading from a version
 that required TensorBoard and using that resource adds the extra to its
-dependency (`naavik[tensorboard] @ ...`); without it such a session is
-refused when it is built, saying so. See
+dependency (`naavik[tensorboard] @ ...`) and runs `naavik update-requirements`;
+without it `validate` refuses such a mission, naming the extra. See
 [mission setup](docs/guide/10-mission-projects.md) for environment and CUDA
 considerations.
 
