@@ -6,7 +6,6 @@ it would do), confirmed (`POST /operations/{kind}`), followed
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -30,12 +29,9 @@ from naavik.bridge.api.v1.routing import (
     run_registry,
 )
 from naavik.launcher.actions import experiments
-from naavik.launcher.actions.hosts import target_ports
 from naavik.launcher.actions.missions import LaunchPlan
 from naavik.launcher.compile.plan import Artifact
-from naavik.launcher.errors import PlanChanged
-from naavik.launcher.ports.targets import target_of_profile
-from naavik.launcher.services.artifacts import DataUploader, pending_uploads
+from naavik.launcher.services.artifacts import DataUploader
 
 router = APIRouter(tags=["operations"])
 
@@ -332,50 +328,76 @@ class SyncDone(ApiModel):
 
 
 class LaunchUpload(ApiModel):
+    """A copy from this machine to the host."""
+
     name: str
     source: str
+    #: Where it goes on the host (`<content key>` in it: worked out when the
+    #: launch runs).
     destination: str
+    #: None: not known (before the launch checks it, or a copy with a
+    #: declared `content_version`).
     bytes: int | None
 
 
 class LaunchUploads(ApiModel):
+    """The uploads a launch would make now, and the host's threshold above
+    which they are confirmed (`confirm_uploads_over`): what a launch asks
+    about (`confirm_uploads`)."""
+
     items: list[LaunchUpload]
     known_bytes: int
-    limit_bytes: int
+    limit_bytes: int | None
     unknown_size: bool
     over_limit: bool
 
     @classmethod
-    def of(cls, pending: list[Artifact], limit: int) -> "LaunchUploads":
+    def of(cls, pending: list[Artifact], limit: int | None) -> "LaunchUploads":
         total = DataUploader.total_size(pending)
         return cls(
-            items=[LaunchUpload(name=a.source, source=a.details["local"],
-                                destination=a.location, bytes=a.details.get("size")) for a in pending],
+            items=[_upload_view(artifact) for artifact in pending],
             known_bytes=total, limit_bytes=limit,
             unknown_size=any(a.details.get("size") is None for a in pending),
-            over_limit=total > limit,
+            over_limit=limit is not None and total > limit,
         )
 
 
-@dataclass(frozen=True)
-class PreparedLaunch:
-    plan: LaunchPlan
-    uploads: list[Artifact]
+def _upload_view(artifact: Artifact) -> LaunchUpload:
+    from naavik.launcher.compile.data import shown_location
 
-    def review(self, _plan, summary) -> bool:
-        """The prepared operation ID confirms the uploads shown in its summary."""
-        if summary.pending_uploads and (
-                summary.upload_limit != self.plan.profile.upload_limit
-                or any(item not in self.uploads for item in summary.pending_uploads)):
-            raise PlanChanged("Pending data uploads or their threshold changed. "
-                              "Prepare the launch again to review the current uploads.")
-        return True
+    return LaunchUpload(name=artifact.source, source=artifact.details["local"],
+                        destination=shown_location(artifact.location), bytes=artifact.details.get("size"))
+
+
+#: `confirm_uploads`' answers.
+UPLOAD_AND_LAUNCH, DO_NOT_UPLOAD = "upload_and_launch", "do_not_upload"
+
+
+def _uploads_review(report):
+    """The launch's review in the bridge: once the launch knows the pending
+    uploads, it asks the client (`confirm_uploads`) when they are over the
+    host's threshold or a size is unknown; otherwise it goes on."""
+    from naavik.launcher.actions.reporting import Question, QuestionKind
+
+    def review(_plan, summary) -> bool:
+        if not summary.pending_uploads:
+            return True
+        uploads = LaunchUploads.of(list(summary.pending_uploads), summary.upload_limit)
+        if not (uploads.over_limit or uploads.unknown_size):
+            return True
+        why = "over the host's confirm_uploads_over" if uploads.over_limit else "of a size not known"
+        answer = report.ask(Question(
+            QuestionKind.CONFIRM_UPLOADS, f"Upload {len(uploads.items)} data source(s) to the host ({why})?",
+            (UPLOAD_AND_LAUNCH, DO_NOT_UPLOAD), DO_NOT_UPLOAD, uploads.model_dump(mode="json")))
+        return answer == UPLOAD_AND_LAUNCH
+
+    return review
 
 
 class LaunchSummary(ApiModel):
     """What a launch would do (`actions.missions.LaunchPlan`): what is
     launched (an edit's `session_file`, or a `mission_file`), the host, its
-    experiments, and every check's notes."""
+    experiments, the copies from this machine, and every check's notes."""
 
     kind: Literal["launch"] = "launch"
     #: None until it is launched: a mission's id is made when it is.
@@ -390,11 +412,13 @@ class LaunchSummary(ApiModel):
     experiments: list[str]
     would_do: list[str]
     notes: list[str]
-    uploads: LaunchUploads | None = None
+    #: What it copies from this machine unless the host has it already. Their
+    #: sizes, and which the host has, are checked when the launch runs; it
+    #: asks then (`confirm_uploads`) when they are over the host's threshold.
+    copies: list[LaunchUpload] = []
 
     @classmethod
-    def of(cls, prepared: PreparedLaunch) -> "LaunchSummary":
-        plan = prepared.plan
+    def of(cls, plan: LaunchPlan) -> "LaunchSummary":
         compiled = plan.mission.plan
         names = [task.name for task in compiled.tasks]
         from_session = plan.mission_file is None
@@ -402,8 +426,7 @@ class LaunchSummary(ApiModel):
                    mission_file=plan.mission_file,
                    host=compiled.profile, experiment=names[0] if from_session else None,
                    experiments=names, would_do=plan.would_do, notes=list(compiled.notes),
-                   uploads=(LaunchUploads.of(prepared.uploads, plan.profile.upload_limit)
-                            if prepared.uploads else None))
+                   copies=[_upload_view(artifact) for artifact in compiled.artifacts if artifact.kind == "upload"])
 
 
 class LaunchDone(ApiModel):
@@ -453,6 +476,30 @@ Result = Annotated[ResumeDone | ExtendDone | CancelDone | FetchDone | SyncDone |
                    Field(discriminator="kind")]
 
 
+class OperationQuestionView(ApiModel):
+    """A question a running operation waits on (`operation.question_asked`)."""
+
+    question_id: str
+    #: What it asks (`QuestionKind`): `confirm_uploads`.
+    question: str
+    text: str
+    #: The answers it takes.
+    choices: list[str]
+    #: Taken at `answer_by` when nobody answers.
+    default: str
+    timeout_seconds: float
+    answer_by: datetime
+    #: What it is about (`confirm_uploads`: `LaunchUploads`).
+    details: dict[str, Any]
+
+
+class Answer(ApiModel):
+    """The answer to a question an operation waits on: one of its `choices`."""
+
+    question_id: str
+    answer: str
+
+
 class OperationView(FromDomain):
     """An operation (`naavik.bridge.operations.Operation`)."""
 
@@ -469,12 +516,16 @@ class OperationView(FromDomain):
     cancel_requested: bool
     result: Result | None
     error: ErrorBody | None
+    #: The question it waits on before it goes on; None: none.
+    question: OperationQuestionView | None = None
 
 
-def _launch(prepared: PreparedLaunch, report, cancellation):
+def _launch(plan: LaunchPlan, report, cancellation):
+    from naavik.launcher.__main__ import check_upload_source
     from naavik.launcher.actions.missions import launch_prepared
 
-    return launch_prepared(prepared.plan, review=prepared.review, report=report, cancellation=cancellation)
+    return launch_prepared(plan, review=_uploads_review(report), report=report,
+                           content_of=check_upload_source, cancellation=cancellation)
 
 
 @domain_operation(router, "launch", summary=LaunchSummary, run=_launch, result=LaunchDone,
@@ -483,14 +534,8 @@ def prepare_launch(request: LaunchRequest, http: Request, reading: Reading = Dep
     """What launching an edit as a mission of one experiment (`naavik launch
     --session`), or a committed mission file (`naavik launch MISSION_FILE`),
     would do, compiled with every check."""
-    report = reading.arguments["report"]
-    plan = configs.prepare_launch(request, Path(http.app.state.settings.repository).resolve(),
-                                  report, fetch_here=True)
-    pending = []
-    if any(artifact.kind == "upload" for artifact in plan.mission.plan.artifacts):
-        ports = target_ports(target_of_profile(plan.profile), report)
-        pending = pending_uploads(plan.mission.plan, ports.filesystem)
-    return PreparedLaunch(plan, pending)
+    return configs.prepare_launch(request, Path(http.app.state.settings.repository).resolve(),
+                                  reading.arguments["report"], fetch_here=True)
 
 
 def _resume(plan, report, cancellation):
@@ -608,7 +653,9 @@ def operation(operation: str, kept=Depends(bridge_operations)):
 def operation_events(operation: str, kept=Depends(bridge_operations)):
     """An operation's log, which is all there is of it: `operation.started`,
     what it reports as it runs (`operation.progress`, `.info`, `.note`,
-    `.warning`), `operation.cancel_requested`, ended by `operation.finished`."""
+    `.warning`, `.amount_done`), the questions it asks and their answers
+    (`operation.question_asked`, `.question_answered`),
+    `operation.cancel_requested`, ended by `operation.finished`."""
     return kept.events(operation)
 
 
@@ -616,3 +663,10 @@ def operation_events(operation: str, kept=Depends(bridge_operations)):
 def cancel_operation(operation: str, kept=Depends(bridge_operations)) -> Any:
     """Ask a running operation to stop at its next step."""
     return OperationView.model_validate(kept.cancel(operation).as_json())
+
+
+@router.post("/operations/{operation}/answer", response_model=OperationView)
+def answer_operation(operation: str, body: Answer, kept=Depends(bridge_operations)) -> Any:
+    """Answer the question a running operation waits on (its record's
+    `question`); it goes on with that answer."""
+    return OperationView.model_validate(kept.answer(operation, body.question_id, body.answer).as_json())

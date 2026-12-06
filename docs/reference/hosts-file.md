@@ -95,13 +95,21 @@ A key written twice in one mapping is refused, here and everywhere in the file.
 | `local_to_host_paths` | no | none | Local path prefix → path prefix on the host; see [local_to_host_paths](#local_to_host_paths). |
 | `paths` | no | none | Names → directories of the host, for `${path:NAME}` in session configs; see [paths](#paths). |
 | `confirm_uploads_over` | no | `20G` | Total size of new uploads above which `launch` asks for explicit confirmation (`--yes` also accepts it). |
+| `upload_streams` | no | `4` | How many rsyncs at once a directory is uploaded in, each over an SSH connection of its own (a single stream to a distant host is capped by the round trip; several move several times as much). The directory is split by its folders (up to 3 levels down). Where only one connection can be opened (a new login needs a prompt, or `~/.ssh/config` sets its own `ControlPath`), the upload runs in one stream and says so. `1`: one stream. |
 | `dataset_delivery` | no | not managed | How declared datasets reach this host: `{default: MODE, <requirement name>: MODE}`, MODE one of `download_on_host`, `copy_from_here`, `already_on_host` (`default` defaults to `download_on_host`); see the guide's [Declared data](../guide/08-missions.md#declared-data-dataset_delivery-on-the-host). Without it, declared data is not managed. |
 
-The control room's launch review lists pending data uploads, their sizes, and
-the selected host's confirmation threshold. Use **Upload and launch** when
-the total exceeds the threshold or a pending upload has an unknown size.
-If the pending transfers or threshold change before launch, prepare the
-launch again to review the current uploads.
+In the control room, **Launch** lists the copies from this machine without
+reading them. The launch reads them when it runs (its progress shows how
+far), then looks up which the host has already. When the pending uploads
+are over the threshold, or one has an unknown size, the launch asks before
+uploading, with their sizes and the threshold: **Upload and launch** goes
+on, and its progress shows how much of each source is on the host (a bar
+of the source's size, its rate and the time left, about every second;
+`operation.amount_done` with activity `upload`); **Don't upload**, or no
+answer within 10 minutes, leaves the mission staged and uploads nothing.
+Jobs are submitted only once the uploads are done, so `squeue` shows
+nothing while they run. The command line asks at the same point
+(`--yes` accepts).
 
 ### Schedulers
 
@@ -284,9 +292,12 @@ For `copy_from_here`, set `source` to an existing absolute path on the
 machine launching the mission. Choose either a `cache_directory` to reuse
 uploads by content, or a fixed absolute `destination` on the host. A cache
 uses the same layout as legacy uploads, with the content key followed by
-the source path relative to the filesystem root. Named copies use the
-placement in their own entry. Launch review includes pending copies and
-applies the host's `confirm_uploads_over` threshold.
+the source path relative to the filesystem root; the key is worked out when
+the mission is launched, so previews show it as `<content key>`. Named
+copies use the placement in their own entry. Two copies may share a fixed
+`destination` only when their content is the same (one upload); the launch
+refuses them otherwise. The launch's upload review includes pending copies
+and applies the host's `confirm_uploads_over` threshold.
 
 Set `fetch_if_missing: true` under `copy_from_here` to let a component with
 a fetchable data requirement supply a missing workstation source. In the

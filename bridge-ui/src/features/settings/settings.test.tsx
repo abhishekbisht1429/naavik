@@ -223,3 +223,17 @@ test("dataset rules and a byte threshold are edited without typing YAML", async 
     ],
   }));
 });
+
+test("upload streams shows its default and is saved as a whole number", async () => {
+  const posted = renderAt("/hosts/box/settings", {
+    [`GET ${HOST_PATH}`]: () => json({ ...HOST, entries: [entry("upload_streams", { default: 4 })] }),
+    [`POST ${HOST_PATH}/plan`]: () => json({ file: HOST.file, sha256: "s1", diff: "x" }),
+  });
+  const streams = await screen.findByLabelText<HTMLInputElement>("Upload streams", { selector: "input" });
+  expect(streams.placeholder).toBe("4");
+  fireEvent.change(streams, { target: { value: "8" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review the change" }));
+  await waitFor(() => expect(posted[0]?.body).toMatchObject({
+    changes: [{ path: "upload_streams", value: 8, remove: false }],
+  }));
+});

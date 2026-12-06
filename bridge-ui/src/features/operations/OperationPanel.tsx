@@ -1,21 +1,21 @@
 /** One operation as it runs and once it ended: what it was to do, its log
  * as the action reports it, how it ended, and Cancel while it runs. */
 
-import { Alert, Button, Code, Group, List, Stack, Text, Title } from "@mantine/core";
+import { Alert, Button, Code, Group, List, Progress, Stack, Table, Text, Title } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
-import { markChanged, useCancelOperation, useDomain, useStream } from "../../api/hooks";
+import { markChanged, type Operation, useAnswerOperation, useCancelOperation, useDomain, useStream } from "../../api/hooks";
 import { streamUrl } from "../../api/stream";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { ago } from "../../ui/format";
+import { ago, at, size } from "../../ui/format";
 import { AnchorLink, ButtonLink } from "../../ui/links";
 import { LogLines } from "../logs/Log";
 import { Loading } from "../../ui/Loading";
 import { StateBadge } from "../../ui/StateBadge";
 import {
-  followedAt, foldLog,
+  type Amount, followedAt, foldOperationLog,
   type FollowedAt, resultLines, summaryLines, } from "./describe";
 
 /** A button to the page where what an operation acted on is followed. */
@@ -58,18 +58,40 @@ export function FollowLink({
 /** How often a running operation's record is read again. */
 export const RUNNING_REFRESH_MS = 1_000;
 
+/** How far each long step is: a bar while it runs, full once done. */
+function Amounts({ amounts }: { amounts: Amount[] }) {
+  if (amounts.length === 0) return null;
+  return (
+    <Stack gap="xs" aria-label="How far it is">
+      {amounts.map((amount) => (
+        <Stack key={amount.key} gap={2}>
+          <Text size="sm">{amount.text}</Text>
+          <Progress
+            value={amount.finished ? 100 : amount.total ? (100 * amount.done) / amount.total : 0}
+            animated={!amount.finished}
+            aria-label={amount.text}
+          />
+        </Stack>
+      ))}
+    </Stack>
+  );
+}
+
+const EMPTY_LOG = { lines: [], amounts: [] };
+
 function Log({ operation, title }: { operation: string; title: string }) {
   const url = streamUrl("/api/v1/operations/{operation}/events", { path: { operation } });
-  const log = useStream(url, foldLog, []);
+  const log = useStream(url, foldOperationLog, EMPTY_LOG);
   if (log.error) return <ErrorPanel error={log.error} title={`${title} could not be read`} />;
   return (
     <Stack gap={2} aria-label={title}>
-      {log.state.length === 0 && (
+      <Amounts amounts={log.state.amounts} />
+      {log.state.lines.length === 0 && log.state.amounts.length === 0 && (
         <Text size="sm" c="dimmed">
           nothing reported yet
         </Text>
       )}
-      <LogLines entries={log.state.map(({ level, ...line }) => ({
+      <LogLines entries={log.state.lines.map(({ level, ...line }) => ({
         ...line,
         level: level === "finished"
           ? line.text === "finished: failed" ? "error" : line.text === "finished: succeeded" ? "success" : "note"
@@ -81,6 +103,83 @@ function Log({ operation, title }: { operation: string; title: string }) {
         </Text>
       )}
     </Stack>
+  );
+}
+
+type Asked = NonNullable<Operation["question"]>;
+
+/** The answers' words, by question and answer. */
+const ANSWER_LABELS: Record<string, Record<string, string>> = {
+  confirm_uploads: { upload_and_launch: "Upload and launch", do_not_upload: "Don't upload" },
+};
+
+interface UploadsAsked {
+  items: { name: string; source: string; destination: string; bytes: number | null }[];
+  known_bytes: number;
+  limit_bytes: number | null;
+  unknown_size: boolean;
+  over_limit: boolean;
+}
+
+function UploadsAskedAbout({ uploads }: { uploads: UploadsAsked }) {
+  return (
+    <Stack gap="xs">
+      <Table withTableBorder fz="sm" aria-label="Pending uploads">
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Data source</Table.Th>
+            <Table.Th>From this machine → on the host</Table.Th>
+            <Table.Th>Size</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {uploads.items.map((item) => (
+            <Table.Tr key={`${item.name}:${item.destination}`}>
+              <Table.Td>{item.name}</Table.Td>
+              <Table.Td><Code>{item.source}</Code> → <Code>{item.destination}</Code></Table.Td>
+              <Table.Td>{item.bytes === null ? "unknown" : size(item.bytes)}</Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+      <Text size="sm">
+        {size(uploads.known_bytes)}{uploads.unknown_size ? " measured, plus uploads of unknown size" : " to transfer"}.
+        {uploads.limit_bytes !== null && ` This host’s confirmation threshold is ${size(uploads.limit_bytes)}.`}
+        {uploads.over_limit && " The pending uploads exceed that threshold."}
+      </Text>
+    </Stack>
+  );
+}
+
+/** The question a running operation waits on, and its answers. */
+function Question({ operation, asked }: { operation: string; asked: Asked }) {
+  const answer = useAnswerOperation(operation);
+  const labels = ANSWER_LABELS[asked.question] ?? {};
+  const label = (choice: string) => labels[choice] ?? choice;
+  return (
+    <Alert color="yellow" title={asked.text} aria-label="It asks">
+      <Stack gap="sm">
+        {asked.question === "confirm_uploads" && <UploadsAskedAbout uploads={asked.details as unknown as UploadsAsked} />}
+        <Text size="xs" c="dimmed">
+          Not answered by {at(asked.answer_by)}, it takes “{label(asked.default)}”.
+        </Text>
+        <Group>
+          {asked.choices.map((choice) => (
+            <Button
+              key={choice}
+              size="sm"
+              variant={choice === asked.default ? "default" : "filled"}
+              loading={answer.isPending && answer.variables?.answer === choice}
+              disabled={answer.isPending}
+              onClick={() => answer.mutate({ question_id: asked.question_id, answer: choice })}
+            >
+              {label(choice)}
+            </Button>
+          ))}
+        </Group>
+        {answer.error && <ErrorPanel error={answer.error} title="The answer was not taken" />}
+      </Stack>
+    </Alert>
   );
 }
 
@@ -148,6 +247,7 @@ export function OperationPanel({ operation, onSucceeded }: {
               </List.Item>
             ))}
           </List>
+          {data.state === "running" && data.question && <Question operation={operation} asked={data.question} />}
           <Title order={5}>{logTitle}</Title>
           <Log operation={operation} title={logTitle} />
           {data.result && (

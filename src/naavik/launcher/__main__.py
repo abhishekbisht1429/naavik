@@ -40,12 +40,20 @@ from naavik.launcher.actions.hosts import (
 from naavik.launcher.actions.listing import list_missions, mission_status
 from naavik.launcher.actions.missions import (
     CompiledMission,
+    check_upload_sources,
     compile_mission,
     compile_session_mission,
     launch_mission,
     session_host,
 )
-from naavik.launcher.actions.reporting import ConsoleReporter, RecordingReporter
+from naavik.launcher.actions.reporting import (
+    AmountActivity,
+    AmountLine,
+    AmountProgress,
+    ConsoleReporter,
+    RecordingReporter,
+    format_size,
+)
 from naavik.launcher.compile.content import HashCache, content_summary, default_cache_path
 from naavik.launcher.errors import HpcError
 from naavik.launcher.ports.repository import GitRepository
@@ -67,46 +75,26 @@ def default_profiles_path() -> Path:
     return hosts_file_path(_REPORT)
 
 
-class HashProgress:
+class HashProgress(AmountProgress):
     """Reports hashing of an upload source on stderr once it takes longer
     than `delay` seconds: a line rewritten in place on a terminal, a line
-    every `log_interval` seconds otherwise, and a closing summary."""
+    every `log_interval` seconds otherwise, and a closing summary (the
+    command line's `AmountLine` drawing what `AmountProgress` tells)."""
 
     def __init__(self, stream=None, delay: float = 1.0, log_interval: float = 15.0,
                  clock=time.monotonic):
-        self.stream = stream or sys.stderr
-        self.delay = delay
-        self.log_interval = log_interval
-        self.clock = clock
-        self._root = None
+        super().__init__(AmountLine(stream, log_interval=log_interval, clock=clock),
+                         AmountActivity.CHECK_UPLOAD_SOURCE, delay=delay, interval=0.2, clock=clock)
 
-    def __call__(self, root: str, done: int, total: int, size: int,
-                 hashed: int | None = None) -> None:
-        now = self.clock()
-        if root != self._root:
-            self._root, self._started, self._last, self._shown = root, now, None, False
-        finished = done == total
-        if now - self._started < self.delay and not (finished and self._shown):
-            return
-        tty = self.stream.isatty()
-        interval = 0.2 if tty else self.log_interval
-        if not finished and self._last is not None and now - self._last < interval:
-            return
-        self._last, self._shown = now, True
-        # A run over cached files only compares timestamps; say so, or it
-        # looks like the whole dataset is hashed again.
-        verb = "hashing" if hashed is None else "checking"
-        line = (f"[hpc] {verb} {root} (upload source): {done:,}/{total:,} files, "
-                f"{_size(size)}")
-        if hashed is not None:
-            line += f" ({hashed:,} hashed, {done - hashed:,} unchanged since the last run)"
-        if finished:
-            line += f", done in {now - self._started:.0f}s"
-        if tty:
-            self.stream.write("\r\033[K" + line + ("\n" if finished else ""))
-        else:
-            self.stream.write(line + "\n")
-        self.stream.flush()
+
+def check_upload_source(path: str, report, *, cache_path: Path | None = None):
+    """The `ContentSummary` of the upload source `path` on this machine: a
+    walk of its files, the hash cache answering for those unchanged since
+    an earlier walk. How far it is goes to `report` as
+    `operation.amount_done` (`check_upload_source`) once it takes a while."""
+    cache = HashCache(cache_path or default_cache_path())
+    tell = AmountProgress(report.amount_done, AmountActivity.CHECK_UPLOAD_SOURCE)
+    return content_summary(path, cache, lambda root, done, total, size: tell(root, done, total, size, cache.hashed))
 
 
 class WorkstationFacts:
@@ -213,6 +201,9 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                                  help="print data_sources entries for uncovered local paths")
             command.add_argument("--preview-data-migration", action="store_true",
                                  help="show how existing data rules map to named datasets")
+            command.add_argument("--check-uploads", action="store_true",
+                                 help="read the data copied from this machine for its content keys "
+                                      "and sizes, as a launch does (a launch always does)")
         elif name == "render":
             command.add_argument("--output", type=Path, required=True)
         else:
@@ -525,12 +516,7 @@ def _cluster(profile):
 
 
 def _size(value) -> str:
-    value = float(value or 0)
-    for unit in ("B", "KiB", "MiB", "GiB"):
-        if value < 1024:
-            return f"{int(value)} B" if unit == "B" else f"{value:.1f} {unit}"
-        value /= 1024
-    return f"{value:.1f} TiB"
+    return format_size(value or 0)
 
 
 def _review(assume_yes: bool, only_over_limit: bool = False):
@@ -577,7 +563,8 @@ def _launch(profile, mission: CompiledMission, *, review):
     status, receipt or None)."""
     plan = mission.plan
     try:
-        result = launch_mission(profile, mission, review=review, report=_REPORT)
+        result = launch_mission(profile, mission, review=review, report=_REPORT,
+                                content_of=check_upload_source)
     except HpcError as error:
         receipt = getattr(error, "receipt", None)
         if receipt is not None:
@@ -1562,6 +1549,16 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                 print("This mission has no legacy data rules to migrate on the selected host.")
             else:
                 print(yaml.safe_dump({"data_migration": compiled.data_migration}, sort_keys=False))
+        if args.check_uploads:
+            try:
+                checked = check_upload_sources(plan, check_upload_source, _REPORT)
+            except HpcError as error:
+                print(f"error: {error}", file=sys.stderr)
+                return 2
+            for artifact in checked.artifacts:
+                if artifact.kind == "upload":
+                    print(f"upload {artifact.source}: {artifact.details['local']} -> {artifact.location} "
+                          f"({_size(artifact.details.get('size'))}, content key {artifact.key})")
         return 0
     from naavik.launcher.compile.render import write_plan
 

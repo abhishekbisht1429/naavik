@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,6 +13,8 @@ import yaml
 from naavik.hpc.compile.compiler import compile_plan
 from naavik.hpc.ports.repository import GitRepository
 from naavik.hpc.config.schema import parse_profiles
+from naavik.launcher.compile.content import ContentSummary
+from naavik.launcher.compile.data import resolve_upload_contents
 
 CLOCK = datetime(2026, 10, 9, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -146,6 +149,13 @@ def profile(**env_changes):
         else:
             cluster[key] = value
     return data
+
+
+def with_upload_contents(compiled, facts: FakeFacts):
+    """`compiled` as a launch has it: each copy from this machine read
+    (`facts.content`) and its content key filled in."""
+    plan = resolve_upload_contents(compiled.plan, lambda local: ContentSummary(*facts.content(local)))
+    return dataclasses.replace(compiled, plan=plan)
 
 
 def compile_repo(root: Path, *, profile_data=None, facts=None, clock=CLOCK, fresh_env=False):

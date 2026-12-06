@@ -31,6 +31,8 @@ def placement(location: str, resources: Resources | None) -> tuple[str | dict, s
 
 def preview(entries: list[LegacyDelivery], profile: Profile, recipes, source_file: str) -> dict | None:
     """Preview one selected mission on one host. Suggestions never write files."""
+    from naavik.launcher.compile.data import shown_location     # data imports this module
+
     warnings = []
     if profile.data is not None:
         warnings.append("The default dataset_delivery rule applies to other requirements too. "
@@ -57,8 +59,9 @@ def preview(entries: list[LegacyDelivery], profile: Profile, recipes, source_fil
             review = f"Project recipe {entry.source} already exists. Compare the command and inputs before migrating."
         rows.append({
             "address": entry.address.describe(),
-            "old_destination": entry.destination,
-            "new_destination": None if review else entry.destination,
+            # A cache copy's key is worked out at launch: shown as `<content key>`.
+            "old_destination": shown_location(entry.destination),
+            "new_destination": None if review else shown_location(entry.destination),
             "session_value": "${dataset:" + entry.source + "}",
             "datasets": {entry.source: entry.host_entry} if entry.host_entry else {},
             "dataset_preparations": {entry.source: entry.recipe} if entry.recipe else {},

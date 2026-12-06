@@ -35,7 +35,7 @@ def test_a_named_download_runs_once_on_the_host_and_is_reused(bridge, tmp_path):
         prepared = api.post("/api/v1/operations/launch/prepare", json=request)
         assert prepared.status_code == 200, prepared.text
         review = prepared.json()
-        assert review["summary"]["uploads"] is None
+        assert review["summary"]["copies"] == []
         assert "job fetch-examples-0" in review["summary"]["would_do"]
         if not reuse:
             assert not destination.exists()

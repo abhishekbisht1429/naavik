@@ -5,9 +5,10 @@ import copy
 import pytest
 
 from naavik.data import DataRequirement
+from naavik.launcher.compile.data import CONTENT_KEY_AT_LAUNCH
 from naavik.launcher.config.schema import parse_profiles
-from naavik.launcher.errors import PlanError
-from tests.hpc.batch_repo import FakeFacts, TRAINING_CONFIG, make_repo
+from naavik.launcher.errors import HpcError, PlanError
+from tests.hpc.batch_repo import FakeFacts, TRAINING_CONFIG, make_repo, with_upload_contents
 from tests.launcher.test_data_requirements import port, requirement
 from tests.launcher.test_named_datasets import REFERENCE
 from tests.launcher.test_path_placeholders import compiled, flowers, host, repo
@@ -34,9 +35,12 @@ def test_a_named_copy_uses_its_own_paths_and_hashes_the_shared_input_once(tmp_pa
         data_modes={"default": "fetch"}, path_map={"/work": "/unwanted"},
     )
     split = DataRequirement("flowers102", "root", "1", subpath="test")
+    before_launch = expected.replace("/abc/", f"/{CONTENT_KEY_AT_LAUNCH}/")
     result = compiled(project, target, facts=facts, code_facts=port([
-        requirement(path=expected), requirement(split, path=expected, component="flowers102#test"),
+        requirement(path=before_launch), requirement(split, path=before_launch, component="flowers102#test"),
     ]))
+    assert facts.content_calls == []                     # read when the mission is launched
+    result = with_upload_contents(result, facts)
     assert facts.content_calls == [SOURCE]
     assert set(flowers(result)) == {expected}
     assert all(task.config["sessions"][0]["flowers102#test"]["root"] == expected for task in result.plan.tasks)
@@ -92,5 +96,6 @@ def test_copy_destinations_cannot_overwrite_each_other(tmp_path, second, message
         "flowers": copying(destination="/remote/flowers"),
         "extra": copying(extra, destination=second),
     })
-    with pytest.raises(PlanError, match=message):
-        compiled(project, target, facts=FakeFacts(project, existing=[SOURCE, extra]))
+    facts = FakeFacts(project, existing=[SOURCE, extra])
+    with pytest.raises((PlanError, HpcError), match=message):   # compiling, or the launch reading them
+        with_upload_contents(compiled(project, target, facts=facts), facts)

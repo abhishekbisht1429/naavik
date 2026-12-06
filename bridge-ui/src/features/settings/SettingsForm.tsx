@@ -87,7 +87,7 @@ function ByHand({ entry, file, host, onCheck }: { entry: Entry; file: string; ho
 
 function sectionOf(entry: Entry) {
   if (fieldOf(entry.path).kind === "place") return "Execution";
-  if (entry.path === "dataset_delivery" || entry.path === "confirm_uploads_over") return "Datasets";
+  if (entry.path === "dataset_delivery" || entry.path === "confirm_uploads_over" || entry.path === "upload_streams") return "Datasets";
   if (entry.path.startsWith("scheduler.")) return "Scheduler";
   return "Other settings";
 }

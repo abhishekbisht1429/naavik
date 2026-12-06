@@ -1590,7 +1590,9 @@ export interface paths {
          * Operation Events
          * @description An operation's log, which is all there is of it: `operation.started`,
          *     what it reports as it runs (`operation.progress`, `.info`, `.note`,
-         *     `.warning`), `operation.cancel_requested`, ended by `operation.finished`.
+         *     `.warning`, `.amount_done`), the questions it asks and their answers
+         *     (`operation.question_asked`, `.question_answered`),
+         *     `operation.cancel_requested`, ended by `operation.finished`.
          */
         get: operations["operation_events_api_v1_operations__operation__events_get"];
         put?: never;
@@ -1612,7 +1614,9 @@ export interface paths {
          * Operation Events Snapshot
          * @description An operation's log, which is all there is of it: `operation.started`,
          *     what it reports as it runs (`operation.progress`, `.info`, `.note`,
-         *     `.warning`), `operation.cancel_requested`, ended by `operation.finished`.
+         *     `.warning`, `.amount_done`), the questions it asks and their answers
+         *     (`operation.question_asked`, `.question_answered`),
+         *     `operation.cancel_requested`, ended by `operation.finished`.
          */
         get: operations["operation_events_snapshot_api_v1_operations__operation__events_snapshot_get"];
         put?: never;
@@ -1637,6 +1641,27 @@ export interface paths {
          * @description Ask a running operation to stop at its next step.
          */
         post: operations["cancel_operation_api_v1_operations__operation__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/{operation}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer Operation
+         * @description Answer the question a running operation waits on (its record's
+         *     `question`); it goes on with that answer.
+         */
+        post: operations["answer_operation_api_v1_operations__operation__answer_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1880,6 +1905,16 @@ export interface components {
             note: string | null;
             /** Changed */
             changed: string | null;
+        };
+        /**
+         * Answer
+         * @description The answer to a question an operation waits on: one of its `choices`.
+         */
+        Answer: {
+            /** Question Id */
+            question_id: string;
+            /** Answer */
+            answer: string;
         };
         /**
          * Attempt
@@ -3157,7 +3192,7 @@ export interface components {
          * LaunchSummary
          * @description What a launch would do (`actions.missions.LaunchPlan`): what is
          *     launched (an edit's `session_file`, or a `mission_file`), the host, its
-         *     experiments, and every check's notes.
+         *     experiments, the copies from this machine, and every check's notes.
          */
         LaunchSummary: {
             /**
@@ -3181,9 +3216,16 @@ export interface components {
             would_do: string[];
             /** Notes */
             notes: string[];
-            uploads: components["schemas"]["LaunchUploads"] | null;
+            /**
+             * Copies
+             * @default []
+             */
+            copies: components["schemas"]["LaunchUpload"][];
         };
-        /** LaunchUpload */
+        /**
+         * LaunchUpload
+         * @description A copy from this machine to the host.
+         */
         LaunchUpload: {
             /** Name */
             name: string;
@@ -3193,19 +3235,6 @@ export interface components {
             destination: string;
             /** Bytes */
             bytes: number | null;
-        };
-        /** LaunchUploads */
-        LaunchUploads: {
-            /** Items */
-            items: components["schemas"]["LaunchUpload"][];
-            /** Known Bytes */
-            known_bytes: number;
-            /** Limit Bytes */
-            limit_bytes: number;
-            /** Unknown Size */
-            unknown_size: boolean;
-            /** Over Limit */
-            over_limit: boolean;
         };
         /**
          * LayoutView
@@ -3644,6 +3673,33 @@ export interface components {
             components_package?: string | null;
         };
         /**
+         * OperationQuestionView
+         * @description A question a running operation waits on (`operation.question_asked`).
+         */
+        OperationQuestionView: {
+            /** Question Id */
+            question_id: string;
+            /** Question */
+            question: string;
+            /** Text */
+            text: string;
+            /** Choices */
+            choices: string[];
+            /** Default */
+            default: string;
+            /** Timeout Seconds */
+            timeout_seconds: number;
+            /**
+             * Answer By
+             * Format: date-time
+             */
+            answer_by: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        /**
          * OperationView
          * @description An operation (`naavik.bridge.operations.Operation`).
          */
@@ -3670,6 +3726,7 @@ export interface components {
             /** Result */
             result: (components["schemas"]["ResumeDone"] | components["schemas"]["ExtendDone"] | components["schemas"]["CancelDone"] | components["schemas"]["FetchDone"] | components["schemas"]["SyncDone"] | components["schemas"]["LaunchDone"] | components["schemas"]["WorkstationFetchDone"]) | null;
             error: components["schemas"]["ErrorBody"] | null;
+            question: components["schemas"]["OperationQuestionView"] | null;
         };
         /**
          * OutsideCampaignsView
@@ -7614,6 +7671,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    answer_operation_api_v1_operations__operation__answer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Answer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

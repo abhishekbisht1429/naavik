@@ -53,6 +53,7 @@ const FIELDS: Record<string, Field> = {
   data_preparation_runs_on: { label: "Prepare data on", kind: "place" },
   dataset_delivery: { label: "Dataset delivery", kind: "delivery", help: "Delivery policy for legacy dataset requirements." },
   confirm_uploads_over: { label: "Confirm uploads over", kind: "size", help: "Ask for approval when pending data uploads exceed this total." },
+  upload_streams: { label: "Upload streams", kind: "integer", help: "How many rsyncs at once a data upload runs, each over its own SSH connection (1: one at a time)." },
   code_to_run: { label: "Code to run", kind: "code", help: "commit, or working_tree (a snapshot of it); options in JSON, such as {\"working_tree\": {\"untracked_limit\": \"50M\"}}" },
 };
 

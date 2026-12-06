@@ -4,6 +4,7 @@ are data. Each source is exactly one of `copy_from_here`, `already_on_host`,
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import posixpath
 import re
@@ -16,7 +17,8 @@ from naavik.launcher import framework
 from naavik.config_files.address import Address
 from naavik.data import DataRequirement, requirement_key
 from naavik.launcher.names import check_name, hash_value
-from naavik.launcher.compile.plan import Artifact
+from naavik.launcher.compile.content import ContentSummary
+from naavik.launcher.compile.plan import Artifact, ExecutionPlan
 from naavik.launcher.compile.data_migration import LegacyDelivery, placement
 from naavik.launcher.config.schema import (
     PREPARATION_TOKEN,
@@ -28,7 +30,7 @@ from naavik.launcher.config.schema import (
     parse_preparation_recipe,
     parse_resources,
 )
-from naavik.launcher.errors import Problems
+from naavik.launcher.errors import HpcError, Problems
 
 KINDS = ("upload", "cluster", "prepare")
 #: A data source's kind as written -> its name inside.
@@ -40,15 +42,25 @@ WRITTEN_SPEC = {"content_version": "version", "path": "path", "command": "comman
 
 
 class LocalFacts(Protocol):
-    """What the compiler may learn about the workstation."""
+    """What the compiler may learn about the workstation. It never reads a
+    copy's files: their content key is worked out when the mission is
+    launched (`resolve_upload_contents`)."""
 
     repository_root: str
     home: str
 
     def exists(self, path: str) -> bool: ...
 
-    def content(self, path: str) -> tuple[str, int, int]:
-        """(key, files, size) of a file or directory."""
+
+#: In a compiled plan, the content key's place in the location of a copy
+#: into a datasets cache (`<cache>/<key>/<local path>`) until the launch
+#: works the key out (`resolve_upload_contents`). Not hex, so never a key.
+CONTENT_KEY_AT_LAUNCH = "content-key-checked-at-launch"
+#: How a location holding `CONTENT_KEY_AT_LAUNCH` is shown.
+CONTENT_KEY_SHOWN = "<content key>"
+#: `Artifact.location_kind` of a copy into a datasets cache: its location
+#: holds its content key.
+CONTENT_KEYED = "content-keyed"
 
 
 @dataclass(frozen=True)
@@ -293,19 +305,27 @@ def _upload_artifact(name: str, value: str, facts: LocalFacts, problems: Problem
         key = hash_value({"source_name": name, "version": version})
         details = {"local": value, "version": version, "declared": True}
     else:
-        try:
-            key, files, size = facts.content(value)
-        except (OSError, ValueError) as error:
-            problems.add(f"{where}: {error}")
-            return None
-        details = {"local": value, "files": files, "size": size, "declared": False}
+        # Worked out from its files when it is launched (`resolve_upload_contents`).
+        key = None
+        details = {"local": value, "files": None, "size": None, "declared": False}
     if destination is not None:
-        location, location_kind = destination, "user-chosen"
-    else:
-        assert cache_directory is not None
-        location = f"{cache_directory.rstrip('/')}/{key}{posixpath.normpath(value)}"
-        location_kind = "key-derived"
-    return Artifact("upload", name, key, location, location_kind, details)
+        return Artifact("upload", name, key, destination, "user-chosen", details)
+    assert cache_directory is not None
+    if key is None:
+        return Artifact("upload", name, None, cache_location(cache_directory, CONTENT_KEY_AT_LAUNCH, value),
+                        CONTENT_KEYED, {**details, "cache_directory": cache_directory})
+    return Artifact("upload", name, key, cache_location(cache_directory, key, value), "key-derived", details)
+
+
+def cache_location(cache_directory: str, key: str, local: str) -> str:
+    """Where a datasets cache keeps the copy of `local` whose content key is `key`."""
+    return f"{cache_directory.rstrip('/')}/{key}{posixpath.normpath(local)}"
+
+
+def shown_location(location: str) -> str:
+    """`location` as people read it: a content key still to be worked out
+    shown as `<content key>`."""
+    return location.replace(CONTENT_KEY_AT_LAUNCH, CONTENT_KEY_SHOWN)
 
 
 def plan_dataset_copy(name: str, copy: DatasetCopy, profile: Profile, facts: LocalFacts,
@@ -326,7 +346,12 @@ def record_upload(result: DataResult, artifact: Artifact, problems: Problems) ->
     location = artifact.location
     shared = next((a for a in result.artifacts
                    if a.kind == "upload" and a.location == location), None)
-    if shared is not None and shared.key != artifact.key:
+    if (shared is not None and shared.key is None and artifact.key is None
+            and shared.details["local"] != details["local"]):
+        # Two local paths into one destination: allowed when their content is
+        # the same, which only the launch knows (`resolve_upload_contents`).
+        shared = None
+    elif shared is not None and shared.key != artifact.key:
         # The same versioned legacy source can be listed under several names.
         if not (details.get("declared") and shared.details.get("declared")
                 and shared.details["local"] == details["local"]
@@ -357,7 +382,9 @@ def refuse_named_destination_conflicts(
         if (first.kind, first_path) not in writers:
             continue
         for second in artifacts:
-            if second is first:
+            if second is first or (first.kind == second.kind == "upload" and first.key is second.key is None
+                                   and first.location == second.location):
+                # Copies into one destination, their content compared at launch.
                 continue
             second_path = posixpath.normpath(second.location)
             if ((second.kind, second_path) in writers
@@ -752,3 +779,94 @@ def compile_requirements(
                         {} if given is None else {"path": given})
         (_upload if mode == "upload" else _cluster)(
             source, values, profile, facts, None, None, problems, result)
+
+
+def resolve_upload_contents(plan: ExecutionPlan, content_of: Callable[[str], ContentSummary]) -> ExecutionPlan:
+    """`plan` with the content of each copy from this machine worked out:
+    `content_of(local path)` (a walk of its files) once per local path, its
+    key, file count and size in its artifact, and a copy into a datasets
+    cache moved from `CONTENT_KEY_AT_LAUNCH` to its key wherever the
+    compiler placed it (experiment configs, whose hashes follow, and the
+    preflight's paths). Copies of different local paths into one
+    destination must have the same content (one upload), or HpcError.
+    HpcError too when the plan still names `CONTENT_KEY_AT_LAUNCH` after."""
+    unchecked = [artifact for artifact in plan.artifacts if artifact.kind == "upload" and artifact.key is None]
+    if not unchecked:
+        return plan
+    summaries: dict[str, ContentSummary] = {}
+    for artifact in unchecked:
+        local = artifact.details["local"]
+        if local not in summaries:
+            try:
+                summaries[local] = content_of(local)
+            except (OSError, ValueError) as error:
+                raise HpcError(f"data source '{artifact.source}': {error}") from error
+    moved: dict[str, str] = {}
+    artifacts: list[Artifact] = []
+    checked: dict[str, Artifact] = {}
+    for artifact in plan.artifacts:
+        if artifact.kind != "upload" or artifact.key is not None:
+            artifacts.append(artifact)
+            continue
+        local = artifact.details["local"]
+        summary = summaries[local]
+        details = {name: value for name, value in artifact.details.items() if name != "cache_directory"}
+        details.update(files=summary.files, size=summary.size)
+        location, location_kind = artifact.location, artifact.location_kind
+        if location_kind == CONTENT_KEYED:
+            location = cache_location(artifact.details["cache_directory"], summary.key, local)
+            location_kind = "key-derived"
+            moved[artifact.location] = location
+        resolved = Artifact("upload", artifact.source, summary.key, location, location_kind, details)
+        same_place = checked.get(location)
+        if same_place is None:
+            checked[location] = resolved
+            artifacts.append(resolved)
+        elif same_place.key != resolved.key:
+            raise HpcError(f"data sources '{same_place.source}' and '{resolved.source}' would upload "
+                           f"different content to the same location {location}")
+
+    def moved_in(value):
+        if isinstance(value, str):
+            for before, after in moved.items():
+                value = value.replace(before, after)
+            return value
+        if isinstance(value, dict):
+            return {name: moved_in(item) for name, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return type(value)(moved_in(item) for item in value)
+        return value
+
+    tasks = []
+    for task in plan.tasks:
+        config = moved_in(task.config)
+        tasks.append(dataclasses.replace(task, config=config, config_hash=hash_value(config)))
+    resolved_plan = dataclasses.replace(plan, tasks=tuple(tasks), artifacts=tuple(artifacts),
+                                        preflight=moved_in(plan.preflight))
+    if left := unresolved_places(resolved_plan):
+        raise HpcError(f"the mission still names {CONTENT_KEY_AT_LAUNCH} after its uploads were checked, "
+                       f"at {', '.join(left)}")
+    return resolved_plan
+
+
+def unresolved_places(plan: ExecutionPlan) -> list[str]:
+    """Where `plan` still names `CONTENT_KEY_AT_LAUNCH` (a key worked out only
+    at launch), or a copy without its content key; empty when nowhere."""
+    places = [f"data source '{artifact.source}' (content key not worked out)"
+              for artifact in plan.artifacts if artifact.kind == "upload" and artifact.key is None]
+
+    def look(value, where: str) -> None:
+        if isinstance(value, str):
+            if CONTENT_KEY_AT_LAUNCH in value:
+                places.append(where)
+        elif isinstance(value, dict):
+            for name, item in value.items():
+                look(item, f"{where}.{name}")
+        elif isinstance(value, (list, tuple)):
+            for index, item in enumerate(value):
+                look(item, f"{where}[{index}]")
+
+    look(plan.as_json(), "plan")
+    for task in plan.tasks:
+        look(task.config, f"{task.name} config")
+    return places

@@ -8,7 +8,7 @@ import { type ReactNode, useState } from "react";
 import { type OperationKind, type OperationRequest, useOperation } from "../../api/hooks";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { at, size as formatSize } from "../../ui/format";
+import { at } from "../../ui/format";
 import { summaryLines } from "./describe";
 import { OperationPanel } from "./OperationPanel";
 
@@ -44,8 +44,7 @@ export function OperationAction<K extends OperationKind>({
   const activeRun = fetchingDatasets ? fetchDatasets.run : run;
   const needsDatasets = kind === "launch" && prepare.error?.code === "dataset_fetch_required";
   const lines = shown ? summaryLines(shown.summary) : [];
-  const uploads = shown?.summary.kind === "launch" ? shown.summary.uploads : null;
-  const confirmUploads = Boolean(uploads && (uploads.over_limit || uploads.unknown_size));
+  const copies = shown?.summary.kind === "launch" ? shown.summary.copies ?? [] : [];
   const close = () => {
     prepare.reset();
     run.reset();
@@ -81,12 +80,12 @@ export function OperationAction<K extends OperationKind>({
                   {warning}
                 </Alert>
               ))}
-              {uploads && (
-                <Alert color={confirmUploads ? "yellow" : "blue"} title="Pending data uploads">
+              {copies.length > 0 && (
+                <Alert color="blue" title="Data copied from this machine">
                   <Text size="sm">
-                    {formatSize(uploads.known_bytes)}{uploads.unknown_size ? " measured, plus uploads of unknown size" : " to transfer"}.
-                    {" "}This host’s confirmation threshold is {formatSize(uploads.limit_bytes)}.
-                    {uploads.over_limit && " The pending uploads exceed that threshold."}
+                    The launch reads {copies.length === 1 ? "this copy" : `these ${copies.length} copies`} when it
+                    runs (its progress shows how far), then uploads what the host lacks. Over this host’s
+                    confirmation threshold, it asks first.
                   </Text>
                 </Alert>
               )}
@@ -146,7 +145,7 @@ export function OperationAction<K extends OperationKind>({
                     })
                   }
                 >
-                  {fetchingDatasets ? "Download on this machine" : confirmUploads ? "Upload and launch" : "Confirm"}
+                  {fetchingDatasets ? "Download on this machine" : "Confirm"}
                 </Button>
               )
             )}

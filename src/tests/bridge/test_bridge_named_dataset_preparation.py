@@ -47,7 +47,7 @@ def test_a_project_recipe_runs_after_launch_confirmation_and_is_reused(bridge, t
         prepared = api.post("/api/v1/operations/launch/prepare", json=request)
         assert prepared.status_code == 200, prepared.text
         review = prepared.json()
-        assert review["summary"]["uploads"] is None
+        assert review["summary"]["copies"] == []
         assert f"job {step}" in review["summary"]["would_do"]
         if not reused:
             assert not destination.exists()

@@ -28,6 +28,7 @@ from naavik.launcher.actions.experiments import (
 )
 from naavik.launcher.actions.hosts import HostSelection, load_host
 from naavik.launcher.actions.missions import compile_mission, launch_mission
+from naavik.launcher.__main__ import check_upload_source
 from naavik.launcher.actions.receipts import load_receipt
 from naavik.launcher.actions.reporting import RecordingReporter
 from naavik.launcher.errors import HpcError, PlanChanged
@@ -182,7 +183,7 @@ def test_a_launch_cancelled_before_staging_leaves_no_receipt(host, tmp_path):
     mission = compile_mission(mission_file, profile, facts_for=_Facts, report=report)
     with pytest.raises(OperationCancelled, match="staging the mission"):
         launch_mission(profile, mission, review=lambda plan, summary: True, report=report,
-                       cancellation=_cancelled())
+                       content_of=check_upload_source, cancellation=_cancelled())
     assert not list((tmp_path / "state").glob("naavik/submissions/*.json"))
     assert submitted_jobs(fake) == []
 
@@ -199,7 +200,8 @@ def test_a_launch_cancelled_at_its_review_submits_nothing_and_its_receipt_says_s
         return True
 
     with pytest.raises(OperationCancelled, match="cancelled before submitting") as stopped:
-        launch_mission(profile, mission, review=review, report=report, cancellation=cancellation)
+        launch_mission(profile, mission, review=review, report=report, content_of=check_upload_source,
+                       cancellation=cancellation)
     recorded = json.loads(Path(stopped.value.receipt.path).read_text())
     assert recorded["status"] == "staged" and "not submitted: cancelled" in recorded["error"]
     assert submitted_jobs(fake) == []

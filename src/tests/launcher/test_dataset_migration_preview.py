@@ -1,7 +1,7 @@
 """The migration reports effective legacy delivery and matching named settings."""
 
 from naavik.data import DataRequirement
-from tests.hpc.batch_repo import FakeFacts
+from tests.hpc.batch_repo import FakeFacts, with_upload_contents
 from tests.launcher.test_data_requirements import port, requirement
 from tests.launcher.test_path_placeholders import compiled, host, repo
 
@@ -17,17 +17,21 @@ def test_copy_preview_preserves_the_cache_key_and_destination(tmp_path):
     project = repo(tmp_path, SOURCE, data_sources=source("copy_from_here"))
     target = host()
     facts = FakeFacts(project, existing=[SOURCE], contents={SOURCE: ("cache-key", 2, 100)})
-    report = compiled(project, target, facts=facts, preview_data_migration=True).data_migration
-    (delivery,) = report["deliveries"]
+    legacy = compiled(project, target, facts=facts, preview_data_migration=True)
+    (delivery,) = legacy.data_migration["deliveries"]
     assert delivery["session_value"] == "${dataset:flowers}"
-    assert delivery["old_destination"] == delivery["new_destination"] == "/scratch/me/data/cache-key/work/flowers"
+    # The key is read when the mission is launched; the preview names its place.
+    assert delivery["old_destination"] == delivery["new_destination"] == "/scratch/me/data/<content key>/work/flowers"
     assert delivery["datasets"] == {"flowers": {"copy_from_here": {
         "source": SOURCE, "cache_directory": "/scratch/me/data",
     }}}
     migrated = repo(tmp_path / "migrated", delivery["session_value"])
-    result = compiled(migrated, host(datasets=delivery["datasets"]), facts=facts)
+    result = with_upload_contents(compiled(migrated, host(datasets=delivery["datasets"]), facts=facts), facts)
     (copy,) = [artifact for artifact in result.plan.artifacts if artifact.kind == "upload"]
-    assert (copy.key, copy.location) == ("cache-key", delivery["new_destination"])
+    (before,) = [artifact for artifact in with_upload_contents(legacy, facts).plan.artifacts
+                 if artifact.kind == "upload"]
+    assert (copy.key, copy.location) == (before.key, before.location) == (
+        "cache-key", "/scratch/me/data/cache-key/work/flowers")
 
 
 def test_copy_with_a_declared_version_needs_cache_review(tmp_path):

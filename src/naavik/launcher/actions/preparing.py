@@ -10,13 +10,15 @@ from naavik.launcher.errors import PlanChanged
 
 
 def progress_only(report: Reporter) -> Reporter:
-    """`report`, passed only progress: what preparing again finds was
-    reported when it was prepared first."""
-    from naavik.launcher.actions.reporting import OperationProgress, OperationReporter
+    """`report`, passed only progress (steps, and how far long ones are):
+    what preparing again finds was reported when it was prepared first."""
+    from naavik.launcher.actions.reporting import OperationAmountDone, OperationProgress, OperationReporter
 
     def passed_on(data) -> None:
         if isinstance(data, OperationProgress):
             report.progress(data.text)
+        elif isinstance(data, OperationAmountDone):
+            report.amount_done(data)
 
     return OperationReporter(listeners=[passed_on], live_terminal=report.live_terminal, client=report.client)
 

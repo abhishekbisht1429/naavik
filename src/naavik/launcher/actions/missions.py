@@ -535,17 +535,18 @@ def prepare_mission_launch(mission_file: Path, selection: HostSelection, *,
     return prepare(report)
 
 
-def launch_prepared(plan: LaunchPlan, *, review=None, report: Reporter,
+def launch_prepared(plan: LaunchPlan, *, review=None, report: Reporter, content_of: UploadContents,
                     cancellation: Cancellation | None = None) -> LaunchResult:
     """Launch a prepared mission: compiled again first (PlanChanged, nothing
     staged, when it would now do something else: the code, a config, the
-    host changed), then `launch_mission`."""
+    host changed), then `launch_mission` (which checks the upload sources
+    with `content_of`)."""
     from naavik.launcher.actions.preparing import prepared_again
 
     check(cancellation, "compiling the mission again")
     plan = prepared_again(plan, report, subject=plan.mission.label)
     return launch_mission(plan.profile, plan.mission, review=review, report=report,
-                          cancellation=cancellation)
+                          content_of=content_of, cancellation=cancellation)
 
 
 #: A session launch's receipt `manifest`: this, then the session file's
@@ -719,9 +720,38 @@ def _missing_programs(profile, plan, manifest, ports, bundle, report: Reporter) 
     return problems
 
 
+#: `content_of(local path, report)`: the `ContentSummary` of a copy from this
+#: machine, telling `report` how far its walk is (the workstation's:
+#: `naavik.launcher.__main__.check_upload_source`).
+UploadContents = Callable[[str, Reporter], Any]
+
+
+def check_upload_sources(plan, content_of: UploadContents, report: Reporter,
+                         cancellation: Cancellation | None = None):
+    """The launch step that works out the content of each copy from this
+    machine still without its key (`compile.data.resolve_upload_contents`),
+    saying what it found; `plan` with the keys filled in."""
+    from naavik.launcher.actions.reporting import format_size
+    from naavik.launcher.compile.data import resolve_upload_contents
+
+    def checked(local: str):
+        check(cancellation, f"checking the upload source {local}")
+        report.progress(f"checking the upload source {local} (its content key)")
+        summary = content_of(local, report)
+        report.info(f"upload source {local}: {summary.files:,} file(s), {format_size(summary.size)}, "
+                    f"content key {summary.key[:12]}")
+        return summary
+
+    return resolve_upload_contents(plan, checked)
+
+
 def launch_mission(profile, mission: CompiledMission, *, review=None, report: Reporter,
-                   cancellation: Cancellation | None = None) -> LaunchResult:
-    """Stage and submit a compiled mission. The summary (experiments, jobs,
+                   content_of: UploadContents, cancellation: Cancellation | None = None) -> LaunchResult:
+    """Stage and submit a compiled mission. First, once the host can run it,
+    the content of each copy from this machine is worked out
+    (`check_upload_sources`: `content_of(local path, report)`, a walk of its
+    files) and filled into the plan, so what is staged and recorded holds
+    the real keys. The summary (experiments, jobs,
     uploads) is reported once the uploads are known; then `review(plan,
     summary) -> bool` decides whether to submit (None: unless the uploads
     are over the host's limit, `submit.within_upload_limit`). An error (and an
@@ -755,6 +785,7 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
     for item in after:
         report.info(f"after {item.mission}: " + (f"waits for job(s) {', '.join(item.jobs)}" if item.jobs
                                                  else "it has ended; nothing to wait for"))
+    plan = check_upload_sources(plan, content_of, report, cancellation)
     repository = mission.repository
     snapshot_info = {}
     if plan.base_sha:

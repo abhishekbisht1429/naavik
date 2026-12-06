@@ -4328,7 +4328,7 @@
           "operations"
         ],
         "summary": "Operation Events",
-        "description": "An operation's log, which is all there is of it: `operation.started`,\nwhat it reports as it runs (`operation.progress`, `.info`, `.note`,\n`.warning`), `operation.cancel_requested`, ended by `operation.finished`.",
+        "description": "An operation's log, which is all there is of it: `operation.started`,\nwhat it reports as it runs (`operation.progress`, `.info`, `.note`,\n`.warning`, `.amount_done`), the questions it asks and their answers\n(`operation.question_asked`, `.question_answered`),\n`operation.cancel_requested`, ended by `operation.finished`.",
         "operationId": "operation_events_api_v1_operations__operation__events_get",
         "parameters": [
           {
@@ -4425,7 +4425,7 @@
           "operations"
         ],
         "summary": "Operation Events Snapshot",
-        "description": "An operation's log, which is all there is of it: `operation.started`,\nwhat it reports as it runs (`operation.progress`, `.info`, `.note`,\n`.warning`), `operation.cancel_requested`, ended by `operation.finished`.",
+        "description": "An operation's log, which is all there is of it: `operation.started`,\nwhat it reports as it runs (`operation.progress`, `.info`, `.note`,\n`.warning`, `.amount_done`), the questions it asks and their answers\n(`operation.question_asked`, `.question_answered`),\n`operation.cancel_requested`, ended by `operation.finished`.",
         "operationId": "operation_events_snapshot_api_v1_operations__operation__events_snapshot_get",
         "parameters": [
           {
@@ -4483,6 +4483,59 @@
         ],
         "responses": {
           "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/operations/{operation}/answer": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "summary": "Answer Operation",
+        "description": "Answer the question a running operation waits on (its record's\n`question`); it goes on with that answer.",
+        "operationId": "answer_operation_api_v1_operations__operation__answer_post",
+        "parameters": [
+          {
+            "name": "operation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Operation"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Answer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -5117,6 +5170,25 @@
         ],
         "title": "AnnotationsView",
         "description": "What a target has (`actions.annotations.Annotations`)."
+      },
+      "Answer": {
+        "properties": {
+          "question_id": {
+            "type": "string",
+            "title": "Question Id"
+          },
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question_id",
+          "answer"
+        ],
+        "title": "Answer",
+        "description": "The answer to a question an operation waits on: one of its `choices`."
       },
       "Attempt": {
         "properties": {
@@ -8644,15 +8716,13 @@
             "type": "array",
             "title": "Notes"
           },
-          "uploads": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LaunchUploads"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "copies": {
+            "items": {
+              "$ref": "#/components/schemas/LaunchUpload"
+            },
+            "type": "array",
+            "title": "Copies",
+            "default": []
           }
         },
         "type": "object",
@@ -8666,10 +8736,10 @@
           "experiments",
           "would_do",
           "notes",
-          "uploads"
+          "copies"
         ],
         "title": "LaunchSummary",
-        "description": "What a launch would do (`actions.missions.LaunchPlan`): what is\nlaunched (an edit's `session_file`, or a `mission_file`), the host, its\nexperiments, and every check's notes."
+        "description": "What a launch would do (`actions.missions.LaunchPlan`): what is\nlaunched (an edit's `session_file`, or a `mission_file`), the host, its\nexperiments, the copies from this machine, and every check's notes."
       },
       "LaunchUpload": {
         "properties": {
@@ -8704,43 +8774,8 @@
           "destination",
           "bytes"
         ],
-        "title": "LaunchUpload"
-      },
-      "LaunchUploads": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/LaunchUpload"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "known_bytes": {
-            "type": "integer",
-            "title": "Known Bytes"
-          },
-          "limit_bytes": {
-            "type": "integer",
-            "title": "Limit Bytes"
-          },
-          "unknown_size": {
-            "type": "boolean",
-            "title": "Unknown Size"
-          },
-          "over_limit": {
-            "type": "boolean",
-            "title": "Over Limit"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items",
-          "known_bytes",
-          "limit_bytes",
-          "unknown_size",
-          "over_limit"
-        ],
-        "title": "LaunchUploads"
+        "title": "LaunchUpload",
+        "description": "A copy from this machine to the host."
       },
       "LayoutView": {
         "properties": {
@@ -9932,6 +9967,60 @@
         "title": "NewSharedComponent",
         "description": "A new shared component configuration: the entry `entry` (a\nregistered component's name, or `<name>#<instance>`) set to `values`,\nin the `shared-components/` of `campaign` (None: the repository's),\nnamed `fragment` (default `<entry>.yaml`); checked by the component's\nown code for `session_type` (`components_package` imported first)."
       },
+      "OperationQuestionView": {
+        "properties": {
+          "question_id": {
+            "type": "string",
+            "title": "Question Id"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "choices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Choices"
+          },
+          "default": {
+            "type": "string",
+            "title": "Default"
+          },
+          "timeout_seconds": {
+            "type": "number",
+            "title": "Timeout Seconds"
+          },
+          "answer_by": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Answer By"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question_id",
+          "question",
+          "text",
+          "choices",
+          "default",
+          "timeout_seconds",
+          "answer_by",
+          "details"
+        ],
+        "title": "OperationQuestionView",
+        "description": "A question a running operation waits on (`operation.question_asked`)."
+      },
       "OperationView": {
         "properties": {
           "operation": {
@@ -10070,6 +10159,16 @@
                 "type": "null"
               }
             ]
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OperationQuestionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -10083,7 +10182,8 @@
           "finished",
           "cancel_requested",
           "result",
-          "error"
+          "error",
+          "question"
         ],
         "title": "OperationView",
         "description": "An operation (`naavik.bridge.operations.Operation`)."
