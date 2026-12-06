@@ -131,6 +131,20 @@ class EnvironmentCache:
 PENDING_SUFFIX = ".tf-hpc-pending"
 
 
+def pending_uploads(plan: ExecutionPlan, filesystem) -> list[Artifact]:
+    """Copies whose destination does not have a matching ready marker."""
+    pending = []
+    for artifact in plan.artifacts:
+        if artifact.kind != "upload":
+            continue
+        try:
+            if not check_marker(filesystem, artifact.location, artifact.key):
+                pending.append(artifact)
+        except KeyMismatch as error:
+            raise HpcError(f"data source '{artifact.source}': {error}") from error
+    return pending
+
+
 class DataUploader:
     def __init__(self, plan: ExecutionPlan, filesystem, transfer, probe, owner: dict):
         self.plan = plan
@@ -140,16 +154,7 @@ class DataUploader:
         self.owner = owner
 
     def pending(self) -> list[Artifact]:
-        pending = []
-        for artifact in self.plan.artifacts:
-            if artifact.kind != "upload":
-                continue
-            try:
-                if not check_marker(self.filesystem, artifact.location, artifact.key):
-                    pending.append(artifact)
-            except KeyMismatch as error:
-                raise HpcError(f"data source '{artifact.source}': {error}") from error
-        return pending
+        return pending_uploads(self.plan, self.filesystem)
 
     @staticmethod
     def total_size(artifacts: list[Artifact]) -> int:

@@ -249,6 +249,11 @@ def _upload(source, values, profile, facts, _env, _code, problems, result):
         if reason := refused_upload(value, facts):
             problems.add(f"data source '{source.name}': {value} {reason}; refused")
             continue
+        mapped = map_path(value, profile)
+        if mapped is None and profile.roots["data"] is None:
+            problems.add(f"data source '{source.name}': host '{profile.name}' must set "
+                         "datasets_directory for legacy uploads without a mapped destination")
+            continue
         version = source.spec.get("version")
         if version is not None:
             key = hash_value({"source_name": source.name, "version": version})
@@ -261,7 +266,6 @@ def _upload(source, values, profile, facts, _env, _code, problems, result):
                 problems.add(f"data source '{source.name}': {error}")
                 continue
             details = {"local": value, "files": files, "size": size, "declared": False}
-        mapped = map_path(value, profile)
         if mapped is not None:
             location, location_kind = mapped, "user-chosen"
         else:
@@ -309,15 +313,18 @@ def _cluster(source, values, profile, _facts, _env, _code, problems, result):
             )
             continue
         _rewrite(result, indices, source.address, location)
-        if location not in result.cluster_paths:
-            result.cluster_paths.append(location)
-            result.artifacts.append(Artifact(
-                "cluster", source.name, None, location, "given", {"value": value},
-            ))
-            result.rows.append({
-                "source": source.name, "value": value, "location": location,
-                "size": "", "kind": "cluster",
-            })
+        record_existing_dataset(result, source.name, value, location)
+
+
+def record_existing_dataset(result: DataResult, name: str, value: str, location: str) -> None:
+    if location in result.cluster_paths:
+        return
+    result.cluster_paths.append(location)
+    result.artifacts.append(Artifact("cluster", name, None, location, "given", {"value": value}))
+    result.rows.append({
+        "source": name, "value": value, "location": location,
+        "size": "", "kind": "cluster",
+    })
 
 
 def _prepare(source, values, profile, _facts, environment_key, code_identity, problems, result):

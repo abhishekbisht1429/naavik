@@ -7722,14 +7722,14 @@
           },
           "datasets": {
             "type": "string",
-            "title": "Datasets"
+            "title": "Datasets",
+            "default": ""
           }
         },
         "type": "object",
         "required": [
           "missions",
-          "python_environments",
-          "datasets"
+          "python_environments"
         ],
         "title": "HostDirectories"
       },
@@ -8461,6 +8461,16 @@
             },
             "type": "array",
             "title": "Notes"
+          },
+          "uploads": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LaunchUploads"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -8473,10 +8483,82 @@
           "experiment",
           "experiments",
           "would_do",
-          "notes"
+          "notes",
+          "uploads"
         ],
         "title": "LaunchSummary",
         "description": "What a launch would do (`actions.missions.LaunchPlan`): what is\nlaunched (an edit's `session_file`, or a `mission_file`), the host, its\nexperiments, and every check's notes."
+      },
+      "LaunchUpload": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "destination": {
+            "type": "string",
+            "title": "Destination"
+          },
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "source",
+          "destination",
+          "bytes"
+        ],
+        "title": "LaunchUpload"
+      },
+      "LaunchUploads": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LaunchUpload"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "known_bytes": {
+            "type": "integer",
+            "title": "Known Bytes"
+          },
+          "limit_bytes": {
+            "type": "integer",
+            "title": "Limit Bytes"
+          },
+          "unknown_size": {
+            "type": "boolean",
+            "title": "Unknown Size"
+          },
+          "over_limit": {
+            "type": "boolean",
+            "title": "Over Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "known_bytes",
+          "limit_bytes",
+          "unknown_size",
+          "over_limit"
+        ],
+        "title": "LaunchUploads"
       },
       "LayoutView": {
         "properties": {

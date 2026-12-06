@@ -51,6 +51,13 @@ export function summaryLines(summary: Summary): string[] {
         `${summary.files} files, ${size(summary.bytes_to_fetch)} to fetch of ${size(summary.total_bytes)}` +
           (summary.present ? ` (${summary.present} here already, ${size(summary.present_bytes)})` : ""),
       ];
+    case "launch":
+      return [
+        ...summary.would_do,
+        ...(summary.uploads?.items.map((upload) =>
+          `Upload ${upload.name}: ${upload.source} → ${upload.destination} (${upload.bytes === null ? "size unknown" : size(upload.bytes)})`
+        ) ?? []),
+      ];
     default:
       return summary.would_do;
   }

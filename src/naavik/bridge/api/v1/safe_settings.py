@@ -65,7 +65,7 @@ class HostChanges(SettingChanges):
 class HostDirectories(ApiModel):
     missions: str
     python_environments: str
-    datasets: str
+    datasets: str = ""
 
 
 class NewHostRequest(ApiModel):

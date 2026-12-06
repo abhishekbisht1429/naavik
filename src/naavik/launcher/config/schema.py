@@ -29,7 +29,7 @@ _DURATION_FACTORS = {"s": 1, "m": 60, "h": 3600}
 HOST_KEYS = frozenset({
     "connection", "scheduler", "missions_directory", "datasets_directory",
     "python_environment", "data_preparation_runs_on", "shell_commands_before",
-    "local_to_host_paths", "paths", "confirm_uploads_over", "dataset_delivery",
+    "local_to_host_paths", "paths", "confirm_uploads_over", "dataset_delivery", "datasets",
 })
 #: A host's earlier keys that are still read as they are: how the code is
 #: taken where neither the mission nor the project says it.
@@ -320,6 +320,8 @@ class Profile:
     data: "DataModes | None" = None
     #: Named directories of the host (name -> absolute path), which must exist.
     paths: Mapping[str, str] = field(default_factory=dict)
+    #: Dataset names and the existing roots they resolve to on this host.
+    datasets: Mapping[str, str] = field(default_factory=dict)
     #: What a data-preparation job is given (`data_preparation.allocation`).
     preparation_resources: "Resources | None" = None
     #: Earlier names this host's settings were written with (`old -> new`),
@@ -438,7 +440,7 @@ def _parse_profile(raw, where, name, problems) -> Profile:
                      f"{{ssh: <host or ~/.ssh/config alias>}}; got {connection!r}")
 
     roots = {"batches": reader.absolute_path("missions_directory", required=True),
-             "data": reader.absolute_path("datasets_directory", required=True)}
+             "data": reader.absolute_path("datasets_directory", required="datasets" not in reader.raw)}
 
     # The scheduler as written -> its id (builtin -> host).
     kinds = {_kind_name(scheduler): scheduler for scheduler in SCHEDULERS}
@@ -503,8 +505,38 @@ def _parse_profile(raw, where, name, problems) -> Profile:
         data=_parse_data_modes(reader.get("dataset_delivery"), _child(where, "dataset_delivery"),
                                problems),
         paths=_parse_paths(reader.get("paths", {}), _child(where, "paths"), problems),
+        datasets=_parse_existing_datasets(reader.get("datasets", {}), reader.at("datasets"), problems),
         preparation_resources=preparation_resources,
     )
+
+
+def _parse_existing_datasets(raw: Any, where: str | Location, problems: Problems) -> dict[str, str]:
+    if not isinstance(raw, Mapping):
+        problems.add(f"{where} must map dataset names to delivery entries",
+                     kind=_INVALID, at=_location(where))
+        return {}
+    datasets = {}
+    for name, spec in raw.items():
+        if problem := check_name(name, f"{where} (a dataset name)"):
+            problems.add(problem)
+            continue
+        item = _Reader({name: spec}, where, problems, {name})
+        selected = _choice(item, name, ("already_on_host",), required=True)
+        if selected is None:
+            continue
+        mode, options = selected
+        entry = _Reader(options, _child(where, name, mode), problems, {"root"})
+        if "root" in entry.raw and entry.raw["root"] is None:
+            entry._add(f"{entry.where}.root must be an absolute path", _INVALID, "root")
+            continue
+        root = entry.absolute_path("root", required=True)
+        if root is None:
+            continue
+        if "${" in root or "\\" in root:
+            entry._add(f"{entry.where}.root cannot contain ${{ or a backslash", _INVALID, "root")
+            continue
+        datasets[name] = root.rstrip("/") or "/"
+    return datasets
 
 
 def _parse_paths(raw: Any, where: str | Location, problems: Problems) -> dict[str, str]:

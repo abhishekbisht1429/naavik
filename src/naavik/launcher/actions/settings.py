@@ -68,6 +68,8 @@ HOST_BY_HAND = (
            "It is set when the host is added.", "missions_directory: /data/me/missions"),
     ByHand(("datasets_directory",), "Datasets already prepared stay where they are. It is set when the host "
            "is added.", "datasets_directory: /data/me/datasets"),
+    ByHand(("datasets",), "Each entry gives the host root for a session's dataset reference.",
+           "datasets:\n  imagenet:\n    already_on_host: {root: /data/shared/imagenet}"),
     ByHand(("scheduler",), "Which one it is decides how every job runs. It is set when the host is added.",
            "scheduler: {slurm: {max_array_size: 1001}}"),
     ByHand(("python_environment",), "It names the programs that run your experiments.",
@@ -197,7 +199,7 @@ class NewHost:
     name: str
     ssh: str | None
     scheduler: str
-    #: `missions`, `datasets`, and `python_environments` (for one naavik builds).
+    #: `missions`, optional legacy `datasets`, and `python_environments` (when managed).
     directories: Mapping[str, str]
     python_environment: str
     #: With `scheduler: slurm`, required: the cluster's MaxArraySize.
@@ -543,8 +545,11 @@ def plan_new_host(new: NewHost, selection: HostSelection, report: Reporter) -> S
     settings = {} if new.max_array_size is None else {"max_array_size": new.max_array_size}
     entry: dict[str, Any] = {"connection": "local" if new.ssh is None else {"ssh": new.ssh},
                              "scheduler": {new.scheduler: settings},
-                             "missions_directory": new.directories["missions"],
-                             "datasets_directory": new.directories["datasets"]}
+                             "missions_directory": new.directories["missions"]}
+    if datasets_directory := new.directories.get("datasets"):
+        entry["datasets_directory"] = datasets_directory
+    else:
+        entry["datasets"] = {}
     if (environment := _new_environment(new)) is not None:
         entry["python_environment"] = environment
     _check_value(entry, "the host")

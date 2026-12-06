@@ -21,7 +21,7 @@ from typing import Callable
 from packaging.specifiers import SpecifierSet
 
 from naavik.launcher import task_module
-from naavik.launcher.compile.plan import ExecutionPlan
+from naavik.launcher.compile.plan import Artifact, ExecutionPlan
 from naavik.launcher.compile.render import plan_files
 from naavik.launcher.errors import HpcError
 from naavik.launcher.services.mission_events import MissionLaunchEnded, MissionLaunchProgress, MissionSubmitted
@@ -57,6 +57,7 @@ class Summary:
     upload_bytes: int
     upload_limit: int | None
     environment_ready: bool
+    pending_uploads: tuple[Artifact, ...] = ()
 
     @property
     def over_limit(self) -> bool:
@@ -66,10 +67,12 @@ class Summary:
         """The summary as it is told before submitting."""
         told = [f"mission {mission}: {self.tasks} experiment(s) in {self.groups} job(s)",
                 f"environment: {'ready' if self.environment_ready else 'will be built'}"]
-        told += [f"upload {source}: {local} ({_size(size or 0)})" for source, local, size in self.uploads]
+        told += [f"upload {source}: {local} ({'size unknown' if size is None else _size(size)})"
+                 for source, local, size in self.uploads]
         if self.uploads:
-            limit = f" (limit {_size(self.upload_limit)})" if self.upload_limit else ""
-            told.append(f"total upload: {_size(self.upload_bytes)}{limit}")
+            limit = f" (limit {_size(self.upload_limit)})" if self.upload_limit is not None else ""
+            unknown = " plus unknown sizes" if any(size is None for _, _, size in self.uploads) else ""
+            told.append(f"total upload: {_size(self.upload_bytes)}{unknown}{limit}")
         return told
 
 
@@ -284,6 +287,7 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
         upload_bytes=DataUploader.total_size(pending_uploads),
         upload_limit=upload_limit,
         environment_ready=env_ready,
+        pending_uploads=tuple(pending_uploads),
     )
     try:
         check(cancellation, "submitting")
@@ -291,6 +295,9 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
         check(cancellation, "submitting")
     except OperationCancelled as stopped:
         receipt.finish(receipts.STAGED, f"not submitted: {stopped}")
+        raise
+    except HpcError as error:
+        receipt.finish(receipts.STAGED, f"not submitted: {error}")
         raise
     if not accepted:
         reason = ("upload exceeds confirm_uploads_over and was not confirmed"

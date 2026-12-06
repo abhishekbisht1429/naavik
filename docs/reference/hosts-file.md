@@ -87,7 +87,8 @@ A key written twice in one mapping is refused, here and everywhere in the file.
 | `connection` | yes | | How the host is reached: `local` (this machine; commands run here, without `ssh` or `rsync`) or `{ssh: <name>}` (a host name or an alias from `~/.ssh/config`, which supplies user, key, and connection sharing). |
 | `scheduler` | yes | | What runs the jobs, with its settings inside: `{builtin: {...}}` (naavik's own, for a machine without a scheduler; see [builtin](#scheduler-builtin)) or `{slurm: {...}}` (see [slurm](#scheduler-slurm)). |
 | `missions_directory` | yes | | Absolute directory on the host with one directory per launched mission: source checkout, plan, experiment configs, records, runs, logs. |
-| `datasets_directory` | yes | | Absolute directory of uploaded datasets, stored by content key and reused by later missions (unless `local_to_host_paths` places them). |
+| `datasets_directory` | yes, if `datasets` is omitted | | Absolute cache directory for legacy uploads that have no mapped destination. |
+| `datasets` | no | none | Named datasets for session references such as `${dataset:imagenet}`. See [Named datasets](#named-datasets). |
 | `shell_commands_before` | no | none | Shell lines run before commands; see [shell_commands_before](#shell_commands_before). |
 | `python_environment` | to launch | | Where experiments' Python environment comes from; see [python_environment](#python_environment). |
 | `data_preparation_runs_on` | no | `compute_node` | Where data preparation steps run (`prepare_on_host` sources, and fetches of declared datasets); see [Where setup steps run](#where-setup-steps-run). |
@@ -95,6 +96,12 @@ A key written twice in one mapping is refused, here and everywhere in the file.
 | `paths` | no | none | Names → directories of the host, for `${path:NAME}` in session configs; see [paths](#paths). |
 | `confirm_uploads_over` | no | `20G` | Total size of new uploads above which `launch` asks for explicit confirmation (`--yes` also accepts it). |
 | `dataset_delivery` | no | not managed | How declared datasets reach this host: `{default: MODE, <requirement name>: MODE}`, MODE one of `download_on_host`, `copy_from_here`, `already_on_host` (`default` defaults to `download_on_host`); see the guide's [Declared data](../guide/08-missions.md#declared-data-dataset_delivery-on-the-host). Without it, declared data is not managed. |
+
+The control room's launch review lists pending data uploads, their sizes, and
+the selected host's confirmation threshold. Use **Upload and launch** when
+the total exceeds the threshold or a pending upload has an unknown size.
+If the pending transfers or threshold change before launch, prepare the
+launch again to review the current uploads.
 
 ### Schedulers
 
@@ -237,6 +244,28 @@ and `naavik update-requirements` makes the file.
 
 All environments put their `bin` first on `PATH` for experiments, preflight,
 and data preparation.
+
+### Named datasets
+
+Give a dataset an absolute root on each host where it can be used.
+
+```yaml
+datasets:
+  imagenet:
+    already_on_host:
+      root: /shared/vision/imagenet
+```
+
+In a session, set the dataset's path field to `${dataset:imagenet}`. Use the
+reference as the entire field value. Naavik fills the root after applying
+includes, overrides, and variant values. Launch preflight checks the root
+and any required subpaths reported by the project's code check. A session
+can use the same reference on another host with a different root.
+
+The explicit reference owns delivery for that field. A legacy
+`data_sources` entry for the same field is an error. Legacy
+`dataset_delivery` still applies to other fields. Set a built-in dataset's
+`download` to false or omit it when using this reference.
 
 ### local_to_host_paths
 

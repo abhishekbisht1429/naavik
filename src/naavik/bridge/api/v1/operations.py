@@ -6,6 +6,7 @@ it would do), confirmed (`POST /operations/{kind}`), followed
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -29,6 +30,12 @@ from naavik.bridge.api.v1.routing import (
     run_registry,
 )
 from naavik.launcher.actions import experiments
+from naavik.launcher.actions.hosts import target_ports
+from naavik.launcher.actions.missions import LaunchPlan
+from naavik.launcher.compile.plan import Artifact
+from naavik.launcher.errors import PlanChanged
+from naavik.launcher.ports.targets import target_of_profile
+from naavik.launcher.services.artifacts import DataUploader, pending_uploads
 
 router = APIRouter(tags=["operations"])
 
@@ -324,6 +331,47 @@ class SyncDone(ApiModel):
 # -- launch ------------------------------------------------------------------------------
 
 
+class LaunchUpload(ApiModel):
+    name: str
+    source: str
+    destination: str
+    bytes: int | None
+
+
+class LaunchUploads(ApiModel):
+    items: list[LaunchUpload]
+    known_bytes: int
+    limit_bytes: int
+    unknown_size: bool
+    over_limit: bool
+
+    @classmethod
+    def of(cls, pending: list[Artifact], limit: int) -> "LaunchUploads":
+        total = DataUploader.total_size(pending)
+        return cls(
+            items=[LaunchUpload(name=a.source, source=a.details["local"],
+                                destination=a.location, bytes=a.details.get("size")) for a in pending],
+            known_bytes=total, limit_bytes=limit,
+            unknown_size=any(a.details.get("size") is None for a in pending),
+            over_limit=total > limit,
+        )
+
+
+@dataclass(frozen=True)
+class PreparedLaunch:
+    plan: LaunchPlan
+    uploads: list[Artifact]
+
+    def review(self, _plan, summary) -> bool:
+        """The prepared operation ID confirms the uploads shown in its summary."""
+        if summary.pending_uploads and (
+                summary.upload_limit != self.plan.profile.upload_limit
+                or any(item not in self.uploads for item in summary.pending_uploads)):
+            raise PlanChanged("Pending data uploads or their threshold changed. "
+                              "Prepare the launch again to review the current uploads.")
+        return True
+
+
 class LaunchSummary(ApiModel):
     """What a launch would do (`actions.missions.LaunchPlan`): what is
     launched (an edit's `session_file`, or a `mission_file`), the host, its
@@ -342,16 +390,20 @@ class LaunchSummary(ApiModel):
     experiments: list[str]
     would_do: list[str]
     notes: list[str]
+    uploads: LaunchUploads | None = None
 
     @classmethod
-    def of(cls, plan) -> "LaunchSummary":
+    def of(cls, prepared: PreparedLaunch) -> "LaunchSummary":
+        plan = prepared.plan
         compiled = plan.mission.plan
         names = [task.name for task in compiled.tasks]
         from_session = plan.mission_file is None
         return cls(session_file=plan.mission.label if from_session else None,
                    mission_file=plan.mission_file,
                    host=compiled.profile, experiment=names[0] if from_session else None,
-                   experiments=names, would_do=plan.would_do, notes=list(compiled.notes))
+                   experiments=names, would_do=plan.would_do, notes=list(compiled.notes),
+                   uploads=(LaunchUploads.of(prepared.uploads, plan.profile.upload_limit)
+                            if prepared.uploads else None))
 
 
 class LaunchDone(ApiModel):
@@ -399,10 +451,10 @@ class OperationView(FromDomain):
     error: ErrorBody | None
 
 
-def _launch(plan, report, cancellation):
+def _launch(prepared: PreparedLaunch, report, cancellation):
     from naavik.launcher.actions.missions import launch_prepared
 
-    return launch_prepared(plan, report=report, cancellation=cancellation)
+    return launch_prepared(prepared.plan, review=prepared.review, report=report, cancellation=cancellation)
 
 
 @domain_operation(router, "launch", summary=LaunchSummary, run=_launch, result=LaunchDone,
@@ -411,8 +463,14 @@ def prepare_launch(request: LaunchRequest, http: Request, reading: Reading = Dep
     """What launching an edit as a mission of one experiment (`naavik launch
     --session`), or a committed mission file (`naavik launch MISSION_FILE`),
     would do, compiled with every check."""
-    return configs.prepare_launch(request, Path(http.app.state.settings.repository).resolve(),
-                                  reading.arguments["report"], fetch_here=True)
+    report = reading.arguments["report"]
+    plan = configs.prepare_launch(request, Path(http.app.state.settings.repository).resolve(),
+                                  report, fetch_here=True)
+    pending = []
+    if any(artifact.kind == "upload" for artifact in plan.mission.plan.artifacts):
+        ports = target_ports(target_of_profile(plan.profile), report)
+        pending = pending_uploads(plan.mission.plan, ports.filesystem)
+    return PreparedLaunch(plan, pending)
 
 
 def _resume(plan, report, cancellation):

@@ -2837,8 +2837,11 @@ export interface components {
             missions: string;
             /** Python Environments */
             python_environments: string;
-            /** Datasets */
-            datasets: string;
+            /**
+             * Datasets
+             * @default
+             */
+            datasets?: string;
         };
         /**
          * HostEntryView
@@ -3101,6 +3104,31 @@ export interface components {
             would_do: string[];
             /** Notes */
             notes: string[];
+            uploads: components["schemas"]["LaunchUploads"] | null;
+        };
+        /** LaunchUpload */
+        LaunchUpload: {
+            /** Name */
+            name: string;
+            /** Source */
+            source: string;
+            /** Destination */
+            destination: string;
+            /** Bytes */
+            bytes: number | null;
+        };
+        /** LaunchUploads */
+        LaunchUploads: {
+            /** Items */
+            items: components["schemas"]["LaunchUpload"][];
+            /** Known Bytes */
+            known_bytes: number;
+            /** Limit Bytes */
+            limit_bytes: number;
+            /** Unknown Size */
+            unknown_size: boolean;
+            /** Over Limit */
+            over_limit: boolean;
         };
         /**
          * LayoutView

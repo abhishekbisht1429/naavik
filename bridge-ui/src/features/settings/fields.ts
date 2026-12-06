@@ -25,7 +25,7 @@ const FIELDS: Record<string, Field> = {
   data_preparation_runs_on: { label: "Prepare data on", ...PLACE },
   dataset_delivery: { label: "Dataset delivery", kind: "lines",
     help: "one per line: default or a dataset, then download_on_host, copy_from_here or already_on_host" },
-  confirm_uploads_over: { label: "Confirm uploads over", kind: "text", help: "a size, such as 20G" },
+  confirm_uploads_over: { label: "Confirm uploads over", kind: "text", help: "Ask for approval when pending data uploads exceed this total, such as 20G." },
   code_to_run: { label: "Code to run", kind: "code", help: "commit, or working_tree (a snapshot of it); options in JSON, such as {\"working_tree\": {\"untracked_limit\": \"50M\"}}" },
 };
 

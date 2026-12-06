@@ -31,8 +31,9 @@ from naavik.config_files import (
     path_placeholders,
     read_yaml,
 )
-from naavik.launcher import EXECUTION_PROTOCOL_VERSION, task_module
+from naavik.launcher import EXECUTION_PROTOCOL_VERSION, framework, task_module
 from naavik.config_files import address as addresses
+from naavik.config_files.interpolation import dataset_name, dataset_references, fill_dataset_paths
 from naavik.launcher.compile import data as data_module
 from naavik.launcher.compile.data import LocalFacts
 from naavik.launcher.errors import HpcError, Item, Location, Problem, ProblemKind, Problems
@@ -507,6 +508,13 @@ def compile_plan(
         return bool(path_placeholders(addresses.read(written[index], address)))
 
     sources = data_module.parse_sources(manifest.data_sources, problems, profile, notes)
+    for source in sources:
+        for session in written:
+            if dataset := dataset_name(addresses.read(session, source.address)):
+                problems.add(f"data source '{source.name}': {source.address.describe()} also references "
+                             f"hosts.{profile.name}.datasets.{dataset}; remove the legacy data source",
+                             kind=ProblemKind.CONFLICT)
+                break
     problems.raise_if_any()
 
     def code_identity(inputs):
@@ -523,12 +531,13 @@ def compile_plan(
     data = data_module.compile_sources(
         sources, sessions, profile, facts, environment.get("key"), code_identity, problems, placed_by_host,
     )
-    per_task = _data_requirements(tasks_raw, profile, facts_found, problems)
+    legacy_facts = _compile_existing_datasets(tasks_raw, profile, facts_found, data)
+    per_task = _data_requirements(tasks_raw, profile, legacy_facts, problems)
     if per_task is not None:
         data_module.refuse_copies_placed_by_host(per_task, profile, problems, placed_by_host)
         problems.raise_if_any()
-        if fetch_data_here is not None:
-            fetch_data_here(sha, manifest, checked, facts_found)
+        if fetch_data_here is not None and any(per_task):
+            fetch_data_here(sha, manifest, checked, legacy_facts)
         data_module.compile_requirements(per_task, sessions, sources, profile, facts, problems, data,
                                          placed_by_host)
     # A path the host gives is no path of this machine to suggest.
@@ -949,6 +958,33 @@ def _code_check_switch() -> str:
     return switch_name()
 
 
+def _compile_existing_datasets(tasks_raw, profile, code_facts, result) -> CodeFacts | None:
+    """Record resolved host data and leave other requirements to legacy delivery."""
+    if not profile.datasets:
+        return code_facts
+    requirements = dict(code_facts.requirements) if code_facts is not None else {}
+    subpaths = set()
+    for group, experiment, number, *_, written in tasks_raw:
+        refs = dataset_references(written)
+        if not refs:
+            continue
+        for ref in refs:
+            location = profile.datasets[ref.name]
+            data_module.record_existing_dataset(result, ref.name, location, location)
+        task = f"{group.name}/{experiment.name}/{number:03d}"
+        legacy = []
+        for item in requirements.get(task, ()):
+            address = addresses.Address(item.component, (item.requirement["path"],))
+            dataset = dataset_name(addresses.read(written, address))
+            if dataset is None:
+                legacy.append(item)
+            elif item.requirement.get("subpath"):
+                subpaths.add(item.location)
+        requirements[task] = tuple(legacy)
+    result.cluster_paths.extend(sorted(subpaths.difference(result.cluster_paths)))
+    return dataclasses.replace(code_facts, requirements=requirements) if code_facts is not None else None
+
+
 def _data_requirements(tasks_raw, profile, code_facts, problems) -> list[tuple] | None:
     """Declared data (step 4), per task, when the target's profile has
     `data_modes`; None, said once (a note), when it does not."""
@@ -973,11 +1009,9 @@ def _data_requirements(tasks_raw, profile, code_facts, problems) -> list[tuple] 
 
 
 def _host_paths_filler(profile, problems):
-    """A function giving an experiment's session with its path placeholders
-    filled by the host's `paths` (as it was when one has no path), problems
-    added: names the host does not define said once, for the first
-    experiment with them."""
+    """Fill host paths and dataset roots after task expansion."""
     said = set()
+    missing_datasets = set()
 
     def fill(session: dict, name: str) -> dict:
         session_config = session.get("session_config")
@@ -986,8 +1020,31 @@ def _host_paths_filler(profile, problems):
             problems.add(f"{name}: session_config.sessions_dir cannot have path placeholders: a "
                          f"mission's sessions are kept with the mission; got {sessions_dir!r}")
             return session
+        if dataset_name(sessions_dir):
+            problems.add(f"{name}: session_config.sessions_dir cannot have a dataset reference")
+            return session
+        refs = dataset_references(session)
+        missing = [ref for ref in refs if ref.name not in profile.datasets]
+        for ref in missing:
+            if ref not in missing_datasets:
+                missing_datasets.add(ref)
+                problems.add(f"{name}: {ref.where} references a missing dataset entry "
+                             f"hosts.{profile.name}.datasets.{ref.name}",
+                             kind=ProblemKind.MISSING_REFERENCE)
+        if missing:
+            return session
+        if refs:
+            for component in framework.component_names(session):
+                entry = framework.component_entry_of(session, component)
+                if isinstance(entry, Mapping) and entry.get("download") is True:
+                    for ref in dataset_references(entry):
+                        problems.add(f"{name}: {component}.download: true conflicts with "
+                                     f"hosts.{profile.name}.datasets.{ref.name}; remove download or set it to false",
+                                     kind=ProblemKind.CONFLICT)
         try:
             filled = fill_paths(session, profile.paths, name)
+            if refs:
+                filled = fill_dataset_paths(filled, profile.datasets)
         except UnfilledPathError as error:
             if error.unfilled not in said:
                 said.add(error.unfilled)

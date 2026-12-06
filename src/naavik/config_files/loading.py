@@ -48,7 +48,7 @@ from omegaconf import OmegaConf
 from omegaconf.errors import OmegaConfBaseException
 
 from naavik.config_files.errors import ConfigFileError
-from naavik.config_files.interpolation import check_no_interpolation, path_placeholders
+from naavik.config_files.interpolation import check_no_interpolation, dataset_references, path_placeholders
 
 INCLUDES_KEY = "includes"
 #: The keys of an `includes` item taking only some components of a file.
@@ -218,9 +218,9 @@ def load_session(path: str | os.PathLike, *, reader: ConfigReader | None = None,
     again; `unescape` it last, where the values are used.
 
     A path placeholder (`${path:NAME}`) is refused with `UnfilledPathError`.
-    `allow_path_placeholders` keeps them, for a caller that fills them
-    (`fill_paths`) or only reads or edits the file; whoever then uses the
-    values must check them (`check_no_interpolation`).
+    `allow_path_placeholders` keeps named paths and dataset references for
+    the launcher and for readers or editors that preserve them. A caller
+    that uses the resulting values must check them (`check_no_interpolation`).
     """
     reader = reader or LocalFiles()
     top = reader.resolve(os.fspath(path), None)
@@ -309,9 +309,9 @@ def _expand(reader, entry, file, chain, sources, where, allow_path_placeholders)
         return entry
     key = f"{where}.{INCLUDES_KEY}" if where else INCLUDES_KEY
     items = _include_items(includes, file, key, chain)
-    if path_placeholders(includes):
+    if path_placeholders(includes) or dataset_references(includes):
         raise ConfigFileError(_with_chain(
-            f"{file}: {key} cannot have path placeholders: the files are read "
+            f"{file}: {key} cannot have path placeholders or dataset references: the files are read "
             f"before any is filled; got {includes!r}", chain[:-1],
         ))
     layers: list[tuple[str, dict]] = []
