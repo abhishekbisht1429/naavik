@@ -45,14 +45,24 @@ export function readCsv(text: string): DataTable {
   return { columns, rows };
 }
 
+/** A cell as a number (`nan`, `inf`, `-inf` as Python writes them); null
+ * when it is not one. */
+export function cellNumber(text: string): number | null {
+  const cell = text.trim();
+  if (cell === "nan") return NaN;
+  if (cell === "inf") return Infinity;
+  if (cell === "-inf") return -Infinity;
+  const value = cell === "" ? NaN : Number(cell);
+  return Number.isNaN(value) ? null : value;
+}
+
 /** A column's cells as numbers (`nan`, `inf`, `-inf` as Python writes
  * them); null when any cell is not a number (a column of names). */
 export function numericColumn(table: DataTable, column: number): number[] | null {
   const values: number[] = [];
   for (const row of table.rows) {
-    const cell = (row[column] ?? "").trim();
-    const value = cell === "nan" ? NaN : cell === "inf" ? Infinity : cell === "-inf" ? -Infinity : cell === "" ? NaN : Number(cell);
-    if (Number.isNaN(value) && cell !== "nan") return null;
+    const value = cellNumber(row[column] ?? "");
+    if (value === null) return null;
     values.push(value);
   }
   return values;

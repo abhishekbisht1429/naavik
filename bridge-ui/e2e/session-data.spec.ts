@@ -7,11 +7,13 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 const address = process.env.BRIDGE_URL ?? "";
 const mission = process.env.MISSION ?? "";
 const experiment = process.env.EXPERIMENT ?? "";
+const other = process.env.EXPERIMENT_B ?? "";
 
 test.beforeAll(() => {
   expect(address, "BRIDGE_URL: the bridge's address with its #token=").toContain("#token=");
   expect(mission, "MISSION: the mission").not.toBe("");
   expect(experiment, "EXPERIMENT: its experiment with recorded data").not.toBe("");
+  expect(other, "EXPERIMENT_B: another, recording one value at an iteration in common").not.toBe("");
 });
 
 /** How many of a canvas's pixels are not fully transparent. */
@@ -57,5 +59,22 @@ test("recorded arrays are drawn, and a session's picture is previewed", async ({
   const picture = page.getByRole("img", { name: "diagram.png" });
   await expect.poll(() => paintedPixels(picture)).toBe(2 * 2);
 
+  expect(refused).toEqual([]);
+});
+
+test("two experiments' recorded data are compared, A, B and A − B drawn", async ({ page }) => {
+  test.setTimeout(120_000);
+  const refused = refusedByPolicy(page);
+  await page.goto(address);
+  await expect(page).toHaveURL(/\/campaigns$/);
+  const search = new URLSearchParams({ a: JSON.stringify({ mission, experiment }), b: JSON.stringify({ mission, experiment: other }) });
+  await page.goto(new URL(`/data-comparison?${search}`, address).toString());
+
+  await expect(page.getByText("only A recorded picture")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByLabel("Difference")).toHaveText("max |A − B| 53, mean 23.2188; 63 of 64 elements differ");
+  for (const label of ["A as a heatmap", "B as a heatmap", "A − B as a heatmap"]) {
+    const canvas = page.getByRole("img", { name: label }).locator("canvas").first();
+    await expect.poll(() => paintedPixels(canvas)).toBeGreaterThan(1000);
+  }
   expect(refused).toEqual([]);
 });

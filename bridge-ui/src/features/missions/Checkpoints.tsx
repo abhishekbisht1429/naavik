@@ -15,6 +15,7 @@ import { ago } from "../../ui/format";
 import { ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { sessionFileChoices } from "../configs/sessionFiles";
+import { markOf, toggledMark, type ExperimentRef } from "../sessionData/compare";
 import { AnalysisResults, ResultValue, type ShownResults } from "./AnalysisResults";
 import {
   checkpointGrid,
@@ -53,11 +54,14 @@ function cellTitle(column: GridColumn, iteration: number): string {
   return `${column.experiment} at ${iteration}${total}${written}\n${checkpoint.path}`;
 }
 
-function Grid({ listed, picked, onPicked, results }: {
+function Grid({ listed, picked, onPicked, results, marked, onMarked }: {
   listed: Listed;
   picked: Set<string>;
   onPicked: (next: Set<string>) => void;
   results: ShownResults | null;
+  /** The results marked for comparing their recorded data. */
+  marked: ExperimentRef[];
+  onMarked: (next: ExperimentRef[]) => void;
 }) {
   const settings = useMemo(() => groupableSettings(listed), [listed]);
   const [groupBy, setGroupBy] = useState<string | null>(null);
@@ -142,7 +146,10 @@ function Grid({ listed, picked, onPicked, results }: {
                             onChange={() => onPicked(toggled(picked, [key]))}
                           />
                         )}
-                        {result && <ResultValue cell={result} />}
+                        {result && (
+                          <ResultValue cell={result} mark={markOf(marked, result.result)}
+                            onMark={() => onMarked(toggledMark(marked, { mission: result.result.mission, experiment: result.result.experiment }))} />
+                        )}
                         {!listedHere && !result && <Text size="xs" c="dimmed">-</Text>}
                       </Group>
                     </Table.Td>
@@ -173,8 +180,31 @@ function Grid({ listed, picked, onPicked, results }: {
   );
 }
 
+/** The results marked for comparison, and the way to compare them. */
+function MarkedBar({ marked, onMarked }: { marked: ExperimentRef[]; onMarked: (next: ExperimentRef[]) => void }) {
+  const [a, b] = marked;
+  return (
+    <Group gap="sm" role="group" aria-label="Marked to compare">
+      {marked.map((ref, index) => (
+        <Text key={`${ref.mission}/${ref.experiment}`} size="xs" ff="monospace">
+          <b>{"AB"[index]}</b> {ref.mission} · {ref.experiment}
+        </Text>
+      ))}
+      {a && b ? (
+        <ButtonLink to="/data-comparison" search={{ a, b }} size="compact-xs" variant="light">
+          Compare their recorded data
+        </ButtonLink>
+      ) : (
+        <Text size="xs" c="dimmed">mark another result to compare with</Text>
+      )}
+      <Button size="compact-xs" variant="subtle" onClick={() => onMarked([])}>Clear</Button>
+    </Group>
+  );
+}
+
 function Listing({ listed, host }: { listed: Listed; host: string | null }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [marked, setMarked] = useState<ExperimentRef[]>([]);
   const [sessionFile, setSessionFile] = useState<string | null>(null);
   const sessions = useDomain("/api/v1/configs", {});
   const picks = useMemo(() => picksOf(picked), [picked]);
@@ -185,7 +215,12 @@ function Listing({ listed, host }: { listed: Listed; host: string | null }) {
         {total} checkpoint{total === 1 ? "" : "s"}, read {listed.where}
       </Text>
       <AnalysisResults mission={listed.mission}>
-        {(results) => <Grid listed={listed} picked={picked} onPicked={setPicked} results={results} />}
+        {(results) => (
+          <Stack gap="xs">
+            {marked.length > 0 && <MarkedBar marked={marked} onMarked={setMarked} />}
+            <Grid listed={listed} picked={picked} onPicked={setPicked} results={results} marked={marked} onMarked={setMarked} />
+          </Stack>
+        )}
       </AnalysisResults>
       <Group align="end">
         <Button size="xs" variant="light" onClick={() => setPicked(latestOfEach(listed))}>

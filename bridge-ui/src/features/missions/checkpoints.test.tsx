@@ -310,3 +310,23 @@ test("a mission no analysis has used yet says so, and that older analyses are no
   expect(await screen.findByText("No analysis mission analyses its checkpoints yet.")).toBeTruthy();
   expect(screen.getByText(/receipts were written before receipts named what they analyse/)).toBeTruthy();
 });
+
+test("two results marked in the grid open a comparison of their recorded data", async () => {
+  const { grid } = await listedGrid(answerAnalyses([]));
+  await within(grid).findByRole("link", { name: "0.71" });
+  const mark = (experiment: string) => within(grid).getByRole("button", { name: `Compare the recorded data of eval-1 · ${experiment}` });
+  fireEvent.click(mark("eval/test/000"));
+  const bar = screen.getByRole("group", { name: "Marked to compare" });
+  expect(within(bar).getByText("mark another result to compare with")).toBeTruthy();
+  expect(mark("eval/test/000").getAttribute("aria-pressed")).toBe("true");
+
+  fireEvent.click(mark("eval/test/001"));
+  const link = within(bar).getByRole("link", { name: "Compare their recorded data" });
+  const search = new URL(link.getAttribute("href")!, "http://x").searchParams;
+  expect([search.get("a"), search.get("b")].map((value) => JSON.parse(value!))).toEqual([
+    { mission: "eval-1", experiment: "eval/test/000" }, { mission: "eval-1", experiment: "eval/test/001" },
+  ]);
+
+  fireEvent.click(within(bar).getByRole("button", { name: "Clear" }));
+  expect(screen.queryByRole("group", { name: "Marked to compare" })).toBeNull();
+});

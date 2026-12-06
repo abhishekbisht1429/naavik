@@ -141,3 +141,58 @@ test("a session's files are listed and each previewed as what it is", async () =
   expect(within(binary).getByText("no preview of this kind of file")).toBeTruthy();
   expect(filesAsked()).toEqual(["notes.txt", "data/attention/1.npy"]);   // not read until downloaded
 });
+
+const OTHER = "eval/probe/001";
+
+/** The comparison page of A (`NAME`) and B (`OTHER`), each with its events and files. */
+function compare(recorded: Record<string, unknown[]>, file: (experiment: string, path: string) => Response | undefined) {
+  const bridge = fakeBridge((url) => {
+    if (url.pathname === "/api/v1/meta") return json({ naavik_version: "1", api_version: 1, repository: "/r" });
+    for (const experiment of [NAME, OTHER]) {
+      const base = `/api/v1/missions/m/experiments/${experiment}`;
+      if (url.pathname === `${base}/events`) return eventStream(message("events", "c", { events: recorded[experiment], reset: false }), message("end", "c", {}));
+      if (url.pathname === `${base}/file`) return file(experiment, url.searchParams.get("path") ?? "");
+    }
+    return undefined;
+  });
+  const search = new URLSearchParams({ a: JSON.stringify({ mission: "m", experiment: NAME }), b: JSON.stringify({ mission: "m", experiment: OTHER }) });
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/data-comparison?${search}`] }) });
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
+          <RouterProvider router={router} />
+        </BridgeProvider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+}
+
+test("two experiments' recorded data are compared at an iteration both recorded, with what only one recorded said", async () => {
+  compare({
+    [NAME]: [saved(1, "attention", 1), saved(2, "attention", 2), saved(3, "loss_map", 1)],
+    [OTHER]: [saved(1, "attention", 2), saved(2, "attention", 3), saved(3, "probe", 1)],
+  }, (experiment) => npy(experiment === NAME ? "float32C" : "float32Ones"));
+  expect(await screen.findByText("only A recorded loss_map; only B recorded probe")).toBeTruthy();
+  expect(screen.getByRole("combobox", { name: "Iteration" })).toHaveProperty("value", "2");    // the one both recorded
+  expect(await screen.findByLabelText("Difference")).toHaveProperty("textContent", "max |A − B| 4, mean 1.83333; 5 of 6 elements differ");
+  for (const label of ["A as a heatmap", "B as a heatmap", "A − B as a heatmap"]) expect(screen.getByRole("img", { name: label })).toBeTruthy();
+  expect(screen.getByRole("link", { name: `m · ${OTHER}` }).getAttribute("href")).toBe(`/missions/m/experiments/${OTHER}`);
+});
+
+test("two tables are compared joined row by row, and arrays of other shapes are not subtracted", async () => {
+  const layers = (seq: number) => saved(seq, "layers", 1, { kind: "table", columns: ["layer", "norm"], shape: [2, 2] });
+  compare({ [NAME]: [layers(1), saved(2, "attention", 1)], [OTHER]: [layers(1), saved(2, "attention", 1)] }, (experiment, path) =>
+    path.endsWith(".csv")
+      ? new Response(experiment === NAME ? "layer,norm\nfc1,0.5\nfc2,1.5\n" : "layer,norm\nfc2,1.0\n")
+      : npy(experiment === NAME ? "float32C" : "uint8"));
+  const table = await screen.findByRole("table", { name: "Tables compared" });
+  expect(within(table).getAllByRole("row").map((row) => row.textContent)).toEqual([
+    "layernorm Anorm Bnorm A − B", "fc10.5——", "fc21.51.00.5",
+  ]);
+  expect(screen.getByText(/Rows matched by/).textContent).toBe("Rows matched by layer");
+
+  await choose("Recorded value", "attention");
+  expect(await screen.findByText("Their shapes differ: no difference is drawn.")).toBeTruthy();
+  expect(screen.queryByRole("img", { name: /A − B/ })).toBeNull();
+});

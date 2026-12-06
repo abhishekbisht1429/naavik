@@ -3,11 +3,13 @@
  * router beyond its links. */
 
 import { createRootRoute, createRoute, createRouter, Outlet, redirect } from "@tanstack/react-router";
-import { useContext } from "react";
+import { Text } from "@mantine/core";
+import { lazy, Suspense, useContext } from "react";
 
 import { CampaignPage } from "../features/campaigns/CampaignPage";
 import { CampaignsPage } from "../features/campaigns/CampaignsPage";
 import { ComparisonsPage } from "../features/comparisons/ComparisonsPage";
+import type { ExperimentRef } from "../features/sessionData/compare";
 import { ComponentsPage } from "../features/components/ComponentsPage";
 import { comparisonSearch } from "../features/comparisons/search";
 import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
@@ -169,6 +171,32 @@ const compare = createRoute({
   },
 });
 
+// Loaded (with ECharts) when first shown.
+const DataComparisonPage = lazy(() => import("../features/sessionData/DataComparisonPage"));
+
+/** An experiment named in a search parameter (`{mission, experiment}`); null when it is not one. */
+function experimentRef(value: unknown): ExperimentRef | null {
+  const given = value as Partial<ExperimentRef> | null;
+  return typeof given?.mission === "string" && typeof given.experiment === "string"
+    ? { mission: given.mission, experiment: given.experiment } : null;
+}
+
+const dataComparison = createRoute({
+  getParentRoute: () => root,
+  path: "/data-comparison", staticData: { title: () => "Recorded data compared", kind: "data-comparison" },
+  validateSearch: (search: Record<string, unknown>): { a: ExperimentRef | null; b: ExperimentRef | null } => ({
+    a: experimentRef(search.a), b: experimentRef(search.b),
+  }),
+  component: function DataComparison() {
+    const { a, b } = dataComparison.useSearch();
+    return (
+      <Suspense fallback={<Text size="sm" c="dimmed">loading the charts…</Text>}>
+        <DataComparisonPage a={a} b={b} />
+      </Suspense>
+    );
+  },
+});
+
 const hosts = createRoute({ getParentRoute: () => root, path: "/hosts", staticData: { title: () => "Hosts", kind: "hosts" }, component: HostsPage });
 
 const host = createRoute({
@@ -270,6 +298,7 @@ export const routeTree = root.addChildren([
   run,
   diff,
   compare,
+  dataComparison,
   hosts,
   host,
   hostSettings,

@@ -46,10 +46,11 @@ export function lineOption(lines: LineSeries[], xName: string, colors: ChartColo
   };
 }
 
-/** A rows × columns grid of values, coloured from the least to the
- * greatest finite one (a NaN or infinite cell is left blank). */
-export function heatmapOption(values: ArrayLike<number> & Iterable<number>, rows: number, columns: number, colors: ChartColors): EChartsCoreOption {
-  const range = finiteRange(values) ?? [0, 1];
+/** A rows × columns grid of values, coloured over `over` (by default from
+ * the least to the greatest finite one; a NaN or infinite cell is left blank). */
+export function heatmapOption(values: ArrayLike<number> & Iterable<number>, rows: number, columns: number, colors: ChartColors,
+  over: [number, number] | null = null): EChartsCoreOption {
+  const range = over ?? finiteRange(values) ?? [0, 1];
   const data: [number, number, number][] = [];
   for (let row = 0; row < rows; row += 1) {
     for (let column = 0; column < columns; column += 1) {

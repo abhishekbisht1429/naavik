@@ -5,7 +5,8 @@
  * varies any, one metric's field, and which way is best. A mission that ran
  * elsewhere and is not fetched here is offered to fetch. */
 
-import { Group, SegmentedControl, Select, Stack, Text } from "@mantine/core";
+import { ActionIcon, Group, SegmentedControl, Select, Stack, Text } from "@mantine/core";
+import { IconArrowsLeftRight } from "@tabler/icons-react";
 import { type ReactNode, useMemo, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
@@ -152,10 +153,19 @@ export function AnalysisResults({ mission, children }: { mission: string; childr
 }
 
 /** A checkpoint's result in its grid cell, linking to the analysis experiment. */
-export function ResultValue({ cell }: { cell: ResultCell }) {
+/** A result: its value, linking to its analysis experiment, and a toggle
+ * marking it for comparing its recorded data (`mark`: as A, as B or not). */
+export function ResultValue({ cell, mark, onMark }: { cell: ResultCell; mark?: "A" | "B" | null; onMark?: () => void }) {
   const { result } = cell;
   return (
     <Group gap={4} wrap="nowrap">
+      {onMark && (
+        <ActionIcon size="xs" variant={mark ? "filled" : "subtle"} aria-pressed={!!mark} onClick={onMark}
+          aria-label={`Compare the recorded data of ${result.mission} · ${result.experiment}`}
+          title={mark ? `Marked as ${mark}: click to unmark` : "Mark to compare its recorded data"}>
+          {mark ? <Text size="xs" fw={700} c="inherit">{mark}</Text> : <IconArrowsLeftRight size={12} />}
+        </ActionIcon>
+      )}
       <AnchorLink
         to="/missions/$mission/experiments/$"
         params={{ mission: result.mission, _splat: result.experiment }}

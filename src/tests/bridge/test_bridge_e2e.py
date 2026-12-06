@@ -265,18 +265,23 @@ def test_an_experiments_recorded_data_and_files_in_a_browser(on_a_cluster, bridg
 
     from naavik.components.builtin.data_recording import SessionDataSaved
 
-    task = sorted(path.parent for path in on_a_cluster.glob("tasks/*/*/*/config.yaml"))[0]
-    session_dir = sorted((task / "sessions").glob("session_*"))[-1]
-    writer = events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE))
-    with writer:
-        for name, iteration, array in [("attention", 1, np.ones((8, 8), np.float32)),
-                                       ("attention", 2, np.arange(64, dtype=np.float32).reshape(8, 8)),
-                                       ("picture", 1, np.linspace(0, 1, 60, dtype=np.float32).reshape(3, 4, 5))]:
-            path = f"data/{name}/{iteration}.npy"
-            (session_dir / path).parent.mkdir(parents=True, exist_ok=True)
-            np.save(session_dir / path, array)
-            writer.emit(SessionDataSaved(name=name, iteration=iteration, path=path, kind="array",
-                                         shape=array.shape, dtype=array.dtype.name))
+    def record(task, values):
+        """Data files written in `task`'s latest session, each with its event."""
+        session_dir = sorted((task / "sessions").glob("session_*"))[-1]
+        with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:
+            for name, iteration, array in values:
+                path = f"data/{name}/{iteration}.npy"
+                (session_dir / path).parent.mkdir(parents=True, exist_ok=True)
+                np.save(session_dir / path, array)
+                writer.emit(SessionDataSaved(name=name, iteration=iteration, path=path, kind="array",
+                                             shape=array.shape, dtype=array.dtype.name))
+        return session_dir
+
+    first, second = sorted(path.parent for path in on_a_cluster.glob("tasks/*/*/*/config.yaml"))[:2]
+    session_dir = record(first, [("attention", 1, np.ones((8, 8), np.float32)),
+                                 ("attention", 2, np.arange(64, dtype=np.float32).reshape(8, 8)),
+                                 ("picture", 1, np.linspace(0, 1, 60, dtype=np.float32).reshape(3, 4, 5))])
+    record(second, [("attention", 2, np.full((8, 8), 10, np.float32))])
 
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
@@ -285,4 +290,5 @@ def test_an_experiments_recorded_data_and_files_in_a_browser(on_a_cluster, bridg
         b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 6, 0, 0, 0))
         + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
     run_flows(bridge_repository, "session-data.spec.ts", MISSION=on_a_cluster.name,
-              EXPERIMENT=task.relative_to(on_a_cluster / "tasks").as_posix())
+              EXPERIMENT=first.relative_to(on_a_cluster / "tasks").as_posix(),
+              EXPERIMENT_B=second.relative_to(on_a_cluster / "tasks").as_posix())

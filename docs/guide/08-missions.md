@@ -345,6 +345,17 @@ shown (last, best), and whether the highest or the lowest is best (marked
 several missions shows the newest one's result and how many there are. A
 checkpoint whose result is shown can still be picked to analyse again.
 
+To compare what two analyses recorded with
+[`data_recorder`](07-analysis-sessions.md#recording-results) -- say an
+attention map at two checkpoints -- mark one result as A and another as B
+(the ⇄ beside each; a third mark replaces B) and open **Compare their
+recorded data**. For a value both recorded at an iteration both recorded
+it, arrays are drawn side by side on one scale with A − B centred on zero
+(and how much they differ: the largest and mean |A − B|); arrays of other
+shapes are shown, not subtracted. Tables are joined row by row, by a column
+of unique names when both have one, else by row number, each column of
+numbers with A − B. What only one of them recorded is listed.
+
 ### Analysing another mission's checkpoints: `from_mission`
 
 An [analysis session](07-analysis-sessions.md) evaluates one trained

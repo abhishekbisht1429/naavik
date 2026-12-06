@@ -95,47 +95,76 @@ function Bins({ bins, onChange }: { bins: number; onChange: (bins: number) => vo
   );
 }
 
-export function ArrayView({ array, view, label }: { array: NdArray; view: View; label: string }) {
+/** How an array is drawn beyond its view: the index of each leading
+ * axis the view does not draw, and a histogram's bins. */
+export interface ArrayControls {
+  at: number[];
+  bins: number;
+}
+
+export const NO_CONTROLS: ArrayControls = { at: [], bins: DEFAULT_BINS };
+
+/** The leading-axis indices of `controls` held to `shape` for `view`. */
+function fixedAt(controls: ArrayControls, view: View, shape: number[]): number[] {
+  const leading = shape.length - drawnAxes(view, shape);
+  return Array.from({ length: leading }, (_, axis) => Math.min(controls.at[axis] ?? 0, (shape[axis] ?? 1) - 1));
+}
+
+/** The sliders and bins input for drawing an array of `shape` as `view`. */
+export function ArrayControlsInput({ shape, view, controls, onChange, left }: {
+  shape: number[]; view: View; controls: ArrayControls; onChange: (controls: ArrayControls) => void;
+  /** Said beside the bins: values a histogram left out. */
+  left?: number;
+}) {
+  return (
+    <Stack gap="xs">
+      <AxisSliders shape={shape} at={fixedAt(controls, view, shape)} onChange={(at) => onChange({ ...controls, at })} />
+      {view === "histogram" && (
+        <Group align="flex-end">
+          <Bins bins={controls.bins} onChange={(bins) => onChange({ ...controls, bins })} />
+          {left !== undefined && left > 0 && <Text size="xs" c="dimmed">{left} NaN or infinite values left out</Text>}
+        </Group>
+      )}
+    </Stack>
+  );
+}
+
+/** `array` drawn as `view` with `controls`; `over` is the range its colours,
+ * grey levels or bins span (by default its own). */
+export function ArrayChart({ array, view, label, controls, over = null }: {
+  array: NdArray; view: View; label: string; controls: ArrayControls; over?: [number, number] | null;
+}) {
   const colors = useColors();
-  const leading = array.shape.length - drawnAxes(view, array.shape);
-  const [at, setAt] = useState<number[]>([]);
-  const fixed = Array.from({ length: leading }, (_, axis) => Math.min(at[axis] ?? 0, (array.shape[axis] ?? 1) - 1));
-  const [bins, setBins] = useState(DEFAULT_BINS);
-  const slice = sliceOf(array, fixed);
-  const sliders = <AxisSliders shape={array.shape} at={fixed} onChange={setAt} />;
+  const slice = sliceOf(array, fixedAt(controls, view, array.shape));
   switch (view) {
     case "line":
       return (
-        <Stack gap="xs">
-          {sliders}
-          <EChart label={`${label} as a line`} option={lineOption(
-            [{ name: label, x: Array.from({ length: slice.values.length }, (_, index) => index), y: slice.values }], "index", colors)} />
-        </Stack>
+        <EChart label={`${label} as a line`} option={lineOption(
+          [{ name: label, x: Array.from({ length: slice.values.length }, (_, index) => index), y: slice.values }], "index", colors)} />
       );
     case "heatmap":
       return (
-        <Stack gap="xs">
-          {sliders}
-          <EChart label={`${label} as a heatmap`} height={480}
-            option={heatmapOption(slice.values, slice.shape[0] ?? 1, slice.shape[1] ?? 1, colors)} />
-        </Stack>
+        <EChart label={`${label} as a heatmap`} height={480}
+          option={heatmapOption(slice.values, slice.shape[0] ?? 1, slice.shape[1] ?? 1, colors, over)} />
       );
     case "image":
-      return <ImageCanvas array={array} label={label} />;
-    case "histogram": {
-      const counted = histogram(array.values, bins);
-      return (
-        <Stack gap="xs">
-          <Group align="flex-end"><Bins bins={bins} onChange={setBins} />
-            {counted.nonfinite > 0 && <Text size="xs" c="dimmed">{counted.nonfinite} NaN or infinite values left out</Text>}
-          </Group>
-          <EChart label={`${label} as a histogram`} option={histogramOption(counted, colors)} />
-        </Stack>
-      );
-    }
+      return <ImageCanvas array={array} label={label} over={over} />;
+    case "histogram":
+      return <EChart label={`${label} as a histogram`} option={histogramOption(histogram(array.values, controls.bins, over), colors)} />;
     case "table":
       return <ArrayTable array={array} label={label} />;
   }
+}
+
+export function ArrayView({ array, view, label }: { array: NdArray; view: View; label: string }) {
+  const [controls, setControls] = useState(NO_CONTROLS);
+  return (
+    <Stack gap="xs">
+      <ArrayControlsInput shape={array.shape} view={view} controls={controls} onChange={setControls}
+        left={view === "histogram" ? histogram(array.values, controls.bins).nonfinite : undefined} />
+      <ArrayChart array={array} view={view} label={label} controls={controls} />
+    </Stack>
+  );
 }
 
 /** An array of rank 0, 1 or 2 as rows of numbers. */
@@ -165,9 +194,9 @@ function ArrayTable({ array, label }: { array: NdArray; label: string }) {
 }
 
 /** A CHW or HW array drawn as pixels (scaled up, not smoothed). */
-function ImageCanvas({ array, label }: { array: NdArray; label: string }) {
+function ImageCanvas({ array, label, over }: { array: NdArray; label: string; over: [number, number] | null }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const pixels = useMemo(() => imagePixels(array), [array]);
+  const pixels = useMemo(() => imagePixels(array, over), [array, over]);
   const [drawn] = useState(canvasDrawn);
   useEffect(() => {
     const context = canvas.current?.getContext("2d");
@@ -182,7 +211,7 @@ function ImageCanvas({ array, label }: { array: NdArray; label: string }) {
             style={{ imageRendering: "pixelated", width: Math.max(pixels.width, Math.min(512, pixels.width * 8)), maxWidth: "100%" }} />
         : <Text size="sm" c="dimmed" role="img" aria-label={`${label} as an image`}>this browser cannot draw images</Text>}
       <Text size="xs" c="dimmed">
-        {pixels.width} × {pixels.height}; {array.dtype === "uint8" ? "values 0–255" : `scaled from ${valueText(pixels.scale[0])} (black) to ${valueText(pixels.scale[1])} (white)`}
+        {pixels.width} × {pixels.height}; {array.dtype === "uint8" && over === null ? "values 0–255" : `scaled from ${valueText(pixels.scale[0])} (black) to ${valueText(pixels.scale[1])} (white)`}
       </Text>
     </Stack>
   );

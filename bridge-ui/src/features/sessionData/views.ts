@@ -2,7 +2,7 @@
  * arithmetic of drawing it: slicing an array to what a chart shows,
  * binning a histogram, an image's pixels. */
 
-import type { StreamedEvent } from "../../api/stream";
+import type { StreamBatch, StreamedEvent } from "../../api/stream";
 import type { NdArray } from "./npy";
 
 /** One data file `data_recorder` wrote (a `session.data_saved` event). */
@@ -17,6 +17,14 @@ export interface DataSaved {
   columns: string[] | null;
   /** The chart the config suggests. */
   view: string | null;
+}
+
+/** The data files written so far, with a stream's next batch: appended
+ * once per batch (a long run writes many); an iteration recorded again (a
+ * resumed run) is there twice, its latest last. */
+export function foldSaved(saved: DataSaved[], batch: StreamBatch): DataSaved[] {
+  const added = batch.events.map(dataSaved).filter((file): file is DataSaved => file !== null);
+  return batch.reset ? added : added.length ? saved.concat(added) : saved;
 }
 
 /** Each recorded name (in first-recorded order) and its files by
@@ -123,20 +131,21 @@ export interface Histogram {
   nonfinite: number;
 }
 
-/** `values` counted in `bins` equal bins from their least to their greatest
- * finite value (the last bin includes its upper edge). */
-export function histogram(values: Iterable<number> & { length: number }, bins: number): Histogram {
-  const range = finiteRange(values);
+/** `values` counted in `bins` equal bins over `over` (by default their
+ * least to greatest finite value; the last bin includes its upper edge, a
+ * value outside it is left out as if not finite). */
+export function histogram(values: Iterable<number> & { length: number }, bins: number, over: [number, number] | null = null): Histogram {
+  const range = over ?? finiteRange(values);
   let nonfinite = 0;
-  for (const value of values) if (!Number.isFinite(value)) nonfinite += 1;
-  if (range === null) return { edges: [], counts: [], nonfinite };
+  if (range === null) return { edges: [], counts: [], nonfinite: values.length };
   const [low, high] = range;
+  for (const value of values) if (!Number.isFinite(value) || value < low || value > high) nonfinite += 1;
   const count = Math.max(1, Math.floor(bins));
   if (high === low) return { edges: [low - 0.5, high + 0.5], counts: [values.length - nonfinite], nonfinite };
   const width = (high - low) / count;
   const counts = new Array<number>(count).fill(0);
   for (const value of values) {
-    if (Number.isFinite(value)) {
+    if (Number.isFinite(value) && value >= low && value <= high) {
       const bin = Math.min(count - 1, Math.floor((value - low) / width));
       counts[bin] = (counts[bin] ?? 0) + 1;
     }
@@ -169,11 +178,11 @@ export interface Pixels {
 
 /** An image's pixels from a CHW (1, 3 or 4 channels) or HW array; null
  * when it is not one. A NaN or infinite value is drawn black. */
-export function imagePixels(array: Pick<NdArray, "shape" | "values" | "dtype">): Pixels | null {
+export function imagePixels(array: Pick<NdArray, "shape" | "values" | "dtype">, over: [number, number] | null = null): Pixels | null {
   const image = imageShape(array.shape);
   if (!image) return null;
   const { channels, height, width } = image;
-  const scale: [number, number] = array.dtype === "uint8" ? [0, 255] : finiteRange(array.values) ?? [0, 1];
+  const scale: [number, number] = over ?? (array.dtype === "uint8" ? [0, 255] : finiteRange(array.values) ?? [0, 1]);
   const span = scale[1] - scale[0] || 1;
   const level = (value: number) => (Number.isFinite(value) ? ((value - scale[0]) / span) * 255 : 0);
   const plane = height * width;

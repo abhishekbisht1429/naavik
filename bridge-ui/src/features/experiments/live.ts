@@ -2,7 +2,7 @@
  * its latest metrics (and the recent ones), and how its run ended. */
 
 import type { StreamBatch, StreamedEvent } from "../../api/stream";
-import { dataSaved, type DataSaved } from "../sessionData/views";
+import { foldSaved, type DataSaved } from "../sessionData/views";
 
 export interface Progress {
   iteration: number;
@@ -85,9 +85,8 @@ function apply(live: Live, event: StreamedEvent): Live {
 
 export function foldLive(live: Live, batch: StreamBatch): Live {
   const folded = batch.events.reduce(apply, batch.reset ? NOT_LIVE : live);
-  // Appended once per batch: a long run writes many.
-  const saved = batch.events.map(dataSaved).filter((file): file is DataSaved => file !== null);
-  return saved.length ? { ...folded, saved: folded.saved.concat(saved) } : folded;
+  const saved = foldSaved(folded.saved, { ...batch, reset: false });
+  return saved === folded.saved ? folded : { ...folded, saved };
 }
 
 /** The names of every configured value the metrics have, in first-seen order. */
