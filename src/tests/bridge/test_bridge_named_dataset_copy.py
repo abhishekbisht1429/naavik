@@ -6,6 +6,7 @@ import pytest
 import yaml
 
 from tests.bridge.test_bridge_launch import BASE, ITERATIONS, bridge, ended, launch_request  # noqa: F401
+from tests.bridge.test_bridge_launch_uploads import answered, asked, started
 from tests.hpc.test_end_to_end import environment  # noqa: F401
 from tests.launcher.test_host_end_to_end import here  # noqa: F401
 
@@ -35,37 +36,36 @@ def named_copy(bridge, tmp_path):
     return api, source, destination
 
 
-def test_the_launch_review_confirms_an_over_limit_named_copy_and_omits_it_when_ready(named_copy):
+def test_the_launch_confirms_an_over_limit_named_copy_and_asks_nothing_once_it_is_ready(named_copy):
     api, source, destination = named_copy
     request = launch_request(api, ITERATIONS)
-    prepared = api.post("/api/v1/operations/launch/prepare", json=request)
-    assert prepared.status_code == 200, prepared.text
-    review = prepared.json()
-    assert review["summary"]["uploads"] == {
+    operation = started(api, request)
+    question = asked(api, operation)
+    assert question["details"] == {
         "items": [{"name": "examples", "source": str(source), "destination": str(destination), "bytes": 8}],
         "known_bytes": 8, "limit_bytes": 1, "unknown_size": False, "over_limit": True,
     }
     assert not destination.exists()
 
-    started = api.post("/api/v1/operations/launch", json={"prepared": review["prepared"]})
-    assert started.status_code == 202, started.text
-    done = ended(api, started.json()["operation"])
+    done = answered(api, operation, question, "upload_and_launch")
     assert done["state"] == "succeeded", done["error"]
     assert done["result"]["submitted"]
     assert (destination / "data.bin").read_text() == "contents"
 
-    next_review = api.post("/api/v1/operations/launch/prepare", json=request)
-    assert next_review.status_code == 200, next_review.text
-    assert next_review.json()["summary"]["uploads"] is None
+    again = ended(api, started(api, request))            # ready on the host: nothing asked
+    assert again["state"] == "succeeded" and again["result"]["submitted"], again["error"]
 
 
-def test_named_copy_requires_a_fresh_review_when_source_bytes_change_in_place(named_copy):
+def test_named_copy_changed_in_place_is_uploaded_as_it_is_when_the_launch_runs(named_copy):
     api, source, destination = named_copy
     response = api.post("/api/v1/operations/launch/prepare", json=launch_request(api, ITERATIONS))
     assert response.status_code == 200, response.text
     (source / "data.bin").write_text("changed!")
-    started = api.post("/api/v1/operations/launch", json={"prepared": response.json()["prepared"]})
-    assert started.status_code == 202, started.text
-    done = ended(api, started.json()["operation"])
-    assert done["state"] == "failed" and done["error"]["code"] == "plan_changed", done
-    assert not destination.exists()
+    begun = api.post("/api/v1/operations/launch", json={"prepared": response.json()["prepared"]})
+    assert begun.status_code == 202, begun.text
+    operation = begun.json()["operation"]
+    question = asked(api, operation)
+    assert question["details"]["items"][0]["bytes"] == 8
+    done = answered(api, operation, question, "upload_and_launch")
+    assert done["state"] == "succeeded", done["error"]
+    assert (destination / "data.bin").read_text() == "changed!"

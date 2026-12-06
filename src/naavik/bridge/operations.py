@@ -12,6 +12,11 @@ a client prepared, saw, confirmed, and now follows while it runs.
   (`get`, `listing`), so the two can never disagree.
 - `cancel` asks the action to stop at its next step
   (`launcher.actions.cancellation`).
+- An action may ask its client a question while it runs (`Reporter.ask`):
+  it waits, the question in its log (`operation.question_asked`) and in its
+  record (`Operation.question`), until `answer` gives one of its choices,
+  `answer_within` seconds pass (its default is taken), or it is cancelled
+  (`operation.question_answered` says which).
 - Whose logs these are: the operations directory belongs to the bridge that
   holds the bridge lock (one bridge per user, `bridge.__main__`). A log this
   bridge is not writing and that never closed was cut short by a bridge that
@@ -41,11 +46,21 @@ from typing import Any
 
 from naavik import events
 from naavik.launcher.actions.cancellation import Cancellation, OperationCancelled
-from naavik.launcher.actions.reporting import OperationReporter, Reporter
+from naavik.launcher.actions.reporting import (
+    OperationQuestionAnswered,
+    OperationQuestionAsked,
+    OperationReporter,
+    Question,
+    Reporter,
+)
 from naavik.launcher.errors import HpcError, NotFound
 
 #: Seconds a prepared operation waits for its confirmation.
 PREPARED_FOR = 600
+#: Seconds an operation waits for the answer to a question it asks.
+ANSWER_WITHIN = PREPARED_FOR
+#: Seconds between two looks at whether a waiting operation was cancelled.
+_WAKE_EVERY = 0.2
 #: How long a finished operation's log is kept.
 KEPT_FOR = timedelta(days=14)
 EVENTS_FILE = "events.jsonl"
@@ -111,7 +126,12 @@ class PreparedGone(NotFound):
 
 
 class OperationEnded(HpcError):
-    """An operation that has ended cannot be cancelled."""
+    """An operation that has ended cannot be cancelled or answered."""
+
+
+class NoSuchQuestion(NotFound):
+    """The operation waits for no answer to that question (answered,
+    timed out, or never asked)."""
 
 
 #: `run(report, cancellation)`: the confirmed action, reporting to `report`.
@@ -150,6 +170,9 @@ class Operation:
     cancel_requested: bool = False
     result: Any = None
     error: Any = None
+    #: The question it waits for an answer to (`operation.question_asked`'s
+    #: fields and `answer_by`, when its default is taken); None: none.
+    question: Any = None
 
     def as_json(self) -> dict:
         return {"operation": self.operation, "kind": self.kind, "mission": self.mission,
@@ -157,14 +180,14 @@ class Operation:
                 "created": self.created.isoformat(),
                 "finished": self.finished.isoformat() if self.finished else None,
                 "cancel_requested": self.cancel_requested, "result": self.result,
-                "error": self.error}
+                "error": self.error, "question": self.question}
 
     @classmethod
     def from_json(cls, data: dict) -> "Operation":
         return cls(data["operation"], data["kind"], data["mission"], OperationState(data["state"]),
                    data["summary"], datetime.fromisoformat(data["created"]),
                    datetime.fromisoformat(data["finished"]) if data["finished"] else None,
-                   data["cancel_requested"], data["result"], data["error"])
+                   data["cancel_requested"], data["result"], data["error"], data.get("question"))
 
 
 def _now() -> datetime:
@@ -180,10 +203,12 @@ class Operations:
     """The operations of one bridge, kept in `root`."""
 
     def __init__(self, root: Path, *, prepared_for: float = PREPARED_FOR,
-                 kept_for: timedelta = KEPT_FOR, clock: Callable[[], float] = time.monotonic):
+                 kept_for: timedelta = KEPT_FOR, clock: Callable[[], float] = time.monotonic,
+                 answer_within: float = ANSWER_WITHIN):
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self._prepared_for, self._clock = prepared_for, clock
+        self._answer_within = answer_within
         self._lock = threading.Lock()
         self._prepared: dict[str, tuple[float, Prepared]] = {}
         self._running: dict[str, _Running] = {}
@@ -247,7 +272,8 @@ class Operations:
         result = error = None
         try:
             report = OperationReporter(running.writer, client="bridge",
-                                       on_mission=lambda made: running.writer.emit(OperationMission(made)))
+                                       on_mission=lambda made: running.writer.emit(OperationMission(made)),
+                                       asker=lambda question: self._ask(running, question))
             result = chosen.outcome(chosen.run(report, running.cancellation))
             state = OperationState.SUCCEEDED
         except OperationCancelled as stopped:
@@ -276,6 +302,56 @@ class Operations:
                 running.writer.flush()
                 running.cancellation.cancel()
         return self.get(operation)
+
+    def answer(self, operation: str, question_id: str, answer: str) -> Operation:
+        """Answer the question `question_id` the running `operation` waits
+        on with `answer`, one of its choices; its record. NotFound when
+        there is no such operation; OperationEnded when it has ended;
+        NoSuchQuestion when it waits for no answer to that question."""
+        with self._lock:
+            running = self._running.get(operation)
+            if running is None:
+                found = self.get(operation)
+                raise OperationEnded(f"operation {operation} has ended ({found.state.value})")
+            waiting = running.questions.get(question_id)
+            if waiting is None:
+                raise NoSuchQuestion(f"operation {operation} waits for no answer to question {question_id!r}")
+            if answer not in waiting.question.choices:
+                raise HpcError(f"the answer {answer!r} is not one of {list(waiting.question.choices)}")
+            self._answered(running, question_id, answer, "client")
+        return self.get(operation)
+
+    def _ask(self, running: "_Running", question: Question) -> str:
+        """The action's question, in its log until answered (`answer`), timed
+        out (its default) or cancelled (OperationCancelled)."""
+        question_id = secrets.token_hex(6)
+        waiting = _Waiting(question)
+        with self._lock:
+            running.questions[question_id] = waiting
+            running.writer.emit(OperationQuestionAsked(
+                question_id, question.kind.value, question.text, list(question.choices),
+                question.default, self._answer_within, question.details))
+            running.writer.flush()
+        until = self._clock() + self._answer_within
+        while not waiting.answered.wait(_WAKE_EVERY):
+            with self._lock:
+                if waiting.answered.is_set():
+                    break
+                if running.cancellation.cancelled:
+                    self._answered(running, question_id, question.default, "cancelled")
+                    raise OperationCancelled(f"cancelled while waiting for an answer: {question.text}")
+                if self._clock() >= until:
+                    self._answered(running, question_id, question.default, "timed_out")
+                    break
+        return waiting.answer
+
+    def _answered(self, running: "_Running", question_id: str, answer: str, by: str) -> None:
+        """Under the lock: the question is answered, in the log too."""
+        waiting = running.questions.pop(question_id)
+        waiting.answer = answer
+        running.writer.emit(OperationQuestionAnswered(question_id, answer, by))
+        running.writer.flush()
+        waiting.answered.set()
 
     def wait(self, operation: str, timeout: float | None = None) -> Operation:
         """The record once the operation ended (or `timeout` passed)."""
@@ -344,7 +420,8 @@ class Operations:
         else:
             state, ended, result, error = OperationState.RUNNING, None, None, None
         return Operation(operation, kind, mission, state, summary, created, ended,
-                         snapshot.get("operation.cancel_requested") is not None, result, error)
+                         snapshot.get("operation.cancel_requested") is not None, result, error,
+                         _waiting_question(snapshot) if state is OperationState.RUNNING else None)
 
     def _forget_ended(self, kept_for: timedelta) -> None:
         """When the bridge starts: operations that ended more than `kept_for`
@@ -355,12 +432,36 @@ class Operations:
                 shutil.rmtree(self.root / operation.operation, ignore_errors=True)
 
 
+@dataclass
+class _Waiting:
+    """A question an operation waits on, and its answer once given."""
+
+    question: Question
+    answered: threading.Event = field(default_factory=threading.Event)
+    answer: str | None = None
+
+
 @dataclass(frozen=True)
 class _Running:
     """What this bridge holds of an operation it runs."""
 
     cancellation: Cancellation
     writer: events.EventWriter
+    #: The question it waits on, by id (at most one at a time).
+    questions: dict[str, _Waiting] = field(default_factory=dict)
+
+
+def _waiting_question(snapshot) -> dict | None:
+    """The question a running operation's log says it waits on: the last
+    one asked, unless answered."""
+    asked = snapshot.get("operation.question_asked")
+    if asked is None:
+        return None
+    answered = snapshot.get("operation.question_answered")
+    if answered is not None and answered.data["question_id"] == asked.data["question_id"]:
+        return None
+    answer_by = _time(asked) + timedelta(seconds=asked.data["timeout_seconds"])
+    return {**asked.data, "answer_by": answer_by.isoformat()}
 
 
 def _time(event: events.Event) -> datetime:

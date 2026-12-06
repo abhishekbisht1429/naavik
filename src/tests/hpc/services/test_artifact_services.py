@@ -16,7 +16,8 @@ from naavik.hpc.ports.local import LocalFilesystem, LocalFileTransfer, LocalProc
 from naavik.hpc.remote.lease import write_marker
 from naavik.hpc.services.artifacts import WorkstationProbe
 from naavik.hpc.services.submit import submit
-from tests.hpc.batch_repo import CLOCK, PROFILE, TRAINING_CONFIG, FakeFacts, compile_repo, make_repo, manifest
+from tests.hpc.batch_repo import CLOCK, PROFILE, TRAINING_CONFIG, FakeFacts, compile_repo, make_repo, manifest, \
+    with_upload_contents
 from tests.hpc.fakes import FakeJobProbe, FakeSubmitter
 
 IDENTITY = {"implementation": "cpython", "version": "3.12.4",
@@ -172,8 +173,8 @@ def upload_batch(tmp_path, local, **cluster_changes):
             make_repo(root_dir, manifest=data, config=config)
         facts = FakeFacts(root, existing={str(local)},
                           contents={str(local): ("contentkey", 2, 9)})
-        return compile_repo(root, profile_data=profile_for(tmp_path, **cluster_changes),
-                            facts=facts, clock=clock)
+        return with_upload_contents(compile_repo(root, profile_data=profile_for(tmp_path, **cluster_changes),
+                                                 facts=facts, clock=clock), facts)
     return compiled
 
 

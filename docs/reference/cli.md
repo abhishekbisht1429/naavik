@@ -24,6 +24,7 @@ You can also use `navik` or `python -m naavik.cli`:
 | `naavik run --resume-session SESSION_DIR` / `--resume-session-from-checkpoint CHECKPOINT` | continue a session from its latest checkpoint (said in the log), or from the checkpoint given | [Resume](../guide/05-checkpoints-and-resume.md#resume) |
 | `naavik launch --session CONFIG [--override PATH=VALUE] [--note TEXT] [--gpus N] [--walltime T] [--detach] [--after MISSION]` | CONFIG as a mission of one experiment on a host, followed to its end | [`naavik launch --session`](../guide/08-missions.md#one-session-file-followed-naavik-launch---session) |
 | `naavik validate / render / launch MISSION_FILE --job J --recipe J/R` | only part of a mission file | [Running missions](../guide/08-missions.md#5-checking-a-mission-validate-and-render) |
+| `naavik validate MISSION_FILE --check-uploads` | read the copies from this machine for their content keys and sizes, as a launch does | [Running missions](../guide/08-missions.md#5-checking-a-mission-validate-and-render) |
 | `naavik validate / render / launch ... --code-from commit\|working_tree` | run the commit you made, or the working tree as a snapshot, whatever `code_to_run` says | [Uncommitted work](../guide/08-missions.md#uncommitted-work-code_to_run-working_tree) |
 | `naavik missions / status / logs / cancel / resume / fetch` | follow, stop, continue, and collect missions | [Running missions](../guide/08-missions.md#7-keeping-track-of-your-missions) |
 | `naavik extend MISSION --override PATH=VALUE ... [--experiment NAME] [--checkpoint NAME=PATH] [--walltime T]` | continue finished experiments from their latest checkpoints with changed settings (the engine's extension rules), as a new attempt | [Extending finished experiments](../guide/08-missions.md#extending-finished-experiments-extend) |
@@ -242,14 +243,18 @@ answers the operation. A fetch copies into the repository's `hpc-results/`.
 | Route | Gives |
 |---|---|
 | `/operations?mission&cursor&limit`, `/operations/OPERATION` | the operations, newest first: kind, mission, state (`running`, `succeeded`, `failed`, `cancelled`, `interrupted`), what it was confirmed as doing, its result or error |
-| `/operations/OPERATION/events` (and `.../snapshot`) | the operation's log, which is all there is of it: `operation.started` (its kind, mission and summary), what it reports as it runs (`operation.progress`, `.info`, `.note`, `.warning`), `operation.cancel_requested`, ended by `operation.finished` (its state, result, error); a log a stopped bridge left open is `interrupted`, and nothing is written into it |
-| `POST /operations/OPERATION/cancel` | asks it to stop before its next step (`409` `operation_ended` once it has ended) |
+| `/operations/OPERATION/events` (and `.../snapshot`) | the operation's log, which is all there is of it: `operation.started` (its kind, mission and summary), what it reports as it runs (`operation.progress`, `.info`, `.note`, `.warning`, and `operation.amount_done`: how far a long step is, `done` of `total` `unit`s), the questions it asks and how they were answered (`operation.question_asked`, `.question_answered`), `operation.cancel_requested`, ended by `operation.finished` (its state, result, error); a log a stopped bridge left open is `interrupted`, and nothing is written into it |
+| `POST /operations/OPERATION/cancel` | asks it to stop before its next step (`409` `operation_ended` once it has ended); one waiting for an answer stops at once |
+| `POST /operations/OPERATION/answer` with `{question_id, answer}` | answers the question it waits on (its record's `question`: `question`, `text`, `choices`, `default`, `answer_by`, `details`), and it goes on; `404` when it waits on no such question, `400` for an answer not among its `choices`; unanswered by `answer_by` (10 minutes), its `default` is taken |
 
 An operation does only what was shown: run, the action prepares itself
 again and, when the mission changed meanwhile (a launch: its code, a
 config, the host's settings), fails with `plan_changed` and does nothing;
-a launch is answered its uploads in its events, and is not submitted over
-the host's `confirm_uploads_over`; while another operation (or the CLI) changes the mission,
+a launch reads its copies from this machine as it runs (their content keys)
+and, when the pending uploads are over the host's `confirm_uploads_over` or
+of an unknown size, asks `confirm_uploads` (`upload_and_launch` or
+`do_not_upload`, the default) before uploading; declined, it is staged and
+not submitted; while another operation (or the CLI) changes the mission,
 it fails with `mission_locked`. A `prepared` id confirmed already, expired,
 or of another kind is `410` `prepared_gone`. Operations are kept in
 `$XDG_STATE_HOME/naavik/bridge/operations/` for 14 days; one running when

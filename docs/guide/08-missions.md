@@ -618,13 +618,23 @@ It prints any `note:` lines, then `ok: N experiment(s) in J job(s); commit
 ...; environment ...` and exits 0, or `error: N problems:` with the list and
 exits 2.
 
-Hashing a `copy_from_here` source reads every file the first time; later
-runs only compare each file's size and timestamps with a cache
+`validate` never reads the files of a `copy_from_here` source. A copy's
+content key (which names its place in a datasets cache, and tells whether
+the host has it already) is worked out when the mission is launched, as the
+launch's first step after its host checks: `validate`, `render`, and the
+control room's previews show a cache copy's place as
+`<cache>/<content key>/<path>`. `validate --check-uploads` reads them now,
+as a launch would, and prints each copy's key, size and place.
+
+Reading a source hashes every file the first time; later launches only
+compare each file's size and timestamps with a cache
 (`~/.cache/naavik/hashes.sqlite3`) and read only what changed.
 For large datasets the progress line says which is happening:
 `checking ...: 120,000/1,281,167 files, 14.2 GiB (0 hashed, 120,000
-unchanged since the last run)`. An interrupted run keeps what it hashed.
-Give a huge, fixed dataset a `content_version` to skip hashing entirely.
+unchanged since the last run)`; in the control room it is the launch
+operation's progress bar (`operation.amount_done` events). An interrupted
+run keeps what it hashed. Give a huge, fixed dataset a `content_version` to
+skip reading it entirely.
 
 What `validate` cannot know, because it stays offline, `launch` checks
 next: the site interpreter's identity over SSH, which environments and data

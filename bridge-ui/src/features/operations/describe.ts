@@ -54,9 +54,9 @@ export function summaryLines(summary: Summary): string[] {
     case "launch":
       return [
         ...summary.would_do,
-        ...(summary.uploads?.items.map((upload) =>
-          `Upload ${upload.name}: ${upload.source} → ${upload.destination} (${upload.bytes === null ? "size unknown" : size(upload.bytes)})`
-        ) ?? []),
+        ...(summary.copies ?? []).map((copy) =>
+          `Copy ${copy.name}: ${copy.source} → ${copy.destination} (read when the launch runs)`
+        ),
       ];
     default:
       return summary.would_do;
@@ -113,4 +113,62 @@ function line(event: StreamedEvent): LogLine | null {
 export function foldLog(lines: LogLine[], batch: StreamBatch): LogLine[] {
   const added = batch.events.map(line).filter((found): found is LogLine => found !== null);
   return (batch.reset ? added : [...lines, ...added]).slice(-KEPT_LINES);
+}
+
+/** How far a long step of an operation is (`operation.amount_done`). */
+export interface Amount {
+  /** One per step: its activity and what it works on. */
+  key: string;
+  activity: string;
+  target: string;
+  done: number;
+  total: number | null;
+  finished: boolean;
+  text: string;
+}
+
+/** An amount in words. */
+export function describeAmount(data: Record<string, unknown>): string {
+  const done = Number(data.done ?? 0);
+  const total = data.total === null || data.total === undefined ? null : Number(data.total);
+  const target = String(data.target ?? "");
+  const count = total === null ? done.toLocaleString() : `${done.toLocaleString()} / ${total.toLocaleString()}`;
+  if (data.activity === "check_upload_source") {
+    const bytes = data.bytes_done === null || data.bytes_done === undefined ? "" : `, ${size(Number(data.bytes_done))}`;
+    const hashed = (data.details as { newly_hashed?: number } | undefined)?.newly_hashed;
+    const read = hashed === undefined ? "" : ` (${hashed.toLocaleString()} read, the rest unchanged since the last check)`;
+    return `${data.finished ? "Checked" : "Checking"} ${target}: ${count} files${bytes}${read}`;
+  }
+  return `${String(data.activity)} ${target}: ${count} ${String(data.unit ?? "")}`.trim();
+}
+
+/** The latest amount of each long step, in the order the steps began. */
+export function foldAmounts(amounts: Amount[], batch: StreamBatch): Amount[] {
+  let next = batch.reset ? [] : amounts;
+  for (const event of batch.events) {
+    if (event.type !== "operation.amount_done") continue;
+    const data = event.data;
+    const amount: Amount = {
+      key: `${String(data.activity)}:${String(data.target)}`,
+      activity: String(data.activity),
+      target: String(data.target),
+      done: Number(data.done ?? 0),
+      total: data.total === null || data.total === undefined ? null : Number(data.total),
+      finished: Boolean(data.finished),
+      text: describeAmount(data),
+    };
+    const at = next.findIndex((known) => known.key === amount.key);
+    next = at < 0 ? [...next, amount] : next.map((known, index) => (index === at ? amount : known));
+  }
+  return next;
+}
+
+/** An operation's log as a screen shows it: its lines and how far its long steps are. */
+export interface OperationLog {
+  lines: LogLine[];
+  amounts: Amount[];
+}
+
+export function foldOperationLog(log: OperationLog, batch: StreamBatch): OperationLog {
+  return { lines: foldLog(log.lines, batch), amounts: foldAmounts(log.amounts, batch) };
 }

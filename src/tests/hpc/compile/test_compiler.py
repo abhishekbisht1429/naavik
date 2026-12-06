@@ -19,6 +19,7 @@ from tests.hpc.batch_repo import (
     make_repo,
     manifest,
     profile,
+    with_upload_contents,
 )
 
 
@@ -297,7 +298,9 @@ def flowers_config(root_value):
 def test_an_upload_is_keyed_by_content_and_rewritten(tmp_path):
     root = make_repo(tmp_path, manifest=with_data([UPLOAD]), config=flowers_config("/data/flowers"))
     facts = FakeFacts(root, existing={"/data/flowers"}, contents={"/data/flowers": ("K1", 2, 20)})
-    plan = compile_repo(root, facts=facts).plan
+    compiled = compile_repo(root, facts=facts)
+    assert facts.content_calls == []                     # read when the mission is launched
+    plan = with_upload_contents(compiled, facts).plan
     upload = [a for a in plan.artifacts if a.kind == "upload"][0]
     assert upload.key == "K1"
     assert upload.location == "/scratch/me/data/K1/data/flowers"

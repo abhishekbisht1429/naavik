@@ -249,12 +249,13 @@ function post<P extends PostPath>(client: BridgeClient, path: P, init: object): 
 /** What a POST route computes from `body` (null: nothing to ask yet),
  * by the body; the last answer stays while the next is read. Asked again
  * as a GET route's is (the window focused again): what it computes from
- * may have changed (the repository's code, for a check). */
+ * may have changed (the repository's code, for a check). A request a newer
+ * body replaces is aborted, so stale ones never hold a connection. */
 export function useDomainPost<P extends PostPath>(path: P, body: PostBody<P> | null) {
   const { client } = useBridge();
   return useQuery<PostData<P>, ApiError>({
     queryKey: [path, "post", body],
-    queryFn: () => post(client, path, { body }),
+    queryFn: ({ signal }) => post(client, path, { body, signal }),
     enabled: body !== null,
     placeholderData: keepPreviousData,
   });
@@ -303,6 +304,15 @@ export function useOperation<K extends OperationKind>(kind: K) {
     mutationFn: (prepared) => post(client, `/api/v1/operations/${kind}` as RunPath<OperationKind>, { body: { prepared } }),
   });
   return { prepare, run };
+}
+
+/** Answer the question a running operation waits on. */
+export function useAnswerOperation(operation: string) {
+  const { client } = useBridge();
+  return useMutation<Operation, ApiError, { question_id: string; answer: string }>({
+    mutationFn: (body) =>
+      post(client, "/api/v1/operations/{operation}/answer", { params: { path: { operation } }, body }),
+  });
 }
 
 /** Ask a running operation to stop at its next step. */

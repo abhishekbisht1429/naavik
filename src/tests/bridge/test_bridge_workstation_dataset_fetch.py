@@ -7,6 +7,7 @@ import yaml
 
 from naavik.launcher.errors import HpcError
 from tests.bridge.test_bridge_launch import BASE, ITERATIONS, bridge, ended, launch_request  # noqa: F401
+from tests.bridge.test_bridge_launch_uploads import answered, asked
 from tests.hpc.test_end_to_end import environment  # noqa: F401
 from tests.launcher.test_host_end_to_end import here, record, wait_for  # noqa: F401
 
@@ -55,13 +56,15 @@ def test_missing_source_requires_a_separate_download_and_upload_review(launch_wi
     prepared = api.post("/api/v1/operations/launch/prepare", json=request)
     assert prepared.status_code == 200, prepared.text
     review = prepared.json()
-    uploads = review["summary"]["uploads"]
+    assert [copy["source"] for copy in review["summary"]["copies"]] == [str(source)]
+    launch = api.post("/api/v1/operations/launch", json={"prepared": review["prepared"]})
+    assert launch.status_code == 202, launch.text
+    operation = launch.json()["operation"]
+    uploads = asked(api, operation)["details"]
     assert uploads["over_limit"] and uploads["items"][0]["bytes"] == 1
     assert uploads["items"][0]["source"] == str(source)
     assert not destination.exists()
-    launch = api.post("/api/v1/operations/launch", json={"prepared": review["prepared"]})
-    assert launch.status_code == 202, launch.text
-    done = ended(api, launch.json()["operation"])
+    done = answered(api, operation, asked(api, operation), "upload_and_launch")
     assert done["state"] == "succeeded", done["error"]
     mission = tmp_path / "here/batches" / done["result"]["mission"]
     task = "run/base/000"

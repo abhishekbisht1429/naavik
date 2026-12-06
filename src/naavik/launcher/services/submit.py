@@ -165,6 +165,12 @@ def submit(
     once the receipt exists."""
     environment = EnvironmentCache(plan, filesystem, executor)
     preparer = DataPreparer(plan, filesystem, executor)
+    from naavik.launcher.compile.data import unresolved_places
+
+    if left := unresolved_places(plan):
+        # Nothing a launch records may hold a key it has not worked out.
+        raise HpcError("the mission's upload sources were not checked before it was submitted: "
+                       + ", ".join(left))
     uploader = DataUploader(plan, filesystem, transfer, probe, owner or {})
     # Each node handed over where it runs: the login node, or the scheduler.
     submitter = NodeSubmitter(submitter, LoginSubmitter(

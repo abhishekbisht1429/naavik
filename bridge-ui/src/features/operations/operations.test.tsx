@@ -43,7 +43,7 @@ function prepared(summary: unknown) {
 function record(overrides: Partial<Model<"OperationView">> = {}): Model<"OperationView"> {
   return {
     operation: "op-1", kind: "resume", mission: "sweep-1", state: "running", summary: RESUME_SUMMARY as never,
-    created: "2026-11-27T10:00:00Z", finished: null, cancel_requested: false, result: null, error: null,
+    created: "2026-11-27T10:00:00Z", finished: null, cancel_requested: false, result: null, error: null, question: null,
     ...overrides,
   };
 }

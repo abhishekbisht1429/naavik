@@ -132,11 +132,16 @@ PENDING_SUFFIX = ".tf-hpc-pending"
 
 
 def pending_uploads(plan: ExecutionPlan, filesystem) -> list[Artifact]:
-    """Copies whose destination does not have a matching ready marker."""
+    """Copies whose destination does not have a matching ready marker
+    (HpcError for a copy whose content key the launch has not worked out:
+    `actions.missions.check_upload_sources`)."""
     pending = []
     for artifact in plan.artifacts:
         if artifact.kind != "upload":
             continue
+        if artifact.key is None:
+            raise HpcError(f"data source '{artifact.source}': its content key is worked out when the "
+                           "mission is launched, not before")
         try:
             if not check_marker(filesystem, artifact.location, artifact.key):
                 pending.append(artifact)
