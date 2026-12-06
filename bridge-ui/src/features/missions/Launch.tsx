@@ -12,7 +12,8 @@ import { streamUrl, type StreamBatch, type StreamedEvent } from "../../api/strea
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { at } from "../../ui/format";
 import { LogLines } from "../logs/Log";
-import { OperationLive, RUNNING_REFRESH_MS } from "../operations/OperationPanel";
+import type { Operation } from "../../api/hooks";
+import { OperationLive, OperationPlan, RUNNING_REFRESH_MS } from "../operations/OperationPanel";
 import { describe } from "./timeline";
 
 /** The event types the launch's section asks its stream for. */
@@ -34,22 +35,28 @@ export function MissionLaunch({ mission, launching }: { mission: string; launchi
     { refetchInterval: launching ? RUNNING_REFRESH_MS * 2 : false });
   const launched = operations.data?.items.find((operation) => operation.kind === "launch");
   return launched
-    ? <LaunchOperation operation={launched.operation} state={launched.state} launching={launching} />
+    ? <LaunchOperation launched={launched} launching={launching} />
     : <LaunchEvents mission={mission} launching={launching} />;
 }
 
-/** A launch from the control room: its operation, live; its log folds. */
-function LaunchOperation({ operation, state, launching }: { operation: string; state: string; launching: boolean }) {
+/** A launch from the control room: its operation, live; its log and its
+ * plan (what it was asked to do) fold. */
+function LaunchOperation({ launched, launching }: { launched: Operation; launching: boolean }) {
   const [asked, setAsked] = useState<boolean | null>(null);
-  const open = asked ?? (launching || state === "running");
+  const [planOpen, setPlanOpen] = useState(false);
+  const open = asked ?? (launching || launched.state === "running");
   return (
     <Stack gap="xs">
       <Group gap="xs">
         <Button variant="subtle" size="compact-xs" aria-expanded={open} onClick={() => setAsked(!open)}>
           {open ? "Hide launch log" : "Show launch log"}
         </Button>
+        <Button variant="subtle" size="compact-xs" aria-expanded={planOpen} onClick={() => setPlanOpen(!planOpen)}>
+          {planOpen ? "Hide launch plan" : "Show launch plan"}
+        </Button>
       </Group>
-      <OperationLive operation={operation} title="Launch log" showLog={open} />
+      {planOpen && <OperationPlan summary={launched.summary} />}
+      <OperationLive operation={launched.operation} title="Launch log" showLog={open} />
     </Stack>
   );
 }

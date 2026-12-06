@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import posixpath
+import queue
 import re
 import shlex
 import shutil
@@ -667,6 +668,40 @@ def upload_parts(local: str, wanted: int) -> list[list[str]]:
     return [names[index::count] for index in range(count)]
 
 
+#: How often a running transfer looks at how far it is, and whether it was cancelled.
+_TICK_SECONDS = 0.1
+CANCEL_CHECK_SECONDS = _TICK_SECONDS
+#: Seconds of silence from rsync before an upload says it is checking what
+#: the host has (a quick transfer never says it).
+_CHECKING_AFTER = 1.0
+
+
+class _Reader:
+    """`read()` on a thread of its own; `done(timeout)` waits for it,
+    `result()` is what it returned (or raises what it raised)."""
+
+    def __init__(self, read):
+        self._result, self._error = None, None
+
+        def run():
+            try:
+                self._result = read()
+            except BaseException as error:      # handed to the caller
+                self._error = error
+
+        self._thread = threading.Thread(target=run, daemon=True)
+        self._thread.start()
+
+    def done(self, timeout: float | None) -> bool:
+        self._thread.join(timeout)
+        return not self._thread.is_alive()
+
+    def result(self):
+        if self._error is not None:
+            raise self._error
+        return self._result
+
+
 def _human(size: int) -> str:
     value = float(size)
     for unit in ("B", "KiB", "MiB", "GiB"):
@@ -694,6 +729,9 @@ class RsyncTransfer:
     consoles, where an upload of hours would otherwise print nothing);
     `amounts` receives how far it is (`TransferProgress`) at most every
     `amount_interval` seconds and when it ends (for a progress bar).
+    `raise_if_cancelled` is called about every `CANCEL_CHECK_SECONDS` while
+    rsync runs: what it raises ends the rsyncs and is raised on (an upload
+    of hours can be cancelled; it resumes where it stopped).
 
     With `upload_streams` > 1, a directory is uploaded in up to that many
     rsync streams at once, each over a shared connection of its own
@@ -704,7 +742,7 @@ class RsyncTransfer:
     def __init__(self, host: str, ssh: tuple[str, ...] = ("ssh",), rsync: str = "rsync",
                  show_progress: bool = False, report=None, report_interval: float = 30.0,
                  amounts=None, amount_interval: float = 1.0, clock=time.monotonic,
-                 upload_streams: int = 1):
+                 upload_streams: int = 1, raise_if_cancelled=None):
         _require_destination(host)
         if isinstance(upload_streams, bool) or not isinstance(upload_streams, int) or upload_streams < 1:
             raise ValueError(f"upload_streams must be an integer >= 1, not {upload_streams!r}")
@@ -718,6 +756,7 @@ class RsyncTransfer:
         self.amount_interval = amount_interval
         self.clock = clock
         self.upload_streams = upload_streams
+        self.raise_if_cancelled = raise_if_cancelled
         self._told_one_stream = False
 
     def sync(self, local: str, remote: str, *, size: int | None = None) -> int:
@@ -742,7 +781,8 @@ class RsyncTransfer:
             "--rsync-path", f"mkdir -p {shlex.quote(parent)} && rsync",
             source, f"{self.host}:{target}",
         ]
-        if self.show_progress or self.report is not None or self.amounts is not None:
+        if (self.show_progress or self.report is not None or self.amounts is not None
+                or self.raise_if_cancelled is not None):
             command.insert(1, "--info=progress2")
             stdout = self._stream(command, f"upload to {self.host}:{remote}", remote, size)
             returncode, stderr = self._returncode, self._stderr
@@ -820,31 +860,54 @@ class RsyncTransfer:
             if finished and size is not None:
                 done = size                   # all of it is in place once rsync ends well
             return TransferProgress(remote, done, size, _bytes_per_second(match.group(3)) if match else None,
-                                    self.clock() - started, finished)
-
-        latest, last_report, last_amount = None, None, None
+                                    self.clock() - started, finished, checking=match is None and not finished)
 
         def passed_on(chunk: bytes) -> None:
             if self.show_progress:
                 sys.stderr.write(chunk.decode(errors="replace"))
                 sys.stderr.flush()
 
-        def told(match) -> None:
-            nonlocal latest, last_report, last_amount
-            latest = match
-            now = self.clock()
-            if self.report is not None and (last_report is None or now - last_report >= self.report_interval):
-                self.report(self._progress_line(destination, latest))
-                last_report = now
-            if amounts is not None and (last_amount is None or now - last_amount >= self.amount_interval):
-                amounts(progress(latest))
-                last_amount = now
+        latest, last_report, last_amount = None, None, None
+        told: "queue.SimpleQueue" = queue.SimpleQueue()
 
-        # One merged pipe: reading two pipes in turn could deadlock.
-        # The context manager closes the pipe and reaps the process, also
-        # when reading is interrupted (Ctrl-C).
+        def tell_progress() -> None:
+            """Each new progress line, in order, as rsync wrote them."""
+            nonlocal latest, last_report, last_amount
+            while True:
+                try:
+                    latest = told.get_nowait()
+                except queue.Empty:
+                    return
+                now = self.clock()
+                if self.report is not None and (last_report is None or now - last_report >= self.report_interval):
+                    self.report(self._progress_line(destination, latest))
+                    last_report = now
+                if amounts is not None and (last_amount is None or now - last_amount >= self.amount_interval):
+                    amounts(progress(latest))
+                    last_amount = now
+
+        # rsync's output is read on a thread of its own, so this one tells
+        # how far it is, and stops it when cancelled, also while rsync says
+        # nothing (listing, or checking a large tree on the host: then, after
+        # `_CHECKING_AFTER` seconds, it says it is checking).
+        silent_since, said_checking = time.monotonic(), None
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
-            output = _follow(process, passed_on, told)
+            reader = _Reader(lambda: _follow(process, passed_on, told.put))
+            try:
+                while not reader.done(timeout=_TICK_SECONDS):
+                    self._check_cancelled()
+                    tell_progress()
+                    quiet = time.monotonic()
+                    if (amounts is not None and latest is None and quiet - silent_since >= _CHECKING_AFTER
+                            and (said_checking is None or quiet - said_checking >= self.amount_interval)):
+                        amounts(progress(None))
+                        said_checking = quiet
+                tell_progress()
+            except BaseException:
+                process.terminate()
+                reader.done(timeout=None)
+                raise
+            output = reader.result()
             self._returncode = process.wait()
         if self.show_progress:
             sys.stderr.write("\n")
@@ -855,6 +918,10 @@ class RsyncTransfer:
             if amounts is not None:
                 amounts(progress(latest, finished=True))
         return output
+
+    def _check_cancelled(self) -> None:
+        if self.raise_if_cancelled is not None:
+            self.raise_if_cancelled()
 
     def _note(self, text: str) -> None:
         import sys
@@ -869,13 +936,12 @@ class RsyncTransfer:
         """Upload directory `local` to `remote` as `parts` (`upload_parts`),
         one rsync at a time over each of `connections` (SSH options);
         tells how far all of it is (summed). One part failing stops the rest."""
-        import queue
         import sys
 
         destination = f"upload to {self.host}:{remote}"
         streams = len(connections)
         lock = threading.Lock()
-        in_place, rates = [0] * len(parts), [None] * len(parts)
+        in_place, rates, counted = [0] * len(parts), [None] * len(parts), [False] * len(parts)
         outputs: list[str | None] = [None] * len(parts)
         failures: list[str] = []
         running: set[subprocess.Popen] = set()
@@ -889,10 +955,11 @@ class RsyncTransfer:
             with lock:
                 done = sum(in_place)
                 rate = sum(value for value in rates if value) or None
+                checking = not any(counted) and not finished
             if finished and size is not None:
                 done = size                       # all of it is in place once every part ended well
             return TransferProgress(remote, done, size, None if finished else rate,
-                                    self.clock() - started, finished)
+                                    self.clock() - started, finished, checking=checking)
 
         def upload(index: int, listings: str, options: tuple[str, ...]) -> None:
             listing = os.path.join(listings, f"part-{index}")
@@ -910,6 +977,7 @@ class RsyncTransfer:
                 with lock:
                     in_place[index] = int(match.group(1).replace(",", ""))
                     rates[index] = _bytes_per_second(match.group(3))
+                    counted[index] = True
 
             with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
                 with lock:
@@ -953,7 +1021,8 @@ class RsyncTransfer:
             last: list = [None, None]
             try:
                 while any(worker.is_alive() for worker in workers):
-                    next(worker for worker in workers if worker.is_alive()).join(timeout=0.25)
+                    next(worker for worker in workers if worker.is_alive()).join(timeout=_TICK_SECONDS)
+                    self._check_cancelled()
                     tell(last)
             except BaseException:                 # Ctrl-C, or the operation stopping: end every stream
                 stop.set()
@@ -983,8 +1052,9 @@ class RsyncTransfer:
         of = "" if progress.size is None else f" of {_human(progress.size)}"
         rate = "" if not progress.bytes_per_second else f", {_human(int(progress.bytes_per_second))}/s"
         ended = sum(output is not None for output in outputs)
-        return (f"{destination}: {_human(progress.bytes_in_place)}{of} in place "
-                f"({ended} of {len(parts)} parts done, {streams} streams){rate}")
+        where = (f"checking which files are there already{of and f' ({of.strip()})'}" if progress.checking
+                 else f"{_human(progress.bytes_in_place)}{of} in place")
+        return f"{destination}: {where} ({ended} of {len(parts)} parts done, {streams} streams){rate}"
 
     @staticmethod
     def _finished_line(destination: str, latest, output: str) -> str:

@@ -12,6 +12,7 @@ import { BridgeProvider } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { event, eventStream, fakeBridge, json, message, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
+import { summaryLines } from "./describe";
 
 afterEach(cleanup);
 
@@ -320,4 +321,69 @@ test("a mission launched from here shows its launch as it goes: how far, what it
   fireEvent.click(launchSection.getByRole("button", { name: "Hide launch log" }));
   expect(launchSection.queryByText("uploading data source 'imagenet'")).toBeNull();
   expect(launchSection.getByRole("progressbar")).toBeTruthy();          // how far it is stays in view
+});
+
+const UPLOADING = [
+  event("operation.progress", 1, { text: "uploading data source 'imagenet'" }),
+  event("operation.amount_done", 2, {
+    activity: "upload", target: "/remote/imagenet", done: 1024, total: 4096, unit: "bytes",
+    bytes_done: 1024, elapsed_seconds: 5, finished: false, details: {},
+  }),
+];
+
+test("a launch's own page sends to its mission for its log, and keeps its plan", async () => {
+  const launch = record({ kind: "launch" });
+  renderAt("/operations/op-1", (url) => {
+    if (url.pathname === "/api/v1/operations/op-1") return json(launch);
+    if (url.pathname === "/api/v1/operations/op-1/events") return eventStream(message("events", "e", { events: UPLOADING, reset: false }));
+    return undefined;
+  });
+  const follow = within(await screen.findByLabelText("Follow it"));
+  expect(follow.getByRole("link", { name: "Open mission" }).getAttribute("href")).toBe("/missions/sweep-1");
+  expect(screen.getByText("Launch plan")).toBeTruthy();
+  expect(screen.getByText(summaryLines(launch.summary)[0]!)).toBeTruthy();
+  expect(screen.queryByText("Launch log")).toBeNull();
+  expect(screen.queryByLabelText("How far it is")).toBeNull();
+  expect(screen.queryByText("uploading data source 'imagenet'")).toBeNull();
+});
+
+test("a launch's own page still shows what it asks, so it is never left to time out unseen", async () => {
+  const launch = record({
+    kind: "launch",
+    question: {
+      question_id: "q1", question: "confirm_uploads", text: "Upload 1 data source(s) to the host?",
+      choices: ["upload_and_launch", "do_not_upload"], default: "do_not_upload", timeout_seconds: 600,
+      answer_by: "2026-11-27T10:10:00Z",
+      details: { items: [], known_bytes: 0, limit_bytes: 1, unknown_size: false, over_limit: true },
+    },
+  });
+  renderAt("/operations/op-1", (url) => (url.pathname === "/api/v1/operations/op-1" ? json(launch) : undefined));
+  expect(await screen.findByLabelText("It asks")).toBeTruthy();
+});
+
+test("a launch not yet with its mission shows its log on its own page", async () => {
+  renderAt("/operations/op-1", (url) => {
+    if (url.pathname === "/api/v1/operations/op-1") return json(record({ kind: "launch", mission: null }));
+    if (url.pathname === "/api/v1/operations/op-1/events") return eventStream(message("events", "e", { events: UPLOADING, reset: false }));
+    return undefined;
+  });
+  expect(await screen.findByText("uploading data source 'imagenet'")).toBeTruthy();
+  expect(screen.getByLabelText("How far it is")).toBeTruthy();
+});
+
+test("a mission's page shows its launch's plan on asking", async () => {
+  const launch = record({ kind: "launch", state: "succeeded" });
+  renderAt("/missions/sweep-1", (url) => {
+    if (url.pathname === "/api/v1/operations" && url.searchParams.get("mission") === "sweep-1") {
+      return json({ items: [launch], next_cursor: null });
+    }
+    if (url.pathname === "/api/v1/operations/op-1") return json(launch);
+    return undefined;
+  });
+  const launchSection = within(await screen.findByRole("region", { name: /Launch/ }));
+  const line = summaryLines(launch.summary)[0]!;
+  fireEvent.click(await launchSection.findByRole("button", { name: "Show launch plan" }));
+  expect(launchSection.getByText(line)).toBeTruthy();
+  fireEvent.click(launchSection.getByRole("button", { name: "Hide launch plan" }));
+  expect(launchSection.queryByText(line)).toBeNull();
 });

@@ -111,6 +111,17 @@ Jobs are submitted only once the uploads are done, so `squeue` shows
 nothing while they run. The command line asks at the same point
 (`--yes` accepts).
 
+All of this shows on the mission's page, under **Launch**: the launch log,
+a bar per upload, the question, and **Cancel**; **Show launch plan** shows
+what the launch was asked to do. The launch operation's own page shows its
+plan and **Open mission**. Before any byte is sent rsync lists the source
+and checks which files the host has already (minutes for a resumed upload
+of many files): the bar then says *checking which files are there already*
+(the amount's `details.checking`). A bar that ends turns green with a check;
+one whose launch failed or was cancelled before it ended, red with a cross
+or orange. **Cancel** stops an upload within a moment, also while it checks,
+and ends its rsyncs; the next launch resumes it where it stopped.
+
 ### Schedulers
 
 Each job of a mission becomes one scheduler job, whichever scheduler the

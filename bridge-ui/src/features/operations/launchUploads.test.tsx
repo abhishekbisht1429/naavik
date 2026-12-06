@@ -34,9 +34,9 @@ const QUESTION = {
   },
 };
 
-function running(question: typeof QUESTION | null): Model<"OperationView"> {
+function running(question: typeof QUESTION | null, state = "running"): Model<"OperationView"> {
   return {
-    operation: "op-1", kind: "launch", mission: null, state: "running", summary: LAUNCH_SUMMARY as never,
+    operation: "op-1", kind: "launch", mission: null, state, summary: LAUNCH_SUMMARY as never,
     created: "2026-12-06T12:00:00Z", finished: null, cancel_requested: false, result: null, error: null, question,
   };
 }
@@ -73,7 +73,7 @@ test("the launch dialog lists the copies, read only when the launch runs", async
     .toEqual({ prepared: "p1" }));
 });
 
-function renderOperation(question: typeof QUESTION | null, events: ReturnType<typeof event>[] = []) {
+function renderOperation(question: typeof QUESTION | null, events: ReturnType<typeof event>[] = [], state = "running") {
   let answered: unknown = null;
   const bridge = fakeBridge((url, sent) => {
     if (url.pathname === "/api/v1/meta") return json({ naavik_version: "0.9", api_version: 1, repository: "/r" });
@@ -81,7 +81,7 @@ function renderOperation(question: typeof QUESTION | null, events: ReturnType<ty
       answered = sent.body;
       return json(running(null));
     }
-    if (url.pathname === "/api/v1/operations/op-1") return json(running(answered ? null : question));
+    if (url.pathname === "/api/v1/operations/op-1") return json(running(answered ? null : question, state));
     if (url.pathname === "/api/v1/operations/op-1/events") return eventStream(message("events", "e", { events, reset: false }));
     return undefined;
   });
@@ -131,4 +131,42 @@ test("an upload shows how much of the data source is on the host, and its time l
   expect(Number(far.getByRole("progressbar").getAttribute("aria-valuenow"))).toBeCloseTo((100 * 66) / 155, 5);
   expect(far.getByText("Uploading to /remote/abc/local/images: 66 GiB of 155 GiB in place, 2.5 MiB/s, about 3:05:09 left"))
     .toBeTruthy();
+});
+
+const upload = (seq: number, done: number, { finished = false, checking = false } = {}) =>
+  event("operation.amount_done", seq, {
+    activity: "upload", target: "/remote/images", done, total: 4096, unit: "bytes", bytes_done: done,
+    elapsed_seconds: seq, finished, details: checking ? { checking: true } : {},
+  });
+
+test("an upload checking what the host has says so, not 0 B", async () => {
+  renderOperation(null, [upload(1, 0, { checking: true })]);
+  const far = within(await screen.findByLabelText("How far it is"));
+  expect(far.getByText("Uploading to /remote/images: checking which files are there already (4.0 KiB)")).toBeTruthy();
+  expect(far.queryByText(/0 B/)).toBeNull();
+});
+
+test("a finished upload's bar says it is done", async () => {
+  renderOperation(null, [upload(1, 1024), upload(2, 4096, { finished: true })], "succeeded");
+  const far = within(await screen.findByLabelText("How far it is"));
+  expect(far.getByText("Uploaded to /remote/images: 4.0 KiB of 4.0 KiB in place")).toBeTruthy();
+  expect(far.getByLabelText("done")).toBeTruthy();
+  expect(far.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("100");
+});
+
+test.each([
+  { state: "failed", mark: "failed" },
+  { state: "cancelled", mark: "stopped" },
+])("an upload its launch ended ($state) before it finished says so", async ({ state, mark }) => {
+  renderOperation(null, [upload(1, 1024)], state);
+  const far = within(await screen.findByLabelText("How far it is"));
+  expect(await far.findByLabelText(mark)).toBeTruthy();
+  expect(far.queryByLabelText("done")).toBeNull();
+  expect(far.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("25");     // how far it got
+});
+
+test("an upload still running has no end mark", async () => {
+  renderOperation(null, [upload(1, 1024)]);
+  const far = within(await screen.findByLabelText("How far it is"));
+  expect(far.queryByLabelText(/^(done|failed|stopped)$/)).toBeNull();
 });

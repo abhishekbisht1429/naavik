@@ -268,6 +268,9 @@ def describe_amount(data: OperationAmountDone) -> str:
                 f"{format_size(data.bytes_done or 0)}")
         if hashed is not None:
             line += f" ({hashed:,} hashed, {data.done - hashed:,} unchanged since the last run)"
+    elif data.activity == AmountActivity.UPLOAD.value and data.details.get("checking"):
+        of = "" if data.total is None else f" ({format_size(data.total)})"
+        line = f"uploading to {data.target}: checking which files are there already{of}"
     elif data.activity == AmountActivity.UPLOAD.value:
         of = "" if data.total is None else f" of {format_size(data.total)}"
         line = f"uploading to {data.target}: {format_size(data.done)}{of} in place"
@@ -295,7 +298,7 @@ def upload_amounts(report: Reporter) -> Callable[[TransferProgress], None]:
     told to `report` as `OperationAmountDone` (activity `upload`, in bytes):
     the time left is the rest of the source's size at the current rate."""
     def tell(progress: TransferProgress) -> None:
-        details = {}
+        details: dict = {"checking": True} if progress.checking else {}
         if progress.bytes_per_second:
             details["bytes_per_second"] = progress.bytes_per_second
             if progress.size is not None:

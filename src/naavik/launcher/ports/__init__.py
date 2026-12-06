@@ -77,6 +77,9 @@ class TransferProgress:
     bytes_per_second: float | None
     elapsed_seconds: float
     finished: bool = False
+    #: Nothing counted yet: rsync is still listing the source and checking
+    #: which files the host has already (a resumed upload of many files: minutes).
+    checking: bool = False
 
 
 class FileTransfer(Protocol):
