@@ -79,24 +79,25 @@ function Amounts({ amounts }: { amounts: Amount[] }) {
 
 const EMPTY_LOG = { lines: [], amounts: [] };
 
-function Log({ operation, title }: { operation: string; title: string }) {
+/** How far its long steps are, and (`lines`) its log's lines. */
+function Log({ operation, title, lines = true }: { operation: string; title: string; lines?: boolean }) {
   const url = streamUrl("/api/v1/operations/{operation}/events", { path: { operation } });
   const log = useStream(url, foldOperationLog, EMPTY_LOG);
   if (log.error) return <ErrorPanel error={log.error} title={`${title} could not be read`} />;
   return (
     <Stack gap={2} aria-label={title}>
       <Amounts amounts={log.state.amounts} />
-      {log.state.lines.length === 0 && log.state.amounts.length === 0 && (
+      {lines && log.state.lines.length === 0 && log.state.amounts.length === 0 && (
         <Text size="sm" c="dimmed">
           nothing reported yet
         </Text>
       )}
-      <LogLines entries={log.state.lines.map(({ level, ...line }) => ({
+      {lines && <LogLines entries={log.state.lines.map(({ level, ...line }) => ({
         ...line,
         level: level === "finished"
           ? line.text === "finished: failed" ? "error" : line.text === "finished: succeeded" ? "success" : "note"
           : level,
-      }))} />
+      }))} />}
       {log.dropped && (
         <Text size="xs" c="yellow">
           connection lost, reconnecting…
@@ -183,21 +184,59 @@ function Question({ operation, asked }: { operation: string; asked: Asked }) {
   );
 }
 
-export function OperationPanel({ operation, onSucceeded }: {
-  operation: string;
-  /** Called once, when the operation is seen to have succeeded. */
-  onSucceeded?: () => void;
-}) {
-  const record = useDomain(
+/** The operation's record, read again while it runs (one query, wherever it is shown). */
+function useOperationRecord(operation: string) {
+  return useDomain(
     "/api/v1/operations/{operation}",
     { params: { path: { operation } } },
     { refetchInterval: (query) => (query.state.data?.state === "running" ? RUNNING_REFRESH_MS : false) },
   );
+}
+
+/** An operation as it goes: how far its long steps are, the question it
+ * waits on, its log (`showLog`: its lines too), and Cancel while it runs. */
+export function OperationLive({ operation, title, showLog = true }: {
+  operation: string;
+  title: string;
+  showLog?: boolean;
+}) {
+  const record = useOperationRecord(operation);
   const cancel = useCancelOperation();
   const { refetch } = record;
   useEffect(() => {
     if (cancel.isSuccess) void refetch();
   }, [cancel.isSuccess, refetch]);
+  const data = record.data;
+  const running = data?.state === "running";
+  return (
+    <Stack gap="sm">
+      {running && data?.question && <Question operation={operation} asked={data.question} />}
+      <Log operation={operation} title={title} lines={showLog} />
+      {running && (
+        <Group>
+          <Button
+            color="red"
+            variant="light"
+            leftSection={<ActionGlyph action="cancel" />}
+            onClick={() => cancel.mutate(operation)}
+            loading={cancel.isPending}
+            disabled={data.cancel_requested}
+          >
+            {data.cancel_requested ? "Cancel asked: stopping at its next step" : "Cancel"}
+          </Button>
+        </Group>
+      )}
+      {cancel.error && <ErrorPanel error={cancel.error} title="It could not be cancelled" />}
+    </Stack>
+  );
+}
+
+export function OperationPanel({ operation, onSucceeded }: {
+  operation: string;
+  /** Called once, when the operation is seen to have succeeded. */
+  onSucceeded?: () => void;
+}) {
+  const record = useOperationRecord(operation);
   const succeeded = record.data?.state === "succeeded";
   const isLaunch = record.data?.kind === "launch";
   const logTitle = isLaunch ? "Launch log" : "Operation log";
@@ -247,9 +286,8 @@ export function OperationPanel({ operation, onSucceeded }: {
               </List.Item>
             ))}
           </List>
-          {data.state === "running" && data.question && <Question operation={operation} asked={data.question} />}
           <Title order={5}>{logTitle}</Title>
-          <Log operation={operation} title={logTitle} />
+          <OperationLive operation={operation} title={logTitle} />
           {data.result && (
             <Alert color="green" title="It did">
               {resultLines(data.result).map((line) => (
@@ -273,21 +311,6 @@ export function OperationPanel({ operation, onSucceeded }: {
               ))}
             </Group>
           )}
-          {data.state === "running" && (
-            <Group>
-              <Button
-                color="red"
-                variant="light"
-                leftSection={<ActionGlyph action="cancel" />}
-                onClick={() => cancel.mutate(operation)}
-                loading={cancel.isPending}
-                disabled={data.cancel_requested}
-              >
-                {data.cancel_requested ? "Cancel asked: stopping at its next step" : "Cancel"}
-              </Button>
-            </Group>
-          )}
-          {cancel.error && <ErrorPanel error={cancel.error} title="It could not be cancelled" />}
         </Stack>
       )}
     </Loading>

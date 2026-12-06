@@ -1,15 +1,18 @@
-/** The mission's launch, as its events tell it: each line of what it did,
- * live while it runs, and how it ended. Nothing for a launch from before
- * missions recorded it. */
+/** The mission's launch: launched from the control room, its launch
+ * operation as it goes (how far each upload is, the question it waits on,
+ * Cancel, its log); else as the mission's events tell it: each line of what
+ * it did, live while it runs, and how it ended. Nothing for a launch from
+ * before missions recorded it. */
 
 import { Alert, Button, Group, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 
-import { useStream } from "../../api/hooks";
+import { useDomain, useStream } from "../../api/hooks";
 import { streamUrl, type StreamBatch, type StreamedEvent } from "../../api/stream";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { at } from "../../ui/format";
 import { LogLines } from "../logs/Log";
+import { OperationLive, RUNNING_REFRESH_MS } from "../operations/OperationPanel";
 import { describe } from "./timeline";
 
 /** The event types the launch's section asks its stream for. */
@@ -23,7 +26,35 @@ export function foldLaunch(events: StreamedEvent[], batch: StreamBatch): Streame
   return all.slice(-KEPT_LAUNCH_EVENTS);
 }
 
+/** How many of the mission's latest operations are looked at for its launch. */
+const LOOKED_AT = 20;
+
 export function MissionLaunch({ mission, launching }: { mission: string; launching: boolean }) {
+  const operations = useDomain("/api/v1/operations", { params: { query: { mission, limit: LOOKED_AT } } },
+    { refetchInterval: launching ? RUNNING_REFRESH_MS * 2 : false });
+  const launched = operations.data?.items.find((operation) => operation.kind === "launch");
+  return launched
+    ? <LaunchOperation operation={launched.operation} state={launched.state} launching={launching} />
+    : <LaunchEvents mission={mission} launching={launching} />;
+}
+
+/** A launch from the control room: its operation, live; its log folds. */
+function LaunchOperation({ operation, state, launching }: { operation: string; state: string; launching: boolean }) {
+  const [asked, setAsked] = useState<boolean | null>(null);
+  const open = asked ?? (launching || state === "running");
+  return (
+    <Stack gap="xs">
+      <Group gap="xs">
+        <Button variant="subtle" size="compact-xs" aria-expanded={open} onClick={() => setAsked(!open)}>
+          {open ? "Hide launch log" : "Show launch log"}
+        </Button>
+      </Group>
+      <OperationLive operation={operation} title="Launch log" showLog={open} />
+    </Stack>
+  );
+}
+
+function LaunchEvents({ mission, launching }: { mission: string; launching: boolean }) {
   const url = streamUrl("/api/v1/missions/{mission}/events", { path: { mission }, query: { types: LAUNCH_TYPES } });
   const launch = useStream(url, foldLaunch, []);
   /** Open while it launches and folded after, unless it was asked otherwise. */

@@ -286,3 +286,38 @@ test("resume or restart asks to run again those without a checkpoint", async () 
   await screen.findByRole("dialog");
   expect(posted(sent, "/api/v1/operations/resume/prepare")[0]?.body).toEqual({ mission: "sweep-1", restart: true });
 });
+
+test("a mission launched from here shows its launch as it goes: how far, what it asks, Cancel, its log", async () => {
+  const launch = record({
+    kind: "launch", mission: "sweep-1",
+    question: {
+      question_id: "q1", question: "confirm_uploads", text: "Upload 1 data source(s) to the host?",
+      choices: ["upload_and_launch", "do_not_upload"], default: "do_not_upload", timeout_seconds: 600,
+      answer_by: "2026-11-27T10:10:00Z",
+      details: { items: [], known_bytes: 0, limit_bytes: 1, unknown_size: false, over_limit: true },
+    },
+  });
+  renderAt("/missions/sweep-1", (url) => {
+    if (url.pathname === "/api/v1/operations" && url.searchParams.get("mission") === "sweep-1") {
+      return json({ items: [launch], next_cursor: null });
+    }
+    if (url.pathname === "/api/v1/operations/op-1") return json(launch);
+    if (url.pathname === "/api/v1/operations/op-1/events") return eventStream(message("events", "e", { events: [
+      event("operation.progress", 1, { text: "uploading data source 'imagenet'" }),
+      event("operation.amount_done", 2, {
+        activity: "upload", target: "/remote/imagenet", done: 1024, total: 4096, unit: "bytes",
+        bytes_done: 1024, elapsed_seconds: 5, finished: false, details: {},
+      }),
+    ], reset: false }));
+    return undefined;
+  });
+  const launchSection = within(await screen.findByRole("region", { name: /Launch/ }));
+  expect(await launchSection.findByLabelText("It asks")).toBeTruthy();
+  expect(await launchSection.findByText("Uploading to /remote/imagenet: 1.0 KiB of 4.0 KiB in place")).toBeTruthy();
+  expect(launchSection.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("25");
+  expect(launchSection.getByText("uploading data source 'imagenet'")).toBeTruthy();
+  expect(launchSection.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  fireEvent.click(launchSection.getByRole("button", { name: "Hide launch log" }));
+  expect(launchSection.queryByText("uploading data source 'imagenet'")).toBeNull();
+  expect(launchSection.getByRole("progressbar")).toBeTruthy();          // how far it is stays in view
+});
