@@ -166,12 +166,16 @@ no value can add an extra `#SBATCH` line.
 
 | Value | Meaning |
 |---|---|
-| `login_node` | Run directly on the host during `launch` (on a cluster, the login node; use it when compute nodes have no internet). |
+| `login_node` | Run directly on the host (on a cluster, the login node; use it when compute nodes have no internet). Launch starts the step detached. |
 | `{compute_node: {walltime, cpus, memory, gpus}}` (default) | A job of the host's scheduler, which the experiments depend on, with those [resources](mission-files.md#per_experiment). Keys left out are `walltime: "01:00:00"`, `cpus: 4`, `memory: 16G`, `gpus: 0`. On a cluster, make `memory` fit the CPU partition's nodes. |
 
-A data preparation step on `login_node` needs the environment built on
-`login_node` too, unless it is already built. A `prepare_on_host` source may
-give its own `allocation`; see [data_sources](mission-files.md#data_sources).
+Login-node data preparation can wait for a compute job to build its Python
+environment. The detached supervisor uses the configured base or bootstrap
+interpreter when provided, otherwise `python3` on the login node. The
+preparation command and its hooks run after setup succeeds. If setup fails
+or is cancelled, the supervisor cancels the experiments waiting for the
+preparation. A legacy `prepare_on_host` source may give its own
+`allocation`. See [data_sources](mission-files.md#data_sources).
 
 ### shell_commands_before
 
@@ -293,8 +297,8 @@ declared subpaths underneath it.
 
 Set `runs_on: login_node` or `runs_on: {compute_node: {walltime, cpus, memory, gpus}}`
 inside the dataset entry. The default is a compute job with the standard
-preparation allocation. Login-node preparation needs an existing or ready
-environment, or a managed environment built on the login node.
+preparation allocation. Login-node preparation waits for a pending
+environment build and runs in the resulting environment.
 
 Use `prepare_on_host` when a custom command produces the dataset. Set its
 absolute `root`, a `recipe` from the project's

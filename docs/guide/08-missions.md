@@ -1016,8 +1016,9 @@ receipt and reads it where the mission ran, also while a step still runs.
 An environment built on the login node, and a `prepare` step at `location:
 login`, are started there detached from the launch's connection, and the
 launch ends: it says what it handed over and how to follow it. The steps
-run one after another, in the mission's order; each starts only once the
-one before it succeeded. A job that needs one of them is submitted held,
+run one after another, in the mission's order. A login-node preparation
+also waits for its environment build when that runs as a compute job. A
+job that needs a login-node step is submitted held,
 and the last of the steps it needs releases it when it succeeds, or cancels
 it when it does not (so nothing runs on an environment that was not built).
 

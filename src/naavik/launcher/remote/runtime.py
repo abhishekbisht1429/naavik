@@ -8,6 +8,7 @@ from this package. Owners are plain dicts here: {"job_ref": ...} or
 """
 
 import collections
+import json
 import os
 import platform
 import shutil
@@ -171,9 +172,10 @@ class NoJobProbe:
 #: What the host side knows of a scheduler: the variable holding the current
 #: job's ID (None: owners are processes), the job-liveness probe, and the
 #: commands that release a held job and cancel a job, run on the host by a
-#: step that runs outside the scheduler (`(ref, batch_dir) -> argv`).
+#: step that runs outside the scheduler (`(ref, batch_dir) -> argv`), and
+#: whether a scheduled prerequisite is still queued or running.
 JobScheduler = collections.namedtuple(
-    "JobScheduler", ["job_variable", "probe", "release_argv", "cancel_argv"])
+    "JobScheduler", ["job_variable", "probe", "release_argv", "cancel_argv", "active"])
 
 
 def _host_runner(batch_dir, *arguments):
@@ -181,15 +183,35 @@ def _host_runner(batch_dir, *arguments):
     return ["python3", os.path.join(batch_dir, "host_runner.py")] + list(arguments)
 
 
+def _queue_query(argv):
+    return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=3)
+
+
+def _slurm_job_active(ref, batch_dir):
+    return SlurmJobProbe(_queue_query).is_alive({"job_ref": ref})
+
+
+def _host_job_active(ref, batch_dir):
+    result = _queue_query(_host_runner(batch_dir, "states", ref))
+    if result.returncode != 0:
+        raise RuntimeError("reading host jobs failed: {}".format(result.stderr.strip()))
+    return ref in json.loads(result.stdout)["states"]
+
+
 #: The remote side of the scheduler composition point.
 JOB_SCHEDULERS = {
     "slurm": JobScheduler("SLURM_JOB_ID", SlurmJobProbe,
                           lambda ref, batch_dir: ["scontrol", "release", ref],
-                          lambda ref, batch_dir: ["scancel", ref]),
+                          lambda ref, batch_dir: ["scancel", ref], _slurm_job_active),
     "host": JobScheduler(None, NoJobProbe,
                          lambda ref, batch_dir: _host_runner(batch_dir, "release", ref),
-                         lambda ref, batch_dir: _host_runner(batch_dir, "cancel", ref)),
+                         lambda ref, batch_dir: _host_runner(batch_dir, "cancel", ref), _host_job_active),
 }
+
+
+def job_is_active(scheduler, ref, batch_dir):
+    """Whether a scheduled prerequisite is queued or running."""
+    return JOB_SCHEDULERS[scheduler].active(ref, batch_dir)
 
 
 def control_job(scheduler, action, ref, batch_dir):

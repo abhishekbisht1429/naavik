@@ -265,10 +265,17 @@ def test_a_pending_prepare_job_feeds_the_groups(tmp_path):
         ("setup", []), ("prepare-inat-0", ["1000"]), ("group-probes", ["1000", "1001"])]
 
 
-def test_prepare_on_the_login_node_needs_the_environment_ready_first(tmp_path):
+def test_prepare_on_the_login_node_waits_for_the_environment_build(tmp_path):
     compiled = prepare_batch(tmp_path, prepare_location="login")
-    with pytest.raises(HpcError, match="build_on: login_node"):
-        run(compiled, tmp_path)
+    receipt, submitter = run(compiled, tmp_path)
+    assert receipt.status == "submitted"
+    assert receipt.data["submission_order"] == ["setup", "group-probes", "prepare-inat-0"]
+    assert receipt.node("group-probes")["held_until"] == "prepare-inat-0"
+    assert [(node, deps) for _, node, _, deps in submitter.submitted] == [
+        ("setup", []), ("group-probes", ["1000"])]
+    dependents = json.loads(Path(compiled.plan.batch_dir, "nodes/prepare-inat-0/dependents.json").read_text())
+    assert dependents["after_jobs"] == {"setup": "1000"}
+
     compiled = prepare_batch(tmp_path / "2", prepare_location="login", setup_location="login")
     receipt, submitter = run(compiled, tmp_path / "2")
     # Both start on the login node, the prepare step after the setup; the

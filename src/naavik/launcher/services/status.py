@@ -355,8 +355,15 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
             rows.append(dataclasses.replace(row, state=_live_step_state(row.state, row.waiting_for),
                                             location=location))
             continue
-        if record:
+        login = files.login_steps.get(node_id) if is_login_ref(ref or "") else None
+        end = login.end if login and login.end else {}
+        reason = end.get("stopped")
+        if reason == "cancelled":
+            state, detail = "cancelled", reason
+        elif record:
             state, detail = _record_state(record)
+        elif end.get("status"):
+            state, detail = "failed", reason or f"exit {end['status']}"
         elif node["status"] == "submitted":
             where = node.get("log") if is_login_ref(ref or "") else f"logs/{node_id}/{ref}.out"
             state, detail = NO_RECORD, live.ended.get(ref) or f"see {where}"

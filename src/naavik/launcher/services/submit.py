@@ -253,13 +253,6 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
         for node in prepare_nodes:
             if preparer.ready(node):
                 skipped.add(node.id)
-            elif node.location == "login" and not env_ready and \
-                    plan.node("setup").location != "login":
-                raise HpcError(
-                    f"data preparation step {node.id} runs on the login node but the "
-                    "environment is built by a job; set build_on: login_node in the host's "
-                    "python_environment as well"
-                )
         if env_ready and environment.managed:
             skipped.add("setup")
 
@@ -327,14 +320,24 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
 
     hand_over = hand_over_order(plan, skipped)
     refs: dict[str, str] = {}
+    scheduled = {node.id for node in hand_over.nodes if node.location != "login"}
     for node in hand_over.nodes:
+        try:
+            check(cancellation, f"submitting {node.id}")
+        except OperationCancelled as stopped:
+            _cancel_recorded(receipt, submitter)
+            receipt.finish(receipts.FAILED, str(stopped))
+            raise
         script = f"{plan.batch_dir}/{script_path(get_scheduler(plan.scheduler), node)}"
         receipt.node_submitting(node.id)
         try:
             if node.location == "login":
                 job_ref = submitter.submit(
                     node, script, [refs[step] for step in hand_over.runs_after(node.id)],
-                    releases=[refs[job] for job in hand_over.releases(node.id)])
+                    releases=[refs[job] for job in hand_over.releases(node.id)],
+                    after_jobs={dep: refs[dep] for dep in node.depends_on if dep in scheduled},
+                    supervisor_python=plan.environment.get("login_supervisor_python", "python3")
+                    if node.kind == "prepare" and not env_ready else None)
             else:
                 # Every job waits for those it runs after: a job whose own
                 # dependency was done already (setup skipped) would start first.

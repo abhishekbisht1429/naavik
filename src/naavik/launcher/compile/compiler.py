@@ -675,6 +675,9 @@ def compile_plan(
 
     if environment["managed"]:
         environment["preflight_script"] = exec_script(task_context)
+        if profile.env.bootstrap_python and any(node.kind == "prepare" and node.location == "login"
+                                                for node in nodes):
+            environment["login_supervisor_python"] = profile.env.bootstrap_python
     components_packages = sorted({
         task.config["sessions"][0]["session_config"]["components_package"]
         for task in tasks
