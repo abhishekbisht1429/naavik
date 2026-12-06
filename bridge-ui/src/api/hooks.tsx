@@ -90,6 +90,24 @@ export function useDomain<P extends GetPath>(path: P, init: GetInit<P>, options:
   return useQuery<GetData<P>, ApiError>({ queryKey: [path, init], queryFn: () => get(client, path, init), ...options });
 }
 
+type BytesPath = {
+  [P in GetPath]: paths[P] extends { get: { responses: { 200: { content: { "application/octet-stream": unknown } } } } } ? P : never;
+}[GetPath];
+
+/** One GET route's answer as bytes (a `domain_file` route); a failure is
+ * the bridge's error, as for `useDomain`. */
+export function useDomainBytes<P extends BytesPath>(path: P, init: GetInit<P>, options: DomainOptions<ArrayBuffer> = {}) {
+  const { client } = useBridge();
+  return useQuery<ArrayBuffer, ApiError>({
+    queryKey: [path, init, "bytes"],
+    queryFn: () => {
+      const call = client.GET as (path: P, init: GetInit<P> & { parseAs: "arrayBuffer" }) => Promise<{ data?: ArrayBuffer; response: Response }>;
+      return answer(call(path, { ...init, parseAs: "arrayBuffer" }));
+    },
+    ...options,
+  });
+}
+
 type PagedPath = {
   [P in GetPath]: GetData<P> extends { items: unknown[]; next_cursor?: string | null } ? P : never;
 }[GetPath];

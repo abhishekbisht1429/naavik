@@ -28,6 +28,7 @@
     "@xterm/xterm": "^6.0.0",
     "@xyflow/react": "^13.0.3",
     "codemirror": "^6.0.2",
+    "echarts": "^6.1.0",
     "get-nonce": "1.0.1",
     "openapi-fetch": "^0.17.0",
     "react": "^19.3.1",

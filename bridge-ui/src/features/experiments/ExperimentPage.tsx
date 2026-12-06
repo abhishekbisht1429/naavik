@@ -1,9 +1,9 @@
 /** One experiment of a mission: its state and stages, what its session says
- * now, its metrics, logs, checkpoints, attempts and records; its config,
+ * now, its metrics, recorded data, session files, logs, checkpoints, attempts and records; its config,
  * fixed at launch, in a side panel. */
 
 import { Button, Drawer, Group, Stack, Tabs, Text, Title } from "@mantine/core";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { NOT_FOUND_RETRY_MS, useDomain, useStream } from "../../api/hooks";
 import type { Model } from "../../api/models";
@@ -22,6 +22,10 @@ import { LivePanel } from "./LivePanel";
 import { Output, stageLabel } from "./stages";
 import { ExperimentRuns } from "../runs/MissionRuns";
 import { AnnotationBar } from "../annotations/Annotations";
+import { FilesTab } from "../sessionData/FilesTab";
+import { recordedNames } from "../sessionData/views";
+
+const DataTab = lazy(() => import("../sessionData/DataTab"));
 
 function metricColumns(names: string[]) {
   const column = columnsOf<Metrics>();
@@ -152,6 +156,8 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
             <Tabs value={tab ?? (endedUnstarted || row.blocked_by ? "logs" : "metrics")} onChange={setTab} keepMounted={false}>
               <Tabs.List>
                 <Tabs.Tab value="metrics">Metrics ({live.state.metrics.length})</Tabs.Tab>
+                <Tabs.Tab value="data">Data ({recordedNames(live.state.saved).length})</Tabs.Tab>
+                <Tabs.Tab value="files">Files</Tabs.Tab>
                 <Tabs.Tab value="logs">Logs</Tabs.Tab>
                 <Tabs.Tab value="attempts">
                   Checkpoints and attempts ({data.checkpoints.length}, {data.attempts.length})
@@ -166,6 +172,15 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                   label="Metrics"
                   empty="no metrics recorded yet"
                 />
+              </Tabs.Panel>
+              <Tabs.Panel value="data" pt="sm">
+                <Suspense fallback={<Text size="sm" c="dimmed">loading the charts…</Text>}>
+                  <DataTab mission={mission} experiment={experiment} saved={live.state.saved} />
+                </Suspense>
+              </Tabs.Panel>
+              <Tabs.Panel value="files" pt="sm">
+                {/* Listed on its host while this tab shows. */}
+                <FilesTab mission={mission} experiment={experiment} />
               </Tabs.Panel>
               <Tabs.Panel value="logs" pt="sm">
                 {/* Read only while this tab shows. */}

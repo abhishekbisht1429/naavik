@@ -2,6 +2,7 @@
  * its latest metrics (and the recent ones), and how its run ended. */
 
 import type { StreamBatch, StreamedEvent } from "../../api/stream";
+import { dataSaved, type DataSaved } from "../sessionData/views";
 
 export interface Progress {
   iteration: number;
@@ -30,15 +31,18 @@ export interface Live {
   stopping: string | null;
   /** How the run ended (`run.finished`). */
   finished: { status: string; error: string | null } | null;
+  /** The data files written (`session.data_saved`), oldest first; an
+   * iteration recorded again (a resumed run) is here twice, its latest last. */
+  saved: DataSaved[];
 }
 
-export const NOT_LIVE: Live = { progress: null, maxIterations: null, metrics: [], stopping: null, finished: null };
+export const NOT_LIVE: Live = { progress: null, maxIterations: null, metrics: [], stopping: null, finished: null, saved: [] };
 
 /** The most metrics kept (the latest). */
 export const KEPT_METRICS = 500;
 
 /** The event types the live panel asks its stream for. */
-export const LIVE_TYPES = "session.progress,session.metrics,run.*";
+export const LIVE_TYPES = "session.progress,session.metrics,session.data_saved,run.*";
 
 const number = (value: unknown): number | null => (typeof value === "number" ? value : null);
 
@@ -80,7 +84,10 @@ function apply(live: Live, event: StreamedEvent): Live {
 }
 
 export function foldLive(live: Live, batch: StreamBatch): Live {
-  return batch.events.reduce(apply, batch.reset ? NOT_LIVE : live);
+  const folded = batch.events.reduce(apply, batch.reset ? NOT_LIVE : live);
+  // Appended once per batch: a long run writes many.
+  const saved = batch.events.map(dataSaved).filter((file): file is DataSaved => file !== null);
+  return saved.length ? { ...folded, saved: folded.saved.concat(saved) } : folded;
 }
 
 /** The names of every configured value the metrics have, in first-seen order. */

@@ -255,3 +255,34 @@ def test_a_hosts_and_the_projects_settings_are_changed_in_a_browser(tmp_path, br
     text = hosts_file.read_text()
     assert "# mine" in text and "gpus: 2" in text and "other-login" in text
     assert "# kept" in project_file.read_text() and "working_tree" in project_file.read_text()
+
+
+def test_an_experiments_recorded_data_and_files_in_a_browser(on_a_cluster, bridge_repository):  # noqa: F811
+    import struct
+    import zlib
+
+    import numpy as np
+
+    from naavik.components.builtin.data_recording import SessionDataSaved
+
+    task = sorted(path.parent for path in on_a_cluster.glob("tasks/*/*/*/config.yaml"))[0]
+    session_dir = sorted((task / "sessions").glob("session_*"))[-1]
+    writer = events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE))
+    with writer:
+        for name, iteration, array in [("attention", 1, np.ones((8, 8), np.float32)),
+                                       ("attention", 2, np.arange(64, dtype=np.float32).reshape(8, 8)),
+                                       ("picture", 1, np.linspace(0, 1, 60, dtype=np.float32).reshape(3, 4, 5))]:
+            path = f"data/{name}/{iteration}.npy"
+            (session_dir / path).parent.mkdir(parents=True, exist_ok=True)
+            np.save(session_dir / path, array)
+            writer.emit(SessionDataSaved(name=name, iteration=iteration, path=path, kind="array",
+                                         shape=array.shape, dtype=array.dtype.name))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\x00" + bytes([255, 0, 0, 255] * 2) for _ in range(2))       # 2 × 2 red, RGBA
+    (session_dir / "diagram.png").write_bytes(
+        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 6, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    run_flows(bridge_repository, "session-data.spec.ts", MISSION=on_a_cluster.name,
+              EXPERIMENT=task.relative_to(on_a_cluster / "tasks").as_posix())

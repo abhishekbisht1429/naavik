@@ -65,6 +65,16 @@ data_recorder:
     attention/l3: {key: attention_map, view: heatmap}  # an array, with a suggested chart
 ```
 
+In the control room, an experiment's page shows them in its **Data** tab as
+they are written: a recorded value at an iteration (the newest unless you
+pick another), drawn as its `view` or as its shape suggests (a 1-D array as
+a line, 2-D as a heatmap, CHW with 1, 3 or 4 channels as an image), and
+switchable to the other charts that can draw it (a histogram with your
+number of bins, a table); an array of more axes is sliced, its leading axes
+chosen by sliders. Its **Files** tab lists the session's files on its host
+(not checkpoints) and previews pictures, text and arrays; any file can be
+downloaded, up to 50 MiB.
+
 ## Configuring the source checkpoint
 
 An analysis configuration is a session file like a training one. The shared
