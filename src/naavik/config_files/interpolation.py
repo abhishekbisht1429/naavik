@@ -32,6 +32,12 @@ class PathPlaceholder:
     name: str
 
 
+@dataclass(frozen=True)
+class DatasetReference(PathPlaceholder):
+    #: The path to the field as traversed in the session mapping.
+    path: tuple
+
+
 class UnfilledPathError(ConfigFileError):
     """A config is used where its path placeholders have no path.
 
@@ -65,8 +71,8 @@ def dataset_name(value: Any) -> str | None:
     return None
 
 
-def dataset_references(value: Any) -> list[PathPlaceholder]:
-    return [PathPlaceholder(_location(path), name)
+def dataset_references(value: Any) -> list[DatasetReference]:
+    return [DatasetReference(_location(path), name, path)
             for path, text in _strings(value, ())
             if (name := dataset_name(text)) is not None]
 

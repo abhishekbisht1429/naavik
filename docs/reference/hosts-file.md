@@ -247,7 +247,7 @@ and data preparation.
 
 ### Named datasets
 
-Give a dataset an absolute root on each host where it can be used.
+Choose how a dataset is made available on each host where it can be used.
 
 ```yaml
 datasets:
@@ -258,13 +258,18 @@ datasets:
     copy_from_here:
       source: /home/me/data/flowers102
       cache_directory: /scratch/naavik/datasets
+  cifar10:
+    download_on_host:
+      root: /scratch/vision/cifar10
+      runs_on: login_node
 ```
 
 In a session, set the dataset's path field to `${dataset:imagenet}`. Use the
 reference as the entire field value. Naavik fills the root after applying
-includes, overrides, and variant values. Launch preflight checks the root
-and any required subpaths reported by the project's code check. A session
-can use the same reference on another host with a different root.
+includes, overrides, and variant values. For existing datasets and copies,
+launch preflight checks the root and subpaths reported by the project's
+code check. A session can use the same reference on another host with a
+different root.
 
 For `copy_from_here`, set `source` to an existing absolute path on the
 machine launching the mission. Choose either a `cache_directory` to reuse
@@ -273,6 +278,18 @@ uses the same layout as legacy uploads, with the content key followed by
 the source path relative to the filesystem root. Named copies use the
 placement in their own entry. Launch review includes pending copies and
 applies the host's `confirm_uploads_over` threshold.
+
+A `download_on_host` entry gives the remote `root` to a component declaring
+a fetchable requirement for that field. It needs the launcher's code check.
+The preparation step fetches and verifies the requirement before its
+experiments run. Later launches reuse matching ready data. For requirements
+with split subpaths, the session receives `root` and preparation uses the
+declared subpaths underneath it.
+
+Set `runs_on: login_node` or `runs_on: {compute_node: {walltime, cpus, memory, gpus}}`
+inside the dataset entry. The default is a compute job with the standard
+preparation allocation. Login-node preparation needs an existing or ready
+environment, or a managed environment built on the login node.
 
 The explicit reference owns delivery for that field. A legacy
 `data_sources` entry for the same field is an error. Legacy

@@ -295,6 +295,15 @@ class DatasetCopy:
 
 
 @dataclass(frozen=True)
+class DatasetDownload:
+    """A dataset fetched by a preparation step on the selected host."""
+
+    root: str
+    runs_on: str
+    resources: "Resources | None"
+
+
+@dataclass(frozen=True)
 class Profile:
     name: str
     #: The SSH alias of the target, or None for `local: true` (this machine).
@@ -329,8 +338,8 @@ class Profile:
     data: "DataModes | None" = None
     #: Named directories of the host (name -> absolute path), which must exist.
     paths: Mapping[str, str] = field(default_factory=dict)
-    #: Dataset names and their existing roots or copy settings.
-    datasets: Mapping[str, str | DatasetCopy] = field(default_factory=dict)
+    #: Dataset names and their existing roots or delivery settings.
+    datasets: Mapping[str, str | DatasetCopy | DatasetDownload] = field(default_factory=dict)
     #: What a data-preparation job is given (`data_preparation.allocation`).
     preparation_resources: "Resources | None" = None
     #: Earlier names this host's settings were written with (`old -> new`),
@@ -530,7 +539,7 @@ def _dataset_path(entry: _Reader, key: str, *, required: bool = False) -> str | 
     return (path.rstrip("/") or "/") if path is not None else None
 
 
-def _parse_datasets(raw: Any, where: str | Location, problems: Problems) -> dict[str, str | DatasetCopy]:
+def _parse_datasets(raw: Any, where: str | Location, problems: Problems) -> dict[str, str | DatasetCopy | DatasetDownload]:
     if not isinstance(raw, Mapping):
         problems.add(f"{where} must map dataset names to delivery entries",
                      kind=_INVALID, at=_location(where))
@@ -541,7 +550,7 @@ def _parse_datasets(raw: Any, where: str | Location, problems: Problems) -> dict
             problems.add(problem)
             continue
         item = _Reader({name: spec}, where, problems, {name})
-        selected = _choice(item, name, ("already_on_host", "copy_from_here"), required=True)
+        selected = _choice(item, name, ("already_on_host", "copy_from_here", "download_on_host"), required=True)
         if selected is None:
             continue
         mode, options = selected
@@ -550,6 +559,13 @@ def _parse_datasets(raw: Any, where: str | Location, problems: Problems) -> dict
             entry = _Reader(options, at, problems, {"root"})
             if (root := _dataset_path(entry, "root", required=True)) is not None:
                 datasets[name] = root
+            continue
+        if mode == "download_on_host":
+            entry = _Reader(options, at, problems, {"root", "runs_on"})
+            root = _dataset_path(entry, "root", required=True)
+            runs_on, resources = _runs_on(entry.get("runs_on"), entry.at("runs_on"), problems)
+            if root is not None:
+                datasets[name] = DatasetDownload(root, runs_on, resources if runs_on == "job" else None)
             continue
         entry = _Reader(options, at, problems, {"source", "cache_directory", "destination"})
         source = _dataset_path(entry, "source", required=True)

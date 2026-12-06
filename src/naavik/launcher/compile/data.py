@@ -7,13 +7,14 @@ from __future__ import annotations
 import os
 import posixpath
 import re
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from naavik.config_files import address as addresses
 from naavik.launcher import framework
 from naavik.config_files.address import Address
+from naavik.data import DataRequirement, requirement_key
 from naavik.launcher.names import check_name, hash_value
 from naavik.launcher.compile.plan import Artifact
 from naavik.launcher.config.schema import DatasetCopy, Profile, Resources, parse_resources
@@ -50,6 +51,31 @@ class Source:
     resources: Resources | None = None
 
 
+@dataclass(frozen=True)
+class PrepareStep:
+    id: str
+    artifact: Artifact
+    runs_on: str
+    resources: Resources | None
+
+
+@dataclass
+class PlannedDownload:
+    name: str
+    requirement: DataRequirement
+    class_path: str
+    entry: Mapping
+    root: str
+    runs_on: str
+    resources: Resources | None
+    named: bool = False
+    consumers: dict[tuple[Address, str], set[int]] = field(default_factory=dict)
+
+    @property
+    def location(self) -> str:
+        return posixpath.join(self.root, self.requirement.subpath).rstrip("/") or "/"
+
+
 #: Whether the host gives the place of the value at an address of one
 #: experiment (by index): it is not a path of this machine then, so it is
 #: neither copied from here nor mapped.
@@ -61,8 +87,7 @@ class DataResult:
     artifacts: list[Artifact]
     # task index -> {address: cluster path}
     rewrites: dict[int, dict[Address, str]]
-    # prepare node id -> (artifact, source, path)
-    prepare_nodes: list[tuple[str, Artifact, Source, str]]
+    prepare_nodes: list[PrepareStep]
     # prepare node id -> task indices that use its path
     users: dict[str, set[int]]
     cluster_paths: list[str]
@@ -318,21 +343,23 @@ def record_upload(result: DataResult, artifact: Artifact, problems: Problems) ->
     return True
 
 
-def refuse_copy_destination_conflicts(artifacts: list[Artifact], copies: list[Artifact], problems: Problems) -> None:
-    """A named copy must own its destination, including its contents."""
-    paths = {posixpath.normpath(copy.location) for copy in copies}
-    if not paths:
+def refuse_named_destination_conflicts(
+        artifacts: list[Artifact], destinations: Iterable[tuple[str, str]], problems: Problems,
+) -> None:
+    """A named copy or download owns its destination, including its contents."""
+    writers = {(kind, posixpath.normpath(path)) for kind, path in destinations}
+    if not writers:
         return
     for first in artifacts:
         first_path = posixpath.normpath(first.location)
-        if first.kind != "upload" or first_path not in paths:
+        if (first.kind, first_path) not in writers:
             continue
         for second in artifacts:
             if second is first:
                 continue
             second_path = posixpath.normpath(second.location)
-            if (second.kind == "upload" and second_path in paths
-                    and (second_path, second.location) < (first_path, first.location)):
+            if ((second.kind, second_path) in writers
+                    and (second_path, second.kind, second.location) < (first_path, first.kind, first.location)):
                 continue
             if first_path == second_path or (second.kind != "cluster" and
                     posixpath.commonpath((first_path, second_path)) in (first_path, second_path)):
@@ -394,7 +421,7 @@ def _prepare(source, values, profile, _facts, environment_key, code_identity, pr
         })
         node_id = f"prepare-{source.name}-{number}"
         result.artifacts.append(artifact)
-        result.prepare_nodes.append((node_id, artifact, source, location))
+        result.prepare_nodes.append(PrepareStep(node_id, artifact, profile.prepare_location, source.resources))
         result.users[node_id] = set(indices)
         _rewrite(result, indices, source.address, location)
         result.rows.append({
@@ -521,6 +548,51 @@ def fetch_command(class_path: str, entry: Mapping, requirement: str) -> list[str
             "--requirement", requirement, "--under-lease"]
 
 
+def queue_download(downloads: dict[str, PlannedDownload], item: PlannedDownload, address: Address,
+                   task: int, problems: Problems) -> None:
+    location = item.location
+    known = downloads.setdefault(location, item)
+    if requirement_key(known.requirement) != requirement_key(item.requirement):
+        problems.add(f"data '{item.name}' and '{known.name}' would be fetched "
+                     f"into the same location {location} with different content")
+        return
+    if (known.runs_on, known.resources) != (item.runs_on, item.resources):
+        problems.add(f"data '{item.name}' and '{known.name}' use different preparation settings "
+                     f"for the shared destination {location}")
+        return
+    known.named |= item.named
+    known.consumers.setdefault((address, item.root), set()).add(task)
+
+
+def _unique_source_name(name: str, taken: set[str]) -> str:
+    chosen, number = name, 2
+    while chosen in taken:
+        chosen, number = f"{name}-{number}", number + 1
+    taken.add(chosen)
+    return chosen
+
+
+def record_downloads(downloads: dict[str, PlannedDownload], sources: list[Source], result: DataResult) -> None:
+    names = {source.name for source in sources} | {row["source"] for row in result.rows}
+    for number, (location, download) in enumerate(sorted(downloads.items())):
+        name = _unique_source_name(download.name, names)
+        requirement = download.requirement
+        artifact = Artifact("prepare", name, requirement_key(requirement), location, "user-chosen", {
+            "command": fetch_command(download.class_path, download.entry, requirement.name),
+            "requirement": requirement.as_json(), "component": download.class_path,
+        })
+        node_id = f"fetch-{name}-{number}"
+        result.artifacts.append(artifact)
+        result.prepare_nodes.append(PrepareStep(node_id, artifact, download.runs_on, download.resources))
+        users = result.users[node_id] = set()
+        for (address, root), indices in download.consumers.items():
+            users.update(indices)
+            _rewrite(result, indices, address, root)
+        result.rows.append({"source": name, "value": location, "location": location,
+                            "size": "" if requirement.size_hint is None else str(requirement.size_hint),
+                            "kind": f"fetch ({requirement.name} {requirement.version})"})
+
+
 def refuse_copies_placed_by_host(
         per_task: list[tuple],
         profile: Profile,
@@ -552,6 +624,7 @@ def compile_requirements(
         problems: Problems,
         result: DataResult,
         placed_by_host: PlacedByHost,
+        downloads: dict[str, PlannedDownload],
 ) -> None:
     """Data requirements (`TaskRequirement`, per task index) as data on the
     target, by the profile's `data_modes`: `fetch` (a prepare step at the
@@ -559,15 +632,11 @@ def compile_requirements(
     config's path here), `present` (a given path, as `cluster`). An address a
     hand-written source already covers is left to it. What the host gives
     the place of is used as it is, not mapped."""
-    from naavik.data import DataRequirement, requirement_key
-
     covered = {source.address for source in sources}
-    names = {source.name for source in sources}
+    names = {source.name for source in sources} | {row["source"] for row in result.rows}
     # (mode, address, requirement name, the path the host gives or None)
     # -> {value: task indices}  (upload, present)
     plain: dict[tuple, dict[str, list[int]]] = {}
-    # location -> (key, requirement, class, entry, {(address, mapped root): task indices})
-    fetches: dict[str, tuple[str, DataRequirement, str, dict, dict[tuple[Address, str], list[int]]]] = {}
     for index, requirements in enumerate(per_task):
         for item in requirements:
             requirement = DataRequirement(**item.requirement)
@@ -599,48 +668,14 @@ def compile_requirements(
                 problems.add(f"data '{requirement.name}' ({item.component}): {item.path!r} is "
                              "not an absolute path on the host")
                 continue
-            location = posixpath.join(mapped, requirement.subpath) if requirement.subpath else mapped
-            key = requirement_key(requirement)
-            known = fetches.get(location)
-            if known is not None and known[0] != key:
-                problems.add(f"data '{requirement.name}' and '{known[1].name}' would be fetched "
-                             f"into the same location {location} with different content")
-                continue
-            if known is None:
-                entry = dict(framework.component_entry_of(sessions[index], item.component))
-                entry[requirement.path] = mapped
-                known = fetches[location] = (key, requirement, item.class_path, entry, {})
-            known[4].setdefault((address, mapped), []).append(index)
-
-    def unique(name: str) -> str:
-        chosen, number = name, 2
-        while chosen in names:
-            chosen, number = f"{name}-{number}", number + 1
-        names.add(chosen)
-        return chosen
+            entry = {**framework.component_entry_of(sessions[index], item.component), requirement.path: mapped}
+            resources = profile.preparation_resources if profile.prepare_location == "job" else None
+            queue_download(downloads, PlannedDownload(requirement.name, requirement, item.class_path, entry,
+                                                      mapped, profile.prepare_location, resources),
+                           address, index, problems)
 
     for (mode, address, name, given), values in plain.items():
-        source = Source(unique(name), address, "upload" if mode == "upload" else "cluster",
+        source = Source(_unique_source_name(name, names), address, "upload" if mode == "upload" else "cluster",
                         {} if given is None else {"path": given})
         (_upload if mode == "upload" else _cluster)(
             source, values, profile, facts, None, None, problems, result)
-    for number, (location, (key, requirement, class_path, entry, consumers)) \
-            in enumerate(sorted(fetches.items())):
-        name = unique(requirement.name)
-        address, _ = next(iter(consumers))
-        source = Source(name, address, "prepare", {},
-                        resources=profile.preparation_resources if profile.prepare_location == "job" else None)
-        artifact = Artifact("prepare", name, key, location, "user-chosen", {
-            "command": fetch_command(class_path, entry, requirement.name),
-            "requirement": requirement.as_json(), "component": class_path,
-        })
-        node_id = f"fetch-{name}-{number}"
-        result.artifacts.append(artifact)
-        result.prepare_nodes.append((node_id, artifact, source, location))
-        result.users[node_id] = set()
-        for (address, mapped), indices in consumers.items():
-            result.users[node_id].update(indices)
-            _rewrite(result, indices, address, mapped)
-        result.rows.append({"source": name, "value": location, "location": location,
-                            "size": "" if requirement.size_hint is None else str(requirement.size_hint),
-                            "kind": f"fetch ({requirement.name} {requirement.version})"})

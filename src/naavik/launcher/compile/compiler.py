@@ -34,6 +34,7 @@ from naavik.config_files import (
 from naavik.launcher import EXECUTION_PROTOCOL_VERSION, framework, task_module
 from naavik.config_files import address as addresses
 from naavik.config_files.interpolation import dataset_name, dataset_references, fill_dataset_paths
+from naavik.data import DataRequirement
 from naavik.launcher.compile import data as data_module
 from naavik.launcher.compile.data import LocalFacts
 from naavik.launcher.errors import HpcError, Item, Location, Problem, ProblemKind, Problems
@@ -61,6 +62,7 @@ from naavik.launcher.config.schema import (
     WHOLE_POOL,
     CodeSource,
     CodeToRun,
+    DatasetDownload,
     MissionFile,
     Profile,
     code_source,
@@ -535,7 +537,8 @@ def compile_plan(
     copies = [artifact for artifact in named_uploads.values() if artifact is not None]
     for artifact in copies:
         data_module.record_upload(data, artifact, problems)
-    legacy_facts = _compile_named_datasets(tasks_raw, profile, facts_found, data, copies)
+    downloads: dict[str, data_module.PlannedDownload] = {}
+    legacy_facts = _compile_named_datasets(tasks_raw, profile, facts_found, data, copies, downloads, problems)
     per_task = _data_requirements(tasks_raw, profile, legacy_facts, problems)
     if per_task is not None:
         data_module.refuse_copies_placed_by_host(per_task, profile, problems, placed_by_host)
@@ -543,8 +546,12 @@ def compile_plan(
         if fetch_data_here is not None and any(per_task):
             fetch_data_here(sha, manifest, checked, legacy_facts)
         data_module.compile_requirements(per_task, sessions, sources, profile, facts, problems, data,
-                                         placed_by_host)
-    data_module.refuse_copy_destination_conflicts(data.artifacts, copies, problems)
+                                         placed_by_host, downloads)
+    data_module.record_downloads(downloads, sources, data)
+    data_module.refuse_named_destination_conflicts(data.artifacts, (
+        *(("upload", artifact.location) for artifact in copies),
+        *(("prepare", location) for location, download in downloads.items() if download.named),
+    ), problems)
     # A path the host gives is no path of this machine to suggest.
     suggestions = data_module.suggest_sources(written, sources, facts, [
         addresses.parse_address(experiment.from_mission.into, "")[0]
@@ -592,11 +599,11 @@ def compile_plan(
             resources=profile.setup_resources if profile.setup_location == "job" else None,
         ))
     setup_dep = ("setup",) if environment["managed"] else ()
-    for node_id, artifact, source, _location in data.prepare_nodes:
+    for step in data.prepare_nodes:
         nodes.append(JobNode(
-            id=node_id, kind="prepare", location=profile.prepare_location,
+            id=step.id, kind="prepare", location=step.runs_on,
             depends_on=setup_dep, context=prepare_context,
-            resources=source.resources, artifact=artifact.key,
+            resources=step.resources, artifact=step.artifact.key,
         ))
     for group in manifest.groups:
         if group.resources is not None and group.resources.gpus == WHOLE_POOL:
@@ -963,20 +970,23 @@ def _code_check_switch() -> str:
     return switch_name()
 
 
-def _compile_named_datasets(tasks_raw, profile, code_facts, result, copies) -> CodeFacts | None:
+def _compile_named_datasets(tasks_raw, profile, code_facts, result, copies, downloads, problems) -> CodeFacts | None:
     """Record resolved host data and leave other requirements to legacy delivery."""
     if not profile.datasets:
         return code_facts
     requirements = dict(code_facts.requirements) if code_facts is not None else {}
     paths_to_check = {artifact.location for artifact in copies}
-    for group, experiment, number, *_, written in tasks_raw:
+    for index, (group, experiment, number, _, session, *_, written) in enumerate(tasks_raw):
         refs = dataset_references(written)
         if not refs:
             continue
+        unresolved = {}
         for ref in refs:
             location = profile.datasets[ref.name]
             if isinstance(location, str):
                 data_module.record_existing_dataset(result, ref.name, location, location)
+            elif isinstance(location, DatasetDownload):
+                unresolved[ref.path] = ref
         task = f"{group.name}/{experiment.name}/{number:03d}"
         legacy = []
         for item in requirements.get(task, ()):
@@ -984,8 +994,27 @@ def _compile_named_datasets(tasks_raw, profile, code_facts, result, copies) -> C
             dataset = dataset_name(addresses.read(written, address))
             if dataset is None:
                 legacy.append(item)
+            elif isinstance(placement := profile.datasets[dataset], DatasetDownload):
+                field = (*(framework.find_entry_path(written, item.component) or ()), item.requirement["path"])
+                unresolved.pop(field, None)
+                requirement = DataRequirement(**item.requirement)
+                where = f"{task}: {address.describe()} (hosts.{profile.name}.datasets.{dataset}.download_on_host)"
+                if not requirement.fetchable:
+                    problems.add(f"{where}: data '{requirement.name}' cannot be fetched; use already_on_host "
+                                 "or copy_from_here", kind=ProblemKind.INVALID_VALUE)
+                    continue
+                entry = framework.component_entry_of(session, item.component)
+                data_module.queue_download(downloads, data_module.PlannedDownload(
+                    dataset, requirement, item.class_path, entry, placement.root,
+                    placement.runs_on, placement.resources, named=True,
+                ), address, index, problems)
             elif item.requirement.get("subpath"):
                 paths_to_check.add(item.location)
+        for ref in unresolved.values():
+            reason = (f"needs the code check ({_code_check_switch()} is off)" if code_facts is None
+                      else "needs a component data requirement declared for this field")
+            problems.add(f"{task}: {ref.where} uses hosts.{profile.name}.datasets.{ref.name}.download_on_host "
+                         f"and {reason}", kind=ProblemKind.INVALID_VALUE)
         requirements[task] = tuple(legacy)
     result.cluster_paths.extend(sorted(paths_to_check.difference(result.cluster_paths)))
     return dataclasses.replace(code_facts, requirements=requirements) if code_facts is not None else None
@@ -1044,6 +1073,9 @@ def _host_paths_filler(profile, facts, problems, uploads: dict[str, Artifact | N
             dataset = profile.datasets[ref.name]
             if isinstance(dataset, str):
                 roots[ref.name] = dataset
+                continue
+            if isinstance(dataset, DatasetDownload):
+                roots[ref.name] = dataset.root
                 continue
             if ref.name not in uploads:
                 uploads[ref.name] = data_module.plan_dataset_copy(ref.name, dataset, profile, facts, problems)

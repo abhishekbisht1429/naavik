@@ -68,7 +68,7 @@ HOST_BY_HAND = (
            "It is set when the host is added.", "missions_directory: /data/me/missions"),
     ByHand(("datasets_directory",), "Datasets already prepared stay where they are. It is set when the host "
            "is added.", "datasets_directory: /data/me/datasets"),
-    ByHand(("datasets",), "Each entry says where a named dataset is read or copied for this host.",
+    ByHand(("datasets",), "Each entry says where a named dataset is read, copied, or downloaded for this host.",
            "datasets:\n  imagenet:\n    already_on_host: {root: /data/shared/imagenet}"),
     ByHand(("scheduler",), "Which one it is decides how every job runs. It is set when the host is added.",
            "scheduler: {slurm: {max_array_size: 1001}}"),
