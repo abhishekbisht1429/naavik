@@ -209,6 +209,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/missions/{mission}/experiments/{experiment}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Experiment Files
+         * @description The files of an experiment's latest session, listed on its host
+         *     (checkpoints and unfinished data files left out).
+         */
+        get: operations["experiment_files_api_v1_missions__mission__experiments__experiment__files_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/missions/{mission}/experiments/{experiment}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Experiment File
+         * @description One file of an experiment's latest session (`path`, as `.../files`
+         *     lists it), read on its host; 413 `too_large` beyond what is read at once.
+         */
+        get: operations["experiment_file_api_v1_missions__mission__experiments__experiment__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/missions/{mission}/experiments/{experiment}": {
         parameters: {
             query?: never;
@@ -2504,6 +2546,16 @@ export interface components {
             kib: number;
         };
         /**
+         * ExperimentFilesView
+         * @description An experiment's session files (`actions.experiments.ExperimentFiles`).
+         */
+        ExperimentFilesView: {
+            /** Session Dir */
+            session_dir: string;
+            /** Files */
+            files: components["schemas"]["SessionDirectoryFileView"][];
+        };
+        /**
          * ExperimentState
          * @description How one experiment, or setup step, stands (`services.status.Row`).
          */
@@ -4248,6 +4300,18 @@ export interface components {
             reduced_from: number | null;
         };
         /**
+         * SessionDirectoryFileView
+         * @description A file of a session directory (`actions.experiments.SessionFile`).
+         */
+        SessionDirectoryFileView: {
+            /** Path */
+            path: string;
+            /** Size */
+            size: number;
+            /** Modified */
+            modified: number;
+        };
+        /**
          * SessionEditPlanView
          * @description What saving the edit would do (`session_edit.SessionEditPlan`): each
          *     change's file, each file's new text, why it cannot be saved, and every
@@ -5079,6 +5143,72 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": unknown;
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    experiment_files_api_v1_missions__mission__experiments__experiment__files_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mission: string;
+                experiment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperimentFilesView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    experiment_file_api_v1_missions__mission__experiments__experiment__file_get: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path: {
+                mission: string;
+                experiment: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file's bytes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
                 };
             };
             /** @description an error, in the one shape */

@@ -31,7 +31,7 @@ from naavik.launcher.actions.receipts import (
     receipt_host,
 )
 from naavik.launcher.actions.reporting import Reporter
-from naavik.launcher.errors import HpcError, NotFound, RegistryOff
+from naavik.launcher.errors import HpcError, NotFound, RegistryOff, SessionFileTooLarge
 
 
 def _prepared_again(plan, report: Reporter):
@@ -506,8 +506,17 @@ def experiment_events(mission: str, experiment: str, *, receipts_dir: Path | Non
     """The events of an experiment's session on its host, read there: its
     latest session (a resumed attempt continues the same one)."""
     from naavik import events
-    from naavik.launcher.services import control
     from naavik.session.session_events import SESSION_EVENTS_FILE
+
+    found, session_dir = _experiment_session(mission, experiment, receipts_dir, selection, report)
+    source = found.ports.filesystem.byte_source(f"{session_dir}/{SESSION_EVENTS_FILE}")
+    return ExperimentEvents(found.target, session_dir, events.FileStore(source))
+
+
+def _experiment_session(mission: str, experiment: str, receipts_dir: Path | None,
+                        selection: HostSelection, report: Reporter) -> tuple[Any, str]:
+    """(the mission on its host, the experiment's latest session directory there)."""
+    from naavik.launcher.services import control
 
     _, data = load_receipt(mission, receipts_dir)
     found = mission_on_host(data, selection, report)
@@ -522,9 +531,102 @@ def experiment_events(mission: str, experiment: str, *, receipts_dir: Path | Non
     if not started:          # not yet: its job is still waiting
         raise NotFound(f"{experiment} has not started a session on {found.target} yet "
                        f"({sessions})")
-    session_dir = f"{sessions}/{started[-1]}"
-    source = found.ports.filesystem.byte_source(f"{session_dir}/{SESSION_EVENTS_FILE}")
-    return ExperimentEvents(found.target, session_dir, events.FileStore(source))
+    return found, f"{sessions}/{started[-1]}"
+
+
+# -- an experiment's session files -------------------------------------------------------
+
+#: The most bytes of one session file the bridge reads (`experiment_file`).
+MAX_SESSION_FILE_BYTES = 50 * 1024 * 1024
+#: Unfinished data files (`data_recorder` renames each once written).
+_UNFINISHED_SUFFIX = ".partial"
+
+
+@dataclass(frozen=True)
+class SessionFile:
+    """A file of a session directory."""
+
+    #: Relative to the session directory, `/`-separated.
+    path: str
+    size: int
+    #: When it last changed (seconds since the epoch, on its host's clock).
+    modified: float
+
+
+@dataclass(frozen=True)
+class ExperimentFiles:
+    """An experiment's session files, as listed on its host."""
+
+    host: Any
+    session_dir: str
+    #: By path; checkpoints (their own view) and unfinished data files left out.
+    files: list[SessionFile]
+
+
+@dataclass(frozen=True)
+class ExperimentFile:
+    """One session file and its bytes."""
+
+    host: Any
+    session_dir: str
+    path: str
+    content: bytes
+
+
+def _listed(path: str) -> bool:
+    """Whether a session directory's `path` is one of its files as listed:
+    not in a checkpoints folder (as fetching leaves them out), not unfinished."""
+    return (not any(part.startswith("checkpoints") for part in path.split("/")[:-1])
+            and not path.endswith(_UNFINISHED_SUFFIX))
+
+
+def experiment_files(mission: str, experiment: str, *, receipts_dir: Path | None,
+                     selection: HostSelection, report: Reporter) -> ExperimentFiles:
+    """The files of an experiment's latest session, listed on its host:
+    regular files only (a link is not followed), by path."""
+    found, session_dir = _experiment_session(mission, experiment, receipts_dir, selection, report)
+    listing = found.ports.executor.run(["find", session_dir, "-type", "f", "-printf", "%P\\t%s\\t%T@\\n"])
+    if listing.status != 0:
+        raise HpcError(f"cannot list {session_dir} on {found.target}: {listing.stderr.strip()}")
+    files = []
+    for line in listing.stdout.splitlines():
+        path, size, modified = line.rsplit("\t", 2)
+        if _listed(path):
+            files.append(SessionFile(path=path, size=int(size), modified=float(modified)))
+    return ExperimentFiles(found.target, session_dir, sorted(files, key=lambda file: file.path))
+
+
+def experiment_file(mission: str, experiment: str, path: str, *, receipts_dir: Path | None,
+                    selection: HostSelection, report: Reporter,
+                    max_bytes: int | None = None) -> ExperimentFile:
+    """One file of an experiment's latest session, read on its host. Only a
+    file `experiment_files` lists is read: `path` is relative, inside the
+    session directory once links are resolved, and at most `max_bytes`
+    (`MAX_SESSION_FILE_BYTES` when None)."""
+    max_bytes = MAX_SESSION_FILE_BYTES if max_bytes is None else max_bytes
+    parts = path.split("/")
+    if not path or path.startswith("/") or any(part in ("", ".", "..") for part in parts):
+        raise HpcError(f"a session file is a path inside its session directory; got {path!r}")
+    if not _listed(path):
+        raise NotFound(f"{path} is not a session file shown here (checkpoints and unfinished files are not)")
+    found, session_dir = _experiment_session(mission, experiment, receipts_dir, selection, report)
+    full = f"{session_dir}/{path}"
+    resolved = found.ports.executor.run(["realpath", "-e", "--", session_dir, full])
+    lines = resolved.stdout.splitlines()
+    if resolved.status != 0 or len(lines) != 2:
+        raise NotFound(f"{experiment} has no session file {path} on {found.target}")
+    root, target = lines
+    if not target.startswith(root.rstrip("/") + "/"):
+        raise HpcError(f"{path} leads outside {experiment}'s session directory; it is not read")
+    source = found.ports.filesystem.byte_source(target)
+    stat = source.stat()
+    if stat is None:
+        raise NotFound(f"{experiment} has no session file {path} on {found.target}")
+    content = source.read(0, max_bytes + 1) if stat[1] <= max_bytes else None
+    if content is None or len(content) > max_bytes:      # (or it grew since)
+        raise SessionFileTooLarge(f"{path} is more than the {max_bytes} bytes read at once; "
+                                  f"fetch the mission to open it")
+    return ExperimentFile(found.target, session_dir, path, content)
 
 
 # -- one experiment ----------------------------------------------------------------------

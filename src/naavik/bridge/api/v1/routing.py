@@ -2,7 +2,7 @@
 and what such routes share.
 
 A route is a function that calls a domain function and returns what it
-gave, registered with one of three templates:
+gave, registered with one of four templates:
 - `domain_route`: the result (an object, a list of them, or a mapping of
   them) served as the route's response model, which reads the domain
   objects by their attributes (`FromDomain`);
@@ -11,7 +11,9 @@ gave, registered with one of three templates:
   of its events (SSE), and as a snapshot at `.../snapshot`;
 - `domain_operation`: the result is an action's prepared plan, served as
   what it would do (its summary) and kept until a client confirms it,
-  which runs it as an operation (`naavik.bridge.operations`).
+  which runs it as an operation (`naavik.bridge.operations`);
+- `domain_file`: the result is a file (its `path` and `content`), served
+  as its bytes.
 Errors are domain exceptions, answered by `errors.install` by their type;
 a route catches nothing.
 """
@@ -23,12 +25,13 @@ import functools
 import inspect
 import json
 import threading
+import urllib.parse
 from datetime import datetime
 from collections.abc import Callable
 from typing import Annotated, Any, Generic, Literal, NamedTuple, TypeVar
 
 from fastapi import APIRouter, Depends, Header, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BeforeValidator, ConfigDict, TypeAdapter
 
 from starlette.concurrency import run_in_threadpool
@@ -96,6 +99,44 @@ def domain_route(router: APIRouter, path: str, response_model: Any, **options) -
             return served
 
         router.get(path, response_model=response_model, **options)(route)
+        return function
+
+    return register
+
+
+#: The files a page may show, by extension, as what; any other is downloaded.
+SHOWN_FILE_TYPES = {
+    "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif",
+    "webp": "image/webp", "svg": "image/svg+xml",
+    "txt": "text/plain; charset=utf-8", "log": "text/plain; charset=utf-8",
+    "out": "text/plain; charset=utf-8", "md": "text/markdown; charset=utf-8",
+    "yaml": "text/plain; charset=utf-8", "yml": "text/plain; charset=utf-8",
+    "csv": "text/csv; charset=utf-8", "json": "application/json",
+}
+#: What every served file is sent with: its type is never guessed from its
+#: bytes, and opened on its own it runs nothing (an SVG's or HTML's script).
+_FILE_HEADERS = {"X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"}
+
+
+def domain_file(router: APIRouter, path: str, **options) -> Callable:
+    """Register the decorated function as `GET path`: it returns a domain
+    file (`path`, `content`), served as its bytes -- as its type when
+    `SHOWN_FILE_TYPES` has it, else as a download."""
+
+    def register(function: Callable) -> Callable:
+        @functools.wraps(function)
+        def route(*args, **kwargs):
+            found = function(*args, **kwargs)
+            name = found.path.rsplit("/", 1)[-1]
+            shown = SHOWN_FILE_TYPES.get(name.rsplit(".", 1)[-1].lower()) if "." in name else None
+            headers = dict(_FILE_HEADERS)
+            if shown is None:
+                headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{urllib.parse.quote(name)}"
+            return Response(found.content, media_type=shown or "application/octet-stream", headers=headers)
+
+        router.get(path, response_class=Response, responses={
+            200: {"description": "The file's bytes.", "content": {"application/octet-stream": {}}}},
+            **options)(route)
         return function
 
     return register

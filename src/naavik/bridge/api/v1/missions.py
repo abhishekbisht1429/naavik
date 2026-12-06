@@ -16,6 +16,7 @@ from naavik.bridge.api.v1.routing import (
     Page,
     Reading,
     Reported,
+    domain_file,
     domain_route,
     StreamFrom,
     domain_stream,
@@ -240,6 +241,41 @@ def experiment_output(mission: str, experiment: str, attempt: int | None = None,
 
     output = experiment_log(mission, experiment, attempt=attempt, **reading.arguments).output
     return StreamFrom(output, output.tail_cursor(tail) if tail is not None else None)
+
+
+class SessionDirectoryFileView(FromDomain):
+    """A file of a session directory (`actions.experiments.SessionFile`)."""
+
+    #: Relative to the session directory, `/`-separated.
+    path: str
+    size: int
+    #: When it last changed (seconds since the epoch, on its host's clock).
+    modified: float
+
+
+class ExperimentFilesView(FromDomain):
+    """An experiment's session files (`actions.experiments.ExperimentFiles`)."""
+
+    session_dir: str
+    files: list[SessionDirectoryFileView]
+
+
+@domain_route(router, f"{EXPERIMENT}/files", ExperimentFilesView)
+def experiment_files(mission: str, experiment: str, reading: Reading = Depends()):
+    """The files of an experiment's latest session, listed on its host
+    (checkpoints and unfinished data files left out)."""
+    from naavik.launcher.actions.experiments import experiment_files as files
+
+    return files(mission, experiment, **reading.arguments)
+
+
+@domain_file(router, f"{EXPERIMENT}/file")
+def experiment_file(mission: str, experiment: str, path: str, reading: Reading = Depends()):
+    """One file of an experiment's latest session (`path`, as `.../files`
+    lists it), read on its host; 413 `too_large` beyond what is read at once."""
+    from naavik.launcher.actions.experiments import experiment_file as file
+
+    return file(mission, experiment, path, **reading.arguments)
 
 
 @domain_route(router, EXPERIMENT, ExperimentDetail)

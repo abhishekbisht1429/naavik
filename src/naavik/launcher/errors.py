@@ -30,6 +30,10 @@ class HpcError(Exception):
         super().__init__(_listed(message, self.problems))
 
 
+class SessionFileTooLarge(HpcError):
+    """A session file larger than what is read at once (fetch it instead)."""
+
+
 class NotFound(HpcError, LookupError):
     """What was asked for does not exist: no mission (receipt), run, or
     experiment by that name. A client tells it from other failures by its

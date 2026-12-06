@@ -26,6 +26,7 @@ from naavik.launcher.errors import (
     Problem,
     ProblemKind,
     RegistryOff,
+    SessionFileTooLarge,
 )
 
 
@@ -105,6 +106,7 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
         (PreparedGone, 410, "prepared_gone"),
         (RegistryOff, 404, "registry_off"),
         (NotFound, 404, "not_found"),
+        (SessionFileTooLarge, 413, "too_large"),
         (Ambiguous, 409, "ambiguous"),
         (PlanChanged, 409, "plan_changed"),
         (MissionLocked, 409, "mission_locked"),

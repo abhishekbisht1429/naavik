@@ -838,6 +838,115 @@
         }
       }
     },
+    "/api/v1/missions/{mission}/experiments/{experiment}/files": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Experiment Files",
+        "description": "The files of an experiment's latest session, listed on its host\n(checkpoints and unfinished data files left out).",
+        "operationId": "experiment_files_api_v1_missions__mission__experiments__experiment__files_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          },
+          {
+            "name": "experiment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Experiment"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperimentFilesView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/missions/{mission}/experiments/{experiment}/file": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Experiment File",
+        "description": "One file of an experiment's latest session (`path`, as `.../files`\nlists it), read on its host; 413 `too_large` beyond what is read at once.",
+        "operationId": "experiment_file_api_v1_missions__mission__experiments__experiment__file_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          },
+          {
+            "name": "experiment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Experiment"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file's bytes.",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/missions/{mission}/experiments/{experiment}": {
       "get": {
         "tags": [
@@ -6815,6 +6924,28 @@
         ],
         "title": "ExperimentDiskUseView"
       },
+      "ExperimentFilesView": {
+        "properties": {
+          "session_dir": {
+            "type": "string",
+            "title": "Session Dir"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/SessionDirectoryFileView"
+            },
+            "type": "array",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_dir",
+          "files"
+        ],
+        "title": "ExperimentFilesView",
+        "description": "An experiment's session files (`actions.experiments.ExperimentFiles`)."
+      },
       "ExperimentState": {
         "properties": {
           "name": {
@@ -11508,6 +11639,30 @@
         ],
         "title": "SessionCurveView",
         "description": "A session's points of `tag` (`reporting.curves.SessionCurve`)."
+      },
+      "SessionDirectoryFileView": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "modified": {
+            "type": "number",
+            "title": "Modified"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "size",
+          "modified"
+        ],
+        "title": "SessionDirectoryFileView",
+        "description": "A file of a session directory (`actions.experiments.SessionFile`)."
       },
       "SessionEditPlanView": {
         "properties": {
