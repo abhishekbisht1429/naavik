@@ -22,11 +22,13 @@ from naavik.events.byte_sources import ByteSource, LocalByteSource
 from naavik.events.writer import EventWriter
 from naavik.events.log_messages import LOG_MESSAGE_ORIGINS, LogMessageHandler
 from naavik.events.reader import EventReader, Snapshot, Subscription
+from naavik.events.file_formats import JSON_LINES, EventFileFormat, JsonLinesFormat
 from naavik.events.stores import (
     EventStore, FileStore, MemoryStore, ReadOnlyStore, ResumePoint, TeeStore, TextOutputStore,
 )
 
 __all__ = [
+    "EventFileFormat", "JSON_LINES", "JsonLinesFormat",
     "ByteSource", "Cursor", "DERIVED", "Delivery", "Durability", "Event", "EventWriter", "EventReader",
     "EventStore", "EventTypeInfo", "FileStore", "LOG_MESSAGE_ORIGINS", "LocalByteSource", "LogMessageHandler", "Guarantees", "WriterAbandoned", "WriterClosed",
     "WriterConflicting", "WriterOpened", "LogMessage", "StoreRepaired", "MemoryStore",

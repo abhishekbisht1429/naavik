@@ -24,7 +24,7 @@ _FUTURE_IMPORT = re.compile(r"^from __future__ import annotations$", re.MULTILIN
 #: it imports no other naavik module), and the step events written with it.
 #: (By their full names: the package's `event_types` is also a function.)
 EVENT_MODULES = (*(importlib.import_module(f"naavik.events.{name}")
-                   for name in ("byte_sources", "event", "event_types", "stores", "writer")), step_events)
+                   for name in ("byte_sources", "event", "event_types", "file_formats", "stores", "writer")), step_events)
 BUNDLED_MODULES = (runtime, lease, preflight, *EVENT_MODULES, login_step, bootstrap_main)
 RUNNER_MODULES = (runtime, lease, host_runner)
 LOGIN_STEP_MODULES = (runtime, *EVENT_MODULES, login_step)

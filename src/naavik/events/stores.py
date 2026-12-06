@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from naavik.events.byte_sources import ByteSource, LocalByteSource
+from naavik.events.file_formats import EVENT_FILE_FORMATS, JSON_LINES, EventFileFormat, recognised_format
 from naavik.events.event import (
     Cursor, Durability, Event, Guarantees, RECORDED, ReadResult,
 )
@@ -282,12 +283,16 @@ def summary_path(path: Path) -> Path:
 
 
 class FileStore(EventStore):
-    """JSON lines in one file; a summary beside it, so a new reader need not
+    """Events in one file, laid out by its `EventFileFormat` (JSON lines
+    unless given another); a summary beside it, so a new reader need not
     replay months of events (`summary()`). Other processes may read it (and,
     by mistake, write it: two writers are detected by epoch).
 
     `source` is the file: a path here, or a `ByteSource` (e.g. a file on
-    another machine, which is then read-only)."""
+    another machine, which is then read-only). `file_format`: the file's
+    format -- a file not written yet is created in it, one written in
+    another is refused; when None, a file's format is recognised from its
+    first bytes, and a new file is JSON lines."""
 
     #: How much of the end of the file `closed()` looks at.
     _TAIL = 64 * 1024
@@ -296,9 +301,12 @@ class FileStore(EventStore):
 
     def __init__(self, source: str | os.PathLike | ByteSource, *,
                  durability: Durability = Durability.DISK,
-                 on_warning: Callable[[str], None] | None = None):
+                 on_warning: Callable[[str], None] | None = None,
+                 file_format: EventFileFormat | None = None):
         super().__init__()
         self.source = _byte_source(source)
+        self._given_format = file_format
+        self._found_format: EventFileFormat | None = None
         #: The file, when it is on this machine (only then can it be written).
         self.path = self.source.local_path
         self._durability = Durability(durability)
@@ -321,11 +329,41 @@ class FileStore(EventStore):
     def _identity(self) -> str:
         return _identity_of(self.source)
 
+    #: How many first bytes recognise a file's format.
+    _HEAD = 64
+
+    def _file_format(self, head: bytes | None = None) -> EventFileFormat:
+        """The file's format (`head`: its first bytes, when already read).
+        Only a header tells formats apart, so while no format has one no
+        byte is read for it; a file not written yet is not settled."""
+        if self._found_format is not None:
+            return self._found_format
+        given = self._given_format
+        if not any(candidate.header for candidate in (*EVENT_FILE_FORMATS, *([given] if given else []))):
+            self._found_format = given or JSON_LINES
+            return self._found_format
+        if head is None:
+            try:
+                head = self.source.read(0, self._HEAD)
+            except FileNotFoundError:
+                head = b""
+        if not head:
+            return given or JSON_LINES
+        detected = recognised_format(head)
+        if given is not None and given is not detected and (detected.header or not given.recognises(head)):
+            raise ValueError(f"{self.source} is not a {given.name} event file ({detected.name})")
+        self._found_format = given or detected
+        return self._found_format
+
+    def _records_start(self) -> int:
+        """Where the file's records start: after its format's header."""
+        return len(self._file_format().header)
+
     # Reading.
 
     def _lines(self, start: int, first: bytes | None = None, size: int | None = None):
-        """(offset, end, line) for every complete line from `start`; a
-        line written partly waits for the rest. `first`: the bytes from
+        """(offset, end, record) for every complete record from `start`; a
+        record written partly waits for the rest. `first`: the bytes from
         `start` already read; `size`: the file's size when they were, so
         reading stops there (what is written later, the next read finds)
         rather than asking once more to find the end."""
@@ -340,16 +378,16 @@ class FileStore(EventStore):
                     return
             if not data:
                 return
-            *complete, pending = (pending + data).split(b"\n")
+            complete, pending = self._file_format().split(pending + data)
             data = None
-            for line in complete:
-                end = offset + len(line) + 1
-                yield offset, end, line + b"\n"
+            for record in complete:
+                end = offset + len(record)
+                yield offset, end, record
                 offset = end
 
     def _parse(self, offset: int, line: bytes) -> Event | None:
         try:
-            return Event.from_json(json.loads(line))
+            return self._file_format().decode(line)
         except (ValueError, UnicodeDecodeError) as error:
             if offset not in self._warned:
                 self._warned.add(offset)
@@ -362,12 +400,14 @@ class FileStore(EventStore):
         if found is None:
             return ReadResult([], since or Cursor(_missing_identity(self.source)))
         identity, size, data = found
-        start, floor = 0, (since.seq if since is not None else 0)
-        if since is not None and since.identity == identity and 0 < since.position <= size:
+        records = len(self._file_format(data if hint == 0 else None).header)
+        start, floor = records, (since.seq if since is not None else 0)
+        if since is not None and since.identity == identity and records < since.position <= size:
             start, floor = since.position, None       # the hint is exact
+        first = data[start - hint:] if hint <= start <= hint + len(data) else None
         events: list[Event] = []
         position = start
-        for offset, end, line in self._lines(start, data if start == hint else None, size):
+        for offset, end, line in self._lines(start, first, size):
             position = end
             event = self._parse(offset, line)
             if event is None or (floor is not None and event.seq <= floor):
@@ -389,7 +429,7 @@ class FileStore(EventStore):
     def _earliest(self) -> int:
         if self.source.stat() is None:
             return 1
-        for offset, _, line in self._lines(0):
+        for offset, _, line in self._lines(self._records_start()):
             event = self._parse(offset, line)
             if event is not None:
                 return event.seq
@@ -399,18 +439,17 @@ class FileStore(EventStore):
         stat = self.source.stat()
         if stat is None:
             return []
-        start = max(0, stat[1] - self._TAIL)
+        records = self._records_start()
+        start = max(records, stat[1] - self._TAIL)
         try:
             data = self.source.read(start)
         except FileNotFoundError:
             return []
-        lines = data.split(b"\n")[:-1]           # the last piece is partial or empty
-        if start > 0:
-            lines = lines[1:]                     # the first may be cut
+        file_format = self._file_format()
         events = []
-        for line in lines:
+        for record in file_format.tail_records(data, at_start=start == records):
             try:
-                events.append(Event.from_json(json.loads(line)))
+                events.append(file_format.decode(record))
             except (ValueError, UnicodeDecodeError):
                 continue
         return events
@@ -441,9 +480,14 @@ class FileStore(EventStore):
             raise ReadOnlyStore(f"{self.source} is on another machine: read-only here")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._handle = open(self.path, "ab")
+        file_format = self._file_format()
+        if self.path.stat().st_size == 0 and file_format.header:
+            self._handle.write(file_format.header)       # a new file: its format first
+            self._handle.flush()
+        self._found_format = file_format
         size = self.path.stat().st_size
-        complete = 0
-        for _, end, _ in self._lines(0):
+        complete = len(file_format.header)
+        for _, end, _ in self._lines(complete):
             complete = end
         dropped = size - complete
         if dropped:
@@ -454,14 +498,14 @@ class FileStore(EventStore):
         return ResumePoint(last[0], last[1], dropped)
 
     @staticmethod
-    def _empty_summary(identity: str | None) -> dict:
-        return {"identity": identity, "position": 0, "last": [0, 0], "latest": {},
+    def _empty_summary(identity: str | None, position: int) -> dict:
+        return {"identity": identity, "position": position, "last": [0, 0], "latest": {},
                 "closed": None, "newest_epoch": 0, "conflicting_writers": []}
 
     def _rebuilt_summary(self) -> dict:
         summary = self._summary()
         if summary is None or summary["position"] > self._position or "newest_epoch" not in summary:
-            summary = self._empty_summary(_identity_or_none(self.source))
+            summary = self._empty_summary(_identity_or_none(self.source), self._records_start())
         self._catch_up(summary)
         return summary
 
@@ -485,9 +529,7 @@ class FileStore(EventStore):
         summary["newest_epoch"] = max(summary["newest_epoch"], event.epoch)
 
     def _append(self, events: list[Event]) -> None:
-        data = b"".join(json.dumps(event.as_json(), separators=(",", ":")).encode() + b"\n"
-                        for event in events)
-        self._handle.write(data)
+        self._handle.write(self._file_format().encode(events))
 
     def _flush(self) -> None:
         self._handle.flush()
