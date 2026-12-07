@@ -39,7 +39,9 @@ test("picks become each experiment's iterations, in order; the latest of each is
 });
 
 function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | undefined) {
-  const bridge = fakeBridge((url, sent) => (url.pathname === "/api/v1/meta" ? json(META) : answer(url, sent)));
+  // No campaign unless the test answers otherwise.
+  const bridge = fakeBridge((url, sent) => (url.pathname === "/api/v1/meta" ? json(META)
+    : answer(url, sent) ?? (url.pathname === "/api/v1/campaigns" ? json([]) : undefined)));
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -427,4 +429,25 @@ test("a mission no analysis analyses is not looked up on its host", async () => 
   await screen.findByText("No analysis mission analyses its checkpoints yet.");
   expect(asked.length).toBeGreaterThan(0);
   expect(asked.some((url) => url.searchParams.get("active") === "true")).toBe(false);
+});
+
+const CAMPAIGN_ANALYSIS = "campaigns/ICML/sessions/analysis/attention.yaml";
+const ICML = { name: "ICML", description: "", folder: "campaigns/ICML", problem: null, sessions: [], missions: [],
+               shared_components: [], other_files: [] };
+
+test.each([
+  ["picked checkpoints", `analyse=${SOURCE}&picks=${encodeURIComponent(JSON.stringify({ "cpu/seeds/000": [2] }))}`,
+   "/api/v1/mission-draft/analysis", DRAFT],
+  ["when it ends", `analyse=${SOURCE}&afterIt=true`, "/api/v1/mission-draft/analysis-after", WHEN_IT_ENDS],
+])("an analysis (%s) of a campaign's session file is saved in that campaign", async (_, search, route, draft) => {
+  renderAt(`/mission-files/new?from=${CAMPAIGN_ANALYSIS}&${search}`, (url) => {
+    if (url.pathname === route) return json(draft);
+    if (url.pathname === "/api/v1/campaigns") return json([ICML]);
+    if (url.pathname === `/api/v1/session-addresses/${CAMPAIGN_ANALYSIS}`) return json({ path: CAMPAIGN_ANALYSIS, places: [] });
+    if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
+    if (url.pathname === "/api/v1/mission-files/preview") return json({ warnings: [], experiments: [], problems: [] });
+    return undefined;
+  });
+  const path = await screen.findByLabelText("Mission file");
+  expect((path as HTMLInputElement).value).toBe("campaigns/ICML/missions/analysis.yaml");
 });

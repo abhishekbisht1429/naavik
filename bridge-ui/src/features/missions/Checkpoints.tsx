@@ -14,8 +14,8 @@ import { useDomain } from "../../api/hooks";
 import { ago } from "../../ui/format";
 import { ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
-import { sessionFileChoices } from "../configs/sessionFiles";
 import { markOf, toggledMark, type ExperimentRef } from "../sessionData/compare";
+import { AnalyseCheckpoints } from "./AnalyseCheckpoints";
 import { AnalysisResults, ResultValue, type ShownResults } from "./AnalysisResults";
 import {
   checkpointGrid,
@@ -205,8 +205,6 @@ function MarkedBar({ marked, onMarked }: { marked: ExperimentRef[]; onMarked: (n
 function Listing({ listed, host }: { listed: Listed; host: string | null }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [marked, setMarked] = useState<ExperimentRef[]>([]);
-  const [sessionFile, setSessionFile] = useState<string | null>(null);
-  const sessions = useDomain("/api/v1/configs", {});
   const picks = useMemo(() => picksOf(picked), [picked]);
   const total = listed.experiments.reduce((count, item) => count + item.checkpoints.length, 0);
   return (
@@ -229,39 +227,7 @@ function Listing({ listed, host }: { listed: Listed; host: string | null }) {
         <Button size="xs" variant="subtle" onClick={() => setPicked(new Set())} disabled={picked.size === 0}>
           Clear picks
         </Button>
-        <Select
-          size="xs"
-          label="Analyse with the session file"
-          placeholder="an analysis session file"
-          searchable
-          nothingFoundMessage="no analysis session file in the repository"
-          data={sessionFileChoices(sessions.data ?? [], "analysis")}
-          value={sessionFile}
-          onChange={setSessionFile}
-          w={320}
-        />
-        {picked.size > 0 && sessionFile ? (
-          <ButtonLink
-            to="/mission-files/new"
-            search={{ from: sessionFile, analyse: listed.mission, picks, ...(host ? { host } : {}) }}
-            size="xs"
-          >
-            Analyse picked ({picked.size})
-          </ButtonLink>
-        ) : (
-          <Button size="xs" disabled>
-            Analyse picked ({picked.size})
-          </Button>
-        )}
-        {sessionFile ? (
-          <ButtonLink to="/mission-files/new" variant="light"
-            search={{ from: sessionFile, analyse: listed.mission, afterIt: true, ...(host ? { host } : {}) }} size="xs"
-            title="An analysis that runs after this mission, on each experiment's newest checkpoint when it ends">
-            Analyse when it ends
-          </ButtonLink>
-        ) : (
-          <Button size="xs" variant="light" disabled>Analyse when it ends</Button>
-        )}
+        <AnalyseCheckpoints mission={listed.mission} picks={picks} host={host} offerWhenItEnds />
       </Group>
     </Stack>
   );

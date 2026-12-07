@@ -2,7 +2,7 @@
  * now, its metrics, recorded data, session files, logs, checkpoints, attempts and records; its config,
  * fixed at launch, in a side panel. */
 
-import { Button, Drawer, Group, SegmentedControl, Stack, Tabs, Text, Title } from "@mantine/core";
+import { Button, Drawer, Group, MultiSelect, SegmentedControl, Stack, Tabs, Text, Title } from "@mantine/core";
 import { lazy, Suspense, useMemo, useState } from "react";
 
 import { NOT_FOUND_RETRY_MS, useDomain, useStream } from "../../api/hooks";
@@ -16,6 +16,8 @@ import { Loading } from "../../ui/Loading";
 import { StateBadge, stateLabel } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";
 import { isActive } from "../missions/status";
+import { AnalyseCheckpoints, useLaunchedWithHost } from "../missions/AnalyseCheckpoints";
+import type { Picks } from "../missionFiles/draft";
 import { REFRESH_MS } from "../missions/MissionsPage";
 import { foldLive, LIVE_TYPES, type Metrics, metricsByIteration, NOT_LIVE, valueNames } from "./live";
 import { LivePanel } from "./LivePanel";
@@ -62,6 +64,30 @@ const checkpointColumns = [
   checkpointColumn.accessor("total_iterations", { header: "Of" }),
   checkpointColumn.accessor("path", { header: "Path", enableSorting: false }),
 ];
+
+/** A new analysis mission over some of this experiment's checkpoints
+ * (its newest picked first); the same controls as the mission's
+ * checkpoint grid. */
+function AnalyseExperimentCheckpoints({ mission, experiment, checkpoints }: {
+  mission: string; experiment: string; checkpoints: { iteration: number | null }[];
+}) {
+  const iterations = useMemo(
+    () => [...new Set(checkpoints.flatMap((item) => (item.iteration === null ? [] : [item.iteration])))].sort((a, b) => a - b),
+    [checkpoints],
+  );
+  const [chosen, setChosen] = useState<string[] | null>(null);
+  const host = useLaunchedWithHost(mission);
+  if (iterations.length === 0) return null;
+  const picked = chosen ?? [String(iterations[iterations.length - 1])];
+  const picks: Picks = picked.length > 0 ? { [experiment]: picked.map(Number).sort((a, b) => a - b) } : {};
+  return (
+    <Group align="end" role="group" aria-label="Analyse its checkpoints">
+      <MultiSelect size="xs" label="Checkpoints to analyse" w={260} value={picked} onChange={setChosen}
+        data={iterations.map((iteration) => ({ value: String(iteration), label: `iteration ${iteration}` }))} />
+      <AnalyseCheckpoints mission={mission} picks={picks} host={host} />
+    </Group>
+  );
+}
 
 /** One record under its own heading. */
 function RecordSection({ title, record, empty }: { title: string; record: unknown; empty: string }) {
@@ -217,6 +243,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                     label="Checkpoints"
                     empty="no checkpoints yet"
                   />
+                  <AnalyseExperimentCheckpoints mission={mission} experiment={experiment} checkpoints={data.checkpoints} />
                   <DataTable rows={data.attempts} columns={attemptColumns} rowKey={(item) => String(item.attempt)} label="Attempts" />
                 </Stack>
               </Tabs.Panel>

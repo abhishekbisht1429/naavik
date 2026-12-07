@@ -340,7 +340,15 @@ and, for each experiment it would launch, the checkpoint it analyses. It
 is previewed for the host the training mission was launched with (where
 its checkpoints are; it says so when your hosts file no longer lists that
 host), and you can pick another; then save, commit and launch it as any
-mission file.
+mission file. The new file is saved by default in the missions folder of
+the analysis session file's campaign (`campaigns/<name>/missions/`), since
+a campaign's session runs only from its own campaign's mission files; a
+session file outside every campaign gives `missions/`.
+
+An experiment's page offers the same under **Checkpoints and attempts**:
+choose which of its checkpoints to analyse (its newest is chosen first)
+and the analysis session file, and **Analyse picked** opens the builder on
+a new mission analysing them.
 
 The grid also shows what the missions analysing this one found: the
 results of every mission found by `naavik missions --analysing` (read as the

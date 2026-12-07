@@ -554,23 +554,27 @@ export function NewMissionFilePage({ from, analyse, picks, afterIt, host }: {
   return <NewDraftPage from={from} />;
 }
 
-/** A new mission file from the session `from`, saved by default in the
- * missions folder of the session's campaign. */
-function NewDraftPage({ from }: { from: string }) {
-  const draft = useDomain("/api/v1/mission-draft/{path}", { params: { path: { path: from } } }, { refetchOnWindowFocus: false });
+/** The builder on a new mission file drafted from the session file `from`,
+ * saved by default in the missions folder of that session's campaign (a
+ * campaign's session runs only from its own campaign's mission files). */
+function NewFileBuilder({ initial, from, suggestedHost = null }: {
+  initial: Mission; from: string; suggestedHost?: string | null;
+}) {
   const campaigns = useDomain("/api/v1/campaigns", {}, { refetchOnWindowFocus: false });
   return (
-    <Loading query={draft}>
-      {(data) => (
-        <Loading query={campaigns}>
-          {(known) => (
-            <Builder initial={data} path={null} sha256={null}
-              newPath={newMissionPath(known, from, String(data.name ?? "mission"))} />
-          )}
-        </Loading>
+    <Loading query={campaigns}>
+      {(known) => (
+        <Builder initial={initial} path={null} sha256={null} suggestedHost={suggestedHost}
+          newPath={newMissionPath(known, from, String(initial.name ?? "mission"))} />
       )}
     </Loading>
   );
+}
+
+/** A new mission file from the session `from`, running it alone. */
+function NewDraftPage({ from }: { from: string }) {
+  const draft = useDomain("/api/v1/mission-draft/{path}", { params: { path: { path: from } } }, { refetchOnWindowFocus: false });
+  return <Loading query={draft}>{(data) => <NewFileBuilder initial={data} from={from} />}</Loading>;
 }
 
 /** Which checkpoint of its source an experiment analyses: its iteration, or
@@ -586,7 +590,7 @@ export function sourceCheckpointText(source: Record<string, unknown>): string {
 function NewAnalysisAfterPage({ from, mission, host }: { from: string; mission: string; host: string | null }) {
   const draft = useDomainPost("/api/v1/mission-draft/analysis-after", { session_file: from, mission });
   return (
-    <Loading query={draft}>{(data) => <Builder initial={data} path={null} sha256={null} suggestedHost={host} />}</Loading>
+    <Loading query={draft}>{(data) => <NewFileBuilder initial={data} from={from} suggestedHost={host} />}</Loading>
   );
 }
 
@@ -600,7 +604,7 @@ function NewAnalysisPage({ from, mission, picks, host }: { from: string; mission
     );
   }
   return (
-    <Loading query={draft}>{(data) => <Builder initial={data} path={null} sha256={null} suggestedHost={host} />}</Loading>
+    <Loading query={draft}>{(data) => <NewFileBuilder initial={data} from={from} suggestedHost={host} />}</Loading>
   );
 }
 
