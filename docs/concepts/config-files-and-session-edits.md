@@ -46,6 +46,17 @@ same for a change of one component's entry: an item taking other
 components of a file does not pass it on, so a shared change of a
 component reaches only the sessions that take it.
 
+`ConfigFileGraphCache(root, kinds, *, reader=None).graph()` keeps the last
+graph and reads it again only when it may differ: the working tree's config
+files are not those listed last, or a file of the graph (a named or missing
+one too) changed since (`naavik.file_stamps`). A graph with a file changed
+in the two seconds before it was read is not kept, so a change a coarse file
+time cannot tell apart is never missed. Callers asking at once share one
+read. The bridge keeps one per start, read through its confined reader, for
+the config file graph and the campaign listings (`campaign_contents` and
+`files_outside_campaigns` take a `graph=` read already): opening a session
+canvas asks all three, and reads the repository once.
+
 The kinds are passed explicitly (`kinds=`); the launcher's
 `naavik.launcher.config.config_file_kinds.REPOSITORY_KINDS` are the mission
 and project kinds, recognized by the same parser `naavik launch` uses, and

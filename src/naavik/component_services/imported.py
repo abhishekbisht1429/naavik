@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
+
+from naavik.file_stamps import changed, stamp  # noqa: F401 - `imported.changed` is asked by processes
 
 
 def imported_libraries(modules: Iterable[str]) -> list[str]:
@@ -74,22 +76,6 @@ def library_files(name: str) -> dict[str, list[int] | None]:
     """What tells that the installed library `name` changed (reinstalled,
     upgraded): its top-level file and folder, each with its stamp."""
     return {location: stamp(location) for location in _locations(sys.modules.get(name))}
-
-
-def stamp(path: str) -> list[int] | None:
-    """What changes when `path` is written, replaced or removed (None: it
-    does not exist)."""
-    try:
-        status = os.stat(path)
-    except OSError:
-        return None
-    return [status.st_mtime_ns, status.st_size, status.st_ino]
-
-
-def changed(files: Mapping[str, list[int] | None]) -> bool:
-    """Whether any of `files` (path -> stamp) is no longer as stamped."""
-    return any(stamp(path) != list(given) if given is not None else stamp(path) is not None
-               for path, given in files.items())
 
 
 def _locations(module) -> list[str]:

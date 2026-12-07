@@ -26,6 +26,7 @@ from naavik.bridge.api.v1.configs import (
     Override,
     Saved,
     _config_file,
+    _config_file_graph,
     _existing,
     _problems,
     _root,
@@ -76,11 +77,8 @@ class ConfigFileGraphView(ApiModel):
 def config_graph(request: Request) -> Any:
     """The repository's config file graph (`graph.read_config_file_graph`
     with the repository's kinds: missions and the project file too)."""
-    from naavik.config_files.graph import read_config_file_graph
-    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
-
     root = _root(request)
-    graph = read_config_file_graph(root, REPOSITORY_KINDS, reader=ConfinedFiles([root]))
+    graph = _config_file_graph(request)
     return ConfigFileGraphView(
         files=[ConfigFileView.model_validate(item) for item in graph.files],
         references=[ReferenceView(source=item.source, target=item.target, relation=item.relation.name,

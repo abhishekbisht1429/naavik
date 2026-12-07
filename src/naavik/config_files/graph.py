@@ -33,6 +33,8 @@ so this module never imports the launcher's schema.
 from __future__ import annotations
 
 import os
+import threading
+import time
 from collections import deque
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
@@ -54,6 +56,7 @@ from naavik.config_files.loading import (
     load_session,
     read_yaml,
 )
+from naavik.file_stamps import changed, stamp
 from naavik.launcher.errors import Item, Location, Problem, ProblemKind
 
 # -- the kinds of file ----------------------------------------------------------------------
@@ -200,11 +203,53 @@ def read_config_file_graph(root: str | os.PathLike, kinds: Iterable[ConfigFileKi
     the kinds besides sessions and fragments (the launcher's
     `REPOSITORY_KINDS`; none: missions and project files read as `other`).
     Files are read through `reader` (default: this machine's)."""
+    top, listed = _working_config_files(root)
+    return _Reading(top, tuple(kinds), reader or LocalFiles()).graph(listed)
+
+
+class ConfigFileGraphCache:
+    """The config file graph of the repository at `root`
+    (`read_config_file_graph(root, kinds, reader=reader)`), kept between
+    asks: `graph()` reads it again only when it may differ, when the
+    working tree's config files are not those listed last, or a file of the
+    graph (a named one too, and one named but missing) is no longer as it
+    was (`file_stamps`). A graph with a file changed while it was read, or
+    just before (a file system's coarse times may not tell a later change
+    apart), is not kept. Callers asking at once share one read."""
+
+    #: How recently changed a file of a graph may be for the graph to be kept (ns).
+    SETTLED_NS = 2_000_000_000
+
+    def __init__(self, root: str | os.PathLike, kinds: Iterable[ConfigFileKind], *,
+                 reader: ConfigReader | None = None) -> None:
+        self._root = root
+        self._kinds = tuple(kinds)
+        self._reader = reader or LocalFiles()
+        self._lock = threading.Lock()
+        self._kept: tuple[tuple[str, ...], dict[str, list[int] | None], ConfigFileGraph] | None = None
+
+    def graph(self) -> ConfigFileGraph:
+        with self._lock:
+            top, listed = _working_config_files(self._root)
+            if self._kept is not None:
+                kept_listed, stamps, graph = self._kept
+                if kept_listed == listed and not changed(stamps):
+                    return graph
+            started = time.time_ns()
+            graph = _Reading(top, self._kinds, self._reader).graph(listed)
+            stamps = {path: stamp(path) for path in (os.path.join(top, item.path) for item in graph.files)}
+            settled = all(given is None or given[0] < started - self.SETTLED_NS for given in stamps.values())
+            self._kept = (listed, stamps, graph) if settled else None
+            return graph
+
+
+def _working_config_files(root: str | os.PathLike) -> tuple[str, tuple[str, ...]]:
+    """The repository's top folder, and its working tree's config files
+    (tracked, or untracked and not ignored), from that folder."""
     from naavik.launcher.ports.repository import GitRepository
 
     repository = GitRepository(root)
-    return _Reading(str(repository.root), tuple(kinds), reader or LocalFiles()).graph(
-        repository.working_files(*(f"*{suffix}" for suffix in CONFIG_SUFFIXES)))
+    return str(repository.root), tuple(repository.working_files(*(f"*{suffix}" for suffix in CONFIG_SUFFIXES)))
 
 
 # -- reading --------------------------------------------------------------------------------

@@ -223,16 +223,18 @@ class CampaignContents:
     shared_components: tuple[str, ...]
 
 
-def campaign_contents(root: str | os.PathLike, *, kinds=None) -> list[CampaignContents]:
+def campaign_contents(root: str | os.PathLike, *, kinds=None, graph=None) -> list[CampaignContents]:
     """Every campaign of the repository at `root` (`read_campaigns`), with
-    its files as the repository's config file graph has them. `kinds`: the
-    repository's kinds of config file (`REPOSITORY_KINDS` by default)."""
+    its files as the repository's config file graph has them: `graph`, one
+    read already, or read here with `kinds` (`REPOSITORY_KINDS` by default)."""
     from naavik.config_files.graph import FRAGMENT, MISSION, OTHER, SESSION, read_config_file_graph
     from naavik.config_files.new_files import project_layout
     from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
 
+    _one_source(kinds, graph)
     layout = project_layout(root)
-    graph = read_config_file_graph(root, REPOSITORY_KINDS if kinds is None else kinds)
+    if graph is None:
+        graph = read_config_file_graph(root, REPOSITORY_KINDS if kinds is None else kinds)
     contents = []
     for campaign in read_campaigns(root, layout):
         def files(folder: str, *kinds: str) -> tuple[str, ...]:
@@ -255,21 +257,30 @@ class FilesOutsideCampaigns:
     in_no_campaign: tuple[str, ...]
 
 
-def files_outside_campaigns(root: str | os.PathLike, *, kinds=None) -> FilesOutsideCampaigns:
+def files_outside_campaigns(root: str | os.PathLike, *, kinds=None, graph=None) -> FilesOutsideCampaigns:
     """The config files of the repository at `root` that are in no
-    campaign (`FilesOutsideCampaigns`)."""
+    campaign (`FilesOutsideCampaigns`), from `graph` (its config file
+    graph, read already) or read here with `kinds` (as `campaign_contents`)."""
     from naavik.config_files.graph import FRAGMENT, MISSION, OTHER, SESSION, read_config_file_graph
     from naavik.config_files.new_files import project_layout
     from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
 
+    _one_source(kinds, graph)
     layout = project_layout(root)
-    graph = read_config_file_graph(root, REPOSITORY_KINDS if kinds is None else kinds)
+    if graph is None:
+        graph = read_config_file_graph(root, REPOSITORY_KINDS if kinds is None else kinds)
     outside = [item for item in graph.files if campaign_of(item.path, layout) is None]
     return FilesOutsideCampaigns(
         tuple(item.path for item in outside
               if in_shared_components(item.path, layout) and item.kind in (FRAGMENT, SESSION, OTHER)),
         tuple(item.path for item in outside
               if not in_shared_components(item.path, layout) and item.kind in (SESSION, MISSION, FRAGMENT)))
+
+
+def _one_source(kinds, graph) -> None:
+    """`kinds` say how to read a graph; with one given, they would say nothing."""
+    if kinds is not None and graph is not None:
+        raise TypeError("give kinds or a graph read with them, not both")
 
 
 def _in_campaign_folder(path: str, campaign_folder: str, folder: str) -> bool:

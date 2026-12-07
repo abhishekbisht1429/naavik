@@ -12,7 +12,7 @@ from fastapi import APIRouter, Request
 
 from naavik.bridge.api.errors import ErrorProblem
 from naavik.bridge.api.model import ApiModel
-from naavik.bridge.api.v1.configs import Saved, _config_file, _problems, _root, _shown, writable_path
+from naavik.bridge.api.v1.configs import Saved, _config_file, _config_file_graph, _problems, _root, _shown, writable_path
 from naavik.bridge.api.v1.routing import FromDomain, domain_route
 from naavik.bridge.api.v1.sessions import FileText
 
@@ -45,7 +45,7 @@ def list_campaigns(request: Request):
     """Every campaign of the repository, with its files."""
     from naavik.config_files.campaigns import campaign_contents
 
-    return [_view(item) for item in campaign_contents(_root(request))]
+    return [_view(item) for item in campaign_contents(_root(request), graph=_config_file_graph(request))]
 
 
 @domain_route(router, "/campaigns/{name}", CampaignView)
@@ -54,7 +54,7 @@ def campaign(name: str, request: Request):
     from naavik.config_files.campaigns import campaign_contents
     from naavik.launcher.errors import NotFound
 
-    for item in campaign_contents(_root(request)):
+    for item in campaign_contents(_root(request), graph=_config_file_graph(request)):
         if item.campaign.name == name:
             return _view(item)
     raise NotFound(f"there is no campaign {name!r}")
@@ -75,7 +75,7 @@ def outside_campaigns(request: Request):
     """The repository's config files in no campaign."""
     from naavik.config_files.campaigns import files_outside_campaigns
 
-    return files_outside_campaigns(_root(request))
+    return files_outside_campaigns(_root(request), graph=_config_file_graph(request))
 
 
 class NewCampaign(ApiModel):

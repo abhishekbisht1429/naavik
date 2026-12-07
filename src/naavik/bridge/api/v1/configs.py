@@ -11,6 +11,7 @@ file or `.git/`, and an existing file only when it is a session file and
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -35,6 +36,25 @@ CONFIG_SUFFIXES = (".yaml", ".yml")
 
 def _root(request: Request) -> Path:
     return Path(request.app.state.settings.repository).resolve()
+
+
+_graph_made = threading.Lock()
+
+
+def _config_file_graph(request: Request):
+    """The repository's config file graph with its kinds (`REPOSITORY_KINDS`),
+    read through `ConfinedFiles`: one `ConfigFileGraphCache` per app, so the
+    requests listing files at once (a canvas opening asks three) share one
+    read, and later ones read again only once a config file changed."""
+    from naavik.config_files.graph import ConfigFileGraphCache
+    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
+
+    state = request.app.state
+    with _graph_made:
+        if getattr(state, "config_file_graph", None) is None:
+            root = _root(request)
+            state.config_file_graph = ConfigFileGraphCache(root, REPOSITORY_KINDS, reader=ConfinedFiles([root]))
+    return state.config_file_graph.graph()
 
 
 def _shown(path: str | None, root: Path) -> str | None:
