@@ -1799,6 +1799,7 @@ class SessionComponents:
         # plans, companions included, and what an earlier call added -- or a
         # second activate_component() would slip a second instance past it.
         self._check_instance_limits(set(plan) | set(self.components))
+        self._check_instances_together(plan, gaps)
         return plan
 
     def _constructor_args(
@@ -1929,6 +1930,36 @@ class SessionComponents:
                 "@singleton because a second instance could not work "
                 "alongside the first."
             )
+
+    def _check_instances_together(
+            self,
+            plan: Mapping[str, "_PlannedComponent"],
+            gaps: "PlanningGaps | None" = None,
+    ) -> None:
+        """Let a component the session will hold more than once refuse
+        instances that cannot work side by side (`Component.check_instances`),
+        given each one's config as given; checked over what this call plans
+        and what an earlier call added, as `_check_instance_limits` is. A
+        plan keeping going (`gaps`) notes the refusal and keeps the
+        instances, so the graph still shows them."""
+        held = {name: (type(component), getattr(component, "_init_args", {}).get("args", ()))
+                for name, component in self.components.items()}
+        planned = {name: (item.component_class, item.constructor_args) for name, item in plan.items()}
+        classes: dict[str, type[Component]] = {}
+        configs: dict[str, dict[str, Any]] = {}
+        for name, (component_class, args) in {**held, **planned}.items():
+            implementation = implementation_of(self.resolve_name(name))
+            classes.setdefault(implementation, component_class)
+            configs.setdefault(implementation, {})[name] = args[0] if args else None
+        for implementation, instances in sorted(configs.items()):
+            if len(instances) < 2:
+                continue
+            try:
+                classes[implementation].check_instances(instances)
+            except ValueError as error:
+                if gaps is None:
+                    raise
+                gaps.problems.append(str(error))
 
     def dependency_closure(
             self,

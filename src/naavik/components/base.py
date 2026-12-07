@@ -237,6 +237,18 @@ class Component(ABC, metaclass=ComponentMeta):
         """
         return init_args
 
+    @classmethod
+    def check_instances(cls, configs: Mapping[str, Any]) -> None:
+        """Refuse instances of this component that cannot work side by side.
+
+        `configs` maps each instance a session will hold -- two or more --
+        to its config as given. Called before anything is built, so
+        `naavik validate` reports it too. Each config's own problems are
+        reported where its instance is built: an override passes over a
+        config it cannot read. Raise ValueError naming the instances
+        involved; the default accepts any.
+        """
+
     def __init__(self, config: Mapping | None = None) -> None:
         """Initialize a component that does not require configuration."""
         self._parse_config_schema(config)

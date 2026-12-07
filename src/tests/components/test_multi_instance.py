@@ -250,3 +250,72 @@ def test_the_ddp_resource_is_a_singleton():
     # init_process_group is process-wide, and the engine, worker and session
     # all fetch "ddp" expecting exactly one.
     assert DDPResource.singleton is True
+
+
+def declare_checked(seen):
+    """A resource whose instances refuse to share a `port`, recording what it was asked."""
+    @resource("multi_checked")
+    class Checked(Resource):
+        @classmethod
+        def check_instances(cls, configs):
+            seen.append(dict(configs))
+            ports = [config.get("port") for config in configs.values()]
+            if len(set(ports)) < len(ports):
+                raise ValueError(f"{sorted(configs)} share a port")
+
+        def setup(self, session) -> None:
+            pass
+
+        def teardown(self, session) -> None:
+            pass
+
+    return Checked
+
+
+def test_a_component_configured_more_than_once_checks_its_instances_together(tmp_path):
+    seen = []
+    declare_checked(seen)
+    config = make_config(tmp_path)
+    config["multi_checked#a"] = {"port": 1}
+    config["multi_checked#b"] = {"port": 2}
+
+    session = TrainingSession(config)
+
+    assert {"multi_checked#a", "multi_checked#b"} <= set(component_names(session))
+    assert seen[-1] == {"multi_checked#a": {"port": 1}, "multi_checked#b": {"port": 2}}
+
+
+def test_instances_that_cannot_work_side_by_side_are_refused_before_anything_is_built(tmp_path):
+    seen = []
+    declare_checked(seen)
+    config = make_config(tmp_path)
+    config["multi_checked"] = {"port": 1}
+    config["multi_checked#b"] = {"port": 1}
+
+    with pytest.raises(ValueError, match=r"\['multi_checked', 'multi_checked#b'\] share a port"):
+        TrainingSession(config)
+
+
+def test_a_component_configured_once_is_not_asked_to_check_its_instances(tmp_path):
+    seen = []
+    declare_checked(seen)
+    config = make_config(tmp_path)
+    config["multi_checked"] = {"port": 1}
+
+    TrainingSession(config)
+
+    assert seen == []
+
+
+def test_instances_that_cannot_work_side_by_side_are_a_problem_of_the_check_and_the_planned_graph(tmp_path):
+    from naavik.session import check_session_config, plan_execution_graph
+
+    declare_checked([])
+    config = make_config(tmp_path)
+    config["multi_checked#a"] = {"port": 1}
+    config["multi_checked#b"] = {"port": 1}
+
+    assert check_session_config(config).problems == ["['multi_checked#a', 'multi_checked#b'] share a port"]
+    graph = plan_execution_graph(config, keep_invalid_components=True)
+    assert {"multi_checked#a", "multi_checked#b"} <= {node.name for node in graph.nodes}
+    assert "['multi_checked#a', 'multi_checked#b'] share a port" in graph.as_json()["problems"]

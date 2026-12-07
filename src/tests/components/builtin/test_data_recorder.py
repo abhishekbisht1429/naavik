@@ -257,6 +257,45 @@ def test_a_value_a_hook_writes_less_often_than_the_recorder_runs_is_refused_when
     assert {h.name for h in session.get_all_hooks()} >= {"data_recorder", "data_recorder#validation"}
 
 
+# -- several instances --------------------------------------------------------------------------------
+
+def test_instances_recording_different_names_record_side_by_side(tmp_path):
+    declare_results(accuracy=lambda i: 0.5, kl=lambda i: 2.0, attention=lambda i: torch.ones(1))
+    session = build_session(tmp_path, {**recorder(scalars=scalars({"acc": "accuracy"}),
+                                                  tensors={"call_every": 1, "values": {"kl": "attention"}}),
+                                       "data_recorder#validation": {"scalars": scalars({"kl": "kl"})}})
+    _run(session, 1)
+    assert sorted((m.values for m in _metrics(session)), key=str) == [{"acc": 0.5}, {"kl": 2.0}]
+    assert [s.name for s in _saved(session)] == ["kl"]       # a scalar and a tensor may share a name
+
+
+def test_two_instances_recording_one_scalar_name_are_refused_naming_both(tmp_path):
+    declare_results(accuracy=lambda i: 0.5)
+    with pytest.raises(ValueError, match=r"data_recorder and data_recorder#val both record the scalar 'acc': "
+                                         r"the run's charts and metrics table would keep only one"):
+        build_session(tmp_path, {**recorder(scalars=scalars({"acc": "accuracy"})),
+                                 "data_recorder#val": {"scalars": scalars({"acc": "accuracy"})}})
+
+
+@pytest.mark.parametrize("first, second, problem", [
+    ({"tensors": {"values": {"a": "x"}}}, {"tables": {"values": {"a": "x"}}},
+     r"data_recorder records 'a' and data_recorder#b records 'a': both would write into the folder data/a"),
+    ({"tensors": {"values": {"a": "x"}}}, {"tensors": {"values": {"a/b": "x"}}},
+     r"data_recorder records 'a' and data_recorder#b records 'a/b'"),
+    ({"tables": {"values": {"a/b": "x"}}}, {"tensors": {"values": {"a": "x"}}},
+     r"data_recorder#b records 'a' and data_recorder records 'a/b'"),
+])
+def test_two_instances_writing_into_one_data_folder_are_refused_naming_both(tmp_path, first, second, problem):
+    declare_results(x=lambda i: torch.ones(1))
+    with pytest.raises(ValueError, match=problem):
+        build_session(tmp_path, {"results_step": {}, "data_recorder": first, "data_recorder#b": second})
+
+
+def test_an_instance_whose_own_config_is_wrong_is_refused_for_its_own_problem(tmp_path):
+    with pytest.raises(ValueError, match="scalars.call_every must be a positive integer"):
+        build_session(tmp_path, {"data_recorder#b": {"scalars": {"call_every": 0}}})
+
+
 # -- the config ---------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("config, problem", [

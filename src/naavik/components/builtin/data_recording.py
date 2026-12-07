@@ -37,7 +37,7 @@ from naavik.components.builtin.observability import (
     reported,
     scalar_pairs,
 )
-from naavik.components.config_schema import positive_every
+from naavik.components.config_schema import parse_component_config, positive_every
 from naavik.components.json_schema import Description, Minimum
 
 if TYPE_CHECKING:
@@ -464,6 +464,34 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
         super().__init__(config)
         self._log_file = sys.stdout
         self._take_sections()
+
+    @classmethod
+    @override
+    def check_instances(cls, configs: Mapping[str, Any]) -> None:
+        """Refuse two instances recording one scalar name (the run's charts
+        and table would keep one of the two values) or writing into one
+        data folder (`a` and `a`, or `a` and `a/b`)."""
+        scalars: dict[str, str] = {}
+        folders: list[tuple[str, str]] = []
+        for instance, config in configs.items():
+            try:
+                sections = parse_component_config(cls, config).sections
+            except (TypeError, ValueError):
+                continue                    # refused where it is built, saying why
+            for section in sections:
+                for value in section.values:
+                    if section.name != "scalars":
+                        folders.append((value.name, instance))
+                    elif scalars.setdefault(value.name, instance) != instance:
+                        raise ValueError(
+                            f"{scalars[value.name]} and {instance} both record the scalar {value.name!r}: the "
+                            "run's charts and metrics table would keep only one of the two; rename it in one")
+        for name, instance in folders:
+            for other, other_instance in folders:
+                if other_instance != instance and (other == name or other.startswith(name + "/")):
+                    raise ValueError(
+                        f"{instance} records {name!r} and {other_instance} records {other!r}: both would write "
+                        f"into the folder {DATA_FOLDER}/{name}; rename one")
 
     def _take_sections(self) -> None:
         self._sections = self._cfg.sections
