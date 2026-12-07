@@ -3577,6 +3577,8 @@ export interface components {
             attempts: {
                 [key: string]: unknown;
             }[];
+            /** Launched File */
+            launched_file: string | null;
             /** Campaign */
             campaign: string | null;
             /** Source Missions */

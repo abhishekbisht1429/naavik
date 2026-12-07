@@ -45,18 +45,54 @@ function byState(launches: Mission[], live: Map<string, Mission>) {
   return [...groups].sort(([a], [b]) => priority(a) - priority(b) || a.localeCompare(b));
 }
 
-/** A current launch ID is its manifest name followed by a UTC timestamp and digest.
- * Older or custom IDs are shown under their full identity. */
-function byMission(rows: Mission[]) {
-  const groups = new Map<string, { key: string; name: string; campaign: string | null; launches: Mission[] }>();
+/** Launches of one file: its name, the folder it is in (from the repository's root), and its campaign. */
+interface LaunchedFrom {
+  value: string;
+  name: string;
+  folder: string | null;
+  campaign: string | null;
+  launches: Mission[];
+}
+
+/** Launches by the file each was launched from (`launched_file`), in the order of their newest launch.
+ * One whose receipt records no file is grouped by the name its ID starts with: a current ID is that
+ * name, a UTC timestamp and a digest; an older or custom ID is its own group. */
+function byLaunchedFile(rows: Mission[]): LaunchedFrom[] {
+  const groups = new Map<string, LaunchedFrom>();
   for (const row of rows) {
-    const name = row.mission.match(/^(.+)-\d{8}T\d{6}Z-[\da-f]{12}$/)?.[1] ?? row.mission;
-    const key = JSON.stringify([row.campaign, name]);
-    const group = groups.get(key);
+    const file = row.launched_file ?? null;
+    const slash = file?.lastIndexOf("/") ?? -1;
+    const name = file === null
+      ? row.mission.match(/^(.+)-\d{8}T\d{6}Z-[\da-f]{12}$/)?.[1] ?? row.mission
+      : file.slice(slash + 1);
+    const value = encodeURIComponent(JSON.stringify(file === null ? ["named", row.campaign, name] : ["file", file]));
+    const group = groups.get(value);
     if (group) group.launches.push(row);
-    else groups.set(key, { key, name, campaign: row.campaign, launches: [row] });
+    else groups.set(value, { value, name, folder: file !== null && slash > 0 ? file.slice(0, slash) : null, campaign: row.campaign, launches: [row] });
   }
   return [...groups.values()];
+}
+
+/** Which of `values` are expanded: as chosen, and otherwise as `byDefault` says (so a group
+ * that appears later follows it too). */
+function useExpanded(values: string[], byDefault: (value: string) => boolean) {
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
+  const opened = values.filter((value) => choices[value] ?? byDefault(value));
+  const onChange = (next: string[]) => {
+    const expanded = new Set(next);
+    setChoices((previous) => ({ ...previous, ...Object.fromEntries(values.map((value) => [value, expanded.has(value)])) }));
+  };
+  return [opened, onChange] as const;
+}
+
+function LaunchedFromTitle({ group }: { group: LaunchedFrom }) {
+  const where = [group.folder, group.campaign].filter(Boolean).join(" · ");
+  return (
+    <>
+      <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>{group.name} ({group.launches.length})</Text>
+      {where && <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>{where}</Text>}
+    </>
+  );
 }
 
 /** A launch's state now: from its host (or from here alone, while it is launching), or why it is not known. */
@@ -119,15 +155,7 @@ function CompactLaunches({ launches, live, asking }: LaunchRows) {
 
 function GlobalLaunches({ launches, live, asking }: LaunchRows) {
   const groups = byState(launches, live).map(([state, rows]) => ({ state, rows, value: encodeURIComponent(state) }));
-  const [choices, setChoices] = useState<Record<string, boolean>>({});
-  const opened = groups.filter(({ state, value }) => choices[value] ?? state === "Running").map(({ value }) => value);
-  const onChange = (next: string[]) => {
-    const expanded = new Set(next);
-    setChoices((previous) => ({
-      ...previous,
-      ...Object.fromEntries(groups.map(({ value }) => [value, expanded.has(value)])),
-    }));
-  };
+  const [opened, onChange] = useExpanded(groups.map(({ value }) => value), (value) => value === "Running");
   return (
     <Accordion multiple value={opened} onChange={onChange} order={5} transitionDuration={0}>
       {groups.map(({ state, rows, value }) => (
@@ -137,13 +165,10 @@ function GlobalLaunches({ launches, live, asking }: LaunchRows) {
           </Accordion.Control>
           <Accordion.Panel>
             <Accordion multiple order={6}>
-              {byMission(rows).map(({ key, name, campaign, launches }) => (
-                <Accordion.Item key={key} value={encodeURIComponent(key)}>
-                  <Accordion.Control>
-                    <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>{name} ({launches.length})</Text>
-                    {campaign && <Text size="xs" c="dimmed">{campaign}</Text>}
-                  </Accordion.Control>
-                  <Accordion.Panel><CompactLaunches launches={launches} live={live} asking={asking} /></Accordion.Panel>
+              {byLaunchedFile(rows).map((group) => (
+                <Accordion.Item key={group.value} value={group.value}>
+                  <Accordion.Control><LaunchedFromTitle group={group} /></Accordion.Control>
+                  <Accordion.Panel><CompactLaunches launches={group.launches} live={live} asking={asking} /></Accordion.Panel>
                 </Accordion.Item>
               ))}
             </Accordion>
@@ -151,6 +176,27 @@ function GlobalLaunches({ launches, live, asking }: LaunchRows) {
         </Accordion.Item>
       ))}
     </Accordion>
+  );
+}
+
+/** A campaign's launches in one state, by the file each was launched from: those running open. */
+function CampaignLaunches({ title, launches, live, asking }: LaunchGroup) {
+  const groups = byLaunchedFile(launches);
+  const [opened, onChange] = useExpanded(groups.map(({ value }) => value), () => title === ACTIVE);
+  return (
+    <Stack component="section" gap={4} aria-label={title}>
+      <Divider label={`${title} (${launches.length})`} labelPosition="left" />
+      <Accordion multiple value={opened} onChange={onChange} order={6} transitionDuration={0}>
+        {groups.map((group) => (
+          <Accordion.Item key={group.value} value={group.value}>
+            <Accordion.Control><LaunchedFromTitle group={group} /></Accordion.Control>
+            <Accordion.Panel>
+              <LaunchTable title={group.name} launches={group.launches} live={live} asking={asking} />
+            </Accordion.Panel>
+          </Accordion.Item>
+        ))}
+      </Accordion>
+    </Stack>
   );
 }
 
@@ -175,12 +221,7 @@ function LaunchTable({ title, launches, live, asking }: LaunchGroup) {
       cell: (cell) => <LaunchLink mission={cell.getValue()} />,
     }),
   ];
-  return (
-    <Stack gap={4}>
-      <Divider label={`${title} (${launches.length})`} labelPosition="left" />
-      <DataTable rows={launches} columns={columns} rowKey={(launch) => launch.mission} label={title} />
-    </Stack>
-  );
+  return <DataTable rows={launches} columns={columns} rowKey={(launch) => launch.mission} label={title} />;
 }
 
 /** Launches for one campaign or the whole workspace, newest first. Live status
@@ -207,7 +248,7 @@ export function Launches({ campaign }: { campaign?: string }) {
       )}
       {global ? <GlobalLaunches launches={rows} live={live} asking={asking} /> : CAMPAIGN_GROUPS.map(([active, title]) => {
         const launches = rows.filter((row) => (live.get(row.mission)?.active ?? row.active ?? null) === active);
-        return launches.length ? <LaunchTable key={title} title={title} launches={launches} live={live} asking={asking} /> : null;
+        return launches.length ? <CampaignLaunches key={title} title={title} launches={launches} live={live} asking={asking} /> : null;
       })}
       {missions.hasNextPage && (
         <Button variant="light" size="xs" w="fit-content" loading={missions.isFetchingNextPage}

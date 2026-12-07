@@ -179,6 +179,7 @@ test("a campaign's page has its missions, shared components with what uses them,
 
   fireEvent.click(screen.getByRole("tab", { name: "Launches" }));
   const launches = await screen.findByLabelText("Launched from this campaign");
+  fireEvent.click(await within(launches).findByRole("button", { name: /^vit-1 \(1\)/ }));
   expect(await within(launches).findByRole("link", { name: "vit-1" })).toBeTruthy();
 
   fireEvent.click(screen.getByRole("tab", { name: /^Missions/ }));

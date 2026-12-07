@@ -25,7 +25,8 @@ const LIVE = [
   launch("c", { problem: "cannot read box: no route" }),
 ];
 
-async function openLaunches(live: () => Promise<Response>, globalRows?: ReturnType<typeof launch>[]) {
+async function openLaunches(live: () => Promise<Response>, globalRows?: ReturnType<typeof launch>[],
+  recorded: ReturnType<typeof launch>[] = IDS.map((id) => launch(id))) {
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
     void init;
@@ -34,7 +35,7 @@ async function openLaunches(live: () => Promise<Response>, globalRows?: ReturnTy
       return json({ name: "vit", description: "", folder: "campaigns/vit", missions: [], sessions: [], shared_components: [], other_files: [], problem: null });
     }
     if (url.pathname === "/api/v1/missions") {
-      return url.searchParams.get("live") ? live() : json({ items: globalRows ?? IDS.map((id) => launch(id)), next_cursor: null, warnings: [], unreachable_hosts: [] });
+      return url.searchParams.get("live") ? live() : json({ items: globalRows ?? recorded, next_cursor: null, warnings: [], unreachable_hosts: [] });
     }
     return json({ items: [], files: [], references: [], warnings: [], next_cursor: null });
   }) as typeof fetch;
@@ -56,36 +57,79 @@ async function openLaunches(live: () => Promise<Response>, globalRows?: ReturnTy
   }
 }
 
+/** The launches of a state, on a campaign's page. */
+const section = async (name: string) => within(await screen.findByRole("region", { name }));
+
+/** Opens a file's launches in a state; those not running start closed. */
+function expand(state: ReturnType<typeof within>, file: string) {
+  fireEvent.click(state.getByRole("button", { name: new RegExp(`^${file} \\(`), expanded: false }));
+}
+
 test("those running are apart from those that are not, each with its state, experiments and time", async () => {
   await openLaunches(async () => json({ items: LIVE, next_cursor: null, warnings: [], unreachable_hosts: [] }));
-  const running = await screen.findByRole("table", { name: "Running or queued" });
-  expect(within(running).getByRole("link", { name: "a" })).toBeTruthy();
-  expect(within(running).getByText("1 running, 1 done")).toBeTruthy();
-  expect(within(running).getByText("3 hours ago")).toBeTruthy();
-  const ended = screen.getByRole("table", { name: "Not running" });
-  expect(within(ended).getByRole("link", { name: "b" })).toBeTruthy();
-  expect(within(ended).getByText("failed")).toBeTruthy();
-  const unknown = screen.getByRole("table", { name: "State not known" });
-  expect(within(unknown).getByText("not known")).toBeTruthy();
+  const running = within((await section("Running or queued")).getByRole("table", { name: "a" }));
+  expect(running.getByRole("link", { name: "a" })).toBeTruthy();
+  expect(running.getByText("1 running, 1 done")).toBeTruthy();
+  expect(running.getByText("3 hours ago")).toBeTruthy();
+  const ended = await section("Not running");
+  expand(ended, "b");
+  expect(ended.getByRole("link", { name: "b" })).toBeTruthy();
+  expect(ended.getByText("failed")).toBeTruthy();
+  const unknown = await section("State not known");
+  expand(unknown, "c");
+  expect(unknown.getByText("not known")).toBeTruthy();
 });
 
 test("the launches show before their hosts answer", async () => {
   await openLaunches(() => new Promise<Response>(() => {}));
-  const table = await screen.findByRole("table", { name: "State not known" });
-  expect(within(table).getAllByText("asking its host…")).toHaveLength(3);
+  const unknown = await section("State not known");
+  for (const id of IDS) expand(unknown, id);
+  expect(unknown.getAllByText("asking its host…")).toHaveLength(3);
 });
 
 test("states that cannot be read leave the launches", async () => {
   await openLaunches(async () => json({ code: "failed", message: "no hosts file", problems: [] }, 400));
   expect(await screen.findByText("no hosts file")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "a" })).toBeTruthy();
+  const unknown = await section("State not known");
+  expand(unknown, "a");
+  expect(unknown.getByRole("link", { name: "a" })).toBeTruthy();
 });
 
 test("a launch still submitting is launching, apart from the ended, before and after its host answers", async () => {
   const launching = launch("a", { status: "submitting", state: "launching", active: true });
   await openLaunches(async () => json({ items: [launching], next_cursor: null, warnings: [], unreachable_hosts: [] }));
-  const running = await screen.findByRole("table", { name: "Running or queued" });
-  expect(within(running).getByText("launching")).toBeTruthy();
+  expect((await section("Running or queued")).getByText("launching")).toBeTruthy();
+});
+
+test("a campaign's launches in a state are grouped by the file each was launched from", async () => {
+  const from = (mission: string, launched_file: string | null, more: object = {}) => launch(mission, { launched_file, ...more });
+  const rows = [
+    from("main-20261207T055733Z-f7c9461b0868", "campaigns/vit/pretraining/main.yaml", { state: "running", active: true }),
+    from("main-20261207T054936Z-d1f52a2a6a3b", "campaigns/vit/pretraining/main.yaml", { state: "failed", active: false }),
+    from("main-20261207T054737Z-5feffd407a59", "campaigns/vit/pretraining/main.yaml", { state: "interrupted", active: false }),
+    // The same name in another folder is another file.
+    from("main-20261207T053142Z-201d4544215e", "campaigns/vit/finetuning/main.yaml", { state: "succeeded", active: false }),
+    // A receipt that records no file: grouped by the name its ID starts with.
+    from("demo-20261207T050000Z-0123456789ab", null, { state: "succeeded", active: false }),
+  ];
+  await openLaunches(async () => json({ items: rows, next_cursor: null, warnings: [], unreachable_hosts: [] }), undefined, rows);
+
+  const running = await section("Running or queued");
+  const group = running.getByRole("button", { name: /^main\.yaml \(1\)/, expanded: true });
+  expect(within(group).getByText("campaigns/vit/pretraining · vit")).toBeTruthy();
+  expect(running.getByRole("link", { name: rows[0]!.mission })).toBeTruthy();
+
+  const ended = await section("Not running");
+  const groups = ended.getAllByRole("button", { expanded: false }).map((button) => button.textContent);
+  expect(groups).toEqual([
+    "main.yaml (2)campaigns/vit/pretraining · vit",
+    "main.yaml (1)campaigns/vit/finetuning · vit",
+    "demo (1)vit",
+  ]);
+  fireEvent.click(ended.getByRole("button", { name: /^main\.yaml \(2\)/ }));
+  const failed = within(ended.getByRole("table", { name: "main.yaml" }));
+  expect(failed.getByRole("link", { name: rows[1]!.mission })).toBeTruthy();
+  expect(failed.getByRole("link", { name: rows[2]!.mission })).toBeTruthy();
 });
 
 test("the right panel groups launches by state first and then by mission", async () => {

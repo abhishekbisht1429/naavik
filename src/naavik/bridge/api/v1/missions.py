@@ -66,6 +66,10 @@ class Mission(FromDomain):
     launch_notice: str | None
     #: Every `resume` of it: attempt, status, and its experiments.
     attempts: list[dict[str, Any]]
+    #: The file it was launched from, from the repository's root (a mission
+    #: file, or a session file launched as one); None when its receipt does
+    #: not record one.
+    launched_file: str | None = None
     #: The campaign of the file it was launched from; None outside
     #: campaigns, or when that cannot be known.
     campaign: str | None

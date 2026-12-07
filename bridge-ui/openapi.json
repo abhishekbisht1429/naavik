@@ -9719,6 +9719,17 @@
             "type": "array",
             "title": "Attempts"
           },
+          "launched_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Launched File"
+          },
           "campaign": {
             "anyOf": [
               {
@@ -9758,6 +9769,7 @@
           "problem",
           "launch_notice",
           "attempts",
+          "launched_file",
           "campaign",
           "source_missions"
         ],

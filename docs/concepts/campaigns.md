@@ -41,7 +41,10 @@ together and apart from the others':
   repository's `shared-components/`), and can be brought back into one
   session alone.
 - **Launches have a campaign**: the campaign of the file they were launched
-  from, so a campaign's launches can be listed apart.
+  from, so a campaign's launches can be listed apart. In the control room a
+  campaign's launches are grouped by their state, and in each state by the
+  file they were launched from (a launch whose receipt records no file, by
+  the name its id starts with).
 
 Every new session goes in a campaign: one made without naming a campaign
 goes in the default campaign, `scratch`, made the first time it is needed.

@@ -38,6 +38,7 @@ function mission(id: string, overrides: Partial<Model<"Mission">> = {}): Model<"
     launch_notice: null,
     attempts: [],
     campaign: null,
+    launched_file: null,
     source_missions: [],
     ...overrides,
   };
