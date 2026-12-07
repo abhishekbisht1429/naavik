@@ -125,13 +125,13 @@ def test_a_launch_prepared_before_its_session_changed_launches_nothing(bridge, t
 def test_launch_preview_uses_whole_and_selective_draft_includes(bridge):
     api, root = bridge
     (root / "whole.yaml").write_text("timer: {call_every: 4}\n")
-    (root / "selective.yaml").write_text("metrics_recorder: {call_every: 3}\nnot_registered: {}\n")
+    (root / "selective.yaml").write_text("data_recorder: {scalars: {call_every: 3}}\nnot_registered: {}\n")
     request = launch_request(api, ITERATIONS, code_from="working_tree")
-    request["edit"]["includes"] = ["whole.yaml", {"file": "selective.yaml", "components": ["metrics_recorder"]}]
+    request["edit"]["includes"] = ["whole.yaml", {"file": "selective.yaml", "components": ["data_recorder"]}]
     draft = api.post("/api/v1/configs/check", json=request)
     explicit = api.post("/api/v1/configs/check", json=launch_request(api, ITERATIONS,
         {"path": "timer", "value_yaml": "{call_every: 4}"},
-        {"path": "metrics_recorder", "value_yaml": "{call_every: 3}"},
+        {"path": "data_recorder", "value_yaml": "{scalars: {call_every: 3}}"},
         code_from="working_tree",
     ))
 

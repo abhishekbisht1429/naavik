@@ -27,12 +27,12 @@ class TrainingSession(Session):
 
     @classmethod
     def _replaced_defaults(cls) -> Mapping[str, str]:
-        return {"metrics_recorder": "logger"}         # logger is deprecated
+        return {"data_recorder": "logger"}            # logger is deprecated
 
     @classmethod
     def _default_component_configs(cls) -> Mapping[str, Mapping]:
         return {
-            "metrics_recorder": {"call_every": 10},
+            "data_recorder": {"scalars": {"call_every": 10}},
             "checkpointer": {"checkpoint_every": 100},
         }
 

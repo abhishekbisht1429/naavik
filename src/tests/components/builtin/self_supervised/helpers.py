@@ -9,7 +9,7 @@ from naavik.session import TrainingSession
 
 def quiet_session(config) -> TrainingSession:
     session = TrainingSession(config)
-    session.unregister_hook("metrics_recorder")
+    session.unregister_hook("data_recorder")
     session.unregister_hook("checkpointer")
     return session
 

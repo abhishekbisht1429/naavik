@@ -166,7 +166,7 @@ def _training_config(
 def _training_session(tmp_path, **options):
     _register_components()
     session = TrainingSession(_training_config(tmp_path, **options))
-    session.unregister_hook("metrics_recorder")
+    session.unregister_hook("data_recorder")
     session.unregister_hook("checkpointer")
     return session
 

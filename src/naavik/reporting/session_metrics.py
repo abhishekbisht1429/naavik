@@ -1,5 +1,5 @@
 """A session's metrics from its event store: the `session.metrics` events
-`metrics_recorder` emits, as the scalars reporting compares.
+`data_recorder.scalars` emits, as the scalars reporting compares.
 
 Tags are named as `tensorboard_summaries` names them, so a metric keeps
 its name whichever of the two recorded it: `optimizer/lr/group_<i>`,
@@ -22,7 +22,7 @@ from naavik.events import Cursor
 from naavik.reporting.events import REMEMBERED_POINTS, Point
 from naavik.session.session_events import SESSION_EVENTS_FILE, session_event_store
 
-#: The event `metrics_recorder` emits (`SessionMetrics`).
+#: The event `data_recorder.scalars` emits (`SessionMetrics`).
 METRICS_EVENT = "session.metrics"
 #: How many events one read of the store asks for.
 _BATCH = 1000

@@ -8,6 +8,7 @@ session.
 """
 
 from collections.abc import Collection, Mapping
+from dataclasses import dataclass
 from difflib import get_close_matches
 
 from naavik.components.base import Component
@@ -24,7 +25,51 @@ from naavik.components.registry import (
     _component_type,
     _normalize_component_session_type,
 )
+from naavik.components.naming import format_instance_name, parse_instance_name
 from naavik.components.optional import OPTIONAL_COMPONENTS
+
+
+@dataclass(frozen=True)
+class RemovedComponent:
+    """A built-in removed without a deprecation, and what does its work now."""
+
+    #: The component doing its work now.
+    replacement: str
+    #: How its entry is written now; `{instance}` is the replacement's instance name.
+    rewrite: str
+
+
+#: Removed built-ins by name: a config or checkpoint naming one is told what replaced it.
+REMOVED_COMPONENTS: dict[str, RemovedComponent] = {
+    "metrics_recorder": RemovedComponent(
+        replacement="data_recorder",
+        rewrite="write it as '{instance}: {{scalars: {{...}}}}', with this entry's keys (call_every, values, "
+                "optimizer, log_file) under scalars",
+    ),
+}
+
+
+def removed_component_explanation(name: str, *, in_checkpoint: bool = False) -> str | None:
+    """The Reason/Fix block for an instance of a removed built-in (see
+    `REMOVED_COMPONENTS`), or None when `name` is not one. A checkpoint
+    cannot be rewritten, so its fix says how to go on instead."""
+    try:
+        implementation, suffix = parse_instance_name(name)
+    except (TypeError, ValueError):
+        return None
+    removed = REMOVED_COMPONENTS.get(implementation)
+    if removed is None:
+        return None
+    instance = format_instance_name(removed.replacement, suffix)
+    if in_checkpoint:
+        fix = (f"this version cannot rebuild it, so the checkpoint cannot be resumed or extended here: start "
+               f"the run again with {instance} in its config, or resume it with the naavik version that wrote it")
+    else:
+        fix = removed.rewrite.format(instance=instance)
+    return "\n".join(f"  {line}" for line in (
+        f"Reason: '{implementation}' was removed; {removed.replacement} does its work.",
+        f"Fix: {fix[0].upper()}{fix[1:]}.",
+    ))
 
 
 def _category_name(component_class: type[Component]) -> str:
@@ -113,6 +158,9 @@ def explain_missing_component(
             f"Binding: role_bindings maps '{requested_name}' to "
             f"'{resolved_name}'."
         )
+    removed = removed_component_explanation(resolved_name)
+    if removed is not None:
+        return "\n".join([*(f"  {line}" for line in lines), removed])
 
     scoped = (
         _SESSION_COMPONENT_REGISTRIES.get(session_type, {})

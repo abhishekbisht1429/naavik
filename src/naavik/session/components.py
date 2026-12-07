@@ -45,6 +45,7 @@ from naavik.components.diagnostics import (
     explain_missing_component,
     explain_scope_finding,
     missing_dependency_message,
+    removed_component_explanation,
     with_explanation,
 )
 from naavik.components.naming import (
@@ -795,7 +796,10 @@ class SessionComponents:
         implementation, _ = parse_instance_name(name)
         component_class = self.registry.get(implementation)
         if component_class is None:
-            raise ValueError(f"Checkpoint component '{name}' is not registered")
+            raise ValueError(with_explanation(
+                f"Checkpoint component '{name}' is not registered",
+                removed_component_explanation(name, in_checkpoint=True) or "",
+            ))
         self._check_recorded_implementation(
             name,
             implementation,

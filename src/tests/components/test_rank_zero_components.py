@@ -87,7 +87,7 @@ DDP_CONFIG = {
 
 
 #: What the session's defaults leave on every rank: the event emitter the
-#: default `metrics_recorder` requires (any component on any rank may emit).
+#: default `data_recorder` requires (any component on any rank may emit).
 DEFAULTS_ON_EVERY_RANK = {"event_emitter"}
 
 
@@ -95,7 +95,7 @@ def session_for(tmp_path, active, *, bindings=None):
     """A session configuring `active`, with the built-in `ddp` bound to its
     `model` role.
 
-    The session also holds the defaults: `metrics_recorder` and
+    The session also holds the defaults: `data_recorder` and
     `checkpointer` are rank-zero-only by class, so no answer below includes
     them; the `event_emitter` the recorder requires is on every rank, so
     every answer does (`DEFAULTS_ON_EVERY_RANK`).
@@ -129,7 +129,7 @@ def test_rank_zero_only_rejects_something_that_is_not_a_component():
 def test_the_built_in_reporting_components_are_rank_zero_only():
     registry = component_registry(TRAINING_SESSION_TYPE)
 
-    reporting = ("metrics_recorder", "logger", "checkpointer", "tensorboard", "timer")
+    reporting = ("data_recorder", "logger", "checkpointer", "tensorboard", "timer")
     assert all(registry[name].rank_zero_only for name in reporting)
 
     parallel = ("ddp", "optimizer", "data_manager")

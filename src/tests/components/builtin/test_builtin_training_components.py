@@ -158,7 +158,7 @@ def _patch_distributed_boundaries(monkeypatch):
 
 
 def _remove_default_hooks(session):
-    session.unregister_hook("metrics_recorder")
+    session.unregister_hook("data_recorder")
     session.unregister_hook("checkpointer")
 
 

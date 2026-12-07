@@ -1,4 +1,4 @@
-"""A session's metrics read from its events (`metrics_recorder`), alone or
+"""A session's metrics read from its events (`data_recorder`), alone or
 beside TensorBoard files: tags named as `tensorboard_summaries` names them,
 a resume's points replacing the earlier ones, nothing taken silently."""
 

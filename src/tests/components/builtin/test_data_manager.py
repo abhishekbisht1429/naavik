@@ -74,7 +74,7 @@ def _new_session(
     session = TrainingSession(
         _data_manager_config(tmp_path, **config_overrides)
     )
-    session.unregister_hook("metrics_recorder")
+    session.unregister_hook("data_recorder")
     session.unregister_hook("checkpointer")
     return session
 
@@ -342,7 +342,7 @@ def test_data_manager_builds_over_the_dataset_instance_it_is_wired_to(tmp_path):
     }
     config["dm_wiring_probe"] = {}
     session = TrainingSession(config)
-    session.unregister_hook("metrics_recorder")
+    session.unregister_hook("data_recorder")
     session.unregister_hook("checkpointer")
 
     with session:

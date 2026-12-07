@@ -1,7 +1,7 @@
 """Built-in component implementations registered by the component package."""
 
 from naavik.components.builtin.checkpointing import CheckpointSaved, Checkpointer
-from naavik.components.builtin.analysis import AnalysisLogger, AnalysisMetricsRecorder
+from naavik.components.builtin.analysis import AnalysisDataRecorder, AnalysisLogger
 from naavik.components.builtin.computation import (
     AnalysisForward,
     Compute,
@@ -28,7 +28,6 @@ from naavik.components.builtin.layer_inspection import (
 from naavik.components.builtin.model import TrainedModel
 from naavik.components.builtin.observability import (
     Logger,
-    MetricsRecorder,
     Tensorboard,
     TensorboardSummaries,
     Timer,
@@ -58,9 +57,9 @@ from naavik.components.builtin.transformer import (
 
 __all__ = [
     "AnalysisDataManager",
+    "AnalysisDataRecorder",
     "AnalysisForward",
     "AnalysisLogger",
-    "AnalysisMetricsRecorder",
     "AttentionPooledEncoder",
     "BackboneWithHead",
     "Backward",
@@ -84,7 +83,6 @@ __all__ = [
     "LayerInspector",
     "LoadBatch",
     "Logger",
-    "MetricsRecorder",
     "ModelDiagram",
     "ModulePart",
     "MultiView",

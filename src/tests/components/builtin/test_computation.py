@@ -129,7 +129,7 @@ def _session(config):
     session_type = AnalysisSession if "trained_model" in config.get(
         "component_bindings", {}) else TrainingSession
     session = session_type(config)
-    session.unregister_hook("metrics_recorder")
+    session.unregister_hook("data_recorder")
     if session_type is TrainingSession:
         session.unregister_hook("checkpointer")
         placeholder = resource_named(session, "ddp")

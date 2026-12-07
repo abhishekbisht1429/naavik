@@ -28,10 +28,10 @@ class CountingFiles(LocalFiles):
 def session_with_includes(tmp_path):
     (tmp_path / "shared").mkdir()
     (tmp_path / "shared" / "hooks.yaml").write_text("checkpointer: {checkpoint_every: 10}\n"
-                                                     "metrics_recorder: {call_every: 3}\n")
+                                                     "data_recorder: {scalars: {call_every: 3}}\n")
     (tmp_path / "shared" / "timer.yaml").write_text("timer: {call_every: 4}\n")
     file = tmp_path / "session.yaml"
-    file.write_text("includes:\n  - shared/timer.yaml\n  - {file: shared/hooks.yaml, components: [metrics_recorder]}\n"
+    file.write_text("includes:\n  - shared/timer.yaml\n  - {file: shared/hooks.yaml, components: [data_recorder]}\n"
                     "# the seed\n" + SETTINGS)
     return file
 
@@ -44,7 +44,7 @@ def test_it_is_what_starting_then_resolving_the_edit_gives(tmp_path):
 
     assert edit == started
     assert resolved == edits.resolve(started)
-    assert {item.instance for item in resolved.components} == {"timer", "metrics_recorder"}
+    assert {item.instance for item in resolved.components} == {"timer", "data_recorder"}
     assert not resolved.problems
 
 

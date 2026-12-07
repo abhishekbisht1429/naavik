@@ -48,7 +48,7 @@ def repository(tmp_path):
     root = tmp_path / "repo"
     root.mkdir()
     subprocess.run(["git", "init", "-q", str(root)], check=True)
-    written(root / "shared-components" / "hooks.yaml", "metrics_recorder: {call_every: 3}\n")
+    written(root / "shared-components" / "hooks.yaml", "data_recorder: {scalars: {call_every: 3}}\n")
     written(root / "configs" / "a.yaml", "includes: [../shared-components/hooks.yaml]\n" + SETTINGS)
     return root
 

@@ -19,9 +19,9 @@ class Probe(LifecycleHook):
 
 def test_the_components_are_listed_and_one_is_described(api):
     names = {entry["name"] for entry in api.get("/api/v1/catalog/components").json()}
-    assert {"checkpointer", "metrics_recorder"} <= names
-    entry = api.get("/api/v1/catalog/components/metrics_recorder").json()
-    assert entry["kind"] == "hook" and "call_every" in entry["config_schema"]["properties"]
+    assert {"checkpointer", "data_recorder"} <= names
+    entry = api.get("/api/v1/catalog/components/data_recorder").json()
+    assert entry["kind"] == "hook" and "scalars" in entry["config_schema"]["properties"]
     analysis = api.get("/api/v1/catalog/components", params={"session_type": "analysis"}).json()
     assert "trained_model" in {entry["name"] for entry in analysis}
 
@@ -59,7 +59,7 @@ def test_what_the_catalog_cannot_answer_is_said(api, path, params, status, code)
 
 
 def test_each_component_says_its_group(api):
-    entry = api.get("/api/v1/catalog/components/metrics_recorder").json()
+    entry = api.get("/api/v1/catalog/components/data_recorder").json()
     assert entry["group"] == "hooks"
     groups = {item["group"] for item in api.get("/api/v1/catalog/components").json()}
     assert groups <= {"resources", "hooks", "steps"} and "resources" in groups

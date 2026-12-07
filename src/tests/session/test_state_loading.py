@@ -53,7 +53,7 @@ def test_checkpoint_uses_generic_component_state_schema(tmp_path):
     assert "resources_state" not in state
     assert "hooks_state" not in state
     assert "steps_state" not in state
-    assert state["components_state"]["metrics_recorder"]["component_type"] == "Hook"
+    assert state["components_state"]["data_recorder"]["component_type"] == "Hook"
 
 
 def test_checkpoint_rejects_legacy_component_state_schema(tmp_path):
@@ -74,11 +74,11 @@ def test_checkpoint_rejects_legacy_component_state_schema(tmp_path):
 def test_checkpoint_rejects_component_category_changes(tmp_path):
     session = TrainingSession(make_config(tmp_path / "category-change"))
     state = session.get_state()
-    state["components_state"]["metrics_recorder"]["component_type"] = "Step"
+    state["components_state"]["data_recorder"]["component_type"] = "Step"
 
     with pytest.raises(
             ValueError,
-            match="metrics_recorder.*stored as a Step.*registered as a Hook",
+            match="data_recorder.*stored as a Step.*registered as a Hook",
     ):
         TrainingSession.from_state(state)
 
@@ -87,7 +87,7 @@ def test_checkpoint_rejects_unregistered_components(tmp_path):
     session = TrainingSession(make_config(tmp_path / "missing-component"))
     state = session.get_state()
     state["components_state"]["missing_component"] = (
-        state["components_state"].pop("metrics_recorder")
+        state["components_state"].pop("data_recorder")
     )
 
     with pytest.raises(
@@ -108,11 +108,11 @@ def test_failed_checkpoint_restore_preserves_existing_components(tmp_path):
         )
     }
     state = session.get_state()
-    state["components_state"]["metrics_recorder"]["component_type"] = "Step"
+    state["components_state"]["data_recorder"]["component_type"] = "Step"
 
     with pytest.raises(
             ValueError,
-            match="metrics_recorder.*stored as a Step.*registered as a Hook",
+            match="data_recorder.*stored as a Step.*registered as a Hook",
     ):
         session.set_state(state)
 

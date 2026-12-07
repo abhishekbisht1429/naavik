@@ -230,15 +230,15 @@ def _is_event_type(decorator) -> bool:
 def test_the_cli_lists_components_and_prints_one_entry_as_json(capsys):
     assert naavik_cli(["components", "list"]) == 0
     listed = capsys.readouterr().out
-    assert "metrics_recorder" in listed and "checkpointer" in listed
+    assert "data_recorder" in listed and "checkpointer" in listed
 
-    assert components_cli(["schema", "metrics_recorder"]) == 0
+    assert components_cli(["schema", "data_recorder"]) == 0
     entry = json.loads(capsys.readouterr().out)
-    assert entry["name"] == "metrics_recorder"
-    assert "call_every" in entry["config_schema"]["properties"]
+    assert entry["name"] == "data_recorder"
+    assert "scalars" in entry["config_schema"]["properties"]
 
     assert components_cli(["list", "--session-type", "analysis", "--json"]) == 0
-    assert {"trained_model", "metrics_recorder"} <= {e["name"] for e in json.loads(
+    assert {"trained_model", "data_recorder"} <= {e["name"] for e in json.loads(
         capsys.readouterr().out)}
 
 
@@ -335,7 +335,7 @@ def test_each_component_says_the_group_a_session_lists_it_under():
     entries = {entry.kind: entry.group for entry in component_catalog()}
     assert entries == {"resource": "resources", "stateful_resource": "resources",
                        "hook": "hooks", "step": "steps"}
-    assert component_entry("metrics_recorder").as_json()["group"] == "hooks"
+    assert component_entry("data_recorder").as_json()["group"] == "hooks"
 
 
 def test_each_component_category_declares_its_name_and_group_once():

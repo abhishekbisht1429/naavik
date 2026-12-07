@@ -76,7 +76,7 @@ class LoggerConfig:
     when the entry leaves it out)."""
 
     log_every: Annotated[int, Minimum(1), Description(
-        "Iterations between two printed lines (deprecated component: use metrics_recorder.call_every).")]
+        "Iterations between two printed lines (deprecated component: use data_recorder.scalars.call_every).")]
     log_file: Annotated[str | None, Description(
         "File the lines are written to (appended to when a run resumes); stdout when left out.")] = None
     #: Restoring a checkpoint from before this schema: keys the logger never
@@ -155,7 +155,7 @@ class TensorboardConfig:
 
 #: What `logger` (training and analysis) says when a session builds it.
 LOGGER_DEPRECATION = (
-    "logger is deprecated; use metrics_recorder (call_every instead of "
+    "logger is deprecated; use data_recorder.scalars (call_every instead of "
     "log_every, the same log_file): it prints the same line after each "
     "recorded iteration and records the values as session.metrics events"
 )
@@ -164,7 +164,7 @@ LOGGER_DEPRECATION = (
 @rank_zero_only
 @hook("logger", deprecated=LOGGER_DEPRECATION)
 class Logger(LifecycleHook, ExtendableComponent):
-    """Deprecated: `metrics_recorder` replaces it (`LOGGER_DEPRECATION`)."""
+    """Deprecated: `data_recorder.scalars` replaces it (`LOGGER_DEPRECATION`)."""
 
     config_schema = LoggerConfig
 
@@ -381,7 +381,7 @@ class TensorboardSummariesConfig:
             )
 
 
-def _scalars(tag: str, value: Any, what: str = "tensorboard_summaries scalar"
+def scalar_pairs(tag: str, value: Any, what: str = "tensorboard_summaries scalar"
              ) -> list[tuple[str, float]]:
     """`value` as (tag, number) pairs: a number or one-element tensor under
     `tag`, a mapping as one tag per entry (`tag/name`). `what` names the
@@ -389,7 +389,7 @@ def _scalars(tag: str, value: Any, what: str = "tensorboard_summaries scalar"
     if isinstance(value, Mapping):
         pairs = []
         for name, item in value.items():
-            pairs.extend(_scalars(f"{tag}/{name}", item, what))
+            pairs.extend(scalar_pairs(f"{tag}/{name}", item, what))
         return pairs
     if isinstance(value, torch.Tensor):
         if value.numel() != 1:
@@ -451,7 +451,7 @@ class TensorboardSummaries(LifecycleHook):
             )
         step = session.iteration
         for tag, key in self._cfg.scalars.items():
-            for name, value in _scalars(tag, reads[key]):
+            for name, value in scalar_pairs(tag, reads[key]):
                 writer.add_scalar(name, value, step)
         if self._cfg.optimizer:
             for name, value in self._optimizer_scalars(session):
@@ -473,8 +473,8 @@ class TensorboardSummaries(LifecycleHook):
 @events.event_type("session.metrics")
 @dataclass(frozen=True)
 class SessionMetrics:
-    """A recorded iteration's values (`metrics_recorder`): the optimizer's
-    (None: no optimizer reports one) and the configured `values`."""
+    """A recorded iteration's numbers (`data_recorder.scalars`): the
+    optimizer's (None: no optimizer reports one) and the configured `values`."""
     iteration: int
     max_iterations: int | None = None
     lrs: tuple | None = None
@@ -484,44 +484,6 @@ class SessionMetrics:
     completed_steps: int | None = None
     #: Each configured value (mappings flattened to `name/key`).
     values: dict = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class MetricsRecorderConfig:
-    """The `metrics_recorder` config.
-
-    `values` maps a name to the iteration_context key whose value is
-    recorded under it (a number, a one-element tensor, or a mapping of
-    them). `optimizer` records the optimizer's learning rates, gradient
-    norm and loss when one reports them.
-    """
-
-    call_every: Annotated[int, Minimum(1), Description(
-        "Record on the first iteration, every call_every-th, and the last.")] = 10
-    values: Annotated[dict[str, str], Description(
-        "What to record, as {name: iteration_context key}; each value is a number, a one-element tensor, or"
-        " a mapping of them.")] = field(default_factory=dict)
-    optimizer: Annotated[bool, Description(
-        "Also record the optimizer's learning rates, gradient norm and loss, when it reports them.")] = True
-    log_file: Annotated[str | None, Description(
-        "File the printed lines are written to (appended to when a run resumes); stdout when left out.")] = None
-
-    def __post_init__(self) -> None:
-        positive_every(self.call_every, "metrics_recorder.call_every")
-        if not isinstance(self.values, Mapping):
-            raise ValueError("metrics_recorder.values must be a mapping of name to "
-                             f"iteration_context key; got {self.values!r}")
-        for name, key in self.values.items():
-            for kind, text in (("name", name), ("key", key)):
-                if not isinstance(text, str) or not text:
-                    raise ValueError("metrics_recorder.values maps non-empty names to "
-                                     f"non-empty keys; got {kind} {text!r}")
-        object.__setattr__(self, "values", dict(self.values))
-        if not isinstance(self.optimizer, bool):
-            raise ValueError(f"metrics_recorder.optimizer must be true or false; "
-                             f"got {self.optimizer!r}")
-        if self.log_file is not None and (not isinstance(self.log_file, str) or not self.log_file):
-            raise ValueError(f"metrics_recorder.log_file must be a file path; got {self.log_file!r}")
 
 
 def metrics_line(prefix: str, metrics: SessionMetrics) -> str:
@@ -537,87 +499,6 @@ def metrics_line(prefix: str, metrics: SessionMetrics) -> str:
     for name, value in metrics.values.items():
         line += f" | {name}: {value:.4e}"
     return line
-
-
-def _number(value: Any) -> float | None:
-    return None if value is None else float(value)
-
-
-@rank_zero_only
-@requires_resource("event_emitter")
-@hook("metrics_recorder")
-class MetricsRecorder(LifecycleHook, ExtendableComponent):
-    """Records the training's values every `call_every` iterations, after
-    the iteration's steps: as a `session.metrics` event (through the
-    `event_emitter`), and as a printed line to stdout or `log_file`.
-
-    The values are the optimizer's (with `optimizer: true`, the default)
-    and the iteration_context keys `values` names, read like any step's
-    inputs, so a key no step writes is an error when the session is built.
-    Rank 0 only. Extending a run may change `call_every`.
-    """
-
-    config_schema = MetricsRecorderConfig
-    #: How the printed line starts.
-    line_prefix = "Iteration"
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
-        self.call_every = self._cfg.call_every
-        self._log_file = sys.stdout
-
-    @override
-    def context_reads(self) -> dict[str, str]:
-        # Keys need not be identifiers, so values arrive by key.
-        return {key: key for key in dict.fromkeys(self._cfg.values.values())}
-
-    def pre_session(self, session: Session) -> None:
-        if self._cfg.log_file is not None:
-            self._log_file = open_log_file(self._cfg.log_file, session, "metrics_recorder")
-
-    def post_session(self, session: Session) -> None:
-        log_file, self._log_file = self._log_file, sys.stdout
-        if log_file is not sys.stdout:
-            log_file.close()
-
-    def pre_iteration_callback(self, session: Session) -> None:
-        return None
-
-    def post_iteration_callback(self, session: Session, /, *args: Any, **reads: Any) -> None:
-        metrics = self.metrics(session, reads)
-        print(metrics_line(self.line_prefix, metrics), file=self._log_file, flush=True)
-        self.get_dependency("event_emitter").emit(metrics)
-
-    def apply_extension_config(
-            self,
-            config: Mapping,
-            changed_paths: frozenset[tuple[str, ...]],
-    ) -> None:
-        unsupported = changed_paths - {("call_every",)}
-        if unsupported:
-            names = ", ".join(".".join(path) for path in sorted(unsupported))
-            raise ValueError("metrics_recorder session extension does not allow changes to: "
-                             + names)
-        self._parse_config_schema(config)
-        self.call_every = self._cfg.call_every
-
-    def metrics(self, session: Session, reads: Mapping[str, Any]) -> SessionMetrics:
-        """This iteration's values, as recorded."""
-        values: dict[str, float] = {}
-        for name, key in self._cfg.values.items():
-            values.update(_scalars(name, reads[key], "metrics_recorder value"))
-        lrs = grad_norm = loss = completed_steps = None
-        if self._cfg.optimizer:
-            reported_lrs = reported(session, "current_lrs")
-            lrs = None if reported_lrs is None else tuple(float(lr) for lr in reported_lrs)
-            grad_norm = _number(reported(session, "grad_norm"))
-            loss = _number(reported(session, "last_loss"))
-            steps = reported(session, "completed_steps")
-            completed_steps = None if steps is None else int(steps)
-        return SessionMetrics(iteration=session.iteration,
-                              max_iterations=session.session_config.max_iterations,
-                              lrs=lrs, grad_norm=grad_norm, loss=loss, completed_steps=completed_steps,
-                              values=values)
 
 
 @rank_zero_only

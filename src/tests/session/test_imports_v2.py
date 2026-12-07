@@ -495,8 +495,8 @@ def test_names_restored_from_a_checkpoint_may_use_the_import_suffix(tmp_path):
 
 
 def test_a_default_component_may_not_use_the_import_suffix(tmp_path):
-    with pytest.raises(ValueError, match="Default component 'metrics_recorder#imported' uses the instance suffix 'imported'"):
-        importing(tmp_path, {}, {"metrics_recorder": "metrics_recorder#imported"})
+    with pytest.raises(ValueError, match="Default component 'data_recorder#imported' uses the instance suffix 'imported'"):
+        importing(tmp_path, {}, {"data_recorder": "data_recorder#imported"})
 
 
 def test_a_skipped_unnamed_import_is_named_in_the_error(tmp_path):
@@ -574,7 +574,7 @@ def test_a_resumed_session_resolves_imports_as_before(tmp_path):
     components = Checkpointer.read_manifest(saved)["components"]
     assert components["kimp_block#imported"]["imported_by"] == "import_components.kimp_composite"
     assert components["kimp_block#imported"]["imported_into_namespace"] is True
-    assert "imported_into_namespace" not in components["metrics_recorder"]
+    assert "imported_into_namespace" not in components["data_recorder"]
 
     resumed = Checkpointer.load_checkpoint(saved)
     # Still not handed over by itself...

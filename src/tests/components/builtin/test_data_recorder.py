@@ -1,5 +1,8 @@
-"""`data_recorder`: arrays and tables a session computes, written as data files
-in the session directory, each described by a `session.data_saved` event."""
+"""`data_recorder`: the one way a session records its values, in a section per
+kind, each with its own `call_every` -- `scalars` as `session.metrics` events
+and a printed line, `tensors` and `tables` as data files in the session
+directory, each described by a `session.data_saved` event -- and `logger`,
+which it replaces (deprecated)."""
 
 from __future__ import annotations
 
@@ -13,8 +16,9 @@ import torch
 
 from naavik import events
 from naavik.components import Step, step, writes
+from naavik.components.builtin import SessionDataSaved
 from naavik.session import TrainingSession
-from tests.test_utils import build_session
+from tests.test_utils import build_session, make_config
 
 
 def declare_results(**values):
@@ -27,91 +31,264 @@ def declare_results(**values):
             return produced if len(produced) > 1 else next(iter(produced.values()))
 
 
-def recorder(values, **config):
-    return {"results_step": {}, "data_recorder": {"call_every": 1, "values": values, **config}}
+def recorder(**sections):
+    return {"results_step": {}, "data_recorder": sections}
 
 
-def _saved(session) -> list:
+def scalars(values, **config):
+    return {"call_every": 1, "optimizer": False, "values": values, **config}
+
+
+def _events(session, kind) -> list:
     found, cursor = [], None
     while True:
         result = session.events.read(cursor)
         found.extend(result.events)
         cursor = result.cursor
         if not result.events:
-            return [events.decode(e) for e in found if e.type == "session.data_saved"]
+            return [events.decode(e) for e in found if e.type == kind]
+
+
+def _metrics(session) -> list:
+    return _events(session, "session.metrics")
+
+
+def _saved(session) -> list:
+    return _events(session, "session.data_saved")
 
 
 def _session_dir(session) -> Path:
     return Path(session.session_config.session_dir)
 
 
-def test_arrays_and_tables_are_written_as_data_files_each_described_by_an_event(tmp_path):
+def _run(session, iterations):
+    with session:
+        for _ in range(iterations):
+            next(session)
+
+
+def _max_iterations(tmp_path, iterations):
+    """`build_session`'s session settings, for `iterations` iterations."""
+    settings = make_config(tmp_path, max_iterations=iterations)["session_config"]
+    return {"session_config": {**settings, "show_execution_graph": False}}
+
+
+# -- scalars ------------------------------------------------------------------------------------------
+
+def test_scalars_are_recorded_as_events_and_printed(tmp_path, capsys):
+    declare_results(accuracy=lambda i: torch.tensor([0.5, 0.75, 1.0][i % 3]))
+    session = build_session(tmp_path, recorder(scalars=scalars({"acc": "accuracy"})))
+    _run(session, 2)
+
+    recorded = _metrics(session)
+    assert [(m.iteration, m.values) for m in recorded] == [(1, {"acc": 0.75}), (2, {"acc": 1.0})]
+    assert recorded[0].lrs is None and recorded[0].loss is None     # optimizer: false
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("Iteration")]
+    assert lines == ["Iteration 1/2 | acc: 7.5000e-01", "Iteration 2/2 | acc: 1.0000e+00"]
+    assert not _saved(session)
+
+
+def test_a_dict_of_scalars_is_recorded_one_name_per_entry(tmp_path):
+    declare_results(losses=lambda i: {"train": 1.0, "val": {"kl": torch.tensor(2.0)}})
+    session = build_session(tmp_path, recorder(scalars=scalars({"loss": "losses"})))
+    _run(session, 1)
+    assert _metrics(session)[0].values == {"loss/train": 1.0, "loss/val/kl": 2.0}
+
+
+def test_the_line_goes_to_the_log_file_when_one_is_given(tmp_path):
+    declare_results(accuracy=lambda i: 0.75)
+    path = tmp_path / "logs" / "metrics.log"
+    session = build_session(tmp_path, recorder(scalars=scalars({"acc": "accuracy"}, log_file=str(path))))
+    _run(session, 1)
+    assert path.read_text() == "Iteration 1/2 | acc: 7.5000e-01\n"
+
+
+@pytest.mark.parametrize("value, problem", [
+    (lambda i: torch.zeros(2), r"'acc' is a tensor of shape \(2,\); a scalar needs one element"),
+    (lambda i: "high", r"'acc' is a str, not a number"),
+])
+def test_a_value_that_is_no_scalar_is_refused_naming_it(tmp_path, value, problem):
+    declare_results(accuracy=value)
+    session = build_session(tmp_path, recorder(scalars=scalars({"acc": "accuracy"})))
+    with session, pytest.raises(TypeError, match=problem):
+        next(session)
+
+
+def test_a_fresh_session_records_its_optimizer_scalars_by_default_and_not_with_the_logger(tmp_path):
+    session = build_session(tmp_path)
+    (hook,) = [h for h in session.get_all_hooks() if h.name == "data_recorder"]
+    assert "logger" not in {h.name for h in session.get_all_hooks()}
+    assert hook.call_every == 10 and hook.context_reads() == {}
+
+
+@pytest.mark.parametrize("layout", ["flat", "grouped"])
+def test_a_config_still_naming_the_logger_keeps_it_alone_and_is_warned(tmp_path, layout):
+    entry = {"logger": {"log_every": 5}}
+    with pytest.warns(FutureWarning, match="use data_recorder.scalars"):
+        session = build_session(tmp_path, entry if layout == "flat" else {"hooks": entry})
+    hooks = {hook.name for hook in session.get_all_hooks()}
+    assert "logger" in hooks and "data_recorder" not in hooks     # never two lines
+
+
+def test_an_analysis_session_records_by_default_and_prints_its_own_line(tmp_path):
+    session = build_session(tmp_path, session_type="analysis")
+    (hook,) = [h for h in session.get_all_hooks() if h.name == "data_recorder"]
+    assert hook.call_every == 10 and hook.line_prefix == "Analysis iteration"
+
+
+# -- tensors and tables -------------------------------------------------------------------------------
+
+def test_tensors_and_tables_are_written_as_data_files_each_described_by_an_event(tmp_path):
     declare_results(attention=lambda i: torch.arange(6, dtype=torch.float32).reshape(2, 3) * i,
                     per_layer=lambda i: {"layer": ["fc1", "fc2"], "norm": torch.tensor([0.5, 1.5]) * i,
                                          "frozen": [True, False]})
-    session = build_session(tmp_path, recorder({"attention/l3": {"key": "attention", "view": "heatmap"},
-                                                "layers": "per_layer"}))
-    with session:
-        next(session)
-        next(session)
+    session = build_session(tmp_path, recorder(
+        tensors={"call_every": 1, "values": {"attention/l3": {"key": "attention", "view": "heatmap"}}},
+        tables={"call_every": 1, "values": {"layers": "per_layer"}}))
+    _run(session, 2)
 
     saved = _saved(session)
     assert [(s.name, s.iteration, s.path, s.kind) for s in saved] == [
-        ("attention/l3", 1, "data/attention/l3/1.npy", "array"), ("layers", 1, "data/layers/1.csv", "table"),
-        ("attention/l3", 2, "data/attention/l3/2.npy", "array"), ("layers", 2, "data/layers/2.csv", "table")]
-    array, table = saved[2], saved[3]
-    assert (array.shape, array.dtype, array.columns, array.view) == ((2, 3), "float32", None, "heatmap")
+        ("attention/l3", 1, "data/attention/l3/1.npy", "tensor"), ("layers", 1, "data/layers/1.csv", "table"),
+        ("attention/l3", 2, "data/attention/l3/2.npy", "tensor"), ("layers", 2, "data/layers/2.csv", "table")]
+    tensor, table = saved[2], saved[3]
+    assert (tensor.shape, tensor.dtype, tensor.columns, tensor.view) == ((2, 3), "float32", None, "heatmap")
     assert (table.shape, table.dtype, table.columns, table.view) == ((2, 3), None, ("layer", "norm", "frozen"), None)
 
     directory = _session_dir(session)
-    np.testing.assert_array_equal(np.load(directory / array.path), np.arange(6, dtype=np.float32).reshape(2, 3) * 2)
+    np.testing.assert_array_equal(np.load(directory / tensor.path), np.arange(6, dtype=np.float32).reshape(2, 3) * 2)
     with open(directory / table.path, newline="") as file:
         assert list(csv.reader(file)) == [["layer", "norm", "frozen"], ["fc1", "1.0", "True"], ["fc2", "3.0", "False"]]
     assert not list(directory.rglob("*.partial"))
+    assert not _metrics(session)          # no scalars section: no session.metrics
+
+
+def test_a_dict_of_tensors_is_written_one_file_per_entry(tmp_path):
+    declare_results(outputs=lambda i: {"fc1": torch.ones(2), "block": {"attn": np.zeros((2, 2))}})
+    session = build_session(tmp_path, recorder(
+        tensors={"call_every": 1, "values": {"layers": {"key": "outputs", "view": "histogram"}}}))
+    _run(session, 1)
+    saved = _saved(session)
+    assert [(s.name, s.path, s.shape, s.view) for s in saved] == [
+        ("layers/fc1", "data/layers/fc1/1.npy", (2,), "histogram"),
+        ("layers/block/attn", "data/layers/block/attn/1.npy", (2, 2), "histogram")]
+    assert np.load(_session_dir(session) / saved[1].path).shape == (2, 2)
 
 
 def test_the_event_reads_back_the_same_from_the_session_event_file(tmp_path):
     declare_results(scores=lambda i: np.ones((4,), dtype=np.int64))
-    session = build_session(tmp_path, recorder({"scores": "scores"}))
-    with session:
-        next(session)
+    session = build_session(tmp_path, recorder(tensors={"call_every": 1, "values": {"scores": "scores"}}))
+    _run(session, 1)
     store = events.FileStore(_session_dir(session) / "events.jsonl")
     (recorded,) = [events.decode(e) for e in store.read(None).events if e.type == "session.data_saved"]
     assert recorded == _saved(session)[0]
     assert (recorded.shape, recorded.dtype) == ((4,), "int64")
 
 
-@pytest.mark.parametrize("value, problem", [
-    (lambda i: 0.5, r"'r' \(iteration_context key 'x'\) is a float, .*record numbers with metrics_recorder"),
-    (lambda i: [1, 2], r"is a list, which no data file format writes"),
-    (lambda i: {"a": [1, 2], "b": [1]}, r"columns must have equal lengths; got \{'a': 2, 'b': 1\}"),
-    (lambda i: {"a": [[1], [2]]}, r"column 'a' holds numbers, booleans or strings; got \[1\]"),
-    (lambda i: {"a": [1, None]}, r"for a missing number use nan"),
-    (lambda i: {"a": torch.zeros(2, 2)}, r"column 'a' must be 1-D; got shape \(2, 2\)"),
-    (lambda i: {"a": "text"}, r"column 'a' must be a list, a tuple or a 1-D tensor"),
-    (lambda i: {}, r"at least one column"),
-    (lambda i: torch.zeros(2, dtype=torch.bfloat16), r"bfloat16 tensor has no .npy element type"),
-    (lambda i: np.array([object()]), r"cannot be written as .npy"),
+def test_an_event_stored_when_tensors_were_named_arrays_reads_as_a_tensor():
+    stored = SessionDataSaved(name="a", iteration=1, path="data/a/1.npy", kind="array", shape=[2])
+    assert (stored.kind, stored.shape) == ("tensor", (2,))
+
+
+@pytest.mark.parametrize("section, value, problem", [
+    ("tensors", lambda i: 0.5, r"tensors value 'r' \(iteration_context key 'x'\) is a float: tensors records "
+                               r"tensors .*; record numbers under scalars"),
+    ("tensors", lambda i: [1, 2], r"is a list: tensors records tensors and numpy arrays, or a dict of them$"),
+    ("tensors", lambda i: {}, r"is an empty dict"),
+    ("tensors", lambda i: {"a/b": torch.ones(1)}, r"has the key 'a/b': a dict's keys name folders"),
+    ("tensors", lambda i: {"..": torch.ones(1)}, r"has the key '..'"),
+    ("tensors", lambda i: {"checkpoints": torch.ones(1)}, r"has the key 'checkpoints'"),
+    ("tensors", lambda i: {1: torch.ones(1)}, r"has the key 1"),
+    ("tensors", lambda i: torch.zeros(2, dtype=torch.bfloat16), r"bfloat16 tensor has no .npy element type"),
+    ("tensors", lambda i: np.array([object()]), r"cannot be written as .npy"),
+    ("tables", lambda i: 0.5, r"tables value 'r' .* is a float: tables records tables, .*; record numbers "
+                              r"under scalars"),
+    ("tables", lambda i: torch.ones(2), r"is a Tensor: tables records tables, .*; record tensors under tensors"),
+    ("tables", lambda i: [1, 2], r"is a list: tables records tables, dicts of equal-length columns$"),
+    ("tables", lambda i: {"a": [1, 2], "b": [1]}, r"columns must have equal lengths; got \{'a': 2, 'b': 1\}"),
+    ("tables", lambda i: {"a": [[1], [2]]}, r"column 'a' holds numbers, booleans or strings; got \[1\]"),
+    ("tables", lambda i: {"a": [1, None]}, r"for a missing number use nan"),
+    ("tables", lambda i: {"a": torch.zeros(2, 2)}, r"column 'a' must be 1-D; got shape \(2, 2\)"),
+    ("tables", lambda i: {"a": "text"}, r"column 'a' must be a list, a tuple or a 1-D tensor"),
+    ("tables", lambda i: {}, r"at least one column"),
 ])
-def test_a_value_that_cannot_be_written_is_refused_naming_it_and_leaves_no_file(tmp_path, value, problem):
+def test_a_value_its_section_cannot_write_is_refused_naming_it_and_leaves_no_file(tmp_path, section, value, problem):
     declare_results(x=value)
-    session = build_session(tmp_path, recorder({"r": "x"}))
+    session = build_session(tmp_path, recorder(**{section: {"call_every": 1, "values": {"r": "x"}}}))
     with session, pytest.raises((TypeError, ValueError), match=problem):
         next(session)
     assert not list((_session_dir(session) / "data").rglob("*.*"))
 
 
+# -- each section on its own cadence ------------------------------------------------------------------
+
+def test_each_section_records_on_its_own_call_every_and_the_first_and_last_iteration(tmp_path):
+    declare_results(accuracy=lambda i: float(i), attention=lambda i: torch.ones(1))
+    config = recorder(scalars=scalars({"acc": "accuracy"}, call_every=2),
+                      tensors={"call_every": 3, "values": {"attention": "attention"}})
+    config.update(_max_iterations(tmp_path, 7))
+    session = build_session(tmp_path, config)
+    (hook,) = [h for h in session.get_all_hooks() if h.name == "data_recorder"]
+    assert hook.call_every == 1                      # gcd(2, 3)
+    _run(session, 7)
+    assert [m.iteration for m in _metrics(session)] == [1, 2, 4, 6, 7]
+    assert [s.iteration for s in _saved(session)] == [1, 3, 6, 7]
+
+
+def test_a_value_a_hook_writes_less_often_than_the_recorder_runs_is_refused_when_built(tmp_path):
+    from naavik.components import IterationHook, hook
+
+    @hook("every_four")
+    @writes("val_kl")
+    class EveryFour(IterationHook):
+        call_every = 4
+
+        def pre_iteration_callback(self, session):
+            return 1.0
+
+        def post_iteration_callback(self, session):
+            return None
+
+    with pytest.raises(Exception, match=r"val_kl.*multiple of 4"):
+        build_session(tmp_path, {"every_four": {}, "data_recorder": {"scalars": scalars(
+            {"kl": "val_kl"}, call_every=8), "tensors": {"call_every": 2, "values": {"t": "val_kl"}}}})
+    session = build_session(tmp_path, {"every_four": {}, "data_recorder#validation": {
+        "scalars": scalars({"kl": "val_kl"}, call_every=8)}})
+    assert {h.name for h in session.get_all_hooks()} >= {"data_recorder", "data_recorder#validation"}
+
+
+# -- the config ---------------------------------------------------------------------------------------
+
 @pytest.mark.parametrize("config, problem", [
-    ({"call_every": 0}, "call_every must be a positive integer"),
-    ({"values": ["x"]}, "values must be a mapping"),
-    ({"values": {"r": ""}}, "non-empty iteration_context key"),
-    ({"values": {"../r": "x"}}, "names are folder names"),
-    ({"values": {"a//b": "x"}}, "names are folder names"),
-    ({"values": {"a": "x", "a/b": "x"}}, "'a' and 'a/b' would share the folder data/a"),
-    ({"values": {"eval/checkpoints_best": "x"}}, "fetching a session leaves such folders out"),
-    ({"values": {"r": {"key": "x", "view": "pie"}}}, "view must be one of"),
-    ({"values": {"r": {"view": "line"}}}, "key"),
-    ({"values": {"r": {"key": "x", "colour": "red"}}}, "colour"),
+    ({}, "data_recorder records nothing: give scalars, tensors or tables"),
+    ({"scalars": {"optimizer": False}}, "data_recorder.scalars records nothing"),
+    ({"tensors": {"call_every": 5}}, "data_recorder.tensors records nothing: give values"),
+    ({"tables": {}}, "data_recorder.tables records nothing"),
+    ({"scalars": "often"}, "data_recorder.scalars must be a mapping"),
+    ({"scalars": {"every": 2}}, r"data_recorder.scalars has unknown keys \['every'\]"),
+    ({"tensors": {"optimizer": True, "values": {"a": "x"}}}, r"data_recorder.tensors has unknown keys \['optimizer'\]"),
+    ({"scalars": {"call_every": 0}}, "scalars.call_every must be a positive integer"),
+    ({"tables": {"call_every": True, "values": {"a": "x"}}}, "tables.call_every must be a positive integer"),
+    ({"scalars": {"values": ["accuracy"]}}, "scalars.values must be a mapping"),
+    ({"scalars": {"values": {"acc": ""}}}, "non-empty iteration_context keys"),
+    ({"scalars": {"optimizer": "yes"}}, "scalars.optimizer must be true or false"),
+    ({"scalars": {"log_file": ""}}, "scalars.log_file must be a file path"),
+    ({"tensors": {"values": ["x"]}}, "tensors.values must be a mapping"),
+    ({"tensors": {"values": {"r": ""}}}, "non-empty iteration_context key"),
+    ({"tensors": {"values": {"../r": "x"}}}, "names are folder names"),
+    ({"tables": {"values": {"a//b": "x"}}}, "names are folder names"),
+    ({"tensors": {"values": {"a": "x", "a/b": "x"}}}, "'a' and 'a/b' would share the folder data/a"),
+    ({"tensors": {"values": {"a": "x"}}, "tables": {"values": {"a/b": "y"}}}, "would share the folder data/a"),
+    ({"tensors": {"values": {"a": "x"}}, "tables": {"values": {"a": "y"}}}, "'a' under both tensors and tables"),
+    ({"tensors": {"values": {"eval/checkpoints_best": "x"}}}, "fetching a session leaves such folders out"),
+    ({"tensors": {"values": {"r": {"key": "x", "view": "pie"}}}}, "view must be one of"),
+    ({"tables": {"values": {"r": {"view": "line"}}}}, "key"),
+    ({"tensors": {"values": {"r": {"key": "x", "colour": "red"}}}}, "colour"),
+    ({"tensors": {"values": {"r": 3}}}, "must be a key or"),
+    ({"values": {"a": "x"}}, r"move values into them: values -> tensors.values"),
+    ({"call_every": 5, "optimizer": False}, r"move call_every, optimizer into them: call_every -> each section's "
+                                            r"call_every; optimizer -> scalars.optimizer"),
+    ({"log_file": "a.log"}, r"log_file -> scalars.log_file"),
 ])
 def test_a_wrong_config_is_refused_with_what_is_wrong(tmp_path, config, problem):
     with pytest.raises(ValueError, match=problem):
@@ -120,27 +297,48 @@ def test_a_wrong_config_is_refused_with_what_is_wrong(tmp_path, config, problem)
 
 def test_a_value_no_step_writes_is_refused_when_the_session_is_built(tmp_path):
     with pytest.raises(Exception, match="attention"):
-        build_session(tmp_path, {"data_recorder": {"values": {"a": "attention"}}})
+        build_session(tmp_path, {"data_recorder": {"tensors": {"values": {"a": "attention"}}}})
 
 
-def test_an_analysis_session_may_record_data_too(tmp_path):
-    session = build_session(tmp_path, {"data_recorder": {}}, session_type="analysis")
-    assert "data_recorder" in {hook.name for hook in session.get_all_hooks()}
+@pytest.mark.parametrize("name, rewritten", [
+    ("metrics_recorder", "data_recorder: {scalars: {...}}"),
+    ("metrics_recorder#validation", "data_recorder#validation: {scalars: {...}}"),
+])
+def test_a_config_naming_the_removed_metrics_recorder_is_told_how_to_write_it(tmp_path, name, rewritten):
+    with pytest.raises(ValueError, match="(?s)'metrics_recorder' was removed; data_recorder does its work.*"
+                                         + rewritten.replace("{", r"\{").replace("}", r"\}").replace(".", r"\.")):
+        build_session(tmp_path, {name: {"call_every": 5}})
 
 
-def test_a_restored_session_keeps_its_recorder_and_an_extension_changes_call_every(tmp_path):
-    declare_results(x=lambda i: torch.zeros(2))
-    session = build_session(tmp_path, recorder({"r": {"key": "x", "view": "line"}}, call_every=2))
-    with session:
-        next(session)
+def test_a_checkpoint_naming_the_removed_metrics_recorder_says_why_it_cannot_resume(tmp_path):
+    session = build_session(tmp_path)
+    state = session.get_state()
+    states = state["components_state"]
+    states["metrics_recorder#val"] = {**states["data_recorder"], "implementation": "metrics_recorder"}
+    with pytest.raises(ValueError, match="(?s)'metrics_recorder#val' is not registered.*was removed.*cannot be "
+                                         "resumed or extended here: start the run again with "
+                                         "data_recorder#val"):
+        TrainingSession.from_state(state)
+
+
+# -- restored and extended ----------------------------------------------------------------------------
+
+def test_a_restored_session_keeps_its_recorder_and_an_extension_changes_a_sections_call_every(tmp_path):
+    declare_results(accuracy=lambda i: 0.5, x=lambda i: torch.zeros(2))
+    session = build_session(tmp_path, recorder(scalars=scalars({"acc": "accuracy"}, call_every=4),
+                                               tensors={"call_every": 6, "values": {"r": {"key": "x", "view": "line"}}}))
+    _run(session, 1)
     with warnings.catch_warnings():
-        warnings.simplefilter("error", FutureWarning)
+        warnings.simplefilter("error", FutureWarning)            # not deprecated
         restored = TrainingSession.from_state(session.get_state())
     (hook,) = [h for h in restored.get_all_hooks() if h.name == "data_recorder"]
     assert hook.call_every == 2
-    assert hook.context_reads() == {"x": "x"}
+    assert hook.context_reads() == {"accuracy": "accuracy", "x": "x"}
 
-    restored.apply_extension_overrides(("data_recorder.call_every=3",))
-    assert hook.call_every == 3
-    with pytest.raises(ValueError, match="does not allow changes to: values"):
-        restored.apply_extension_overrides(("data_recorder.values.r=other",))
+    restored.apply_extension_overrides(("data_recorder.tensors.call_every=9",))
+    assert hook.call_every == 1                                  # gcd(4, 9)
+    with pytest.raises(ValueError, match=r"does not allow changes to: tensors.values.r .*it may change "
+                                         r"scalars.call_every, tensors.call_every"):
+        restored.apply_extension_overrides(("data_recorder.tensors.values.r=other",))
+    with pytest.raises(ValueError, match=r"does not allow changes to: tables"):
+        restored.apply_extension_overrides(("data_recorder.tables.call_every=3",))

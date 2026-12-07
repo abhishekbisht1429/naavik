@@ -11,7 +11,7 @@ from tests.bridge.conftest import PORT  # noqa: E402
 
 SETTINGS = ("session_config: {rng_seed: 0, sessions_dir: runs, max_iterations: 2, device: cpu, "
             "components_package: naavik.components.builtin}\n")
-HOOKS = "checkpointer: {checkpoint_every: 10}\nmetrics_recorder: {call_every: 3}\n"
+HOOKS = "checkpointer: {checkpoint_every: 10}\ndata_recorder: {scalars: {call_every: 3}}\n"
 
 
 @pytest.fixture
@@ -39,7 +39,7 @@ def _started(api, session):
 def test_some_components_of_a_shared_file_are_drawn_before_and_included_when_saved(api, repository):
     (repository / "configs" / "a.yaml").write_text(SETTINGS)
     started = _started(api, "configs/a.yaml")
-    taking = {"file": "shared-components/hooks.yaml", "components": ["metrics_recorder"]}
+    taking = {"file": "shared-components/hooks.yaml", "components": ["data_recorder"]}
 
     resolved = api.post("/api/v1/configs/resolve", json={
         "base_file": "configs/a.yaml", "sources": started["sources"], "overrides": [], "includes": [taking]})
@@ -48,12 +48,12 @@ def test_some_components_of_a_shared_file_are_drawn_before_and_included_when_sav
 
     assert resolved.status_code == 200, resolved.text
     instances = [item["instance"] for item in resolved.json()["components"]]
-    assert "metrics_recorder" in instances and "checkpointer" not in instances
+    assert "data_recorder" in instances and "checkpointer" not in instances
     assert saved.status_code == 201, saved.text
     assert yaml.safe_load((repository / "configs/a.yaml").read_text())["includes"] == [
-        {"file": "../shared-components/hooks.yaml", "components": ["metrics_recorder"]}]
+        {"file": "../shared-components/hooks.yaml", "components": ["data_recorder"]}]
     sources = api.get("/api/v1/configs/configs/a.yaml").json()["sources"]
-    assert [source["components"] for source in sources] == [None, ["metrics_recorder"]]
+    assert [source["components"] for source in sources] == [None, ["data_recorder"]]
 
 
 def test_a_component_taken_from_a_shared_file_stops_being_taken_from_it(api, repository):
@@ -64,7 +64,7 @@ def test_a_component_taken_from_a_shared_file_stops_being_taken_from_it(api, rep
 
     assert saved.status_code == 201, saved.text
     written = yaml.safe_load((repository / "configs/a.yaml").read_text())
-    assert written["includes"] == [{"file": "../shared-components/hooks.yaml", "components": ["metrics_recorder"]}]
+    assert written["includes"] == [{"file": "../shared-components/hooks.yaml", "components": ["data_recorder"]}]
     assert written["checkpointer"] == {"checkpoint_every": 10}
 
 
@@ -72,7 +72,7 @@ def test_a_component_taken_from_a_shared_file_stops_being_taken_from_it(api, rep
 def test_saving_a_draft_preserves_both_include_forms(api, repository, whole_first):
     (repository / "shared-components/timer.yaml").write_text("timer: {call_every: 4}\n")
     whole = "shared-components/timer.yaml"
-    selective = {"file": "shared-components/hooks.yaml", "components": ["metrics_recorder"]}
+    selective = {"file": "shared-components/hooks.yaml", "components": ["data_recorder"]}
     includes = [whole, selective] if whole_first else [selective, whole]
     (repository / "configs/a.yaml").write_text(SETTINGS)
     started = _started(api, "configs/a.yaml")
@@ -90,7 +90,7 @@ def test_saving_a_draft_preserves_both_include_forms(api, repository, whole_firs
                                 [expected_selective, expected_whole])
     reopened = api.get("/api/v1/configs/configs/copy.yaml")
     assert reopened.status_code == 200, reopened.text
-    assert {item["instance"] for item in reopened.json()["components"]} == {"timer", "metrics_recorder"}
+    assert {item["instance"] for item in reopened.json()["components"]} == {"timer", "data_recorder"}
 
 
 def test_removing_shared_components_narrows_only_their_include(api, repository):
@@ -119,14 +119,14 @@ def test_removing_shared_components_narrows_only_their_include(api, repository):
     after_one = remove("checkpointer")
     assert "checkpointer" not in after_one
     assert after_one["includes"] == [
-        {"file": "../shared-components/hooks.yaml", "components": ["metrics_recorder"]}, timer, logger]
-    assert remove("metrics_recorder")["includes"] == [timer, logger]
+        {"file": "../shared-components/hooks.yaml", "components": ["data_recorder"]}, timer, logger]
+    assert remove("data_recorder")["includes"] == [timer, logger]
 
 
 @pytest.mark.parametrize("shared, includes", [
     ("resources: {tensorboard: {}}\n", None),
-    ("resources: {tensorboard: {}}\nhooks: {metrics_recorder: {call_every: 3}}\n",
-     [{"file": "../shared-components/observing.yaml", "components": ["metrics_recorder"]}]),
+    ("resources: {tensorboard: {}}\nhooks: {data_recorder: {scalars: {call_every: 3}}}\n",
+     [{"file": "../shared-components/observing.yaml", "components": ["data_recorder"]}]),
 ])
 def test_removing_the_last_component_of_a_group_taken_from_a_shared_file(api, repository, shared, includes):
     (repository / "shared-components/observing.yaml").write_text(shared)

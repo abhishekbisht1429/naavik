@@ -312,5 +312,5 @@ def test_a_default_instance_the_session_does_not_write_says_what_values_it_gets(
     graph = plan_execution_graph(_builtin(tmp_path, checkpointer={"checkpoint_every": 5}))
     defaults = {node.name: node.default_config for node in graph.nodes if node.default_config is not None}
     # Written, its own values are the session's; not written, its defaults are what it gets.
-    assert defaults == {"metrics_recorder": {"call_every": 10}}
-    assert ExecutionGraph.from_json(graph.as_json()).node("metrics_recorder").default_config == {"call_every": 10}
+    assert defaults == {"data_recorder": {"scalars": {"call_every": 10}}}
+    assert ExecutionGraph.from_json(graph.as_json()).node("data_recorder").default_config == {"scalars": {"call_every": 10}}

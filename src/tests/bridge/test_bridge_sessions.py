@@ -220,7 +220,7 @@ def test_an_edit_that_breaks_a_session_is_saved_when_asked_to_finish_it_later(ap
 
 def test_a_shared_file_is_drawn_while_about_to_be_included_and_included_when_saved(api, repository):
     (repository / "shared-components").mkdir()
-    (repository / "shared-components" / "recorder.yaml").write_text("metrics_recorder:\n  call_every: 3\n")
+    (repository / "shared-components" / "recorder.yaml").write_text("data_recorder:\n  scalars:\n    call_every: 3\n")
     started = edit(api)
     pending = {"base_file": "configs/a.yaml", "sources": started["sources"], "overrides": [],
                "includes": ["shared-components/recorder.yaml"]}
@@ -231,8 +231,8 @@ def test_a_shared_file_is_drawn_while_about_to_be_included_and_included_when_sav
         **started, "changes": [{"kind": "include_shared", "file": "shared-components/recorder.yaml"}]})
 
     assert resolved.status_code == 200, resolved.text
-    assert "metrics_recorder" in [item["instance"] for item in resolved.json()["components"]]
-    assert graph.status_code == 200 and "metrics_recorder" in [node["name"] for node in graph.json()["nodes"]]
+    assert "data_recorder" in [item["instance"] for item in resolved.json()["components"]]
+    assert graph.status_code == 200 and "data_recorder" in [node["name"] for node in graph.json()["nodes"]]
     assert saved.status_code == 201, saved.text
     assert "../shared-components/recorder.yaml" in (repository / "configs/a.yaml").read_text()
 

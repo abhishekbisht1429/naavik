@@ -656,8 +656,8 @@ def test_a_grouped_component_is_edited_added_and_removed_through_its_group(base)
         {"checkpointer": {"checkpoint_every": 7}}
     assert edited(OverrideText("hooks.checkpointer", value_yaml="{checkpoint_every: 3}")) == \
         {"checkpointer": {"checkpoint_every": 3}}
-    assert edited(OverrideText("hooks.metrics_recorder#2", value_yaml="{}")) == \
-        {"checkpointer": {"checkpoint_every": 100}, "metrics_recorder#2": {}}
+    assert edited(OverrideText("hooks.data_recorder#2", value_yaml="{}")) == \
+        {"checkpointer": {"checkpoint_every": 100}, "data_recorder#2": {}}
     assert edited(OverrideText("hooks.checkpointer", remove=True)) == {}
 
 
@@ -665,10 +665,10 @@ def test_a_component_added_in_a_group_stays_there_through_text_and_save(base, tm
     from naavik.launcher.config.edits import override_entries, overrides_from_text, save_session_file
 
     session = copy.deepcopy(resolved(base).session)
-    session["hooks"]["metrics_recorder#2"] = {"call_every": 5}
+    session["hooks"]["data_recorder#2"] = {"scalars": {"call_every": 5}}
     found = overrides_from_text(start_edit(base), yaml.safe_dump(session))
-    assert [override.path for override in found] == ["hooks.metrics_recorder#2"]
+    assert [override.path for override in found] == ["hooks.data_recorder#2"]
     edit = start_edit(base, overrides=override_entries(found))
     assert resolve(edit).session == session
     written = save_session_file(edit, tmp_path / "saved.yaml")
-    assert yaml.safe_load(open(written.path))["hooks"]["metrics_recorder#2"] == {"call_every": 5}
+    assert yaml.safe_load(open(written.path))["hooks"]["data_recorder#2"] == {"scalars": {"call_every": 5}}

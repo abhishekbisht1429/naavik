@@ -2,8 +2,8 @@
 
 Registration writes `name` and `id` onto the class, so every instance of a
 component would report the same pair. The session names the instance instead:
-a component configured as `metrics_recorder#2` is its own `metrics_recorder#2`, while its class
-stays `metrics_recorder`.
+a component configured as `data_recorder#2` is its own `data_recorder#2`, while its class
+stays `data_recorder`.
 """
 
 import pytest
@@ -22,37 +22,37 @@ from naavik.session import TrainingSession
 
 def test_a_constructed_component_is_named_per_instance(tmp_path):
     session = TrainingSession(make_config(tmp_path / "identity"))
-    recorder = component_named(session, "metrics_recorder")
+    recorder = component_named(session, "data_recorder")
 
     # Set on the instance, not inherited from the class.
     assert "name" in recorder.__dict__
-    assert recorder.name == "metrics_recorder"
-    assert recorder.id == "Hook.metrics_recorder"
+    assert recorder.name == "data_recorder"
+    assert recorder.id == "Hook.data_recorder"
 
 
 def test_an_instance_keeps_the_registered_name_of_its_class(tmp_path):
     session = TrainingSession(make_config(tmp_path / "implementation"))
-    recorder = component_named(session, "metrics_recorder")
+    recorder = component_named(session, "data_recorder")
 
-    assert recorder.implementation_name == "metrics_recorder"
-    assert type(recorder).name == "metrics_recorder"
+    assert recorder.implementation_name == "data_recorder"
+    assert type(recorder).name == "data_recorder"
 
 
 def test_naming_an_instance_does_not_rename_its_class(tmp_path):
     config = make_config(tmp_path / "class-untouched")
-    config["metrics_recorder"] = {"call_every": 1}
-    config["metrics_recorder#2"] = {"call_every": 5}
+    config["data_recorder"] = {"scalars": {"call_every": 1}}
+    config["data_recorder#2"] = {"scalars": {"call_every": 5}}
     session = TrainingSession(config)
-    first = component_named(session, "metrics_recorder")
-    second = component_named(session, "metrics_recorder#2")
+    first = component_named(session, "data_recorder")
+    second = component_named(session, "data_recorder#2")
 
-    assert (first.name, first.id) == ("metrics_recorder", "Hook.metrics_recorder")
-    assert (second.name, second.id) == ("metrics_recorder#2", "Hook.metrics_recorder#2")
+    assert (first.name, first.id) == ("data_recorder", "Hook.data_recorder")
+    assert (second.name, second.id) == ("data_recorder#2", "Hook.data_recorder#2")
     # The class is shared by every instance, so it must not have moved.
     assert type(second) is type(first)
-    assert type(second).name == "metrics_recorder"
-    assert type(second).id == "Hook.metrics_recorder"
-    assert second.implementation_name == "metrics_recorder"
+    assert type(second).name == "data_recorder"
+    assert type(second).id == "Hook.data_recorder"
+    assert second.implementation_name == "data_recorder"
 
 
 # -- recorded wiring -------------------------------------------------------
@@ -104,7 +104,7 @@ def test_component_state_records_the_implementing_class(tmp_path):
     session = TrainingSession(make_config(tmp_path / "state-implementation"))
     state = session.get_state()
 
-    assert state["components_state"]["metrics_recorder"]["implementation"] == "metrics_recorder"
+    assert state["components_state"]["data_recorder"]["implementation"] == "data_recorder"
 
 
 def test_a_state_without_an_implementation_still_restores(tmp_path):
@@ -116,13 +116,13 @@ def test_a_state_without_an_implementation_still_restores(tmp_path):
 
     restored = TrainingSession.from_state(state)
 
-    assert component_named(restored, "metrics_recorder").name == "metrics_recorder"
+    assert component_named(restored, "data_recorder").name == "data_recorder"
 
 
 def test_a_state_disagreeing_with_its_own_name_is_rejected(tmp_path):
     session = TrainingSession(make_config(tmp_path / "state-disagrees"))
     state = session.get_state()
-    state["components_state"]["metrics_recorder"]["implementation"] = "checkpointer"
+    state["components_state"]["data_recorder"]["implementation"] = "checkpointer"
 
     with pytest.raises(ValueError, match="does not match its name"):
         TrainingSession.from_state(state)

@@ -3,7 +3,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from naavik.components import hook
-from naavik.components.builtin.observability import LOGGER_DEPRECATION, Logger, MetricsRecorder
+from naavik.components.builtin.data_recording import DataRecorder
+from naavik.components.builtin.observability import LOGGER_DEPRECATION, Logger
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -11,7 +12,7 @@ if TYPE_CHECKING:
 
 @hook("logger", session_type="analysis", deprecated=LOGGER_DEPRECATION)
 class AnalysisLogger(Logger):
-    """Deprecated: `metrics_recorder` replaces it."""
+    """Deprecated: `data_recorder.scalars` replaces it."""
 
     def pre_iteration_callback(self, session: Session) -> None:
         self.print(
@@ -20,9 +21,9 @@ class AnalysisLogger(Logger):
         )
 
 
-@hook("metrics_recorder", session_type="analysis")
-class AnalysisMetricsRecorder(MetricsRecorder):
-    """`metrics_recorder` in analysis sessions: its line reads "Analysis
-    iteration i/max", as the analysis logger's did."""
+@hook("data_recorder", session_type="analysis")
+class AnalysisDataRecorder(DataRecorder):
+    """`data_recorder` in analysis sessions: its scalars' line reads
+    "Analysis iteration i/max", as the analysis logger's did."""
 
     line_prefix = "Analysis iteration"

@@ -226,7 +226,7 @@ def test_a_malformed_mapping_is_refused(cls, data):
         cls.from_mapping(data)
 
 
-RECORDER = "metrics_recorder:\n  call_every: 3\n"
+RECORDER = "data_recorder:\n  scalars:\n    call_every: 3\n"
 
 
 @pytest.mark.parametrize("file", ["campaigns/vit/shared-components/recorder.yaml", "shared-components/recorder.yaml"])
@@ -239,7 +239,7 @@ def test_a_shared_file_of_the_campaign_or_the_repository_is_included(tmp_path, f
 
     assert plan.saveable, plan.problems
     assert _written(_session(root))["includes"] == [os.path.relpath(root / file, _session(root).parent)]
-    assert _loaded(_session(root))["metrics_recorder"] == {"call_every": 3}
+    assert _loaded(_session(root))["data_recorder"] == {"scalars": {"call_every": 3}}
     assert _loaded(_session(root))["checkpointer"] == {"checkpoint_every": 10}
 
 
@@ -285,5 +285,5 @@ def test_an_edit_about_to_include_a_shared_file_resolves_with_it(tmp_path):
     resolved = resolve(edit)
 
     assert resolved.problems == ()
-    assert resolved.session["metrics_recorder"] == {"call_every": 3}
-    assert resolved.origins[("metrics_recorder", "call_every")].file == str(root / "shared-components/recorder.yaml")
+    assert resolved.session["data_recorder"] == {"scalars": {"call_every": 3}}
+    assert resolved.origins[("data_recorder", "scalars", "call_every")].file == str(root / "shared-components/recorder.yaml")

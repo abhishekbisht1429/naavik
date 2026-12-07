@@ -31,7 +31,7 @@ def _session_config(tmp_path, *, max_iterations=1):
 
 
 def _remove_default_hooks(session: TrainingSession) -> None:
-    session.unregister_hook("metrics_recorder")
+    session.unregister_hook("data_recorder")
     session.unregister_hook("checkpointer")
 
 

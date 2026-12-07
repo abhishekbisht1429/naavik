@@ -23,7 +23,7 @@ from naavik.config_files.session_edit import (
 SHARED_SETTINGS = ("session_config: {rng_seed: 0, sessions_dir: runs, max_iterations: 2, device: cpu, "
                    "components_package: naavik.components.builtin}\n"
                    "resources: {tensorboard: {serve: false}}\n")
-HOOKS = "hooks: {metrics_recorder: {call_every: 3}}\n"
+HOOKS = "hooks: {data_recorder: {scalars: {call_every: 3}}}\n"
 
 
 def _repository(tmp_path: Path, files: dict[str, str]) -> Path:
@@ -114,7 +114,7 @@ def test_once_moved_a_component_of_the_shared_file_is_removed_from_this_session_
 
     assert ["Move them into the sessions that include it" in problem.message for problem in refused.problems] == [True]
     assert _written(root / "configs/a.yaml")["includes"] == [
-        {"file": "../shared-components/common.yaml", "components": ["metrics_recorder"]}]
+        {"file": "../shared-components/common.yaml", "components": ["data_recorder"]}]
     assert "tensorboard" not in load_session(session).session.get("resources", {})
 
 
