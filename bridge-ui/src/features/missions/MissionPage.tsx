@@ -148,6 +148,9 @@ function Steps({ mission, steps, stages, releases, openSetup }: {
   );
 }
 
+/** States whose experiments resume may run again (see `resumable`). */
+const RESUMABLE_STATES = new Set(["interrupted", "ended without a record", "cancelled"]);
+
 const statusStyles = {
   done: [IconCheck, "green"],
   failed: [IconX, "red"],
@@ -188,11 +191,14 @@ function MissionDetail({ mission, data, openSetup }: { mission: string; data: Mo
     if (openSetup) goTo("setup");
   }, [openSetup]);
   const running = data.experiments.filter(isRunning).length;
-  const resumable = data.experiments.some((row) => row.state === "interrupted" || row.state === "ended without a record");
+  // Resume's own choice (interrupted, ended without a record), and cancelled: its job may still be
+  // ending, after which resume reads it as interrupted. This page stops refreshing once nothing is
+  // queued, so it may never see that; the preparation ("What it would do") reads the status again.
+  const resumable = data.experiments.some((row) => RESUMABLE_STATES.has(row.state));
   // An empty status response has not established that there is nothing to resume.
   const canResume = !active && (data.experiments.length === 0 || resumable);
   const canCancel = active || (data.experiments.length === 0 && data.steps.length === 0);
-  const resumeReason = active ? "Wait for the active jobs to end or cancel them first" : "No interrupted experiments to resume";
+  const resumeReason = active ? "Wait for the active jobs to end or cancel them first" : "No interrupted or cancelled experiments to resume";
   const counts = [`${data.experiments.length} total`, running ? `${running} running` : null].filter(Boolean).join(" · ");
   return (
     <Stack ref={content}>

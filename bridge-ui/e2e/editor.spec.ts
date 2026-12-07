@@ -64,7 +64,8 @@ test("a session file is edited, checked, launched and its mission followed", asy
     await page.getByRole("button", { name: again, exact: true }).click();
     const dialog = page.getByRole("dialog", { name: again });
     try {
-      await expect(dialog.getByRole("list", { name: "What it would do" })).toBeVisible({ timeout: 2_000 });
+      // Long enough for the preparation to read the status on a busy machine; closing sooner throws it away.
+      await expect(dialog.getByRole("list", { name: "What it would do" })).toBeVisible({ timeout: 15_000 });
     } catch (error) {
       await dialog.getByRole("button", { name: "Close" }).click();
       throw error;

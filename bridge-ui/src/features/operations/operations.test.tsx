@@ -66,10 +66,10 @@ function followed(...pieces: string[]): Response {
   );
 }
 
-function renderAt(path: string, answer: Answer) {
+function renderAt(path: string, answer: Answer, status: unknown = STATUS) {
   const bridge = fakeBridge((url, sent) => {
     if (url.pathname === "/api/v1/meta") return json(META);
-    if (url.pathname === "/api/v1/missions/sweep-1") return json(STATUS);
+    if (url.pathname === "/api/v1/missions/sweep-1") return json(status);
     if (url.pathname === "/api/v1/missions/sweep-1/events") return eventStream(message("events", "c", { events: [], reset: false }));
     return answer(url, sent) ?? (url.pathname === "/api/v1/operations" ? json(NO_OPERATIONS) : undefined);
   });
@@ -287,6 +287,30 @@ test("resume or restart asks to run again those without a checkpoint", async () 
   fireEvent.click(await screen.findByRole("button", { name: "Resume or restart" }));
   await screen.findByRole("dialog");
   expect(posted(sent, "/api/v1/operations/resume/prepare")[0]?.body).toEqual({ mission: "sweep-1", restart: true });
+});
+
+function withExperimentsIn(...states: string[]) {
+  return {
+    ...STATUS,
+    experiments: states.map((state, index) => ({
+      name: `run/${index}`, values: "", variant: null, state, detail: "", attempt: 1, live: false, in_queue: false,
+      waiting: null, config_file: null, blocked_by: null, log: null, waiting_for: null, location: null,
+    })),
+  };
+}
+
+test("a cancelled mission can be resumed: its jobs may still be ending, and resume decides when asked", async () => {
+  renderAt("/missions/sweep-1", () => undefined, withExperimentsIn("cancelled", "done"));
+  fireEvent.click(await screen.findByText("More actions", { selector: "summary" }));
+  expect((await screen.findByRole("button", { name: "Resume" }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole("button", { name: "Resume or restart" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+test("a mission whose experiments all finished has nothing to resume", async () => {
+  renderAt("/missions/sweep-1", () => undefined, withExperimentsIn("done", "failed"));
+  fireEvent.click(await screen.findByText("More actions", { selector: "summary" }));
+  expect((await screen.findByRole("button", { name: "Resume" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Resume or restart" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
 test("a mission launched from here shows its launch as it goes: how far, what it asks, Cancel, its log", async () => {
