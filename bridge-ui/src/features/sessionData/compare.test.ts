@@ -7,7 +7,7 @@ import { readCsv } from "./table";
 import type { DataSaved } from "./views";
 
 const file = (name: string, iteration: number): DataSaved => ({
-  name, iteration, path: `data/${name}/${iteration}.npy`, kind: "array", shape: [2], dtype: "float32", columns: null, view: null,
+  name, iteration, path: `data/${name}/${iteration}.npy`, kind: "tensor", shape: [2], dtype: "float32", columns: null, view: null,
 });
 const array = (shape: number[], values: number[]) => ({ shape, dtype: "float32", values: Float64Array.from(values) });
 

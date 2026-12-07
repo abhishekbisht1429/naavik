@@ -1,4 +1,4 @@
-/** numpy's `.npy` format, read: what `data_recorder` writes for an array.
+/** numpy's `.npy` format, read: what `data_recorder` writes for a tensor.
  * https://numpy.org/doc/stable/reference/generated/numpy.lib.format.html */
 
 /** An array: its values in row-major (C) order, as numbers. */

@@ -6,7 +6,7 @@ import {
 } from "./views";
 
 function saved(more: Partial<DataSaved> = {}): DataSaved {
-  return { name: "attention", iteration: 1, path: "data/attention/1.npy", kind: "array", shape: [2, 3], dtype: "float32", columns: null, view: null, ...more };
+  return { name: "attention", iteration: 1, path: "data/attention/1.npy", kind: "tensor", shape: [2, 3], dtype: "float32", columns: null, view: null, ...more };
 }
 
 test("a session.data_saved event is read; another event or a broken one is not", () => {
@@ -15,6 +15,12 @@ test("a session.data_saved event is read; another event or a broken one is not",
   }))).toEqual({ name: "layers", iteration: 10, path: "data/layers/10.csv", kind: "table", shape: [2, 3], dtype: null, columns: ["a", "b", "c"], view: "line" });
   expect(dataSaved(event("session.metrics", 5, { iteration: 1 }))).toBeNull();
   expect(dataSaved(event("session.data_saved", 6, { name: "x", iteration: 1, path: "p", kind: "picture" }))).toBeNull();
+});
+
+test("a tensor stored when tensors were named arrays is read as a tensor", () => {
+  expect(dataSaved(event("session.data_saved", 7, {
+    name: "attention", iteration: 2, path: "data/attention/2.npy", kind: "array", shape: [2], dtype: "float32",
+  }))?.kind).toBe("tensor");
 });
 
 test("a value is offered the charts that can draw it, and opens as the config's or one chosen from its shape", () => {

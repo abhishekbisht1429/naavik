@@ -1,4 +1,4 @@
-/** One data file, read and drawn: an array as a line, heatmap, image,
+/** One data file, read and drawn: a tensor as a line, heatmap, image,
  * histogram or table; a table as itself, a line or a histogram. */
 
 import { Group, MultiSelect, NumberInput, SegmentedControl, Select, Slider, Stack, Table, Text } from "@mantine/core";
@@ -21,7 +21,7 @@ import {
 export const SHOWN_ROWS = 1000;
 const DEFAULT_BINS = 30;
 
-export type DataValue = { kind: "array"; array: NdArray } | { kind: "table"; table: DataTable };
+export type DataValue = { kind: "tensor"; tensor: NdArray } | { kind: "table"; table: DataTable };
 
 /** `file`'s value, read through the bridge (`.../file?path`). */
 export function useDataFile(mission: string, experiment: string, file: DataSaved) {
@@ -31,8 +31,8 @@ export function useDataFile(mission: string, experiment: string, file: DataSaved
   const value = useMemo((): { value: DataValue | null; problem: string | null } => {
     if (!bytes.data) return { value: null, problem: null };
     try {
-      return file.kind === "array"
-        ? { value: { kind: "array", array: readNpy(bytes.data) }, problem: null }
+      return file.kind === "tensor"
+        ? { value: { kind: "tensor", tensor: readNpy(bytes.data) }, problem: null }
         : { value: { kind: "table", table: readCsv(new TextDecoder().decode(bytes.data)) }, problem: null };
     } catch (error) {
       return { value: null, problem: `${file.path} cannot be read: ${(error as Error).message}` };
@@ -62,11 +62,11 @@ export function DataFileView({ mission, experiment, file }: { mission: string; e
         <SegmentedControl size="xs" aria-label="Drawn as" value={view} onChange={(value) => setChosen(value as View)}
           data={views.map((option) => ({ value: option, label: VIEW_LABELS[option] }))} />
         <Text size="xs" c="dimmed" ff="monospace">
-          {file.path} · {file.kind === "array" ? `${file.dtype} [${file.shape.join(" × ")}]` : `${file.shape[0]} rows`}
+          {file.path} · {file.kind === "tensor" ? `${file.dtype} [${file.shape.join(" × ")}]` : `${file.shape[0]} rows`}
         </Text>
       </Group>
-      {read.value.kind === "array"
-        ? <ArrayView array={read.value.array} view={view} label={file.name} />
+      {read.value.kind === "tensor"
+        ? <TensorView array={read.value.tensor} view={view} label={file.name} />
         : <TableView table={read.value.table} view={view} label={file.name} />}
     </Stack>
   );
@@ -95,24 +95,24 @@ function Bins({ bins, onChange }: { bins: number; onChange: (bins: number) => vo
   );
 }
 
-/** How an array is drawn beyond its view: the index of each leading
+/** How a tensor is drawn beyond its view: the index of each leading
  * axis the view does not draw, and a histogram's bins. */
-export interface ArrayControls {
+export interface TensorControls {
   at: number[];
   bins: number;
 }
 
-export const NO_CONTROLS: ArrayControls = { at: [], bins: DEFAULT_BINS };
+export const NO_CONTROLS: TensorControls = { at: [], bins: DEFAULT_BINS };
 
 /** The leading-axis indices of `controls` held to `shape` for `view`. */
-function fixedAt(controls: ArrayControls, view: View, shape: number[]): number[] {
+function fixedAt(controls: TensorControls, view: View, shape: number[]): number[] {
   const leading = shape.length - drawnAxes(view, shape);
   return Array.from({ length: leading }, (_, axis) => Math.min(controls.at[axis] ?? 0, (shape[axis] ?? 1) - 1));
 }
 
-/** The sliders and bins input for drawing an array of `shape` as `view`. */
-export function ArrayControlsInput({ shape, view, controls, onChange, left }: {
-  shape: number[]; view: View; controls: ArrayControls; onChange: (controls: ArrayControls) => void;
+/** The sliders and bins input for drawing a tensor of `shape` as `view`. */
+export function TensorControlsInput({ shape, view, controls, onChange, left }: {
+  shape: number[]; view: View; controls: TensorControls; onChange: (controls: TensorControls) => void;
   /** Said beside the bins: values a histogram left out. */
   left?: number;
 }) {
@@ -131,8 +131,8 @@ export function ArrayControlsInput({ shape, view, controls, onChange, left }: {
 
 /** `array` drawn as `view` with `controls`; `over` is the range its colours,
  * grey levels or bins span (by default its own). */
-export function ArrayChart({ array, view, label, controls, over = null }: {
-  array: NdArray; view: View; label: string; controls: ArrayControls; over?: [number, number] | null;
+export function TensorChart({ array, view, label, controls, over = null }: {
+  array: NdArray; view: View; label: string; controls: TensorControls; over?: [number, number] | null;
 }) {
   const colors = useColors();
   const slice = sliceOf(array, fixedAt(controls, view, array.shape));
@@ -152,23 +152,23 @@ export function ArrayChart({ array, view, label, controls, over = null }: {
     case "histogram":
       return <EChart label={`${label} as a histogram`} option={histogramOption(histogram(array.values, controls.bins, over), colors)} />;
     case "table":
-      return <ArrayTable array={array} label={label} />;
+      return <TensorTable array={array} label={label} />;
   }
 }
 
-export function ArrayView({ array, view, label }: { array: NdArray; view: View; label: string }) {
+export function TensorView({ array, view, label }: { array: NdArray; view: View; label: string }) {
   const [controls, setControls] = useState(NO_CONTROLS);
   return (
     <Stack gap="xs">
-      <ArrayControlsInput shape={array.shape} view={view} controls={controls} onChange={setControls}
+      <TensorControlsInput shape={array.shape} view={view} controls={controls} onChange={setControls}
         left={view === "histogram" ? histogram(array.values, controls.bins).nonfinite : undefined} />
-      <ArrayChart array={array} view={view} label={label} controls={controls} />
+      <TensorChart array={array} view={view} label={label} controls={controls} />
     </Stack>
   );
 }
 
-/** An array of rank 0, 1 or 2 as rows of numbers. */
-function ArrayTable({ array, label }: { array: NdArray; label: string }) {
+/** A tensor of rank 0, 1 or 2 as rows of numbers. */
+function TensorTable({ array, label }: { array: NdArray; label: string }) {
   const [first = 1, second = 1] = array.shape;
   const rows = array.shape.length === 0 ? 1 : first;
   const columns = array.shape.length === 2 ? second : 1;
@@ -193,7 +193,7 @@ function ArrayTable({ array, label }: { array: NdArray; label: string }) {
   );
 }
 
-/** A CHW or HW array drawn as pixels (scaled up, not smoothed). */
+/** A CHW or HW tensor drawn as pixels (scaled up, not smoothed). */
 function ImageCanvas({ array, label, over }: { array: NdArray; label: string; over: [number, number] | null }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const pixels = useMemo(() => imagePixels(array, over), [array, over]);

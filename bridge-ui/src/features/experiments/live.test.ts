@@ -45,7 +45,7 @@ test("the metrics kept are the latest, and a reset starts over", () => {
 
 test("the data files written are kept in order, across batches, until the stream starts again", () => {
   const written = (seq: number, iteration: number) =>
-    event("session.data_saved", seq, { name: "attention", iteration, path: `data/attention/${iteration}.npy`, kind: "array", shape: [2], dtype: "float32" });
+    event("session.data_saved", seq, { name: "attention", iteration, path: `data/attention/${iteration}.npy`, kind: "tensor", shape: [2], dtype: "float32" });
   const first = foldLive(NOT_LIVE, batch(written(1, 1), event("session.progress", 2, { iteration: 1 }), written(3, 2)));
   const second = foldLive(first, batch(written(4, 2)));                                 // resumed: written again
   expect(second.saved.map((file) => [file.iteration, file.path])).toEqual([

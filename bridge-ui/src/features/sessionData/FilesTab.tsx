@@ -1,5 +1,5 @@
 /** An experiment's session files, listed on its host: each previewed
- * (pictures, text, an array's shape) and downloadable. */
+ * (pictures, text, a tensor's shape) and downloadable. */
 
 import { Button, Group, Stack, Text, UnstyledButton } from "@mantine/core";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -17,11 +17,11 @@ type SessionFile = Model<"SessionDirectoryFileView">;
 
 /** How a file is previewed, by its extension. (An SVG is shown as its
  * text: drawn, it could run script.) */
-export function previewOf(path: string): "picture" | "text" | "array" | null {
+export function previewOf(path: string): "picture" | "text" | "tensor" | null {
   const extension = path.includes(".") ? path.slice(path.lastIndexOf(".") + 1).toLowerCase() : "";
   if (["png", "jpg", "jpeg", "gif", "webp"].includes(extension)) return "picture";
   if (["txt", "log", "out", "md", "yaml", "yml", "csv", "json", "svg"].includes(extension)) return "text";
-  if (extension === "npy") return "array";
+  if (extension === "npy") return "tensor";
   return null;
 }
 
@@ -91,7 +91,7 @@ function FilePreview({ mission, experiment, file }: { mission: string; experimen
         : kind === null ? <Text size="sm" c="dimmed">no preview of this kind of file</Text>
           : !bytes.data ? <Text size="sm" c="dimmed">reading…</Text>
             : kind === "picture" ? <Picture bytes={bytes.data} label={file.path} />
-              : kind === "array" ? <ArraySummary bytes={bytes.data} />
+              : kind === "tensor" ? <TensorSummary bytes={bytes.data} />
                 : <TextPreview bytes={bytes.data} />}
     </Stack>
   );
@@ -107,7 +107,7 @@ function TextPreview({ bytes }: { bytes: ArrayBuffer }) {
   );
 }
 
-function ArraySummary({ bytes }: { bytes: ArrayBuffer }) {
+function TensorSummary({ bytes }: { bytes: ArrayBuffer }) {
   const summary = useMemo(() => {
     try {
       const array = readNpy(bytes);

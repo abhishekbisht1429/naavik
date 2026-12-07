@@ -1045,7 +1045,7 @@ test("only the components ticked of a shared file are taken: the session include
     if (url.pathname === `/api/v1/configs/${repositoryFile}`)
       return json({ ...VIEW, path: repositoryFile, components: [
         { instance: "timer", component: "timer", path: ["timer"] },
-        { instance: "metrics_recorder", component: "metrics_recorder", path: ["metrics_recorder"] }] });
+        { instance: "data_recorder", component: "data_recorder", path: ["data_recorder"] }] });
     return answer(url, request);
   });
   await canvasNode("train");
@@ -1054,7 +1054,7 @@ test("only the components ticked of a shared file are taken: the session include
   fireEvent.click(within(picker).getByText("In the repository"));
   fireEvent.click(await within(picker).findByRole("button", { name: repositoryFile }));
   // All ticked at first (the whole file); none ticked, nothing to insert.
-  const take = await within(picker).findByRole("checkbox", { name: "metrics_recorder" });
+  const take = await within(picker).findByRole("checkbox", { name: "data_recorder" });
   expect((take as HTMLInputElement).checked).toBe(true);
   fireEvent.click(take);
   fireEvent.click(within(picker).getByRole("checkbox", { name: "timer" }));

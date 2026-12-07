@@ -27,10 +27,10 @@ const DETAIL = {
 } as unknown as Model<"ExperimentDetail">;
 
 function saved(seq: number, name: string, iteration: number, more: Record<string, unknown> = {}) {
-  const kind = more.kind ?? "array";
+  const kind = more.kind ?? "tensor";
   return event("session.data_saved", seq, {
-    name, iteration, kind, path: `data/${name}/${iteration}.${kind === "array" ? "npy" : "csv"}`,
-    shape: [2, 3], dtype: kind === "array" ? "float32" : null, columns: null, view: null, ...more,
+    name, iteration, kind, path: `data/${name}/${iteration}.${kind === "tensor" ? "npy" : "csv"}`,
+    shape: [2, 3], dtype: kind === "tensor" ? "float32" : null, columns: null, view: null, ...more,
   });
 }
 

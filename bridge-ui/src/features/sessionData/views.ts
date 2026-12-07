@@ -1,5 +1,5 @@
 /** What a recorded value (`session.data_saved`) can be drawn as, and the
- * arithmetic of drawing it: slicing an array to what a chart shows,
+ * arithmetic of drawing it: slicing a tensor to what a chart shows,
  * binning a histogram, an image's pixels. */
 
 import type { StreamBatch, StreamedEvent } from "../../api/stream";
@@ -11,7 +11,7 @@ export interface DataSaved {
   iteration: number;
   /** Relative to the session directory. */
   path: string;
-  kind: "array" | "table";
+  kind: "tensor" | "table";
   shape: number[];
   dtype: string | null;
   columns: string[] | null;
@@ -47,14 +47,18 @@ export const VIEW_LABELS: Record<View, string> = {
   line: "Line", heatmap: "Heatmap", image: "Image", histogram: "Histogram", table: "Table",
 };
 
+/** `SessionDataSaved.kind` of a tensor in events stored before it was "tensor". */
+const EARLIER_TENSOR_KIND = "array";
+
 /** The event's data as a `DataSaved`; null when it is not one. */
 export function dataSaved(event: StreamedEvent): DataSaved | null {
   const data = event.data;
+  const kind = data.kind === EARLIER_TENSOR_KIND ? "tensor" : data.kind;
   if (event.type !== "session.data_saved" || typeof data.name !== "string" || typeof data.path !== "string"
-    || typeof data.iteration !== "number" || (data.kind !== "array" && data.kind !== "table")) return null;
+    || typeof data.iteration !== "number" || (kind !== "tensor" && kind !== "table")) return null;
   const strings = (value: unknown) => (Array.isArray(value) ? value.map(String) : null);
   return {
-    name: data.name, iteration: data.iteration, path: data.path, kind: data.kind,
+    name: data.name, iteration: data.iteration, path: data.path, kind,
     shape: Array.isArray(data.shape) ? data.shape.map(Number) : [],
     dtype: typeof data.dtype === "string" ? data.dtype : null,
     columns: strings(data.columns),
@@ -72,7 +76,7 @@ function imageShape(shape: number[]): { channels: number; height: number; width:
   return shape.length === 3 && [1, 3, 4].includes(channels) ? { channels, height, width } : null;
 }
 
-/** The charts that can draw `saved`. An array of any rank draws as a line
+/** The charts that can draw `saved`. A tensor of any rank draws as a line
  * or heatmap of a slice (the leading axes chosen by sliders). */
 export function viewsFor(saved: Pick<DataSaved, "kind" | "shape">): View[] {
   const views: View[] = [];

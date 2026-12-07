@@ -1,4 +1,4 @@
-/** Two experiments' recorded data compared: what both recorded, an array's
+/** Two experiments' recorded data compared: what both recorded, a tensor's
  * difference, two tables joined row by row. */
 
 import type { NdArray } from "./npy";

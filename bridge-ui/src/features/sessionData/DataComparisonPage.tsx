@@ -12,7 +12,7 @@ import { AnchorLink } from "../../ui/links";
 import {
   difference, differenceSummary, joinTables, sharedFiles, sharedNames, sharedRange, symmetricRange, type ExperimentRef,
 } from "./compare";
-import { ArrayChart, ArrayControlsInput, NO_CONTROLS, SHOWN_ROWS, useDataFile, type DataValue } from "./DataViews";
+import { TensorChart, TensorControlsInput, NO_CONTROLS, SHOWN_ROWS, useDataFile, type DataValue } from "./DataViews";
 import type { NdArray } from "./npy";
 import type { DataTable } from "./table";
 import { foldSaved, suggestedView, VIEW_LABELS, viewsFor, type DataSaved, type View } from "./views";
@@ -112,12 +112,12 @@ function PairView({ a, b, pair }: { a: ExperimentRef; b: ExperimentRef; pair: [D
 }
 
 function ValuesCompared({ a, b, file }: { a: DataValue; b: DataValue; file: DataSaved }) {
-  if (a.kind === "array" && b.kind === "array") return <ArraysCompared a={a.array} b={b.array} file={file} />;
+  if (a.kind === "tensor" && b.kind === "tensor") return <TensorsCompared a={a.tensor} b={b.tensor} file={file} />;
   if (a.kind === "table" && b.kind === "table") return <TablesCompared a={a.table} b={b.table} />;
-  return <Text size="sm" c="dimmed">A's is {a.kind === "array" ? "an array" : "a table"} and B's is not: they are not compared.</Text>;
+  return <Text size="sm" c="dimmed">A's is {a.kind === "tensor" ? "a tensor" : "a table"} and B's is not: they are not compared.</Text>;
 }
 
-function ArraysCompared({ a, b, file }: { a: NdArray; b: NdArray; file: DataSaved }) {
+function TensorsCompared({ a, b, file }: { a: NdArray; b: NdArray; file: DataSaved }) {
   const shown = { ...file, shape: a.shape };
   const views: View[] = viewsFor(shown).filter((view) => view !== "table");
   const [chosen, setChosen] = useState<View | null>(null);
@@ -148,13 +148,13 @@ function ArraysCompared({ a, b, file }: { a: NdArray; b: NdArray; file: DataSave
       ) : (
         <Text size="sm" c="dimmed">Their shapes differ: no difference is drawn.</Text>
       )}
-      <ArrayControlsInput shape={a.shape} view={view} controls={controls} onChange={setControls} />
+      <TensorControlsInput shape={a.shape} view={view} controls={controls} onChange={setControls} />
       <SimpleGrid cols={{ base: 1, md: diff ? 3 : 2 }}>
-        <Stack gap={4}><Text fw={700}>A</Text><ArrayChart array={a} view={view} label="A" controls={controls} over={scale} /></Stack>
-        <Stack gap={4}><Text fw={700}>B</Text><ArrayChart array={b} view={view} label="B" controls={controls} over={scale} /></Stack>
+        <Stack gap={4}><Text fw={700}>A</Text><TensorChart array={a} view={view} label="A" controls={controls} over={scale} /></Stack>
+        <Stack gap={4}><Text fw={700}>B</Text><TensorChart array={b} view={view} label="B" controls={controls} over={scale} /></Stack>
         {diff && (
           <Stack gap={4}><Text fw={700}>A − B</Text>
-            <ArrayChart array={diff} view={diffView} label="A − B" controls={controls} over={view === "histogram" ? null : centred} /></Stack>
+            <TensorChart array={diff} view={diffView} label="A − B" controls={controls} over={view === "histogram" ? null : centred} /></Stack>
         )}
       </SimpleGrid>
     </Stack>

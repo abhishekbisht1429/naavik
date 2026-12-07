@@ -18,7 +18,7 @@ export default function DataTab({ mission, experiment, saved }: { mission: strin
   if (shown === undefined) {
     return (
       <Text size="sm" c="dimmed">
-        No data recorded: a session records arrays and tables with <Text span ff="monospace" inherit>data_recorder</Text>.
+        No data recorded: a session records tensors and tables with <Text span ff="monospace" inherit>data_recorder</Text>.
       </Text>
     );
   }
