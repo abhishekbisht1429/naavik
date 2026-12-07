@@ -51,34 +51,36 @@ instead, declare `@reads("logits")` and accept `logits` in its `run` method.
 
 A step returns what it computes into the iteration context (`@writes`), and a
 recorder named in the session file records it; a component never writes
-results itself. Numbers go to `metrics_recorder` (enabled by default) and
-appear in comparisons; arrays and tables go to
-[`data_recorder`](../reference/builtin-components.md#data_recorder), which
-writes each to a data file in the session directory:
+results itself. [`data_recorder`](../reference/builtin-components.md#data_recorder)
+(enabled by default) records each value in the section of its kind: numbers
+under `scalars`, which appear in comparisons; tensors and tables under
+`tensors` and `tables`, each written to a data file in the session directory:
 
 ```yaml
-metrics_recorder: {call_every: 1, values: {test/acc: accuracy}}
 data_recorder:
-  call_every: 1
-  values:
-    layers/stats: layer_stats                          # a table: {column: values}
-    attention/l3: {key: attention_map, view: heatmap}  # an array, with a suggested chart
+  scalars: {call_every: 1, values: {test/acc: accuracy}}
+  tensors:
+    call_every: 1
+    values: {attention/l3: {key: attention_map, view: heatmap}}  # with a suggested chart
+  tables:
+    call_every: 1
+    values: {layers/stats: layer_stats}                          # {column: values}
 ```
 
 In the control room, an experiment's page shows them in its **Data** tab as
 they are written: a recorded value at an iteration (the newest unless you
-pick another), drawn as its `view` or as its shape suggests (a 1-D array as
+pick another), drawn as its `view` or as its shape suggests (a 1-D tensor as
 a line, 2-D as a heatmap, CHW with 1, 3 or 4 channels as an image), and
 switchable to the other charts that can draw it (a histogram with your
-number of bins, a table); an array of more axes is sliced, its leading axes
+number of bins, a table); a tensor of more axes is sliced, its leading axes
 chosen by sliders. Its **Files** tab lists the session's files on its host
-(not checkpoints) and previews pictures, text and arrays; any file can be
+(not checkpoints) and previews pictures, text and tensors; any file can be
 downloaded, up to 50 MiB.
 
 ## Configuring the source checkpoint
 
 An analysis configuration is a session file like a training one. The shared
-`trained_model` resource and the analysis `metrics_recorder` are default roots. Because the
+`trained_model` resource and the analysis `data_recorder` are default roots. Because the
 trained-model resource has no default checkpoint, configure its checkpoint
 path in the component mapping:
 

@@ -294,7 +294,7 @@ configuration. The framework updates the component's captured constructor
 configuration after the method succeeds so later checkpoints reconstruct it
 with the effective values.
 
-The built-in `metrics_recorder` and checkpointer use the contract for safe cadence changes,
+The built-in `data_recorder` and checkpointer use the contract for safe cadence changes,
 and the `profiler` for its schedule keys (see the
 [profiler reference](../reference/profiler.md#resuming-and-extending)). The built-in `optimizer`
 resource uses it to retain optimizer tensors and step counters while changing

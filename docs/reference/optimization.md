@@ -23,7 +23,7 @@ Configuring `optimizer` activates `optimizer_step` (a
 [companion](../guide/02-wiring-components.md#companions)), which brings in the
 rest of the chain and the `forward_context` hook. You never list `backward`,
 `freeze_gradients`, `clip_gradients` or `optimizer_step` yourself unless you
-want to configure one. Every post-iteration hook -- `checkpointer`, `metrics_recorder`,
+want to configure one. Every post-iteration hook -- `checkpointer`, `data_recorder`,
 `timer` -- runs after the update.
 
 | Component | Kind | Does | Configuration |
@@ -44,7 +44,7 @@ run -- a step `fp16` skipped because its gradients overflowed is not one --
 and is checkpointed; `optimizer.stepped` says whether this iteration's
 `optimizer_step` changed the weights, and `optimizer.last_loss` is the loss
 `backward` last received (read as a number only when asked, so keeping it
-costs nothing per iteration); the `metrics_recorder` records and prints it. Anything scheduled
+costs nothing per iteration); the `data_recorder` records and prints it. Anything scheduled
 over training
 (the [EMA teacher](self-supervised.md#ema_update), DINO's teacher
 temperature) follows them, as the lr schedule does. A checkpoint written
@@ -187,7 +187,7 @@ clip_gradients:
 | `track_norm` | `false` | Measure the norm without clipping |
 
 With neither `max_norm` nor `track_norm` it does nothing. The norm before
-clipping is exposed as `optimizer.grad_norm`, which `metrics_recorder` records and prints: the norm
+clipping is exposed as `optimizer.grad_norm`, which `data_recorder` records and prints: the norm
 of the step the last iteration took, or none if that iteration did not step
 (accumulating).
 

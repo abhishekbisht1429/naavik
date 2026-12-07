@@ -58,8 +58,8 @@ configuration):
 
 - infrastructure and observability: `DDPResource` (`ddp`), `DataManager` /
   `AnalysisDataManager` (`data_manager`), `TrainedModel` (`trained_model`),
-  `Checkpointer`, `MetricsRecorder` / `AnalysisMetricsRecorder`
-  (`metrics_recorder`), `Logger` / `AnalysisLogger` (`logger`, deprecated), `Timer`,
+  `Checkpointer`, `DataRecorder` / `AnalysisDataRecorder`
+  (`data_recorder`), `Logger` / `AnalysisLogger` (`logger`, deprecated), `Timer`,
   `Tensorboard`, `TensorboardSummaries`, `Profiler`, `ModelDiagram`,
   `LayerInspector` (and `LayerCapture`, what it captures);
 - the [generic steps](generic-steps.md): `LoadBatch`, `Forward`,
@@ -170,8 +170,8 @@ The engine monitors workers while leaving the context.
 | Member | Purpose |
 |---|---|
 | `Session` | Abstract base implementing the shared component and iteration lifecycle |
-| `TrainingSession(config)` | Concrete training session with metrics_recorder/checkpointer defaults and extension support |
-| `AnalysisSession(config)` | Concrete analysis session with trained-model/metrics_recorder defaults; configure the checkpoint under `trained_model.model_checkpoint_path` |
+| `TrainingSession(config)` | Concrete training session with data_recorder/checkpointer defaults and extension support |
+| `AnalysisSession(config)` | Concrete analysis session with trained-model/data_recorder defaults; configure the checkpoint under `trained_model.model_checkpoint_path` |
 | `session_type` | Registered string identifying the concrete session workflow |
 | `session_config` | Frozen `SessionConfig` containing seed, directory, and max iterations |
 | `iteration` | Current completed/in-progress iteration counter |

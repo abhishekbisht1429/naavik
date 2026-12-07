@@ -29,7 +29,7 @@ steps           load_batch               batch -> inputs, targets
                 freeze_gradients         (inert unless configured)
                 clip_gradients           (inert unless configured)
                 optimizer_step           gradients -> updated weights
-post-iteration  checkpointer, metrics_recorder, ...  see the updated weights
+post-iteration  checkpointer, data_recorder, ...     see the updated weights
 ```
 
 The steps hand values to each other through the iteration context, a set of

@@ -109,9 +109,9 @@ settings and are not written into session configuration or checkpoints.
 ## Overrides
 
 `--override KEY=VALUE [KEY=VALUE ...]` takes OmegaConf dot-list items,
-relative to the session: `metrics_recorder.call_every=25`,
+relative to the session: `data_recorder.scalars.call_every=25`,
 `steps.forward.args=[x]`. A file still in the earlier `sessions: [...]`
-form also takes `sessions[0].metrics_recorder.call_every=25`; on a session file that
+form also takes `sessions[0].data_recorder.scalars.call_every=25`; on a session file that
 form is refused with the path to write.
 
 Values are read by OmegaConf, as session files, mission files and `naavik

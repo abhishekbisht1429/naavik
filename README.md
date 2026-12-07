@@ -229,8 +229,9 @@ steps:
 hooks:
   progress:
     call_every: 1
-  metrics_recorder:
-    call_every: 1
+  data_recorder:
+    scalars:
+      call_every: 1
   checkpointer:
     checkpoint_every: 5
 ```

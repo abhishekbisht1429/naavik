@@ -327,14 +327,14 @@ gradient, so it never changes them.
 Logging and checkpoints, once per epoch:
 
 ```yaml
-metrics_recorder: {call_every: 50}
+data_recorder: {scalars: {call_every: 50}}
 checkpointer: {checkpoint_every: 1251}
 ```
 
 ## 6. Watch it train
 
-The `metrics_recorder` records and prints the learning rates, gradient norm
-and loss every `call_every` iterations. For curves, add TensorBoard: the `tensorboard`
+The `data_recorder` records and prints the learning rates, gradient norm
+and loss every `scalars.call_every` iterations. For curves, add TensorBoard: the `tensorboard`
 resource owns the writer, and `tensorboard_summaries` writes the values you
 name to it.
 
@@ -408,7 +408,7 @@ naavik run dino.yaml \
   --override data_manager.pin_memory=false \
   --override optimizer.precision=fp32 \
   --override 'optimizer.lr_scheduler.milestones=[1]' \
-  --override metrics_recorder.call_every=1 \
+  --override data_recorder.scalars.call_every=1 \
   --override checkpointer.checkpoint_every=2
 ```
 
@@ -620,7 +620,7 @@ freeze_gradients:
   rules: [{match: "student.network.head.last_layer.*", until_iteration: 1251}]
 clip_gradients: {max_norm: 3.0}
 
-metrics_recorder: {call_every: 50}
+data_recorder: {scalars: {call_every: 50}}
 checkpointer: {checkpoint_every: 1251}
 tensorboard: {serve: false}
 tensorboard_summaries:

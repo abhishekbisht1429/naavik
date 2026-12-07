@@ -15,10 +15,9 @@ which registers all built-ins. Their classes are also importable from
 
 | Name | Kind | Purpose and dependencies |
 |---|---|---|
-| `metrics_recorder` | Lifecycle hook | Every `call_every` iterations, after the iteration's steps: records the iteration's values as a `session.metrics` event (through `event_emitter`) and prints `Iteration <current>/<maximum>`, followed by ` \| lr: <lr>` (one value per param group), ` \| grad_norm: <norm>` and ` \| loss: <loss>` when the optimizer reports them (`optimizer: true`, the default), and ` \| <name>: <value>` for each iteration_context key `values` names (`values: {accuracy: accuracy}`); to stdout or `log_file`. A key no step writes is refused when the session is built. The events also hold the optimizer's completed steps, and are what `summarize` and the Comparisons page compare (by the tags `tensorboard_summaries` gives the same values; see [Comparing sessions](../guide/12-comparing-sessions.md)). Extending a run may change `call_every`. Enabled by default; rank 0 only |
-| `data_recorder` | Lifecycle hook | Every `call_every` iterations, after the iteration's steps: writes each array or table that `values` names to a data file in the session directory and records it as a `session.data_saved` event; rank 0 only; [below](#data_recorder) |
+| `data_recorder` | Lifecycle hook | Records the iteration's values after its steps, in a section per kind, each on its own `call_every` (and the first and last iteration): `scalars` -- the optimizer's learning rates, gradient norm, loss and completed steps (`optimizer: true`, the default) and the numbers `values` names -- as a `session.metrics` event and the printed line `Iteration <current>/<maximum> \| lr: ... \| <name>: <value>`, to stdout or `log_file`; `tensors` and `tables` as data files, each described by a `session.data_saved` event. The `session.metrics` events are what `summarize` and the Comparisons page compare (see [Comparing sessions](../guide/12-comparing-sessions.md)). Enabled by default with `scalars: {call_every: 10}`; rank 0 only; [below](#data_recorder) |
 | `event_emitter` | Resource | How a component emits the session's events (`@requires_resource("event_emitter")`, `emit(event)`); on every rank; activated for any component requiring it, with no config entry. Under the engine the engine writes the events into `{session_dir}/events.jsonl`; a session run without the engine writes that file itself. Listening needs no declaration: `session.events` |
-| `logger` | Lifecycle hook | Deprecated: use `metrics_recorder` (`call_every` instead of `log_every`, the same `log_file`). A config still naming `logger` keeps it, with a warning, and gets no `metrics_recorder` |
+| `logger` | Lifecycle hook | Deprecated: use `data_recorder.scalars` (`call_every` instead of `log_every`, the same `log_file`). A config still naming `logger` keeps it, with a warning, and gets no `data_recorder` |
 | `checkpointer` | Lifecycle hook | Saves complete session checkpoints and records each as a `checkpoint.saved{path, iteration}` event (through `event_emitter`); enabled by default |
 | `ddp` | Resource | Initializes distributed execution and wraps the required `model` resource |
 | `data_manager` | Stateful resource | Creates a resumable distributed `DataLoader`; requires `dataset` and `ddp` (analysis sessions use a [separate implementation](#analysis-data_manager)) |
@@ -57,20 +56,24 @@ also available as resources. The optional [image datasets and
 The training defaults are equivalent to:
 
 ```yaml
-metrics_recorder:
-  call_every: 10
-  # optimizer: true             # the optimizer's lr, grad_norm and loss
-  # values: {}                  # name -> iteration_context key, recorded too
-  # log_file: ./logs/train.log  # optional; stdout when omitted. Its directory
-  #   is created; a resumed or extended run appends to it.
+data_recorder:
+  scalars:
+    call_every: 10
+    # optimizer: true             # the optimizer's lr, grad_norm and loss
+    # values: {}                  # name -> iteration_context key, recorded too
+    # log_file: ./logs/train.log  # optional; stdout when omitted. Its directory
+    #   is created; a resumed or extended run appends to it.
 
 checkpointer:
   checkpoint_every: 100
 ```
 
 An explicit component mapping replaces its default mapping, so retain required
-fields such as `checkpoint_every` when overriding defaults.
-The analysis `metrics_recorder` likewise defaults to `call_every: 10`.
+fields such as `checkpoint_every` when overriding defaults -- and keep a
+`scalars` section when adding `tensors` or `tables` to `data_recorder`, or
+add them in an instance of their own (`data_recorder#tensors`), which leaves
+the default untouched. The analysis `data_recorder` likewise defaults to
+`scalars: {call_every: 10}`.
 
 **Every built-in checks its config** but `event_emitter`, which is
 activated without a config entry. A built-in with no options
@@ -256,8 +259,8 @@ refuses a mission using it whose built environment would not install
 `tensorboard` (its requirements file pins it, or a conda package names
 it), naming the extra; with an existing environment it says this is not
 checked, and a session there without it is refused when it is built.
-Comparing sessions does not need it: `metrics_recorder`'s events are
-compared. A component needing such an optional distribution declares it
+Comparing sessions does not need it: `data_recorder`'s `session.metrics`
+events are compared. A component needing such an optional distribution declares it
 (`optional_distributions`, `naavik.components.optional`).
 
 ```python
@@ -323,43 +326,83 @@ kinds -- images, histograms -- can be added as their own sections.
 
 ### `data_recorder`
 
-Records arrays and tables the session computes -- per-layer statistics,
-attention maps, confusion matrices, per-sample predictions -- as data files,
-after each recorded iteration's steps. Numbers belong to
-[`metrics_recorder`](#training-built-ins); this is for values too large for an
-event. Each value is written to
-`<session_dir>/data/<name>/<iteration>.<extension>` and described by a
-`session.data_saved{name, iteration, path, kind, shape, dtype, columns, view}`
-event (through `event_emitter`), as `checkpointer` records each checkpoint:
+Records the values a session computes -- losses and accuracies, per-layer
+statistics, attention maps, confusion matrices, per-sample predictions --
+after the steps of each recorded iteration. Each value is declared in the
+section of its kind, and each section has its own `call_every`: where a
+value goes is said by its section, never guessed from the value.
 
 ```yaml
 data_recorder:
-  call_every: 100
-  values:
-    layers/stats: layer_stats                          # name -> iteration_context key
-    attention/l3: {key: attention_map, view: heatmap}  # with a suggested chart
+  scalars:                          # numbers -> session.metrics events, printed
+    call_every: 10
+    values: {acc: accuracy, val: val_losses}           # name -> iteration_context key
+  tensors:                          # -> data/<name>/<iteration>.npy
+    call_every: 100
+    values:
+      attention/l3: {key: attention_map, view: heatmap}  # with a suggested chart
+      activations: layer_outputs                       # a dict of tensors: a file each
+  tables:                           # -> data/<name>/<iteration>.csv
+    call_every: 100
+    values: {layers/stats: layer_stats}
 ```
 
-| Key | Default | Meaning |
+| Section key | Default | Meaning |
 |---|---|---|
 | `call_every` | `10` | Record on the first iteration, every `call_every`-th, and the last |
-| `values` | `{}` | Name -> iteration key, or name -> `{key, view}`. A name is its folder under `data/` (letters, digits, `_`, `-`, `.`; `/` nests it); two names may not share a folder (`a` and `a/b`). No part may start with `checkpoints` (fetching leaves such folders out). `view` suggests a chart: `line`, `heatmap`, `histogram`, `image` or `table` |
+| `values` | `{}` | Name -> iteration_context key; under `tensors` and `tables` also name -> `{key, view}`, where `view` suggests a chart: `line`, `heatmap`, `histogram`, `image` or `table` |
+| `optimizer` (`scalars` only) | `true` | Also record the optimizer's learning rates, gradient norm, loss and completed steps, when it reports them |
+| `log_file` (`scalars` only) | stdout | File the printed lines are written to; its directory is created, and a resumed or extended run appends to it |
 
-What a value may be, and the file it becomes:
+A section records only when given, and an entry gives at least one; a
+section that would record nothing (`tensors` without `values`, `scalars`
+without `values` and with `optimizer: false`) is refused. The hook runs
+every greatest common divisor of its sections' `call_every`s, and each
+section records on its own.
 
-| Value | File | Event |
+What each section takes, and what it makes of it:
+
+| Section | Value | Recorded as |
 |---|---|---|
-| An array: a tensor or numpy array (a 0-d one too) | `.npy`, exact shape and element type | `kind: array`, `shape`, `dtype` |
-| A table: a mapping of column name to equal-length columns (lists, tuples, 1-D tensors or arrays) of numbers, booleans or strings | `.csv` with a header row | `kind: table`, `shape: [rows, columns]`, `columns` |
+| `scalars` | A number or a one-element tensor; a dict of them is one name per entry (`val/kl`) | A `session.metrics` event (`values`) and the printed line |
+| `tensors` | A tensor or numpy array (a 0-d one too); a dict of them is a file per entry (`data/<name>/<key>/...`, nested dicts likewise) | `.npy`, exact shape and element type; `session.data_saved` with `kind: tensor`, `shape`, `dtype` |
+| `tables` | A dict of column name to equal-length columns (lists, tuples, 1-D tensors or arrays) of numbers, booleans or strings | `.csv` with a header row; `session.data_saved` with `kind: table`, `shape: [rows, columns]`, `columns` |
 
-Anything else is an error naming the value: a number (record it with
-`metrics_recorder`), a list, a table whose columns differ in length or hold
+A value its section cannot take is an error naming the value and its
+section: a tensor of several elements under `scalars`, a number under
+`tensors` or `tables`, a table whose columns differ in length or hold
 other values (a missing number is `nan`), an element type `.npy` has no
-equivalent of (`bfloat16`: convert it first). A file is complete when its
-event is written; a run recording an iteration again replaces its file. The
-values are read from the iteration context the way a step reads its inputs,
-so a key no step writes is an error when the session is built. It runs on
-rank 0 only. Extending a run may change `call_every`.
+equivalent of (`bfloat16`: convert it first). A `tensors` or `tables` name
+is its folder under `data/` (letters, digits, `_`, `-`, `.`; `/` nests it),
+and so is a dict's key; two names may not share a folder (`a` and `a/b`, or
+`a` under both sections), and no part may start with `checkpoints`
+(fetching leaves such folders out). Each file is described by a
+`session.data_saved{name, iteration, path, kind, shape, dtype, columns, view}`
+event (through `event_emitter`), as `checkpointer` records each checkpoint;
+a file is complete when its event is written, and a run recording an
+iteration again replaces its file. (Events written before tensors were named
+so say `kind: array`; they are read as `tensor`.)
+
+The values are read from the iteration context the way a step reads its
+inputs, so a key no step writes is an error when the session is built, and
+so is a key a hook writes less often than the recorder runs. A value
+written at another cadence -- a validation hook every 500 iterations --
+goes in an instance of its own:
+
+```yaml
+data_recorder#validation:
+  scalars: {call_every: 500, optimizer: false, values: {validation/kl: validation_kl}}
+```
+
+Two instances may not record one scalar name (the run's charts and metrics
+table would keep one of the two) or write into one data folder; both are
+refused before anything is built, naming the instances. It runs on rank 0
+only. Extending a run may change each section's `call_every`.
+
+`metrics_recorder`, which recorded the scalars before, is removed: a
+config naming it is refused with the entry to write instead
+(`data_recorder: {scalars: {...}}`, the same keys under `scalars`), and a
+checkpoint holding it cannot be resumed or extended by this version.
 
 ### `model_diagram`
 
@@ -432,9 +475,8 @@ seen.
 | Name | Kind | Purpose |
 |---|---|---|
 | `trained_model` | Resource | Loads the `model` role from the source training checkpoint; enabled by default |
-| `metrics_recorder` | Lifecycle hook | As in training; its line reads `Analysis iteration <current>/<maximum>`; enabled by default |
-| `logger` | Lifecycle hook | Deprecated: use `metrics_recorder` |
-| `data_recorder` | Lifecycle hook | Shared with training; [below](#data_recorder) |
+| `data_recorder` | Lifecycle hook | As in training ([below](#data_recorder)); its line reads `Analysis iteration <current>/<maximum>`; enabled by default |
+| `logger` | Lifecycle hook | Deprecated: use `data_recorder.scalars` |
 | `layer_inspector` | Resource | Captures forward-pass input/output of selected `trained_model` layers via forward hooks; requires `trained_model`; not enabled by default |
 | `data_manager` | Resource | Iterates the `dataset` role once, in order, with a plain `DataLoader`; requires `dataset` (no `ddp`); not enabled by default |
 | `load_batch` | Step | Takes the next batch from the analysis `data_manager` and names its parts; [generic step](generic-steps.md#load_batch) |
@@ -449,7 +491,7 @@ To use `model_diagram` in analysis, bind its `model` dependency to a suitable
 `nn.Module` resource using `dependency_bindings`; the training `model` role
 does not provide an analysis default.
 
-The analysis `metrics_recorder` lives in the analysis registry and accepts
+The analysis `data_recorder` lives in the analysis registry and accepts
 the same config as the training one. `trained_model` is shared
 and can be activated by any session type. Analysis sessions activate it by
 default, so an unbound analysis session must provide:

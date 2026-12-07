@@ -27,8 +27,9 @@ ddp:
 model: {}
 train: {}
 
-metrics_recorder:
-  call_every: 10
+data_recorder:
+  scalars:
+    call_every: 10
 
 checkpointer:
   checkpoint_every: 100
@@ -123,7 +124,7 @@ ddp:
     - my_reporter
 ```
 
-The built-in `metrics_recorder`, `checkpointer`, `tensorboard`, `tensorboard_summaries`,
+The built-in `data_recorder`, `checkpointer`, `tensorboard`, `tensorboard_summaries`,
 `timer` and `model_diagram` are marked already, so a default configuration keeps logging and checkpointing on rank 0
 without being told to.
 

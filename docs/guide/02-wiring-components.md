@@ -39,9 +39,9 @@ contain it receive a migration error.
 `session.activate_component(name, config)` does the same thing programmatically
 for a component added after the session was built.
 
-`TrainingSession` activates `metrics_recorder` and `checkpointer` by default.
+`TrainingSession` activates `data_recorder` and `checkpointer` by default.
 `AnalysisSession` instead activates `trained_model` and its analysis-specific
-`metrics_recorder`. Both special entries and component dependencies support role
+`data_recorder`. Both special entries and component dependencies support role
 bindings.
 
 ## Role bindings
@@ -73,7 +73,7 @@ target may name a particular *instance* of a component (see
 a role name may not, because a role is what a component class declares and a
 class cannot know which instance it will be handed. Binding chains, cycles,
 unknown or ambiguous targets, category changes, and top-level role
-configuration are rejected. Built-in defaults such as `metrics_recorder` and `checkpointer` can be replaced
+configuration are rejected. Built-in defaults such as `data_recorder` and `checkpointer` can be replaced
 through the same mechanism. `ddp.rank_zero_components` may contain either role
 or implementation names; a bound DDP resource must support the same `config`
 and `rank` construction interface as the built-in resource.
@@ -212,6 +212,22 @@ Configuring one twice is rejected before anything is built, naming every
 instance involved. The built-in `ddp` resource is marked this way: it owns the
 process group, and the engine, worker and session all expect exactly one.
 
+A component whose instances may coexist, but not with every config, says
+which may not with `check_instances`: given each instance's config as
+written, it raises `ValueError` naming the ones that clash. It is asked
+whenever a session will hold two or more, before anything is built, and
+`naavik validate` reports it too:
+
+```python
+@resource("my_server")
+class MyServer(Resource):
+    @classmethod
+    def check_instances(cls, configs):
+        ports = [config.get("port") for config in configs.values()]
+        if len(set(ports)) < len(ports):
+            raise ValueError(f"{sorted(configs)} share a port")
+```
+
 ### Built-ins with more than one instance
 
 A component that writes somewhere named after itself has to keep its instances
@@ -224,6 +240,11 @@ single-instance path exactly where it was:
 - `tensorboard` appends the suffix to its event directory. Its `port` is
   **not** adjusted: two servers cannot share one, so a second instance needs a
   port of its own in configuration.
+- `data_recorder` instances record on their own cadences -- a validation
+  hook's values every 500 iterations beside the training ones every 10 --
+  into the session's one set of metrics and its `data/` folder, so two
+  instances may not record one scalar name or write into one data folder
+  (`check_instances` refuses them, naming both).
 
 `ddp.rank_zero_components` accepts an instance name, so one instance can be
 kept off the secondary ranks while its sibling runs on all of them.

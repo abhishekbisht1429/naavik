@@ -30,8 +30,9 @@ model:
 train:
   learning_rate: 0.0003
 
-metrics_recorder:
-  call_every: 10
+data_recorder:
+  scalars:
+    call_every: 10
 ```
 
 `session_config` fields:
@@ -130,7 +131,7 @@ steps:
   compute#loss: {function: cross_entropy, args: [logits, targets], outputs: loss}
 
 hooks:
-  metrics_recorder: {call_every: 10}
+  data_recorder: {scalars: {call_every: 10}}
   evaluator:                  # wired to the validation data
     dependency_bindings: {data_manager: data_manager#validation}
     every: 100
@@ -345,7 +346,7 @@ refused.
 ```bash
 naavik run my_project/config.yaml \
   --override session_config.max_iterations=2000 \
-  --override metrics_recorder.call_every=25 \
+  --override data_recorder.scalars.call_every=25 \
   --override forward:args=[x]
 ```
 

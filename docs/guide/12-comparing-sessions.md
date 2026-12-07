@@ -15,9 +15,12 @@ runs (launches of the engine) but one session directory, and one row
 ([the terms](../concepts/missions-sessions-runs.md)).
 
 A session's metrics come from two places:
-- its events: [`metrics_recorder`](../reference/builtin-components.md#training-built-ins),
-  on by default, records the optimizer's values and the `values` you name in
-  it as `session.metrics` events (in the session's `events.jsonl`);
+- its events: [`data_recorder`](../reference/builtin-components.md#data_recorder),
+  on by default, records the optimizer's values and the `scalars.values` you
+  name in it as `session.metrics` events (in the session's `events.jsonl`); a
+  value recorded at another cadence (a validation hook's) is recorded by an
+  instance of its own (`data_recorder#validation`), and its events are read
+  with the others';
 - its TensorBoard files, when it uses the
   [`tensorboard`](../reference/builtin-components.md#tensorboard) resource
   with [`tensorboard_summaries`](../reference/builtin-components.md#tensorboard_summaries).
