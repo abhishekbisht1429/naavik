@@ -1,6 +1,10 @@
 .mission-timeline {
-  --phase-ring-size: 2rem;
+  --phase-ring-size: 1.75rem;
+  --phase-ring-border: 2.5px;
   --phase-ring-gap: var(--mantine-spacing-sm);
+  /* The line between two rings: as long as a ring is tall, about as thick as its border. */
+  --phase-line-gap: var(--phase-ring-size);
+  --phase-line-width: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -13,18 +17,26 @@
 
 .mission-timeline-phase {
   position: relative;
-  padding-block-end: var(--mantine-spacing-md);
+  padding-block-end: var(--phase-line-gap);
 }
 
 .mission-timeline-phase:last-child { padding-block-end: 0; }
 
+/* The line from a phase's ring to the next one's, in the phase's colour (one not reached yet: dimmed). */
 .mission-timeline-phase:not(:last-child)::before {
   content: "";
   position: absolute;
-  inset-block: var(--phase-ring-size) 0;
-  inset-inline-start: calc(var(--phase-ring-size) / 2 - 0.5px);
-  width: 1px;
-  background: var(--mantine-color-default-border);
+  inset-block: calc(var(--phase-ring-size) + 2px) 2px;
+  inset-inline-start: calc(var(--phase-ring-size) / 2 - var(--phase-line-width) / 2);
+  width: var(--phase-line-width);
+  border-radius: var(--phase-line-width);
+  background: color-mix(in srgb, var(--phase-ring) 70%, var(--mantine-color-default-border));
+}
+
+/* Neon: the line glows as the rings do. */
+[data-neon] .mission-timeline-phase:not(:last-child)::before {
+  background: var(--phase-ring);
+  box-shadow: 0 0 6px var(--phase-glow), 0 0 2px var(--phase-ring);
 }
 
 .mission-stage-status[data-tone="done"] { --phase-ring: var(--mantine-color-green-text); }
@@ -100,11 +112,17 @@
 .setup-pipeline-stage:not(:last-child)::after {
   content: "";
   position: absolute;
-  inset-block-start: calc(var(--phase-ring-size) / 2 - 0.5px);
-  inset-inline-start: calc(50% + var(--phase-ring-size) / 2);
-  inset-inline-end: calc(-50% + var(--phase-ring-size) / 2);
-  height: 1px;
-  background: var(--mantine-color-default-border);
+  inset-block-start: calc(var(--phase-ring-size) / 2 - 1px);
+  inset-inline-start: calc(50% + var(--phase-ring-size) / 2 + 3px);
+  inset-inline-end: calc(-50% + var(--phase-ring-size) / 2 + 3px);
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--phase-ring) 70%, var(--mantine-color-default-border));
+}
+
+[data-neon] .setup-pipeline-stage:not(:last-child)::after {
+  background: var(--phase-ring);
+  box-shadow: 0 0 6px var(--phase-glow), 0 0 2px var(--phase-ring);
 }
 
 @keyframes mission-ring-pulse {
