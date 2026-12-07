@@ -35,7 +35,8 @@
   --edge-hook: #7a3dff;
   --edge-resource: #00a862;
   --edge-own: #0a84ff;
-  --edge-shared: #b38600;
+  /* Shared: a neutral steel, apart from every line's colour (needs are yellow). */
+  --edge-shared: #5f6f86;
   --edge-tier: var(--mantine-color-gray-6);
   /* How strong a glow is: softer on white. */
   --glow: 0.35;
@@ -59,7 +60,7 @@
   --edge-hook: #a66bff;
   --edge-resource: #3dff9e;
   --edge-own: #2fa8ff;
-  --edge-shared: #ffc61a;
+  --edge-shared: #b4c2d8;
   --glow: 1;
   --line-needs: #ffc61a;
   --pin-wired: #22e6ff;

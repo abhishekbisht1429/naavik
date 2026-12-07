@@ -292,7 +292,7 @@ const EDGE_OF: Partial<Record<CanvasNode["kind"], string>> = {
 };
 
 const PANEL_TINT: Record<string, string> = {
-  shared: "var(--mantine-color-gold-light)",
+  shared: "color-mix(in srgb, var(--edge-shared) 12%, transparent)",
   own: "var(--mantine-color-blue-light)",
 };
 
@@ -403,7 +403,7 @@ function Chips({ node }: { node: CanvasNode }) {
         </Badge>
       )}
       {node.group === "shared" && !node.checkpointImport && (
-        <Badge size="xs" variant="light" color="gold">
+        <Badge size="xs" variant="light" color="gray">
           shared{node.sharedWith ? ` · ${node.sharedWith}` : ""}
         </Badge>
       )}
