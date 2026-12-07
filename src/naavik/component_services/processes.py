@@ -10,8 +10,10 @@ that its package cannot be imported (an import that failed half way may
 have left part of a package registered), when it took longer than it was
 allowed (it is ended), and when it ended by itself: a question a process
 that had answered before ends without answering is asked once more, of a
-new one (what ended it was not that question's import). Processes of different
-packages answer at once; one process answers one question at a time.
+new one (what ended it was not that question's import), and so is a question
+that waited for a process ended meanwhile. Processes of different packages
+answer at once; one process answers one question at a time, and is ended
+only by whoever holds its lock, never while it answers.
 
 A components process is forked from the repository's base process
 (`BaseProcess`, started with the first one or by `start`), which has
@@ -191,6 +193,8 @@ class ComponentsProcess:
         self.libraries: list[str] = []
         #: The repository's files it imported, and folders holding them (path -> stamp).
         self.files: dict[str, list[int] | None] = {}
+        #: Ended and its files removed (`close`): never asked again.
+        self.retired = False
 
     # -- how it was started ------------------------------------------------------------------
 
@@ -260,7 +264,11 @@ class ComponentsProcess:
         return lines[-1] if lines else f"exit status {status}"
 
     def close(self) -> None:
-        """End it and remove its files."""
+        """End it and remove its files; once only. Whoever closes one asked
+        by several threads holds its `lock`, so none is asking it then."""
+        if self.retired:
+            return
+        self.retired = True
         if self._exit_status(0) is None:
             self._stop()
         self._errors.close()
@@ -388,19 +396,25 @@ class ComponentServices:
     def _ask_part(self, package: str | None, part: dict, timeout: float) -> dict:
         process = self._process(package)
         with process.lock:
-            try:
-                given = process.ask(part, timeout)
-            except ServiceFailed:
-                self._forget(process)
-                if not process.answered:
+            # Ended while this question waited for it (it failed answering another, or the code
+            # changed): a new process is asked; this question did not fail.
+            again = process.retired
+            if not again:
+                try:
+                    given = process.ask(part, timeout)
+                except ServiceFailed:
+                    self._forget(process)
+                    if not process.answered:
+                        raise
+                    again = True    # asked once more, of a new process: one that fails too has answered nothing
+                except ServiceTimeout:
+                    self._forget(process)
                     raise
-                # Asked once more, of a new process: one that fails too has answered nothing.
-                return self._ask_part(package, part, timeout)
-            except ServiceTimeout:
-                self._forget(process)
-                raise
-        if "error" in given:            # a failed import may have left part of the package registered
-            self._forget(process)
+                else:
+                    if "error" in given:    # a failed import may have left part of the package registered
+                        self._forget(process)
+        if again:
+            return self._ask_part(package, part, timeout)
         if isinstance(process, ForkedComponentsProcess) and process.libraries:
             self._learn_later(process.base, process.libraries)
         return given
@@ -449,13 +463,15 @@ class ComponentServices:
     def _process(self, package: str | None) -> ComponentsProcess:
         with self._lock:
             process = self._processes.get(package)
-            if process is not None and (imported.changed(process.files) or not process.running):
-                del self._processes[package]
-                process.close()
-                process = None
-            if process is None:
-                process = self._processes[package] = self._new_process(package)
-            return process
+            if process is not None and process.running and not imported.changed(process.files):
+                return process          # kept: what it imported is the same, and it runs
+            replaced = process
+            process = self._processes[package] = self._new_process(package)
+        if replaced is not None:
+            # Closed once no other question is asking it (as `_replace_base` does).
+            with replaced.lock:
+                replaced.close()
+        return process
 
     def _new_process(self, package: str | None) -> ComponentsProcess:
         while (base := self._running_base()) is not None:
@@ -485,6 +501,7 @@ class ComponentServices:
         return self._base
 
     def _forget(self, process: ComponentsProcess) -> None:
+        """Drop and close `process`; the caller holds its `lock`."""
         with self._lock:
             if self._processes.get(process.package) is process:
                 del self._processes[process.package]
