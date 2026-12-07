@@ -441,6 +441,14 @@ ok: 6 experiment(s) in 1 job(s); commit ...
   checkpoints, as the control room's checkpoint grid does. An analysis
   mission whose receipt was written before receipts recorded this is not
   found; compare it by its id instead.
+- **A launch's receipt records its experiments' sessions.** Each
+  experiment's resolved session (without `session_config.sessions_dir`,
+  the experiment's own folder) is in `experiment_sessions`: the first
+  experiment's session once, and what each experiment changes from it.
+  The control room groups a campaign's launches by a value of them (a path
+  as `overrides` writes one, such as `session_config.max_iterations`),
+  offering the places whose values differ between its launches. A launch
+  whose receipt was written before receipts recorded this is "not recorded".
 
 ### Sharing settings: the project file
 

@@ -39,6 +39,81 @@ def source_missions(plan: ExecutionPlan) -> list[str]:
     return sorted({task.source["mission"] for task in plan.tasks if task.source})
 
 
+def experiment_sessions(plan: ExecutionPlan) -> dict | None:
+    """What a receipt records of its experiments' resolved sessions
+    (`experiment_sessions`; each as `_session_of` has it, so a path in it is
+    one `overrides` and `vary` write): the first experiment's session once (`base`),
+    and each experiment's changes from it, by experiment name (`changes`):
+    `{path, value}` sets a place, `{path, removed: true}` removes a key; a
+    path is the keys and list positions from the session's top. Lists of the
+    same length change item by item; others change whole. None for a plan
+    without experiments."""
+    if not plan.tasks:
+        return None
+    sessions = {task.name: _session_of(task.config) for task in plan.tasks}
+    base = sessions[plan.tasks[0].name]
+    return {"base": base, "changes": {name: _changes(base, session) for name, session in sessions.items()}}
+
+
+def _session_of(config: dict) -> dict:
+    """An experiment's resolved session, from the config file the launcher
+    writes for it (`sessions: [session]`, `compile.compiler._experiment_config`),
+    without `session_config.sessions_dir`: the launcher sets it to the
+    experiment's own folder, so it is not one of its settings."""
+    from naavik.config_files.loading import SESSIONS_KEY
+
+    (session,) = config[SESSIONS_KEY]
+    settings = session.get("session_config")
+    if not isinstance(settings, dict) or "sessions_dir" not in settings:
+        return session
+    return {**session, "session_config": {key: value for key, value in settings.items() if key != "sessions_dir"}}
+
+
+def recorded_sessions(receipt: dict) -> dict[str, dict] | None:
+    """Each experiment's resolved session by name, as its receipt recorded it
+    (`experiment_sessions`; `status.receipt_problem` checked its form); None
+    when the receipt records none (written before receipts did)."""
+    recorded = receipt.get("experiment_sessions")
+    if recorded is None:
+        return None
+    return {name: _changed(recorded["base"], changes) for name, changes in recorded["changes"].items()}
+
+
+def _changes(base, session, path: tuple = ()) -> list[dict]:
+    """What turns `base` into `session` (`experiment_sessions`)."""
+    if isinstance(base, dict) and isinstance(session, dict):
+        changes = [{"path": [*path, key], "removed": True} for key in base if key not in session]
+        for key, value in session.items():
+            changes += (_changes(base[key], value, (*path, key)) if key in base
+                        else [{"path": [*path, key], "value": value}])
+        return changes
+    if isinstance(base, list) and isinstance(session, list) and len(base) == len(session):
+        return [change for index, (before, after) in enumerate(zip(base, session))
+                for change in _changes(before, after, (*path, index))]
+    # A value of another type is a change, though Python finds it equal (1 and True, 1 and 1.0).
+    same = type(base) is type(session) and base == session
+    return [] if same else [{"path": list(path), "value": session}]
+
+
+def _changed(base: dict, changes: list[dict]) -> dict:
+    """`base` with `changes` (`_changes`) made, a copy."""
+    import copy
+
+    session = copy.deepcopy(base)
+    for change in changes:
+        *within, last = change["path"]
+        if not within and not isinstance(last, str):
+            raise ValueError(f"a change of a session's top names a key, not {last!r}")
+        node = session
+        for key in within:
+            node = node[key]
+        if change.get("removed"):
+            del node[last]
+        else:
+            node[last] = copy.deepcopy(change["value"])
+    return session
+
+
 def receipt_path(directory: str, plan: ExecutionPlan) -> str:
     """Where the receipt of `plan`'s mission is."""
     return os.path.join(directory, f"{plan.batch_id}.json")
@@ -69,6 +144,9 @@ class Receipt:
             # The missions whose checkpoints its experiments analyse
             # (`from_mission`); none for a training mission.
             "source_missions": source_missions(plan),
+            # Each experiment's resolved session, to compare launches by
+            # (`recorded_sessions`).
+            **({"experiment_sessions": sessions} if (sessions := experiment_sessions(plan)) else {}),
             **(info or {}),
             "status": SUBMITTING,
             "staged": False,

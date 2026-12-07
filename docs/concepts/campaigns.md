@@ -44,7 +44,8 @@ together and apart from the others':
   from, so a campaign's launches can be listed apart. In the control room a
   campaign's launches are grouped by their state, and in each state by the
   file they were launched from (a launch whose receipt records no file, by
-  the name its id starts with).
+  the name its id starts with), or by a value of their experiments' sessions
+  ([Missions](../guide/08-missions.md)).
 
 Every new session goes in a campaign: one made without naming a campaign
 goes in the default campaign, `scratch`, made the first time it is needed.

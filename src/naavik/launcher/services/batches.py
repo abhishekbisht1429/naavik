@@ -66,6 +66,10 @@ class BatchView:
     launch: str | None = None
     #: Its receipt here; None when there is none.
     receipt_path: str | None = None
+    #: The different values its experiments have at the place a listing was
+    #: asked to group by (`session_values`); None when none was asked, or its
+    #: receipt records no sessions.
+    session_values: list | None = None
 
     def __post_init__(self) -> None:
         if self.receipt.get("status") != SUBMITTING:
@@ -193,6 +197,67 @@ def parse_age(text: str) -> timedelta:
     if match is None:
         raise ValueError(f"{text!r} is not an age such as 30m, 12h, 7d or 2w")
     return timedelta(**{_AGE_UNITS[match.group(2)]: int(match.group(1))})
+
+
+def session_values(view: BatchView, address) -> list | None:
+    """The different values at `address` (`config_files.address.Address`)
+    among the sessions `view`'s receipt recorded of its experiments
+    (`receipt.recorded_sessions`), in the order of its experiments; an
+    experiment without that place adds none. None when the receipt records
+    no sessions."""
+    from naavik.config_files.address import is_missing, read
+    from naavik.launcher.names import canonical_json
+    from naavik.launcher.services.receipt import recorded_sessions
+
+    sessions = recorded_sessions(view.receipt)
+    if sessions is None:
+        return None
+    values: dict[str, object] = {}
+    for session in sessions.values():
+        value = read(session, address)
+        if not is_missing(value):
+            values.setdefault(canonical_json(value), value)
+    return list(values.values())
+
+
+def differing_session_paths(views: list[BatchView]) -> list[str]:
+    """The places whose value is not the same in every experiment that
+    `views`' receipts recorded the session of (`receipt.recorded_sessions`),
+    each as the path a listing groups by, sorted. A list whose items no key
+    names is one place, as is a key with '.', '[' or ']' and what is under it."""
+    from naavik.launcher.names import canonical_json
+    from naavik.launcher.services.receipt import recorded_sessions
+
+    values: dict[str, set[str]] = {}
+    having: dict[str, int] = {}
+    sessions = 0
+    for view in views:
+        for session in (recorded_sessions(view.receipt) or {}).values():
+            sessions += 1
+            for path, value in _places(session, ()):
+                values.setdefault(path, set()).add(canonical_json(value))
+                having[path] = having.get(path, 0) + 1
+    # A place whose values differ, or that some sessions do not have.
+    return sorted(path for path in values if len(values[path]) > 1 or having[path] < sessions)
+
+
+def _places(node, path: tuple):
+    """Each place under `node` (`differing_session_paths`): its path, and its value."""
+    from naavik.config_files.address import Address, selector_of
+
+    if isinstance(node, dict) and node:
+        for key, value in node.items():
+            if isinstance(key, str) and key and not any(mark in key for mark in ".[]"):
+                yield from _places(value, (*path, key))
+        return
+    if isinstance(node, list) and node and path:
+        selectors = [selector_of(node, index) for index in range(len(node))]
+        if all(selectors):
+            for selector, item in zip(selectors, node):
+                yield from _places(item, (*path, selector))
+            return
+    if path:
+        yield Address(None, path).describe(), node
 
 
 def load_receipts(directory: str) -> list[BatchView]:

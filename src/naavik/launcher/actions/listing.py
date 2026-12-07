@@ -105,23 +105,44 @@ class MissionList:
     receipts_dir: str = ""
 
 
+def differing_session_paths(*, receipts_dir: Path | None, campaign: str | None = None) -> list[str]:
+    """The places of a session whose value differs between the experiments
+    launched from here (`campaign`: from that campaign's files), as
+    `list_missions(session_path=...)` takes them
+    (`services.batches.differing_session_paths`)."""
+    from naavik.launcher.services import batches as listing
+    from naavik.launcher.services.receipt import default_receipts_dir
+
+    views = listing.load_receipts(str(receipts_dir or default_receipts_dir()))
+    return listing.differing_session_paths(listing.select(views, campaign=campaign))
+
+
 def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report: Reporter,
                   since: str | None = None, name: str | None = None, limit: int | None = None,
                   live: bool = False, active: bool = False, remote: bool = False,
                   all_hosts: bool = False, campaign: str | None = None,
-                  analysing: str | None = None) -> MissionList:
+                  analysing: str | None = None, session_path: str | None = None) -> MissionList:
     """The missions launched from this machine (their receipts), and with
     `remote` those on the selected host, or with `all_hosts` on every host
     of the hosts file. `campaign`: only those launched from that campaign's
     files (`BatchView.campaign`). `analysing`: only those whose experiments
     analyse that mission's checkpoints (`BatchView.source_missions`). `live` adds each one's state from its host and queue;
-    `active` keeps those with jobs still queued or running."""
+    `active` keeps those with jobs still queued or running. `session_path`:
+    each one's different values at that place of its experiments' sessions
+    (`BatchView.session_values`; a path as `overrides` writes one)."""
     from naavik.launcher.ports.targets import target_of_profile
     from naavik.launcher.scheduler import get_scheduler
     from naavik.launcher.services import batches as listing
     from naavik.launcher.services.receipt import default_receipts_dir
 
     live = live or active
+    address = None
+    if session_path is not None:
+        from naavik.config_files.address import parse_address
+
+        address, problems = parse_address({"path": session_path}, "session_path")
+        if address is None:
+            raise HpcError("; ".join(problems))
     age = None
     if since:
         try:
@@ -161,6 +182,9 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
     # Cheap filters first, so a live listing only reads the missions shown.
     views = listing.select(views, since=age, name=name, campaign=campaign, analysing=analysing,
                            limit=None if active else limit)
+    if address is not None:
+        for view in views:
+            view.session_values = listing.session_values(view, address)
     if live:
         def fallback():
             selected = profile or load_host(selection, report)

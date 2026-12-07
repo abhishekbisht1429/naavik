@@ -531,6 +531,20 @@ def _aware_time(value) -> bool:
         return False
 
 
+def _recorded_sessions_form(recorded) -> bool:
+    """Whether `recorded` has the form `receipt.experiment_sessions` writes."""
+    def change(item) -> bool:
+        return (isinstance(item, dict) and isinstance(item.get("path"), list) and item["path"]
+                and all(isinstance(key, str) or (isinstance(key, int) and not isinstance(key, bool))
+                        for key in item["path"])
+                and (item.keys() == {"path", "value"} or (item.keys() == {"path", "removed"} and item["removed"] is True)))
+
+    return (isinstance(recorded, dict) and isinstance(recorded.get("base"), dict)
+            and isinstance(recorded.get("changes"), dict)
+            and all(isinstance(changes, list) and all(change(item) for item in changes)
+                    for changes in recorded["changes"].values()))
+
+
 def receipt_problem(receipt) -> str | None:
     """What makes `receipt` unusable, or None."""
     if not isinstance(receipt, dict):
@@ -555,6 +569,8 @@ def receipt_problem(receipt) -> str | None:
     for key, kinds in _OPTIONAL_FIELDS:
         if key in receipt and receipt[key] is not None and not isinstance(receipt[key], kinds):
             return f"malformed: {key}"
+    if "experiment_sessions" in receipt and not _recorded_sessions_form(receipt["experiment_sessions"]):
+        return "malformed: experiment_sessions"
     if "created" in receipt and not _aware_time(receipt["created"]):
         return "malformed: created (not an ISO time with its time zone)"
     if not isinstance(receipt.get("cancelled_tasks", {}), dict):

@@ -76,6 +76,10 @@ class Mission(FromDomain):
     #: The missions whose checkpoints its experiments analyse; none for a
     #: training mission (and for one launched before receipts recorded them).
     source_missions: list[str]
+    #: Asked with `session_path`: the different values its experiments have
+    #: there (none: no experiment has that place). None when no place was
+    #: asked, or its receipt records no sessions (launched before receipts did).
+    session_values: list[Any] | None = None
 
 
 class UnreachableHost(FromDomain):
@@ -86,6 +90,12 @@ class UnreachableHost(FromDomain):
 class MissionList(Page[Mission], Reported):
     #: Hosts of the hosts file that could not be listed (`all_hosts`).
     unreachable_hosts: list[UnreachableHost]
+
+
+class SessionPaths(Reported):
+    #: The places of a session whose value differs between launches'
+    #: experiments, as `session_path` takes them, sorted.
+    paths: list[str]
 
 
 class ExperimentState(FromDomain):
@@ -179,18 +189,29 @@ class ExperimentDetail(Reported):
 def list_missions(since: str | None = None, name: str | None = None, live: bool = False,
                   active: bool = False, all_hosts: bool = False, cursor: str | None = None,
                   limit: int = Query(50), campaign: str | None = None, analysing: str | None = None,
-                  reading: Reading = Depends()):
+                  session_path: str | None = None, reading: Reading = Depends()):
     """Every mission launched from here, newest first (`all_hosts`: and
     those found on every host; `campaign`: only those launched from that
     campaign's files; `analysing`: only those analysing that mission's
-    checkpoints); `live` adds what each is doing now."""
+    checkpoints); `live` adds what each is doing now; `session_path`, each
+    one's values at that place of its experiments' sessions."""
     from naavik.launcher.actions.listing import list_missions as listed
 
     found = listed(**reading.arguments, since=since, name=name, live=live, active=active,
-                   all_hosts=all_hosts, campaign=campaign, analysing=analysing)
+                   all_hosts=all_hosts, campaign=campaign, analysing=analysing, session_path=session_path)
     items, next_cursor = page(found.views, lambda view: view.batch_id, cursor=cursor, limit=limit)
     return {"items": items, "next_cursor": next_cursor,
             "unreachable_hosts": found.unreachable_hosts}
+
+
+@domain_route(router, "/missions/session-paths", SessionPaths)
+def session_paths(campaign: str | None = None):
+    """The places of a session whose value differs between the experiments
+    launched from here (`campaign`: from that campaign's files): those a
+    listing can group by (`session_path`)."""
+    from naavik.launcher.actions.listing import differing_session_paths
+
+    return {"paths": differing_session_paths(receipts_dir=None, campaign=campaign)}
 
 
 @domain_route(router, "/missions/{mission}", MissionStatus)

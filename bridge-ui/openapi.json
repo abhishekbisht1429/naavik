@@ -42,7 +42,7 @@
           "missions"
         ],
         "summary": "List Missions",
-        "description": "Every mission launched from here, newest first (`all_hosts`: and\nthose found on every host; `campaign`: only those launched from that\ncampaign's files; `analysing`: only those analysing that mission's\ncheckpoints); `live` adds what each is doing now.",
+        "description": "Every mission launched from here, newest first (`all_hosts`: and\nthose found on every host; `campaign`: only those launched from that\ncampaign's files; `analysing`: only those analysing that mission's\ncheckpoints); `live` adds what each is doing now; `session_path`, each\none's values at that place of its experiments' sessions.",
         "operationId": "list_missions_api_v1_missions_get",
         "parameters": [
           {
@@ -164,6 +164,22 @@
               ],
               "title": "Analysing"
             }
+          },
+          {
+            "name": "session_path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Path"
+            }
           }
         ],
         "responses": {
@@ -173,6 +189,56 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MissionList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/missions/session-paths": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Session Paths",
+        "description": "The places of a session whose value differs between the experiments\nlaunched from here (`campaign`: from that campaign's files): those a\nlisting can group by (`session_path`).",
+        "operationId": "session_paths_api_v1_missions_session_paths_get",
+        "parameters": [
+          {
+            "name": "campaign",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPaths"
                 }
               }
             }
@@ -9747,6 +9813,18 @@
             },
             "type": "array",
             "title": "Source Missions"
+          },
+          "session_values": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Values"
           }
         },
         "type": "object",
@@ -9771,7 +9849,8 @@
           "attempts",
           "launched_file",
           "campaign",
-          "source_missions"
+          "source_missions",
+          "session_values"
         ],
         "title": "Mission",
         "description": "A launched mission (`services.batches.BatchView`)."
@@ -12697,6 +12776,31 @@
         ],
         "title": "SessionFileView",
         "description": "A session file of the repository (`edits.SessionFile`)."
+      },
+      "SessionPaths": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Paths"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "paths"
+        ],
+        "title": "SessionPaths"
       },
       "SessionRecordView": {
         "properties": {

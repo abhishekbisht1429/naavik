@@ -33,9 +33,32 @@ export interface paths {
          * @description Every mission launched from here, newest first (`all_hosts`: and
          *     those found on every host; `campaign`: only those launched from that
          *     campaign's files; `analysing`: only those analysing that mission's
-         *     checkpoints); `live` adds what each is doing now.
+         *     checkpoints); `live` adds what each is doing now; `session_path`, each
+         *     one's values at that place of its experiments' sessions.
          */
         get: operations["list_missions_api_v1_missions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/missions/session-paths": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Paths
+         * @description The places of a session whose value differs between the experiments
+         *     launched from here (`campaign`: from that campaign's files): those a
+         *     listing can group by (`session_path`).
+         */
+        get: operations["session_paths_api_v1_missions_session_paths_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3583,6 +3606,8 @@ export interface components {
             campaign: string | null;
             /** Source Missions */
             source_missions: string[];
+            /** Session Values */
+            session_values: unknown[] | null;
         };
         /**
          * MissionAddress
@@ -4748,6 +4773,16 @@ export interface components {
             /** Session Type */
             session_type: string | null;
         };
+        /** SessionPaths */
+        SessionPaths: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Paths */
+            paths: string[];
+        };
         /**
          * SessionRecordView
          * @description What a compared session is (`reporting.SessionRecord`, its scalars
@@ -5289,6 +5324,7 @@ export interface operations {
                 limit?: number;
                 campaign?: string | null;
                 analysing?: string | null;
+                session_path?: string | null;
             };
             header?: never;
             path?: never;
@@ -5303,6 +5339,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MissionList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    session_paths_api_v1_missions_session_paths_get: {
+        parameters: {
+            query?: {
+                campaign?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionPaths"];
                 };
             };
             /** @description an error, in the one shape */

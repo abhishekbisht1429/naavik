@@ -25,11 +25,25 @@ const LIVE = [
   launch("c", { problem: "cannot read box: no route" }),
 ];
 
+/** What the fake bridge was asked, in order. */
+let asked: URL[] = [];
+beforeEach(() => { asked = []; });
+
+/** By session path, by mission: the values its experiments have there (`session_values`). */
+type SessionValues = Record<string, Record<string, unknown[] | null>>;
+
 async function openLaunches(live: () => Promise<Response>, globalRows?: ReturnType<typeof launch>[],
-  recorded: ReturnType<typeof launch>[] = IDS.map((id) => launch(id))) {
+  recorded: ReturnType<typeof launch>[] = IDS.map((id) => launch(id)), sessionValues: SessionValues = {}) {
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
     void init;
+    asked.push(url);
+    if (url.pathname === "/api/v1/missions/session-paths") return json({ warnings: [], paths: Object.keys(sessionValues) });
+    const path = url.searchParams.get("session_path");
+    if (url.pathname === "/api/v1/missions" && path) {
+      const items = recorded.map((row) => ({ ...row, session_values: sessionValues[path]?.[row.mission] ?? null }));
+      return json({ items, next_cursor: null, warnings: [], unreachable_hosts: [] });
+    }
     if (url.pathname === "/api/v1/meta") return json({ naavik_version: "0.9", api_version: 1, repository: "/r" });
     if (url.pathname === "/api/v1/campaigns/vit") {
       return json({ name: "vit", description: "", folder: "campaigns/vit", missions: [], sessions: [], shared_components: [], other_files: [], problem: null });
@@ -185,4 +199,36 @@ test("an expanded group stays open as host status updates its count", async () =
   answer(json({ items: [{ ...current, state: "running", active: true }, other], next_cursor: null, warnings: [], unreachable_hosts: [] }));
   expect(await panel.findByRole("button", { name: "State not known (1)", expanded: true })).toBeTruthy();
   expect(panel.getByRole("button", { name: "Running (1)", expanded: true })).toBeTruthy();
+});
+
+test("a campaign's launches in a state can be grouped by a value their experiments' sessions have", async () => {
+  const rows = ["now", "same", "longer", "both", "old"].map((id) => launch(id, id === "now"
+    ? { state: "running", active: true } : { state: "failed", active: false }));
+  const iterations = { now: [100], same: [100], longer: [200], both: [100, 200], old: null };
+  await openLaunches(async () => json({ items: rows, next_cursor: null, warnings: [], unreachable_hosts: [] }), undefined, rows,
+    { "session_config.max_iterations": iterations, "session_config.rng_seed": {} });
+
+  fireEvent.click(await screen.findByRole("radio", { name: "Session value" }));
+  const path = await screen.findByRole("combobox", { name: "Session path" });
+  fireEvent.change(path, { target: { value: "session_config.max_iterations" } });
+  fireEvent.keyDown(path, { key: "Enter" });
+
+  const running = await section("Running or queued");
+  expect(await running.findByRole("button", { name: /^100 \(1\)/, expanded: true })).toBeTruthy();
+  const ended = await section("Not running");
+  expect(ended.getAllByRole("button", { expanded: false }).map((button) => button.textContent)).toEqual([
+    "100 (1)",
+    "200 (1)",
+    "varies (1)100, 200",
+    "not recorded (1)launched before launches recorded their sessions",
+  ]);
+  expand(ended, "varies");
+  expect(ended.getByRole("link", { name: "both" })).toBeTruthy();
+  // The places offered are the campaign's; the launches are asked with the one chosen.
+  expect(asked.some((url) => url.pathname === "/api/v1/missions/session-paths" && url.searchParams.get("campaign") === "vit")).toBe(true);
+  expect(asked.some((url) => url.searchParams.get("session_path") === "session_config.max_iterations")).toBe(true);
+
+  // Back to files.
+  fireEvent.click(screen.getByRole("radio", { name: "File" }));
+  expect(await (await section("Not running")).findByRole("button", { name: /^same \(1\)/ })).toBeTruthy();
 });

@@ -514,7 +514,7 @@ def address_of(session: Mapping, path: Sequence[str | int]) -> Address | None:
         if isinstance(key, int):
             if not isinstance(node, list) or not 0 <= key < len(node):
                 return None
-            selector = _selector_of(node, key)
+            selector = selector_of(node, key)
             if selector is None:
                 return None
             node = node[key]
@@ -532,7 +532,9 @@ def address_of(session: Mapping, path: Sequence[str | int]) -> Address | None:
     return address if check_target(address, session, owned=()) is None else None
 
 
-def _selector_of(items: list, index: int) -> ItemSelector | None:
+def selector_of(items: list, index: int) -> ItemSelector | None:
+    """What picks `items[index]` in a path: a key of it whose value is plain and
+    unique among the items (`name` first); None when it has none."""
     item = items[index]
     if not isinstance(item, Mapping):
         return None
