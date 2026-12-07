@@ -219,6 +219,7 @@ planned, checked and saved as above (all files or none).
 | `IncludeShared(file)` | `file` (from the repository's root; one in its campaign's or the repository's `shared-components/`) added to the session's `includes`; no entry moves |
 | `IncludeShared(file, components=("optimizer",))` | the same, as an item taking only those components (`{file, components}`); only they must not clash with the session's |
 | `StopTakingComponent(entry)` | the entry, as the session gets it, into the session's own file; each of the session's `includes` items giving it takes the file's other components only (an item left with none is dropped). Then `ShareComponent` can give it a file of its own: this is how one component leaves a shared file that holds several |
+| `MoveSessionSettingsIntoSessions(file)` | the `session_config` the shared `file` (from the repository's root) sets, into the own file of every session that gets it from there, each as it gets its settings now (its own values and comments kept); `file` no longer sets any. No session's value changes. Saved on its own |
 
 ```python
 edit = session_edit.start_session_edit("campaigns/vit/sessions/small.yaml", changes=[
@@ -236,9 +237,13 @@ included already (whole; more components of a file taken in part can be
 included), a component the file does not list, or one setting a component
 the session sets already; no longer taking an entry the session's own file
 alone sets, or one a whole file gives with more than components (its
-`session_config`, `role_bindings`: keep it in the session instead). Each
+`session_config`, `role_bindings`: keep it in the session instead; for
+`session_config`, move the settings into the sessions first); moving session
+settings out of a file the session does not get them from, or together with
+other changes. Each
 change has `to_mapping()` / `from_mapping()` (`kind: share_component` /
-`keep_in_this_session` / `include_shared` / `stop_taking_component`), as a
+`keep_in_this_session` / `include_shared` / `stop_taking_component` /
+`move_session_settings_into_sessions`), as a
 client sends it. An edit
 about to include files resolves with them (`ConfigEdit(..., includes=)`),
 so what it adds is seen before it is saved. A fragment that no session

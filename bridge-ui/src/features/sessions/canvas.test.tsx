@@ -568,7 +568,7 @@ const VIEW = {
     { path: FILE, sha256: "s1", included_by: null },
     { path: SHARED, sha256: "s2", included_by: FILE },
   ],
-  session: SESSION, components: COMPONENTS, problems: [],
+  session: SESSION, components: COMPONENTS, problems: [], launch_problems: [],
 };
 
 const posted = (sent: (Sent & { url: URL })[], path: string) => sent.filter((item) => item.method === "POST" && item.url.pathname === path);
@@ -1368,3 +1368,28 @@ test("checkpoint imports carry their entry and unavailable imports have their ow
   });
   expect(layout.nodes.some(({ id }) => id === "train")).toBe(true);
 });
+
+test("session settings a shared file sets stop the launch until moved into the sessions, in one change", async () => {
+  const sharedSettings = {
+    message: `${SHARED} sets session_config, and ${FILE} includes it`, kind: "invalid_value",
+    location: { file: SHARED, path: ["session_config"] },
+  };
+  const answer = bridge();
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, body) =>
+    url.pathname === `/api/v1/configs/${FILE}` ? json({ ...VIEW, launch_problems: [sharedSettings] }) : answer(url, body));
+
+  const notice = await screen.findByLabelText("Session settings in a shared file");
+  expect(within(notice).getByText(SHARED)).toBeTruthy();
+  fireEvent.click(within(notice).getByRole("button", { name: "Move session settings into the sessions" }));
+
+  const changes = await screen.findByRole("region", { name: "Changes" });
+  expect(within(changes).getByText(/session settings moved out of/)).toBeTruthy();
+  await waitFor(() => expect(posted(sent, "/api/v1/session-edits/plan").at(-1)?.body).toEqual({
+    session_file: FILE,
+    sources: [{ path: FILE, sha256: "s1" }, { path: SHARED, sha256: "s2" }],
+    changes: [{ kind: "move_session_settings_into_sessions", file: SHARED }],
+  }));
+  expect(screen.queryByLabelText("Session settings in a shared file")).toBeNull();
+  fireEvent.click(within(changes).getByLabelText("Undo moving the session settings"));
+  expect(await screen.findByLabelText("Session settings in a shared file")).toBeTruthy();
+}, 15_000);

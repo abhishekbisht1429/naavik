@@ -2336,6 +2336,11 @@ export interface components {
             components: components["schemas"]["SessionComponentView"][];
             /** Problems */
             problems: components["schemas"]["ErrorProblem"][];
+            /**
+             * Launch Problems
+             * @default []
+             */
+            launch_problems: components["schemas"]["ErrorProblem"][];
         };
         /**
          * Confirmation
@@ -3729,6 +3734,21 @@ export interface components {
             };
         };
         /**
+         * MoveSessionSettingsIntoSessionsView
+         * @description Move the `session_config` a shared file sets, by its path from the
+         *     repository's root, into every session that gets it from there
+         *     (`session_edit.MoveSessionSettingsIntoSessions`); saved on its own.
+         */
+        MoveSessionSettingsIntoSessionsView: {
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "move_session_settings_into_sessions";
+            /** File */
+            file: string;
+        };
+        /**
          * NewCampaign
          * @description A new campaign: `<layout.campaigns>/<name>/campaign.yaml`.
          */
@@ -4202,6 +4222,11 @@ export interface components {
             components: components["schemas"]["SessionComponentView"][];
             /** Problems */
             problems: components["schemas"]["ErrorProblem"][];
+            /**
+             * Launch Problems
+             * @default []
+             */
+            launch_problems: components["schemas"]["ErrorProblem"][];
             /** Conflict */
             conflict: boolean;
         };
@@ -4649,7 +4674,7 @@ export interface components {
              * Changes
              * @default []
              */
-            changes?: (components["schemas"]["SessionChangeView"] | components["schemas"]["ShareComponentView"] | components["schemas"]["KeepInThisSessionView"] | components["schemas"]["IncludeSharedView"] | components["schemas"]["StopTakingComponentView"])[];
+            changes?: (components["schemas"]["SessionChangeView"] | components["schemas"]["ShareComponentView"] | components["schemas"]["KeepInThisSessionView"] | components["schemas"]["IncludeSharedView"] | components["schemas"]["StopTakingComponentView"] | components["schemas"]["MoveSessionSettingsIntoSessionsView"])[];
             /**
              * Allow Invalid Sessions
              * @default false

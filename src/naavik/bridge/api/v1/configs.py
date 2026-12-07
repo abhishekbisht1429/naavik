@@ -194,6 +194,8 @@ class ConfigView(ApiModel):
     session: ConfigNode
     components: list[SessionComponentView]
     problems: list[ErrorProblem]
+    #: What stops the session from launching but not an edit of it.
+    launch_problems: list[ErrorProblem] = []
 
 
 def _sources(sources, root: Path) -> list[ConfigSourceView]:
@@ -216,7 +218,8 @@ def config(path: str, request: Request):
                       text=(reader.read(str(file)) or b"").decode("utf-8"),
                       sources=_sources(edit.sources, root), session=_tree(resolved, root),
                       components=_components(resolved),
-                      problems=_problems(resolved.problems, root))
+                      problems=_problems(resolved.problems, root),
+                      launch_problems=_problems(resolved.launch_problems, root))
 
 
 class MissionAddress(ApiModel):
@@ -387,6 +390,8 @@ class ResolvedView(ApiModel):
     session: ConfigNode
     components: list[SessionComponentView]
     problems: list[ErrorProblem]
+    #: What stops the session it makes from launching but not the edit.
+    launch_problems: list[ErrorProblem] = []
     conflict: bool
 
 
@@ -396,7 +401,8 @@ def resolve_edit(edit: Edit, request: Request) -> Any:
     root = _root(request)
     resolved = edits.resolve(edit.domain(root), reader=ConfinedFiles([root]), owned=())
     return ResolvedView(session=_tree(resolved, root), components=_components(resolved),
-                        problems=_problems(resolved.problems, root), conflict=resolved.conflict)
+                        problems=_problems(resolved.problems, root),
+                        launch_problems=_problems(resolved.launch_problems, root), conflict=resolved.conflict)
 
 
 class SessionText(ApiModel):

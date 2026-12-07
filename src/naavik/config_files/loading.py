@@ -54,6 +54,8 @@ INCLUDES_KEY = "includes"
 #: The keys of an `includes` item taking only some components of a file.
 INCLUDE_FILE_KEY = "file"
 INCLUDE_COMPONENTS_KEY = "components"
+#: The session settings: each session's own, never given by a shared file.
+SESSION_CONFIG_KEY = "session_config"
 #: The earlier form's top-level key: `sessions: [entry]`.
 SESSIONS_KEY = "sessions"
 #: Written next to a run's `config.yaml`: the files its config came from.
@@ -101,6 +103,9 @@ class LoadedSession:
     sources: list[ConfigSource]
     wrapped: bool = False
     rest: dict[str, Any] = field(default_factory=dict)
+    #: The included files that give the session its `session_config`
+    #: (`shared_settings_problem` says why that stops a launch).
+    shared_settings: list[ConfigSource] = field(default_factory=list)
 
     def unwrap_advice(self, path: str) -> str:
         """What to tell the user about an earlier-form file."""
@@ -227,9 +232,10 @@ def load_session(path: str | os.PathLike, *, reader: ConfigReader | None = None,
     config, digest = _read_mapping(reader, top, (), what="configuration",
                                     allow_path_placeholders=allow_path_placeholders)
     sources = [ConfigSource(top, digest, None)]
+    shared_settings: list[ConfigSource] = []
     if SESSIONS_KEY not in config:
-        session = _expand(reader, config, top, (top,), sources, "", allow_path_placeholders)
-        return LoadedSession(session=session, sources=sources)
+        session = _expand(reader, config, top, (top,), sources, shared_settings, "", allow_path_placeholders)
+        return LoadedSession(session=session, sources=sources, shared_settings=shared_settings)
     entries = config[SESSIONS_KEY]
     if not isinstance(entries, list) or not entries:
         raise ConfigFileError(
@@ -250,10 +256,17 @@ def load_session(path: str | os.PathLike, *, reader: ConfigReader | None = None,
             f"(sessions[0].{INCLUDES_KEY}) in the 'sessions: [...]' form, not at the "
             "top of the file; or move the entry's keys to the top of the file"
         )
-    session = _expand(reader, dict(entries[0]), top, (top,), sources, "sessions[0]",
+    session = _expand(reader, dict(entries[0]), top, (top,), sources, shared_settings, "sessions[0]",
                       allow_path_placeholders)
     rest = {key: value for key, value in config.items() if key != SESSIONS_KEY}
-    return LoadedSession(session=session, sources=sources, wrapped=True, rest=rest)
+    return LoadedSession(session=session, sources=sources, wrapped=True, rest=rest,
+                         shared_settings=shared_settings)
+
+
+def shared_settings_problem(source: ConfigSource) -> str:
+    """Why `source` (in `LoadedSession.shared_settings`) stops a launch."""
+    return (f"{source.path} sets {SESSION_CONFIG_KEY}, and {source.included_by} includes it; session settings "
+            f"belong to each session, not a shared file. Move them into the sessions that include it")
 
 
 def load_config(path: str | os.PathLike, *, reader: ConfigReader | None = None) -> LoadedConfig:
@@ -302,8 +315,9 @@ def _read_mapping(reader, path, chain, *, what, allow_path_placeholders) -> tupl
     return loaded, hashlib.sha256(raw).hexdigest()
 
 
-def _expand(reader, entry, file, chain, sources, where, allow_path_placeholders) -> dict:
-    """`entry` with its includes merged under it."""
+def _expand(reader, entry, file, chain, sources, shared_settings, where, allow_path_placeholders) -> dict:
+    """`entry` with its includes merged under it; each included file whose
+    `session_config` reaches it added to `shared_settings`."""
     includes = entry.pop(INCLUDES_KEY, None)
     if includes is None:
         return entry
@@ -327,11 +341,16 @@ def _expand(reader, entry, file, chain, sources, where, allow_path_placeholders)
                 f"{path}: an included file is a fragment of a session and "
                 "cannot have 'sessions'", chain,
             ))
-        sources.append(ConfigSource(path, digest, file, components))
-        expanded = _expand(reader, fragment, path, (*chain, path), sources, "(fragment)",
+        source = ConfigSource(path, digest, file, components)
+        sources.append(source)
+        before = len(shared_settings)
+        if SESSION_CONFIG_KEY in fragment:
+            shared_settings.append(source)
+        expanded = _expand(reader, fragment, path, (*chain, path), sources, shared_settings, "(fragment)",
                            allow_path_placeholders)
-        if components is not None:
+        if components is not None:     # taking only components: none of its settings
             expanded = _taken(expanded, components, name, file, chain)
+            del shared_settings[before:]
         layers.append((path, expanded))
     merged = _merge_fragments(layers, file)
     return _overlay(merged, entry)

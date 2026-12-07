@@ -24,6 +24,7 @@ import yaml
 from packaging.utils import canonicalize_name
 
 from naavik.config_files import (
+    SESSION_CONFIG_KEY,
     SESSIONS_KEY,
     ConfigFileError,
     RepositoryFiles,
@@ -33,6 +34,7 @@ from naavik.config_files import (
     load_session,
     path_placeholders,
     read_yaml,
+    shared_settings_problem,
 )
 from naavik.launcher import (
     CHOOSE_CHECKPOINT_AT_START,
@@ -816,6 +818,8 @@ def _training_config(path, repository, sha, problems, earlier_form, where="base.
         return {}, {}
     if loaded.wrapped:
         earlier_form.append(loaded.unwrap_advice(path))
+    for source in loaded.shared_settings:
+        problems.add(shared_settings_problem(source), at=Location(file=source.path, path=(SESSION_CONFIG_KEY,)))
     session = loaded.session
     session_config = session.get("session_config")
     if not isinstance(session_config, dict) or not isinstance(

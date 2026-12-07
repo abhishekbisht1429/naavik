@@ -6257,6 +6257,14 @@
             },
             "type": "array",
             "title": "Problems"
+          },
+          "launch_problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Launch Problems",
+            "default": []
           }
         },
         "type": "object",
@@ -6267,7 +6275,8 @@
           "sources",
           "session",
           "components",
-          "problems"
+          "problems",
+          "launch_problems"
         ],
         "title": "ConfigView",
         "description": "A session file: its text as written, its content's hash (what a save\nover it expects), the files it is built from, and the session they make\nas a tree."
@@ -10165,6 +10174,26 @@
         ],
         "title": "MissionStatus"
       },
+      "MoveSessionSettingsIntoSessionsView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "move_session_settings_into_sessions",
+            "title": "Kind"
+          },
+          "file": {
+            "type": "string",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "file"
+        ],
+        "title": "MoveSessionSettingsIntoSessionsView",
+        "description": "Move the `session_config` a shared file sets, by its path from the\nrepository's root, into every session that gets it from there\n(`session_edit.MoveSessionSettingsIntoSessions`); saved on its own."
+      },
       "NewCampaign": {
         "properties": {
           "name": {
@@ -11412,6 +11441,14 @@
             "type": "array",
             "title": "Problems"
           },
+          "launch_problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Launch Problems",
+            "default": []
+          },
           "conflict": {
             "type": "boolean",
             "title": "Conflict"
@@ -11422,6 +11459,7 @@
           "session",
           "components",
           "problems",
+          "launch_problems",
           "conflict"
         ],
         "title": "ResolvedView",
@@ -12477,6 +12515,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/StopTakingComponentView"
+                },
+                {
+                  "$ref": "#/components/schemas/MoveSessionSettingsIntoSessionsView"
                 }
               ]
             },

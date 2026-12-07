@@ -31,6 +31,7 @@ from naavik.config_files.loading import (
     INCLUDE_COMPONENTS_KEY,
     INCLUDE_FILE_KEY,
     INCLUDES_KEY,
+    SESSION_CONFIG_KEY,
     SESSIONS_KEY,
     ConfigFileError,
     ConfigReader,
@@ -38,6 +39,7 @@ from naavik.config_files.loading import (
     LocalFiles,
     load_session,
     read_yaml,
+    shared_settings_problem,
     taken_entries,
 )
 from naavik.launcher import framework
@@ -256,12 +258,15 @@ class Origin:
 @dataclass(frozen=True)
 class ResolvedEdit:
     """The session an edit makes, each leaf's origin, the base's scalars as
-    written, and the problems (an empty tuple: the edit applies)."""
+    written, and the problems (an empty tuple: the edit applies).
+    `launch_problems`: what stops the session it makes from launching but
+    not the edit (an included file that sets `session_config`)."""
 
     session: dict
     origins: dict[Path, Origin]
     texts: dict[Path, ScalarText]
     problems: tuple[Problem, ...] = field(default=())
+    launch_problems: tuple[Problem, ...] = field(default=())
 
     @property
     def conflict(self) -> bool:
@@ -366,7 +371,11 @@ def resolve(edit: ConfigEdit, *, reader: ConfigReader | None = None,
         check_no_interpolation(session, "the edited session", allow_path_placeholders=True)
     except ConfigFileError as error:
         problems.append(Problem(str(error), ProblemKind.INVALID_VALUE))
-    return ResolvedEdit(session, origins, texts, tuple(problems))
+    launch_problems = tuple(
+        Problem(shared_settings_problem(source), ProblemKind.INVALID_VALUE,
+                Location(file=source.path, path=(SESSION_CONFIG_KEY,)))
+        for source in loaded.shared_settings)
+    return ResolvedEdit(session, origins, texts, tuple(problems), launch_problems)
 
 
 def _conflicts(started: tuple[ConfigSource, ...], now: list[ConfigSource]):
@@ -877,8 +886,12 @@ def narrowed_includes(includes: Any, file: str, component: str, path: Path,
             retained = taken_entries(given, others)
             extra = [leaf for leaf in _leaves(given) if leaf[:len(path)] != tuple(path) and not _has(retained, leaf)]
             if extra:
-                names = ", ".join(sorted({str(leaf[0]) for leaf in extra if leaf}))
-                raise ValueError(f"{name} gives {names} besides components, which an include "
+                keys = sorted({str(leaf[0]) for leaf in extra if leaf})
+                if SESSION_CONFIG_KEY in keys:
+                    raise ValueError(f"{name} sets {SESSION_CONFIG_KEY}, and session settings belong to each "
+                                     f"session, not a shared file. Move them into the sessions that include it, "
+                                     f"then remove {component}")
+                raise ValueError(f"{name} gives {', '.join(keys)} besides components, which an include "
                                  f"taking some of its components cannot keep; keep {component} in this session instead")
         replacements.append((item, {INCLUDE_FILE_KEY: name, INCLUDE_COMPONENTS_KEY: others} if others else None))
     return replacements

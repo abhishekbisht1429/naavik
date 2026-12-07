@@ -159,3 +159,24 @@ def test_a_component_whose_shared_file_gives_more_than_components_is_refused_as_
     assert planned.status_code == 200, planned.text
     assert not planned.json()["saveable"]
     assert any("role_bindings" in problem["message"] for problem in planned.json()["problems"])
+
+
+def test_session_settings_in_a_shared_file_stop_a_launch_until_moved_into_the_sessions(api, repository):
+    (repository / "shared-components/common.yaml").write_text(
+        SETTINGS + "resources: {tensorboard: {serve: false}}\n")
+    for name in ("a", "b"):
+        (repository / "configs" / f"{name}.yaml").write_text("includes: [../shared-components/common.yaml]\n")
+
+    read = api.get("/api/v1/configs/configs/a.yaml").json()
+    moved = api.post("/api/v1/session-edits", json={**_started(api, "configs/a.yaml"), "changes": [
+        {"kind": "move_session_settings_into_sessions", "file": "shared-components/common.yaml"}]})
+    after = {name: api.get(f"/api/v1/configs/configs/{name}.yaml").json() for name in ("a", "b")}
+
+    assert read["problems"] == []
+    assert [problem["location"] for problem in read["launch_problems"]] == [
+        {"file": "shared-components/common.yaml", "path": ["session_config"]}]
+    assert moved.status_code == 201, moved.text
+    assert {item["path"] for item in moved.json()} == {
+        "configs/a.yaml", "configs/b.yaml", "shared-components/common.yaml"}
+    assert "session_config" not in yaml.safe_load((repository / "shared-components/common.yaml").read_text())
+    assert all(view["launch_problems"] == [] for view in after.values())

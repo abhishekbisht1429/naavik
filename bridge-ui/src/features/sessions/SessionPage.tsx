@@ -65,6 +65,8 @@ type EditSnapshot = {
   scopes: Record<string, Scope>;
   moves: Move[];
   includes: PendingInclude[];
+  /** The shared file whose session settings move into the sessions (saved on its own); null: none. */
+  settingsFrom: string | null;
   addedFor: Record<string, string>;
   layout: string | null;
 };
@@ -325,12 +327,17 @@ function Review({
   onUndoMove,
   includes = [],
   onUndoInclude,
+  settingsFrom = null,
+  onUndoSettings,
 }: {
   overrides: Override[];
   moves: Move[];
   /** Shared files the session is about to include (all of each, or some of its components). */
   includes?: PendingInclude[];
   onUndoInclude?: (item: PendingInclude) => void;
+  /** The shared file whose session settings move into every session taking them from it. */
+  settingsFrom?: string | null;
+  onUndoSettings?: () => void;
   scopes: Record<string, Scope>;
   plan: Model<"SessionEditPlanView"> | undefined;
   waiting: boolean;
@@ -399,6 +406,21 @@ function Review({
             </Group>
           </List.Item>
         ))}
+        {settingsFrom && (
+          <List.Item>
+            <Group gap={6} wrap="nowrap" justify="space-between">
+              <Text size="sm">
+                session settings moved out of <Code>{settingsFrom}</Code>
+                <Text span size="xs" c="dimmed">
+                  {" "}· {(plan?.placed[0]?.shared_with.length ?? 0) + 1} sessions
+                </Text>
+              </Text>
+              <Button size="compact-xs" variant="subtle" onClick={onUndoSettings} aria-label="Undo moving the session settings">
+                undo
+              </Button>
+            </Group>
+          </List.Item>
+        )}
       </List>
       {refused && (
         <Alert color="red" title="Could not check this edit">
@@ -473,6 +495,7 @@ interface SavedEdit {
   scopes: Record<string, Scope>;
   moves: Move[];
   includes: PendingInclude[];
+  settingsFrom: string | null;
 }
 
 function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Promise<{ isError: boolean }>; focus?: string }) {
@@ -482,6 +505,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   const [moves, setMoves] = useState<Move[]>([]);
   // Shared component files the session is about to include (paths from the repository's root).
   const [includes, setIncludes] = useState<PendingInclude[]>([]);
+  const [settingsFrom, setSettingsFrom] = useState<string | null>(null);
   const [addedFor, setAddedFor] = useState<Record<string, string>>({});
   const [history, setHistory] = useState<{ past: EditSnapshot[]; future: EditSnapshot[] }>({ past: [], future: [] });
   const [canvasRevision, setCanvasRevision] = useState(0);
@@ -489,12 +513,12 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   // `from`: the view it was saved from, which the edit's requests keep until then (none asked again).
   const [reloading, setReloading] = useState<{ saved: SavedEdit; from: ConfigView; failed: boolean } | null>(null);
   // The edit as it is now, read once a save's reload ends (what was changed meanwhile is kept).
-  const latest = useRef<SavedEdit>({ overrides, scopes, moves, includes });
-  latest.current = { overrides, scopes, moves, includes };
+  const latest = useRef<SavedEdit>({ overrides, scopes, moves, includes, settingsFrom });
+  latest.current = { overrides, scopes, moves, includes, settingsFrom };
   const checkpointQueued = useRef(false);
   const layoutKey = `naavik.canvas.v1:${view.path}`;
   const snapshot = (layout = localStorage.getItem(layoutKey)): EditSnapshot =>
-    ({ overrides, scopes, moves, includes, addedFor, layout });
+    ({ overrides, scopes, moves, includes, settingsFrom, addedFor, layout });
   /** A click can change several fields; record its prior state only once. */
   const checkpoint = (layout?: string | null) => {
     if (checkpointQueued.current) return;
@@ -508,6 +532,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     setScopes(saved.scopes);
     setMoves(saved.moves);
     setIncludes(saved.includes);
+    setSettingsFrom(saved.settingsFrom);
     setAddedFor(saved.addedFor);
     if (saved.layout === null) localStorage.removeItem(layoutKey);
     else localStorage.setItem(layoutKey, saved.layout);
@@ -572,9 +597,10 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       // The overrides first: a placed change's index is its override's.
       changes: [...overrides.map((override) => ({ override, scope: scopeOf(scopes, override.path) })), ...moves,
         ...includes.map((item) => (typeof item === "string" ? { kind: "include_shared" as const, file: item }
-          : { kind: "include_shared" as const, ...item }))],
+          : { kind: "include_shared" as const, ...item })),
+        ...(settingsFrom ? [{ kind: "move_session_settings_into_sessions" as const, file: settingsFrom }] : [])],
     }),
-    [view, sources, overrides, scopes, moves, includes],
+    [view, sources, overrides, scopes, moves, includes, settingsFrom],
   );
   const settledEdit = useDebounced(edit, PLAN_AFTER_MS);
   const settledRequest = useDebounced(request, PLAN_AFTER_MS);
@@ -677,13 +703,14 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     },
   };
   const onUndoMove = (entry: string) => { checkpoint(); setMoves((items) => items.filter((item) => item.entry !== entry)); };
-  const pending = overrides.length + moves.length + includes.length;
+  const pending = overrides.length + moves.length + includes.length + (settingsFrom ? 1 : 0);
   const discard = () => {
     checkpoint();
     setOverrides([]);
     setScopes({});
     setMoves([]);
     setIncludes([]);
+    setSettingsFrom(null);
   };
   /** Read the saved session again, its view and graph together; then take what `saved` wrote out of the
    * edit. Until then the edit stays drawn; a failed read keeps it, to be read again. */
@@ -705,11 +732,12 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       saved.scopes[entry] !== scope || left.some((item) => under(item.path, entry)))));
     setMoves(now.moves.filter((item) => !saved.moves.includes(item)));
     setIncludes(now.includes.filter((file) => !saved.includes.includes(file)));
+    setSettingsFrom(now.settingsFrom === saved.settingsFrom ? null : now.settingsFrom);
     setHistory({ past: [], future: [] });
     setReloading(null);
   };
   const onSave = () => {
-    const saved = { overrides, scopes, moves, includes };
+    const saved = { overrides, scopes, moves, includes, settingsFrom };
     // Saved whatever the checks say: a session may be finished later.
     save.mutate({ ...request, allow_invalid_sessions: true }, { onSuccess: () => void reload(saved, view) });
   };
@@ -726,7 +754,9 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     const planned = !editing ? graph.data : drawnGraph === edited.data ? drawnGraph : undefined;
     const found = componentProblems(current.components, planned?.nodes ?? [], resolved.data?.problems ?? []);
     // What is no one component's (session_config, a session-wide binding, a name nothing is registered under): the settings'.
-    if (planned?.problems.length) found.set(SETTINGS, planned.problems);
+    // Session settings a shared file sets: the session's own, so launching waits for them too.
+    const settings = [...(planned?.problems ?? []), ...current.launch_problems.map((problem) => problem.message)];
+    if (settings.length) found.set(SETTINGS, settings);
     for (const item of notDrawn) {
       if (found.has(item.instance)) continue;
       found.set(item.instance, [catalog.components.has(item.component)
@@ -809,7 +839,28 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
         onUndoMove={onUndoMove}
         includes={includes}
         onUndoInclude={(undone) => { checkpoint(); setIncludes((items) => items.filter((item) => item !== undone)); }}
+        settingsFrom={settingsFrom}
+        onUndoSettings={() => { checkpoint(); setSettingsFrom(null); }}
       />
+  );
+  // Shared files that set this session's settings (the problem's file): each moved into the sessions in one save.
+  const settingsShared = [...new Set(view.launch_problems.flatMap((problem) => problem.location?.file ? [problem.location.file] : []))];
+  const sharedSettings = settingsFrom || settingsShared.length === 0 ? null : (
+    <Alert color="orange" title="Session settings in a shared file" aria-label="Session settings in a shared file">
+      <Stack gap="xs">
+        {settingsShared.map((file) => (
+          <Stack key={file} gap={4}>
+            <Text size="sm">
+              <Code>{file}</Code> sets <Code>session_config</Code>. Session settings belong to each session, so
+              this session cannot launch until they move into the sessions that include it.
+            </Text>
+            <Button size="xs" variant="light" onClick={() => { checkpoint(); setSettingsFrom(file); }}>
+              Move session settings into the sessions
+            </Button>
+          </Stack>
+        ))}
+      </Stack>
+    </Alert>
   );
   const problems = [...(planned.data?.problems ?? []), ...(planned.error?.problems ?? [])];
   // An edit not saved yet: leaving the page, or closing its tab, asks first.
@@ -940,8 +991,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
                 if (removed) apply(removal(view.session, current.session, current.components, removed));
               }
             }} /></div>
-          {review && changesOpen && <Paper component="section" aria-label="Changes" withBorder p="sm"
-            style={{ width: 340, overflowY: "auto", flexShrink: 0 }}>{review}</Paper>}
+          {(review || sharedSettings) && changesOpen && <Paper component="section" aria-label="Changes" withBorder p="sm"
+            style={{ width: 340, overflowY: "auto", flexShrink: 0 }}><Stack gap="sm">{sharedSettings}{review}</Stack></Paper>}
           </Group>
         </Suspense>
       )}

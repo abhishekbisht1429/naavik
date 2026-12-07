@@ -7,6 +7,7 @@ import subprocess
 import time
 
 import pytest
+import yaml
 
 pytest.importorskip("fastapi")
 
@@ -138,3 +139,22 @@ def test_launch_preview_uses_whole_and_selective_draft_includes(bridge):
     assert draft.json()["problems"] == explicit.json()["problems"] == []
     assert [step for step in draft.json()["would_do"] if step.startswith("run/")] == [
         step for step in explicit.json()["would_do"] if step.startswith("run/")]
+
+
+def test_a_session_whose_settings_come_from_a_shared_file_does_not_launch(bridge):
+    api, root = bridge
+    (root / "shared-components").mkdir(exist_ok=True)
+    (root / "shared-components/common.yaml").write_text("session_config: {max_iterations: 3}\n")
+    base = root / BASE
+    written = yaml.safe_load(base.read_text())
+    written["sessions"][0]["includes"] = ["../../shared-components/common.yaml"]
+    base.write_text(yaml.safe_dump(written))
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(root), "commit", "-qm", "shared settings"], check=True)
+
+    checked = api.post("/api/v1/configs/check", json=launch_request(api, ITERATIONS)).json()
+    prepared = api.post("/api/v1/operations/launch/prepare", json=launch_request(api, ITERATIONS))
+
+    assert checked["would_do"] == []
+    assert any("common.yaml sets session_config" in problem["message"] for problem in checked["problems"])
+    assert prepared.status_code >= 400

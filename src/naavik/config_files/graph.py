@@ -45,6 +45,7 @@ from naavik.config_files.loading import (
     INCLUDE_COMPONENTS_KEY,
     INCLUDE_FILE_KEY,
     INCLUDES_KEY,
+    SESSION_CONFIG_KEY,
     SESSIONS_KEY,
     ConfigFileError,
     ConfigReader,
@@ -67,8 +68,6 @@ OTHER = "other"
 #: A file named by another, not there.
 MISSING = "missing"
 
-#: The key whose presence at a file's top makes it a session.
-SESSION_CONFIG_KEY = "session_config"
 CONFIG_SUFFIXES = (".yaml", ".yml")
 
 

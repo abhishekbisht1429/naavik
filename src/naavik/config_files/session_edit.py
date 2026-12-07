@@ -19,6 +19,9 @@ into a new fragment in its campaign's or the repository's
 (all of it, or only some of its components), and `StopTakingComponent`
 writes a component the session takes from a shared file into its own file,
 the session taking the file's other components only.
+`MoveSessionSettingsIntoSessions` moves the `session_config` a shared file
+sets (session settings belong to each session) into the own file of every
+session that gets it from there.
 
 `plan_session_edit` says what saving would write (`would_write`, by file),
 whom each change reaches (`shared_with`) and what every affected session's
@@ -28,6 +31,7 @@ of the plan or none.
 
 from __future__ import annotations
 
+import hashlib
 import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -176,8 +180,30 @@ class StopTakingComponent:
         return _from_mapping(cls, cls.KIND, data, ("entry",))
 
 
+@dataclass(frozen=True)
+class MoveSessionSettingsIntoSessions:
+    """Move the `session_config` the shared file `file` (its path from the
+    repository's root) sets into the own file of every session that gets
+    it from there, each as it gets its settings now; `file` no longer sets
+    any. No session's value changes. Refused unless the edited session gets
+    its settings from `file`, and alongside other changes (save it on its
+    own)."""
+
+    KIND = "move_session_settings_into_sessions"
+
+    file: str
+
+    def to_mapping(self) -> dict:
+        return {"kind": self.KIND, "file": self.file}
+
+    @classmethod
+    def from_mapping(cls, data: Mapping) -> MoveSessionSettingsIntoSessions:
+        return _from_mapping(cls, cls.KIND, data, ("file",))
+
+
 #: A change of a session edit.
-AnySessionChange = SessionChange | ShareComponent | KeepInThisSession | IncludeShared | StopTakingComponent
+AnySessionChange = (SessionChange | ShareComponent | KeepInThisSession | IncludeShared | StopTakingComponent
+                    | MoveSessionSettingsIntoSessions)
 
 
 @dataclass(frozen=True)
@@ -228,6 +254,9 @@ class SessionEditPlan:
     would_write: dict[str, bytes]
     problems: tuple[Problem, ...] = ()
     checks: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    #: Each file it rewrites that the edit did not start from (another
+    #: session's), by the content hash it was planned against.
+    planned_sha256: dict[str, str] = field(default_factory=dict)
 
     @property
     def saveable(self) -> bool:
@@ -273,6 +302,15 @@ def plan_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None
     if problems:            # a file changed since the edit started
         return SessionEditPlan(edit, (), {}, tuple(problems))
     graph = _Repository(root, REPOSITORY_KINDS if kinds is None else kinds, reader)
+
+    if any(isinstance(change, MoveSessionSettingsIntoSessions) for change in edit.changes):
+        try:
+            placed_settings, would_write, planned = _session_settings_moved(edit, graph, reader)
+        except _Refused as refused:
+            return SessionEditPlan(edit, (), {}, (refused.problem,))
+        affected = _affected_sessions(edit, would_write, graph)
+        checks = _checks(affected, would_write, reader, check_sessions) if check else {}
+        return SessionEditPlan(edit, (placed_settings,), would_write, (), checks, planned)
 
     placed: list[PlacedChange] = []
     moves: list[_Move] = []
@@ -330,7 +368,7 @@ def save_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None
         raise PlanError(list(plan.problems) + [
             Problem(f"{session}: {message}", ProblemKind.INVALID_VALUE, Location(file=session))
             for session, messages in plan.checks.items() for message in messages])
-    hashes = {source.path: source.sha256 for source in edit.sources}
+    hashes = {**plan.planned_sha256, **{source.path: source.sha256 for source in edit.sources}}
     # A file the edit did not start from is new (a shared fragment): it must
     # not exist, and the folders it needs are made, then removed on failure.
     made: list[str] = []
@@ -535,6 +573,73 @@ def _makes_the_edited_session(edit: SessionEdit, would_write: Mapping[str, bytes
         return [Problem("the files to write would not make the edited session (a value this "
                         "session sets itself hides a shared change); nothing was written")]
     return []
+
+
+def _session_settings_moved(edit: SessionEdit, graph, reader) -> tuple[PlacedChange, dict[str, bytes], dict[str, str]]:
+    """What a `MoveSessionSettingsIntoSessions` (the edit's only change)
+    writes: the shared file without its `session_config`, and each session
+    getting its settings from there with them in its own file. Refused
+    (`_Refused`) when it cannot, or would change a session's values."""
+    from naavik.config_files import writing
+    from naavik.config_files.edits import _leaves
+    from naavik.config_files.loading import SESSION_CONFIG_KEY, SESSIONS_KEY
+
+    index = next(index for index, change in enumerate(edit.changes)
+                 if isinstance(change, MoveSessionSettingsIntoSessions))
+    change = edit.changes[index]
+    where = Location(path=("changes", Item(index)))
+
+    def refused(message: str) -> _Refused:
+        return _Refused(Problem(f"changes[{index}]: {message}", ProblemKind.INVALID_VALUE, where))
+
+    if len(edit.changes) > 1:
+        raise refused("moving session settings into the sessions is saved on its own; "
+                      "save the other changes before or after it")
+    parts = change.file.split("/")
+    if change.file.startswith("/") or any(part in ("", ".", "..") for part in parts):
+        raise refused(f"a shared file is named by its path from the repository's root, with '/' between "
+                      f"folders; got {change.file!r}")
+    target = os.path.realpath(os.path.join(graph.root, *parts))
+
+    def gives_settings(loaded) -> bool:
+        return any(os.path.realpath(source.path) == target for source in loaded.shared_settings)
+
+    edited = load_session(edit.session_file, reader=reader, allow_path_placeholders=True)
+    if not gives_settings(edited):
+        raise refused(f"{change.file}: this session does not get its {SESSION_CONFIG_KEY} from it")
+    sessions = dict.fromkeys([edit.session_file, *graph.affected_by(target, (SESSION,))])
+    would_write: dict[str, bytes] = {}
+    before: dict[str, dict] = {}
+    for session in sessions:
+        loaded = edited if session == edit.session_file else load_session(
+            session, reader=reader, allow_path_placeholders=True)
+        if not gives_settings(loaded):
+            continue
+        writer, document = writing.round_trip((reader.read(session) or b"").decode("utf-8"))
+        own = document[SESSIONS_KEY][0] if loaded.wrapped else document
+        settings = {SESSION_CONFIG_KEY: loaded.session[SESSION_CONFIG_KEY]}
+        for leaf in _leaves(settings):
+            writing.set_in(own, leaf, settings)
+        would_write[session] = writing.dumped(writer, document)
+        before[session] = loaded.session
+    shared = next(source.path for source in edited.shared_settings if os.path.realpath(source.path) == target)
+    writer, document = writing.round_trip((reader.read(shared) or b"").decode("utf-8"))
+    del document[SESSION_CONFIG_KEY]
+    would_write[shared] = writing.dumped(writer, document)
+
+    pending = PendingFiles(reader, would_write)
+    for session, values in before.items():
+        try:
+            after = load_session(session, reader=pending, allow_path_placeholders=True)
+        except ConfigFileError as error:
+            raise refused(f"{session} would not load: {error}") from None
+        if after.session != values or gives_settings(after):
+            raise refused(f"{session} would not get the same settings from its own file; nothing was written")
+    shared_with = tuple(session for session in before if session != edit.session_file)
+    started = {source.path for source in edit.sources}
+    planned = {file: hashlib.sha256(reader.read(file) or b"").hexdigest()
+               for file in would_write if file not in started}
+    return PlacedChange(index, change, shared, shared_with), would_write, planned
 
 
 def _include_item(file: str, components: Sequence[str] | None) -> Any:

@@ -302,6 +302,15 @@ class StopTakingComponentView(ApiModel):
     entry: str
 
 
+class MoveSessionSettingsIntoSessionsView(ApiModel):
+    """Move the `session_config` a shared file sets, by its path from the
+    repository's root, into every session that gets it from there
+    (`session_edit.MoveSessionSettingsIntoSessions`); saved on its own."""
+
+    kind: Literal["move_session_settings_into_sessions"]
+    file: str
+
+
 def _change_kind(value: Any) -> str:
     kind = value.get("kind") if isinstance(value, dict) else getattr(value, "kind", None)
     return kind or "override"
@@ -313,7 +322,8 @@ AnySessionChangeView = Annotated[
     | Annotated[ShareComponentView, Tag("share_component")]
     | Annotated[KeepInThisSessionView, Tag("keep_in_this_session")]
     | Annotated[IncludeSharedView, Tag("include_shared")]
-    | Annotated[StopTakingComponentView, Tag("stop_taking_component")],
+    | Annotated[StopTakingComponentView, Tag("stop_taking_component")]
+    | Annotated[MoveSessionSettingsIntoSessionsView, Tag("move_session_settings_into_sessions")],
     Discriminator(_change_kind)]
 
 
@@ -346,6 +356,8 @@ class SessionEditRequest(ApiModel):
                 changes.append(session_edit.IncludeShared.from_mapping(change.model_dump(exclude_none=True)))
             elif isinstance(change, StopTakingComponentView):
                 changes.append(session_edit.StopTakingComponent.from_mapping(change.model_dump()))
+            elif isinstance(change, MoveSessionSettingsIntoSessionsView):
+                changes.append(session_edit.MoveSessionSettingsIntoSessions.from_mapping(change.model_dump()))
             else:
                 changes.append(session_edit.KeepInThisSession.from_mapping(change.model_dump()))
         return session_edit.SessionEdit(str(file), sources, tuple(changes))
