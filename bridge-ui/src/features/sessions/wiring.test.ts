@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { Catalog } from "../configs/catalog";
 import type { ConfigNode, SessionComponent } from "../configs/session";
-import { automaticFiller, bindRole, categoryOf, describePin, fits, removal, unwire, wire, wiringOf } from "./wiring";
+import { automaticFiller, bindRole, categoryOf, describePin, fits, removal, rolesUsedIn, unwire, wire, wiringOf } from "./wiring";
 
 const text = (value: string) => ({ kind: "scalar" as const, text: value, tag: "str", origin: null });
 const mapping = (entries: [string, ConfigNode][]): ConfigNode => ({ kind: "mapping", entries: entries.map(([key, node]) => ({ key, node })) });
@@ -83,4 +83,17 @@ test("a dependency left automatic is its role's, else the instance of its name's
   expect(automaticFiller({ name: "data", local: true }, "other", instances)).toBe("data");
   expect(automaticFiller({ name: "data", local: false }, null, instances)).toBe("data");
   expect(automaticFiller({ name: "model", local: false }, undefined, instances)).toBeNull();
+});
+
+test("a role is used as the session's graph uses it: a dependency of its name its consumer does not wire itself", () => {
+  // Bound, but no dependency the catalog knows asks for it (a local one, or one of a component it does not know).
+  const session = mapping([["role_bindings", mapping([["teacher", text("cifar")]])]]);
+  const teacher = wiringOf(COMPONENTS, session, CATALOG).roles.find((role) => role.name === "teacher");
+  expect(teacher).toMatchObject({ name: "teacher", used: false });
+  const asked = { kind: "requires", source: "data_manager", target: "cifar", asked: "teacher" };
+
+  expect(rolesUsedIn([teacher!], { edges: [asked], consumer_bindings: [] })).toEqual([{ ...teacher, used: true }]);
+  // The consumer wires the name itself: the role is not what fills it.
+  expect(rolesUsedIn([teacher!], { edges: [asked], consumer_bindings: [{ consumer: "data_manager", role: "teacher" }] })).toEqual([teacher]);
+  expect(rolesUsedIn([teacher!], { edges: [{ ...asked, kind: "reads" }], consumer_bindings: [] })).toEqual([teacher]);
 });

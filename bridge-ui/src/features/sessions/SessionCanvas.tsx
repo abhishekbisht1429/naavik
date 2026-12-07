@@ -216,24 +216,49 @@ function Pins({ node }: { node: CanvasNode }) {
 const alongSide = (point: { side: Side; x: number; y: number }): CSSProperties =>
   point.side === "left" || point.side === "right" ? { top: point.y } : { left: point.x };
 
-/** A role's title and its selector. */
-function RoleSelector({ role, category, filler, onOpen }: {
-  role: string; category: Category; filler: string | null;
-  /** A role nothing fills: its title opens it (what it is, what may fill it). */
+/** A role's band across the top of the card filling it (or of its box,
+ * when nothing does): the role, and whether the session uses it. */
+function RoleBand({ role, filler, onOpen }: {
+  role: string; filler: string | null;
+  /** A role nothing fills: its band opens it (what it is, what may fill it). */
   onOpen?: () => void;
 }) {
+  const title = useRoleTitle(role, filler);
+  if (!title) return null;
+  return (
+    <div className="nodrag" onClick={(event) => event.stopPropagation()}
+      style={{ margin: "-6px calc(-1 * var(--mantine-spacing-xs)) 0", padding: "1px var(--mantine-spacing-xs)",
+        background: title.background, borderRadius: "var(--mantine-radius-sm) var(--mantine-radius-sm) 0 0" }}>
+      {onOpen ? <UnstyledButton aria-label={`Open role ${role}`} onClick={onOpen} w="100%">{title.text}</UnstyledButton> : title.text}
+    </div>
+  );
+}
+
+/** A role's title, filled in its colour (dimmer when the session does not
+ * use it): the role, whether it is used, and whether it is filled by name. */
+function useRoleTitle(role: string, filler: string | null) {
   const context = useContext(WiringContext);
   if (!context) return null;
   const object = context.wiring.roles.find((item) => item.name === role);
+  const unused = object !== undefined && !object.used;
+  return {
+    background: unused ? `color-mix(in srgb, ${ROLE_COLOUR} 45%, var(--mantine-color-dimmed))` : ROLE_COLOUR,
+    text: (
+      <Text size="xs" fw={700} c="var(--mantine-color-body)" data-role-title={unused ? "unused" : "used"}
+        style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+        role · {role}{unused ? " · not used" : ""}{object && !object.bound && filler ? " · by name" : ""}
+      </Text>
+    ),
+  };
+}
+
+/** What fills a role, chosen. */
+function RoleSelector({ role, category, filler }: { role: string; category: Category; filler: string | null }) {
+  const context = useContext(WiringContext);
+  if (!context) return null;
   const current = filler ? `instance:${filler}` : null;
-  const title = (
-    <Text size="xs" fw={700} c="cyan" style={{ whiteSpace: "nowrap" }}>
-      role · {role}{object && !object.used ? " · not used" : ""}{object && !object.bound && filler ? " · by name" : ""}
-    </Text>
-  );
   return (
     <Stack gap={2} className="nodrag" onClick={(event) => event.stopPropagation()}>
-      {onOpen ? <UnstyledButton aria-label={`Open role ${role}`} onClick={onOpen}>{title}</UnstyledButton> : title}
       <Select size="xs" aria-label={`Fill the role ${role}`} placeholder="choose what fills it" value={current}
         data={groupedChoices(context.choices(category), current, filler)} searchable comboboxProps={{ withinPortal: true }}
         onChange={(value) => value && value !== current && context.onChoose(role, value)} />
@@ -439,12 +464,13 @@ function Box({ data }: NodeProps<Node<Data>>) {
         w={node.width - cut}
         h={node.height}
         ml={cut}
-        justify={node.marker ? "center" : undefined}
+        justify={node.marker && !node.role ? "center" : undefined}
         px="xs"
         py={6}
         style={{ ...look, ...(node.marker ? { borderLeft: "none", borderRadius: "0 var(--mantine-radius-sm) var(--mantine-radius-sm) 0" }
           : { borderRadius: "var(--mantine-radius-sm)" }) }}
       >
+        {node.role && <RoleBand role={node.role} filler={filler} onOpen={unfilledRole ? () => onOpen(node) : undefined} />}
         {!unfilledRole && (
           <UnstyledButton
             aria-label={`Open ${node.label}`}
@@ -464,8 +490,7 @@ function Box({ data }: NodeProps<Node<Data>>) {
             </Stack>
           </UnstyledButton>
         )}
-        {node.role && <RoleSelector role={node.role} category={(unfilledRole ? node.component : categoryOfNode(node)) as Category} filler={filler}
-          onOpen={unfilledRole ? () => onOpen(node) : undefined} />}
+        {node.role && <RoleSelector role={node.role} category={(unfilledRole ? node.component : categoryOfNode(node)) as Category} filler={filler} />}
       </Stack>
     </>
   );
@@ -523,10 +548,11 @@ const BAR = { background: FILL.hook, borderBottom: "1px solid var(--edge-hook)",
 /** A hook role's selector in its frame's title, on one line. */
 function FrameRole({ role, filler }: { role: string; filler: string }) {
   const context = useContext(WiringContext);
-  if (!context) return null;
+  const title = useRoleTitle(role, filler);
+  if (!context || !title) return null;
   return (
     <Group gap={4} wrap="nowrap" className="nodrag" onClick={(event) => event.stopPropagation()}>
-      <Text size="xs" fw={700} c="cyan" style={{ whiteSpace: "nowrap" }}>role · {role}</Text>
+      <div style={{ background: title.background, padding: "1px 6px", borderRadius: "var(--mantine-radius-sm)" }}>{title.text}</div>
       <Select size="xs" w={170} aria-label={`Fill the role ${role}`} value={`instance:${filler}`}
         data={groupedChoices(context.choices("hook"), `instance:${filler}`, filler)} searchable comboboxProps={{ withinPortal: true }}
         onChange={(value) => value && value !== `instance:${filler}` && context.onChoose(role, value)} />
@@ -739,7 +765,7 @@ const INSET = { side: 10, top: 30 };
  * frame, which is dragged as one. */
 const fixed = (node: CanvasNode) =>
   node.kind === "step" || node.kind === "run-order" ||
-  (node.parent !== undefined && (node.kind === "panel" || !node.parent.startsWith("panel-")));
+  (node.parent !== undefined && node.kind !== "panel" && !node.parent.startsWith("panel-"));
 
 /** Where `added`, a dependency just added for `consumer`, is drawn (in its
  * parent, as `Placed`): above the outermost frame or area round the

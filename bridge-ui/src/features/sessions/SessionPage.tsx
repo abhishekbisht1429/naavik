@@ -32,7 +32,7 @@ import { InsertPicker, type SharedFiles } from "./InsertPicker";
 import { PinDialog } from "./PinDialog";
 import { RoleDialog } from "./RoleDialog";
 import type { CanvasWiring, FillerChoice } from "./SessionCanvas";
-import { bindRole, type Category, categoryOf, type Changes, insertion, type Pin, removal, wire, wiringOf, unwire } from "./wiring";
+import { bindRole, type Category, categoryOf, type Changes, insertion, type Pin, removal, rolesUsedIn, wire, wiringOf, unwire } from "./wiring";
 import { FILE_QUERIES } from "./SessionList";
 
 const SessionCanvas = lazy(() => import("./SessionCanvas"));
@@ -660,6 +660,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
         }]);
       }
     }
+    if (drawnGraph) result.roles = rolesUsedIn(result.roles, drawnGraph);
     if (drawnGraph?.import_previews?.some((preview) => preview.problem)) {
       for (const [consumer, pins] of result.pins) result.pins.set(consumer, pins.map((pin) =>
         pin.filler && !result.categories.has(pin.filler) ? { ...pin, unavailable: true } : pin));

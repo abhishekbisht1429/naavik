@@ -122,6 +122,21 @@ export function wiringOf(components: SessionComponent[], session: ConfigNode, ca
   return { pins, roles, roleOf, categories };
 }
 
+/** `roles`, each also used as the session's execution graph uses it: a
+ * dependency of its name that its consumer does not wire itself (the
+ * framework fills it from the session's binding, a local one too), which
+ * the session's own entries alone may not tell (a dependency the catalog
+ * does not know, or a local one). */
+export function rolesUsedIn(roles: RoleObject[], graph: {
+  edges: readonly { kind: string; source: string; asked: string }[];
+  consumer_bindings: readonly { consumer: string; role: string }[];
+}): RoleObject[] {
+  const ownWiring = new Set(graph.consumer_bindings.map((item) => `${item.consumer}\u0000${item.role}`));
+  const used = new Set(graph.edges.filter((edge) => edge.kind === "requires" && !ownWiring.has(`${edge.source}\u0000${edge.asked}`))
+    .map((edge) => edge.asked));
+  return roles.map((role) => role.used || !used.has(role.name) ? role : { ...role, used: true });
+}
+
 /** What a wiring gesture does: overrides of the edit, and addresses whose
  * change the edit undoes (what the base has comes back). */
 export interface Changes {

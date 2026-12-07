@@ -1224,6 +1224,30 @@ test("a panel is drawn round what is in it, which stays where it was put", async
   expect(position("panel-shared")).toMatchObject({ x: panel.x + 40, y: panel.y + 30, width: panel.width, height: panel.height });
 }, 20_000);
 
+test("a file's panel inside the shared panel is moved like a card: what is in it goes with it", async () => {
+  localStorage.clear();
+  const filePanel = `panel-shared:${SHARED}`;
+  const node = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
+  const position = (id: string) => {
+    const [, x, y] = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(node(id).style.transform)!;
+    return { x: Number(x), y: Number(y) };
+  };
+  renderAt(`/sessions/${FILE}`, bridge());
+  await canvasNode("optimizer");
+  expect(node(filePanel).className).toContain("draggable");
+  const [shared, source, member] = [position("panel-shared"), position(filePanel), position("optimizer")];
+  cleanup();
+  // Moved right and down within the shared panel (as a drag keeps it).
+  localStorage.setItem(`naavik.canvas.v1:${FILE}`, JSON.stringify({
+    [filePanel]: { parent: "panel-shared", x: source.x - shared.x + 60, y: source.y - shared.y + 25 },
+  }));
+  renderAt(`/sessions/${FILE}`, bridge());
+  await canvasNode("optimizer");
+  await waitFor(() => expect(position(filePanel)).toEqual({ x: source.x + 60, y: source.y + 25 }));
+  // Its card moved with it, where it was in the panel.
+  expect(position("optimizer")).toEqual({ x: member.x + 60, y: member.y + 25 });
+}, 20_000);
+
 test("a pin says what it needs, an output what it provides, pointed at or focused; its mark stays the size it was", async () => {
   renderAt(`/sessions/${FILE}`, editingBridge());
   await canvasNode("train");
