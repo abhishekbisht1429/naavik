@@ -13,6 +13,7 @@ import { AnchorLink, NavLinkLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { LoadOlder, useRecent } from "../../ui/recent";
 import { useFileTimes } from "../configs/fileTimes";
+import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { Launches } from "../missions/Launches";
 import { nameOf } from "../sessions/sessions";
 import { SessionList } from "../sessions/SessionList";
@@ -55,7 +56,8 @@ function NewMission({ campaign, onClose }: { campaign: Campaign; onClose: () => 
 function Missions({ campaign }: { campaign: Campaign }) {
   const [creating, setCreating] = useState(false);
   const times = useFileTimes();
-  const { shown, older, showOlder } = useRecent(campaign.missions, times);
+  const pins = usePinnedFiles();
+  const { shown, older, showOlder } = useRecent(campaign.missions, times, pins.isPinned);
   return (
     <Stack gap="sm">
       <Group>
@@ -75,10 +77,14 @@ function Missions({ campaign }: { campaign: Campaign }) {
           </Text>
         )}
         {shown.map((path) => (
-          <NavLinkLink key={path} to="/mission-files/$" params={{ _splat: path }}
-            label={<Text size="sm" fw={600}>{nameOf(path)}</Text>}
-            description={<Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: "anywhere" }}>{path}</Text>} />
+          <Group key={path} gap={4} wrap="nowrap">
+            <PinFile path={path} pins={pins} />
+            <NavLinkLink to="/mission-files/$" params={{ _splat: path }}
+              label={<Text size="sm" fw={600}>{nameOf(path)}</Text>}
+              description={<Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: "anywhere" }}>{path}</Text>} />
+          </Group>
         ))}
+        {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
         <LoadOlder older={older} onClick={showOlder} />
       </Stack>
       <Modal opened={creating} onClose={() => setCreating(false)} title="New mission" overlayProps={{ blur: 2 }}>

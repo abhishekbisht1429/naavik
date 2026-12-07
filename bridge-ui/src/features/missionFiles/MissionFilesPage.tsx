@@ -6,7 +6,7 @@
  * committed (the bridge never commits), or as a snapshot of the working
  * tree (`code_from: working_tree`, as `naavik launch --code-from` does). */
 
-import { ActionIcon, Alert, Badge, Button, Code, Group, MultiSelect, Paper, Select, Stack, Switch, Text, TextInput, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Button, Checkbox, Code, Group, MultiSelect, Paper, Select, Stack, Switch, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { useMemo, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
@@ -18,6 +18,7 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { LoadOlder, useRecent } from "../../ui/recent";
+import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
 import { OperationAction } from "../operations/OperationAction";
@@ -355,10 +356,12 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   // undefined: none picked yet (the suggested host when listed, else the default).
   const [picked, setHost] = useState<string | null | undefined>(undefined);
   const [pickedCode, setCodeFrom] = useState<keyof typeof CODE | null | undefined>(undefined);
-  const [remembered, setRemembered] = useState<string | null>(null);
+  const [remembered, setRemembered] = useState<{ key: string; value: boolean } | null>(null);
   const [rememberFailed, setRememberFailed] = useState(false);
   const repository = useDomain("/api/v1/meta", {}, { staleTime: Infinity }).data?.repository;
   const kept = useMemo(() => repository && openedPath ? readMissionChoices(repository, openedPath) : null, [repository, openedPath]);
+  const rememberKey = JSON.stringify([repository, openedPath]);
+  const remember = remembered?.key === rememberKey ? remembered.value : kept !== null;
   const change: Change = (step) => setMission((current) => step(current));
   const hosts = useDomain("/api/v1/hosts", {});
   const hostNames = (hosts.data?.items ?? []).map((item) => item.name);
@@ -366,7 +369,18 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   const rememberedHost = kept?.host && hostNames.includes(kept.host) ? kept.host : null;
   const host = picked !== undefined ? picked : rememberedHost ?? (suggestionListed ? suggestedHost : null);
   const codeFrom = pickedCode !== undefined ? pickedCode : kept?.code_from ?? null;
-  const choiceKey = JSON.stringify([path, host, codeFrom]);
+  const canRemember = Boolean(repository && saved?.path === path);
+  const storeChoices = (choices: { host: string | null; code_from: keyof typeof CODE | null } | null) => {
+    if (!repository || !canRemember) return false;
+    try {
+      keepMissionChoices(repository, path, choices);
+      setRememberFailed(false);
+      return true;
+    } catch {
+      setRememberFailed(true);
+      return false;
+    }
+  };
   const baseFile = baseFileOf(mission);
   const addresses = useDomain(
     "/api/v1/session-addresses/{path}",
@@ -449,7 +463,10 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
             clearable
             data={hostNames}
             value={host}
-            onChange={setHost}
+            onChange={(value) => {
+              setHost(value);
+              if (remember) storeChoices({ host: value, code_from: codeFrom });
+            }}
           />
           <Select
             label="Code override for this launch"
@@ -458,21 +475,19 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
             w={285}
             data={Object.entries(CODE).map(([value, label]) => ({ value, label }))}
             value={codeFrom}
-            onChange={(value) => setCodeFrom(value as keyof typeof CODE | null)}
+            onChange={(value) => {
+              const code = value as keyof typeof CODE | null;
+              setCodeFrom(code);
+              if (remember) storeChoices({ host, code_from: code });
+            }}
           />
-          <Button variant="default" disabled={!repository || saved?.path !== path} onClick={() => {
-            if (!repository) return;
-            try {
-              keepMissionChoices(repository, path, { host, code_from: codeFrom });
-              setRemembered(choiceKey);
-              setRememberFailed(false);
-            } catch {
-              setRememberFailed(true);
-            }
-          }}>Remember choices</Button>
+          <Checkbox label="Remember these choices" checked={remember} disabled={!canRemember} onChange={(event) => {
+            const checked = event.currentTarget.checked;
+            if (storeChoices(checked ? { host, code_from: codeFrom } : null))
+              setRemembered({ key: rememberKey, value: checked });
+          }} />
         </Group>
-        {rememberFailed ? <Text role="status" size="sm" c="red">This browser could not remember the choices.</Text>
-          : remembered === choiceKey && <Text role="status" size="sm">Choices remembered in this browser.</Text>}
+        {rememberFailed && <Text role="status" size="sm" c="red">This browser could not save the choices.</Text>}
         <details onToggle={(event) => setShowMigration(event.currentTarget.open)}>
           <summary>Preview dataset migration</summary>
           {showMigration && settled.preview_data_migration && (
@@ -638,10 +653,12 @@ export function MissionFilePage({ path }: { path: string }) {
 /** Paths, a week at a time, each a link. */
 function RecentPaths({ paths, label, link }: { paths: string[]; label: string; link: (path: string) => React.ReactNode }) {
   const times = useFileTimes();
-  const { shown, older, showOlder } = useRecent(paths, times);
+  const pins = usePinnedFiles();
+  const { shown, older, showOlder } = useRecent(paths, times, pins.isPinned);
   return (
     <Stack gap={4} aria-label={label}>
-      {shown.map(link)}
+      {shown.map((path) => <Group key={path} gap={4} wrap="nowrap"><PinFile path={path} pins={pins} />{link(path)}</Group>)}
+      {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
       <LoadOlder older={older} onClick={showOlder} />
     </Stack>
   );

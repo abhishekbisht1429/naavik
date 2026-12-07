@@ -14,11 +14,13 @@ export function isRecent(modified: string | null | undefined, now: number = Date
   return Number.isNaN(at) || now - at <= RECENT_DAYS * 24 * 3600 * 1000;
 }
 
-/** `items`, the recent ones only until `showOlder`; how many older ones are hidden. */
-export function useRecent<T>(items: T[], modifiedOf: (item: T) => string | null | undefined) {
+/** Recent and pinned items until `showOlder`; pinned ones first, even when old. */
+export function useRecent<T>(items: T[], modifiedOf: (item: T) => string | null | undefined,
+  pinnedOf: (item: T) => boolean = () => false) {
   const [all, setAll] = useState(false);
-  const recent = items.filter((item) => isRecent(modifiedOf(item)));
-  return { shown: all ? items : recent, older: all ? 0 : items.length - recent.length, showOlder: () => setAll(true) };
+  const visible = all ? items : items.filter((item) => pinnedOf(item) || isRecent(modifiedOf(item)));
+  const shown = [...visible.filter(pinnedOf), ...visible.filter((item) => !pinnedOf(item))];
+  return { shown, older: all ? 0 : items.length - visible.length, showOlder: () => setAll(true) };
 }
 
 export function LoadOlder({ older, onClick }: { older: number; onClick: () => void }) {

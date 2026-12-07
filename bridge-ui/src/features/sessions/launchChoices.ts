@@ -22,8 +22,9 @@ export function readMissionChoices(repository: string, mission: string): Mission
   return readStoredChoices(missionKey(repository, mission), localStorage);
 }
 
-export function keepMissionChoices(repository: string, mission: string, choices: MissionLaunchChoices): void {
-  localStorage.setItem(missionKey(repository, mission), JSON.stringify(choices));
+export function keepMissionChoices(repository: string, mission: string, choices: MissionLaunchChoices | null): void {
+  if (choices) localStorage.setItem(missionKey(repository, mission), JSON.stringify(choices));
+  else localStorage.removeItem(missionKey(repository, mission));
 }
 
 /** The choices kept for `repository`; null: none (or unreadable). */

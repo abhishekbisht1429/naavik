@@ -50,12 +50,8 @@ test("a session file is edited, checked, launched and its mission followed", asy
   await page.goto(new URL(`/missions/${mission}`, address).toString());
   await expect(page.getByRole("table", { name: "Experiments" })).toContainText("run/base/000");
 
-  // While its jobs are queued it cannot be resumed; it says why, once.
-  await page.getByRole("button", { name: "Resume", exact: true }).click();
-  const refused = page.getByRole("dialog", { name: "Resume" });
-  await expect(refused.getByRole("alert")).toContainText("still has jobs in the queue");
-  expect(((await refused.getByRole("alert").innerText()).match(/still has jobs/g) ?? []).length).toBe(1);
-  await refused.getByRole("button", { name: "Close" }).click();
+  // Queued jobs cannot be resumed, so the action is unavailable up front.
+  await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeDisabled();
 
   await page.locator("summary").filter({ hasText: /^More actions$/ }).click();
   expect(await confirmAndFollow(page, "Cancel")).toMatch(/[1-9]\d* jobs asked to stop/);

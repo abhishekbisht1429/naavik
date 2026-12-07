@@ -1,7 +1,7 @@
 /** Launch a session: first asked what it runs with (host, GPUs, walltime,
  * the code, a note), then shown what that would do, as any operation. */
 
-import { Alert, Button, Checkbox, Group, Modal, NumberInput, Select, Stack, Text, TextInput } from "@mantine/core";
+import { ActionIcon, Alert, Button, Checkbox, Group, Modal, NumberInput, Select, Stack, Text, TextInput, Tooltip } from "@mantine/core";
 import { useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
@@ -135,15 +135,22 @@ function Choices({ repository, session, onLaunch, onClose }: {
   );
 }
 
-export function LaunchSession({ edit, disabled = false }: { edit: Edit; disabled?: boolean }) {
+export function LaunchSession({ edit, disabled = false, iconOnly = false }: { edit: Edit; disabled?: boolean; iconOnly?: boolean }) {
   const meta = useDomain("/api/v1/meta", {}, { staleTime: Infinity });
   const [asking, setAsking] = useState(false);
   return (
     <OperationAction kind="launch" request={{ edit }} label="Launch" trigger={(prepare, preparing) => (
       <>
-        <Button variant="filled" size="compact-xs" leftSection={<ActionGlyph action="launch" />} disabled={disabled || !meta.data} loading={preparing} onClick={() => setAsking(true)}>
-          Launch
-        </Button>
+        {iconOnly ? (
+          <Tooltip label="Launch">
+            <ActionIcon variant="filled" size="sm" aria-label="Launch" disabled={disabled || !meta.data} loading={preparing}
+              onClick={() => setAsking(true)}><ActionGlyph action="launch" size={16} /></ActionIcon>
+          </Tooltip>
+        ) : (
+          <Button variant="filled" size="compact-xs" leftSection={<ActionGlyph action="launch" />} disabled={disabled || !meta.data} loading={preparing} onClick={() => setAsking(true)}>
+            Launch
+          </Button>
+        )}
         <Modal opened={asking} onClose={() => setAsking(false)} title="Launch with" overlayProps={{ blur: 2 }}>
           <Choices repository={meta.data?.repository ?? ""} session={edit?.base_file ?? ""} onClose={() => setAsking(false)}
             onLaunch={(choices, note, engineOptions) => {

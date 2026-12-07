@@ -647,14 +647,17 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     for (const edge of drawnGraph?.edges ?? []) {
       if (edge.kind !== "requires") continue;
       const pins = result.pins.get(edge.source) ?? [];
-      if (imported.has(edge.source)) {
+      // The graph draws the effective dependency. A pin inferred from the
+      // session alone may still look unfilled when that same edge is wired.
+      if (pins.some((pin) => pin.name === edge.asked)) {
+        result.pins.set(edge.source, pins.map((pin) => pin.name !== edge.asked ? pin
+          : { ...pin, filler: edge.target, state: pin.state === "unfilled" ? pin.role ? "role" : "auto" : pin.state }));
+      } else {
         const category = result.categories.get(edge.target);
         if (category) result.pins.set(edge.source, [...pins, {
-          name: edge.asked, category, local: true, description: null, state: "wired", filler: edge.target,
+          name: edge.asked, category, local: true, description: null,
+          state: imported.has(edge.source) ? "wired" : "auto", filler: edge.target,
         }]);
-      } else if (imported.has(edge.target)) {
-        result.pins.set(edge.source, pins.map((pin) => pin.name !== edge.asked ? pin
-          : { ...pin, filler: edge.target, state: pin.state === "unfilled" ? "auto" : pin.state }));
       }
     }
     if (drawnGraph?.import_previews?.some((preview) => preview.problem)) {
@@ -869,11 +872,13 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   // One thin bar: which session, launching it, and (icons, named on hover) where else it opens.
   const bar = (
     <>
-      <Title order={5} style={{ whiteSpace: "nowrap" }}>
-        {view.path.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}
-      </Title>
+      <Tooltip label={view.path.replace(/^.*\//, "")} openDelay={300}>
+        <Title order={5} style={{ width: 190, flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {view.path.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}
+        </Title>
+      </Tooltip>
       <Tooltip label={view.path} openDelay={300}>
-        <Text size="xs" c="dimmed" ff="monospace" truncate style={{ minWidth: 40 }}>
+        <Text size="xs" c="dimmed" ff="monospace" truncate style={{ width: 260, flexShrink: 1, minWidth: 40 }}>
           {view.path}
         </Text>
       </Tooltip>
@@ -883,15 +888,21 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
         </Badge>
       )}
       {faulty.size > 0 ? (
-        <Button variant="filled" size="compact-xs" leftSection={<ActionGlyph action="launch" />} onClick={() => setFixFirst(true)}>Launch</Button>
+        <Tooltip label="Launch">
+          <ActionIcon variant="filled" size="sm" aria-label="Launch" onClick={() => setFixFirst(true)}>
+            <ActionGlyph action="launch" size={16} />
+          </ActionIcon>
+        </Tooltip>
       ) : (
-        <LaunchSession edit={edit} disabled={problems.length > 0 || Boolean(graph.error)} />
+        <LaunchSession edit={edit} disabled={problems.length > 0 || Boolean(graph.error)} iconOnly />
       )}
-      <Button size="compact-xs" variant="light" leftSection={<ActionGlyph action="insert" />} onClick={() => setPicker({})}>
-        Insert
-      </Button>
+      <Tooltip label="Insert">
+        <ActionIcon size="sm" variant="light" aria-label="Insert" onClick={() => setPicker({})}>
+          <ActionGlyph action="insert" size={16} />
+        </ActionIcon>
+      </Tooltip>
       <Button size="compact-xs" variant="subtle" onClick={() => setChangesOpen((open) => !open)}
-        aria-expanded={pending > 0 && changesOpen}>
+        aria-expanded={pending > 0 && changesOpen} style={{ flexShrink: 0 }}>
         {pending ? `Changes · ${pending}` : "No changes"}
       </Button>
       <Tooltip label="Undo">

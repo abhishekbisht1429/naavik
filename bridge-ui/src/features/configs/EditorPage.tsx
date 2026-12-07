@@ -12,6 +12,7 @@ import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
+import { PinFile, pinnedFirst, usePinnedFiles } from "./pinnedFiles";
 import { AddComponent } from "./AddComponent";
 import { useCatalog } from "./catalog";
 import { Changes } from "./Changes";
@@ -191,6 +192,7 @@ export function EditorPage({ file }: { file: string }) {
 
 export function ConfigsPage() {
   const files = useDomain("/api/v1/configs", {});
+  const pins = usePinnedFiles();
   return (
     <Stack>
       <Title order={3}>Session files</Title>
@@ -207,8 +209,9 @@ export function ConfigsPage() {
               no session files in the repository
             </Text>
           )}
-          {files.data?.map((file) => (
+          {pinnedFirst(files.data ?? [], (file) => file.path, pins.isPinned).map((file) => (
             <Group key={file.path} gap="xs">
+              <PinFile path={file.path} pins={pins} />
               <AnchorLink to="/configs/$" params={{ _splat: file.path }} ff="monospace" size="sm">
                 {file.path}
               </AnchorLink>
@@ -219,6 +222,7 @@ export function ConfigsPage() {
               )}
             </Group>
           ))}
+          {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
         </Stack>
       )}
     </Stack>

@@ -2,7 +2,7 @@
  * steps (refreshed while any is queued or running), and its own events. */
 
 import { Accordion, Alert, Box, Button, Group, Loader, Modal, Stack, Text, Title } from "@mantine/core";
-import { IconCheck, IconClock, IconLoader2, IconMinus, IconX } from "@tabler/icons-react";
+import { IconCheck, IconCircle, IconClock, IconMinus, IconX } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { ActionGlyph, actionIcons } from "../../ui/actionIcons";
@@ -153,7 +153,7 @@ const statusStyles = {
   failed: [IconX, "red"],
   stopped: [actionIcons.cancel, "orange"],
   pending: [IconClock, "gray"],
-  running: [IconLoader2, "yellow"],
+  running: [IconCircle, "yellow"],
   neutral: [IconMinus, "gray"],
 } as const;
 
@@ -165,7 +165,7 @@ function MissionPhase({ phase, status, children }: { phase: Phase; status: Phase
       <Group gap="sm">
         <Title id={heading} order={4}>{phaseTitles[phase]}</Title>
         <Group gap={4} style={{ color: `var(--mantine-color-${color}-text)` }}>
-          <Icon size={16} aria-hidden className={status.tone === "running" ? "log-stage-spinner" : undefined} />
+          <Icon size={16} aria-hidden className={status.tone === "running" ? "mission-phase-pulse" : undefined} />
           <Text size="sm" fw={600}>{status.label}</Text>
         </Group>
       </Group>
@@ -188,6 +188,11 @@ function MissionDetail({ mission, data, openSetup }: { mission: string; data: Mo
     if (openSetup) goTo("setup");
   }, [openSetup]);
   const running = data.experiments.filter(isRunning).length;
+  const resumable = data.experiments.some((row) => row.state === "interrupted" || row.state === "ended without a record");
+  // An empty status response has not established that there is nothing to resume.
+  const canResume = !active && (data.experiments.length === 0 || resumable);
+  const canCancel = active || (data.experiments.length === 0 && data.steps.length === 0);
+  const resumeReason = active ? "Wait for the active jobs to end or cancel them first" : "No interrupted experiments to resume";
   const counts = [`${data.experiments.length} total`, running ? `${running} running` : null].filter(Boolean).join(" · ");
   return (
     <Stack ref={content}>
@@ -202,19 +207,22 @@ function MissionDetail({ mission, data, openSetup }: { mission: string; data: Mo
           {data.mission.description ? ` · ${data.mission.description}` : ""}
         </Text>
         <Group gap="xs">
-          <OperationAction kind="resume" request={{ mission }} label="Resume" size="xs" variant={active ? "light" : "filled"} />
+          <OperationAction kind="resume" request={{ mission }} label="Resume" size="xs" variant="filled"
+            disabled={!canResume} disabledReason={resumeReason} />
           <OperationAction kind="fetch" request={{ mission }} label="Fetch" size="xs" variant={active ? "filled" : "light"} />
           <NotifyToggle mission={mission} />
         </Group>
         <Box component="details" w="fit-content">
           <Box component="summary" style={{ cursor: "pointer" }}>More actions</Box>
           <Group gap="xs" py="xs">
-            <OperationAction kind="resume" request={{ mission, restart: true }} label="Resume or restart" size="xs" />
+            <OperationAction kind="resume" request={{ mission, restart: true }} label="Resume or restart" size="xs"
+              disabled={!canResume} disabledReason={resumeReason} />
             <ExtendForm mission={mission} experiments={data.experiments} />
             <ButtonLink to="/comparisons" search={comparisonSearch({ mission })} variant="light" size="xs" leftSection={<ActionGlyph action="compare" />}>
               Compare sessions
             </ButtonLink>
-            <OperationAction kind="cancel" request={{ mission }} label="Cancel" color="red" size="xs" />
+            <OperationAction kind="cancel" request={{ mission }} label="Cancel" color="red" size="xs"
+              disabled={!canCancel} disabledReason="No active jobs to cancel" />
             <Button variant="light" size="xs" onClick={() => setAnnotations(true)}>Edit mission annotations</Button>
           </Group>
         </Box>
