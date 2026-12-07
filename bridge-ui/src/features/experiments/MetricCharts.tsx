@@ -1,14 +1,15 @@
 /** An experiment's recorded metrics drawn over iterations: one chart per
  * metric (its own y axis, so a loss and a learning rate do not flatten each
- * other). An iteration recorded again (a resumed run) is drawn from its
- * latest record. */
+ * other), from every record of an iteration (`metricsByIteration`): each
+ * hook recording there, and a resumed run's later record replacing an
+ * earlier one's values. */
 
 import { SimpleGrid, Stack, Text, Title } from "@mantine/core";
 import { useMemo } from "react";
 import { useShownScheme } from "../../ui/appearance";
 import { Chart, type ChartData } from "../../ui/Chart";
 import { axisColor, seriesColor } from "../../ui/palette";
-import { type Metrics, valueNames } from "./live";
+import { type Metrics, metricsByIteration, valueNames } from "./live";
 
 /** Few points: each is marked, so a short run still shows. */
 const MARKED_UNDER = 20;
@@ -21,13 +22,6 @@ interface MetricChart {
 
 function numeric(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-/** The latest record of each iteration, in iteration order. */
-export function latestPerIteration(metrics: Metrics[]): Metrics[] {
-  const byIteration = new Map<number, Metrics>();
-  for (const row of metrics) byIteration.set(row.iteration, row);
-  return [...byIteration.values()].sort((a, b) => a.iteration - b.iteration);
 }
 
 function metricCharts(rows: Metrics[]): MetricChart[] {
@@ -51,7 +45,7 @@ function metricCharts(rows: Metrics[]): MetricChart[] {
 export default function MetricCharts({ metrics }: { metrics: Metrics[] }) {
   const scheme = useShownScheme();
   const drawn = useMemo(() => {
-    const rows = latestPerIteration(metrics);
+    const rows = metricsByIteration(metrics);
     const steps = rows.map((row) => row.iteration);
     return metricCharts(rows).map((chart) => ({
       title: chart.title,

@@ -226,6 +226,37 @@ test("an experiment that ended before its session started explains why and links
   expect(asked.some((path) => path.endsWith("/output"))).toBe(false);
 });
 
+test("what several hooks record at an iteration is one row of the metrics table and in every chart", async () => {
+  const base = "/api/v1/missions/sweep-1/experiments/probes/frozen/001";
+  renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) => {
+    if (url.pathname === base) return json({ ...DETAIL, experiment: experiment("probes/frozen/001") });
+    if (url.pathname === `${base}/events`) {
+      return eventStream(message("events", "c1", {
+        events: [
+          event("session.metrics", 10, { iteration: 1, values: { "validation/kl": 2.07 } }),
+          event("session.metrics", 11, { iteration: 1, values: { "dct/kl": 1.58 } }),
+          event("session.metrics", 13, { iteration: 1, loss: 11.59, grad_norm: 14.5, lrs: [4e-7], values: {} }),
+          event("session.metrics", 95, { iteration: 500, values: { "dct/kl": 1.34 } }),
+          event("session.metrics", 97, { iteration: 500, loss: 10.32, grad_norm: 2.43, lrs: [1e-4], values: {} }),
+        ],
+        reset: false,
+      }));
+    }
+    return url.pathname.endsWith("/output") ? json({ code: "not_found", message: "not there", problems: [] }, 404) : undefined;
+  });
+  for (const name of ["Loss", "Grad norm", "Learning rate", "validation/kl", "dct/kl"]) {
+    expect(await screen.findByRole("figure", { name: `${name} over iterations` })).toBeTruthy();
+  }
+  expect(screen.getByRole("tab", { name: "Metrics (2)" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: "Table" }));
+  const rows = within(await screen.findByRole("table", { name: "Metrics" })).getAllByRole("row").slice(1);
+  // Newest first: each iteration once, with what every hook recorded there.
+  expect(rows.map((item) => within(item).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
+    ["500", "10.32", "2.43", "0.0001", "", "1.34"],
+    ["1", "11.59", "14.5", "4e-7", "2.07", "1.58"],
+  ]);
+});
+
 test("an experiment's session events show its progress, metrics and output", async () => {
   const detail = {
     ...DETAIL,

@@ -3,7 +3,7 @@
  * fixed at launch, in a side panel. */
 
 import { Button, Drawer, Group, SegmentedControl, Stack, Tabs, Text, Title } from "@mantine/core";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 
 import { NOT_FOUND_RETRY_MS, useDomain, useStream } from "../../api/hooks";
 import type { Model } from "../../api/models";
@@ -17,7 +17,7 @@ import { StateBadge, stateLabel } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";
 import { isActive } from "../missions/status";
 import { REFRESH_MS } from "../missions/MissionsPage";
-import { foldLive, LIVE_TYPES, type Metrics, NOT_LIVE, valueNames } from "./live";
+import { foldLive, LIVE_TYPES, type Metrics, metricsByIteration, NOT_LIVE, valueNames } from "./live";
 import { LivePanel } from "./LivePanel";
 import { Output, stageLabel } from "./stages";
 import { ExperimentRuns } from "../runs/MissionRuns";
@@ -88,6 +88,8 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
     NOT_LIVE,
     detail.data && !isActive(detail.data.experiment) ? null : NOT_FOUND_RETRY_MS,
   );
+  // One row per iteration: what every hook recorded there.
+  const metricRows = useMemo(() => metricsByIteration(live.state.metrics), [live.state.metrics]);
   // Null until chosen: the page opens on what matters in its state.
   const [tab, setTab] = useState<string | null>(null);
   const [configShown, setConfigShown] = useState(false);
@@ -157,7 +159,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
             />
             <Tabs value={tab ?? (endedUnstarted || row.blocked_by ? "logs" : "metrics")} onChange={setTab} keepMounted={false}>
               <Tabs.List>
-                <Tabs.Tab value="metrics">Metrics ({live.state.metrics.length})</Tabs.Tab>
+                <Tabs.Tab value="metrics">Metrics ({metricRows.length})</Tabs.Tab>
                 <Tabs.Tab value="data">Data ({recordedNames(live.state.saved).length})</Tabs.Tab>
                 <Tabs.Tab value="files">Files</Tabs.Tab>
                 <Tabs.Tab value="logs">Logs</Tabs.Tab>
@@ -182,7 +184,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                     </Suspense>
                   ) : (
                     <DataTable
-                      rows={[...live.state.metrics].reverse()}
+                      rows={[...metricRows].reverse()}
                       columns={metricColumns(valueNames(live.state.metrics))}
                       rowKey={(item) => String(item.iteration)}
                       label="Metrics"

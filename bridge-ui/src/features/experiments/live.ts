@@ -89,6 +89,26 @@ export function foldLive(live: Live, batch: StreamBatch): Live {
   return saved === folded.saved ? folded : { ...folded, saved };
 }
 
+/** The metrics as one record per iteration, in iteration order: what every
+ * record of an iteration has (each hook recording there writes its own),
+ * a later record's value replacing an earlier one's (a resumed run
+ * recording the iteration again; a field a record leaves out, null, keeps
+ * the earlier value). */
+export function metricsByIteration(metrics: Metrics[]): Metrics[] {
+  const merged = new Map<number, Metrics>();
+  for (const record of metrics) {
+    const before = merged.get(record.iteration);
+    merged.set(record.iteration, before ? {
+      iteration: record.iteration,
+      loss: record.loss ?? before.loss,
+      gradNorm: record.gradNorm ?? before.gradNorm,
+      learningRates: record.learningRates ?? before.learningRates,
+      values: { ...before.values, ...record.values },
+    } : record);
+  }
+  return [...merged.values()].sort((a, b) => a.iteration - b.iteration);
+}
+
 /** The names of every configured value the metrics have, in first-seen order. */
 export function valueNames(metrics: Metrics[]): string[] {
   return [...new Set(metrics.flatMap((row) => Object.keys(row.values)))];
