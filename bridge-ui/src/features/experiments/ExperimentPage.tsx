@@ -2,7 +2,7 @@
  * now, its metrics, recorded data, session files, logs, checkpoints, attempts and records; its config,
  * fixed at launch, in a side panel. */
 
-import { Button, Drawer, Group, Stack, Tabs, Text, Title } from "@mantine/core";
+import { Button, Drawer, Group, SegmentedControl, Stack, Tabs, Text, Title } from "@mantine/core";
 import { lazy, Suspense, useState } from "react";
 
 import { NOT_FOUND_RETRY_MS, useDomain, useStream } from "../../api/hooks";
@@ -26,6 +26,7 @@ import { FilesTab } from "../sessionData/FilesTab";
 import { recordedNames } from "../sessionData/views";
 
 const DataTab = lazy(() => import("../sessionData/DataTab"));
+const MetricCharts = lazy(() => import("./MetricCharts"));
 
 function metricColumns(names: string[]) {
   const column = columnsOf<Metrics>();
@@ -90,6 +91,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
   // Null until chosen: the page opens on what matters in its state.
   const [tab, setTab] = useState<string | null>(null);
   const [configShown, setConfigShown] = useState(false);
+  const [metricsShown, setMetricsShown] = useState<"charts" | "table">("charts");
   return (
     <Loading query={detail}>
       {(data) => {
@@ -165,13 +167,29 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                 <Tabs.Tab value="record">Record</Tabs.Tab>
               </Tabs.List>
               <Tabs.Panel value="metrics" pt="sm">
-                <DataTable
-                  rows={[...live.state.metrics].reverse()}
-                  columns={metricColumns(valueNames(live.state.metrics))}
-                  rowKey={(item) => String(item.iteration)}
-                  label="Metrics"
-                  empty="no metrics recorded yet"
-                />
+                <Stack gap="sm">
+                  <SegmentedControl
+                    aria-label="Show metrics as"
+                    size="xs"
+                    w="fit-content"
+                    value={metricsShown}
+                    onChange={(value) => setMetricsShown(value as "charts" | "table")}
+                    data={[{ value: "charts", label: "Charts" }, { value: "table", label: "Table" }]}
+                  />
+                  {metricsShown === "charts" ? (
+                    <Suspense fallback={<Text size="sm" c="dimmed">loading the charts…</Text>}>
+                      <MetricCharts metrics={live.state.metrics} />
+                    </Suspense>
+                  ) : (
+                    <DataTable
+                      rows={[...live.state.metrics].reverse()}
+                      columns={metricColumns(valueNames(live.state.metrics))}
+                      rowKey={(item) => String(item.iteration)}
+                      label="Metrics"
+                      empty="no metrics recorded yet"
+                    />
+                  )}
+                </Stack>
               </Tabs.Panel>
               <Tabs.Panel value="data" pt="sm">
                 <Suspense fallback={<Text size="sm" c="dimmed">loading the charts…</Text>}>

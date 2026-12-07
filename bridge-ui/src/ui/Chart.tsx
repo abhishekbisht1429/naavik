@@ -8,6 +8,7 @@ import { Text } from "@mantine/core";
 import { useEffect, useRef } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
+import { valueText } from "./format";
 
 export interface ChartLine {
   label: string;
@@ -51,7 +52,8 @@ function options(data: ChartData, width: number, { axisColor, xLabel, markers }:
     width,
     height: HEIGHT,
     scales: { x: { time: false } },
-    axes: [{ ...axis, label: xLabel }, axis],
+    // y ticks as values are written elsewhere: uPlot's own rounds small ones (a learning rate) to 0.
+    axes: [{ ...axis, label: xLabel }, { ...axis, values: (_chart: uPlot, ticks: number[]) => ticks.map(valueText) }],
     series: [
       { label: xLabel },
       ...data.lines.map((line) => ({

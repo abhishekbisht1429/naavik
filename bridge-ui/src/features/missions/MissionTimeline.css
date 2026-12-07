@@ -29,7 +29,6 @@
 
 .mission-stage-status[data-tone="done"] { --phase-ring: var(--mantine-color-green-text); }
 .mission-stage-status[data-tone="running"] { --phase-ring: var(--mantine-color-yellow-text); }
-[data-neon] .mission-stage-status[data-tone="running"] { --phase-ring: var(--neon); }
 .mission-stage-status[data-tone="failed"] { --phase-ring: var(--mantine-color-red-text); }
 .mission-stage-status[data-tone="stopped"] { --phase-ring: var(--mantine-color-orange-text); }
 
@@ -71,7 +70,10 @@
   .mission-phase-pulse { animation: mission-icon-pulse 1.8s ease-in-out infinite; }
 }
 
-[data-neon] .mission-phase-pulse { color: var(--neon); filter: drop-shadow(0 0 5px var(--neon-glow)); }
+/* Running stays yellow in Neon too (orange means stopped); the icon's colour comes from its status. */
+[data-neon] .mission-phase-pulse {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--mantine-color-yellow-text) 52%, transparent));
+}
 
 .setup-pipeline {
   --phase-ring-size: 1.375rem;

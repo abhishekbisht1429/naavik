@@ -254,8 +254,11 @@ test("an experiment's session events show its progress, metrics and output", asy
   });
   expect(await screen.findByText("iteration 12 of 100")).toBeTruthy();
   expect(screen.getByText("· training")).toBeTruthy();
-  // The live figures, and the same loss in the metrics table (the tab shown first).
-  expect(screen.getAllByText("0.25")).toHaveLength(2);
+  // The live figures; the metrics tab (shown first) draws one chart per recorded metric.
+  expect(screen.getByText("0.25")).toBeTruthy();
+  expect(await screen.findByRole("figure", { name: "Loss over iterations" })).toBeTruthy();
+  expect(screen.getByRole("figure", { name: "acc over iterations" })).toBeTruthy();
+  expect(screen.queryByRole("figure", { name: "Grad norm over iterations" })).toBeNull();
   expect(screen.getByRole("progressbar", { name: "progress" })).toBeTruthy();
   // Its output is in the page, in its Logs tab; there is no Logs window.
   expect(screen.queryByRole("button", { name: "Logs" })).toBeNull();
@@ -265,8 +268,10 @@ test("an experiment's session events show its progress, metrics and output", asy
   expect([output.searchParams.get("attempt"), output.searchParams.get("tail")]).toEqual(["1", String(256 * 1024)]);
   expect(await screen.findByTestId("terminal")).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: /Metrics/ }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Table" }));
   const metrics = await screen.findByRole("table", { name: "Metrics" });
   expect(within(metrics).getByText("acc")).toBeTruthy();
+  expect(within(metrics).getByText("0.25")).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: /Checkpoints and attempts/ }));
   expect(within(await screen.findByRole("table", { name: "Checkpoints" })).getByText("ckpt/10")).toBeTruthy();
 });
