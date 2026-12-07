@@ -1344,7 +1344,10 @@ test("launching a session asks what it runs with; the choices remembered (not th
     return { dialog, ...view };
   };
   const go = async ({ dialog, sent }: Awaited<ReturnType<typeof ask>>) => {
-    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    // The GPUs and host chosen are checked against the session first (Continue waits for it).
+    const proceed = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Continue" });
+    await waitFor(() => expect(proceed.disabled).toBe(false));
+    fireEvent.click(proceed);
     await waitFor(() => expect(posted(sent, "/api/v1/operations/launch/prepare")).toHaveLength(1));
     cleanup();
     return posted(sent, "/api/v1/operations/launch/prepare")[0]!.body;
