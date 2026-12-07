@@ -405,6 +405,44 @@ def session_launch_defaults(session_file: Path, selection: HostSelection, report
         refused=_needs_allocation(profile, project, config.relative_to(repository.root.resolve()).as_posix()))
 
 
+@dataclass(frozen=True)
+class SessionLaunchCheck:
+    """What a session asks of the GPUs a launch gives it on a host: the
+    fewest it runs with (`gpus_needed`: its device and its nccl processes,
+    `topology.gpus_needed`), and why the GPUs it would get do not fit it
+    (`problems`, as compiling the launch reports them, `topology.check_topology`)."""
+
+    gpus_needed: int
+    problems: tuple[str, ...]
+
+
+def session_launch_check(session_file: Path, session: Mapping, selection: HostSelection, report: Reporter, *,
+                         gpus: int | None = None) -> SessionLaunchCheck:
+    """Check `session` (what the session file makes, its edits applied)
+    against the GPUs launching it on the selected host gives it: `gpus`
+    when chosen, else the project's or the host's whole pool, as
+    `compile_session_mission` resolves them; nothing is compiled and no
+    host is asked (a pool counted on the host is not known here)."""
+    from naavik.launcher.config.schema import PROJECT_FILE, WHOLE_POOL, parse_resources
+    from naavik.launcher.config.topology import check_topology, gpus_needed
+    from naavik.launcher.errors import Problems
+    from naavik.launcher.scheduler import get_scheduler
+
+    _, _, project = _session_project(session_file, "naavik launch --session")
+    profile = _session_host(project, selection, report)
+    written = dict(project.run_defaults.resources)
+    if gpus is not None:
+        written["gpus"] = gpus
+    problems = Problems()
+    resources = parse_resources(written, f"{PROJECT_FILE}.quick_run_defaults.per_experiment", problems)
+    problems.raise_if_any()
+    if gpus is None and _whole_pool(profile, project):
+        resources = replace(resources, gpus=WHOLE_POOL)
+    # A scheduler without a pool of naavik's (any but the builtin one) says none.
+    pool = getattr(get_scheduler(profile.scheduler).dialect(profile.scheduler_settings), "gpu_pool", None)
+    return SessionLaunchCheck(gpus_needed(session), tuple(check_topology(session, resources, pool)))
+
+
 def _whole_pool(profile, project) -> bool:
     """Whether a session launched with no number of GPUs chosen gets the
     host's whole pool."""

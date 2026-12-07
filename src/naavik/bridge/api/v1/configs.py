@@ -326,6 +326,8 @@ def launch_defaults(path: str, request: Request, host: str | None = None, readin
 # -- edits -----------------------------------------------------------------------------------
 
 
+
+
 class ScalarValue(ApiModel):
     """A scalar as text and YAML tag (`edits.ScalarText`)."""
 
@@ -399,6 +401,47 @@ class Edit(ApiModel):
         return edits.ConfigEdit(str(base), sources,
                                 edits.override_entries_keeping_unreadable(
                                     override.domain() for override in self.overrides), includes)
+
+
+class LaunchCheckRequest(ApiModel):
+    """An edit to launch, on `host` (None: the project's, else the default
+    one) with `gpus` (None: as the project or the host says)."""
+
+    edit: Edit
+    host: str | None = None
+    gpus: Annotated[int | None, Field(ge=0)] = None
+
+
+class LaunchCheck(Reported):
+    """What the session an edit makes asks of the GPUs launching it gives
+    (`actions.missions.SessionLaunchCheck`): the fewest it runs with, and
+    why those it would get do not fit it (none: they do, or the host
+    counts its pool itself)."""
+
+    gpus_needed: int
+    problems: list[str]
+
+
+@router.post("/session-edits/launch-check", response_model=LaunchCheck)
+def launch_check(asked: LaunchCheckRequest, request: Request, reading: Reading = Depends()) -> Any:
+    """Check the session an edit makes (as `/session-edits/execution-graph`
+    resolves it) against the GPUs launching it would give, as compiling the
+    launch does; nothing is compiled. Refused (PlanError) when a file it
+    started from changed since."""
+    from dataclasses import replace
+
+    from naavik.launcher.actions.missions import session_launch_check
+    from naavik.launcher.errors import PlanError
+
+    root = _root(request)
+    edit = asked.edit.domain(root)
+    resolved = edits.resolve(edit, reader=ConfinedFiles([root]), owned=())
+    if resolved.conflict:
+        raise PlanError(list(resolved.problems))
+    checked = session_launch_check(Path(edit.base_file), resolved.session,
+                                   replace(reading.arguments["selection"], host=asked.host),
+                                   reading.arguments["report"], gpus=asked.gpus)
+    return LaunchCheck(gpus_needed=checked.gpus_needed, problems=list(checked.problems), warnings=reading.warnings)
 
 
 class ResolvedView(ApiModel):

@@ -2935,6 +2935,48 @@
         }
       }
     },
+    "/api/v1/session-edits/launch-check": {
+      "post": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Launch Check",
+        "description": "Check the session an edit makes (as `/session-edits/execution-graph`\nresolves it) against the GPUs launching it would give, as compiling the\nlaunch does; nothing is compiled. Refused (PlanError) when a file it\nstarted from changed since.",
+        "operationId": "launch_check_api_v1_session_edits_launch_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaunchCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaunchCheck"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/configs/resolve": {
       "post": {
         "tags": [
@@ -8731,6 +8773,73 @@
         ],
         "title": "KeepInThisSessionView",
         "description": "Write a component's entry into the session's own file as the session\ngets it now (`session_edit.KeepInThisSession`)."
+      },
+      "LaunchCheck": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "gpus_needed": {
+            "type": "integer",
+            "title": "Gpus Needed"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "gpus_needed",
+          "problems"
+        ],
+        "title": "LaunchCheck",
+        "description": "What the session an edit makes asks of the GPUs launching it gives\n(`actions.missions.SessionLaunchCheck`): the fewest it runs with, and\nwhy those it would get do not fit it (none: they do, or the host\ncounts its pool itself)."
+      },
+      "LaunchCheckRequest": {
+        "properties": {
+          "edit": {
+            "$ref": "#/components/schemas/Edit"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "gpus": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpus"
+          }
+        },
+        "type": "object",
+        "required": [
+          "edit"
+        ],
+        "title": "LaunchCheckRequest",
+        "description": "An edit to launch, on `host` (None: the project's, else the default\none) with `gpus` (None: as the project or the host says)."
       },
       "LaunchDefaults": {
         "properties": {

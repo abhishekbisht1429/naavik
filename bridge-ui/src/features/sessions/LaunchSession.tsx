@@ -5,12 +5,13 @@ import { ActionIcon, Alert, Button, Checkbox, Group, Modal, NumberInput, Select,
 import { useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
-import { type OperationRequest, useDomain } from "../../api/hooks";
+import { type OperationRequest, useDomain, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
+import { useDebounced } from "../../ui/debounce";
 import { WalltimeInput } from "../../ui/DurationInputs";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { OperationAction } from "../operations/OperationAction";
-import { keepChoices, type LaunchChoices, NO_CHOICES, readChoices } from "./launchChoices";
+import { keepChoices, type KeptLaunchChoices, type LaunchChoices, NO_CHOICES, readChoices } from "./launchChoices";
 
 type Edit = OperationRequest<"launch">["edit"];
 
@@ -39,24 +40,30 @@ function gpusOf(defaults: Defaults): string {
   return defaults.gpus !== null ? String(defaults.gpus) : `the host's pool (${defaults.gpu_pool ?? "none"})`;
 }
 
+/** How long the GPUs or host chosen rest before the session is checked against them. */
+const CHECK_AFTER_MS = 300;
+
 /** Where a value comes from, under its field: chosen here (and what it
  * would be otherwise), else who says it. */
 function source(chosen: boolean, otherwise: string, from: string): string {
   return chosen ? `chosen here; otherwise ${otherwise}` : from;
 }
 
-function Choices({ repository, session, onLaunch, onClose }: {
+function Choices({ repository, session, edit, onLaunch, onClose }: {
   repository: string;
   session: string;
+  /** What is launched: the session its GPUs are checked against. */
+  edit: Edit;
   onLaunch: (choices: LaunchChoices, note: string | null, engineOptions: string[]) => void;
   onClose: () => void;
 }) {
   const hosts = useDomain("/api/v1/hosts", {});
   const [kept] = useState(() => readChoices(repository));
-  const [choices, setChoices] = useState<LaunchChoices>(kept ?? NO_CHOICES);
+  const { engine: keptEngine, ...keptChoices } = kept ?? NO_CHOICES;
+  const [choices, setChoices] = useState<LaunchChoices>(keptChoices);
   const [remember, setRemember] = useState(kept !== null);
   const [note, setNote] = useState("");
-  const [engine, setEngine] = useState<Record<string, string | number>>({});
+  const [engine, setEngine] = useState<Record<string, string | number>>(keptEngine);
   const change = (part: Partial<LaunchChoices>) => setChoices((current) => ({ ...current, ...part }));
   const names = hosts.data?.items.map((item) => item.name);
   // A host kept from before that the hosts file no longer lists.
@@ -66,6 +73,14 @@ function Choices({ repository, session, onLaunch, onClose }: {
   const found = useDomain("/api/v1/launch-defaults/{path}",
     { params: { path: { path: session }, query: chosen.host ? { host: chosen.host } : {} } }, { enabled: !hosts.isPending });
   const defaults = found.data;
+  // The session the edit makes against the GPUs it would get there, as the launch checks it.
+  const [checkedHost, checkedGpus] = [useDebounced(chosen.host, CHECK_AFTER_MS), useDebounced(chosen.gpus, CHECK_AFTER_MS)];
+  const checked = useDomainPost("/api/v1/session-edits/launch-check",
+    edit && !hosts.isPending ? { edit, host: checkedHost, gpus: checkedGpus } : null);
+  const unsettled = checkedHost !== chosen.host || checkedGpus !== chosen.gpus || checked.isPlaceholderData || checked.isFetching;
+  // A check that failed refuses nothing (the launch checks again); an earlier answer is not this one's.
+  const gpuProblems = checked.error ? [] : checked.data?.problems ?? [];
+  const needed = checked.error ? 0 : checked.data?.gpus_needed ?? 0;
   const engineFields = Object.entries(defaults?.engine_options ?? {});
   const invalidEngine = Object.entries(engine).some(([option, value]) => engineError(option, value));
   const pending = found.error ? "not known" : "reading…";
@@ -89,8 +104,11 @@ function Choices({ repository, session, onLaunch, onClose }: {
       <Select label="Host" placeholder={defaults?.host ?? pending} clearable searchable
         description={chosen.host ? undefined : defaults && HOST_FROM[defaults.host_from]} inputWrapperOrder={["label", "input", "description"]} data={names ?? (choices.host ? [choices.host] : [])}
         value={chosen.host} onChange={(host) => change({ host })} />
-      <NumberInput label="GPUs" placeholder={gpus} description={defaults && source(chosen.gpus !== null, gpus, defaults.gpus === null ? "all of it is held until the session ends" : projects(true))}
-          inputWrapperOrder={["label", "input", "description"]} min={0} allowDecimal={false} allowNegative={false}
+      <NumberInput label="GPUs" placeholder={gpus}
+          description={defaults && `${source(chosen.gpus !== null, gpus, defaults.gpus === null ? "all of it is held until the session ends" : projects(true))}${
+            needed > 0 ? `. The session needs ${needed} GPU${needed === 1 ? "" : "s"}: its device, and one per process of an nccl ddp.` : ""}`}
+          error={gpuProblems.length > 0 && <Stack gap={2}>{gpuProblems.map((problem) => <Text key={problem} size="xs" inherit>{problem}</Text>)}</Stack>}
+          inputWrapperOrder={["label", "input", "description", "error"]} min={0} allowDecimal={false} allowNegative={false}
           value={chosen.gpus ?? ""} onChange={(value) => change({ gpus: typeof value === "number" ? value : null })} />
       <WalltimeInput label="Time limit" unlimited={walltime}
         description={defaults && `The longest it may run. ${source(chosen.walltime !== null, walltime, projects(defaults.walltime !== null))}`}
@@ -115,17 +133,25 @@ function Choices({ repository, session, onLaunch, onClose }: {
           ))}
         </Stack>
       </details>}
+      {checked.error && (
+        <Text size="xs" c="dimmed">The GPUs could not be checked against the session ({checked.error.message}); the launch checks them.</Text>
+      )}
       <TextInput label="Note" placeholder="what this launch is for" value={note} onChange={(event) => setNote(event.currentTarget.value)} />
       <Checkbox label="Build a fresh environment" checked={chosen.fresh_env} onChange={(event) => change({ fresh_env: event.currentTarget.checked })} />
-      <Checkbox label="Remember these choices" description="for the next launch, in this browser (not the note)" checked={remember}
+      <Checkbox label="Remember these choices" description="for the next launch, in this browser (engine parameters too; not the note)" checked={remember}
         onChange={(event) => setRemember(event.currentTarget.checked)} />
       <Group justify="flex-end">
         <Button variant="default" onClick={onClose}>Cancel</Button>
         {/* A remembered host is checked against the hosts file first. */}
-        <Button disabled={hosts.isPending || Boolean(defaults?.refused) || invalidEngine} onClick={() => {
-          keepChoices(repository, remember ? chosen : null);
-          const engineOptions = Object.entries(engine).flatMap(([option, value]) =>
-            value === "" ? [] : [`${option}=${value}`]);
+        {/* GPUs that do not fit the session are refused here, as the launch would refuse them. */}
+        <Button disabled={hosts.isPending || Boolean(defaults?.refused) || invalidEngine || gpuProblems.length > 0 || (edit !== null && edit !== undefined && unsettled)}
+          onClick={() => {
+          // Only the options the framework lists: one it no longer takes is neither sent nor kept.
+          const chosenEngine = Object.fromEntries(engineFields.flatMap(([option]) =>
+            engine[option] === undefined || engine[option] === "" ? [] : [[option, Number(engine[option])]]));
+          const kept: KeptLaunchChoices = { ...chosen, engine: chosenEngine };
+          keepChoices(repository, remember ? kept : null);
+          const engineOptions = Object.entries(chosenEngine).map(([option, value]) => `${option}=${value}`);
           onLaunch(chosen, note.trim() || null, engineOptions);
         }}>
           Continue
@@ -152,7 +178,7 @@ export function LaunchSession({ edit, disabled = false, iconOnly = false }: { ed
           </Button>
         )}
         <Modal opened={asking} onClose={() => setAsking(false)} title="Launch with" overlayProps={{ blur: 2 }}>
-          <Choices repository={meta.data?.repository ?? ""} session={edit?.base_file ?? ""} onClose={() => setAsking(false)}
+          <Choices repository={meta.data?.repository ?? ""} session={edit?.base_file ?? ""} edit={edit} onClose={() => setAsking(false)}
             onLaunch={(choices, note, engineOptions) => {
               setAsking(false);
               prepare({ edit, ...choices, note, ...(engineOptions.length ? { engine_options: engineOptions } : {}) });

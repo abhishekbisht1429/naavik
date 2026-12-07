@@ -10,8 +10,15 @@ export interface LaunchChoices {
   fresh_env: boolean;
 }
 
+/** The launch choices kept for the next launch: those a launch is asked
+ * with, and the engine options chosen (option -> value, as `--option=value`
+ * passes it). */
+export interface KeptLaunchChoices extends LaunchChoices {
+  engine: Record<string, number>;
+}
+
 /** Nothing chosen: each as the project or the host says. */
-export const NO_CHOICES: LaunchChoices = { host: null, gpus: null, walltime: null, code_from: null, fresh_env: false };
+export const NO_CHOICES: KeptLaunchChoices = { host: null, gpus: null, walltime: null, code_from: null, fresh_env: false, engine: {} };
 
 const keyOf = (repository: string) => `naavik.launchChoices.v1:${repository}`;
 const missionKey = (repository: string, mission: string) => `naavik.missionLaunchChoices.v1:${JSON.stringify([repository, mission])}`;
@@ -28,13 +35,13 @@ export function keepMissionChoices(repository: string, mission: string, choices:
 }
 
 /** The choices kept for `repository`; null: none (or unreadable). */
-export function readChoices(repository: string, storage: Pick<Storage, "getItem"> = localStorage): LaunchChoices | null {
+export function readChoices(repository: string, storage: Pick<Storage, "getItem"> = localStorage): KeptLaunchChoices | null {
   return readStoredChoices(keyOf(repository), storage);
 }
 
-function readStoredChoices(key: string, storage: Pick<Storage, "getItem">): LaunchChoices | null {
+function readStoredChoices(key: string, storage: Pick<Storage, "getItem">): KeptLaunchChoices | null {
   try {
-    const kept = JSON.parse(storage.getItem(key) ?? "null") as Partial<LaunchChoices> | null;
+    const kept = JSON.parse(storage.getItem(key) ?? "null") as Partial<KeptLaunchChoices> | null;
     if (!kept || typeof kept !== "object") return null;
     return {
       host: typeof kept.host === "string" ? kept.host : null,
@@ -42,6 +49,9 @@ function readStoredChoices(key: string, storage: Pick<Storage, "getItem">): Laun
       walltime: typeof kept.walltime === "string" ? kept.walltime : null,
       code_from: kept.code_from === "commit" || kept.code_from === "working_tree" ? kept.code_from : null,
       fresh_env: kept.fresh_env === true,
+      // Each an option and a finite, non-negative number of seconds; any other dropped.
+      engine: kept.engine && typeof kept.engine === "object" ? Object.fromEntries(Object.entries(kept.engine).filter(
+        ([option, value]) => option.startsWith("--") && typeof value === "number" && Number.isFinite(value) && value >= 0)) : {},
     };
   } catch {
     return null;
@@ -49,7 +59,7 @@ function readStoredChoices(key: string, storage: Pick<Storage, "getItem">): Laun
 }
 
 /** Keep `choices` for `repository`'s next launch; null: forget them. */
-export function keepChoices(repository: string, choices: LaunchChoices | null, storage: Pick<Storage, "setItem" | "removeItem"> = localStorage): void {
+export function keepChoices(repository: string, choices: KeptLaunchChoices | null, storage: Pick<Storage, "setItem" | "removeItem"> = localStorage): void {
   if (choices) storage.setItem(keyOf(repository), JSON.stringify(choices));
   else storage.removeItem(keyOf(repository));
 }
