@@ -232,8 +232,7 @@ def config(path: str, request: Request):
     root = _root(request)
     reader = ConfinedFiles([root])
     file = _existing(_config_file(path, root), path)
-    edit = edits.start_edit(file, reader=reader)
-    resolved = edits.resolve(edit, reader=reader)
+    edit, resolved = edits.start_resolved_edit(file, reader=reader)
     return ConfigView(path=_shown(str(file), root), sha256=edit.sources[0].sha256,
                       text=(reader.read(str(file)) or b"").decode("utf-8"),
                       sources=_sources(edit.sources, root), session=_tree(resolved, root),
@@ -275,7 +274,7 @@ def session_addresses(path: str, request: Request):
     root = _root(request)
     reader = ConfinedFiles([root])
     file = _existing(_config_file(path, root), path)
-    session = edits.resolve(edits.start_edit(file, reader=reader), reader=reader).session
+    session = edits.start_resolved_edit(file, reader=reader)[1].session
     places = []
 
     def walk(value: Any, at: tuple) -> None:

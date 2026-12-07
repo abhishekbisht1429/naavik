@@ -104,13 +104,17 @@ def scalar_texts(data: bytes) -> dict[Path, ScalarText]:
     in the session (the earlier `sessions: [entry]` form read as its entry;
     `includes` left out)."""
     text = data.decode("utf-8")
+    return _scalar_texts(text, read_yaml(text))
+
+
+def _scalar_texts(text: str, value: Any) -> dict[Path, ScalarText]:
+    """`scalar_texts` of `text`, `value` its session read (`read_yaml`)."""
     # The text as written from untyped nodes; what each reads as from the
     # session read of the same text, at the same place.
     root = yaml.compose(text, Loader=yaml.BaseLoader)
     found: dict[Path, ScalarText] = {}
     if root is None:
         return found
-    value = read_yaml(text)
     if isinstance(root, yaml.MappingNode) and isinstance(value, dict):
         for key, item in root.value:
             if (key.value == SESSIONS_KEY and isinstance(item, yaml.SequenceNode) and item.value
@@ -315,7 +319,21 @@ def resolve(edit: ConfigEdit, *, reader: ConfigReader | None = None,
     session paths the framework sets (a mission's `sessions_dir`; a direct
     run owns none). ConfigFileError when the base cannot be loaded."""
     reader = reader or LocalFiles()
-    loaded = load_session(edit.base_file, reader=reader, allow_path_placeholders=True)
+    return _resolved(edit, load_session(edit.base_file, reader=reader, allow_path_placeholders=True), reader, owned)
+
+
+def start_resolved_edit(base_file: str | os.PathLike, *, reader: ConfigReader | None = None,
+                        owned=FRAMEWORK_OWNED) -> tuple[ConfigEdit, ResolvedEdit]:
+    """An edit of `base_file` started now (`start_edit`) and what it makes
+    (`resolve`), both from one load of the file and its includes."""
+    reader = reader or LocalFiles()
+    loaded = load_session(base_file, reader=reader, allow_path_placeholders=True)
+    edit = ConfigEdit(os.fspath(base_file), tuple(loaded.sources), ())
+    return edit, _resolved(edit, loaded, reader, owned)
+
+
+def _resolved(edit: ConfigEdit, loaded, reader: ConfigReader, owned) -> ResolvedEdit:
+    """`resolve`'s answer from `loaded`, the base as it is now."""
     problems: list[Problem] = list(_conflicts(edit.sources, loaded.sources))
     if edit.includes:       # read as if the base file included them already
         base_path = loaded.sources[0].path
@@ -326,10 +344,11 @@ def resolve(edit: ConfigEdit, *, reader: ConfigReader | None = None,
             problems.append(Problem(f"includes: {error}", ProblemKind.INVALID_VALUE, Location(path=("includes",))))
     base = loaded.session
 
-    raw = {source.path: reader.read(source.path) or b"" for source in loaded.sources}
-    files = _taken_parts(loaded.sources, raw)
+    texts = {source.path: (reader.read(source.path) or b"").decode("utf-8") for source in loaded.sources}
+    read = {path: read_yaml(text) for path, text in texts.items()}     # each file parsed once here
+    files = _taken_parts(loaded.sources, read=read)
     depth = _depths(loaded.sources)
-    texts_of = {path: scalar_texts(data) for path, data in raw.items()}
+    texts_of = {path: _scalar_texts(text, read[path]) for path, text in texts.items()}
 
     origins: dict[Path, Origin] = {}
     texts: dict[Path, ScalarText] = {}
@@ -391,20 +410,29 @@ def _conflicts(started: tuple[ConfigSource, ...], now: list[ConfigSource]):
 
 
 def _session_part(data: bytes) -> Any:
-    loaded = read_yaml(data.decode("utf-8")) or {}
+    return _part_of(read_yaml(data.decode("utf-8")))
+
+
+def _part_of(read: Any) -> Any:
+    """A file's own part of a session from its read (`read_yaml`): its
+    entry in the earlier `sessions:` form, without its includes; `read`
+    is left as it is."""
+    loaded = read or {}
     if isinstance(loaded, dict) and isinstance(loaded.get(SESSIONS_KEY), list) and loaded[SESSIONS_KEY]:
         loaded = loaded[SESSIONS_KEY][0]
     if isinstance(loaded, dict):
-        loaded.pop(INCLUDES_KEY, None)
+        loaded = {key: value for key, value in loaded.items() if key != INCLUDES_KEY}
     return loaded
 
 
-def _taken_parts(sources: Sequence[ConfigSource], raw: Mapping[str, bytes]) -> dict[str, Any]:
+def _taken_parts(sources: Sequence[ConfigSource], raw: Mapping[str, bytes] | None = None, *,
+                 read: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """What the session takes from each file it is built from (by path; the
     file's own part, without its includes): all of it, or, through
     `includes` items taking only some components, those components' entries.
     What a file includes is taken only as far as the items above it take
-    it; a file the session reaches twice gives what either reach takes."""
+    it; a file the session reaches twice gives what either reach takes.
+    Each file from its bytes (`raw`), or its read already (`read`)."""
     taken: dict[str, frozenset[str] | None] = {}
     latest: dict[str, frozenset[str] | None] = {}     # the reach being read, by path
     for source in sources:          # in the order read: each file right after the one including it
@@ -419,7 +447,7 @@ def _taken_parts(sources: Sequence[ConfigSource], raw: Mapping[str, bytes]) -> d
             taken[source.path] = reach
     parts = {}
     for path, components in taken.items():
-        part = _session_part(raw[path])
+        part = _part_of(read[path]) if read is not None else _session_part(raw[path])
         parts[path] = part if components is None else taken_entries(part, sorted(components))
     return parts
 
