@@ -24,7 +24,7 @@ function show(entry: ConfigNode, schema: Schema = UNTYPED) {
   const props: FormProps = {
     session: mapping([["probe", entry]]), base: mapping([["probe", entry]]),
     baseFile: "session.yaml", components: [{ instance: "probe", component: "probe", path: ["probe"] } as SessionComponent],
-    catalog: { components: new Map(), roles: [], schemaOf: () => schema, sessionConfig: undefined } as Catalog,
+    catalog: { components: new Map(), roles: [], schemaOf: () => schema, sessionConfigOf: () => undefined } as Catalog,
     problems: [], overrides: [], selected: ["probe"], onSelect: vi.fn(), onOverride, onReset: vi.fn(),
   };
   render(<MantineProvider><Form {...props} /></MantineProvider>);

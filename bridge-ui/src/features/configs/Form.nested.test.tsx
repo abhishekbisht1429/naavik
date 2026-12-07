@@ -29,7 +29,7 @@ function show(entry: ConfigNode) {
   const props: FormProps = {
     session: mapping([["optimizer", entry]]), base: mapping([["optimizer", entry]]),
     baseFile: "session.yaml", components: [{ instance: "optimizer", component: "optimizer", path: ["optimizer"] } as SessionComponent],
-    catalog: { components: new Map(), roles: [], schemaOf: () => schema, sessionConfig: undefined } as Catalog,
+    catalog: { components: new Map(), roles: [], schemaOf: () => schema, sessionConfigOf: () => undefined } as Catalog,
     problems: [], overrides: [], selected: ["optimizer"], onSelect: vi.fn(), onOverride, onReset: vi.fn(),
   };
   render(<MantineProvider><Form {...props} /></MantineProvider>);

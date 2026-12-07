@@ -16,8 +16,10 @@ export interface Catalog {
   components: Map<string, CatalogComponent>;
   roles: Role[];
   schemaOf: (component: string) => Schema | undefined;
-  /** The fields of the session's `session_config` (undefined: not known yet). */
-  sessionConfig: Schema | undefined;
+  /** The fields a `session_config` whose keys are `written` may hold (`sessionConfigSchema`; undefined: not
+   * known yet). Asked with the keys of the session drawn, an edit's included: the fields saying how long it
+   * runs are offered while that session has none of them. */
+  sessionConfigOf: (written: Set<string>) => Schema | undefined;
 }
 
 const TYPES = { str: "string", int: "integer", float: "number", bool: "boolean", null: "null" } as const;
@@ -38,7 +40,8 @@ export function sessionConfigSchema(described: Model<"SessionConfigDescriptionVi
   return { type: "object", properties };
 }
 
-function keysAt(session: ConfigNode, path: Path): Set<string> {
+/** The keys of the mapping at `path` in `session` (none: not a mapping there). */
+export function keysAt(session: ConfigNode, path: Path): Set<string> {
   const node = nodeAt(session, path);
   return new Set(node?.kind === "mapping" ? node.entries.map((entry) => entry.key) : []);
 }
@@ -65,15 +68,14 @@ export function useCatalog(session: ConfigNode) {
   const components = useDomain("/api/v1/catalog/components", init, { staleTime: 60_000 });
   const roles = useDomain("/api/v1/catalog/roles", init, { staleTime: 60_000 });
   const described = useDomain("/api/v1/session-config", {}, { staleTime: Infinity });
-  const configKeys = [...keysAt(session, ["session_config"])].sort().join("\n");
   const catalog = useMemo<Catalog>(() => {
     const byName = new Map((components.data ?? []).map((component) => [component.name, component]));
     return {
       components: byName,
       roles: roles.data ?? [],
       schemaOf: (component) => byName.get(component)?.config_schema as Schema | undefined,
-      sessionConfig: described.data ? sessionConfigSchema(described.data, new Set(configKeys.split("\n"))) : undefined,
+      sessionConfigOf: (written) => described.data ? sessionConfigSchema(described.data, written) : undefined,
     };
-  }, [components.data, roles.data, described.data, configKeys]);
+  }, [components.data, roles.data, described.data]);
   return { catalog, error: components.error ?? roles.error };
 }

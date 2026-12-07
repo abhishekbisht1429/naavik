@@ -813,6 +813,34 @@ test("the session settings offer what a session_config may hold: how long it run
   );
 }, 15_000);
 
+test("the session settings offer how long it runs as the edit has it, not as the saved file has it", async () => {
+  // Saved: it runs for 10 iterations. The edit removes them, so it says how long it runs no more.
+  const settingsOf = (lengths: [string, ReturnType<typeof scalar>][]) => mapping([
+    ["session_config", mapping([["components_package", scalar("project.components", "str")], ...lengths])],
+    ["optimizer", mapping([["lr", scalar("3e-4", "float", SHARED)]])],
+    ["train", mapping([["clip", scalar("1.0", "float")]])],
+    ["evaluate", mapping([])],
+  ]) as never;
+  const saved = { ...VIEW, session: settingsOf([["max_iterations", scalar("10", "int")]]) };
+  const edited = { ...VIEW, session: settingsOf([]), conflict: false };
+  const base = describing();
+  renderAt(`/sessions/${FILE}`, (url, sent) => {
+    if (url.pathname === `/api/v1/configs/${FILE}`) return json(saved);
+    if (url.pathname === "/api/v1/configs/resolve") return json(edited);
+    return base(url, sent);
+  });
+  fireEvent.click(await canvasNode("Session settings"));
+  const settings = await screen.findByRole("dialog");
+  expect(await within(settings).findByLabelText("session_config.max_iterations")).toBeTruthy();
+  // Saved, it gives one: the other is not offered.
+  expect(within(settings).queryByRole("button", { name: "+ epochs" })).toBeNull();
+
+  fireEvent.click(within(settings).getByRole("button", { name: "remove session_config.max_iterations" }));
+
+  expect(await within(settings).findByRole("button", { name: "+ max_iterations" })).toBeTruthy();
+  expect(within(settings).getByRole("button", { name: "+ epochs" })).toBeTruthy();
+}, 15_000);
+
 /** A component the edit adds to the graph (drawn only from the edit's graph, or once saved). */
 const WITH_PROBE = { ...GRAPH, nodes: [...GRAPH.nodes, node("probe", "hook", "probe_hook", { tier: "default" })] };
 

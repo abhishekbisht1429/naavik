@@ -59,7 +59,7 @@ function SharedComponentCanvas({ view: latestView, item: selectedItem, component
     components: project.components,
     roles: [],
     schemaOf: (name) => project.components.get(name)?.config_schema as Schema | undefined,
-    sessionConfig: undefined,
+    sessionConfigOf: () => undefined,
   };
 
   const edit = useMemo(() => ({

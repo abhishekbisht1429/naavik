@@ -23,7 +23,7 @@ import {
 import { useState } from "react";
 import { isMap, isSeq, parseDocument } from "yaml";
 
-import type { Catalog } from "./catalog";
+import { type Catalog, keysAt } from "./catalog";
 
 import {
   addressable,
@@ -79,7 +79,7 @@ function schemaRootAndPath(props: FormProps, path: Path): [Schema | undefined, P
     return [props.rootSchema, path.slice(props.root.length)];
   const found = componentAt(props.components, path);
   if (found) return [props.catalog.schemaOf(found.component.component), found.inside];
-  if (path[0] === "session_config") return [props.catalog.sessionConfig, path.slice(1)];
+  if (path[0] === "session_config") return [props.catalog.sessionConfigOf(keysAt(props.session, ["session_config"])), path.slice(1)];
   return [undefined, path];
 }
 

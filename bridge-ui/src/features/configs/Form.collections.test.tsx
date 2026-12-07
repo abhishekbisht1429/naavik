@@ -28,7 +28,7 @@ function show(config: Record<string, unknown>) {
       <MantineProvider>
         <Form session={session} base={session} baseFile="session.yaml"
           components={[{ instance: "forward", component: "forward", path: ["forward"] } as FormProps["components"][number]]}
-          catalog={{ components: new Map(), roles: [], schemaOf: () => schema, sessionConfig: undefined }}
+          catalog={{ components: new Map(), roles: [], schemaOf: () => schema, sessionConfigOf: () => undefined }}
           problems={[]} overrides={[]} selected={["forward"]} onSelect={vi.fn()}
           onOverride={onOverride} onReset={vi.fn()} />
       </MantineProvider>
