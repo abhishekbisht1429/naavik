@@ -46,7 +46,8 @@ test("a mission leads to its experiment: progress, output and config", async ({ 
   await expect(lifecycle.getByRole("button")).toHaveCount(3);
   await expect(launch.locator("svg")).toBeVisible();
   await expect(launch.locator(".mission-timeline-ring")).toHaveCSS("border-top-style", "solid");
-  await expect(launch.locator(".mission-timeline-ring")).toHaveCSS("border-top-width", "3px");
+  // A 2.5px border (--phase-ring-border), which Chromium draws in whole device pixels: 2px here.
+  await expect(launch.locator(".mission-timeline-ring")).toHaveCSS("border-top-width", "2px");
   const gaps = await lifecycle.getByRole("button").evaluateAll((rows) => rows.slice(1).map((row, index) =>
     row.getBoundingClientRect().top - rows[index]!.getBoundingClientRect().bottom));
   expect(gaps[0]).toBeGreaterThan(10);
