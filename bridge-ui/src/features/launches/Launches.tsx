@@ -1,4 +1,5 @@
-import { Accordion, Autocomplete, Button, Divider, Group, Paper, SegmentedControl, Stack, Text, Tooltip } from "@mantine/core";
+import { Accordion, Autocomplete, Button, Divider, Group, Loader, Paper, SegmentedControl, Stack, Text, Tooltip } from "@mantine/core";
+import { IconAlertTriangle } from "@tabler/icons-react";
 import { useState } from "react";
 
 import { useDomain, usePaged } from "../../api/hooks";
@@ -17,23 +18,25 @@ const IDLE_REFRESH_MS = 60_000;
 type Mission = Model<"Mission">;
 
 const UNKNOWN = "State not known";
+/** Launches never observed, while their hosts are being asked. */
+const ASKING = "Asking their hosts";
 const ACTIVE = "Running or queued";
 const CAMPAIGN_GROUPS = [[true, ACTIVE], [null, UNKNOWN], [false, "Not running"]] as const;
-const STATE_ORDER = ["Running", "Launching", "Queued", ACTIVE, "Failed", "Completed"];
+const STATE_ORDER = ["Running", "Launching", "Queued", ACTIVE, "Failed", "Completed", ASKING];
 
-function globalState(launch: Mission, live: Mission | undefined): string {
+function globalState(launch: Mission, live: Mission | undefined, asking: boolean): string {
   const state = live?.state ?? launch.state;
-  if (!state) return (live?.active ?? launch.active) ? ACTIVE : UNKNOWN;
+  if (!state) return (live?.active ?? launch.active) ? ACTIVE : asking && !live ? ASKING : UNKNOWN;
   if (["succeeded", "done", "completed"].includes(state)) return "Completed";
   if (state === "submit_failed" || state.startsWith("failed")) return "Failed";
   const label = stateLabel(state);
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-function byState(launches: Mission[], live: Map<string, Mission>) {
+function byState(launches: Mission[], live: Map<string, Mission>, asking: boolean) {
   const groups = new Map<string, Mission[]>();
   for (const launch of launches) {
-    const state = globalState(launch, live.get(launch.mission));
+    const state = globalState(launch, live.get(launch.mission), asking);
     const group = groups.get(state);
     if (group) group.push(launch);
     else groups.set(state, [launch]);
@@ -117,12 +120,36 @@ function GroupTitle({ group }: { group: LaunchGroupOf }) {
   );
 }
 
-/** A launch's state now: from its host (or from here alone, while it is launching), or why it is not known. */
+/** A launch's state: from its host now (`live`), else as last observed (`launch`, said with how long
+ * ago while its host is asked, or when its host could not be read); or why it is not known. */
 export function LaunchState({ launch, live, asking }: { launch: Mission; live: Mission | undefined; asking: boolean }) {
   const state = live?.state ?? launch.state;
-  if (state) return <StateBadge state={state} />;
+  const observedAt = (live?.state ? live : launch).observed_at ?? null;
+  const problem = live ? live.problem : launch.problem;
+  const refreshing = asking && !live;
+  if (state) {
+    return (
+      <Group gap={6} wrap="nowrap">
+        <StateBadge state={state} />
+        {refreshing && <Loader size={10} aria-label="Asking its host" />}
+        {(refreshing || problem) && observedAt && <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>seen {ago(observedAt)}</Text>}
+        {problem && (
+          <Tooltip label={`As observed ${at(observedAt)}; now: ${problem}`} multiline maw={360}>
+            <IconAlertTriangle size={14} color="var(--mantine-color-orange-text)" aria-label="Not known now" />
+          </Tooltip>
+        )}
+      </Group>
+    );
+  }
   const why = live?.problem ?? null;
-  if (!why && asking) return <Text size="sm" c="dimmed">asking its host…</Text>;
+  if (!why && asking) {
+    return (
+      <Group gap={6} wrap="nowrap">
+        <Loader size={10} />
+        <Text size="sm" c="dimmed">asking its host…</Text>
+      </Group>
+    );
+  }
   return (
     <Tooltip label={why ?? "its host did not say"} multiline maw={360}>
       <Group gap={6} wrap="nowrap">
@@ -176,7 +203,7 @@ function CompactLaunches({ launches, live, asking }: LaunchRows) {
 }
 
 function GlobalLaunches({ launches, live, asking }: LaunchRows) {
-  const groups = byState(launches, live).map(([state, rows]) => ({ state, rows, value: encodeURIComponent(state) }));
+  const groups = byState(launches, live, asking).map(([state, rows]) => ({ state, rows, value: encodeURIComponent(state) }));
   const [opened, onChange] = useExpanded(groups.map(({ value }) => value), (value) => value === "Running");
   return (
     <Accordion multiple value={opened} onChange={onChange} order={5} transitionDuration={0}>
@@ -299,21 +326,30 @@ export function Launches({ campaign }: { campaign?: string }) {
   const rows = [...new Map(missions.items.map((row) => [row.mission, row])).values()];
   const live = new Map(states.items.map((item) => [item.mission, item]));
   const asking = states.isFetching;
+  // No answer from the hosts yet: what is shown is each launch as last observed.
+  const firstAsking = states.isPending && !states.error;
   const global = campaign === undefined;
   return (
     <Stack gap="lg" aria-label={global ? "Global launches" : "Launched from this campaign"}>
       {states.error && <ErrorPanel error={states.error} title="The states cannot be read" />}
       {missions.isPending && <Text size="sm" c="dimmed">reading the launches…</Text>}
+      {!missions.isPending && rows.length > 0 && firstAsking && (
+        <Group gap="xs" aria-label="Asking the hosts">
+          <Loader size="xs" />
+          <Text size="sm" c="dimmed">Asking the hosts how their launches stand now; each is shown as last observed meanwhile.</Text>
+        </Group>
+      )}
       {!missions.isPending && rows.length === 0 && (
         <Text size="sm" c="dimmed">
           {global ? "no launches yet" : "nothing launched from this campaign yet"}
         </Text>
       )}
       {grouper}
-      {global ? <GlobalLaunches launches={rows} live={live} asking={asking} /> : CAMPAIGN_GROUPS.map(([active, title]) => {
+      {global ? <GlobalLaunches launches={rows} live={live} asking={asking} /> : CAMPAIGN_GROUPS.map(([active, named]) => {
         const launches = rows.filter((row) => (live.get(row.mission)?.active ?? row.active ?? null) === active);
+        const title = active === null && firstAsking ? ASKING : named;
         return launches.length ? (
-          <CampaignLaunches key={title} title={title} launches={launches} live={live} asking={asking}
+          <CampaignLaunches key={named} title={title} launches={launches} live={live} asking={asking}
             label={sessionPath ? sessionValueOf : launchedFrom} />
         ) : null;
       })}

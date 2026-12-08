@@ -34,8 +34,9 @@ export interface paths {
          *     found on every host; `campaign`: only those launched from that
          *     campaign's files; `launched_file`: only those launched from that file,
          *     a path from this repository's root, i.e. one mission's launches;
-         *     `analysing`: only those analysing that launch's checkpoints); `live`
-         *     adds what each is doing now; `session_path`, each one's values at that
+         *     `analysing`: only those analysing that launch's checkpoints); each as
+         *     last observed (`observed_at`), or with `live` as its host says now (a
+         *     final one's from its last observation, not asked again); `session_path`, each one's values at that
          *     place of its experiments' sessions.
          */
         get: operations["list_missions_api_v1_missions_get"];
@@ -3682,6 +3683,8 @@ export interface components {
             } | null;
             /** Problem */
             problem: string | null;
+            /** Observed At */
+            observed_at: string | null;
             /** Launch Notice */
             launch_notice: string | null;
             /** Attempts */

@@ -37,7 +37,7 @@ function launch(id: string, created: string, version: string | null, overrides: 
     mission: id, created, host: { transport: "ssh", name: "cluster" }, launched_with_host: "cluster",
     batch_dir: `/scratch/${id}`, description: null, experiment_count: 2, status: "submitted", error: null,
     origin: "local", submitted_from: null, state: null, active: null, experiment_states: null, now: null,
-    problem: null, launch_notice: null, attempts: [], campaign: "vit", launched_file: PATH,
+    problem: null, observed_at: null, launch_notice: null, attempts: [], campaign: "vit", launched_file: PATH,
     mission_file_version: version, session_values: null, source_missions: [], ...overrides,
   };
 }

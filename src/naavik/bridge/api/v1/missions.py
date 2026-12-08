@@ -53,15 +53,21 @@ class Mission(FromDomain):
     #: "local" (a receipt here) or "cluster" (found only on its host).
     origin: str
     submitted_from: str | None
-    #: What it is doing now (a live listing), or why that is unknown.
+    #: What it is doing: asked of its host now (`live`), else as last
+    #: observed (`observed_at` says when); None when never observed.
     now: str | None
-    #: Of a live listing (None: not asked, or not known): how it stands
+    #: Likewise (None: never observed, or not known): how it stands
     #: (`status.mission_state`; `launching` and the like without one too),
     #: whether it is launching or a job of it is queued or running, and how many experiments are in each state.
     state: str | None
     active: bool | None
     experiment_states: dict[str, int] | None
+    #: Why its state is not known now; with a state, that state is as last
+    #: observed (`observed_at`), and this is what the asking after found.
     problem: str | None
+    #: When its state was observed (`services.launch_states`): just now for
+    #: one asked of its host, else its last observation; None when never.
+    observed_at: datetime | None = None
     #: Where a launch that was (or may have been) interrupted was, and what
     #: to do (`status.launch_notice`).
     launch_notice: str | None
@@ -200,12 +206,14 @@ def list_missions(request: Request, since: str | None = None, name: str | None =
     found on every host; `campaign`: only those launched from that
     campaign's files; `launched_file`: only those launched from that file,
     a path from this repository's root, i.e. one mission's launches;
-    `analysing`: only those analysing that launch's checkpoints); `live`
-    adds what each is doing now; `session_path`, each one's values at that
+    `analysing`: only those analysing that launch's checkpoints); each as
+    last observed (`observed_at`), or with `live` as its host says now (a
+    final one's from its last observation, not asked again); `session_path`, each one's values at that
     place of its experiments' sessions."""
     from naavik.launcher.actions.listing import list_missions as listed
 
-    found = listed(**reading.arguments, since=since, name=name, live=live, active=active,
+    # Without `live`, each launch as last observed: no host is asked.
+    found = listed(**reading.arguments, since=since, name=name, live=live, observed=True, active=active,
                    all_hosts=all_hosts, campaign=campaign, analysing=analysing, session_path=session_path,
                    launched_file=launched_file,
                    # The same path names another file in another repository.

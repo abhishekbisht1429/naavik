@@ -42,7 +42,7 @@
           "missions"
         ],
         "summary": "List Missions",
-        "description": "Every launch made from here, newest first (`all_hosts`: and those\nfound on every host; `campaign`: only those launched from that\ncampaign's files; `launched_file`: only those launched from that file,\na path from this repository's root, i.e. one mission's launches;\n`analysing`: only those analysing that launch's checkpoints); `live`\nadds what each is doing now; `session_path`, each one's values at that\nplace of its experiments' sessions.",
+        "description": "Every launch made from here, newest first (`all_hosts`: and those\nfound on every host; `campaign`: only those launched from that\ncampaign's files; `launched_file`: only those launched from that file,\na path from this repository's root, i.e. one mission's launches;\n`analysing`: only those analysing that launch's checkpoints); each as\nlast observed (`observed_at`), or with `live` as its host says now (a\nfinal one's from its last observation, not asked again); `session_path`, each one's values at that\nplace of its experiments' sessions.",
         "operationId": "list_missions_api_v1_missions_get",
         "parameters": [
           {
@@ -9955,6 +9955,18 @@
             ],
             "title": "Problem"
           },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
           "launch_notice": {
             "anyOf": [
               {
@@ -10045,6 +10057,7 @@
           "active",
           "experiment_states",
           "problem",
+          "observed_at",
           "launch_notice",
           "attempts",
           "launched_file",

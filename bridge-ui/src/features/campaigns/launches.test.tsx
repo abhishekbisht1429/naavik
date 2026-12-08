@@ -2,7 +2,7 @@
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { bridgeClient } from "../../api/client";
@@ -94,11 +94,40 @@ test("those running are apart from those that are not, each with its state, expe
   expect(unknown.getByText("not known")).toBeTruthy();
 });
 
-test("the launches show before their hosts answer", async () => {
+test("the launches show before their hosts answer: those never observed as being asked", async () => {
   await openLaunches(() => new Promise<Response>(() => {}));
-  const unknown = await section("State not known");
-  for (const id of IDS) expand(unknown, id);
-  expect(unknown.getAllByText("asking its host…")).toHaveLength(3);
+  expect(await screen.findByLabelText("Asking the hosts")).toBeTruthy();
+  const asking = await section("Asking their hosts");
+  for (const id of IDS) expand(asking, id);
+  expect(asking.getAllByText("asking its host…")).toHaveLength(3);
+  expect(screen.queryByRole("region", { name: "State not known" })).toBeNull();
+});
+
+test("a launch shows its last observed state at once, with how long ago, while its host is asked", async () => {
+  const observed = launch("a", { state: "running", active: true, observed_at: new Date(Date.now() - 5 * 60_000).toISOString() });
+  let answer!: (response: Response) => void;
+  await openLaunches(() => new Promise<Response>((resolve) => { answer = resolve; }), undefined, [observed]);
+
+  const running = await section("Running or queued");
+  expect(running.getByText("running")).toBeTruthy();
+  expect(running.getByText("seen 5 minutes ago")).toBeTruthy();
+  expect(running.getByLabelText("Asking its host")).toBeTruthy();
+
+  answer(json({ items: [{ ...observed, observed_at: new Date().toISOString() }], next_cursor: null, warnings: [], unreachable_hosts: [] }));
+  await waitFor(() => expect(screen.queryByLabelText("Asking the hosts")).toBeNull());
+  expect(running.queryByText(/^seen /)).toBeNull();
+  expect(running.queryByLabelText("Asking its host")).toBeNull();
+});
+
+test("a launch whose host cannot be read now keeps its last observed state, said as such", async () => {
+  const observed = launch("a", { state: "running", active: true, observed_at: new Date(Date.now() - 3600_000).toISOString() });
+  await openLaunches(async () => json({ items: [{ ...observed, problem: "cannot read box: no route" }], next_cursor: null, warnings: [],
+    unreachable_hosts: [] }), undefined, [observed]);
+
+  const running = await section("Running or queued");
+  expect(await running.findByLabelText("Not known now")).toBeTruthy();
+  expect(running.getByText("running")).toBeTruthy();
+  expect(running.getByText("seen 1 hour ago")).toBeTruthy();
 });
 
 test("states that cannot be read leave the launches", async () => {
@@ -188,16 +217,17 @@ test("the right panel groups launches by state first and then by mission", async
 });
 
 test("an expanded group stays open as host status updates its count", async () => {
-  const current = launch("a");
-  const other = launch("b");
+  // As last observed: both queued.
+  const current = launch("a", { state: "queued", active: true });
+  const other = launch("b", { state: "queued", active: true });
   let answer!: (response: Response) => void;
   const hostStatus = new Promise<Response>((resolve) => { answer = resolve; });
   await openLaunches(() => hostStatus, [current, other]);
   const panel = within(await screen.findByRole("region", { name: "Launches" }));
-  const unknown = await panel.findByRole("button", { name: "State not known (2)", expanded: false });
-  fireEvent.click(unknown);
+  const queued = await panel.findByRole("button", { name: "Queued (2)", expanded: false });
+  fireEvent.click(queued);
   answer(json({ items: [{ ...current, state: "running", active: true }, other], next_cursor: null, warnings: [], unreachable_hosts: [] }));
-  expect(await panel.findByRole("button", { name: "State not known (1)", expanded: true })).toBeTruthy();
+  expect(await panel.findByRole("button", { name: "Queued (1)", expanded: true })).toBeTruthy();
   expect(panel.getByRole("button", { name: "Running (1)", expanded: true })).toBeTruthy();
 });
 
