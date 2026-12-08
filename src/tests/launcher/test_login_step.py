@@ -77,7 +77,11 @@ def alive(pid) -> bool:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text()
+    except FileNotFoundError:  # it ended after the signal check
+        return False
+    return state.rsplit(")", 1)[1].split()[0] != "Z"
 
 
 def test_its_output_is_kept_and_told_line_by_line(step):
