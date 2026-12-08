@@ -1,5 +1,10 @@
 /** A table of rows (TanStack Table on Mantine's table), sortable by any
- * column its header is clicked on. Columns come from `columnsOf<Row>()`. */
+ * column its header is clicked on. Columns come from `columnsOf<Row>()`.
+ *
+ * A column's `cell` and `header` functions are called, not made components:
+ * what they return is kept from one render to the next though the columns are
+ * made anew each time (a cell's checkbox stays the same checkbox). So they must
+ * not use hooks; one that needs them returns a component that does. */
 
 import { Table, Text, UnstyledButton } from "@mantine/core";
 import {
@@ -27,6 +32,13 @@ type Features = typeof features;
 // list of columns holds any (as TanStack Table's own docs type it).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Columns<Row extends RowData> = ColumnDef<Features, Row, any>[];
+
+/** A cell's or header's content from its column: its function called with
+ * `context` (TanStack's `FlexRender` would make it a component type, new with
+ * each render's columns, remounting the cell each time), or the text given. */
+function shown<Context>(content: unknown, context: Context): ReactNode {
+  return typeof content === "function" ? (content as (context: Context) => ReactNode)(context) : (content as ReactNode) ?? null;
+}
 
 /** The column helper of a table of `Row`s. */
 export function columnsOf<Row extends RowData>() {
@@ -68,11 +80,11 @@ export function DataTable<Row extends RowData>({
                   <Table.Th key={header.id} aria-sort={sorted ? (sorted === "asc" ? "ascending" : "descending") : undefined}>
                     {header.column.getCanSort() ? (
                       <UnstyledButton fw={600} fz="sm" onClick={header.column.getToggleSortingHandler()}>
-                        <table.FlexRender header={header} />
+                        {shown(header.column.columnDef.header, header.getContext())}
                         {sorted ? ARROWS[sorted] : ""}
                       </UnstyledButton>
                     ) : (
-                      <table.FlexRender header={header} />
+                      shown(header.column.columnDef.header, header.getContext())
                     )}
                   </Table.Th>
                 );
@@ -85,7 +97,7 @@ export function DataTable<Row extends RowData>({
             <Table.Tr key={row.id}>
               {row.getAllCells().map((cell) => (
                 <Table.Td key={cell.id}>
-                  <table.FlexRender cell={cell} />
+                  {shown(cell.column.columnDef.cell, cell.getContext())}
                 </Table.Td>
               ))}
             </Table.Tr>
