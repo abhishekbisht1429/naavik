@@ -13,6 +13,7 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { PinFile, pinnedFirst, usePinnedFiles } from "./pinnedFiles";
+import { PinnedFirst } from "../../ui/recent";
 import { AddComponent } from "./AddComponent";
 import { useCatalog } from "./catalog";
 import { Changes } from "./Changes";
@@ -210,7 +211,8 @@ export function ConfigsPage() {
               no session files in the repository
             </Text>
           )}
-          {pinnedFirst(files.data ?? [], (file) => file.path, pins.isPinned).map((file) => (
+          <PinnedFirst items={pinnedFirst(files.data ?? [], (file) => file.path, pins.isPinned)}
+            pinned={(files.data ?? []).filter((file) => pins.isPinned(file.path)).length}>{(file) => (
             <Group key={file.path} gap="xs">
               <PinFile path={file.path} pins={pins} />
               <AnchorLink to="/configs/$" params={{ _splat: file.path }} ff="monospace" size="sm">
@@ -222,7 +224,7 @@ export function ConfigsPage() {
                 </Text>
               )}
             </Group>
-          ))}
+          )}</PinnedFirst>
           {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
         </Stack>
       )}

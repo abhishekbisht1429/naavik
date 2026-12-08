@@ -217,11 +217,11 @@ test("a campaign's missions are its mission files and those generated from its s
   });
 
   const missions = within(await screen.findByLabelText("Mission files"));
-  const generated = await missions.findByRole("link", { name: /small/ });
-  expect(generated.getAttribute("href")).toBe("/missions/campaigns/vit/sessions/small.yaml");
-  expect(within(generated).getByText("generated")).toBeTruthy();
-  expect(within(missions.getByRole("link", { name: /sweep/ })).queryByText("generated")).toBeNull();
-  expect(missions.queryByRole("link", { name: /old/ })).toBeNull();
+  const generated = within(await missions.findByLabelText("Mission campaigns/vit/sessions/small.yaml"));
+  expect(generated.getByRole("link", { name: "small" }).getAttribute("href")).toBe("/missions/campaigns/vit/sessions/small.yaml");
+  expect(generated.getByText("generated")).toBeTruthy();
+  expect(within(missions.getByLabelText("Mission campaigns/vit/missions/sweep.yaml")).queryByText("generated")).toBeNull();
+  expect(missions.queryByLabelText("Mission configs/old.yaml")).toBeNull();
   expect(screen.getByRole("tab", { name: /^Missions/ }).textContent).toContain("2");
 });
 
@@ -304,4 +304,12 @@ test("a shared file card tags each component with its category, and none it cann
   const row = (name: string) => within(listed).getByRole("link", { name: new RegExp(`^${name}`) });
   await waitFor(() => expect(within(row("optimizer")).getByText("resource")).toBeTruthy());
   expect(within(row("mystery")).queryByText(/^(step|hook|resource)$/)).toBeNull();
+});
+
+test("a mission's card lists the sessions it runs, each opening its canvas", async () => {
+  renderAt("/campaigns/vit", repository());
+  const card = within(await screen.findByLabelText("Mission campaigns/vit/missions/sweep.yaml"));
+  const runs = within(await card.findByLabelText("Sessions it runs"));
+  expect(runs.getByRole("link", { name: "campaigns/vit/sessions/small.yaml" }).getAttribute("href"))
+    .toBe("/sessions/campaigns/vit/sessions/small.yaml");
 });

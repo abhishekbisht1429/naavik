@@ -3,6 +3,7 @@
  * sessions and missions that use it. */
 
 import { Badge, Box, Button, Group, Stack, Text } from "@mantine/core";
+import { IconTargetArrow } from "@tabler/icons-react";
 import { type ReactNode, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
@@ -18,13 +19,59 @@ export interface FileUser {
   kind: string;
 }
 
-/** A link to a file that uses a shared one: a session's canvas, a mission file's builder, else the file. */
-export function UserLink({ user }: { user: FileUser }) {
-  if (user.kind === "session")
-    return <AnchorLink to="/sessions/$" params={{ _splat: user.path }} size="xs" ff="monospace">{user.path}</AnchorLink>;
-  if (user.kind === "mission")
-    return <AnchorLink to="/missions/$" params={{ _splat: user.path }} size="xs" ff="monospace">{user.path}</AnchorLink>;
-  return <AnchorLink to="/configs/$" params={{ _splat: user.path }} size="xs" ff="monospace">{user.path}</AnchorLink>;
+/** Where a file opens: a session's canvas, a mission file's builder, else the file. */
+function fileLink(path: string, kind: string): { to: "/sessions/$" | "/missions/$" | "/configs/$"; params: { _splat: string } } {
+  return { to: kind === "session" ? "/sessions/$" : kind === "mission" ? "/missions/$" : "/configs/$", params: { _splat: path } };
+}
+
+/** A small round bullet of `colour`. */
+export function Dot({ colour }: { colour: string }) {
+  return <Box w={8} h={8} style={{ flexShrink: 0, borderRadius: 4, background: colour }} aria-hidden />;
+}
+
+/** What marks a mission file in a list: a target (a campaign's mark is a flag). */
+export function MissionMark() {
+  return <IconTargetArrow size={14} style={{ flexShrink: 0, color: "var(--neon, var(--mantine-primary-color-filled))" }} aria-hidden />;
+}
+
+/** A file as a row of a card's list, opening it (`link`): its mark, its name, its folder (dimmed), a
+ * tag at its end; named by its path. */
+export function FileRow({ path, link, mark, tag }: {
+  path: string;
+  link: { to: string; params: Record<string, string>; search?: Record<string, string> };
+  mark: ReactNode;
+  tag?: ReactNode;
+}) {
+  return (
+    <AnchorLink {...(link as { to: "/sessions/$"; params: { _splat: string } })} underline="never" title={path} aria-label={path}
+      c="var(--mantine-color-text)" className="component-row">
+      <Group gap={10} wrap="nowrap">
+        {mark}
+        <Text size="sm" ff="monospace" fw={500} truncate style={{ minWidth: 0 }}>{fileName(path)}</Text>
+        <Text size="xs" c="dimmed" ff="monospace" truncate style={{ minWidth: 0 }}>{folderOf(path)}</Text>
+        {tag && <Box ml="auto" style={{ flexShrink: 0 }}>{tag}</Box>}
+      </Group>
+    </AnchorLink>
+  );
+}
+
+/** The order files using a shared one are listed in: sessions, missions, then the rest. */
+const USER_ORDER: Record<string, number> = { session: 0, mission: 1 };
+
+/** A file using a shared one, as a row: a session (a dot of the first accent), a mission (its mark),
+ * else a grey dot; its kind as a tag. */
+function UserRow({ user }: { user: FileUser }) {
+  const mark = user.kind === "mission" ? <MissionMark />
+    : <Dot colour={user.kind === "session" ? "var(--neon, var(--mantine-primary-color-filled))" : "var(--mantine-color-gray-6)"} />;
+  return (
+    <FileRow path={user.path} link={fileLink(user.path, user.kind)} mark={mark}
+      tag={<Badge size="xs" variant="outline" color="gray" tt="none">{user.kind}</Badge>} />
+  );
+}
+
+/** The folder a file is in ("a/b/c.yaml" -> "a/b/"). */
+export function folderOf(path: string): string {
+  return path.slice(0, path.lastIndexOf("/") + 1);
 }
 
 /** A file's name as people say it: no folder, no extension. */
@@ -140,9 +187,12 @@ export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
         </>
       )}
       below={usage && (
-        <Stack gap={0} aria-label="Its usage">
-          {users.map((user) => <UserLink key={user.path} user={user} />)}
-        </Stack>
+        <CardSection title="Used by" hint="The sessions including this file, the missions running those, and other files naming it">
+          <LimitedList items={[...users].sort((a, b) => (USER_ORDER[a.kind] ?? 2) - (USER_ORDER[b.kind] ?? 2) || a.path.localeCompare(b.path))}
+            limit={LISTED_COMPONENTS} label="Its usage" maw={LIST_WIDTH}>
+            {(user) => <UserRow key={user.path} user={user} />}
+          </LimitedList>
+        </CardSection>
       )}>
       {view.error && <Text size="xs" c="red">Could not read it: {String((view.error as { message?: string }).message ?? view.error)}</Text>}
       {view.isLoading && <Text size="xs" c="dimmed">Loading</Text>}

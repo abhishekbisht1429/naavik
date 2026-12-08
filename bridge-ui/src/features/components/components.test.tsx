@@ -176,3 +176,16 @@ test("New shared component chooses its component class and name as the insert di
   fireEvent.click(within(dialog).getByRole("button", { name: "Component classes" }));
   expect(await within(dialog).findByLabelText("Sources")).toBeTruthy();
 });
+
+test("in New shared component, changing the category keeps the source chosen, an empty one saying so", async () => {
+  renderAt("/components", repository);
+  fireEvent.click(await screen.findByRole("button", { name: "New shared component" }));
+  const dialog = await screen.findByRole("dialog", { name: "New shared component" });
+  expect(await within(within(dialog).getByLabelText("New steps")).findByRole("button", { name: "train" })).toBeTruthy();
+  // The project has no hooks: the tab shows that, still the project's.
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Hooks" }));
+  expect(within(dialog).getByText("repo has no hooks")).toBeTruthy();
+  expect(within(dialog).queryByRole("button", { name: "timer" })).toBeNull();
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Resources" }));
+  expect(within(within(dialog).getByLabelText("New resources")).getByRole("button", { name: "my_data" })).toBeTruthy();
+});

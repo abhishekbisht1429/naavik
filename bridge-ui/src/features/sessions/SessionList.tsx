@@ -11,7 +11,7 @@ import { useState } from "react";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { LoadOlder, useRecent } from "../../ui/recent";
+import { LoadOlder, PinnedLine, useRecent } from "../../ui/recent";
 import { type Campaign, lengthLabel, type Reference } from "../campaigns/campaigns";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { SessionCard } from "./SessionCard";
@@ -149,6 +149,7 @@ export function SessionList({ files, references, campaign }: { files: ConfigFile
               <Stack gap="xs">{pinned.map(card)}</Stack>
             </Stack>
           )}
+          {pinned.length > 0 && folders.length > 0 && <PinnedLine />}
           {folders.map(({ folder, sessions }) => (
             <Stack key={folder} gap={6} aria-label={`Folder ${folder}`}>
               <Text size="xs" fw={700} c="dimmed" ff="monospace">

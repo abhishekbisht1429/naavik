@@ -3,7 +3,6 @@
  * the missions that run it. */
 
 import { Badge, Box, Button, Group, Stack, Text, Tooltip } from "@mantine/core";
-import { IconTargetArrow } from "@tabler/icons-react";
 import { type ReactNode, useState } from "react";
 
 import { ago } from "../../ui/format";
@@ -11,7 +10,7 @@ import { LimitedList } from "../../ui/LimitedList";
 import { AnchorLink } from "../../ui/links";
 import { CardSection, ListCard } from "../../ui/ListCard";
 import type { Campaign, Reference } from "../campaigns/campaigns";
-import { fileName, LIST_WIDTH } from "../components/SharedFile";
+import { FileRow, fileName, LIST_WIDTH, MissionMark } from "../components/SharedFile";
 import type { ConfigFile } from "./sessions";
 
 /** What a session names in the config graph: the files it includes, the mission files running it. */
@@ -31,11 +30,6 @@ function levelOf(path: string, campaign: Campaign): "campaign" | "global" | null
 
 /** Each level in words: a file of this campaign's shared components, or a global one. */
 const LEVEL_WORDS = { campaign: "this campaign", global: "global" } as const;
-
-/** The folder a file is in ("a/b/c.yaml" -> "a/b/"). */
-function folderOf(path: string): string {
-  return path.slice(0, path.lastIndexOf("/") + 1);
-}
 
 /** How many included files show before "Show more". */
 const LISTED_INCLUDES = 3;
@@ -82,16 +76,7 @@ export function SessionCard({ session, references, campaign, pin }: {
       below={missions && (
         <CardSection title="Missions running it">
           <Stack gap={2} aria-label="Missions running it" maw={LIST_WIDTH}>
-            {runBy.map((path) => (
-              <AnchorLink key={path} to="/missions/$" params={{ _splat: path }} underline="never" aria-label={path} title={path}
-                c="var(--mantine-color-text)" className="component-row">
-                <Group gap={8} wrap="nowrap">
-                  <IconTargetArrow size={14} style={{ flexShrink: 0, color: "var(--neon, var(--mantine-primary-color-filled))" }} aria-hidden />
-                  <Text size="sm" fw={500} truncate style={{ minWidth: 0 }}>{fileName(path)}</Text>
-                  <Text size="xs" c="dimmed" ff="monospace" truncate ml="auto" style={{ minWidth: 0 }}>{folderOf(path)}</Text>
-                </Group>
-              </AnchorLink>
-            ))}
+            {runBy.map((path) => <FileRow key={path} path={path} link={{ to: "/missions/$", params: { _splat: path } }} mark={<MissionMark />} />)}
           </Stack>
         </CardSection>
       )}>

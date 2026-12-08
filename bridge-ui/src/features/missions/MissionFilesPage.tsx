@@ -17,13 +17,14 @@ import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
-import { LoadOlder, useRecent } from "../../ui/recent";
+import { LoadOlder, PinnedFirst, useRecent } from "../../ui/recent";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
 import { plural } from "./describe";
 import { HostChoice, useLaunchChoices } from "./LaunchChoices";
-import { GeneratedBadge, LaunchesInShort, useLaunchedFiles } from "./launchedFiles";
+import { LaunchesInShort, useLaunchedFiles } from "./launchedFiles";
+import { MissionCard } from "./MissionCard";
 import { AdvancedFields, JobFields, MissionFields, RecipeSessions, ResourceFields, SavedCodeSettings } from "./MissionParts";
 import {
   addressKey,
@@ -620,14 +621,14 @@ function GeneratedNotEdited({ session }: { session: string }) {
   );
 }
 
-/** Paths, a week at a time, each a link. */
-function RecentPaths({ paths, label, link }: { paths: string[]; label: string; link: (path: string) => React.ReactNode }) {
+/** Paths, a week at a time, pinned ones first (a line below them), each shown by `item` with its pin. */
+function RecentPaths({ paths, label, item }: { paths: string[]; label: string; item: (path: string, pin: React.ReactNode) => React.ReactNode }) {
   const times = useFileTimes();
   const pins = usePinnedFiles();
-  const { shown, older, showOlder } = useRecent(paths, times, pins.isPinned);
+  const { shown, pinned, older, showOlder } = useRecent(paths, times, pins.isPinned);
   return (
-    <Stack gap={4} aria-label={label}>
-      {shown.map((path) => <Group key={path} gap={4} wrap="nowrap"><PinFile path={path} pins={pins} />{link(path)}</Group>)}
+    <Stack gap="xs" aria-label={label}>
+      <PinnedFirst items={shown} pinned={pinned}>{(path) => item(path, <PinFile path={path} pins={pins} />)}</PinnedFirst>
       {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
       <LoadOlder older={older} onClick={showOlder} />
     </Stack>
@@ -658,6 +659,7 @@ function GoneLaunchedFiles({ missionFiles }: { missionFiles: string[] }) {
 export function MissionFilesPage() {
   const files = useDomain("/api/v1/mission-files", {});
   const sessions = useDomain("/api/v1/configs", {});
+  const graph = useDomain("/api/v1/config-graph", {});
   const launched = useLaunchedFiles();
   return (
     <Stack>
@@ -676,14 +678,12 @@ export function MissionFilesPage() {
               No mission files in the repository
             </Text>
           ) : (
-            <RecentPaths paths={all} label="Missions" link={(path) => (
-              <Group key={path} gap="xs" wrap="nowrap">
-                <AnchorLink to="/missions/$" params={{ _splat: path }} ff="monospace" size="sm">
-                  {path}
-                </AnchorLink>
-                {generated.has(path) && <GeneratedBadge />}
-                <LaunchesInShort launched={launched.byPath.get(path)} />
-              </Group>
+            <RecentPaths paths={all} label="Missions" item={(path, pin) => (
+              <MissionCard key={path} path={path} generated={generated.has(path)} pin={pin}
+                runs={[...new Set((graph.data?.references ?? []).filter((item) => item.source === path && item.relation === "runs")
+                  .map((item) => item.target))].sort()}
+                modified={graph.data?.files.find((file) => file.path === path)?.modified}
+                launched={launched.byPath.get(path)} />
             )} />
           );
         }}
@@ -692,10 +692,11 @@ export function MissionFilesPage() {
       <Title order={5}>New from a session file</Title>
       <Loading query={sessions}>
         {(data) => (
-          <RecentPaths paths={data.map((file) => file.path)} label="Start from a session file" link={(path) => (
-            <AnchorLink key={path} to="/missions/new" search={{ from: path }} ff="monospace" size="sm">
-              {path}
-            </AnchorLink>
+          <RecentPaths paths={data.map((file) => file.path)} label="Start from a session file" item={(path, pin) => (
+            <Group key={path} gap={4} wrap="nowrap">
+              {pin}
+              <AnchorLink to="/missions/new" search={{ from: path }} ff="monospace" size="sm">{path}</AnchorLink>
+            </Group>
           )} />
         )}
       </Loading>

@@ -309,24 +309,25 @@ campaign**, the global components (the repository's shared components,
 which every campaign may include), and the files in no campaign, picked and moved into one
 (**Plan the move** shows every move and rewritten name; **Move** writes
 them). A campaign's page (`/campaigns/NAME`) has **Missions** (its mission
-files; **New mission** from one of its sessions, saved in its `missions/`),
+files as cards: name, when edited, the sessions it runs, its launches in short with the newest one's
+state; **New mission** from one of its sessions, saved in its `missions/`),
 **Sessions** (a tab per type, filtered by name; **New session**, its
 length in iterations or epochs as the bridge describes a `session_config`;
 a list of cards, one per session, by folder, pinned ones first: its name,
-which opens its canvas, when it was edited, the shared files it uses
-(three, the rest on **Show more**; each marked campaign or global), and
-**Show missions**: those running it; the side tabs collapse to a strip),
+which opens its canvas, when it was edited, the shared files it includes
+(three, the rest on **Show more**; each tagged this campaign or global), and
+**Show usage in missions**: those running it; the side tabs collapse to a strip),
 **Shared components** (two tabs: **This campaign** and **Global
 components**; a filter by name, component class or category, and **New
 shared component**, made in this campaign or globally; a list of cards,
 one per file: its name, which opens the file's canvas, its components (six,
-the rest on **Show more**), each opening the canvas zoomed in on it, **Show usage**:
-the sessions and missions using it, and **Share globally** or **Bring into
-campaign NAME**: the move planned first, with the files to move with it) and
+the rest on **Show more**; each tagged with its category), each opening the canvas zoomed in on it,
+**Show usage**: the sessions and missions using it, and (its share icon) **Share globally** or
+**Bring into campaign NAME**: the move planned first, with the files to move with it) and
 **Launches** (its launches). The open tab is in the address
 (`?tab=sessions`), so going back returns to it; a session's back link opens
 its campaign's **Sessions**. A list of config files shows those changed in the last
-week; **Load older** shows the rest. The launches list shows
+week, pinned ones first with a line below them; **Load older** shows the rest. The launches list shows
 those in progress apart, above all of them.
 
 The UI is a page in the middle and **tool windows** on its edges, opened

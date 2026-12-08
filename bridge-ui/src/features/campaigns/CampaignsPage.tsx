@@ -13,7 +13,7 @@ import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
-import { LoadOlder, useRecent } from "../../ui/recent";
+import { LoadOlder, PinnedFirst, useRecent } from "../../ui/recent";
 import { useFileTimes } from "../configs/fileTimes";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { useComponentsPackage, useProjectCatalog } from "../components/projectCatalog";
@@ -103,15 +103,15 @@ export function SharedComponents({ paths, users, filter = "", moveTo }: {
   const [componentsPackage] = useComponentsPackage();
   const { components } = useProjectCatalog(componentsPackage);
   const kinds = new Map((graph.data?.files ?? []).map((file) => [file.path, file.kind]));
-  const { shown, older, showOlder } = useRecent(paths, times, pins.isPinned);
+  const { shown, pinned, older, showOlder } = useRecent(paths, times, pins.isPinned);
   return (
     <>
       <Stack gap="xs">
-        {shown.map((path) => (
+        <PinnedFirst items={shown} pinned={pinned}>{(path) => (
           <SharedFile key={path} path={path} catalog={components} filter={filter} pin={<PinFile path={path} pins={pins} />}
             action={moveTo && <MoveSharedFile path={path} to={moveTo} alongside={paths.filter((other) => other !== path)} />}
             users={users(path).map((user) => ({ path: user, kind: kinds.get(user) ?? "other" }))} />
-        ))}
+        )}</PinnedFirst>
       </Stack>
       {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
       <LoadOlder older={older} onClick={showOlder} />
@@ -127,7 +127,7 @@ function MoveIntoCampaign({ files, campaigns }: { files: string[]; campaigns: Ca
   const [target, setTarget] = useState<string | null>(null);
   const times = useFileTimes();
   const pins = usePinnedFiles();
-  const { shown, older, showOlder } = useRecent(files, times, pins.isPinned);
+  const { shown, pinned, older, showOlder } = useRecent(files, times, pins.isPinned);
   const names = [...new Set([...campaigns.map((campaign) => campaign.name), "scratch"])].sort();
   const request = { paths: picked, campaign: target ?? "" };
   const reset = () => {
@@ -138,12 +138,12 @@ function MoveIntoCampaign({ files, campaigns }: { files: string[]; campaigns: Ca
     <Stack gap="sm">
       <Checkbox.Group value={picked} onChange={(value) => { setPicked(value); reset(); }} aria-label="Files in no campaign">
         <Stack gap={4}>
-          {shown.map((file) => (
+          <PinnedFirst items={shown} pinned={pinned}>{(file) => (
             <Group key={file} gap={4} wrap="nowrap">
               <PinFile path={file} pins={pins} />
               <Checkbox value={file} label={<Code>{file}</Code>} size="xs" />
             </Group>
-          ))}
+          )}</PinnedFirst>
         </Stack>
       </Checkbox.Group>
       <LoadOlder older={older} onClick={showOlder} />

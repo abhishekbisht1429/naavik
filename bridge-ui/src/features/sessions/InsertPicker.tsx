@@ -192,9 +192,8 @@ export function InsertChooser({ catalog, components, only, shared, included = ne
             <Tabs value={category} onChange={(value) => {
               if (!value) return;
               const next = value as Category;
+              // The source stays as chosen: an empty category says so.
               setCategory(next);
-              if (!catalog.some((item) => item.origin === source && categoryOf(item.kind) === next))
-                setSource(source === "project" ? "framework" : "project");
               setChosen(null);
             }}>
               <Tabs.List>
@@ -227,7 +226,8 @@ export function InsertChooser({ catalog, components, only, shared, included = ne
               ))}
             </SimpleGrid>
             {(isCatalog(source) ? found.length : files.length) === 0 && (
-              <Text size="sm" c="dimmed" mt="sm">{isCatalog(source) ? "nothing matches" : "no shared component files here"}</Text>
+              <Text size="sm" c="dimmed" mt="sm">{!isCatalog(source) ? "no shared component files here"
+                : words ? "nothing matches" : `${origins[source as Origin]} has no ${category}s`}</Text>
             )}
           </ScrollArea.Autosize>
         </Stack>

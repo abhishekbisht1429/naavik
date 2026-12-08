@@ -9,15 +9,15 @@ import { useState } from "react";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { NavLinkLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
-import { LoadOlder, useRecent } from "../../ui/recent";
+import { LoadOlder, PinnedFirst, useRecent } from "../../ui/recent";
 import { GLOBAL, NewComponent } from "../components/ComponentsPage";
 import { useComponentsPackage, useProjectCatalog } from "../components/projectCatalog";
 import { useFileTimes } from "../configs/fileTimes";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { Launches } from "../launches/Launches";
-import { GeneratedBadge, LaunchesInShort, useGeneratedMissionFiles, useLaunchedFiles } from "../missions/launchedFiles";
+import { useGeneratedMissionFiles, useLaunchedFiles } from "../missions/launchedFiles";
+import { MissionCard } from "../missions/MissionCard";
 import { nameOf } from "../sessions/sessions";
 import { SessionList } from "../sessions/SessionList";
 import { type Campaign, usedBy } from "./campaigns";
@@ -64,11 +64,12 @@ function missionFilesOf(campaign: Campaign, generated: Set<string>): string[] {
 
 function Missions({ campaign, generated }: { campaign: Campaign; generated: Set<string> }) {
   const launched = useLaunchedFiles();
+  const graph = useDomain("/api/v1/config-graph", {});
   const [creating, setCreating] = useState(false);
   const times = useFileTimes();
   const pins = usePinnedFiles();
   const files = missionFilesOf(campaign, generated);
-  const { shown, older, showOlder } = useRecent(files, times, pins.isPinned);
+  const { shown, pinned, older, showOlder } = useRecent(files, times, pins.isPinned);
   return (
     <Stack gap="sm">
       <Group>
@@ -81,25 +82,19 @@ function Missions({ campaign, generated }: { campaign: Campaign; generated: Set<
           </Text>
         )}
       </Group>
-      <Stack gap={4} aria-label="Mission files">
+      <Stack gap="xs" aria-label="Mission files">
         {files.length === 0 && (
           <Text size="sm" c="dimmed">
             no mission files yet
           </Text>
         )}
-        {shown.map((path) => (
-          <Group key={path} gap={4} wrap="nowrap">
-            <PinFile path={path} pins={pins} />
-            <NavLinkLink to="/missions/$" params={{ _splat: path }}
-              label={<Group gap={6} wrap="nowrap"><Text size="sm" fw={600}>{nameOf(path)}</Text>{generated.has(path) && <GeneratedBadge />}</Group>}
-              description={
-                <>
-                  <Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: "anywhere" }}>{path}</Text>
-                  <LaunchesInShort launched={launched.byPath.get(path)} />
-                </>
-              } />
-          </Group>
-        ))}
+        <PinnedFirst items={shown} pinned={pinned}>{(path) => (
+          <MissionCard key={path} path={path} generated={generated.has(path)} pin={<PinFile path={path} pins={pins} />}
+            runs={[...new Set((graph.data?.references ?? []).filter((item) => item.source === path && item.relation === "runs")
+              .map((item) => item.target))].sort()}
+            modified={graph.data?.files.find((file) => file.path === path)?.modified}
+            launched={launched.byPath.get(path)} />
+        )}</PinnedFirst>
         {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
         <LoadOlder older={older} onClick={showOlder} />
       </Stack>

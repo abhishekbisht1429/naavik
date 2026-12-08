@@ -330,17 +330,16 @@ test("the missions list has the regular and generated mission files, each with i
   });
 
   const missions = await screen.findByLabelText("Missions");
-  const line = (path: string) => within(within(missions).getByRole("link", { name: path }).parentElement!);
-  expect(await line(PATH).findByText("3 launches", { exact: false })).toBeTruthy();
-  expect(line(PATH).getByRole("link", { name: /ago|sweep-new/ }).getAttribute("href")).toBe("/launches/sweep-new");
-  expect(line("campaigns/vit/missions/new.yaml").getByText("not launched yet")).toBeTruthy();
-  expect(line("campaigns/vit/missions/new.yaml").queryByText("generated")).toBeNull();
+  const card = (path: string) => within(within(missions).getByLabelText(`Mission ${path}`));
+  expect(await card(PATH).findByText("3 launches", { exact: false })).toBeTruthy();
+  expect(card(PATH).getByRole("link", { name: /ago|sweep-new/ }).getAttribute("href")).toBe("/launches/sweep-new");
+  expect(card("campaigns/vit/missions/new.yaml").getByText("Not launched yet")).toBeTruthy();
+  expect(card("campaigns/vit/missions/new.yaml").queryByText("generated")).toBeNull();
   // A session file launched by itself: its generated mission file, in the same list.
-  const generated = line("campaigns/vit/sessions/small.yaml");
+  const generated = card("campaigns/vit/sessions/small.yaml");
   expect(generated.getByText("generated")).toBeTruthy();
   expect(generated.getByText("1 launch", { exact: false })).toBeTruthy();
-  expect(within(missions).getByRole("link", { name: "campaigns/vit/sessions/small.yaml" }).getAttribute("href"))
-    .toBe("/missions/campaigns/vit/sessions/small.yaml");
+  expect(generated.getByRole("link", { name: "small" }).getAttribute("href")).toBe("/missions/campaigns/vit/sessions/small.yaml");
   const gone = within(screen.getByLabelText("Launched from files no longer in the repository"));
   expect(gone.getByText("missions/removed.yaml")).toBeTruthy();
   expect(gone.getByText("2 launches", { exact: false })).toBeTruthy();

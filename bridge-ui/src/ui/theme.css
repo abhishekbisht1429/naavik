@@ -490,3 +490,7 @@
    component file's card). */
 [data-tone="first-accent"] { --tone: var(--neon, var(--tone-primary)); }
 [data-tone="second-accent"] { --tone: var(--neon-contrast, var(--tone-highlight)); }
+/* The two accents mixed (a mission's card: it runs sessions, which take components from files). */
+[data-tone="blended-accents"] {
+  --tone: color-mix(in oklab, var(--neon, var(--tone-primary)) 50%, var(--neon-contrast, var(--tone-highlight)));
+}
