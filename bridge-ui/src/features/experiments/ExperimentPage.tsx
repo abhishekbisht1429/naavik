@@ -11,12 +11,12 @@ import { streamUrl } from "../../api/stream";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { valueText } from "../../ui/format";
-import { AnchorLink } from "../../ui/links";
+import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { StateBadge, stateLabel } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";
-import { isActive } from "../missions/status";
-import { REFRESH_MS } from "../missions/MissionsPage";
+import { isActive } from "../launches/status";
+import { REFRESH_MS } from "../launches/LaunchesPage";
 import { foldLive, LIVE_TYPES, type Metrics, metricsByIteration, NOT_LIVE, valueNames } from "./live";
 import { LivePanel } from "./LivePanel";
 import { Output, stageLabel } from "./stages";
@@ -104,13 +104,11 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
         const said = endedUnstarted ? null : (row.waiting ?? row.detail);
         const facts = [row.attempt != null && `attempt ${row.attempt}`, row.values, said].filter(Boolean);
         const noRun = row.blocked_by
-          ? `It never started: ${row.blocked_by} did not complete.`
+          ? `Never started: ${row.blocked_by} did not complete.`
           : data.attempts.length === 0 ? "No run log yet." : null;
         return (
           <Stack>
-            <AnchorLink to="/missions/$mission" params={{ mission }} size="sm" ff="monospace">
-              ← {mission}
-            </AnchorLink>
+            <BackLink to="/launches/$launch" params={{ launch: mission }}>Back to launch {mission}</BackLink>
             <Stack gap={4} align="flex-start">
               <Group gap="sm">
                 <Title order={3} ff="monospace">
@@ -136,7 +134,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
             {row.blocked_by && (
               <Group gap="xs">
                 <Text size="sm">Blocked by {stageLabel(row.blocked_by)}</Text>
-                <AnchorLink to="/missions/$mission" params={{ mission }} search={{ setup: row.blocked_by }} size="sm">
+                <AnchorLink to="/launches/$launch" params={{ launch: mission }} search={{ setup: row.blocked_by }} size="sm">
                   View setup log
                 </AnchorLink>
               </Group>
@@ -145,7 +143,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
               <Group gap="xs" role="group" aria-label="Setup prerequisites">
                 <Text size="sm" c="dimmed">Setup prerequisites</Text>
                 {data.steps.filter(({ step }) => step.name !== row.blocked_by).map(({ step }) => (
-                  <AnchorLink key={step.name} to="/missions/$mission" params={{ mission }} search={{ setup: step.name }} size="sm">
+                  <AnchorLink key={step.name} to="/launches/$launch" params={{ launch: mission }} search={{ setup: step.name }} size="sm">
                     {stageLabel(step.name)} · {stateLabel(step.state)}
                   </AnchorLink>
                 ))}
@@ -217,15 +215,23 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                     label="Checkpoints"
                     empty="no checkpoints yet"
                   />
+                  {data.checkpoints.length > 0 && (
+                    <Group>
+                      <ButtonLink to="/launches/$launch" params={{ launch: mission }} search={{ analyseExperiment: experiment }} size="xs"
+                        title="Pick checkpoints in the launch's checkpoint grid">
+                        Analyze
+                      </ButtonLink>
+                    </Group>
+                  )}
                   <DataTable rows={data.attempts} columns={attemptColumns} rowKey={(item) => String(item.attempt)} label="Attempts" />
                 </Stack>
               </Tabs.Panel>
               <Tabs.Panel value="record" pt="sm">
                 <Stack>
                   <ExperimentRuns mission={mission} experiment={{ name: row.name, state: row.state, attempt: row.attempt ?? null, active: isActive(row) }} />
-                  <RecordSection title="Run" record={data.record} empty="no record yet: its run has not finished" />
+                  <RecordSection title="Run" record={data.record} empty="No record yet: the run has not finished" />
                   {data.steps.map((item) => (
-                    <RecordSection key={item.step.name} title={stageLabel(item.step.name)} record={item.record} empty="it wrote no record" />
+                    <RecordSection key={item.step.name} title={stageLabel(item.step.name)} record={item.record} empty="No record written" />
                   ))}
                 </Stack>
               </Tabs.Panel>
@@ -238,7 +244,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                   </Text>{" "}
                   on {data.host.name}, as the launcher compiled it for this experiment
                 </Text>
-                <TextBlock value={data.config_text ?? data.config} empty="its session config is not on its host yet" maxHeight={900} />
+                <TextBlock value={data.config_text ?? data.config} empty="Session config not on the host yet" maxHeight={900} />
               </Stack>
             </Drawer>
           </Stack>

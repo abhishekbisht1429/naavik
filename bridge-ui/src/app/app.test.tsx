@@ -35,10 +35,13 @@ function mission(id: string, overrides: Partial<Model<"Mission">> = {}): Model<"
     experiment_states: null,
     now: null,
     problem: null,
+    observed_at: null,
+    state_is_final: false,
     launch_notice: null,
     attempts: [],
     campaign: null,
     launched_file: null,
+    mission_file_version: null,
     session_values: null,
     source_missions: [],
     ...overrides,
@@ -95,7 +98,7 @@ test("the address / is the campaigns", async () => {
 });
 
 test("the missions list says what could not be read above it", async () => {
-  const { router } = renderAt("/missions", (url) =>
+  const { router } = renderAt("/launches", (url) =>
     url.pathname === "/api/v1/missions"
       ? json({
           items: [mission("sweep-1"), mission("sweep-2", { status: "completed" })],
@@ -105,17 +108,17 @@ test("the missions list says what could not be read above it", async () => {
         })
       : undefined,
   );
-  const table = await screen.findByRole("table", { name: "Missions" });
-  expect(within(table).getByRole("link", { name: "sweep-1" }).getAttribute("href")).toBe("/missions/sweep-1");
+  const table = await screen.findByRole("table", { name: "Launches" });
+  expect(within(table).getByRole("link", { name: "sweep-1" }).getAttribute("href")).toBe("/launches/sweep-1");
   expect(within(table).getByText("completed")).toBeTruthy();
   expect(screen.getByText("connection refused", { exact: false })).toBeTruthy();
   expect(screen.getByText("one receipt is unreadable")).toBeTruthy();
-  expect(router.state.location.pathname).toBe("/missions");
+  expect(router.state.location.pathname).toBe("/launches");
   expect(await screen.findByText("/work/repo · naavik 0.9")).toBeTruthy();
 });
 
 test("a filter goes into the address and the listing asks for it", async () => {
-  const { router, asked } = renderAt("/missions", (url) =>
+  const { router, asked } = renderAt("/launches", (url) =>
     url.pathname === "/api/v1/missions" ? json({ items: [], next_cursor: null, warnings: [], unreachable_hosts: [] }) : undefined,
   );
   fireEvent.click(await screen.findByLabelText("Only active"));
@@ -123,11 +126,11 @@ test("a filter goes into the address and the listing asks for it", async () => {
   await waitFor(() =>
     expect(asked.some((url) => url.pathname === "/api/v1/missions" && url.searchParams.get("active") === "true")).toBe(true),
   );
-  expect(await screen.findByText("no mission matches")).toBeTruthy();
+  expect(await screen.findByText("no launch matches")).toBeTruthy();
 });
 
 test("a listing of more than a page asks for the next by its cursor", async () => {
-  renderAt("/missions", (url) => {
+  renderAt("/launches", (url) => {
     if (url.pathname !== "/api/v1/missions") return undefined;
     return url.searchParams.get("cursor") === "next"
       ? json({ items: [mission("sweep-3")], next_cursor: null, warnings: [], unreachable_hosts: [] })
@@ -139,7 +142,7 @@ test("a listing of more than a page asks for the next by its cursor", async () =
 });
 
 test("a mission shows its experiments, linked, and its own events", async () => {
-  renderAt("/missions/sweep-1", (url) => {
+  renderAt("/launches/sweep-1", (url) => {
     if (url.pathname === "/api/v1/missions/sweep-1") {
       return json({
         mission: mission("sweep-1", { attempts: [{}] as never }),
@@ -160,7 +163,7 @@ test("a mission shows its experiments, linked, and its own events", async () => 
   });
   const experiments = await screen.findByRole("table", { name: "Experiments" });
   expect(within(experiments).getByRole("link", { name: "probes/frozen/001" }).getAttribute("href")).toBe(
-    "/missions/sweep-1/experiments/probes/frozen/001",
+    "/launches/sweep-1/experiments/probes/frozen/001",
   );
   expect(within(screen.getByRole("list", { name: "Setup steps" })).getByRole("heading", { name: "setup/env" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Events" })).toBeTruthy();
@@ -170,7 +173,7 @@ test("a mission shows its experiments, linked, and its own events", async () => 
 });
 
 test("a mission the bridge has no receipt for says so", async () => {
-  renderAt("/missions/nowhere", () => undefined);
+  renderAt("/launches/nowhere", () => undefined);
   const alert = await screen.findByRole("alert");
   expect(within(alert).getByText("no /api/v1/missions/nowhere")).toBeTruthy();
 });
@@ -188,15 +191,15 @@ const DETAIL = {
 };
 
 test("an experiment whose session has not started waits for it", async () => {
-  renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) =>
+  renderAt("/launches/sweep-1/experiments/probes/frozen/001", (url) =>
     url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001"
       ? json(DETAIL)
       : url.pathname.endsWith("/events")
         ? json({ code: "not_found", message: "probes/frozen/001 has not started a session on cluster yet", problems: [] }, 404)
         : undefined,
   );
-  expect(await screen.findByText("Waiting for its session to start")).toBeTruthy();
-  expect(screen.getByText(/has not started a session on cluster yet\. Asked again every 10 s\./)).toBeTruthy();
+  expect(await screen.findByText("Waiting for the session to start")).toBeTruthy();
+  expect(screen.getByText(/has not started a session on cluster yet\. Retrying every 10 s\./)).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
   expect(await screen.findByText("No run log yet.")).toBeTruthy();
 });
@@ -209,7 +212,7 @@ test("an experiment that ended before its session started explains why and links
     blocked_by: "setup",
   });
   const asked: string[] = [];
-  renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) => {
+  renderAt("/launches/sweep-1/experiments/probes/frozen/001", (url) => {
     asked.push(url.pathname);
     if (url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001") return json({
         ...DETAIL,
@@ -220,17 +223,17 @@ test("an experiment that ended before its session started explains why and links
       ? json({ code: "not_found", message: "not there", problems: [] }, 404)
       : undefined;
   });
-  expect(await screen.findByText("It ended before its session started")).toBeTruthy();
+  expect(await screen.findByText("Ended before the session started")).toBeTruthy();
   expect(screen.getByText(/^not started: setup failed \(conda create exited 1\)/)).toBeTruthy();
-  expect(screen.queryByText("Waiting for its session to start")).toBeNull();
+  expect(screen.queryByText("Waiting for the session to start")).toBeNull();
   expect(screen.getByRole("tab", { name: "Logs", selected: true })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "View setup log" }).getAttribute("href")).toBe("/missions/sweep-1?setup=setup");
+  expect(screen.getByRole("link", { name: "View setup log" }).getAttribute("href")).toBe("/launches/sweep-1?setup=setup");
   expect(asked.some((path) => path.endsWith("/output"))).toBe(false);
 });
 
 test("what several hooks record at an iteration is one row of the metrics table and in every chart", async () => {
   const base = "/api/v1/missions/sweep-1/experiments/probes/frozen/001";
-  renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) => {
+  renderAt("/launches/sweep-1/experiments/probes/frozen/001", (url) => {
     if (url.pathname === base) return json({ ...DETAIL, experiment: experiment("probes/frozen/001") });
     if (url.pathname === `${base}/events`) {
       return eventStream(message("events", "c1", {
@@ -266,7 +269,7 @@ test("an experiment's session events show its progress, metrics and output", asy
     attempts: [{ attempt: 1, job_ref: "77", log: "logs/1.out" }],
     checkpoints: [{ path: "ckpt/10", iteration: 10, total_iterations: 100 }],
   };
-  const { asked } = renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) => {
+  const { asked } = renderAt("/launches/sweep-1/experiments/probes/frozen/001", (url) => {
     const base = "/api/v1/missions/sweep-1/experiments/probes/frozen/001";
     if (url.pathname === base) return json(detail);
     if (url.pathname === `${base}/events`) {
@@ -334,7 +337,7 @@ test("an address that is no page says what there is", async () => {
 });
 
 test("an experiment's config is its file as written on its host", async () => {
-  renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) =>
+  renderAt("/launches/sweep-1/experiments/probes/frozen/001", (url) =>
     url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001" ? json(DETAIL) : undefined,
   );
   fireEvent.click(await screen.findByRole("button", { name: "View config" }));
@@ -344,7 +347,7 @@ test("an experiment's config is its file as written on its host", async () => {
 });
 
 test("without the file's text, the config is shown as its parsed value", async () => {
-  renderAt("/missions/sweep-1/experiments/probes/frozen/001", (url) =>
+  renderAt("/launches/sweep-1/experiments/probes/frozen/001", (url) =>
     url.pathname === "/api/v1/missions/sweep-1/experiments/probes/frozen/001" ? json({ ...DETAIL, config_text: null }) : undefined,
   );
   fireEvent.click(await screen.findByRole("button", { name: "View config" }));
@@ -352,7 +355,7 @@ test("without the file's text, the config is shown as its parsed value", async (
 });
 
 test("the missions in progress are listed again above all of them, unless only the active ones are asked for", async () => {
-  const { asked } = renderAt("/missions", (url) =>
+  const { asked } = renderAt("/launches", (url) =>
     url.pathname === "/api/v1/missions"
       ? json({
           items: url.searchParams.get("active") === "true"
@@ -367,7 +370,7 @@ test("the missions in progress are listed again above all of them, unless only t
   const running = await screen.findByRole("table", { name: "In progress" });
   expect(within(running).getByRole("link", { name: "sweep-2" })).toBeTruthy();
   expect(within(running).queryByRole("link", { name: "sweep-1" })).toBeNull();
-  const all = screen.getByRole("table", { name: "Missions" });
+  const all = screen.getByRole("table", { name: "Launches" });
   expect(within(all).getByRole("link", { name: "sweep-1" })).toBeTruthy();
 
   fireEvent.click(screen.getByLabelText("Only active"));
@@ -378,4 +381,56 @@ test("the missions in progress are listed again above all of them, unless only t
 test("there is no page of every run record", async () => {
   renderAt("/runs", () => undefined);
   expect(await screen.findByRole("heading", { name: "No such page" })).toBeTruthy();
+});
+
+test("a launch's address from before launches had their own is the launch's", async () => {
+  const { router } = renderAt("/missions/sweep-1/experiments/probes/frozen/001?tab=metrics", () => undefined);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/launches/sweep-1/experiments/probes/frozen/001"));
+  expect(router.state.location.search).toEqual({ tab: "metrics" });
+});
+
+test("a filtered address of the missions list, which listed launches before, lists the launches", async () => {
+  const { router } = renderAt("/missions?live=1", () => undefined);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/launches"));
+  expect(router.state.location.search).toEqual({ live: true });
+});
+
+test.each([
+  ["/mission-files", "/missions", {}],
+  ["/mission-files/new?from=campaigns%2Fc%2Fsessions%2Fs.yaml", "/missions/new", { from: "campaigns/c/sessions/s.yaml" }],
+  ["/mission-files/campaigns/c/missions/m.yaml", "/missions/campaigns/c/missions/m.yaml", {}],
+])("the mission files' earlier address %s is %s", async (from, to, search) => {
+  const { router } = renderAt(from, (url) => (url.pathname === "/api/v1/mission-files" ? json({ items: [], generated_mission_files: [] }) : undefined));
+  await waitFor(() => expect(router.state.location.pathname).toBe(to));
+  expect(router.state.location.search).toEqual(search);
+});
+
+test.each([
+  ["campaigns/c/missions/m.yaml", "of mission"],
+  // A session file launched by itself: its generated mission file.
+  ["campaigns/c/sessions/s.yaml", "of mission"],
+  ["campaigns/c/missions/gone.yaml", "launched from"],
+])("a launch says the mission it is of (%s)", async (file, words) => {
+  renderAt("/launches/sweep-1", (url) => {
+    if (url.pathname === "/api/v1/missions/sweep-1") {
+      return json({
+        mission: mission("sweep-1", { launched_file: file }), host: { transport: "ssh", name: "cluster" },
+        problem: null, warnings: [], experiments: [], steps: [],
+      });
+    }
+    if (url.pathname === "/api/v1/mission-files") {
+      return json({ items: ["campaigns/c/missions/m.yaml"], generated_mission_files: ["campaigns/c/sessions/s.yaml"] });
+    }
+    if (url.pathname === "/api/v1/missions/sweep-1/events") return eventStream();
+    return undefined;
+  });
+  expect(await screen.findByRole("heading", { name: "Launch: sweep-1" })).toBeTruthy();
+  const line = await screen.findByText(words, { exact: false });
+  const link = within(line).queryByRole("link", { name: file });
+  expect(link?.getAttribute("href") ?? null).toBe(words === "of mission" ? `/missions/${file}` : null);
+  // A generated one says so.
+  expect(screen.queryByText("generated") !== null).toBe(file.includes("/sessions/"));
+  // Back to its mission page, or to every launch when its file is gone.
+  const back = await screen.findByRole("link", { name: /^Back to / });
+  await waitFor(() => expect(back.getAttribute("href")).toBe(words === "of mission" ? `/missions/${file}` : "/launches"));
 });

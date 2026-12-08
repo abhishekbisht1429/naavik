@@ -36,7 +36,7 @@ function SideLink({ letter, side }: { letter: string; side: ExperimentRef }) {
   return (
     <Group gap={6} wrap="nowrap">
       <Text fw={700}>{letter}</Text>
-      <AnchorLink to="/missions/$mission/experiments/$" params={{ mission: side.mission, _splat: side.experiment }} size="sm" ff="monospace">
+      <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: side.mission, _splat: side.experiment }} size="sm" ff="monospace">
         {side.mission} · {side.experiment}
       </AnchorLink>
     </Group>
@@ -47,7 +47,7 @@ export default function DataComparisonPage({ a, b }: { a: ExperimentRef | null; 
   if (!a || !b) {
     return (
       <Text size="sm" c="dimmed">
-        Compare two experiments' recorded data: mark two results in a mission's checkpoint grid.
+        Compare two experiments' recorded data: mark two results in a launch's checkpoint grid.
       </Text>
     );
   }
@@ -107,7 +107,7 @@ function PairView({ a, b, pair }: { a: ExperimentRef; b: ExperimentRef; pair: [D
     return why ? [`${"AB"[index]}: ${why}`] : [];
   });
   if (failed.length > 0) return <Stack gap={2}>{failed.map((why) => <Text key={why} size="sm" c="red">{why}</Text>)}</Stack>;
-  if (!readA.value || !readB.value) return <Text size="sm" c="dimmed">reading both files…</Text>;
+  if (!readA.value || !readB.value) return <Text size="sm" c="dimmed">Loading…</Text>;
   return <ValuesCompared a={readA.value} b={readB.value} file={pair[0]} />;
 }
 

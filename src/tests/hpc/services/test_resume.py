@@ -85,7 +85,7 @@ def test_finished_and_unknown_tasks_cannot_be_named(tmp_path):
     with pytest.raises(HpcError) as error:
         resuming.select_tasks(batch, rows, resuming.task_index(files.tables), ["g/e/000", "nope"])
     assert "'g/e/000' finished (done)" in str(error.value)
-    assert "'nope' is not an experiment of this mission" in str(error.value)
+    assert "'nope' is not an experiment of this launch" in str(error.value)
 
 
 def test_jobs_still_queued_are_found_across_attempts():

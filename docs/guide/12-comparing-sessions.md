@@ -7,7 +7,7 @@ its recorded metrics and the config it ran with. `summarize` reads them
 all and writes one report: the hyperparameters that differ between the
 sessions, each metric you ask for, and the sessions that differ only in
 their seed grouped into mean ± std. It works the same on local sessions, on
-a mission directory, and on results brought back with
+a launch directory, and on results brought back with
 [`naavik fetch`](08-missions.md#11-getting-results-back).
 
 It compares **sessions**, not runs: a session resumed or extended is several
@@ -103,14 +103,14 @@ inside it (one directory per instance, `Tensorboard_tensorboard_<suffix>/`,
 whose tags are then prefixed with the directory name).
 
 A root can be a `sessions_dir`, any directory above several of them, a single
-session directory, a mission directory, or `hpc-results/<mission-id>/`.
+session directory, a launch directory, or `hpc-results/<launch-id>/`.
 `--runs RUN` (repeatable) adds the session directories of a
 [recorded run](13-run-registry.md) by its run id, so no root is needed:
 `naavik summarize --runs 01M7KMT17KHK --runs 01M7KMT4A2T9`.
-`--mission MISSION` (a mission id or its receipt; repeatable) adds a mission:
-its mission directory when it ran on this machine, else its copy fetched by
-`naavik fetch` (in `hpc-results/<mission-id>`; `--fetched DIR` for another
-place). It never downloads: a mission not fetched yet is an error saying so.
+`--mission LAUNCH` (a launch's ID or its receipt; repeatable) adds a launch:
+its launch directory when it ran on this machine, else its copy fetched by
+`naavik fetch` (in `hpc-results/<launch-id>`; `--fetched DIR` for another
+place). It never downloads: a launch not fetched yet is an error saying so.
 Several roots go in one report; each session's id then starts with its
 root's name:
 
@@ -118,7 +118,7 @@ root's name:
 naavik summarize results/baseline results/sweep-2 --metric loss:min
 ```
 
-A session's id is its path below the root. A mission's experiment is called
+A session's id is its path below the root. A launch's experiment is called
 by its name, `<job>/<recipe>/<NNN>`, and its varied values from
 `variant.json` are columns too, labelled like the mission file
 (`optimizer:optimizer.kwargs.lr`). `--include GLOB` and `--exclude GLOB`
@@ -200,7 +200,7 @@ does not is a column, `absent` where it is missing. Values of different
 types are different (`1`, `1.0`, and `true` are three values).
 
 Some settings differ between sessions by construction and are not compared:
-`session_config.sessions_dir` (every experiment of a mission has its own) and the rendezvous
+`session_config.sessions_dir` (every experiment of a launch has its own) and the rendezvous
 `ddp.master_addr` / `ddp.master_port` (the engine picks a free port at
 every launch), at the top level or in a `resources` group. `ddp.world_size`
 is compared: it changes the global batch size. `--ignore-key PATH` adds a
@@ -210,7 +210,7 @@ the defaults too.
 **The code is compared too.** When some session's code is known, each
 session gets a setting `code`: the commit it ran (12 characters), marked
 `(snapshot)` for a working tree run as a snapshot, or `(dirty)` for a session
-run outside naavik whose uncommitted changes were not kept. A mission
+run outside naavik whose uncommitted changes were not kept. A launch's
 experiment's comes from its `record.json` (next to `variant.json`), one run
 outside naavik from the [run registry](13-run-registry.md), matched by its
 session directory. Sessions on different code are never one seed group: a
@@ -220,21 +220,21 @@ session's code is known, the report is as it was. `--ignore-key code` leaves
 the code out. A config that has a `code` setting of its own is reported as a
 problem and the code is not compared.
 
-**So is the config file**, for missions whose recipes use more than one
+**So is the config file**, for launches whose recipes use more than one
 session config (a recipe's `config_file:`, or its `config_files:` list): a setting `config`, the file
 each experiment was made from, under the same rules (`unknown` when not
 recorded, `--ignore-key config` to leave it out).
 
-**Notes are shown, not compared.** A session whose mission has a note
+**Notes are shown, not compared.** A session whose launch has a note
 (`naavik launch --session --note`, a mission file's `note`), or whose run record has one
 (`naavik run --note`),
 gets it in a `note` column of the sessions table (and `note` in JSON), only
 when some session has one. Sessions with different notes still share a seed
 group.
 
-### Analysis missions: compared by their training
+### Analysis launches: compared by their training
 
-The experiments of an analysis mission ([`from_mission`](08-missions.md#analysing-another-missions-checkpoints-from_mission))
+The experiments of an analysis launch ([`from_mission`](08-missions.md#analysing-another-missions-checkpoints-from_mission))
 differ in the checkpoint each one analyses, a path no two sessions share.
 The path itself is not compared. What trained the checkpoint is compared in
 its place:
@@ -292,8 +292,8 @@ write nothing.
 ## In the control room
 
 `naavik bridge` shows the same report in a browser, on its **Comparisons**
-page (or **Compare sessions** on a mission's page, or with runs picked on the
-runs page). Pick missions and runs, type metrics as on the command line
+page (or **Compare sessions** on a launch's page, or with runs picked on the
+runs page). Pick launches and runs, type metrics as on the command line
 (`loss:min`), and turn seed groups on or off; the address keeps all of it, so
 a comparison can be bookmarked or sent. The page shows the seed groups and
 the sessions as tables (click a metric's header to order by it, best first),
@@ -301,19 +301,19 @@ the shared settings, and the problems, and below them each metric's curves:
 a line per session and, for each seed group, its mean with a ±std band and a
 lighter min-max band. A long curve is thinned for drawing (its highest and
 lowest points kept) and the page says so. It refreshes while sessions run.
-When the sessions are [analyses](#analysis-missions-compared-by-their-training)
+When the sessions are [analyses](#analysis-launches-compared-by-their-training)
 of checkpoints from more than one point of training (`source iteration`
 differs), an **Across checkpoints** section comes before the curves: for each metric, its
 value (last, best, or mean of the last N, picked there) against the
 iteration of the checkpoint analysed, a line per other setting that differs
 (a seed group's mean, with a ±std band), so how a trained model's analysis
 changes over its training is read at a glance.
-Like the command, it reads only what is on this machine. A mission that ran
+Like the command, it reads only what is on this machine. A launch that ran
 elsewhere and is not fetched yet is named with a "Fetch its metrics" button:
-it is the Fetch operation of the mission page (shown, then confirmed) with
+it is the Fetch operation of the launch page (shown, then confirmed) with
 what a comparison needs only, every experiment's files but its checkpoints
-and logs (`naavik fetch MISSION --state all --checkpoints none --no-logs`);
-once it succeeds the page compares again. A mission read from a copy says so,
+and logs (`naavik fetch LAUNCH --state all --checkpoints none --no-logs`);
+once it succeeds the page compares again. A launch read from a copy says so,
 with where it ran and when it was last fetched; the copy is not refreshed by
 itself, so "Fetch again" brings what the experiments wrote since.
 

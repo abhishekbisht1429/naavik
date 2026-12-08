@@ -63,6 +63,16 @@ function repository(url: URL, sent: Sent): Response | undefined {
   return undefined;
 }
 
+/** In the New shared component dialog (the insert dialog's chooser): the framework's hook `name`,
+ * then Next. */
+async function chooseClass(dialog: HTMLElement, name: string) {
+  fireEvent.click(await within(within(dialog).getByLabelText("Sources")).findByText("Naavik"));
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Hooks" }));
+  fireEvent.click(await within(within(dialog).getByLabelText("New hooks")).findByRole("button", { name }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
+  expect(await within(dialog).findByLabelText("Component class")).toBeTruthy();
+}
+
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
@@ -80,12 +90,12 @@ describe("a component's form", () => {
   });
 });
 
-test("the components page lists the catalog by category and origin, and a session's components by level", async () => {
+test("the components page lists the component classes by category and origin, and a session's components by level", async () => {
   renderAt("/components", repository);
   expect(await screen.findByLabelText("Shared file shared-components/timer.yaml")).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("tab", { name: "Catalog" }));
-  const catalog = await screen.findByLabelText("Registered components");
+  fireEvent.click(screen.getByRole("tab", { name: "Component classes" }));
+  const catalog = await screen.findByRole("tabpanel", { name: "Component classes" });
   expect(await within(catalog).findByText("timer")).toBeTruthy();
   expect(within(within(catalog).getByLabelText("Hooks: Naavik components")).getByText("timer")).toBeTruthy();
   expect(within(within(catalog).getByLabelText("Resources: repo components")).getByText("my_data")).toBeTruthy();
@@ -103,12 +113,11 @@ test("the components page lists the catalog by category and origin, and a sessio
   expect(level("optimizer")).toBe("shared in campaign");
 });
 
-test("New component fills a registered component's form and saves it as a shared file", async () => {
+test("New shared component fills a component class's form and saves it as a shared file", async () => {
   const { sent } = renderAt("/components", repository);
-  fireEvent.click(await screen.findByRole("button", { name: "New component" }));
-  const dialog = await screen.findByRole("dialog", { name: "New component" });
-  fireEvent.click(within(dialog).getByLabelText("Component"));
-  fireEvent.click(await screen.findByRole("option", { name: "timer", hidden: true }));
+  fireEvent.click(await screen.findByRole("button", { name: "New shared component" }));
+  const dialog = await screen.findByRole("dialog", { name: "New shared component" });
+  await chooseClass(dialog, "timer");
   const save = within(dialog).getByRole("button", { name: "Save" });
   expect(await within(dialog).findByText("call_every is required")).toBeTruthy();
   expect(save.hasAttribute("disabled")).toBe(true);
@@ -118,4 +127,65 @@ test("New component fills a registered component's form and saves it as a shared
   expect(await within(dialog).findByText("Saved to shared-components/timer-fast.yaml")).toBeTruthy();
   expect(sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/shared-components")?.body).toEqual({
     entry: "timer#fast", values: { call_every: 5 }, campaign: null, fragment: null, components_package: null });
+});
+
+test("a campaign's shared components tab makes a new one at the level it shows", async () => {
+  const { sent } = renderAt("/campaigns/vit", (url, made) =>
+    url.pathname === "/api/v1/campaigns/vit" ? json(campaign) : repository(url, made));
+  fireEvent.click(await screen.findByRole("tab", { name: /^Shared/ }));
+  const shared = await screen.findByLabelText("Shared components");
+  fireEvent.click(within(shared).getAllByRole("button", { name: "New shared component" })[0]!);
+  const dialog = await screen.findByRole("dialog", { name: "New shared component" });
+  await chooseClass(dialog, "timer");
+  fireEvent.change(await within(dialog).findByLabelText("call_every *"), { target: { value: "5" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/shared-components")?.body)
+    .toMatchObject({ entry: "timer", campaign: "vit" }));
+});
+
+test("New shared component in a campaign is made at the level whose tab is open, or the other one chosen", async () => {
+  const { sent } = renderAt("/campaigns/vit", (url, made) =>
+    url.pathname === "/api/v1/campaigns/vit" ? json(campaign) : repository(url, made));
+  fireEvent.click(await screen.findByRole("tab", { name: /^Shared/ }));
+  const shared = await screen.findByLabelText("Shared components");
+  fireEvent.click(within(shared).getByRole("tab", { name: /^Global components/ }));
+  fireEvent.click(within(shared).getByRole("button", { name: "New shared component" }));
+  const dialog = await screen.findByRole("dialog", { name: "New shared component" });
+  await chooseClass(dialog, "timer");
+  fireEvent.change(await within(dialog).findByLabelText("call_every *"), { target: { value: "5" } });
+  expect((within(dialog).getByRole("radio", { name: "Global" }) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/shared-components")?.body)
+    .toMatchObject({ entry: "timer", campaign: null }));
+});
+
+test("New shared component chooses its component class and name as the insert dialog does, and goes back to it", async () => {
+  renderAt("/components", repository);
+  fireEvent.click(await screen.findByRole("button", { name: "New shared component" }));
+  const dialog = await screen.findByRole("dialog", { name: "New shared component" });
+  // The project's first: its steps.
+  expect(await within(within(dialog).getByLabelText("New steps")).findByRole("button", { name: "train" })).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "Next" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(within(within(dialog).getByLabelText("Sources")).getByText("Naavik"));
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Hooks" }));
+  fireEvent.click(await within(within(dialog).getByLabelText("New hooks")).findByRole("button", { name: "timer" }));
+  fireEvent.change(within(dialog).getByLabelText("Instance suffix"), { target: { value: "fast" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
+  expect(await within(dialog).findByLabelText("Component class")).toBeTruthy();
+  expect(within(dialog).getByLabelText("Name")).toHaveProperty("value", "timer#fast");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Component classes" }));
+  expect(await within(dialog).findByLabelText("Sources")).toBeTruthy();
+});
+
+test("in New shared component, changing the category keeps the source chosen, an empty one saying so", async () => {
+  renderAt("/components", repository);
+  fireEvent.click(await screen.findByRole("button", { name: "New shared component" }));
+  const dialog = await screen.findByRole("dialog", { name: "New shared component" });
+  expect(await within(within(dialog).getByLabelText("New steps")).findByRole("button", { name: "train" })).toBeTruthy();
+  // The project has no hooks: the tab shows that, still the project's.
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Hooks" }));
+  expect(within(dialog).getByText("repo has no hooks")).toBeTruthy();
+  expect(within(dialog).queryByRole("button", { name: "timer" })).toBeNull();
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Resources" }));
+  expect(within(within(dialog).getByLabelText("New resources")).getByRole("button", { name: "my_data" })).toBeTruthy();
 });

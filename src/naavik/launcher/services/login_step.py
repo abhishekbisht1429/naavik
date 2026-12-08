@@ -319,7 +319,7 @@ class LoginSubmitter:
         if foreign:
             raise HpcError(f"{node.id} runs on the login node and cannot wait for job(s) {', '.join(foreign)}")
         if self.protocol_version is None:
-            raise HpcError(f"{node.id}: starting a login-node step needs the mission's protocol version")
+            raise HpcError(f"{node.id}: starting a login-node step needs the launch's protocol version")
         batch = self.batch_dir
         dependents = f"{batch}/{dependents_path(node.id)}"
         try:

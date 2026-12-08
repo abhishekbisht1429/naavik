@@ -34,8 +34,8 @@ export function FollowLink({
     case "experiment":
       return (
         <ButtonLink
-          to="/missions/$mission/experiments/$"
-          params={{ mission: at.mission, _splat: at.experiment }}
+          to="/launches/$launch/experiments/$"
+          params={{ launch: at.mission, _splat: at.experiment }}
           variant={variant}
           size={size}
           tt="none"
@@ -46,12 +46,12 @@ export function FollowLink({
     case "mission":
       return (
         <ButtonLink
-          to="/missions/$mission"
-          params={{ mission: at.mission }}
+          to="/launches/$launch"
+          params={{ launch: at.mission }}
           variant={variant}
           size={size}
         >
-          Open mission
+          Open launch
         </ButtonLink>
       );
   }
@@ -209,7 +209,7 @@ function Question({ operation, asked }: { operation: string; asked: Asked }) {
             </Button>
           ))}
         </Group>
-        {answer.error && <ErrorPanel error={answer.error} title="The answer was not taken" />}
+        {answer.error && <ErrorPanel error={answer.error} title="Answer not accepted" />}
       </Stack>
     </Alert>
   );
@@ -258,7 +258,7 @@ export function OperationLive({ operation, title, showLog = true }: {
           </Button>
         </Group>
       )}
-      {cancel.error && <ErrorPanel error={cancel.error} title="It could not be cancelled" />}
+      {cancel.error && <ErrorPanel error={cancel.error} title="Could not cancel" />}
     </Stack>
   );
 }
@@ -324,7 +324,7 @@ export function OperationPanel({ operation, onSucceeded }: {
             <Group gap="xs">
               <Text fw={600}>{data.kind}</Text>
               {data.mission && (
-                <AnchorLink to="/missions/$mission" params={{ mission: data.mission }} ff="monospace" size="sm">
+                <AnchorLink to="/launches/$launch" params={{ launch: data.mission }} ff="monospace" size="sm">
                   {data.mission}
                 </AnchorLink>
               )}
@@ -343,7 +343,7 @@ export function OperationPanel({ operation, onSucceeded }: {
           <Title order={5}>{isLaunch ? "Launch plan" : "Operation plan"}</Title>
           <OperationPlan summary={data.summary} />
           {onMissionPage ? (
-            <Text size="sm" c="dimmed">Its launch log, how far its uploads are and Cancel are on its mission’s page.</Text>
+            <Text size="sm" c="dimmed">Launch log, upload progress and Cancel are on the launch page.</Text>
           ) : (
             <>
               <Title order={5}>{logTitle}</Title>

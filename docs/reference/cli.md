@@ -16,29 +16,29 @@ You can also use `navik` or `python -m naavik.cli`:
 
 | Command | Does | Guide |
 |---|---|---|
-| `naavik init [--host NAME] [--hosts-file PATH] [--gpus all\|none\|N\|0,1] [--python-paths P] [--dry-run] [--yes]` | write the project file, a host for this machine, and the requirements file, for `naavik launch` (never overwrites; asks before adding to an existing hosts file) | [Your first run](../guide/00-naavik-first-run.md#launch-it-as-a-mission) |
+| `naavik init [--host NAME] [--hosts-file PATH] [--gpus all\|none\|N\|0,1] [--python-paths P] [--dry-run] [--yes]` | write the project file, a host for this machine, and the requirements file, for `naavik launch` (never overwrites; asks before adding to an existing hosts file) | [Your first run](../guide/00-naavik-first-run.md#launch-it-on-a-host) |
 | `naavik update-requirements [--upgrade] [--extra NAME] [--extra-index-url URL] [--dry-run] [--yes]` | make or refresh the pinned requirements file from `pyproject.toml` | [Setting up a project](../guide/10-mission-projects.md#making-it-naavik-update-requirements) |
 | `naavik migrate-settings [--write] [--choose ID=VALUE] [--hosts-file PATH]` | show (or write) the hosts, project and mission files in their current form | [Earlier names](earlier-names.md#naavik-migrate-settings) |
 | `naavik validate / render / launch MISSION_FILE` | check, preview, or launch a mission | [Running missions](../guide/08-missions.md) |
-| `naavik run CONFIG [--override PATH=VALUE] [--note TEXT] [--debug]` | run the session of CONFIG here, in this process: one run, no mission | [Running a config](../guide/04-configuration.md#running-a-config) |
+| `naavik run CONFIG [--override PATH=VALUE] [--note TEXT] [--debug]` | run the session of CONFIG here, in this process: one run, no launch | [Running a config](../guide/04-configuration.md#running-a-config) |
 | `naavik run --resume-session SESSION_DIR` / `--resume-session-from-checkpoint CHECKPOINT` | continue a session from its latest checkpoint (said in the log), or from the checkpoint given | [Resume](../guide/05-checkpoints-and-resume.md#resume) |
-| `naavik launch --session CONFIG [--override PATH=VALUE] [--note TEXT] [--gpus N] [--walltime T] [--detach] [--after MISSION]` | CONFIG as a mission of one experiment on a host, followed to its end | [`naavik launch --session`](../guide/08-missions.md#one-session-file-followed-naavik-launch---session) |
+| `naavik launch --session CONFIG [--override PATH=VALUE] [--note TEXT] [--gpus N] [--walltime T] [--detach] [--after LAUNCH]` | CONFIG as a mission of one experiment on a host, followed to its end | [`naavik launch --session`](../guide/08-missions.md#one-session-file-followed-naavik-launch---session) |
 | `naavik validate / render / launch MISSION_FILE --job J --recipe J/R` | only part of a mission file | [Running missions](../guide/08-missions.md#5-checking-a-mission-validate-and-render) |
 | `naavik validate MISSION_FILE --check-uploads` | read the copies from this machine for their content keys and sizes, as a launch does | [Running missions](../guide/08-missions.md#5-checking-a-mission-validate-and-render) |
 | `naavik validate / render / launch ... --code-from commit\|working_tree` | run the commit you made, or the working tree as a snapshot, whatever `code_to_run` says | [Uncommitted work](../guide/08-missions.md#uncommitted-work-code_to_run-working_tree) |
-| `naavik missions / status / logs / cancel / resume / fetch` | follow, stop, continue, and collect missions | [Running missions](../guide/08-missions.md#7-keeping-track-of-your-missions) |
-| `naavik extend MISSION --override PATH=VALUE ... [--experiment NAME] [--checkpoint NAME=PATH] [--walltime T]` | continue finished experiments from their latest checkpoints with changed settings (the engine's extension rules), as a new attempt | [Extending finished experiments](../guide/08-missions.md#extending-finished-experiments-extend) |
-| `naavik missions --all-hosts` | the missions on every host | [Every host at once](../guide/08-missions.md#every-host-at-once---all-hosts) |
-| `naavik events MISSION EXPERIMENT` / `SESSION_DIR [--type PATTERN] [--follow]` | a session's events, one JSON line each, read on its host or here | [Events](../guide/08-missions.md#events) |
+| `naavik launches / status / logs / cancel / resume / fetch` | follow, stop, continue, and collect launches (`naavik missions` is the earlier name of `launches`) | [Running missions](../guide/08-missions.md#7-keeping-track-of-your-launches) |
+| `naavik extend LAUNCH --override PATH=VALUE ... [--experiment NAME] [--checkpoint NAME=PATH] [--walltime T]` | continue finished experiments from their latest checkpoints with changed settings (the engine's extension rules), as a new attempt | [Extending finished experiments](../guide/08-missions.md#extending-finished-experiments-extend) |
+| `naavik launches --all-hosts` | the launches on every host | [Every host at once](../guide/08-missions.md#every-host-at-once---all-hosts) |
+| `naavik events LAUNCH EXPERIMENT` / `SESSION_DIR [--type PATTERN] [--follow]` | a session's events, one JSON line each, read on its host or here | [Events](../guide/08-missions.md#events) |
 | `naavik hosts [HOST] [--hosts-file PATH] [--json]` | the hosts of the hosts file; with HOST, what it is doing now for you: its GPUs (memory, which of your experiments holds each, or busy outside naavik; a Slurm host lists none) and your queued and running jobs, with why those waiting wait | [Hosts](../guide/08-missions.md#hosts-this-machine-an-ssh-machine-or-a-cluster) |
-| `naavik checkpoints MISSION [--experiment GLOB] [--fetched-copy [DIR]] [--json]` | every complete checkpoint of a mission's experiments (its iteration, the run's iterations, when it was written; from its manifest, no tensor read), with what each experiment varied; read on the mission's host, read-only, or from its copy fetched into DIR (default `hpc-results`) | [Choosing checkpoints](../guide/08-missions.md#analysing-another-missions-checkpoints-from_mission) |
-| `naavik failures MISSION [--json]` | a mission's failed experiments, grouped by the last line of each one's recorded error with numbers, paths and hex ids masked, or by state when it has none (killed, no record); read with its status, no log read | [What failed](../guide/08-missions.md#what-failed-and-how-failures) |
-| `naavik gpu-hours MISSION [--json]` | a mission's GPU time from the runs of its experiments (every attempt), read on its host and in this machine's run registry: per run, the distinct GPUs its workers used x its hours (a run still going: to now; one without its end: to its last event, each marked); how many experiments have a run |
-| `naavik disk-use MISSION [--json]` | how much disk a mission takes on its host: its directory and each experiment's, the largest first, from one read-only `du -sk` there (exit 1 when its directory is gone) |
+| `naavik checkpoints LAUNCH [--experiment GLOB] [--fetched-copy [DIR]] [--json]` | every complete checkpoint of a launch's experiments (its iteration, the run's iterations, when it was written; from its manifest, no tensor read), with what each experiment varied; read on the mission's host, read-only, or from its copy fetched into DIR (default `hpc-results`) | [Choosing checkpoints](../guide/08-missions.md#analysing-another-missions-checkpoints-from_mission) |
+| `naavik failures LAUNCH [--json]` | a launch's failed experiments, grouped by the last line of each one's recorded error with numbers, paths and hex ids masked, or by state when it has none (killed, no record); read with its status, no log read | [What failed](../guide/08-missions.md#what-failed-and-how-failures) |
+| `naavik gpu-hours LAUNCH [--json]` | a launch's GPU time from the runs of its experiments (every attempt), read on its host and in this machine's run registry: per run, the distinct GPUs its workers used x its hours (a run still going: to now; one without its end: to its last event, each marked); how many experiments have a run |
+| `naavik disk-use LAUNCH [--json]` | how much disk a launch takes on its host: its directory and each experiment's, the largest first, from one read-only `du -sk` there (exit 1 when its directory is gone) |
 | `naavik annotate TARGET [EXPERIMENT] (--star \| --unstar \| --tag TAG \| --untag TAG \| --note TEXT \| --clear-note) [--json]` | change one annotation of a mission (TARGET its id), one of its experiments, or a run (TARGET its run id): a star, a tag, or its one note; kept on this machine, records unchanged | [Stars, tags and notes](../guide/08-missions.md#stars-tags-and-notes-annotate) |
 | `naavik annotations [--starred] [--tag TAG] [--json]` | every mission, experiment and run annotated here, with its star, tags and note | [Stars, tags and notes](../guide/08-missions.md#stars-tags-and-notes-annotate) |
 | `naavik show-site-interpreter` | print a site interpreter's identity | [Running missions](../guide/08-missions.md#1-the-hosts-file-your-machines-on-your-machine) |
-| `naavik summarize ROOT... [--runs RUN] [--mission MISSION]` | compare sessions | [Comparing sessions](../guide/12-comparing-sessions.md) |
+| `naavik summarize ROOT... [--runs RUN] [--mission LAUNCH]` | compare sessions | [Comparing sessions](../guide/12-comparing-sessions.md) |
 | `naavik runs list / show / diff / sync` | every recorded run | [Every run is recorded](../guide/13-run-registry.md) |
 | `naavik campaigns list / show / new / move / new-session / new-mission` | a repository's campaigns, and the files made and moved into them | [`naavik campaigns`](#naavik-campaigns) |
 | `naavik components list / schema NAME / roles / events` | the registered components and the configuration each accepts, the declared roles, the event types | [`naavik components`](#naavik-components) |
@@ -49,7 +49,7 @@ the same code: `python -m naavik.hpc <command>` and
 `python -m naavik.reporting summarize`; so do the same paths under the
 framework's earlier name, `training_framework` ([the framework's own
 names](earlier-names.md#the-frameworks-own-names)). Earlier names are kept
-as aliases: `submit` (`launch`), `batches` (`missions`), `probe-python`
+as aliases: `submit` (`launch`), `batches` and `missions` (`launches`; `missions` says that in a later release it lists missions), `probe-python`
 (`show-site-interpreter`), `--target` / `--profile` (`--host`), `--targets` /
 `--profiles` (`--hosts-file`), `--task` (`--experiment`), `--tasks`
 (`--experiments`). Flags are spelled out in full: an abbreviation is
@@ -61,7 +61,7 @@ mission's own code ([step 9](../guide/08-missions.md#5-checking-a-mission-valida
 receipt. `naavik launch --session` exits with the experiment's exit status (`130`
 when Ctrl-C stopped following). `naavik run` takes no project file and no host:
 it puts the current directory first on the import path (as `python -m`
-does), prints the run id and the session directory, and refuses the mission
+does), prints the run id and the session directory, and refuses the launch
 options (`--gpus`, `--walltime`, `--detach`, `--host`, ...), naming `naavik
 launch --session`.
 
@@ -72,9 +72,9 @@ record. Also `python -m naavik.runs`.
 
 | Command | Does |
 |---|---|
-| `naavik runs list [--since AGE] [--state S] [--host H] [--mission MISSION] [--where KEY=VALUE] [--limit N] [--json]` | recorded runs, newest first (at most 50 by default; `--limit 0`: all); `--mission`: that mission's, [read on its host](../guide/13-run-registry.md#a-missions-runs) |
-| `naavik runs show RUN [--mission MISSION] [--json]` | one run in detail: launch, code, environment, devices, sessions, checkpoints, outcome |
-| `naavik runs diff A B [--mission MISSION] [--all-keys]` | what differs in code, config, environment, and devices (`--all-keys`: also `sessions_dir` and the rendezvous address and port) |
+| `naavik runs list [--since AGE] [--state S] [--host H] [--mission LAUNCH] [--where KEY=VALUE] [--limit N] [--json]` | recorded runs, newest first (at most 50 by default; `--limit 0`: all); `--mission`: that launch's, [read on its host](../guide/13-run-registry.md#a-launchs-runs) |
+| `naavik runs show RUN [--mission LAUNCH] [--json]` | one run in detail: launch, code, environment, devices, sessions, checkpoints, outcome |
+| `naavik runs diff A B [--mission LAUNCH] [--all-keys]` | what differs in code, config, environment, and devices (`--all-keys`: also `sessions_dir` and the rendezvous address and port) |
 | `naavik runs sync [--host H ... \| --all-hosts] [--hosts-file FILE]` | copy runs recorded on SSH hosts (default: the hosts file's `default_host`); see [Across machines](../guide/13-run-registry.md#across-machines) |
 
 `RUN`, `A`, `B`: a run id or any unique beginning of one. Every command takes
@@ -151,7 +151,7 @@ The UI is built when naavik is installed with `NAAVIK_BUILD_UI=1 pip install
 than `0` or `1` is refused), or with `cd bridge-ui && npm ci && npm run
 build`. Without it the bridge still starts, says so, and its address shows
 how to build it; the API is served either way. Every address of the UI
-(`/missions/...`) can be opened or reloaded. Each page has its own nonce in
+(`/launches/...`) can be opened or reloaded; the earlier ones go where they are now (a launch's `/missions/LAUNCH/...` to `/launches/LAUNCH/...`, `/mission-files/...` to `/missions/...`). Each page has its own nonce in
 its `Content-Security-Policy`: no script but the UI's, no style element
 without the nonce.
 
@@ -161,23 +161,26 @@ So far the API reads (`GET`; the OpenAPI description is
 | Route | Gives |
 |---|---|
 | `/meta` | the naavik and API versions, the repository |
-| `/missions?since&name&live&active&all_hosts&campaign&cursor&limit` | the missions, newest first, a page at a time, as `naavik missions` lists them; each with its `campaign` (of the file it was launched from; null outside campaigns or when unknown); `campaign=NAME`: only that campaign's |
-| `/missions/MISSION` | its experiments and setup steps, read on its host and queue |
-| `/missions/MISSION/experiments/NAME` | one experiment: state, record, session config (`config_text`: its file exactly as on the host; `config`: parsed), attempts, checkpoints |
-| `/missions/MISSION/events`, `/missions/MISSION/experiments/NAME/events` (and `.../snapshot`) | the mission's own events (launch, resume, cancel); an experiment's session events, read on its host (`404` until its session starts) |
-| `/missions/MISSION/experiments/NAME/output?attempt&tail` | an experiment's raw output as `output.text` events, terminal codes kept; with `tail=BYTES`, from a line's start in about its last `BYTES` |
-| `/missions/MISSION/experiments/NAME/files` | the files of its latest session, listed on its host (`path` relative to the session directory, `size`, `modified`): regular files only, not checkpoints or unfinished data files |
-| `/missions/MISSION/experiments/NAME/file?path` | one of those files, read on its host: images and text (`png`, `jpg`, `gif`, `webp`, `svg`, `txt`, `log`, `md`, `yaml`, `csv`, `json`) as their type, any other as a download; each with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`. A path outside the session directory (`..`, an absolute path, a link leading out) is `400 failed`; checkpoints, unfinished or missing files `404`; a file over 50 MiB `413 too_large` (fetch the mission to open it) |
-| `/missions/MISSION/checkpoints?fetched_copy` | every complete checkpoint of its experiments (iteration, the run's iterations, when written; from the manifests), with what each varied, read where it ran or (`fetched_copy`) from its copy in `hpc-results/`, as `naavik checkpoints` |
-| `/missions/MISSION/failures` | its failed experiments grouped by how they failed (`signature`, each experiment's state, detail and whole `error`), the largest group first, as `naavik failures` |
-| `/missions/MISSION/gpu-hours` | its GPU time from its recorded runs (each run: `gpus`, `gpu_hours`, `open_ended`; `experiments_with_runs` of `experiment_count`), as `naavik gpu-hours` |
-| `/missions/MISSION/runs`, `/missions/MISSION/runs/RUN`, `/missions/MISSION/runs/A/diff/B?all_keys` | the mission's runs, read on its host (`where`, `problems`: what could not be read), as `naavik runs list / show / diff --mission` |
-| `/missions/MISSION/chain` | the missions it runs after (`after`: each `mission` and the `jobs` of it it waited for when launched) and those launched from here that run after it (`runs_after_it`, newest first), from the receipts here |
-| `/missions/MISSION/disk-use` | its disk use on its host (`kib`, each experiment's, the largest first; `problem` when its directory is gone), as `naavik disk-use` |
+| `/missions?since&name&live&active&all_hosts&campaign&launched_file&cursor&limit` | the launches, newest first, a page at a time, as `naavik launches` lists them; each with its `campaign` (of the file it was launched from; null outside campaigns or when unknown); `campaign=NAME`: only that campaign's; `launched_file=PATH`: only those launched from that file (a path from the repository's root); each with the `mission_file_version` it ran (null when it cannot be known) |
+| `/missions/LAUNCH` | its experiments and setup steps, read on its host and queue |
+| `/launched-files` | every file the launches made from here were launched from (a mission file, or a session file launched by itself), the one launched from last first: its `path`, `launch_count` and `newest` launch; from the receipts here |
+| `/missions/LAUNCH/mission-file` | the file it was launched from, as it ran it: `path`, `commit`, `version`, `text`, and `problem` when they cannot be known |
+| `/missions/LAUNCH/mission-file/difference?compared_with` | how another launch's file (`compared_with`, its ID), or without it the file as it is now, differs from this launch's: `left`, `right`, `same`, `difference` (unified) |
+| `/missions/LAUNCH/experiments/NAME` | one experiment: state, record, session config (`config_text`: its file exactly as on the host; `config`: parsed), attempts, checkpoints |
+| `/missions/LAUNCH/events`, `/missions/LAUNCH/experiments/NAME/events` (and `.../snapshot`) | the mission's own events (launch, resume, cancel); an experiment's session events, read on its host (`404` until its session starts) |
+| `/missions/LAUNCH/experiments/NAME/output?attempt&tail` | an experiment's raw output as `output.text` events, terminal codes kept; with `tail=BYTES`, from a line's start in about its last `BYTES` |
+| `/missions/LAUNCH/experiments/NAME/files` | the files of its latest session, listed on its host (`path` relative to the session directory, `size`, `modified`): regular files only, not checkpoints or unfinished data files |
+| `/missions/LAUNCH/experiments/NAME/file?path` | one of those files, read on its host: images and text (`png`, `jpg`, `gif`, `webp`, `svg`, `txt`, `log`, `md`, `yaml`, `csv`, `json`) as their type, any other as a download; each with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`. A path outside the session directory (`..`, an absolute path, a link leading out) is `400 failed`; checkpoints, unfinished or missing files `404`; a file over 50 MiB `413 too_large` (fetch the mission to open it) |
+| `/missions/LAUNCH/checkpoints?fetched_copy` | every complete checkpoint of its experiments (iteration, the run's iterations, when written; from the manifests), with what each varied, read where it ran or (`fetched_copy`) from its copy in `hpc-results/`, as `naavik checkpoints` |
+| `/missions/LAUNCH/failures` | its failed experiments grouped by how they failed (`signature`, each experiment's state, detail and whole `error`), the largest group first, as `naavik failures` |
+| `/missions/LAUNCH/gpu-hours` | its GPU time from its recorded runs (each run: `gpus`, `gpu_hours`, `open_ended`; `experiments_with_runs` of `experiment_count`), as `naavik gpu-hours` |
+| `/missions/LAUNCH/runs`, `/missions/LAUNCH/runs/RUN`, `/missions/LAUNCH/runs/A/diff/B?all_keys` | the mission's runs, read on its host (`where`, `problems`: what could not be read), as `naavik runs list / show / diff --mission` |
+| `/missions/LAUNCH/chain` | the missions it runs after (`after`: each `mission` and the `jobs` of it it waited for when launched) and those launched from here that run after it (`runs_after_it`, newest first), from the receipts here |
+| `/missions/LAUNCH/disk-use` | its disk use on its host (`kib`, each experiment's, the largest first; `problem` when its directory is gone), as `naavik disk-use` |
 | `/hosts`, `/hosts/HOST/usage` | the hosts of the hosts file, and what one is doing now for you, as `naavik hosts [HOST] --json` (a host not in the hosts file `422 invalid`) |
 | `/runs?cursor&limit&state`, `/runs/RUN`, `/runs/A/diff/B?all_keys` | the run registry, as `naavik runs list / show / diff` (a run by the start of its id; `state=running`: only the runs going now) |
-| `/annotations?starred&tag`, `POST /annotations` | every annotated mission, experiment and run (`target`, `starred`, `tags`, `note`, `changed`), only the starred or one tag's when asked; a change (`{target, kind: star\|tag\|note, value, present}`) answers what the target has now, as `naavik annotate` |
-| `/comparisons/summary?mission&run&metric&tag&last_n&seed_groups&seed_key&ignore_key&include&exclude&sort` | the sessions of missions and recorded runs compared as `summarize` compares them (a mission read where it ran when that is this machine, else from the repository's `hpc-results/` copy, never downloaded; never a path): columns, each session's hyperparameters and metrics (its scalars left out), seed groups with their stats, `shared`, problems, and `sources`: where each mission is read (`fetched`: from a copy, with its `host` and `fetched_at`, the last fetch); a mission that ran elsewhere with no copy `409 not_fetched`, a problem per such mission located at its place in the request (`["mission", i]`); what cannot be compared `422 invalid`; `tensorboard_command`: the command showing the sessions compared that have TensorBoard files in TensorBoard, each under its session id (null when none has) |
+| `/annotations?starred&tag`, `POST /annotations` | every annotated launch, experiment and run (`target`, `starred`, `tags`, `note`, `changed`), only the starred or one tag's when asked; a change (`{target, kind: star\|tag\|note, value, present}`) answers what the target has now, as `naavik annotate` |
+| `/comparisons/summary?mission&run&metric&tag&last_n&seed_groups&seed_key&ignore_key&include&exclude&sort` | the sessions of launches and recorded runs compared as `summarize` compares them (a launch read where it ran when that is this machine, else from the repository's `hpc-results/` copy, never downloaded; never a path): columns, each session's hyperparameters and metrics (its scalars left out), seed groups with their stats, `shared`, problems, and `sources`: where each mission is read (`fetched`: from a copy, with its `host` and `fetched_at`, the last fetch); a mission that ran elsewhere with no copy `409 not_fetched`, a problem per such mission located at its place in the request (`["mission", i]`); what cannot be compared `422 invalid`; `tensorboard_command`: the command showing the sessions compared that have TensorBoard files in TensorBoard, each under its session id (null when none has) |
 | `/comparisons/curves?curve&max_points&...` (the same sources and options) | the metric curves of `curve` tags: each session's points, each seed group's band (per step: mean, std, min, max, `n`, `missing`), a curve over `max_points` reduced keeping its extremes (`reduced_from`) |
 | `/catalog/components[/NAME]`, `/catalog/roles`, `/catalog/events` (`?session_type&components_package`) | the repository's component catalog, read in a separate process, so the project's code never runs in the bridge; each component's `origin` says whether the framework or the project provides it |
 
@@ -193,7 +196,7 @@ file of its working tree with `session_config` or `includes` at its top):
 | `POST /configs` | an edit saved as a session file (`target`), the base's comments and text kept (`201`) |
 | `/session-addresses/PATH` | each place of the session a session file makes (`at`: the keys and list positions of its tree), with the address a mission file's `overrides` / `vary` writes for it (`{component, path}` inside a component listed in a group, else the path from the session's top; a list item as `{key: value}` by a plain key unique among its items, `name` first; a list item no key names is left out) |
 | `/mission-files` | the mission files: every `.yaml` / `.yml` file of the working tree whose top lists `jobs` |
-| `/mission-files/PATH` | one: its text as written, its content's `sha256` and the mapping its YAML says (what a draft edits) |
+| `/mission-files/PATH` | one: its text as written, its content's `sha256`, the mapping its YAML says (what a draft edits) and its `version` (what a launch of it now would record as `mission_file_version`; null when it cannot be known) |
 | `POST /mission-files/preview` | a draft (`{path, mission, host, jobs, recipes, code_from}`: the mapping as it would be saved at `path`; `code_from` as `--code-from`) compiled for the host with every check a launch makes, nothing written or staged: the `experiments` it would launch (`name`, `group`: its job, `experiment`: its recipe, `variant` as `{address, value}`, `config_file`) and every problem, located (a refused `overrides` / `vary` entry at its row); `launch_only` problems (not committed as it is, uncommitted changes: none when it would run a snapshot) leave the experiments listed, any other leaves none; `code_from`, how a launch would take the code, and `snapshot`, what the working tree's snapshot would take (null when it runs a commit, or nothing is uncommitted) |
 | `/mission-draft/PATH` | a new mission file's mapping that runs the session file `PATH` as it is (its job says no resources yet), for the builder to start from; a repository without a project file `400 failed` |
 | `POST /mission-draft/analysis` | a new mission file's mapping analysing picked checkpoints (`{session_file, mission, picks}`, picks: experiment -> iterations): a recipe per set of iterations, each with its `from_mission` |
@@ -210,6 +213,7 @@ file of its working tree with `session_config` or `includes` at its top):
 | `/outside-campaigns` | the repository's config files in no campaign: its `shared_components` (at its root, shared by every campaign) and the sessions, missions and fragments to move into one (`in_no_campaign`) |
 | `POST /campaigns` | a new campaign (`{name, description}`, `201`); refused (`422 invalid`) for a name that is not one folder name, or an existing campaign |
 | `POST /campaign-moves/plan`, `POST /campaign-moves` | files that are in no campaign (`{paths, campaign}`) moved into one: the plan (`moves` each `{source, destination}`, `rewritten` names each `{file, old, new}`, `would_write`, `problems`, `movable`; nothing written), then the move (`201`: every file or none, the moved files removed, never committed; `422 invalid` when not movable) |
+| `POST /shared-file-moves/plan`, `POST /shared-file-moves` | shared component files moved between their campaign and the global components (`{paths, level: "repository"}`, or `{paths, level: "campaign", campaign}` for global files brought into it; `422` for a campaign without its level or a level without it): the plan and the move as for `campaign-moves` (`campaign` null: the global components). Refused when a file would name one it may not (a global file its campaign's; a file of another campaign one brought into this one), when a file is at that level already, or in another campaign |
 | `/session-config` | what a `session_config` holds: the fields it must give (`required`), those it may give with their defaults (`optional`), and those of which it gives exactly one (`run_length`) |
 | `/project-layout`, `/session-types` | where new session and mission files go (the project file's `layout`, else `configs` and `missions`); the session types a new session may have |
 | `POST /sessions/new` | a new session file (`{name, session_type, session_config, campaign}`) at `<campaign>/sessions/<name>.yaml` (`campaign` null: `scratch`, the default campaign, made on first use; `201`); refused (`422 invalid`) for a name leaving the folder, a campaign that does not exist, an unregistered type, a `session_config` the session refuses, an existing file |
@@ -245,19 +249,19 @@ answers the operation. A fetch copies into the repository's `hpc-results/`.
 
 | Route | Gives |
 |---|---|
-| `/operations?mission&cursor&limit`, `/operations/OPERATION` | the operations, newest first: kind, mission, state (`running`, `succeeded`, `failed`, `cancelled`, `interrupted`), what it was confirmed as doing, its result or error |
-| `/operations/OPERATION/events` (and `.../snapshot`) | the operation's log, which is all there is of it: `operation.started` (its kind, mission and summary), what it reports as it runs (`operation.progress`, `.info`, `.note`, `.warning`, and `operation.amount_done`: how far a long step is, `done` of `total` `unit`s), the questions it asks and how they were answered (`operation.question_asked`, `.question_answered`), `operation.cancel_requested`, ended by `operation.finished` (its state, result, error); a log a stopped bridge left open is `interrupted`, and nothing is written into it |
+| `/operations?mission&cursor&limit`, `/operations/OPERATION` | the operations, newest first: kind, launch, state (`running`, `succeeded`, `failed`, `cancelled`, `interrupted`), what it was confirmed as doing, its result or error |
+| `/operations/OPERATION/events` (and `.../snapshot`) | the operation's log, which is all there is of it: `operation.started` (its kind, launch and summary), what it reports as it runs (`operation.progress`, `.info`, `.note`, `.warning`, and `operation.amount_done`: how far a long step is, `done` of `total` `unit`s), the questions it asks and how they were answered (`operation.question_asked`, `.question_answered`), `operation.cancel_requested`, ended by `operation.finished` (its state, result, error); a log a stopped bridge left open is `interrupted`, and nothing is written into it |
 | `POST /operations/OPERATION/cancel` | asks it to stop before its next step (`409` `operation_ended` once it has ended); one waiting for an answer stops at once |
 | `POST /operations/OPERATION/answer` with `{question_id, answer}` | answers the question it waits on (its record's `question`: `question`, `text`, `choices`, `default`, `answer_by`, `details`), and it goes on; `404` when it waits on no such question, `400` for an answer not among its `choices`; unanswered by `answer_by` (10 minutes), its `default` is taken |
 
 An operation does only what was shown: run, the action prepares itself
-again and, when the mission changed meanwhile (a launch: its code, a
+again and, when what it acts on changed meanwhile (a launch: its code, a
 config, the host's settings), fails with `plan_changed` and does nothing;
 a launch reads its copies from this machine as it runs (their content keys)
 and, when the pending uploads are over the host's `confirm_uploads_over` or
 of an unknown size, asks `confirm_uploads` (`upload_and_launch` or
 `do_not_upload`, the default) before uploading; declined, it is staged and
-not submitted; while another operation (or the CLI) changes the mission,
+not submitted; while another operation (or the CLI) changes the launch,
 it fails with `mission_locked`. A `prepared` id confirmed already, expired,
 or of another kind is `410` `prepared_gone`. Operations are kept in
 `$XDG_STATE_HOME/naavik/bridge/operations/` for 14 days; one running when
@@ -290,10 +294,10 @@ committed as `bridge-ui/openapi.json`; the UI's client is generated from it
 on the UI: `naavik bridge --no-browser`, then `cd bridge-ui && npm ci && npm
 run dev` and open the dev server's address with the bridge's `#token=...`
 (`NAAVIK_BRIDGE_PORT` when the bridge is not on 8790). The end-to-end
-flows (`bridge-ui/e2e/`, in a browser against a real bridge: a mission followed to
+flows (`bridge-ui/e2e/`, in a browser against a real bridge: a launch followed to
 its experiment; a session file edited, checked and launched on a local host,
 then cancelled and run again; a mission file built from a session file,
-previewed, saved, committed and launched; a local mission's sessions compared, with their
+previewed, saved, committed and launched; a local launch's sessions compared, with their
 curves drawn) run with the
 bridge's tests once the UI is built and its browser installed (`cd
 bridge-ui && npx playwright install --with-deps chromium`;
@@ -301,17 +305,29 @@ bridge-ui && npx playwright install --with-deps chromium`;
 
 It opens on **Campaigns** (`/campaigns`): a card per campaign (its
 description, how many missions, sessions and shared components), **New
-campaign**, the repository's shared components (shared by every campaign;
-what uses each), and the files in no campaign, picked and moved into one
+campaign**, the global components (the repository's shared components,
+which every campaign may include), and the files in no campaign, picked and moved into one
 (**Plan the move** shows every move and rewritten name; **Move** writes
 them). A campaign's page (`/campaigns/NAME`) has **Missions** (its mission
-files; **New mission** from one of its sessions, saved in its `missions/`),
-**Sessions** (by type and folder, filtered by name; **New session**, its
-length in iterations or epochs as the bridge describes a `session_config`),
-**Shared components** (each file's components, their values in short,
-and the sessions and missions using it, by name) and **Launches** (its
-launched missions). A list of config files shows those changed in the last
-week; **Load older** shows the rest. The missions list shows
+files as cards: name, when edited, the sessions it runs, its launches in short with the newest one's
+state; **New mission** from one of its sessions, saved in its `missions/`),
+**Sessions** (a tab per type, filtered by name; **New session**, its
+length in iterations or epochs as the bridge describes a `session_config`;
+a list of cards, one per session, by folder, pinned ones first: its name,
+which opens its canvas, when it was edited, the shared files it includes
+(three, the rest on **Show more**; each tagged this campaign or global), and
+**Show usage in missions**: those running it; the side tabs collapse to a strip),
+**Shared components** (two tabs: **This campaign** and **Global
+components**; a filter by name, component class or category, and **New
+shared component**, made in this campaign or globally; a list of cards,
+one per file: its name, which opens the file's canvas, its components (six,
+the rest on **Show more**; each tagged with its category), each opening the canvas zoomed in on it,
+**Show usage**: the sessions and missions using it, and (its share icon) **Share globally** or
+**Bring into campaign NAME**: the move planned first, with the files to move with it) and
+**Launches** (its launches). The open tab is in the address
+(`?tab=sessions`), so going back returns to it; a session's back link opens
+its campaign's **Sessions**. A list of config files shows those changed in the last
+week, pinned ones first with a line below them; **Load older** shows the rest. The launches list shows
 those in progress apart, above all of them.
 
 The UI is a page in the middle and **tool windows** on its edges, opened
@@ -320,7 +336,7 @@ shows the windows that can show something now (an icon each, named on
 hover, also **Alt+1..9**; **Esc** or the button again closes it; its menu moves it to
 another edge). On the left **Campaigns** (each campaign, opening its page;
 **New campaign**) and **Components** (the components shared by every
-campaign; **New component**); on the right, the full
+campaign; **New shared component**); on the right, the full
 height, **Changes** (a session edit's review: it opens by itself),
 and **Operations**; at the foot of the left strip
 **Hosts** (each opening its page). Where each is, and which are open,
@@ -331,13 +347,25 @@ Dark or **Neon** (a dark theme in neon colours; the default), kept in this brows
 **Components** (`/components`) has **Configured**: the shared components
 of the repository or of a campaign, or a campaign's session with each of
 its components' level (this session, shared in the campaign, shared across
-campaigns, included, a framework default) and file; and **Catalog**: every
-registered component by category, the project's apart from the
-framework's (its `origin`). The project's components are read with the
-**Project components package** given there (a session's
-`components_package`, kept in this browser). **New component** picks a
-registered component, fills its values as a form, and saves it as a shared
-component file of the repository or a campaign.
+campaigns, included, a framework default) and file; and **Component
+classes**: every component class (a registered component, as the CLI
+calls it) by category, the project's apart from the framework's (its
+`origin`). The project's classes are read with the **Project components
+package** given there (a session's `components_package`, kept in this
+browser). **New shared component** chooses its component class as a
+session canvas's **Insert** does (the project's or Naavik's, by category,
+searched, as cards; the chosen one's name and suffix on the right); then
+(**Next**) it fills its values as a form and saves it as a shared
+component file, globally or in a campaign.
+
+A shared component file opens as its canvas (`/component-files/PATH`):
+every component it defines and the wiring between them, all in view, the
+file's components listed on the left, and the one chosen (in the list or
+the canvas, where it is outlined) with its form on the right (**Hide the
+form**; the form's place is kept until then). A component's
+address (`/components/INSTANCE/PATH`) is the same canvas zoomed in on it.
+Changes go to one component at a time; **Save component** first shows the
+sessions it affects. **Edit as YAML** opens the file's text.
 
 Pages open in **tabs** across the middle. A link opens its page in the tab
 showing; with **Cmd** or **Ctrl** held, or with the middle button, in a tab
@@ -385,18 +413,18 @@ be written); see
 [session edits](../concepts/config-files-and-session-edits.md#the-session-edit).
 **Edit as fields** opens the editor below, whose **Open canvas** comes back.
 
-The UI's pages: the missions (filters in the address: `/missions?active=1&since=7d`), a
-mission (its experiments, steps, its own events, live, and its operations;
+The UI's pages: the launches (filters in the address: `/launches?active=1&since=7d`), a
+launch (`/launches/LAUNCH`: of which mission, linked; its experiments, steps, its own events, live, and its operations;
 what it runs after and what runs after it; Resume, Resume or restart
 (those without a checkpoint run again from their config), Extend (the
 overrides, one PATH=VALUE a line, and which finished experiments), Fetch
 and Cancel), an experiment (its live progress and metrics,
-raw output from its last 256 KiB in its **Logs** tab, record, its [runs](../guide/13-run-registry.md#a-missions-runs) (each its page; two compared; a notice when one says otherwise than the mission how it ended), its config file as written on
-its host, attempts, checkpoints), a recorded run of this machine by its address (`/runs/RUN`), sessions compared (`/comparisons?mission=..&experiment=MISSION/EXPERIMENT&metric=loss:min`: seed groups
+raw output from its last 256 KiB in its **Logs** tab, record, its [runs](../guide/13-run-registry.md#a-launchs-runs) (each its page; two compared; a notice when one says otherwise than the launch how it ended), its config file as written on
+its host, attempts, checkpoints), a recorded run of this machine by its address (`/runs/RUN`), sessions compared (`/comparisons?mission=..&experiment=LAUNCH/EXPERIMENT&metric=loss:min`: seed groups
 with each metric's mean ± std, the sessions with the hyperparameters that differ, a
 metric column ordered best first by its direction, the config they share, problems; the curves of
 the tags picked, a line per session and each seed group's mean with its ±std and min-max
-bands, refreshed while sessions run; a mission's **Compare sessions**), the session files and the editor of one (`/configs/PATH`: an
+bands, refreshed while sessions run; a launch's **Compare sessions**), the session files and the editor of one (`/configs/PATH`: an
 outline of the session, marking what the edit changed, values from an
 include and problems; a form of the selected part, each value typed from
 its component's schema with its base value, default and reset, a field
@@ -410,19 +438,26 @@ the session's instances of the component each names, the roles offering
 the components of their kind; Add component from the catalog, under its
 group when the session has that group (else at the top level), under a name the session does not have; and a YAML view of the
 whole session, applied as the fewest overrides over the base), the
-mission files and the sweep builder (`/mission-files`, a new one from a
-session file at `/mission-files/new?from=PATH`, one opened at
-`/mission-files/PATH`: the mission's name and note; jobs added, renamed and
+missions (`/missions`: every mission file, each with how many launches it
+has and its newest, a session file launched by itself as its generated
+mission file; and the files launched from that are no longer in the
+repository), a mission
+(`/missions/PATH`: its Mission summary and version history, then New launch: Preview launch and Launch with a host
+(and a host per job, each host's jobs one launch) and the code to run, its launches each with the version of the file it ran,
+v1, v2, … and whether that is the file now, one launch's file shown or
+compared with the file now, two launches' files compared; its YAML) and the
+sweep builder (**Edit mission**, `/missions/PATH?edit=true`, or a new one
+from a session file at `/missions/new?from=PATH`: the mission's name and note; jobs added, renamed and
 removed, each with its resources (one added or taken away), the most at
 once (`max_parallel_experiments`) and its `stop_grace_period`; each recipe's
 sessions (one written as `config_file`, more as `config_files`), overrides
 and vary rows as forms; under **Advanced** the project file, the engine
 options (one a line) and `code`, `code_to_run`, `python_packages` and
 `data_sources` as YAML; a row's address picked from the session's places,
-the experiments it would launch and its problems previewed as typing
-settles, each problem on its row; the missions it runs after (After);
-Save / Save as, the file's comments
-kept; Launch once it is committed), the
+the experiments it would make and its problems previewed as typing
+settles for a picked host, with the files as they are, each problem on its
+row; the launches it runs after (After); Save / Save as, the file's comments
+kept; **Back to its mission page**, where it is launched), the
 operations, and an operation (what it was to do, its log as
 it runs, how it ended; Cancel while it runs). An action's button prepares
 it and shows what it would do; Confirm runs that, and only that (it is
@@ -473,10 +508,10 @@ naavik summarize ROOT [ROOT ...] [options]
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `ROOT` | | A directory to look for sessions (`session_*` directories) in: a `sessions_dir`, a directory above several, one session directory, a mission directory, or `hpc-results/<mission-id>`. A ROOT, `--runs` or `--mission` is needed |
+| `ROOT` | | A directory to look for sessions (`session_*` directories) in: a `sessions_dir`, a directory above several, one session directory, a launch directory, or `hpc-results/<launch-id>`. A ROOT, `--runs` or `--mission` is needed |
 | `--runs RUN` | | The session directories of a [recorded run](../guide/13-run-registry.md) (a run id or a unique beginning; repeatable) |
-| `--mission MISSION` | | A mission (an id or its receipt): read on this machine when it ran here, else from its fetched copy; never downloaded (repeatable) |
-| `--fetched DIR` | `hpc-results` | Where `naavik fetch` put missions from other hosts |
+| `--mission LAUNCH` | | A launch (its ID or its receipt): read on this machine when it ran here, else from its fetched copy; never downloaded (repeatable) |
+| `--fetched DIR` | `hpc-results` | Where `naavik fetch` put launches from other hosts |
 | `--metric TAG[:min\|:max]` | every tag, last only | A scalar tag to report; with a direction its best value too (repeatable) |
 | `--tags GLOB` | | Also report every tag matching `GLOB`, last value only (repeatable) |
 | `--last-n N` | | Also report the mean of each tag's last `N` points |

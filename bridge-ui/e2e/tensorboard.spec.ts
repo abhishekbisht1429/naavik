@@ -14,7 +14,7 @@ test.beforeAll(() => {
 test("a comparison gives the TensorBoard command of its sessions", async ({ page }) => {
   await page.goto(address);
   await page.getByRole("link", { name: "Comparisons" }).click();
-  await page.getByRole("combobox", { name: "Missions" }).click();
+  await page.getByRole("combobox", { name: "Launches" }).click();
   await page.getByRole("option", { name: mission, exact: true }).click();
   await page.keyboard.press("Escape");
   const sessions = page.getByRole("table", { name: "Sessions" });

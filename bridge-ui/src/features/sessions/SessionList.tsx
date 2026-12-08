@@ -1,9 +1,9 @@
-/** A campaign's sessions: by type (a tab each), by folder, filtered by
- * name; each opens in the main area, or starts a mission. **New session**
+/** A campaign's sessions: by type (a vertical tab each), by folder, as cards (`SessionCard`),
+ * filtered by name; each opens in the main area, or starts a mission. **New session**
  * writes one in the campaign, its fields as the bridge describes a
  * session_config (`/session-config`). */
 
-import { Badge, Button, Group, Input, Modal, NumberInput, SegmentedControl, Select, Stack, Tabs, Text, TextInput, Tooltip } from "@mantine/core";
+import { Button, Group, Input, Modal, NumberInput, SegmentedControl, Select, Stack, Tabs, Text, TextInput } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -11,11 +11,12 @@ import { useState } from "react";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { AnchorLink } from "../../ui/links";
-import { LoadOlder, useRecent } from "../../ui/recent";
-import { type Campaign, lengthLabel } from "../campaigns/campaigns";
+import { LoadOlder, PinnedLine, useRecent } from "../../ui/recent";
+import { type Campaign, lengthLabel, type Reference } from "../campaigns/campaigns";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
-import { type ConfigFile, countsByType, nameOf, sessionFolders, typeLabel } from "./sessions";
+import { SessionCard } from "./SessionCard";
+import { SideTabList } from "../../ui/SideTabList";
+import { type ConfigFile, countsByType, sessionFolders, typeLabel } from "./sessions";
 
 /** The queries a new or moved file changes. */
 export const FILE_QUERIES = ["/api/v1/config-graph", "/api/v1/campaigns", "/api/v1/campaigns/{name}", "/api/v1/outside-campaigns"];
@@ -81,7 +82,7 @@ export function NewSession({ campaign, types, sessionType, onClose }: {
         <TextInput label="Sessions directory" value={sessionsDir} onChange={(event) => setSessionsDir(event.currentTarget.value)} />
         <NumberInput label="Random seed" value={seed} onChange={setSeed} allowDecimal={false} />
       </Group>
-      {described.error && <ErrorPanel error={described.error} title="What a session_config holds cannot be read" />}
+      {described.error && <ErrorPanel error={described.error} title="Could not read session_config fields" />}
       {unit !== null && (
         <Input.Wrapper label="Length" description="how long it runs: exactly one of these" required>
           <Group gap="sm" mt={4} wrap="nowrap" align="flex-end">
@@ -92,7 +93,7 @@ export function NewSession({ campaign, types, sessionType, onClose }: {
           </Group>
         </Input.Wrapper>
       )}
-      {create.error && <ErrorPanel error={create.error} title="The session was not written" />}
+      {create.error && <ErrorPanel error={create.error} title="Session not created" />}
       <Group justify="flex-end">
         <Button variant="default" onClick={onClose}>
           Cancel
@@ -106,77 +107,61 @@ export function NewSession({ campaign, types, sessionType, onClose }: {
 }
 
 /** The sessions among `files` (a campaign's), with New session for `campaign`. */
-export function SessionList({ files, campaign }: { files: ConfigFile[]; campaign: Campaign }) {
+export function SessionList({ files, references, campaign }: { files: ConfigFile[]; references: Reference[]; campaign: Campaign }) {
   const types = useDomain("/api/v1/session-types", {}, { staleTime: Infinity });
   const pins = usePinnedFiles();
   const [sessionType, setSessionType] = useState("training");
   const [filter, setFilter] = useState("");
   const [creating, setCreating] = useState(false);
   const counts = countsByType(files);
-  const shownTypes = types.data ?? ["training"];
+  // Training first: most sessions are.
+  const shownTypes = [...(types.data ?? ["training"])].sort((a, b) => Number(b === "training") - Number(a === "training"));
   // A week of sessions unless asked for older ones; a name typed searches them all.
   const { shown, older, showOlder } = useRecent(files, (file) => file.modified, (file) => pins.isPinned(file.path));
   const matching = filter ? files : shown;
   const pinned = sessionFolders(matching.filter((file) => pins.isPinned(file.path)), sessionType, filter)
     .flatMap(({ sessions }) => sessions);
   const folders = sessionFolders(matching.filter((file) => !pins.isPinned(file.path)), sessionType, filter);
-  const row = (session: ConfigFile) => (
-    <Group key={session.path} gap="xs" wrap="nowrap" justify="space-between">
-      <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-        <PinFile path={session.path} pins={pins} />
-        <Tooltip label={session.path} openDelay={500}>
-          <AnchorLink to="/sessions/$" params={{ _splat: session.path }} size="sm" truncate>
-            {nameOf(session.path)}
-          </AnchorLink>
-        </Tooltip>
-        {session.problem && (
-          <Tooltip label={session.problem} multiline w={320}>
-            <Badge size="xs" color="red" variant="light">problem</Badge>
-          </Tooltip>
-        )}
-      </Group>
-      <AnchorLink to="/mission-files/new" search={{ from: session.path }} size="xs" c="dimmed"
-        aria-label={`New mission from ${session.path}`}>
-        <Group component="span" gap={4} wrap="nowrap"><ActionGlyph action="newMission" size={12} />mission</Group>
-      </AnchorLink>
-    </Group>
+  const card = (session: ConfigFile) => (
+    <SessionCard key={session.path} session={session} references={references} campaign={campaign}
+      pin={<PinFile path={session.path} pins={pins} />} />
   );
   return (
     <Stack gap="sm">
       <Group gap="xs" wrap="nowrap">
-        <TextInput size="xs" placeholder="filter by name" aria-label="Filter sessions" value={filter}
+        <TextInput size="xs" placeholder="Filter by name" aria-label="Filter sessions" value={filter} maw={420}
           onChange={(event) => setFilter(event.currentTarget.value)} style={{ flex: 1 }} />
-        <Button size="xs" variant="light" leftSection={<ActionGlyph action="insert" />} onClick={() => setCreating(true)}>
+        <Button size="xs" variant="light" ml="auto" leftSection={<ActionGlyph action="insert" />} onClick={() => setCreating(true)}>
           New session
         </Button>
       </Group>
-      <Tabs value={sessionType} onChange={(value) => value && setSessionType(value)}>
-        <Tabs.List>
-          {shownTypes.map((type) => (
-            <Tabs.Tab key={type} value={type}>
-              {typeLabel(type)} ({counts.get(type) ?? 0})
-            </Tabs.Tab>
-          ))}
-        </Tabs.List>
-      </Tabs>
-      <Stack gap="sm" aria-label="Sessions">
-        {folders.length === 0 && pinned.length === 0 && (
-          <Text size="sm" c="dimmed">
-            {filter ? "no session matches" : `no ${sessionType} sessions in ${campaign.name}`}
-          </Text>
-        )}
-        {pinned.length > 0 && <Stack gap={2}><Text size="xs" c="dimmed">Pinned</Text>{pinned.map(row)}</Stack>}
-        {folders.map(({ folder, sessions }) => (
-          <Stack key={folder} gap={2}>
-            <Text size="xs" c="dimmed" ff="monospace">
-              {folder.startsWith(`${campaign.folder}/`) ? folder.slice(campaign.folder.length + 1) : folder}/
+      <Tabs orientation="vertical" variant="pills" value={sessionType} onChange={(value) => value && setSessionType(value)}>
+        <SideTabList tabs={shownTypes.map((type) => ({ value: type, label: typeLabel(type), count: counts.get(type) ?? 0 }))} />
+        <Stack gap="md" pl="md" style={{ flex: 1, minWidth: 0 }} aria-label="Sessions">
+          {folders.length === 0 && pinned.length === 0 && (
+            <Text size="sm" c="dimmed">
+              {filter ? "No session matches" : `No ${sessionType} sessions in ${campaign.name} yet: make one with New session.`}
             </Text>
-            {sessions.map(row)}
-          </Stack>
-        ))}
-        {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
-        {!filter && <LoadOlder older={older} onClick={showOlder} />}
-      </Stack>
+          )}
+          {pinned.length > 0 && (
+            <Stack gap={6}>
+              <Text size="xs" fw={700} c="dimmed" tt="uppercase">Pinned</Text>
+              <Stack gap="xs">{pinned.map(card)}</Stack>
+            </Stack>
+          )}
+          {pinned.length > 0 && folders.length > 0 && <PinnedLine />}
+          {folders.map(({ folder, sessions }) => (
+            <Stack key={folder} gap={6} aria-label={`Folder ${folder}`}>
+              <Text size="xs" fw={700} c="dimmed" ff="monospace">
+                {folder.startsWith(`${campaign.folder}/`) ? folder.slice(campaign.folder.length + 1) : folder}/
+              </Text>
+              <Stack gap="xs">{sessions.map(card)}</Stack>
+            </Stack>
+          ))}
+          {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
+          {!filter && <LoadOlder older={older} onClick={showOlder} />}
+        </Stack>
+      </Tabs>
       <Modal opened={creating} onClose={() => setCreating(false)} title="New session" overlayProps={{ blur: 2 }}>
         <NewSession campaign={campaign} types={shownTypes} sessionType={sessionType} onClose={() => setCreating(false)} />
       </Modal>

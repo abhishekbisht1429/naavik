@@ -47,7 +47,7 @@ test("a session file is edited, checked, launched and its mission followed", asy
   const mission = /mission (\S+) submitted/.exec(did)?.[1];
   expect(mission, did).toBeTruthy();
 
-  await page.goto(new URL(`/missions/${mission}`, address).toString());
+  await page.goto(new URL(`/launches/${mission}`, address).toString());
   await expect(page.getByRole("table", { name: "Experiments" })).toContainText("run/base/000");
 
   // Queued jobs cannot be resumed, so the action is unavailable up front.
@@ -77,6 +77,18 @@ test("a session file is edited, checked, launched and its mission followed", asy
   const drawer = page.getByRole("dialog", { name: again });
   await expect(drawer.getByText("succeeded", { exact: true })).toBeVisible({ timeout: 45_000 });
   await expect(drawer.getByRole("alert").filter({ hasText: "It did" })).toContainText(/attempt 2: 1 experiments resubmitted/);
+  await page.keyboard.press("Escape");
+
+  // Launched by itself, the session file is launched as its generated mission file: the launch names
+  // it, and its page says what it is generated from and lists the launch.
+  const ofMission = page.getByText("of mission", { exact: false });
+  await expect(ofMission).toBeVisible();
+  await ofMission.getByRole("link", { name: sessionFile, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/missions/${sessionFile.replace(/[.]/g, "\\.")}$`));
+  await expect(page.getByLabel("Generated from")).toContainText(sessionFile);
+  // (The launch page, kept open in its tab, has the badge too, hidden.)
+  await expect(page.getByText("generated", { exact: true }).locator("visible=true")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: mission!, exact: true })).toBeVisible({ timeout: 30_000 });
 });
 
 test("session launch validates engine parameters and sends explicit overrides for preparation", async ({ page }) => {
@@ -215,7 +227,7 @@ test("components are inserted and wired pin to pin; a role's selector says what 
   await page.getByRole("button", { name: "Insert", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "Insert", exact: true });
   // A new component's tab per category; the shared files of the campaign and the repository beside.
-  await expect(picker.getByText("In the repository")).toBeVisible();
+  await expect(picker.getByText("Global components")).toBeVisible();
   await picker.getByText("Naavik", { exact: true }).click();
   await picker.getByRole("tab", { name: "Hooks" }).click();
   await picker.getByRole("button", { name: "timer", exact: true }).click();

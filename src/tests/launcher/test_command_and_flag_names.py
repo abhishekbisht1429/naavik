@@ -27,10 +27,10 @@ def receipts(tmp_path):
     return directory
 
 
-def test_missions_lists_missions_and_batches_is_its_earlier_name(receipts, capsys):
-    assert naavik(["missions", "--receipts", str(receipts)]) == 0
+def test_launches_lists_launches_and_missions_and_batches_are_its_earlier_names(receipts, capsys):
+    assert naavik(["launches", "--receipts", str(receipts)]) == 0
     current = capsys.readouterr().out
-    assert current.splitlines()[0].split() == ["mission", "launched", "host", "experiments", "submit"]
+    assert current.splitlines()[0].split() == ["launch", "launched", "host", "experiments", "submit"]
     assert naavik(["batches", "--receipts", str(receipts)]) == 0
     assert capsys.readouterr().out == current
 

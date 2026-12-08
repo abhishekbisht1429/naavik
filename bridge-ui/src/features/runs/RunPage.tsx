@@ -9,7 +9,7 @@ import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { at } from "../../ui/format";
-import { AnchorLink } from "../../ui/links";
+import { BackLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { StateBadge } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";
@@ -40,13 +40,11 @@ export function MissionRunPage({ mission, run }: { mission: string; run: string 
             data={data}
             head={
               task ? (
-                <AnchorLink to="/missions/$mission/experiments/$" params={{ mission, _splat: task }} size="sm" ff="monospace">
-                  ← {mission} {task}
-                </AnchorLink>
+                <BackLink to="/launches/$launch/experiments/$" params={{ launch: mission, _splat: task }}>
+                  Back to experiment {task}
+                </BackLink>
               ) : (
-                <AnchorLink to="/missions/$mission" params={{ mission }} size="sm" ff="monospace">
-                  ← {mission}
-                </AnchorLink>
+                <BackLink to="/launches/$launch" params={{ launch: mission }}>Back to launch {mission}</BackLink>
               )
             }
           />
@@ -107,7 +105,7 @@ function RunRecord({ data, head }: { data: Model<"RunDetail">; head: ReactNode }
             </Tabs.Panel>
             <Tabs.Panel value="launch" pt="sm">
               <Stack>
-                <TextBlock value={data.summary.code} empty="its code was not recorded" />
+                <TextBlock value={data.summary.code} empty="Code not recorded" />
                 <TextBlock value={data.summary.launch} />
               </Stack>
             </Tabs.Panel>

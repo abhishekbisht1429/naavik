@@ -68,7 +68,7 @@ test("what is starred and tagged is listed, filtered by the bridge, each linking
   const table = await screen.findByRole("table", { name: "Annotated" });
   await waitFor(() => expect(within(table).getAllByRole("row").length).toBe(4));
   expect(within(table).getByRole("link", { name: `${MISSION} run/seeds/001` }).getAttribute("href")).toBe(
-    `/missions/${MISSION}/experiments/run/seeds/001`,
+    `/launches/${MISSION}/experiments/run/seeds/001`,
   );
   expect(within(table).getByRole("link", { name: RUN }).getAttribute("href")).toBe(`/runs/${RUN}`);
   expect(within(table).getByText("lr too high")).toBeTruthy();
@@ -92,7 +92,7 @@ test("filters in the address are read strictly", () => {
 });
 
 function missionPage(store: (url: URL, sent: Sent) => Response | undefined, failures: Model<"MissionFailuresView">) {
-  return renderAt(`/missions/${MISSION}`, (url, sent) => {
+  return renderAt(`/launches/${MISSION}`, (url, sent) => {
     if (url.pathname === `/api/v1/missions/${MISSION}`) {
       return json({
         warnings: [],
@@ -125,7 +125,7 @@ test("a mission's page stars, tags and notes it, and groups its failures when as
     ],
   });
   fireEvent.click(await screen.findByText("More actions"));
-  fireEvent.click(await screen.findByRole("button", { name: "Edit mission annotations" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit launch annotations" }));
   const bar = await screen.findByLabelText(`Annotations of ${MISSION}`);
   fireEvent.click(within(bar).getByRole("button", { name: `Star ${MISSION}` }));
   await waitFor(() => expect(within(bar).getByRole("button", { name: `Unstar ${MISSION}` })).toBeTruthy());
@@ -145,7 +145,7 @@ test("a mission's page stars, tags and notes it, and groups its failures when as
     { target: { mission: MISSION }, kind: "note", value: "try a smaller batch", present: true },
     { target: { mission: MISSION }, kind: "tag", value: "oom", present: false },
   ]);
-  fireEvent.click(screen.getByRole("button", { name: "Close mission annotations" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close launch annotations" }));
   const experiments = screen.getByRole("table", { name: "Experiments" });
   expect(within(experiments).getByRole("button", { name: `Star ${MISSION} run/seeds/000` })).toBeTruthy();
 

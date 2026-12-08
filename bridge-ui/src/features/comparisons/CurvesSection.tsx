@@ -9,7 +9,7 @@ import { useShownScheme } from "../../ui/appearance";
 import { Chart } from "../../ui/Chart";
 import { Loading } from "../../ui/Loading";
 import { axisColor } from "../../ui/palette";
-import { REFRESH_MS } from "../missions/MissionsPage";
+import { REFRESH_MS } from "../launches/LaunchesPage";
 import { type Curves, tagChart } from "./curves";
 import { type ComparisonSearch, comparisonQuery } from "./search";
 import type { Summary } from "./tables";

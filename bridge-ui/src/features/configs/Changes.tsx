@@ -63,7 +63,7 @@ function Check({ edit, onSelect }: { edit: Edit | null; onSelect: (path: Path) =
         </Text>
         {waiting && <Loader size="xs" aria-label="checking" />}
       </Group>
-      {checked.error && <ErrorPanel error={checked.error} title="It could not be checked" />}
+      {checked.error && <ErrorPanel error={checked.error} title="Check failed" />}
       {checked.data && checked.data.problems.length > 0 && <ProblemList problems={checked.data.problems} onSelect={onSelect} />}
       {checked.data && checked.data.problems.length === 0 && (
         <>
@@ -108,7 +108,7 @@ function SaveAs({ edit, baseFile }: { edit: Edit | null; baseFile: string }) {
           Save
         </Button>
       </Group>
-      {save.error && <ErrorPanel error={save.error as ApiError} title="It was not saved" />}
+      {save.error && <ErrorPanel error={save.error as ApiError} title="Not saved" />}
       {save.data && (
         <Text size="sm">
           saved:{" "}
@@ -167,7 +167,7 @@ export function Changes({
         </List>
       )}
       {refused && (
-        <Alert color="red" title="The bridge cannot read it">
+        <Alert color="red" title="Could not read the file">
           <ProblemList problems={refused.problems.length ? refused.problems : [{ message: refused.message, kind: "other", location: null }]} onSelect={onSelect} />
         </Alert>
       )}

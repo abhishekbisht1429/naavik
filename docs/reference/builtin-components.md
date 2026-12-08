@@ -255,7 +255,7 @@ describes the checkpoint; see
 The TensorBoard resource starts the external `tensorboard` command, creates a
 PyTorch `SummaryWriter`, and exposes it through `summary_writer`. It needs
 the `tensorboard` extra (`pip install 'naavik[tensorboard]'`). `validate`
-refuses a mission using it whose built environment would not install
+refuses a launch using it whose built environment would not install
 `tensorboard` (its requirements file pins it, or a conda package names
 it), naming the extra; with an existing environment it says this is not
 checked, and a session there without it is refused when it is built.

@@ -86,7 +86,7 @@ class MissionLock:
         held_by = self._lock.acquire({"operation": self.operation, "holder": self.holder}, wait=False)
         if held_by is not None:
             raise MissionLocked(
-                f"mission {self.receipt_path.stem} is being changed by "
+                f"launch {self.receipt_path.stem} is being changed by "
                 f"{_describe(held_by)}; try again once it has finished")
         return self
 

@@ -6,6 +6,7 @@ and a file is refused when it is in a format other than the one asked."""
 from __future__ import annotations
 
 import json
+import re
 import struct
 import zlib
 
@@ -82,7 +83,12 @@ def test_a_file_in_a_format_with_a_header_starts_with_it_and_holds_no_json_lines
     _written(events.FileStore(path, file_format=FRAMED), 3)
     data = path.read_bytes()
     assert data.startswith(FRAMED.header)
-    assert b"\n{" not in data
+    # Every event sits right after its frame head (marker, length, CRC), so none is a JSON line. (Not
+    # `b"\n{" not in data`: a CRC may end in a newline byte.)
+    head = len(FramedFormat._MARK) + FramedFormat._PREFIX.size
+    starts = [found.start() for found in re.finditer(rb'\{"type"', data)]
+    assert len(starts) == 5 and all(data[start - head:start - head + len(FramedFormat._MARK)] == FramedFormat._MARK
+                                    for start in starts)
     store = events.FileStore(path, file_format=FRAMED)
     assert types_of(read_all(store)) == ["writer.opened"] + ["test.step"] * 3 + ["writer.closed"]
     assert store.summary()["last"][1] == 5

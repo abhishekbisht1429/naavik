@@ -39,8 +39,8 @@ def _parser(prog: str) -> argparse.ArgumentParser:
                               "running, 'ended without a record', unknown")
     listing.add_argument("--host", action="append", default=[], help="only runs on this host (repeatable)")
     listing.add_argument("--mission", dest="batch",
-                         help="the runs of this mission, read on its host; of no mission launched here: "
-                              "only recorded runs of missions whose id contains MISSION")
+                         help="the runs of this launch (its ID), read on its host; of no launch made here: "
+                              "only recorded runs of launches whose ID contains it")
     listing.add_argument("--where", action="append", default=[], metavar="KEY=VALUE",
                          help="only runs whose (first session's) config has KEY equal to VALUE "
                               "(dotted path; VALUE read as YAML; repeatable)")
@@ -51,7 +51,7 @@ def _parser(prog: str) -> argparse.ArgumentParser:
     show = commands.add_parser("show", allow_abbrev=False, help="one run in detail")
     show.add_argument("run", help="a run id, or a unique beginning of one")
     show.add_argument("--json", action="store_true", help="print the record as JSON")
-    show.add_argument("--mission", dest="batch", help="a run of this mission, read on its host")
+    show.add_argument("--mission", dest="batch", help="a run of this launch (its ID), read on its host")
     registry_option(show)
 
     diff = commands.add_parser("diff", allow_abbrev=False, help="what differs between two runs")
@@ -60,7 +60,7 @@ def _parser(prog: str) -> argparse.ArgumentParser:
     diff.add_argument("--all-keys", action="store_true",
                       help="also compare the config keys that differ between runs by construction "
                            "(sessions_dir, the rendezvous address and port)")
-    diff.add_argument("--mission", dest="batch", help="runs of this mission, read on its host")
+    diff.add_argument("--mission", dest="batch", help="runs of this launch (its ID), read on its host")
     registry_option(diff)
 
     sync = commands.add_parser("sync", allow_abbrev=False, help="copy the runs recorded on hosts into this registry")

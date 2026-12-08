@@ -51,7 +51,7 @@ def test_an_empty_live_listing_still_checks_the_cluster(fake_cluster, tmp_path, 
     assert main(["batches", "--profiles", str(profiles)]) == 0
     captured = capsys.readouterr()
     assert captured.out.strip() == "no missions"
-    assert "no missions were launched from this machine" in captured.err and "--remote" in captured.err
+    assert "no launches were made from this machine" in captured.err and "--remote" in captured.err
     assert main(["batches", "--live", "--profiles", str(profiles)]) == 0      # reachable: just empty
     monkeypatch.setenv("FAKE_SSH_DOWN", "1")
     assert main(["batches", "--live", "--profiles", str(profiles)]) == 2

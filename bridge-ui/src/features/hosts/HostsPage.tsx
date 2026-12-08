@@ -96,7 +96,7 @@ export function HostsPage() {
 function WhatRuns({ mission, node, experiment, name }: { mission: string | null; node?: string | null; experiment: string | null; name?: string | null }) {
   if (mission && experiment) {
     return (
-      <AnchorLink to="/missions/$mission/experiments/$" params={{ mission, _splat: experiment }} ff="monospace" size="sm">
+      <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: mission, _splat: experiment }} ff="monospace" size="sm">
         {experiment}
       </AnchorLink>
     );
@@ -104,7 +104,7 @@ function WhatRuns({ mission, node, experiment, name }: { mission: string | null;
   if (mission) {
     return (
       <Group gap={4}>
-        <AnchorLink to="/missions/$mission" params={{ mission }} ff="monospace" size="sm">
+        <AnchorLink to="/launches/$launch" params={{ launch: mission }} ff="monospace" size="sm">
           {mission}
         </AnchorLink>
         {node && <Code>{node}</Code>}
@@ -197,7 +197,7 @@ export function HostPage({ host }: { host: string }) {
               {data.scheduler} scheduler{data.gpus !== null ? `; experiments may use ${poolText(data)}` : ""}
             </Text>
             {data.gpu_problem && (
-              <Alert color="yellow" title="Its GPUs cannot be read">
+              <Alert color="yellow" title="Could not read GPUs">
                 {data.gpu_problem}
               </Alert>
             )}

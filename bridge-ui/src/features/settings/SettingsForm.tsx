@@ -15,6 +15,7 @@ import { TextBlock } from "../../ui/TextBlock";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { fieldOf, textOf, valueOf } from "./fields";
 import { EntryField } from "./SettingControls";
+import { BackLink } from "../../ui/links";
 
 type Settings = Model<"SettingsView">;
 type Entry = Model<"SettingEntryView">;
@@ -142,7 +143,7 @@ function SettingsFields({
   return (
     <Stack>
       {settings.problem && (
-        <Alert color="yellow" title="It is not accepted as it is">
+        <Alert color="yellow" title="Invalid settings">
           <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>{settings.problem}</Text>
         </Alert>
       )}
@@ -167,8 +168,8 @@ function SettingsFields({
       {host !== null && (settings.is_default
         ? <Group><Badge variant="light">the default host</Badge></Group>
         : <Checkbox label="Make it the default host" checked={makeDefault} onChange={(event) => setMakeDefault(event.currentTarget.checked)} />)}
-      {plan.error && <ErrorPanel error={plan.error} title="This cannot be saved" />}
-      {save.error && <ErrorPanel error={save.error} title="It was not saved" />}
+      {plan.error && <ErrorPanel error={plan.error} title="Cannot save" />}
+      {save.error && <ErrorPanel error={save.error} title="Not saved" />}
       <Group>
         <Button onClick={() => plan.mutate(body)} disabled={!dirty || wrong} loading={plan.isPending}>Review the change</Button>
         <Button variant="default" disabled={!dirty} onClick={() => { setTexts({}); setMakeDefault(false); plan.reset(); }}>Undo</Button>
@@ -225,6 +226,7 @@ export function HostSettingsPage({ host }: { host: string }) {
   const leaving = useUnsavedChanges(dirty);
   return (
     <Stack maw={920}>
+      <BackLink to="/hosts/$host" params={{ host }}>Back to host {host}</BackLink>
       <Text size="lg" fw={600}>Settings of <Code fz="inherit">{host}</Code></Text>
       {leaving}
       <HostSettingsForm host={host} onDirty={setDirty} />

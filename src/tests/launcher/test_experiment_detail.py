@@ -52,7 +52,7 @@ def test_an_experiments_detail_has_its_config_attempts_record_and_checkpoints(la
 
 def test_an_unknown_experiment_is_not_found(launched):
     batch_dir, *_ = launched
-    with pytest.raises(NotFound, match="'nowhere' is not an experiment of this mission"):
+    with pytest.raises(NotFound, match="'nowhere' is not an experiment of this launch"):
         read(batch_dir, "nowhere")
 
 

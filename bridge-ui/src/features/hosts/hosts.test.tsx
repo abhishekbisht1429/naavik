@@ -71,7 +71,7 @@ test("the hosts are listed with how each is reached, and link to their page", as
 test("a host's page shows who holds each GPU, what is busy outside naavik, and why jobs wait", async () => {
   const bridge = renderAt("/hosts/gpu-box", (url) => (url.pathname === "/api/v1/hosts/gpu-box/usage" ? json(USAGE) : undefined));
   const gpus = await screen.findByRole("table", { name: "GPUs" });
-  expect(within(gpus).getByRole("link", { name: "g/e/000" }).getAttribute("href")).toBe("/missions/sweep-1/experiments/g/e/000");
+  expect(within(gpus).getByRole("link", { name: "g/e/000" }).getAttribute("href")).toBe("/launches/sweep-1/experiments/g/e/000");
   expect(within(gpus).getByText("busy outside naavik")).toBeTruthy();
   expect(within(gpus).getByText("not in the pool")).toBeTruthy();
   expect(within(gpus).getByText("8000 / 16000 MiB")).toBeTruthy();

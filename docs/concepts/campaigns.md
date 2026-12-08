@@ -9,7 +9,7 @@ sessions and the missions that run them.
 
 ```text
 repository
- ├─ shared-components/              shared by every campaign
+ ├─ shared-components/              global components: every campaign's
  └─ campaigns/
      ├─ vit-scaling/                one campaign: its folder's name is its name
      │   ├─ campaign.yaml           its description
@@ -37,9 +37,13 @@ together and apart from the others':
   room's mission builder says so in its preview. To use another campaign's
   file, copy it, or move it into the campaign.
 - **Sharing has a level.** A component's configuration is shared in its
-  campaign (`<campaign>/shared-components/`) or across campaigns (the
-  repository's `shared-components/`), and can be brought back into one
-  session alone.
+  campaign (`<campaign>/shared-components/`) or globally: **global
+  components**, in the repository's `shared-components/`, which every
+  campaign may include. Either can be brought back into one session alone,
+  and a file moves between its campaign and the global components
+  (`moves.move_shared_files`, every include of it rewritten): shared
+  globally unless it includes its campaign's files (move them with it),
+  brought into a campaign only when no other campaign's file uses it.
 - **Launches have a campaign**: the campaign of the file they were launched
   from, so a campaign's launches can be listed apart. In the control room a
   campaign's launches are grouped by their state, and in each state by the

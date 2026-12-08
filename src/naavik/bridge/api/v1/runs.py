@@ -24,7 +24,7 @@ class RunSummary(FromDomain):
     state: str
     #: The code it ran: sha, dirty, snapshot, ...
     code: dict[str, Any] | None
-    #: How it was launched: operation, command, mission and experiment, checkpoint, note.
+    #: How it was launched: operation, command, launch and experiment, checkpoint, note.
     launch: dict[str, Any]
 
 
@@ -69,7 +69,7 @@ class MissionRunList(Reported):
     """A mission's runs (`actions.mission_runs.MissionRuns`)."""
 
     items: list[RunSummary]
-    #: Where they were read: the mission's records on its host, else this
+    #: Where they were read: the launch's records on its host, else this
     #: machine's registry.
     where: str
     #: What could not be read.
@@ -121,7 +121,7 @@ def show_run(run: str, registry=Depends(run_registry)):
 
 @domain_route(router, "/missions/{mission}/runs", MissionRunList)
 def list_mission_runs(mission: str, reading: Reading = Depends()):
-    """The mission's runs (every attempt of its experiments), newest first,
+    """The launch's runs (every attempt of its experiments), newest first,
     as `naavik runs list --mission` reads them on its host."""
     with _mission_runs(mission, reading) as found:
         return {"items": found.runs, "where": found.where, "problems": found.problems}
@@ -137,7 +137,7 @@ def show_mission_run(mission: str, run: str, reading: Reading = Depends()):
 
 @domain_route(router, "/missions/{mission}/runs/{left}/diff/{right}", RunDifferences)
 def diff_mission_runs(mission: str, left: str, right: str, all_keys: bool = False, reading: Reading = Depends()):
-    """What differs between two runs of the mission (`/runs/.../diff/...`)."""
+    """What differs between two runs of the launch (`/runs/.../diff/...`)."""
     with _mission_runs(mission, reading) as found:
         return _differences(found.root, left, right, all_keys)
 

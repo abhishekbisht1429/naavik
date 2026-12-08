@@ -37,10 +37,10 @@ test("the bridge's address opens the campaigns, the token out of the address", a
 test("a mission leads to its experiment: progress, output and config", async ({ page }) => {
   const errors = errorsOf(page);
   await page.goto(address);
-  await page.goto(new URL("/missions", address).toString());
+  await page.goto(new URL("/launches", address).toString());
   await page.getByRole("link", { name: mission }).click();
-  await expect(page).toHaveURL(new RegExp(`/missions/${mission}$`));
-  await expect(page.getByRole("heading", { name: `Mission: ${mission}` })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/launches/${mission}$`));
+  await expect(page.getByRole("heading", { name: `Launch: ${mission}` })).toBeVisible();
   const lifecycle = page.getByRole("list", { name: "Mission lifecycle" });
   const launch = lifecycle.getByRole("button", { name: "Go to Launch, Completed" });
   await expect(lifecycle.getByRole("button")).toHaveCount(3);
@@ -81,14 +81,14 @@ test("a mission leads to its experiment: progress, output and config", async ({ 
 
 test("reopening an experiment from its mission shows each Run log line once", async ({ page }) => {
   await page.goto(address);
-  await page.goto(new URL("/missions", address).toString());
+  await page.goto(new URL("/launches", address).toString());
   await page.getByRole("link", { name: mission }).click();
   await page.getByRole("link", { name: experiment }).click();
   await page.getByRole("tab", { name: "Logs" }).click();
   const rows = page.locator(".xterm-rows");
   await expect(rows).toContainText("hello from the experiment");
 
-  await page.getByRole("link", { name: `← ${mission}` }).click();
+  await page.getByRole("link", { name: `Back to launch ${mission}` }).click();
   await page.getByRole("link", { name: experiment }).click();
   await page.getByRole("tab", { name: "Logs" }).click();
   await expect(rows).toContainText("hello from the experiment");
@@ -138,14 +138,14 @@ test("an overflowing tab strip leaves its close control clear of the scrollbar",
 
 test("a page of the UI can be reloaded, the token kept for this tab", async ({ page }) => {
   await page.goto(address);
-  await page.goto(new URL("/missions", address).toString());
+  await page.goto(new URL("/launches", address).toString());
   await page.getByRole("link", { name: mission }).click();
   await page.reload();
   await expect(page.getByRole("table", { name: "Experiments" })).toBeVisible();
 });
 
 test("without the token the page says the bridge refused it", async ({ page }) => {
-  await page.goto(new URL("/missions", address).toString());
-  await expect(page.getByText("The bridge cannot be read")).toBeVisible();
+  await page.goto(new URL("/launches", address).toString());
+  await expect(page.getByText("Could not reach the bridge")).toBeVisible();
   await expect(page.getByText(/missing or wrong token/)).toBeVisible();
 });

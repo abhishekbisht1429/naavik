@@ -78,7 +78,7 @@ export function OperationAction<K extends OperationKind>({
               Review the downloads before preparing the upload.
             </Alert>
           )}
-          {prepare.error && !needsDatasets && <ErrorPanel error={prepare.error} title="It cannot be done" />}
+          {prepare.error && !needsDatasets && <ErrorPanel error={prepare.error} title="Cannot be done" />}
           {shown && (
             <>
               {shown.warnings?.map((warning) => (
@@ -99,7 +99,7 @@ export function OperationAction<K extends OperationKind>({
                 <Text size="sm">Nothing to do.</Text>
               ) : (
                 <>
-                  <Text size="sm">It would do this, and only this (it is checked again as it starts):</Text>
+                  <Text size="sm">Planned actions (checked again at start):</Text>
                   <List size="sm" aria-label="What it would do">
                     {lines.map((line) => (
                       <List.Item key={line}>
@@ -114,7 +114,7 @@ export function OperationAction<K extends OperationKind>({
               </Text>
             </>
           )}
-          {activeRun.error && <ErrorPanel error={activeRun.error} title="It did not start" />}
+          {activeRun.error && <ErrorPanel error={activeRun.error} title="Did not start" />}
           <Group justify="flex-end">
             <Button variant="default" onClick={close}>
               Close

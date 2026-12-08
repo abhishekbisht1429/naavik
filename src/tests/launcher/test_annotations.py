@@ -60,7 +60,7 @@ def test_the_latest_change_of_each_annotation_wins(state, capsys):
 
 
 @pytest.mark.parametrize("arguments, message", [
-    (["arch", "--star"], "must be a mission id"),
+    (["arch", "--star"], "must be a launch's ID"),
     ([MISSION, "run/../x", "--star"], "is not an experiment name"),
     ([MISSION, "--tag", " spaced "], "without surrounding spaces"),
     ([MISSION, "--note", "  "], "a note needs its text"),

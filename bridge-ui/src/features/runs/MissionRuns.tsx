@@ -31,7 +31,7 @@ function columns(mission: string, picked: string[], toggle: (run: string) => voi
     column.accessor("run_id", {
       header: "Run record",
       cell: (cell) => (
-        <AnchorLink to="/missions/$mission/runs/$run" params={{ mission, run: cell.getValue() }} ff="monospace" size="sm">
+        <AnchorLink to="/launches/$launch/runs/$run" params={{ launch: mission, run: cell.getValue() }} ff="monospace" size="sm">
           {cell.getValue()}
         </AnchorLink>
       ),
@@ -73,7 +73,7 @@ export function ExperimentRuns({
               columns={columns(mission, picked, (run) => setPicked((current) => pick(current, run)))}
               rowKey={(run) => run.run_id}
               label="Run records"
-              empty="no run recorded"
+              empty="No runs recorded"
             />
             {mine.length > 1 && (
               <Group>
@@ -81,8 +81,8 @@ export function ExperimentRuns({
                   {picked.length < 2 ? "pick two to compare them" : `${left} with ${right}`}
                 </Text>
                 <ButtonLink
-                  to="/missions/$mission/runs/$left/diff/$right"
-                  params={{ mission, left: left ?? "", right: right ?? "" }}
+                  to="/launches/$launch/runs/$left/diff/$right"
+                  params={{ launch: mission, left: left ?? "", right: right ?? "" }}
                   disabled={picked.length < 2}
                   variant="light"
                   size="xs"

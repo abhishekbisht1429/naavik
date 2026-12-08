@@ -10,7 +10,7 @@ import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { valueText } from "../../ui/format";
-import { AnchorLink } from "../../ui/links";
+import { BackLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { TextBlock } from "../../ui/TextBlock";
 
@@ -75,9 +75,7 @@ function Difference({
         return (
           <Stack>
             {mission && (
-              <AnchorLink to="/missions/$mission" params={{ mission }} size="sm" ff="monospace">
-                ← {mission}
-              </AnchorLink>
+              <BackLink to="/launches/$launch" params={{ launch: mission }}>Back to launch {mission}</BackLink>
             )}
             <Group justify="space-between">
               <Title order={3} ff="monospace">

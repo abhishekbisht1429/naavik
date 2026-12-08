@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import { event } from "../../api/testing";
-import { foldLive, KEPT_METRICS, NOT_LIVE, valueNames } from "./live";
+import { foldLive, KEPT_METRICS, NOT_LIVE, progressTone, valueNames } from "./live";
 
 const batch = (...events: ReturnType<typeof event>[]) => ({ events, reset: false });
 
@@ -53,4 +53,15 @@ test("the data files written are kept in order, across batches, until the stream
   ]);
   expect(second.progress?.iteration).toBe(1);
   expect(foldLive(second, { events: [written(9, 5)], reset: true }).saved.map((file) => file.iteration)).toEqual([5]);
+});
+
+test("its progress has the colour of how its run is going", () => {
+  const running = { stopping: null, finished: null };
+  expect(progressTone(running, null, false)).toBe("highlight");
+  expect(progressTone({ ...running, stopping: "max_iterations" }, null, false)).toBe("orange");
+  expect(progressTone({ ...running, finished: { status: "ok", error: null } }, "done", true)).toBe("green");
+  // Stopped, whatever stopped it: failed, interrupted, cancelled, or ended with no word from its run.
+  expect(progressTone({ ...running, finished: { status: "failed", error: "boom" } }, "failed", false)).toBe("red");
+  expect(progressTone({ ...running, stopping: "interrupted" }, "interrupted", false)).toBe("red");
+  expect(progressTone(running, "cancelled", false)).toBe("red");
 });

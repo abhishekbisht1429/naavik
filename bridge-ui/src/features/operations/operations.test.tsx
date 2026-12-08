@@ -12,7 +12,7 @@ import { BridgeProvider } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { event, eventStream, fakeBridge, json, message, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
-import { HOST_SLOW_MS } from "../missions/MissionPage";
+import { HOST_SLOW_MS } from "../launches/LaunchPage";
 import { summaryLines } from "./describe";
 
 afterEach(cleanup);
@@ -92,7 +92,7 @@ const posted = (sent: ReturnType<typeof renderAt>["sent"], path: string) =>
 
 test("an action is shown before it is done, then followed to its end", async () => {
   let state = "running";
-  const { sent } = renderAt("/missions/sweep-1", (url) => {
+  const { sent } = renderAt("/launches/sweep-1", (url) => {
     if (url.pathname === "/api/v1/operations/resume/prepare") return json(prepared(RESUME_SUMMARY));
     if (url.pathname === "/api/v1/operations/resume") return json(record(), 202);
     if (url.pathname === "/api/v1/operations/op-1") {
@@ -127,7 +127,7 @@ test("an action is shown before it is done, then followed to its end", async () 
 });
 
 test("an action the bridge refuses says why, and nothing is confirmed", async () => {
-  const { sent } = renderAt("/missions/sweep-1", (url) =>
+  const { sent } = renderAt("/launches/sweep-1", (url) =>
     url.pathname === "/api/v1/operations/cancel/prepare"
       ? json({ code: "mission_locked", message: "another action holds sweep-1", problems: [] }, 409)
       : undefined,
@@ -140,7 +140,7 @@ test("an action the bridge refuses says why, and nothing is confirmed", async ()
 });
 
 test("an action with nothing to do cannot be confirmed", async () => {
-  renderAt("/missions/sweep-1", (url) =>
+  renderAt("/launches/sweep-1", (url) =>
     url.pathname === "/api/v1/operations/resume/prepare" ? json(prepared({ ...RESUME_SUMMARY, would_do: [] })) : undefined,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
@@ -151,7 +151,7 @@ test("an action with nothing to do cannot be confirmed", async () => {
 
 test("a confirmation that came too late is prepared again", async () => {
   let prepares = 0;
-  renderAt("/missions/sweep-1", (url) => {
+  renderAt("/launches/sweep-1", (url) => {
     if (url.pathname === "/api/v1/operations/resume/prepare") {
       prepares += 1;
       return json(prepared(RESUME_SUMMARY));
@@ -211,7 +211,7 @@ test("the operations are listed, each linked to its page and its mission", async
   );
   const table = await screen.findByRole("table", { name: "Action history" });
   expect(within(table).getByRole("link", { name: "op-1" }).getAttribute("href")).toBe("/operations/op-1");
-  expect(within(table).getByRole("link", { name: "sweep-1" }).getAttribute("href")).toBe("/missions/sweep-1");
+  expect(within(table).getByRole("link", { name: "sweep-1" }).getAttribute("href")).toBe("/launches/sweep-1");
   expect(within(table).getByText("sync")).toBeTruthy();
 });
 
@@ -233,12 +233,12 @@ test("an operation opens where what it acted on is followed, from its page and f
     within(follow)
       .getByRole("link", { name: "Open experiment probes/frozen/001" })
       .getAttribute("href"),
-  ).toBe("/missions/sweep-1/experiments/probes/frozen/001");
+  ).toBe("/launches/sweep-1/experiments/probes/frozen/001");
   expect(
     within(follow)
-      .getByRole("link", { name: "Open mission" })
+      .getByRole("link", { name: "Open launch" })
       .getAttribute("href"),
-  ).toBe("/missions/sweep-1");
+  ).toBe("/launches/sweep-1");
   cleanup();
 
   renderAt("/operations", (url) =>
@@ -264,12 +264,12 @@ test("an operation opens where what it acted on is followed, from its page and f
     within(table)
       .getByRole("link", { name: "Open experiment probes/frozen/001" })
       .getAttribute("href"),
-  ).toBe("/missions/sweep-1/experiments/probes/frozen/001");
+  ).toBe("/launches/sweep-1/experiments/probes/frozen/001");
   expect(within(table).queryByRole("link", { name: "Open run records" })).toBeNull();
 });
 
 test("a mission's page lists its own operations", async () => {
-  renderAt("/missions/sweep-1", (url) =>
+  renderAt("/launches/sweep-1", (url) =>
     url.pathname === "/api/v1/operations" && url.searchParams.get("mission") === "sweep-1"
       ? json({ items: [record()], next_cursor: null })
       : undefined,
@@ -280,7 +280,7 @@ test("a mission's page lists its own operations", async () => {
 });
 
 test("resume or restart asks to run again those without a checkpoint", async () => {
-  const { sent } = renderAt("/missions/sweep-1", (url) =>
+  const { sent } = renderAt("/launches/sweep-1", (url) =>
     url.pathname === "/api/v1/operations/resume/prepare" ? json(prepared(RESUME_SUMMARY)) : undefined,
   );
   fireEvent.click(await screen.findByText("More actions", { selector: "summary" }));
@@ -300,14 +300,14 @@ function withExperimentsIn(...states: string[]) {
 }
 
 test("a cancelled mission can be resumed: its jobs may still be ending, and resume decides when asked", async () => {
-  renderAt("/missions/sweep-1", () => undefined, withExperimentsIn("cancelled", "done"));
+  renderAt("/launches/sweep-1", () => undefined, withExperimentsIn("cancelled", "done"));
   fireEvent.click(await screen.findByText("More actions", { selector: "summary" }));
   expect((await screen.findByRole("button", { name: "Resume" }) as HTMLButtonElement).disabled).toBe(false);
   expect((screen.getByRole("button", { name: "Resume or restart" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 test("a mission whose experiments all finished has nothing to resume", async () => {
-  renderAt("/missions/sweep-1", () => undefined, withExperimentsIn("done", "failed"));
+  renderAt("/launches/sweep-1", () => undefined, withExperimentsIn("done", "failed"));
   fireEvent.click(await screen.findByText("More actions", { selector: "summary" }));
   expect((await screen.findByRole("button", { name: "Resume" }) as HTMLButtonElement).disabled).toBe(true);
   expect((screen.getByRole("button", { name: "Resume or restart" }) as HTMLButtonElement).disabled).toBe(true);
@@ -323,7 +323,7 @@ test("a mission launched from here shows its launch as it goes: how far, what it
       details: { items: [], known_bytes: 0, limit_bytes: 1, unknown_size: false, over_limit: true },
     },
   });
-  renderAt("/missions/sweep-1", (url) => {
+  renderAt("/launches/sweep-1", (url) => {
     if (url.pathname === "/api/v1/operations" && url.searchParams.get("mission") === "sweep-1") {
       return json({ items: [launch], next_cursor: null });
     }
@@ -365,7 +365,7 @@ test("a launch's own page sends to its mission for its log, and keeps its plan",
     return undefined;
   });
   const follow = within(await screen.findByLabelText("Follow it"));
-  expect(follow.getByRole("link", { name: "Open mission" }).getAttribute("href")).toBe("/missions/sweep-1");
+  expect(follow.getByRole("link", { name: "Open launch" }).getAttribute("href")).toBe("/launches/sweep-1");
   expect(screen.getByText("Launch plan")).toBeTruthy();
   expect(screen.getByText(summaryLines(launch.summary)[0]!)).toBeTruthy();
   expect(screen.queryByText("Launch log")).toBeNull();
@@ -399,7 +399,7 @@ test("a launch not yet with its mission shows its log on its own page", async ()
 
 test("a mission's page shows its launch's plan on asking", async () => {
   const launch = record({ kind: "launch", state: "succeeded" });
-  renderAt("/missions/sweep-1", (url) => {
+  renderAt("/launches/sweep-1", (url) => {
     if (url.pathname === "/api/v1/operations" && url.searchParams.get("mission") === "sweep-1") {
       return json({ items: [launch], next_cursor: null });
     }
@@ -420,7 +420,7 @@ test.each([
   { host: "cannot be read", status: () => json({ code: "host_unreachable", message: "ssh: timed out", problems: [] }, 502) },
 ])("a mission's launch shows while its host $host", async ({ status }) => {
   const launch = record({ kind: "launch", mission: "busy-1" });
-  renderAt("/missions/busy-1", (url) => {
+  renderAt("/launches/busy-1", (url) => {
     if (url.pathname === "/api/v1/missions/busy-1") return status();
     if (url.pathname === "/api/v1/missions/busy-1/events") return eventStream(message("events", "c", { events: [], reset: false }));
     if (url.pathname === "/api/v1/operations" && url.searchParams.get("mission") === "busy-1") {
@@ -434,5 +434,5 @@ test.each([
   expect(await launchSection.findByText("uploading data source 'imagenet'")).toBeTruthy();
   expect(launchSection.getByLabelText("How far it is")).toBeTruthy();
   expect(launchSection.getByRole("button", { name: "Cancel" })).toBeTruthy();
-  expect(screen.getByText("Mission: busy-1")).toBeTruthy();
+  expect(screen.getByText("Launch: busy-1")).toBeTruthy();
 });

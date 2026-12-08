@@ -17,6 +17,8 @@ import type { Model } from "../../api/models";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ActionIconLink } from "../../ui/links";
+import { campaignOf } from "../campaigns/campaigns";
+import { useGeneratedMissionFiles } from "../missions/launchedFiles";
 import { Loading } from "../../ui/Loading";
 import { placeOf } from "../configs/AddComponent";
 import { freeInstanceName } from "../configs/InstanceName";
@@ -75,7 +77,7 @@ type EditSnapshot = {
 export function moveText(move: Move): string {
   if (move.kind === "keep_in_this_session") return "kept in this session alone";
   if (move.kind === "stop_taking_component") return "taken out of its shared file into this session";
-  return move.level === "campaign" ? "shared in its campaign" : "shared across campaigns";
+  return move.level === "campaign" ? "shared in its campaign" : "shared globally";
 }
 
 /** A component's entry: shared from this session's file, or kept here when it is shared. */
@@ -104,7 +106,7 @@ function Sharing({ group, entry, move, onMove, onUndo }: {
           Share in campaign
         </Button>
         <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "share_component", entry, level: "repository" })}>
-          Share across campaigns
+          Share globally
         </Button>
       </Group>
     );
@@ -870,9 +872,25 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   // An edit not saved yet: leaving the page, or closing its tab, asks first.
   const leaving = useUnsavedChanges(pending > 0);
 
-  // One thin bar: which session, launching it, and (icons, named on hover) where else it opens.
+  // Launched by itself from here: its generated mission file, with its launches.
+  const generated = useGeneratedMissionFiles();
+  // One thin bar: back to its campaign, which session, launching it, and (icons, named on hover)
+  // where else it opens.
+  const campaign = campaignOf(campaigns.data ?? [], view.path);
+  const back = campaign ? `Back to campaign ${campaign.name}` : "Back to campaigns";
   const bar = (
     <>
+      <Tooltip label={back}>
+        {campaign ? (
+          <ActionIconLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} search={{ tab: "sessions" }} variant="subtle" size="sm" aria-label={back}>
+            <ActionGlyph action="back" size={16} />
+          </ActionIconLink>
+        ) : (
+          <ActionIconLink to="/campaigns" variant="subtle" size="sm" aria-label={back}>
+            <ActionGlyph action="back" size={16} />
+          </ActionIconLink>
+        )}
+      </Tooltip>
       <Tooltip label={view.path.replace(/^.*\//, "")} openDelay={300}>
         <Title order={5} style={{ width: 190, flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {view.path.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}
@@ -918,7 +936,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
             <ActionGlyph action="newMission" size={16} />
           </ActionIcon>
         ) : (
-          <ActionIconLink to="/mission-files/new" search={{ from: view.path }} variant="subtle" size="sm" aria-label="New mission from it">
+          <ActionIconLink to="/missions/new" search={{ from: view.path }} variant="subtle" size="sm" aria-label="New mission from it">
             <ActionGlyph action="newMission" size={16} />
           </ActionIconLink>
         )}
@@ -928,6 +946,13 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
           <IconForms size={16} />
         </ActionIconLink>
       </Tooltip>
+      {generated.has(view.path) && (
+        <Tooltip label="Its generated mission and launches">
+          <ActionIconLink to="/missions/$" params={{ _splat: view.path }} variant="subtle" size="sm" aria-label="Its generated mission and launches">
+            <ActionGlyph action="history" size={16} />
+          </ActionIconLink>
+        </Tooltip>
+      )}
     </>
   );
 

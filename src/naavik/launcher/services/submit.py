@@ -65,7 +65,7 @@ class Summary:
 
     def lines(self, mission: str) -> list[str]:
         """The summary as it is told before submitting."""
-        told = [f"mission {mission}: {self.tasks} experiment(s) in {self.groups} job(s)",
+        told = [f"launch {mission}: {self.tasks} experiment(s) in {self.groups} job(s)",
                 f"environment: {'ready' if self.environment_ready else 'will be built'}"]
         told += [f"upload {source}: {local} ({'size unknown' if size is None else _size(size)})"
                  for source, local, size in self.uploads]
@@ -169,7 +169,7 @@ def submit(
 
     if left := unresolved_places(plan):
         # Nothing a launch records may hold a key it has not worked out.
-        raise HpcError("the mission's upload sources were not checked before it was submitted: "
+        raise HpcError("the launch's upload sources were not checked before it was submitted: "
                        + ", ".join(left))
     uploader = DataUploader(plan, filesystem, transfer, probe, owner or {})
     # Each node handed over where it runs: the login node, or the scheduler.
@@ -265,7 +265,7 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
         parent = plan.batch_dir.rsplit("/", 1)[0]
         filesystem.makedirs(parent)
         if not filesystem.mkdir_atomic(plan.batch_dir):
-            raise HpcError(f"{plan.batch_dir} already exists; mission directories are never reused")
+            raise HpcError(f"{plan.batch_dir} already exists; launch directories are never reused")
         receipt.mirror_to(filesystem, f"{plan.batch_dir}/receipt.json")
         # Schedulers need not create their log directories (some Slurm versions do not).
         for node in plan.nodes:

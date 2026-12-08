@@ -328,7 +328,7 @@ def test_the_status_command_after_a_submit(fake_cluster, tmp_path, monkeypatch, 
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     assert main(["status", batch_id, "--profiles", str(path)]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0].startswith(f"mission {batch_id}: submitted | ")
+    assert lines[0].startswith(f"launch {batch_id}: submitted | ")
     states = {line.split()[0]: line for line in lines[2:]}
     assert "done" in states["setup"]
     tasks = [line for name, line in states.items() if name.startswith("probes/")]

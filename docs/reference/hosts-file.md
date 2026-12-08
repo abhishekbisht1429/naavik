@@ -10,9 +10,9 @@ run unchanged on any host. It lives on your machine and is never committed.
 These commands read it:
 
 - `naavik validate`, `render`, `launch`, and the commands that follow a
-  mission (`missions`, `status`, `logs`, `cancel`, `resume`, `fetch`); see
+  launch (`launches`, `status`, `logs`, `cancel`, `resume`, `fetch`); see
   [Running missions](../guide/08-missions.md).
-- `naavik launch --session`, which launches one session file as a mission of one experiment.
+- `naavik launch --session`, which launches one session file as a launch of one experiment.
 - `naavik runs sync`, which copies the runs recorded on hosts into your
   [run registry](../guide/13-run-registry.md).
 
@@ -86,7 +86,7 @@ A key written twice in one mapping is refused, here and everywhere in the file.
 |---|---|---|---|
 | `connection` | yes | | How the host is reached: `local` (this machine; commands run here, without `ssh` or `rsync`) or `{ssh: <name>}` (a host name or an alias from `~/.ssh/config`, which supplies user, key, and connection sharing). |
 | `scheduler` | yes | | What runs the jobs, with its settings inside: `{builtin: {...}}` (naavik's own, for a machine without a scheduler; see [builtin](#scheduler-builtin)) or `{slurm: {...}}` (see [slurm](#scheduler-slurm)). |
-| `missions_directory` | yes | | Absolute directory on the host with one directory per launched mission: source checkout, plan, experiment configs, records, runs, logs. |
+| `missions_directory` | yes | | Absolute directory on the host with one directory per launch: source checkout, plan, experiment configs, records, runs, logs. |
 | `datasets_directory` | yes, if `datasets` is omitted | | Absolute cache directory for legacy uploads that have no mapped destination. |
 | `datasets` | no | none | Named datasets for session references such as `${dataset:imagenet}`. See [Named datasets](#named-datasets). |
 | `shell_commands_before` | no | none | Shell lines run before commands; see [shell_commands_before](#shell_commands_before). |
@@ -106,15 +106,15 @@ uploading, with their sizes and the threshold: **Upload and launch** goes
 on, and its progress shows how much of each source is on the host (a bar
 of the source's size, its rate and the time left, about every second;
 `operation.amount_done` with activity `upload`); **Don't upload**, or no
-answer within 10 minutes, leaves the mission staged and uploads nothing.
+answer within 10 minutes, leaves the launch staged and uploads nothing.
 Jobs are submitted only once the uploads are done, so `squeue` shows
 nothing while they run. The command line asks at the same point
 (`--yes` accepts).
 
-All of this shows on the mission's page, under **Launch**, also while the host is slow to say how the mission is, or cannot: the launch log,
+All of this shows on the launch's page, under **Launch**, also while the host is slow to say how the launch is, or cannot: the launch log,
 a bar per upload, the question, and **Cancel**; **Show launch plan** shows
 what the launch was asked to do. The launch operation's own page shows its
-plan and **Open mission**. Before any byte is sent rsync lists the source
+plan and **Open launch**. Before any byte is sent rsync lists the source
 and checks which files the host has already (minutes for a resumed upload
 of many files): the bar then says *checking which files are there already*
 (the amount's `details.checking`). A bar that ends turns green with a check;
@@ -124,7 +124,7 @@ and ends its rsyncs; the next launch resumes it where it stopped.
 
 ### Schedulers
 
-Each job of a mission becomes one scheduler job, whichever scheduler the
+Each job of a launch becomes one scheduler job, whichever scheduler the
 host uses. Results, logs, `status`, `resume`, `cancel`, and `fetch` work the
 same on every host.
 
@@ -140,7 +140,7 @@ at the walltime; an experiment without a walltime runs until it ends.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `gpus` | `all` | The GPU pool, which is also the limit on GPUs in use at once by all your experiments on the machine, in every mission: `all` (every GPU of the machine), a count (`4`: any 4 at once, whichever are free), or a list of `nvidia-smi` indices (`[0, 1]`: only those). Which GPUs an experiment gets is decided when it starts. Each GPU is given to one experiment at a time. `[]` or `0` allows none. |
+| `gpus` | `all` | The GPU pool, which is also the limit on GPUs in use at once by all your experiments on the machine, in every launch: `all` (every GPU of the machine), a count (`4`: any 4 at once, whichever are free), or a list of `nvidia-smi` indices (`[0, 1]`: only those). Which GPUs an experiment gets is decided when it starts. Each GPU is given to one experiment at a time. `[]` or `0` allows none. |
 | `when_gpus_busy` | `wait` | `wait`: skip a pool GPU someone else is using (a compute process `nvidia-smi` lists, or 256 MiB or more of memory in use, which also shows other containers' processes) until it is free; `use_anyway`: only the pool decides. |
 
 A session launched directly (`naavik launch --session`) gets the whole pool:
@@ -172,8 +172,8 @@ array.
 
 | Key | Required | Meaning |
 |---|---|---|
-| `sbatch_options` | no | `#SBATCH` options added to **every** job of every mission (environment build, data preparation, experiment arrays): `{account: r00000, qos: normal}` renders `#SBATCH --account=r00000` and `#SBATCH --qos=normal`. Values are strings or integers. Options naavik sets itself (time, cpus, memory, GPUs, partition, array, dependency, output, signal, job name, ...) are refused; `account` and `qos` are allowed here and only here. A job's `scheduler_options` with the same key wins for that job. |
-| `partitions` | no* | `{gpu_jobs: <name>, cpu_jobs: <name>}`: the partition for jobs that request GPUs and for those that do not. *A mission with a GPU job needs `gpu_jobs`; one with a CPU job (including the environment build and data preparation) needs `cpu_jobs`. |
+| `sbatch_options` | no | `#SBATCH` options added to **every** job of every launch (environment build, data preparation, experiment arrays): `{account: r00000, qos: normal}` renders `#SBATCH --account=r00000` and `#SBATCH --qos=normal`. Values are strings or integers. Options naavik sets itself (time, cpus, memory, GPUs, partition, array, dependency, output, signal, job name, ...) are refused; `account` and `qos` are allowed here and only here. A job's `scheduler_options` with the same key wins for that job. |
+| `partitions` | no* | `{gpu_jobs: <name>, cpu_jobs: <name>}`: the partition for jobs that request GPUs and for those that do not. *A launch with a GPU job needs `gpu_jobs`; one with a CPU job (including the environment build and data preparation) needs `cpu_jobs`. |
 | `max_array_size` | yes | The cluster's `MaxArraySize` (`scontrol show config`). A job with more experiments is refused at validation instead of by `sbatch`. |
 
 Control characters (such as newlines) are refused in every Slurm value, so
@@ -214,7 +214,7 @@ changing them gives a new environment or prepared dataset.
 One of `existing`, `venv` and `conda`. Without one the host can be read, but
 nothing is launched on it. A `venv` or `conda` environment is built once per
 distinct input (the project's `python_packages`, the interpreter, the shell
-commands) and shared by later missions.
+commands) and shared by later launches.
 
 ```yaml
 python_environment:
@@ -342,7 +342,7 @@ The explicit reference owns delivery for that field. A legacy
 
 To preview a migration for one mission and host, run
 `naavik validate MISSION_FILE --host HOST --preview-data-migration`, or open
-**Preview dataset migration** under **Launch options** in the mission editor.
+**Preview dataset migration** under **Preview** in the mission editor.
 The preview uses the mission's expanded experiment configs. It shows each
 field, its current destination, and the corresponding host, project, and
 session settings. Review other missions before removing a default delivery

@@ -1,14 +1,13 @@
-/** Components: every registered component (Catalog: by category, the
- * project's apart from the framework's), the configured ones by scope (the
- * repository's shared components, a campaign's, or one session's, each
- * with its level and the file it is in), and New component: a registered
- * component's values, filled in a form, saved as a shared component file. */
+/** Components: every component class (by category, the project's apart from the framework's), the
+ * configured components by scope (the global components, a campaign's, or one session's, each with
+ * its level and the file it is in), and New component: a component class's values, filled in a
+ * form, saved as a shared component file. */
 
-import { Badge, Button, Divider, Group, Modal, Select, Stack, Switch, Table, Tabs, Text, TextInput, Title } from "@mantine/core";
+import { Badge, Button, Divider, Group, Modal, SegmentedControl, Select, Stack, Switch, Table, Tabs, Text, TextInput, Title } from "@mantine/core";
 import { ActionGlyph } from "../../ui/actionIcons";
-import { CATEGORY_COLOURS } from "../../ui/theme";
+import { CATEGORIES, CATEGORY_COLOURS } from "../../ui/theme";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { useDomain, useDomainChange } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
@@ -18,22 +17,19 @@ import { SharedComponents } from "../campaigns/CampaignsPage";
 import type { CatalogComponent } from "../configs/catalog";
 import { useOriginNames } from "./origins";
 import { originFiles } from "../sessions/canvas";
+import { InsertChooser } from "../sessions/InsertPicker";
 import { FILE_QUERIES } from "../sessions/SessionList";
-import { type Category, categoryOf } from "../sessions/wiring";
+import { categoryOf } from "../sessions/wiring";
 import { useComponentsPackage, useProjectCatalog } from "./projectCatalog";
 import { fieldsOf, type SchemaField, valuesOf } from "./schemaForm";
 
-const SECTIONS: [Category, string, string][] = [
-  ["step", "Steps", CATEGORY_COLOURS.step],
-  ["hook", "Hooks", CATEGORY_COLOURS.hook],
-  ["resource", "Resources", CATEGORY_COLOURS.resource],
-];
+const SECTIONS = CATEGORIES;
 
 function CatalogList({ components }: { components: Map<string, CatalogComponent> }) {
   const origins = useOriginNames();
   const all = [...components.values()].filter((component) => !component.deprecated);
   return (
-    <Stack gap="md" aria-label="Registered components">
+    <Stack gap="md">
       {SECTIONS.map(([category, title, colour]) => {
         const inSection = all.filter((component) => categoryOf(component.kind) === category);
         return (
@@ -70,7 +66,7 @@ function CatalogList({ components }: { components: Map<string, CatalogComponent>
 }
 
 /** One session's components: each with its level (this session, shared in
- * its campaign, shared across campaigns, from another file) and its file;
+ * its campaign, global, from another file) and its file;
  * the framework defaults it activates, not written. */
 function SessionComponents({ session, campaignShared, repositoryShared, catalog }: {
   session: string;
@@ -87,7 +83,7 @@ function SessionComponents({ session, campaignShared, repositoryShared, catalog 
   const levelOf = (file: string | undefined) =>
     !file || file === session ? "this session"
       : campaignShared.has(file) ? "shared in campaign"
-        : repositoryShared.has(file) ? "shared across campaigns" : "included";
+        : repositoryShared.has(file) ? "global" : "included";
   const rows = [
     ...view.data.components.map((item) => {
       const file = [...originFiles(view.data!.session, item.path)].find((origin) => origin !== session) ?? session;
@@ -125,6 +121,8 @@ function SessionComponents({ session, campaignShared, repositoryShared, catalog 
 }
 
 const REPOSITORY = "";
+/** `NewComponent`'s level of a global component (the repository's shared-components/). */
+export const GLOBAL = REPOSITORY;
 
 /** The configured components of a scope: the repository's shared ones, a campaign's, or one session's. */
 function Configured({ catalog }: { catalog: Map<string, CatalogComponent> }) {
@@ -181,67 +179,91 @@ function FieldInput({ field, value, onChange }: { field: SchemaField; value: str
   );
 }
 
-/** A new shared component: a registered component, its values, where it is shared, and its file's name. */
-export function NewComponent({ catalog, onClose }: { catalog: Map<string, CatalogComponent>; onClose: () => void }) {
+/** A new shared component, in two steps: its component class and name, chosen as a component is
+ * inserted on a session's canvas (`InsertChooser`), then its name, where it is shared (`level`: a campaign's name, or `GLOBAL`,
+ * preset when given; made from a campaign (`campaign`), in that campaign or globally, else in any
+ * campaign or globally), its file's name, and its values. */
+export function NewComponent({ catalog, onClose, level: preset = REPOSITORY, campaign }: {
+  catalog: Map<string, CatalogComponent>; onClose: () => void; level?: string; campaign?: string;
+}) {
+  const [picked, setPicked] = useState<{ component: CatalogComponent; instance: string } | null>(null);
+  const classes = useMemo(() => [...catalog.values()], [catalog]);
+  if (picked)
+    return <NewComponentValues component={picked.component} instance={picked.instance} preset={preset} campaign={campaign}
+      onBack={() => setPicked(null)} onClose={onClose} />;
+  return <InsertChooser catalog={classes} components={[]} pickLabel="Next" onClose={onClose}
+    onPick={(component, instance) => setPicked({ component, instance })} />;
+}
+
+/** A chosen component class's new shared component: its name, level, file and values. */
+function NewComponentValues({ component, instance, preset, campaign, onBack, onClose }: {
+  component: CatalogComponent; instance: string; preset: string; campaign?: string; onBack: () => void; onClose: () => void;
+}) {
   const campaigns = useDomain("/api/v1/campaigns", {});
   const save = useDomainChange("/api/v1/shared-components");
   const queries = useQueryClient();
   const [componentsPackage] = useComponentsPackage();
-  const [name, setName] = useState<string | null>(null);
-  const [entry, setEntry] = useState("");
-  const [level, setLevel] = useState<string>(REPOSITORY);
+  const [entry, setEntry] = useState(instance);
+  const [level, setLevel] = useState<string>(preset);
   const [fragment, setFragment] = useState("");
   const [inputs, setInputs] = useState<Record<string, string | boolean>>({});
   const [saved, setSaved] = useState<string | null>(null);
-  const component = name ? catalog.get(name) : undefined;
-  const fields = fieldsOf(component?.config_schema as never);
+  const fields = fieldsOf(component.config_schema as never);
   const { values, problems } = valuesOf(fields, inputs);
-  const options = SECTIONS.map(([category, title]) => ({
-    group: title,
-    items: [...catalog.values()].filter((item) => categoryOf(item.kind) === category && !item.deprecated)
-      .map((item) => ({ value: item.name, label: `${item.name}${item.origin === "project" ? "  (project)" : ""}` })),
-  }));
+  const category = categoryOf(component.kind);
   return (
     <Stack>
-      <Select label="Component" description="what it configures: a registered component" searchable data={options} value={name}
-        onChange={(next) => {
-          setName(next);
-          setEntry(next ?? "");
-          setInputs({});
-        }} />
-      {component && (
-        <>
-          {component.summary && <Text size="sm" c="dimmed">{component.summary}</Text>}
-          <Group grow align="start">
-            <TextInput label="Name" description="its entry: the component's name, or name#instance" value={entry} onChange={(event) => setEntry(event.currentTarget.value)} />
-            <Select label="Shared" allowDeselect={false} value={level}
-              data={[{ value: REPOSITORY, label: "across campaigns (the repository's)" },
-                ...(campaigns.data ?? []).map((item) => ({ value: item.name, label: `in campaign ${item.name}` }))]}
-              onChange={(next) => setLevel(next ?? REPOSITORY)} />
-            <TextInput label="File" description="in shared-components/ (default: its name)" placeholder={`${entry.replace("#", "-")}.yaml`}
-              value={fragment} onChange={(event) => setFragment(event.currentTarget.value)} />
-          </Group>
-          <Stack gap="xs" aria-label="Its values">
-            {fields.length === 0 && <Text size="sm" c="dimmed">it takes no values</Text>}
-            {fields.map((field) => (
-              <FieldInput key={field.name} field={field} value={inputs[field.name]} onChange={(value) => setInputs((all) => ({ ...all, [field.name]: value }))} />
-            ))}
+      <Button variant="subtle" size="compact-sm" w="fit-content" leftSection={<ActionGlyph action="back" size={14} />} onClick={onBack}>
+        Component classes
+      </Button>
+      <Stack gap={4}>
+        <Group gap="xs">
+          <Text fw={700} ff="monospace" aria-label="Component class">{component.name}</Text>
+          {category && <Badge size="xs" color={CATEGORY_COLOURS[category]}>{category}</Badge>}
+        </Group>
+        {component.summary && <Text size="sm" c="dimmed">{component.summary}</Text>}
+      </Stack>
+      <Group grow align="start">
+        <TextInput label="Name" description="its entry: the class's name, or name#instance" value={entry} onChange={(event) => setEntry(event.currentTarget.value)} />
+        {campaign ? (
+          <Stack gap={4}>
+            <Text size="sm" fw={500} id="new-component-shared">Shared</Text>
+            <SegmentedControl aria-labelledby="new-component-shared" value={level} onChange={setLevel}
+              data={[{ value: campaign, label: "This campaign" }, { value: REPOSITORY, label: "Global" }]} />
           </Stack>
-        </>
-      )}
-      {problems.length > 0 && component && <Text size="xs" c="orange">{problems.join("; ")}</Text>}
+        ) : (
+          <Select label="Shared" allowDeselect={false} value={level}
+            data={[{ value: REPOSITORY, label: "global (every campaign)" },
+              ...(campaigns.data ?? []).map((item) => ({ value: item.name, label: `in campaign ${item.name}` }))]}
+            onChange={(next) => setLevel(next ?? REPOSITORY)} />
+        )}
+        <TextInput label="File" description="in shared-components/ (default: its name)" placeholder={`${entry.replace("#", "-")}.yaml`}
+          value={fragment} onChange={(event) => setFragment(event.currentTarget.value)} />
+      </Group>
+      <Stack gap="xs" aria-label="Its values">
+        {fields.length === 0 && <Text size="sm" c="dimmed">It takes no values</Text>}
+        {fields.map((field) => (
+          <FieldInput key={field.name} field={field} value={inputs[field.name]} onChange={(value) => setInputs((all) => ({ ...all, [field.name]: value }))} />
+        ))}
+      </Stack>
+      {problems.length > 0 && <Text size="xs" c="orange">{problems.join("; ")}</Text>}
       {save.error && <ErrorPanel error={save.error} />}
-      {saved && <Text size="sm" c="green">Saved to {saved}</Text>}
+      {saved && (
+        <Group gap="xs">
+          <Text size="sm" c="green">Saved to {saved}</Text>
+          <AnchorLink to="/component-files/$" params={{ _splat: saved }} size="sm" onClick={onClose}>Open its canvas</AnchorLink>
+        </Group>
+      )}
       <Group justify="flex-end">
         <Button variant="default" onClick={onClose}>Close</Button>
-        <Button disabled={!component || !entry.trim() || problems.length > 0} loading={save.isPending}
+        <Button disabled={!entry.trim() || problems.length > 0} loading={save.isPending}
           onClick={() => save.mutate({
             entry: entry.trim(), values, campaign: level || null, fragment: fragment.trim() || null,
             components_package: componentsPackage.trim() || null,
           }, {
             onSuccess: (written) => {
               setSaved(written.path);
-              for (const key of [...FILE_QUERIES, "/api/v1/campaigns", "/api/v1/outside-campaigns"]) void queries.invalidateQueries({ queryKey: [key] });
+              for (const key of FILE_QUERIES) void queries.invalidateQueries({ queryKey: [key] });
             },
           })} leftSection={<ActionGlyph action="save" />}>
           Save
@@ -265,15 +287,15 @@ export function ComponentsPage() {
             value={typed} onChange={(event) => setTyped(event.currentTarget.value)}
             onBlur={() => setComponentsPackage(typed)} onKeyDown={(event) => event.key === "Enter" && setComponentsPackage(typed)} />
           <Button size="xs" leftSection={<ActionGlyph action="insert" />} onClick={() => setCreating(true)}>
-            New component
+            New shared component
           </Button>
         </Group>
       </Group>
-      {error && <ErrorPanel error={error} title="The catalog cannot be read" />}
+      {error && <ErrorPanel error={error} title="Could not read the component catalog" />}
       <Tabs defaultValue="configured" keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="configured">Configured</Tabs.Tab>
-          <Tabs.Tab value="catalog">Catalog</Tabs.Tab>
+          <Tabs.Tab value="catalog">Component classes</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="configured" pt="sm">
           <Configured catalog={components} />
@@ -282,7 +304,7 @@ export function ComponentsPage() {
           <CatalogList components={components} />
         </Tabs.Panel>
       </Tabs>
-      <Modal opened={creating} onClose={() => setCreating(false)} title="New component" size="xl">
+      <Modal opened={creating} onClose={() => setCreating(false)} title="New shared component" size="90%">
         <NewComponent catalog={components} onClose={() => setCreating(false)} />
       </Modal>
     </Stack>

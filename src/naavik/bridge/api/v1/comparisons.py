@@ -1,5 +1,5 @@
 """Sessions compared, read-only (`summarize`): `naavik.reporting`'s summary
-of the sessions of missions and recorded runs on this machine, and their
+of the sessions of launches and recorded runs on this machine, and their
 metric curves (`reporting.curves`)."""
 
 from __future__ import annotations
@@ -18,14 +18,14 @@ router = APIRouter(tags=["comparisons"])
 
 class Compared:
     """Which sessions to compare and how (a route's dependency), as
-    `summarize` takes them: missions (read where they ran when that is this
+    `summarize` takes them: launches (read where they ran when that is this
     machine, else from the repository's fetched copies; never downloaded)
     and recorded runs, never a path."""
 
     def __init__(
             self,
             request: Request,
-            mission: list[str] = Query([], description="A mission, by id (repeatable)."),
+            mission: list[str] = Query([], description="A launch, by its ID (repeatable)."),
             run: list[str] = Query([], description="A recorded run, by its id or the start of it (repeatable)."),
             include: list[str] = Query([], description="Only sessions whose id matches one of these globs."),
             exclude: list[str] = Query([], description="Not sessions whose id matches one of these globs."),
@@ -191,7 +191,7 @@ class MissionSourceView(FromDomain):
 
 
 class SummaryView(ApiModel):
-    """Sessions compared (`reporting.Summary`), and where each mission is
+    """Sessions compared (`reporting.Summary`), and where each launch is
     read (`sources`, in the order asked)."""
 
     metrics: list[MetricView]
@@ -238,7 +238,7 @@ class SummaryView(ApiModel):
 
 @domain_route(router, "/comparisons/summary", SummaryView)
 def compare_sessions(compared: Compared = Depends()):
-    """The sessions of `mission`s and `run`s compared (`summarize`): the
+    """The sessions of launches (`mission`) and runs (`run`) compared (`summarize`): the
     hyperparameters that differ, each metric per session, and sessions that
     differ only in their seed grouped (mean, std, min, max)."""
     return SummaryView.of(compared.summary(), compared.sources())
