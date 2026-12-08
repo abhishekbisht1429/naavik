@@ -217,7 +217,14 @@ jobs:
 ```
 
 In `configs/train.yaml`, set `session_config.components_package:
-my_project.components`.
+my_project.components`. The control room's **New session** also takes the
+folder or file (`my_project/components.py`, or `src/my_project/components`
+under `code.python_paths: [src]`) and writes the dotted name.
+
+`components_package` is walked: each module below it is imported, so each
+component it defines is registered. A folder there is walked only when it
+is a package (holds an `__init__.py`); one holding Python files without it
+is skipped with a `SkippedModulesWarning` naming it.
 
 ### 7. The host
 
