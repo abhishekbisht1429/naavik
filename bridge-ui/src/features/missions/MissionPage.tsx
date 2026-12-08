@@ -83,7 +83,7 @@ function ExperimentDetail({ detail }: { detail: string }) {
 
 function MissionSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Accordion.Item value={title}>
+    <Accordion.Item value={title} data-mission-section={title}>
       <Accordion.Control>{title}</Accordion.Control>
       <Accordion.Panel>{children}</Accordion.Panel>
     </Accordion.Item>
@@ -177,7 +177,9 @@ function MissionPhase({ phase, status, children }: { phase: Phase; status: Phase
   );
 }
 
-function MissionDetail({ mission, data, openSetup }: { mission: string; data: Model<"MissionStatus">; openSetup?: string }) {
+function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
+  mission: string; data: Model<"MissionStatus">; openSetup?: string; analyseExperiment?: string;
+}) {
   const content = useRef<HTMLDivElement>(null);
   const [annotations, setAnnotations] = useState(false);
   const phases = missionPhases(data);
@@ -190,6 +192,9 @@ function MissionDetail({ mission, data, openSetup }: { mission: string; data: Mo
   useEffect(() => {
     if (openSetup) goTo("setup");
   }, [openSetup]);
+  useEffect(() => {
+    if (analyseExperiment) content.current?.querySelector('[data-mission-section="Checkpoints"]')?.scrollIntoView?.({ block: "start" });
+  }, [analyseExperiment]);
   const running = data.experiments.filter(isRunning).length;
   // Resume's own choice (interrupted, ended without a record), and cancelled: its job may still be
   // ending, after which resume reads it as interrupted. This page stops refreshing once nothing is
@@ -265,9 +270,11 @@ function MissionDetail({ mission, data, openSetup }: { mission: string; data: Mo
         <MissionRunEvents mission={mission} />
         {data.experiments.some(hasExperimentError) && <MissionFailures mission={mission} />}
       </MissionPhase>
-      <Accordion multiple variant="separated" transitionDuration={0}>
+      <Accordion multiple variant="separated" transitionDuration={0} defaultValue={analyseExperiment ? ["Checkpoints"] : []}>
         <MissionSection title="Usage"><MissionUsage mission={mission} /></MissionSection>
-        <MissionSection title="Checkpoints"><MissionCheckpoints mission={mission} host={data.mission.launched_with_host} /></MissionSection>
+        <MissionSection title="Checkpoints">
+          <MissionCheckpoints mission={mission} host={data.mission.launched_with_host} analyseExperiment={analyseExperiment} />
+        </MissionSection>
         <MissionSection title="Action history"><OperationsTable mission={mission} /></MissionSection>
         <MissionChain mission={mission} />
       </Accordion>
@@ -298,10 +305,11 @@ function useSlow(pending: boolean, ms: number): boolean {
 
 /** A mission's page. When its host is slow to answer (a transfer keeps it
  * busy) or cannot, its launch shows as this machine knows it. */
-export function MissionPage({ mission, openSetup }: { mission: string; openSetup?: string }) {
+/** `analyseExperiment`: open its Checkpoints with that experiment's newest picked. */
+export function MissionPage({ mission, openSetup, analyseExperiment }: { mission: string; openSetup?: string; analyseExperiment?: string }) {
   const status = useMissionStatus(mission, true);
   const slow = useSlow(status.data === undefined && !status.error, HOST_SLOW_MS);
-  if (status.data !== undefined) return <MissionDetail mission={mission} data={status.data} openSetup={openSetup} />;
+  if (status.data !== undefined) return <MissionDetail mission={mission} data={status.data} openSetup={openSetup} analyseExperiment={analyseExperiment} />;
   if (status.error?.code === "not_found" || (!status.error && !slow)) {
     return <Loading query={status}>{() => null}</Loading>;
   }

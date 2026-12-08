@@ -451,3 +451,29 @@ test.each([
   const path = await screen.findByLabelText("Mission file");
   expect((path as HTMLInputElement).value).toBe("campaigns/ICML/missions/analysis.yaml");
 });
+
+function gridFor(path: string) {
+  return renderWithRouter(path, (url) => {
+    if (url.pathname === "/api/v1/missions") return json(NO_ANALYSES);
+    if (url.pathname === `/api/v1/missions/${SOURCE}`) return json(sourceStatus());
+    if (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints`) return json(SWEEP);
+    if (url.pathname === "/api/v1/configs") return json([{ path: ANALYSIS, problem: null, session_type: "analysis" }]);
+    return undefined;
+  });
+}
+
+test("opened to analyse one experiment, the grid is listed at once with its newest checkpoint picked", async () => {
+  gridFor(`/missions/${SOURCE}?analyseExperiment=lr1/s1`);
+  await screen.findByRole("table", { name: "Checkpoints" });                   // no List checkpoints click
+  fireEvent.click(screen.getByRole("combobox", { name: "Analyse with the session file" }));
+  fireEvent.click(await screen.findByRole("option", { name: ANALYSIS, hidden: true }));
+  const analyse = await screen.findByRole("link", { name: "Analyse picked (1)" });
+  const search = new URL(analyse.getAttribute("href")!, "http://x").searchParams;
+  expect(JSON.parse(search.get("picks")!)).toEqual({ "lr1/s1": [4] });
+});
+
+test("opened to analyse an experiment without a listed checkpoint, the grid says so and picks nothing", async () => {
+  gridFor(`/missions/${SOURCE}?analyseExperiment=lr3/s1`);
+  expect(await screen.findByText("lr3/s1 has no complete checkpoint listed here.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Analyse picked (0)" })).toHaveProperty("disabled", true);
+});

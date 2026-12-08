@@ -50,10 +50,8 @@ const RUNS: Model<"RunSummary">[] = [
   run_id, state: runState, started: "2026-12-03T09:00:00Z", host: "cluster", code: null, launch: { task, attempt },
 }));
 
-function show(detail: Model<"ExperimentDetail">, more: (url: URL) => Response | undefined = () => undefined) {
+function show(detail: Model<"ExperimentDetail">) {
   const bridge = fakeBridge((url) => {
-    const answered = more(url);
-    if (answered) return answered;
     if (url.pathname === "/api/v1/meta") return json({ naavik_version: "1", api_version: 1, repository: "/r" });
     if (url.pathname === "/api/v1/annotations") return json({ warnings: [], items: [] });
     if (url.pathname === BASE) return json(detail);
@@ -79,7 +77,7 @@ function show(detail: Model<"ExperimentDetail">, more: (url: URL) => Response | 
     </MantineProvider>,
   );
   const outputs = () => bridge.asked.filter((url) => url.pathname.endsWith("/output"));
-  return { outputs, router };
+  return { outputs };
 }
 
 const selectedTab = (name: string | RegExp) => screen.getByRole("tab", { name, selected: true });
@@ -174,35 +172,19 @@ test("a run of a mission links back to its experiment", async () => {
   expect((await screen.findByRole("link", { name: `← m ${NAME}` })).getAttribute("href")).toBe(`/missions/m/experiments/${NAME}`);
 });
 
-test("an experiment's checkpoints are analysed from its page, its newest picked first, on the host it ran on", async () => {
+test("an experiment with checkpoints links to analysing it in its mission's checkpoint grid", async () => {
   const checkpoints = [2, 4].map((iteration) => ({ path: `/runs/iteration_${iteration}`, iteration, total_iterations: 4 }));
-  const { router } = show({ ...DETAIL, checkpoints }, (url) => {
-    if (url.pathname === "/api/v1/configs") {
-      return json([{ path: "configs/analysis.yaml", problem: null, session_type: "analysis" },
-                   { path: "configs/train.yaml", problem: null, session_type: "training" }]);
-    }
-    if (url.pathname === "/api/v1/missions") {
-      return json({ items: [{ mission: "m", launched_with_host: "gpu-box" }, { mission: "m2", launched_with_host: "other" }],
-                    next_cursor: null, unreachable_hosts: [], warnings: [] });
-    }
-    return undefined;
-  });
+  show({ ...DETAIL, checkpoints });
   fireEvent.click(await screen.findByRole("tab", { name: /Checkpoints and attempts/ }));
-  const analyse = await screen.findByRole("group", { name: "Analyse its checkpoints" });
-  expect(within(analyse).getByRole("button", { name: "Analyse picked (1)" })).toHaveProperty("disabled", true);
-  expect(within(analyse).queryByRole("button", { name: "Analyse when it ends" })).toBeNull();   // the mission's, not here
-  fireEvent.click(within(analyse).getByRole("combobox", { name: "Analyse with the session file" }));
-  expect(screen.queryByRole("option", { name: "configs/train.yaml", hidden: true })).toBeNull();
-  fireEvent.click(await screen.findByRole("option", { name: "configs/analysis.yaml", hidden: true }));
-  fireEvent.click(await within(analyse).findByRole("link", { name: "Analyse picked (1)" }));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/mission-files/new"));
-  expect(router.state.location.search).toMatchObject({
-    from: "configs/analysis.yaml", analyse: "m", picks: { [NAME]: [4] }, host: "gpu-box" });
+  const link = await screen.findByRole("link", { name: "Analyze" });
+  const target = new URL(link.getAttribute("href")!, "http://x");
+  expect(target.pathname).toBe("/missions/m");
+  expect(target.searchParams.get("analyseExperiment")).toBe(NAME);
 });
 
 test("an experiment without checkpoints offers no analysis", async () => {
   show(DETAIL);
   fireEvent.click(await screen.findByRole("tab", { name: /Checkpoints and attempts/ }));
   await screen.findByText("no checkpoints yet");
-  expect(screen.queryByRole("group", { name: "Analyse its checkpoints" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Analyze" })).toBeNull();
 });

@@ -22,6 +22,7 @@ import {
   type GridColumn,
   groupableSettings,
   keysIn,
+  latestOf,
   latestOfEach,
   type Listed,
   pickedState,
@@ -202,8 +203,8 @@ function MarkedBar({ marked, onMarked }: { marked: ExperimentRef[]; onMarked: (n
   );
 }
 
-function Listing({ listed, host }: { listed: Listed; host: string | null }) {
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+function Listing({ listed, host, analyseExperiment }: { listed: Listed; host: string | null; analyseExperiment?: string }) {
+  const [picked, setPicked] = useState<Set<string>>(() => (analyseExperiment ? latestOf(listed, analyseExperiment) : new Set()));
   const [marked, setMarked] = useState<ExperimentRef[]>([]);
   const picks = useMemo(() => picksOf(picked), [picked]);
   const total = listed.experiments.reduce((count, item) => count + item.checkpoints.length, 0);
@@ -212,6 +213,9 @@ function Listing({ listed, host }: { listed: Listed; host: string | null }) {
       <Text size="xs" c="dimmed">
         {total} checkpoint{total === 1 ? "" : "s"}, read {listed.where}
       </Text>
+      {analyseExperiment && latestOf(listed, analyseExperiment).size === 0 && (
+        <Text size="xs" c="yellow.8">{analyseExperiment} has no complete checkpoint listed here.</Text>
+      )}
       <AnalysisResults mission={listed.mission}>
         {(results) => (
           <Stack gap="xs">
@@ -235,8 +239,11 @@ function Listing({ listed, host }: { listed: Listed; host: string | null }) {
 
 /** `host`: the hosts file's host the mission was launched with, for the
  * analysis to run on first. */
-export function MissionCheckpoints({ mission, host }: { mission: string; host: string | null }) {
-  const [asked, setAsked] = useState(false);
+/** `analyseExperiment`: listed at once, with that experiment's newest checkpoint picked. */
+export function MissionCheckpoints({ mission, host, analyseExperiment }: {
+  mission: string; host: string | null; analyseExperiment?: string;
+}) {
+  const [asked, setAsked] = useState(analyseExperiment !== undefined);
   const [fetchedCopy, setFetchedCopy] = useState(false);
   const listed = useDomain(
     "/api/v1/missions/{mission}/checkpoints",
@@ -256,7 +263,7 @@ export function MissionCheckpoints({ mission, host }: { mission: string; host: s
           onChange={(event) => setFetchedCopy(event.currentTarget.checked)}
         />
       </Group>
-      {asked && <Loading query={listed}>{(data) => <Listing listed={data} host={host} />}</Loading>}
+      {asked && <Loading query={listed}>{(data) => <Listing listed={data} host={host} analyseExperiment={analyseExperiment} />}</Loading>}
     </Stack>
   );
 }

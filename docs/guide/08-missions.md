@@ -345,10 +345,9 @@ the analysis session file's campaign (`campaigns/<name>/missions/`), since
 a campaign's session runs only from its own campaign's mission files; a
 session file outside every campaign gives `missions/`.
 
-An experiment's page offers the same under **Checkpoints and attempts**:
-choose which of its checkpoints to analyse (its newest is chosen first)
-and the analysis session file, and **Analyse picked** opens the builder on
-a new mission analysing them.
+An experiment's page links here: **Analyze**, under **Checkpoints and
+attempts**, opens its mission's Checkpoints listed, with that experiment's
+newest complete checkpoint picked.
 
 The grid also shows what the missions analysing this one found: the
 results of every mission found by `naavik missions --analysing` (read as the

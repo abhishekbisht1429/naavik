@@ -32,6 +32,11 @@ export function picksOf(picked: Set<string>): Picks {
 }
 
 /** Each experiment's newest checkpoint with an iteration. */
+/** `experiment`'s newest checkpoint as a pick; empty when it has none listed. */
+export function latestOf(listed: Listed, experiment: string): Set<string> {
+  return latestOfEach({ ...listed, experiments: listed.experiments.filter((item) => item.experiment === experiment) });
+}
+
 export function latestOfEach(listed: Listed): Set<string> {
   const picked = new Set<string>();
   for (const item of listed.experiments) {

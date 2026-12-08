@@ -83,12 +83,14 @@ const annotated = createRoute({
 const mission = createRoute({
   getParentRoute: () => root,
   path: "/missions/$mission", staticData: { title: ({ params }) => `Mission · ${params.mission}`, kind: "mission" },
-  validateSearch: (search: Record<string, unknown>): { setup?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { setup?: string; analyseExperiment?: string } => ({
     setup: typeof search.setup === "string" && search.setup ? search.setup : undefined,
+    analyseExperiment: typeof search.analyseExperiment === "string" && search.analyseExperiment ? search.analyseExperiment : undefined,
   }),
   component: function Mission() {
     const { mission: name } = mission.useParams();
-    return <MissionPage key={name} mission={name} openSetup={mission.useSearch().setup} />;
+    const { setup, analyseExperiment } = mission.useSearch();
+    return <MissionPage key={name} mission={name} openSetup={setup} analyseExperiment={analyseExperiment} />;
   },
 });
 

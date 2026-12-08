@@ -65,9 +65,3 @@ export function AnalyseCheckpoints({ mission, picks, host, offerWhenItEnds = fal
   );
 }
 
-/** The hosts file's host `mission` was launched with, from its receipt
- * (read here, not on the host); null while unknown. */
-export function useLaunchedWithHost(mission: string): string | null {
-  const found = useDomain("/api/v1/missions", { params: { query: { name: mission, limit: 50 } } }, { staleTime: 60_000 });
-  return found.data?.items.find((item) => item.mission === mission)?.launched_with_host ?? null;
-}
