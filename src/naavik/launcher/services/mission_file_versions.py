@@ -26,6 +26,11 @@ from naavik.launcher.errors import HpcError
 #: The receipt key a launch records its mission file version under.
 MISSION_FILE_VERSION = "mission_file_version"
 
+#: The receipt key a launch of a session file by itself records the text of
+#: the mission file it generated under (its `mission.yaml`, with the launch's
+#: own choices: GPUs, time limit, overrides).
+GENERATED_MISSION_FILE = "generated_mission_file"
+
 
 @dataclass(frozen=True)
 class MissionFileContent:
@@ -45,6 +50,13 @@ class MissionFileContent:
     text: str | None
     #: Why `version` or `text` is not known; None when both are.
     problem: str | None = None
+    #: The session file its mission file was generated from (`path` names
+    #: it, and `text`/`version` are its); None: a regular mission file.
+    generated_from: str | None = None
+    #: The text of the mission file the launch generated
+    #: (`GENERATED_MISSION_FILE`); None for a regular mission file, the file
+    #: as it is now, or a launch made before receipts kept it.
+    generated_mission_file: str | None = None
 
 
 @dataclass(frozen=True)
@@ -136,7 +148,11 @@ def version_of(receipt: Mapping) -> str | None:
 
 
 def launched_file(receipt: Mapping) -> MissionFileContent:
-    """The file a launch was made from, its version and its text as launched."""
+    """The file a launch was made from, its version and its text as launched;
+    for a session file launched by itself, also the mission file it
+    generated, as its receipt keeps it."""
+    from naavik.config_files.campaigns import generated_from
+
     launch = str(receipt.get("batch_id"))
     path, commit, root = _facts(receipt)
     version, problem = version_with_problem(receipt)
@@ -150,7 +166,10 @@ def launched_file(receipt: Mapping) -> MissionFileContent:
         if data is None and problem is None:
             problem = f"{path} cannot be read at commit {commit[:12]} (is the commit gone?)"
         text = None if data is None else data.decode(errors="replace")
-    return MissionFileContent(launch=launch, path=path, commit=commit, version=version, text=text, problem=problem)
+    generated = receipt.get(GENERATED_MISSION_FILE)
+    return MissionFileContent(launch=launch, path=path, commit=commit, version=version, text=text, problem=problem,
+                              generated_from=generated_from(receipt),
+                              generated_mission_file=generated if isinstance(generated, str) else None)
 
 
 def current_file(repository, path: str) -> MissionFileContent:

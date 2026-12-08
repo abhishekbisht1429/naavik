@@ -16,6 +16,7 @@ import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from naavik.launcher.ports.targets import Target, target_of_receipt
 from naavik.launcher.scheduler import LEGACY_SCHEDULER
@@ -145,6 +146,13 @@ class BatchView:
         from naavik.config_files.campaigns import launched_file
 
         return launched_file(self.receipt)
+
+    @property
+    def repository(self) -> str | None:
+        """The repository it was launched from, resolved; None when the
+        receipt does not record one."""
+        recorded = self.receipt.get("repository")
+        return str(Path(recorded).resolve()) if isinstance(recorded, str) and recorded else None
 
     @property
     def mission_file_version(self) -> str | None:
@@ -343,17 +351,23 @@ def remote_receipts(executor, batches_root: str) -> list[dict]:
 def select(views: list[BatchView], *, since: timedelta | None = None, name: str | None = None,
            active: bool = False, limit: int | None = None,
            now: datetime | None = None, campaign: str | None = None,
-           analysing: str | None = None, launched_file: str | None = None) -> list[BatchView]:
+           analysing: str | None = None, launched_file: str | None = None,
+           repository: str | os.PathLike | None = None) -> list[BatchView]:
     """Filter: submitted within `since`; batch name containing `name`;
     launched from the campaign `campaign` (`BatchView.campaign`); launched
+    from the repository `repository` (`BatchView.repository`); launched
     from the file `launched_file` (`BatchView.launched_file`, a path from
-    the repository's root); analysing
+    the repository's root: give `repository` too, as the same path names
+    another file in another repository); analysing
     the checkpoints of the mission `analysing` (`BatchView.source_missions`); only
     batches launching or with queued or running tasks (`active`, needs live state);
     the newest `limit`."""
     now = now or datetime.now(timezone.utc)
+    within = str(Path(repository).resolve()) if repository is not None else None
     chosen = []
     for view in views:
+        if within is not None and view.repository != within:
+            continue
         if since is not None and (view.created is None or now - view.created > since):
             continue
         if name and name not in view.batch_id:

@@ -215,6 +215,23 @@ def _mission_file_version(repository, commit: str, label: str) -> dict:
     return {MISSION_FILE_VERSION: version} if version else {}
 
 
+def _generated_mission_file(label: str, mission: Mapping) -> dict:
+    """The receipt's `generated_mission_file` of a launch of a session file by
+    itself (its label says so): the text of the mission file it generated,
+    as its batch's `mission.yaml` has it; nothing for a regular mission file."""
+    from naavik.launcher.services.mission_file_versions import GENERATED_MISSION_FILE
+
+    if not label.startswith(SESSION_LAUNCH_LABEL):
+        return {}
+    return {GENERATED_MISSION_FILE: generated_mission_text(mission)}
+
+
+def generated_mission_text(mission: Mapping) -> str:
+    """A generated mission file's text: its mapping as the batch's
+    `mission.yaml` writes it (`compile.render`)."""
+    return yaml.safe_dump(dict(mission), sort_keys=False)
+
+
 def mission_draft(session_file: Path) -> dict:
     """A mission file's mapping that runs the session file as it is, for a
     person to grow into a sweep (its job says no resources yet)."""
@@ -623,6 +640,80 @@ SessionLaunchPlan = LaunchPlan
 launch_session = launch_prepared
 
 
+@dataclass(frozen=True)
+class MissionFileView:
+    """A mission file as the control room shows it: a regular one (a file of
+    the repository whose top lists `jobs`) as written, or one generated from a
+    session file launched by itself, as a launch of it with no choices would
+    generate it now."""
+
+    #: From the repository's root: the mission file's, or for a generated
+    #: one the session file's (it is named by the session file).
+    path: str
+    #: The hash of `text` (what a save over a regular one expects).
+    sha256: str
+    #: Its text: as written, or as generated (`generated_mission_text`).
+    text: str
+    #: The mapping its text says.
+    mission: dict
+    #: The version a launch of it now would record (`mission_file_version`:
+    #: for a generated one the session file's); None: it cannot be known.
+    version: str | None
+    #: The session file it is generated from; None: a regular mission file.
+    generated_from: str | None = None
+
+
+def mission_file_view(repository_root: Path, file: Path, *, graph=None) -> MissionFileView:
+    """The mission file `file` (inside `repository_root`): a regular mission
+    file, or the one generated from it when it is a session file. Refused
+    (NotFound) when it is neither, saying what it is. `graph`: the
+    repository's config file graph, when the caller has it read already."""
+    import hashlib
+
+    from naavik.config_files import read_yaml
+    from naavik.config_files.graph import MISSION, OTHER, SESSION, read_config_file_graph
+    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
+    from naavik.launcher.errors import NotFound
+    from naavik.launcher.services.mission_file_versions import content_version
+
+    root, resolved = Path(repository_root).resolve(), Path(file).resolve()
+    if not resolved.is_relative_to(root):
+        raise NotFound(f"{file} is not inside the repository {root}")
+    path = resolved.relative_to(root).as_posix()
+    found = (graph or read_config_file_graph(root, REPOSITORY_KINDS)).file(path)
+    if found is None or found.kind not in (MISSION, SESSION):
+        what = ("not one of the repository's config files" if found is None
+                else "none of the kinds of config file" if found.kind == OTHER else f"a {found.kind} file")
+        reason = f" ({found.problem})" if found is not None and found.problem else ""
+        raise NotFound(f"{path} is neither a mission file nor a session file: it is {what}{reason}")
+    data = resolved.read_bytes()
+    version = content_version(str(root), data)
+    if found.kind == SESSION:
+        mission = mission_draft(resolved)
+        text = generated_mission_text(mission)
+        return MissionFileView(path=path, sha256=hashlib.sha256(text.encode()).hexdigest(), text=text,
+                               mission=mission, version=version, generated_from=path)
+    mission = read_yaml(data)
+    return MissionFileView(path=path, sha256=hashlib.sha256(data).hexdigest(), text=data.decode("utf-8"),
+                           mission=mission if isinstance(mission, dict) else {}, version=version)
+
+
+def generated_mission_files(repository_root: Path, *, receipts_dir: Path | None, graph=None) -> list[str]:
+    """The repository's session files launched by themselves from it (each
+    names the mission file generated from it), the one launched last first.
+    A session file never launched by itself generates none (else every
+    session would be a mission). `graph`: as `mission_file_view` takes it."""
+    from naavik.config_files.campaigns import generated_from
+    from naavik.config_files.graph import SESSION, read_config_file_graph
+    from naavik.launcher.actions.listing import launched_files
+    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
+
+    root = Path(repository_root).resolve()
+    sessions = {item.path for item in (graph or read_config_file_graph(root, REPOSITORY_KINDS)).of_kind(SESSION)}
+    return [item.path for item in launched_files(receipts_dir=receipts_dir, repository=root)
+            if item.path in sessions and generated_from(item.newest.receipt) == item.path]
+
+
 def mission_files(repository_root: Path) -> list[str]:
     """The mission files of the repository at `repository_root`, as its
     config file graph has them: every working-tree `.yaml` / `.yml` file
@@ -874,6 +965,7 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
             "repository": str(repository.root),
             "manifest": mission.label,
             **_mission_file_version(repository, plan.sha, mission.label),
+            **_generated_mission_file(mission.label, manifest.raw),
             **({"description": plan.description} if plan.description else {}),
             **({"selection": plan.selection} if plan.selection else {}),
             **({"after": [{"mission": item.mission, "jobs": list(item.jobs)} for item in after]}

@@ -37,7 +37,7 @@ from naavik.launcher.actions.hosts import (
     load_host,
     require_tools,
 )
-from naavik.launcher.actions.listing import list_missions, mission_status, repository_path
+from naavik.launcher.actions.listing import file_in_repository, list_missions, mission_status
 from naavik.launcher.actions.missions import (
     CompiledMission,
     check_upload_sources,
@@ -640,12 +640,13 @@ def _batches(args) -> int:
     from naavik.launcher.services import batches as listing
 
     live = args.live or args.tasks or args.active
+    # A file's launches are those of its repository: the same path names another file elsewhere.
+    repository, launched_file = file_in_repository(args.launched_file) if args.launched_file else (None, None)
     found = list_missions(receipts_dir=args.receipts, selection=_selection(args), report=_REPORT,
                           since=args.since, name=args.name, limit=args.limit,
                           live=live, active=args.active, remote=args.remote,
                           all_hosts=args.all_hosts, analysing=args.analysing,
-                          launched_file=(repository_path(args.launched_file)
-                                         if args.launched_file else None))
+                          launched_file=launched_file, repository=repository)
     views, unreachable_targets = found.views, found.unreachable_hosts
     if args.json:
         print(json.dumps(listing.as_json(views, tasks=args.tasks)

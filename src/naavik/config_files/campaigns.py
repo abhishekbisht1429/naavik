@@ -301,6 +301,19 @@ def launched_file(receipt: Mapping) -> str | None:
     return manifest.removeprefix(SESSION_LAUNCH_LABEL)
 
 
+def generated_from(receipt: Mapping) -> str | None:
+    """The session file a launch's mission file was generated from, from
+    its repository's root, when the session file was launched by itself
+    (its receipt's `manifest` is `SESSION_LAUNCH_LABEL` and the path);
+    None when its mission file is a regular one (or not recorded)."""
+    from naavik.launcher.actions.missions import SESSION_LAUNCH_LABEL
+
+    manifest = receipt.get("manifest")
+    if not isinstance(manifest, str) or not manifest.startswith(SESSION_LAUNCH_LABEL):
+        return None
+    return manifest.removeprefix(SESSION_LAUNCH_LABEL) or None
+
+
 def launch_campaign(receipt: Mapping) -> str | None:
     """The campaign of the file a launch was made from (`launched_file`),
     by its path and the layout its repository (the receipt's `repository`)
