@@ -87,8 +87,18 @@ def _check_component(component: str, values: Mapping, session_type: str,
     return {"answer": list(component_config_problems(registry[component], values))}
 
 
+def _optional_catalog(session_type: str) -> dict:
+    """The optional built-ins (`catalog.optional_component_catalog`): naavik's
+    own, the same for every project, so asked of a process of its own (their
+    packages are not imported into a project's components process)."""
+    from naavik.components.catalog import optional_component_catalog
+
+    return {"answer": [entry.as_json() for entry in optional_component_catalog(session_type)]}
+
+
 _QUESTIONS = {"catalog": _catalog, "execution_graph": _execution_graph,
-              "check_sessions": _check_sessions, "check_component": _check_component}
+              "check_sessions": _check_sessions, "check_component": _check_component,
+              "optional_catalog": _optional_catalog}
 
 
 def answer(request: Mapping) -> dict:

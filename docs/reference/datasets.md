@@ -35,6 +35,12 @@ process that builds or checks the session (the bridge, each rank, a restored
 checkpoint). Walking a `components_package` never imports the package on its
 own, so sessions that do not use them never import torchvision.
 
+The control room's insert dialog lists them under Naavik with the other
+built-ins once the bridge's environment has the extra; without it they are
+shown greyed, marked `needs naavik[vision]`, and not offered
+(`optional_component_catalog` in `naavik.components.catalog`, read in a
+process of its own so the bridge never imports torchvision).
+
 Without torchvision the name stays unregistered, and the error says the
 package could not be imported and which extra to install. A mission naming
 one declares torchvision (and scipy for Flowers-102 and Stanford Cars), so

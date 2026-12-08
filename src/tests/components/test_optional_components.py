@@ -132,3 +132,28 @@ def test_a_components_package_holding_an_optional_package_imports_it_only_when_n
     assert not _imported()
     assert check_session_config(_session(tmp_path) | {"session_config": {
         **_session(tmp_path)["session_config"], "components_package": "naavik.components.builtin"}}).problems == []
+
+
+def test_the_optional_catalog_gives_each_entry_where_its_package_imports(fresh_process):
+    pytest.importorskip("torchvision")
+    from naavik.components.catalog import optional_component_catalog
+
+    listed = {entry.name: entry for entry in optional_component_catalog("analysis")}
+
+    assert set(listed) == set(OPTIONAL_COMPONENTS)
+    assert all(entry.unavailable is None and entry.entry.name == name for name, entry in listed.items())
+    assert listed["normalize_images"].entry.kind == "step"
+
+
+def test_without_the_dependency_the_optional_catalog_says_what_to_install(without_torchvision):
+    from naavik.components.catalog import OptionalComponentEntry, optional_component_catalog
+
+    listed = optional_component_catalog()
+
+    assert {entry.name for entry in listed} == set(OPTIONAL_COMPONENTS)
+    for entry in listed:
+        assert entry.entry is None
+        assert f"{DATASETS} cannot be imported here" in entry.unavailable
+        assert "pip install naavik[vision]" in entry.unavailable
+        assert OptionalComponentEntry.from_json(entry.as_json()) == entry
+    assert not _imported()

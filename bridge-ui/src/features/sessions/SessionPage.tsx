@@ -1064,6 +1064,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       <InsertPicker
         opened={picker !== null}
         catalog={[...catalog.components.values()]}
+        unavailable={catalog.unavailable}
+        elsewhere={catalog.elsewhere}
         only={picker?.only}
         shared={sharedFiles}
         included={new Set([...view.sources.map((source) => source.path), ...includes.map(includedFile)])}

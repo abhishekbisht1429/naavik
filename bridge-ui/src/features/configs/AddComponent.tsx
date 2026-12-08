@@ -8,7 +8,7 @@ import { useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
 import { InsertPicker } from "../sessions/InsertPicker";
-import type { CatalogComponent } from "./catalog";
+import type { CatalogComponent, OptionalComponent } from "./catalog";
 import { type ConfigNode, nodeAt, type Path, type SessionComponent } from "./session";
 
 export { freeInstanceName } from "./InstanceName";
@@ -21,11 +21,15 @@ export function placeOf(component: CatalogComponent, instance: string, session: 
 
 export function AddComponent({
   catalog,
+  unavailable,
+  elsewhere,
   components,
   session,
   onAdd,
 }: {
   catalog: CatalogComponent[];
+  unavailable?: OptionalComponent[];
+  elsewhere?: { sessionType: string; names: string[] } | null;
   components: SessionComponent[];
   session: ConfigNode;
   /** Add an empty entry at `path`. */
@@ -40,6 +44,8 @@ export function AddComponent({
       <InsertPicker
         opened={opened}
         catalog={catalog}
+        unavailable={unavailable}
+        elsewhere={elsewhere}
         components={components}
         placement={(component, instance) => placeOf(component, instance, session).length > 1
           ? `goes under ${component.group}:, as the session lists its ${component.group} there`

@@ -9,14 +9,14 @@
  * or only the components ticked under **Take**. Without shared files (the
  * configuration editor), only new components are offered. */
 
-import { Badge, Button, Checkbox, Group, Modal, NavLink, Paper, Radio, ScrollArea, SimpleGrid, Stack, Tabs, Text, TextInput, UnstyledButton } from "@mantine/core";
+import { Badge, Button, Checkbox, Group, Modal, NavLink, Paper, Radio, ScrollArea, SimpleGrid, Stack, Tabs, Text, TextInput, Tooltip, UnstyledButton } from "@mantine/core";
 import { CATEGORIES, CATEGORY_COLOURS } from "../../ui/theme";
 import { type Origin, useOriginNames } from "../components/origins";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain } from "../../api/hooks";
-import type { CatalogComponent } from "../configs/catalog";
+import type { CatalogComponent, OptionalComponent } from "../configs/catalog";
 import { freeInstanceName, freeSuffix, InstanceNameField, instanceName, instanceNameProblem } from "../configs/InstanceName";
 import type { SessionComponent } from "../configs/session";
 import { SharedFile } from "../components/SharedFile";
@@ -62,6 +62,22 @@ function ComponentCard({ component, chosen, onChoose, onInsert, badge }: {
   );
 }
 
+/** An optional built-in the repository's environment cannot import: shown, not offered, saying what to install. */
+function UnavailableCard({ component }: { component: OptionalComponent }) {
+  return (
+    <Tooltip label={component.unavailable} multiline w={320} withArrow>
+      <Paper withBorder p="xs" h="100%" aria-label={`${component.name} (needs naavik[${component.extra}])`} aria-disabled
+        style={{ opacity: 0.55, borderStyle: "dashed" }}>
+        <Group gap={6} justify="space-between" wrap="nowrap" align="flex-start">
+          <Text size="sm" ff="monospace" fw={600} style={{ overflowWrap: "anywhere" }}>{component.name}</Text>
+          <Badge size="xs" variant="outline" color="gray" tt="none">needs naavik[{component.extra}]</Badge>
+        </Group>
+        <Text size="xs" c="dimmed" lineClamp={3} mt={4}>{component.summary}</Text>
+      </Paper>
+    </Tooltip>
+  );
+}
+
 function FileCard({ path, chosen, included, onChoose, onInsert }: {
   path: string; chosen: boolean; included: boolean; onChoose: () => void; onInsert: () => void;
 }) {
@@ -84,6 +100,10 @@ function FileCard({ path, chosen, included, onChoose, onInsert }: {
 /** What `InsertChooser` takes: what may be chosen, and what is done with it. */
 export interface InsertChoices {
   catalog: CatalogComponent[];
+  /** Optional built-ins the repository's environment cannot import: shown greyed with their extra. */
+  unavailable?: OptionalComponent[];
+  /** The project's components registered only for the other session type: told under the project's. */
+  elsewhere?: { sessionType: string; names: string[] } | null;
   /** The session's components: their names are taken. */
   components: SessionComponent[];
   /** Only this category (a pin's): new components of it, shared files defining one. */
@@ -113,7 +133,7 @@ export function InsertPicker({ opened, ...choices }: InsertChoices & { opened: b
 
 /** The choosing itself, in any dialog: `pickLabel` names its last button (Insert, or Next where
  * more is asked after it); `opened` going true starts afresh. */
-export function InsertChooser({ catalog, components, only, shared, included = new Set(), onPick, onPickShared = () => {},
+export function InsertChooser({ catalog, unavailable = [], elsewhere = null, components, only, shared, included = new Set(), onPick, onPickShared = () => {},
   placement, onClose, opened = true, pickLabel = "Insert" }: InsertChoices & { opened?: boolean; pickLabel?: string }) {
   const origins = useOriginNames();
   const [source, setSource] = useState<Source>("project");
@@ -144,6 +164,8 @@ export function InsertChooser({ catalog, components, only, shared, included = ne
   const found = useMemo(() => catalog.filter((component) => !component.deprecated && component.origin === source
     && categoryOf(component.kind) === category && matches(`${component.name} ${component.summary ?? ""}`)),
   [catalog, category, source, words]); // eslint-disable-line react-hooks/exhaustive-deps
+  const notInstalled = source === "framework" ? unavailable.filter((component) => categoryOf(component.kind) === category
+    && matches(`${component.name} ${component.summary}`)) : [];
   const files = (source === "campaign" ? shared?.campaign?.files ?? [] : source === "repository" ? shared?.repository ?? [] : [])
     .filter(matches);
   const byName = useMemo(() => new Map(catalog.map((component) => [component.name, component])), [catalog]);
@@ -212,7 +234,8 @@ export function InsertChooser({ catalog, components, only, shared, included = ne
                     setSuffix(freeSuffix(component.name, components));
                   }}
                   onInsert={() => onPick(component, freeInstanceName(component.name, components))} />
-              )) : files.map((path) => (
+              )).concat(notInstalled.map((component) => <UnavailableCard key={`unavailable-${component.name}`} component={component} />))
+                : files.map((path) => (
                 <FileCard key={path} path={path} chosen={chosen === path} included={included.has(path)}
                   onChoose={() => {
                     setChosen(path);
@@ -225,7 +248,13 @@ export function InsertChooser({ catalog, components, only, shared, included = ne
                   }} />
               ))}
             </SimpleGrid>
-            {(isCatalog(source) ? found.length : files.length) === 0 && (
+            {source === "project" && elsewhere && (
+              <Text size="xs" c="dimmed" mt="sm" aria-label="Components of the other session type">
+                {elsewhere.names.length === 1 ? "1 project component is" : `${elsewhere.names.length} project components are`}{" "}
+                for {elsewhere.sessionType} sessions only, so not offered here: {elsewhere.names.join(", ")}
+              </Text>
+            )}
+            {(isCatalog(source) ? found.length + notInstalled.length : files.length) === 0 && (
               <Text size="sm" c="dimmed" mt="sm">{!isCatalog(source) ? "no shared component files here"
                 : words ? "nothing matches" : `${origins[source as Origin]} has no ${category}s`}</Text>
             )}

@@ -870,6 +870,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/catalog/optional-components": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Optional Components
+         * @description Every optional built-in, with whether the repository's environment
+         *     can import its package (`isolated_project.read_optional_catalog`).
+         */
+        get: operations["list_optional_components_api_v1_catalog_optional_components_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalog/roles": {
         parameters: {
             query?: never;
@@ -4149,6 +4170,8 @@ export interface components {
             problems: string[];
             /** Saveable */
             saveable: boolean;
+            /** Components Package */
+            components_package: string | null;
         };
         /**
          * NewSharedComponent
@@ -4236,6 +4259,29 @@ export interface components {
             result: (components["schemas"]["ResumeDone"] | components["schemas"]["ExtendDone"] | components["schemas"]["CancelDone"] | components["schemas"]["FetchDone"] | components["schemas"]["SyncDone"] | components["schemas"]["LaunchDone"] | components["schemas"]["WorkstationFetchDone"]) | null;
             error: components["schemas"]["ErrorBody"] | null;
             question: components["schemas"]["OperationQuestionView"] | null;
+        };
+        /**
+         * OptionalComponent
+         * @description An optional built-in (`catalog.OptionalComponentEntry`): named in a
+         *     session, its package is imported; `unavailable` says why the repository's
+         *     code cannot (its extra is not installed), else `entry` is its catalog entry.
+         */
+        OptionalComponent: {
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Group */
+            group: string;
+            /** Summary */
+            summary: string;
+            /** Module */
+            module: string;
+            /** Extra */
+            extra: string;
+            /** Unavailable */
+            unavailable: string | null;
+            entry: components["schemas"]["Component"] | null;
         };
         /**
          * OutsideCampaignsView
@@ -6999,6 +7045,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Component"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_optional_components_api_v1_catalog_optional_components_get: {
+        parameters: {
+            query?: {
+                session_type?: "training" | "analysis";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OptionalComponent"][];
                 };
             };
             /** @description an error, in the one shape */

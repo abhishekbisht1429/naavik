@@ -431,3 +431,32 @@ test("the session edited as YAML becomes the edit's overrides", async () => {
   expect(asked.yaml).toContain("lr: 1.0e-3");
   expect(asked.edit.base_file).toBe(FILE);
 });
+
+test("optional built-ins are offered where installed, shown greyed where not, and other session types' components are told", async () => {
+  const datasets = "naavik.components.builtin.datasets";
+  const optional = [
+    { name: "cifar10", kind: "resource", group: "resources", summary: "CIFAR-10 images", module: datasets, extra: "vision", unavailable: null,
+      entry: { ...CATALOG[0], name: "cifar10", origin: "framework", group: "resources", summary: "CIFAR-10 images", config_schema: { type: "object" } } },
+    { name: "imagenet", kind: "resource", group: "resources", summary: "ImageNet folders", module: datasets, extra: "vision", entry: null,
+      unavailable: `${datasets} cannot be imported here (No module named 'torchvision'); pip install naavik[vision]` },
+  ];
+  const answer = wired((url) => (url.pathname === "/api/v1/catalog/optional-components" ? json(optional) : undefined));
+  renderAt(`/configs/${FILE}`, (url, sent) =>
+    url.pathname === "/api/v1/catalog/components" && url.searchParams.get("session_type") === "analysis"
+      ? json([...WIRED_CATALOG, { ...CATALOG[0], origin: "project", name: "probe_metric", group: "resources" }])
+      : answer(url, sent));
+  const add = await screen.findByRole("button", { name: "Add component" });
+  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(add);
+  const dialog = await screen.findByRole("dialog");
+  // The project's: one of its components is for analysis sessions, so not offered in this training one.
+  expect((await within(dialog).findByLabelText("Components of the other session type")).textContent)
+    .toBe("1 project component is for analysis sessions only, so not offered here: probe_metric");
+  fireEvent.click(within(dialog).getByText("Naavik"));
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Resources" }));
+  // Installed: offered as any built-in. Not installed: shown, not offered, saying what to install.
+  expect(await within(dialog).findByRole("button", { name: "cifar10" })).toBeTruthy();
+  const greyed = within(dialog).getByLabelText("imagenet (needs naavik[vision])");
+  expect(greyed.getAttribute("aria-disabled")).toBe("true");
+  expect(within(dialog).queryByRole("button", { name: /imagenet/ })).toBeNull();
+});

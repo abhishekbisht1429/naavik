@@ -105,6 +105,8 @@ function Editor({
           <Group mb="xs">
             <AddComponent
               catalog={[...catalog.components.values()]}
+              unavailable={catalog.unavailable}
+              elsewhere={catalog.elsewhere}
               components={current.components}
               session={current.session}
               onAdd={(path) => {

@@ -10,6 +10,7 @@ import { type ConfigNode, nodeAt, type Path, scalarOf, type Schema } from "./ses
 
 export type CatalogComponent = Model<"Component">;
 export type Role = Model<"Role">;
+export type OptionalComponent = Model<"OptionalComponent">;
 
 export interface Catalog {
   /** By registered name. */
@@ -20,6 +21,11 @@ export interface Catalog {
    * known yet). Asked with the keys of the session drawn, an edit's included: the fields saying how long it
    * runs are offered while that session has none of them. */
   sessionConfigOf: (written: Set<string>) => Schema | undefined;
+  /** The optional built-ins the repository's environment cannot import (their extra is not installed); those
+   * it can are in `components`, as naming one registers it. */
+  unavailable?: OptionalComponent[];
+  /** The project's components registered only for the other session type: told, as they are not offered. */
+  elsewhere?: { sessionType: string; names: string[] } | null;
 }
 
 const TYPES = { str: "string", int: "integer", float: "number", bool: "boolean", null: "null" } as const;
@@ -68,14 +74,26 @@ export function useCatalog(session: ConfigNode) {
   const components = useDomain("/api/v1/catalog/components", init, { staleTime: 60_000 });
   const roles = useDomain("/api/v1/catalog/roles", init, { staleTime: 60_000 });
   const described = useDomain("/api/v1/session-config", {}, { staleTime: Infinity });
+  const kind = sessionType ?? "training";
+  const other = kind === "training" ? "analysis" : "training";
+  // naavik's own: the same while the bridge runs.
+  const optional = useDomain("/api/v1/catalog/optional-components", { params: { query: { session_type: kind } } },
+    { staleTime: Infinity });
+  const otherType = useDomain("/api/v1/catalog/components",
+    { params: { query: { ...init.params.query, session_type: other } } }, { staleTime: 60_000 });
   const catalog = useMemo<Catalog>(() => {
     const byName = new Map((components.data ?? []).map((component) => [component.name, component]));
+    for (const item of optional.data ?? []) if (item.entry && !byName.has(item.name)) byName.set(item.name, item.entry);
+    const elsewhere = (otherType.data ?? []).filter((component) => component.origin === "project" && !byName.has(component.name))
+      .map((component) => component.name);
     return {
       components: byName,
       roles: roles.data ?? [],
       schemaOf: (component) => byName.get(component)?.config_schema as Schema | undefined,
       sessionConfigOf: (written) => described.data ? sessionConfigSchema(described.data, written) : undefined,
+      unavailable: (optional.data ?? []).filter((item) => item.unavailable !== null),
+      elsewhere: elsewhere.length ? { sessionType: other, names: elsewhere } : null,
     };
-  }, [components.data, roles.data, described.data]);
+  }, [components.data, roles.data, described.data, optional.data, otherType.data, other]);
   return { catalog, error: components.error ?? roles.error };
 }

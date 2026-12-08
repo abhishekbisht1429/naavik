@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from naavik.components.catalog import ComponentEntry, EventTypeEntry, RoleEntry
+from naavik.components.catalog import ComponentEntry, EventTypeEntry, OptionalComponentEntry, RoleEntry
 from naavik.session.config import TRAINING_SESSION_TYPE
 
 #: Seconds a question's process may take (importing a project's code).
@@ -96,6 +96,34 @@ def read_catalog(repository: str | os.PathLike, *, session_type: str = TRAINING_
     return _asked(repository, "catalog", {"session_type": session_type,
                                           "components_package": components_package},
                   timeout, "the catalog", CatalogError, CatalogTimeout, decoded)
+
+
+#: Session type -> the optional built-ins, as a process of its own read them.
+_optional: dict[str, tuple[OptionalComponentEntry, ...]] = {}
+
+
+def read_optional_catalog(repository: str | os.PathLike, *, session_type: str = TRAINING_SESSION_TYPE,
+                          timeout: float = DEFAULT_TIMEOUT) -> tuple[OptionalComponentEntry, ...]:
+    """The optional built-ins for `session_type`, each with whether its
+    package imports in `repository`'s environment
+    (`catalog.optional_component_catalog`), read in a process of its own
+    (their packages stay out of this one and out of the components
+    processes) and kept: they are naavik's own, changed only by installing
+    it again. CatalogError when it cannot be read, CatalogTimeout when it
+    took over `timeout` s."""
+    with _lock:
+        kept = _optional.get(session_type)
+    if kept is not None:
+        return kept
+    written = _ask_in_process(Path(repository).resolve(), json.dumps({"question": "optional_catalog",
+                                                                      "session_type": session_type}),
+                              timeout, "the optional components", CatalogError, CatalogTimeout)
+    if "error" in written:
+        raise CatalogError(written["error"])
+    found = tuple(OptionalComponentEntry.from_json(item) for item in written["answer"])
+    with _lock:
+        _optional[session_type] = found
+    return found
 
 
 def plan_execution_graph(repository: str | os.PathLike, config: Mapping, *,

@@ -178,6 +178,59 @@ class EventTypeEntry:
         return cls(**data)
 
 
+@dataclass(frozen=True)
+class OptionalComponentEntry:
+    """An optional built-in (`naavik.components.optional`): what it is, read
+    without importing it, and whether its package imports here, as naming
+    it in a session would import it (`unavailable`: why not; None: it does,
+    and `entry` is its full catalog entry)."""
+
+    name: str
+    kind: str
+    group: str
+    summary: str
+    #: The package registering it.
+    module: str
+    #: naavik's extra that installs what it needs (`naavik[<extra>]`).
+    extra: str
+    unavailable: str | None
+    entry: ComponentEntry | None = None
+
+    def as_json(self) -> dict[str, Any]:
+        return {**{key: value for key, value in vars(self).items() if key != "entry"},
+                "entry": None if self.entry is None else self.entry.as_json()}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "OptionalComponentEntry":
+        entry = data.get("entry")
+        return cls(**{**data, "entry": None if entry is None else ComponentEntry.from_json(entry)})
+
+
+def optional_component_catalog(session_type: str = TRAINING_SESSION_TYPE) -> list[OptionalComponentEntry]:
+    """Every optional built-in, by name, each with whether a session of
+    `session_type` can name it here: its package is imported to know (as
+    naming one would), so the available ones have their full entry."""
+    from naavik.components.optional import (
+        OPTIONAL_COMPONENT_DESCRIPTIONS,
+        OPTIONAL_COMPONENTS,
+        load_optional_component,
+        optional_load_failure,
+    )
+
+    registry = component_registry(_checked(session_type))
+    found = []
+    for name in sorted(OPTIONAL_COMPONENTS):
+        package, described = OPTIONAL_COMPONENTS[name], OPTIONAL_COMPONENT_DESCRIPTIONS[name]
+        imported = load_optional_component(name)
+        entry = component_entry(name, session_type) if imported and name in registry else None
+        unavailable = None if imported else (
+            f"{package.module} cannot be imported here ({optional_load_failure(name)}); "
+            f"pip install naavik[{package.extra}]")
+        found.append(OptionalComponentEntry(name, described.kind, described.group, described.summary,
+                                            package.module, package.extra, unavailable, entry))
+    return found
+
+
 def component_catalog(session_type: str = TRAINING_SESSION_TYPE) -> list[ComponentEntry]:
     """Every component name registered for `session_type`, by name."""
     registry = component_registry(_checked(session_type))

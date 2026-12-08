@@ -2882,6 +2882,58 @@
         }
       }
     },
+    "/api/v1/catalog/optional-components": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "List Optional Components",
+        "description": "Every optional built-in, with whether the repository's environment\ncan import its package (`isolated_project.read_optional_catalog`).",
+        "operationId": "list_optional_components_api_v1_catalog_optional_components_get",
+        "parameters": [
+          {
+            "name": "session_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "training",
+                "analysis"
+              ],
+              "type": "string",
+              "default": "training",
+              "title": "Session Type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OptionalComponent"
+                  },
+                  "title": "Response List Optional Components Api V1 Catalog Optional Components Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/catalog/roles": {
       "get": {
         "tags": [
@@ -11170,6 +11222,17 @@
           "saveable": {
             "type": "boolean",
             "title": "Saveable"
+          },
+          "components_package": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Components Package"
           }
         },
         "type": "object",
@@ -11177,7 +11240,8 @@
           "path",
           "field_problems",
           "problems",
-          "saveable"
+          "saveable",
+          "components_package"
         ],
         "title": "NewSessionPlanView",
         "description": "Whether a new session file can be written (`new_files.NewSessionPlan`):\nwhere it goes, and each problem on the field it is about (`name`,\n`campaign`, `session_type`, `session_config.<field>`) or on none."
@@ -11464,6 +11528,68 @@
         ],
         "title": "OperationView",
         "description": "An operation (`naavik.bridge.operations.Operation`)."
+      },
+      "OptionalComponent": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "module": {
+            "type": "string",
+            "title": "Module"
+          },
+          "extra": {
+            "type": "string",
+            "title": "Extra"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Component"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "group",
+          "summary",
+          "module",
+          "extra",
+          "unavailable",
+          "entry"
+        ],
+        "title": "OptionalComponent",
+        "description": "An optional built-in (`catalog.OptionalComponentEntry`): named in a\nsession, its package is imported; `unavailable` says why the repository's\ncode cannot (its extra is not installed), else `entry` is its catalog entry."
       },
       "OutsideCampaignsView": {
         "properties": {
