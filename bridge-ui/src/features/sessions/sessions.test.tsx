@@ -70,7 +70,7 @@ function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | und
       </QueryClientProvider>
     </MantineProvider>,
   );
-  return { router, sent: bridge.sent };
+  return { router, sent: bridge.sent, asked: bridge.asked };
 }
 
 /** A campaign whose folder is `configs`: the sessions of FILES are its. */
@@ -199,10 +199,10 @@ test("a campaign's sessions are a week's at first; Load older shows the rest, an
   expect(within(list).queryByRole("button", { name: /Load older/ })).toBeNull();
 });
 
-test("a session's card lists its components, the shared files it includes, and the missions running it", async () => {
+test("a session's card shows the shared files it includes and the missions running it, not its components", async () => {
   const small = "configs/vit/small.yaml";
   const answer = repository(FILES);
-  const { router } = renderAt("/campaigns/vit", (url, sent) => {
+  const { router, asked } = renderAt("/campaigns/vit", (url, sent) => {
     if (url.pathname === "/api/v1/config-graph") return json({ files: FILES, problems: [], references: [
       { source: small, target: "configs/shared-components/optim.yaml", relation: "includes", at: ["includes", 0] },
       { source: small, target: "shared-components/data.yaml", relation: "includes", at: ["includes", 1] },
@@ -215,9 +215,9 @@ test("a session's card lists its components, the shared files it includes, and t
   });
   const window = await openSessions();
   const card = await within(window).findByLabelText(`Session ${small}`);
-  const listed = await within(card).findByLabelText("Its components");
-  expect(within(listed).getByRole("link", { name: /^optimizer/ }).getAttribute("href")).toBe(`/sessions/${small}?focus=optimizer`);
   const uses = within(card).getByLabelText("Shared files it includes");
+  expect(within(card).queryByLabelText("Its components")).toBeNull();
+  expect(asked.some((url) => url.pathname === `/api/v1/configs/${small}`)).toBe(false);
   expect(within(uses).getByText("optim · campaign")).toBeTruthy();
   expect(within(uses).getByText("data · global")).toBeTruthy();
   fireEvent.click(within(card).getByRole("button", { name: "Show missions (1)" }));

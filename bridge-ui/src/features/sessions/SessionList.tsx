@@ -13,7 +13,6 @@ import { useDomain, useDomainChange } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { LoadOlder, useRecent } from "../../ui/recent";
 import { type Campaign, lengthLabel, type Reference } from "../campaigns/campaigns";
-import { useComponentsPackage, useProjectCatalog } from "../components/projectCatalog";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { SessionCard } from "./SessionCard";
 import { type ConfigFile, countsByType, sessionFolders, typeLabel } from "./sessions";
@@ -107,14 +106,9 @@ export function NewSession({ campaign, types, sessionType, onClose }: {
 }
 
 /** The sessions among `files` (a campaign's), with New session for `campaign`. */
-/** The cards side by side, as many as fit the width. */
-const CARD_GRID = { display: "grid", gap: "var(--mantine-spacing-sm)", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 320px), 1fr))" } as const;
-
 export function SessionList({ files, references, campaign }: { files: ConfigFile[]; references: Reference[]; campaign: Campaign }) {
   const types = useDomain("/api/v1/session-types", {}, { staleTime: Infinity });
   const pins = usePinnedFiles();
-  const [componentsPackage] = useComponentsPackage();
-  const { components } = useProjectCatalog(componentsPackage);
   const [sessionType, setSessionType] = useState("training");
   const [filter, setFilter] = useState("");
   const [creating, setCreating] = useState(false);
@@ -128,7 +122,7 @@ export function SessionList({ files, references, campaign }: { files: ConfigFile
     .flatMap(({ sessions }) => sessions);
   const folders = sessionFolders(matching.filter((file) => !pins.isPinned(file.path)), sessionType, filter);
   const card = (session: ConfigFile) => (
-    <SessionCard key={session.path} session={session} references={references} campaign={campaign} catalog={components}
+    <SessionCard key={session.path} session={session} references={references} campaign={campaign}
       pin={<PinFile path={session.path} pins={pins} />} />
   );
   return (
@@ -157,7 +151,7 @@ export function SessionList({ files, references, campaign }: { files: ConfigFile
           {pinned.length > 0 && (
             <Stack gap={6}>
               <Text size="xs" fw={700} c="dimmed" tt="uppercase">Pinned</Text>
-              <div style={CARD_GRID}>{pinned.map(card)}</div>
+              <Stack gap="xs">{pinned.map(card)}</Stack>
             </Stack>
           )}
           {folders.map(({ folder, sessions }) => (
@@ -165,7 +159,7 @@ export function SessionList({ files, references, campaign }: { files: ConfigFile
               <Text size="xs" fw={700} c="dimmed" ff="monospace">
                 {folder.startsWith(`${campaign.folder}/`) ? folder.slice(campaign.folder.length + 1) : folder}/
               </Text>
-              <div style={CARD_GRID}>{sessions.map(card)}</div>
+              <Stack gap="xs">{sessions.map(card)}</Stack>
             </Stack>
           ))}
           {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}

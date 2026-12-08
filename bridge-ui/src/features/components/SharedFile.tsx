@@ -2,11 +2,12 @@
  * defines (each opening the file's canvas at it), what can be done with it, and, asked for, the
  * sessions and missions that use it. */
 
-import { Box, Button, Group, Paper, Stack, Text } from "@mantine/core";
+import { Box, Button, Group, Stack, Text } from "@mantine/core";
 import { type ReactNode, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
 import { AnchorLink } from "../../ui/links";
+import { ListCard } from "../../ui/ListCard";
 import { CATEGORY_COLOURS } from "../../ui/theme";
 import type { CatalogComponent } from "../configs/catalog";
 import { originFiles } from "../sessions/canvas";
@@ -32,7 +33,7 @@ export function fileName(path: string): string {
 }
 
 /** How many of a file's components a card lists before "Show more". */
-export const LISTED_COMPONENTS = 5;
+export const LISTED_COMPONENTS = 6;
 
 /** One component of a file, as a card lists it: its instance, its class, its category. */
 export interface ListedComponent {
@@ -45,12 +46,13 @@ export interface ListedComponent {
 }
 
 /** A file's components, LISTED_COMPONENTS at a time: a row each (its category's colour, its name,
- * its component class), opening it. */
+ * its component class), opening it; in columns where the card is wide. */
 export function ComponentList({ items }: { items: ListedComponent[] }) {
   const [all, setAll] = useState(false);
   const shown = all ? items : items.slice(0, LISTED_COMPONENTS);
   return (
     <Stack gap={0} aria-label="Its components">
+      <div style={{ display: "grid", columnGap: "var(--mantine-spacing-lg)", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 240px), 280px))" }}>
       {shown.map((item) => (
         <AnchorLink key={item.instance} {...(item.link as { to: "/sessions/$"; params: { _splat: string } })}
           underline="never" c="var(--mantine-color-text)" className="component-row"
@@ -66,6 +68,7 @@ export function ComponentList({ items }: { items: ListedComponent[] }) {
           </Group>
         </AnchorLink>
       ))}
+      </div>
       {items.length > LISTED_COMPONENTS && (
         <Button size="compact-xs" variant="subtle" w="fit-content" mt={2} aria-expanded={all} onClick={() => setAll((open) => !open)}>
           {all ? "Hide" : `Show more (${items.length - LISTED_COMPONENTS})`}
@@ -82,7 +85,7 @@ export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
   catalog?: Map<string, CatalogComponent>;
   /** Shown only when the path or one of its components holds it (any case). */
   filter?: string;
-  /** What can be done with the file, in the card's foot. */
+  /** What can be done with the file, with its other actions. */
   action?: ReactNode;
   /** Its pin, before its name. */
   pin?: ReactNode;
@@ -103,8 +106,8 @@ export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
   if (needle && !matches(path) && !components.some((item) => matches(item.instance) || matches(item.component) || matches(item.category)))
     return null;
   return (
-    <Paper withBorder p="sm" radius="md" aria-label={`Shared file ${path}`} style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
-      <Stack gap={8} style={{ flex: 1 }}>
+    <ListCard label={`Shared file ${path}`}
+      head={(
         <Group gap={6} wrap="nowrap" align="flex-start">
           {pin}
           <Stack gap={0} style={{ minWidth: 0 }}>
@@ -112,12 +115,9 @@ export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
             <Text size="xs" c="dimmed" ff="monospace" truncate title={path}>{path}</Text>
           </Stack>
         </Group>
-        {view.error && <Text size="xs" c="red">Could not read it: {String((view.error as { message?: string }).message ?? view.error)}</Text>}
-        {view.isLoading && <Text size="xs" c="dimmed">Loading</Text>}
-        {view.data && components.length === 0 && <Text size="xs" c="dimmed">Defines no component</Text>}
-        {components.length > 0 && <ComponentList items={components} />}
-        <Group justify="space-between" gap={4} wrap="nowrap" mt="auto" pt={6}
-          style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
+      )}
+      actions={(
+        <>
           {users.length === 0
             ? <Text size="xs" c="dimmed">Unused</Text>
             : (
@@ -126,13 +126,17 @@ export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
               </Button>
             )}
           {action}
-        </Group>
-        {usage && (
-          <Stack gap={0} aria-label="Its usage">
-            {users.map((user) => <UserLink key={user.path} user={user} />)}
-          </Stack>
-        )}
-      </Stack>
-    </Paper>
+        </>
+      )}
+      below={usage && (
+        <Stack gap={0} aria-label="Its usage">
+          {users.map((user) => <UserLink key={user.path} user={user} />)}
+        </Stack>
+      )}>
+      {view.error && <Text size="xs" c="red">Could not read it: {String((view.error as { message?: string }).message ?? view.error)}</Text>}
+      {view.isLoading && <Text size="xs" c="dimmed">Loading</Text>}
+      {view.data && components.length === 0 && <Text size="xs" c="dimmed">Defines no component</Text>}
+      {components.length > 0 && <ComponentList items={components} />}
+    </ListCard>
   );
 }

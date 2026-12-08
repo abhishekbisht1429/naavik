@@ -270,7 +270,7 @@ test("a campaign's shared file is shared globally once its plan is reviewed, wit
   expect(within(global).getByRole("button", { name: "Bring into campaign vit" })).toBeTruthy();
 });
 
-test("a shared file card lists five of its components, the rest on Show more", async () => {
+test("a shared file card lists six of its components, the rest on Show more", async () => {
   const path = "campaigns/vit/shared-components/optimizer.yaml";
   const names = ["a", "b", "c", "d", "e", "f", "g"];
   const answer = repository();
@@ -281,9 +281,9 @@ test("a shared file card lists five of its components, the rest on Show more", a
     : answer(url, request));
   const card = await screen.findByLabelText(`Shared file ${path}`);
   const listed = await within(card).findByLabelText("Its components");
-  expect(within(listed).getAllByRole("link")).toHaveLength(5);
-  fireEvent.click(within(listed).getByRole("button", { name: "Show more (2)" }));
+  expect(within(listed).getAllByRole("link")).toHaveLength(6);
+  fireEvent.click(within(listed).getByRole("button", { name: "Show more (1)" }));
   expect(within(listed).getAllByRole("link")).toHaveLength(7);
   fireEvent.click(within(listed).getByRole("button", { name: "Hide" }));
-  expect(within(listed).getAllByRole("link")).toHaveLength(5);
+  expect(within(listed).getAllByRole("link")).toHaveLength(6);
 });

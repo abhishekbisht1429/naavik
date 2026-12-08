@@ -312,16 +312,15 @@ them). A campaign's page (`/campaigns/NAME`) has **Missions** (its mission
 files; **New mission** from one of its sessions, saved in its `missions/`),
 **Sessions** (a tab per type, filtered by name; **New session**, its
 length in iterations or epochs as the bridge describes a `session_config`;
-a card per session, by folder, pinned ones first: its name, which opens its
-canvas, when it was edited, its components (five, the rest on **Show
-more**), each opening the canvas at it, the shared files it includes (in
-the campaign or global), **Show missions**: those running it, and **New
-mission**),
+a list of cards, one per session, by folder, pinned ones first: its name,
+which opens its canvas, when it was edited, the shared files it includes
+(in the campaign or global), **Show missions**: those running it, and
+**New mission**),
 **Shared components** (two tabs: **This campaign** and **Global
 components**; a filter by name, component class or category, and **New
-shared component**, made in this campaign or globally; a card per file:
-its name, which opens the file's canvas, its components (five, the rest on
-**Show more**), each opening the canvas zoomed in on it, **Show usage**:
+shared component**, made in this campaign or globally; a list of cards,
+one per file: its name, which opens the file's canvas, its components (six,
+the rest on **Show more**), each opening the canvas zoomed in on it, **Show usage**:
 the sessions and missions using it, and **Share globally** or **Bring into
 campaign NAME**: the move planned first, with the files to move with it) and
 **Launches** (its launches). The open tab is in the address
