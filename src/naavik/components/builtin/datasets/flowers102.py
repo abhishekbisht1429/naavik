@@ -12,6 +12,7 @@ from naavik.components.builtin.datasets.base import (
     missing_files,
 )
 from naavik.data import DataRequirement
+from naavik.components.optional import SCIPY, TORCHVISION
 
 
 @dataclass
@@ -23,6 +24,8 @@ class Flowers102Config(TorchvisionDatasetConfig):
 class Flowers102(TorchvisionDataset):
     """Oxford Flowers-102: 102 flower classes (1020 train, 1020 val, 6149
     test). Reading it needs scipy."""
+
+    optional_distributions = (TORCHVISION, SCIPY)
 
     config_schema = Flowers102Config
 

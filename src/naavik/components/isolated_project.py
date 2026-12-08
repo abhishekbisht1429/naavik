@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from naavik.components.catalog import ComponentEntry, EventTypeEntry, RoleEntry
+from naavik.components.catalog import ComponentEntry, EventTypeEntry, OptionalComponentEntry, RoleEntry
 from naavik.session.config import TRAINING_SESSION_TYPE
 
 #: Seconds a question's process may take (importing a project's code).
@@ -98,6 +98,34 @@ def read_catalog(repository: str | os.PathLike, *, session_type: str = TRAINING_
                   timeout, "the catalog", CatalogError, CatalogTimeout, decoded)
 
 
+#: Session type -> the optional built-ins, as a process of its own read them.
+_optional: dict[str, tuple[OptionalComponentEntry, ...]] = {}
+
+
+def read_optional_catalog(repository: str | os.PathLike, *, session_type: str = TRAINING_SESSION_TYPE,
+                          timeout: float = DEFAULT_TIMEOUT) -> tuple[OptionalComponentEntry, ...]:
+    """The optional built-ins for `session_type`, each with whether its
+    package imports in `repository`'s environment
+    (`catalog.optional_component_catalog`), read in a process of its own
+    (their packages stay out of this one and out of the components
+    processes) and kept: they are naavik's own, changed only by installing
+    it again. CatalogError when it cannot be read, CatalogTimeout when it
+    took over `timeout` s."""
+    with _lock:
+        kept = _optional.get(session_type)
+    if kept is not None:
+        return kept
+    written = _ask_in_process(Path(repository).resolve(), json.dumps({"question": "optional_catalog",
+                                                                      "session_type": session_type}),
+                              timeout, "the optional components", CatalogError, CatalogTimeout)
+    if "error" in written:
+        raise CatalogError(written["error"])
+    found = tuple(OptionalComponentEntry.from_json(item) for item in written["answer"])
+    with _lock:
+        _optional[session_type] = found
+    return found
+
+
 def plan_execution_graph(repository: str | os.PathLike, config: Mapping, *,
                          session_type: str | None = None, keep_invalid_components: bool = False,
                          preview_imports: bool = False,
@@ -145,8 +173,9 @@ def check_component(repository: str | os.PathLike, component: str, values: Mappi
                   timeout, "the component's check", ProjectCodeError, ProjectCodeTimeout, tuple)
 
 
-#: (repository, question and arguments) -> (code state, answer) of the last ask.
-_latest: dict[tuple, tuple[str, Any]] = {}
+#: (repository, question and arguments) -> (code state, what the processes answering it
+#: imported with its stamps, answer) of the last ask.
+_latest: dict[tuple, tuple[str, dict, Any]] = {}
 _lock = threading.Lock()
 
 
@@ -154,8 +183,11 @@ def _asked(repository, question: str, arguments: dict, timeout: float, what: str
            failed: type[ProjectCodeError], too_long: type[ProjectCodeTimeout],
            decoded: Callable[[Any], Any]) -> Any:
     """The answer to `question`, `decoded` (kept while the code is
-    unchanged); raises `failed`, `too_long`, or PlanError for a refusal
-    (neither kept)."""
+    unchanged: git's view of it, and every file and folder the processes
+    answering it imported, so a module added where git ignores it counts);
+    raises `failed`, `too_long`, or PlanError for a refusal (neither kept)."""
+    from naavik.component_services import services_for
+    from naavik.file_stamps import changed
     from naavik.launcher.errors import PlanError, Problem
 
     repository = Path(repository).resolve()
@@ -164,8 +196,8 @@ def _asked(repository, question: str, arguments: dict, timeout: float, what: str
     state = _code_state(repository)
     with _lock:
         kept = _latest.get(key)
-    if kept is not None and state is not None and kept[0] == state:
-        return kept[1]
+    if kept is not None and state is not None and kept[0] == state and not changed(kept[1]):
+        return kept[2]
     if state is None:
         written = _ask_in_process(repository, given, timeout, what, failed, too_long)
     else:
@@ -176,8 +208,9 @@ def _asked(repository, question: str, arguments: dict, timeout: float, what: str
         raise PlanError([Problem(written["refused"])])
     answer = decoded(written["answer"])
     if state is not None:
+        imported = services_for(repository).imported_files(json.loads(given))
         with _lock:
-            _latest[key] = (state, answer)
+            _latest[key] = (state, imported, answer)
     return answer
 
 
@@ -221,12 +254,9 @@ def _too_long(what: str, repository: Path, timeout: float) -> str:
 
 def _ask_in_process(repository: Path, given: str, timeout: float, what: str,
                     failed: type[ProjectCodeError], too_long: type[ProjectCodeTimeout]) -> dict:
-    import naavik
+    from naavik.component_services.processes import project_environment
 
-    framework = os.path.dirname(os.path.dirname(naavik.__file__))
-    # It reads the repository and writes nothing there (no `__pycache__`).
-    environment = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": os.pathsep.join(
-        filter(None, [framework, os.environ.get("PYTHONPATH")]))}
+    environment = project_environment(repository)
     with tempfile.TemporaryDirectory(prefix="naavik-project-") as folder:
         question, answer = Path(folder) / "input.json", Path(folder) / "output.json"
         question.write_text(given)

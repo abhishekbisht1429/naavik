@@ -288,7 +288,14 @@ Without `campaign`, a file goes in the default campaign, `scratch`, made
 (with its `campaign.yaml`) when first used; any other campaign must exist.
 An existing file is never replaced, `may_write(file)` is asked for every
 file before any is written, and a refusal writes nothing. The control
-room's **New session** uses `new_session_file`.
+room's **New session** uses `new_session_file`, and checks the session as
+it is typed with `plan_new_session`: each problem shows on its field (a name
+taken, a seed that is not a number, a components package the project's code
+cannot import), and Create waits for a check with none. A components
+package typed as a folder or `.py` file is written as the dotted name the
+project's code imports it by (`components_package_for`: under the first of
+`code.python_paths` holding it, else the repository root), and the form
+says so.
 
 ## In the control room
 

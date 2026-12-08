@@ -25,6 +25,7 @@ from naavik.components import (
     requires_resource,
     step,
 )
+from naavik.components.optional import TORCHVISION
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -65,6 +66,8 @@ class NormalizeImages(Step):
     A list of view batches (``transform: views``) becomes a list of
     normalized ones.
     """
+
+    optional_distributions = (TORCHVISION,)
 
     config_schema = NormalizeImagesConfig
 

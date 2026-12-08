@@ -1,4 +1,5 @@
 import importlib
+import os
 import pickle
 import pkgutil
 import sys
@@ -156,18 +157,52 @@ class CaptureInitMeta(ABCMeta):
 
 
 def import_all_modules(package_name: str) -> None:
-    package = importlib.import_module(package_name)
+    """Import `package_name` and every module below it (subfolders that are
+    packages, depth first), except the framework's optional packages
+    (`naavik.components.optional`): those are imported when a session names
+    one of their components, or when named here themselves."""
+    from naavik.components.optional import OPTIONAL_COMPONENTS
 
+    package = importlib.import_module(package_name)
     if not hasattr(package, "__path__"):
         return
+    optional = {found.module for found in OPTIONAL_COMPONENTS.values()} - {package.__name__}
+    _import_below(package, optional)
 
-    prefix = package.__name__ + "."
 
-    for module_info in pkgutil.walk_packages(
-        package.__path__,
-        prefix=prefix,
-    ):
-        importlib.import_module(module_info.name)
+class SkippedModulesWarning(UserWarning):
+    """A folder below a walked package holds Python files but is no package
+    (no `__init__.py`), so `import_all_modules` imports none of them."""
+
+
+def _import_below(package, skipped: set[str]) -> None:
+    for module_info in pkgutil.iter_modules(package.__path__, prefix=package.__name__ + "."):
+        if module_info.name in skipped:
+            continue
+        module = importlib.import_module(module_info.name)
+        if module_info.ispkg:
+            _import_below(module, skipped)
+    for folder in _folders_not_packages(package.__path__):
+        warnings.warn(f"{folder} holds Python files but no __init__.py, so walking {package.__name__} imports "
+                      f"none of them (nor registers their components); add an __init__.py to import them",
+                      SkippedModulesWarning, stacklevel=2)
+
+
+def _folders_not_packages(paths) -> list[str]:
+    """The folders directly in `paths` that hold a `.py` file (at any depth)
+    but no `__init__.py`."""
+    found = []
+    for path in paths:
+        try:
+            entries = sorted(os.scandir(path), key=lambda entry: entry.name)
+        except OSError:
+            continue
+        for entry in entries:
+            if (entry.is_dir() and entry.name.isidentifier() and not entry.name.startswith(("_", "."))
+                    and not os.path.exists(os.path.join(entry.path, "__init__.py"))
+                    and any(file.endswith(".py") for _, _, files in os.walk(entry.path) for file in files)):
+                found.append(entry.path)
+    return found
 
 
 def format_execution_time(nanos: int) -> str:

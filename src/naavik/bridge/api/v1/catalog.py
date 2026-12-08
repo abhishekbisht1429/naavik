@@ -4,11 +4,13 @@ reads it in a separate process: project code never runs in the bridge)."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from naavik.bridge.api.v1.routing import FromDomain, domain_route, repository_catalog
+from naavik.components.catalog import SESSION_TYPES
+from naavik.session.config import TRAINING_SESSION_TYPE
 
 router = APIRouter(tags=["catalog"])
 
@@ -53,6 +55,22 @@ class Component(FromDomain):
     source_file: str | None = None
 
 
+class OptionalComponent(FromDomain):
+    """An optional built-in (`catalog.OptionalComponentEntry`): named in a
+    session, its package is imported; `unavailable` says why the repository's
+    code cannot (its extra is not installed), else `entry` is its catalog entry."""
+
+    name: str
+    kind: str
+    group: str
+    summary: str
+    #: The package registering it, and naavik's extra installing what it needs.
+    module: str
+    extra: str
+    unavailable: str | None
+    entry: Component | None
+
+
 class Role(FromDomain):
     """A declared role (`catalog.RoleEntry`)."""
 
@@ -86,6 +104,15 @@ def list_components(catalog=Depends(repository_catalog)):
 def component(name: str, catalog=Depends(repository_catalog)):
     """One component; 404 when none is registered by that name."""
     return catalog.component(name)
+
+
+@domain_route(router, "/catalog/optional-components", list[OptionalComponent])
+def list_optional_components(request: Request, session_type: Literal[SESSION_TYPES] = TRAINING_SESSION_TYPE):
+    """Every optional built-in, with whether the repository's environment
+    can import its package (`isolated_project.read_optional_catalog`)."""
+    from naavik.components.isolated_project import read_optional_catalog
+
+    return read_optional_catalog(request.app.state.settings.repository, session_type=session_type)
 
 
 @domain_route(router, "/catalog/roles", list[Role])

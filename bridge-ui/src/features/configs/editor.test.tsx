@@ -227,20 +227,50 @@ test("an edit the compiler refuses lists where, each opening its place", async (
   expect(await within(screen.getByLabelText("Form")).findByLabelText("optimizer.mode")).toBeTruthy();
 });
 
-test("an edit is saved as a new session file", async () => {
-  const { sent } = renderAt(`/configs/${FILE}`, (url, request) =>
-    url.pathname === "/api/v1/configs" && request.method === "POST" ? json({ path: "configs/base-edited.yaml", sha256: "n" }, 201) : resolving()(url, request),
-  );
+/** Changes optimizer.lr to 0.5 and waits until the edit can be saved. */
+async function editedAndReady() {
   const form = await openOptimizer();
   fireEvent.change(await within(form).findByLabelText("optimizer.lr"), { target: { value: "0.5" } });
   const changes = screen.getByLabelText("Changes");
   await within(changes).findByText("optimizer.lr = 0.5 (float)");
   await waitFor(() => expect((within(changes).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(within(changes).getByRole("button", { name: "Save" }));
+  return changes;
+}
+
+type SaveBody = { target: string; expected_sha256: string | null; edit: { overrides: unknown[] } };
+
+test("an edit is saved as a copy, and saving the copy again replaces it", async () => {
+  let saves = 0;
+  const { sent } = renderAt(`/configs/${FILE}`, (url, request) =>
+    url.pathname === "/api/v1/configs" && request.method === "POST"
+      ? json({ path: "configs/base-edited.yaml", sha256: `copy-${++saves}` }, 201) : resolving()(url, request),
+  );
+  const changes = await editedAndReady();
+  fireEvent.click(within(changes).getByRole("button", { name: "Save copy" }));
   expect(await within(changes).findByRole("link", { name: "configs/base-edited.yaml" })).toBeTruthy();
-  const saved = posted(sent, "/api/v1/configs")[0]?.body as { target: string; edit: { overrides: unknown[] } };
-  expect(saved.target).toBe("configs/base-edited.yaml");
-  expect(saved.edit.overrides).toEqual([{ path: "optimizer.lr", value: { text: "0.5", tag: "float" } }]);
+  fireEvent.click(within(changes).getByRole("button", { name: "Save copy" }));
+  await waitFor(() => expect(posted(sent, "/api/v1/configs")).toHaveLength(2));
+  const [first, second] = posted(sent, "/api/v1/configs").map((request) => request.body as SaveBody) as [SaveBody, SaveBody];
+  expect(first.target).toBe("configs/base-edited.yaml");
+  expect(first.expected_sha256).toBeNull();
+  expect(first.edit.overrides).toEqual([{ path: "optimizer.lr", value: { text: "0.5", tag: "float" } }]);
+  // The copy as the first save wrote it: replaced, not refused as a file that exists.
+  expect(second.expected_sha256).toBe("copy-1");
+});
+
+test("an edit is saved into its own file, which is then read again with no edit left", async () => {
+  const { sent } = renderAt(`/configs/${FILE}`, (url, request) =>
+    url.pathname === "/api/v1/configs" && request.method === "POST" ? json({ path: FILE, sha256: "s9" }, 201) : resolving()(url, request),
+  );
+  const changes = await editedAndReady();
+  const reads = () => sent.filter((request) => request.method === "GET" && request.url.pathname === `/api/v1/configs/${FILE}`).length;
+  const before = reads();
+  fireEvent.click(within(changes).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  const saved = posted(sent, "/api/v1/configs")[0]?.body as SaveBody;
+  expect(saved.target).toBe(FILE);
+  expect(saved.expected_sha256).toBe("s1");
+  expect(await within(changes).findByText("none yet: the base as it is")).toBeTruthy();
 });
 
 test("a base that changed since it was opened is read again, the edit kept", async () => {
@@ -400,4 +430,33 @@ test("the session edited as YAML becomes the edit's overrides", async () => {
   const asked = posted(sent, "/api/v1/configs/overrides")[0]?.body as { yaml: string; edit: { base_file: string } };
   expect(asked.yaml).toContain("lr: 1.0e-3");
   expect(asked.edit.base_file).toBe(FILE);
+});
+
+test("optional built-ins are offered where installed, shown greyed where not, and other session types' components are told", async () => {
+  const datasets = "naavik.components.builtin.datasets";
+  const optional = [
+    { name: "cifar10", kind: "resource", group: "resources", summary: "CIFAR-10 images", module: datasets, extra: "vision", unavailable: null,
+      entry: { ...CATALOG[0], name: "cifar10", origin: "framework", group: "resources", summary: "CIFAR-10 images", config_schema: { type: "object" } } },
+    { name: "imagenet", kind: "resource", group: "resources", summary: "ImageNet folders", module: datasets, extra: "vision", entry: null,
+      unavailable: `${datasets} cannot be imported here (No module named 'torchvision'); pip install naavik[vision]` },
+  ];
+  const answer = wired((url) => (url.pathname === "/api/v1/catalog/optional-components" ? json(optional) : undefined));
+  renderAt(`/configs/${FILE}`, (url, sent) =>
+    url.pathname === "/api/v1/catalog/components" && url.searchParams.get("session_type") === "analysis"
+      ? json([...WIRED_CATALOG, { ...CATALOG[0], origin: "project", name: "probe_metric", group: "resources" }])
+      : answer(url, sent));
+  const add = await screen.findByRole("button", { name: "Add component" });
+  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(add);
+  const dialog = await screen.findByRole("dialog");
+  // The project's: one of its components is for analysis sessions, so not offered in this training one.
+  expect((await within(dialog).findByLabelText("Components of the other session type")).textContent)
+    .toBe("1 project component is for analysis sessions only, so not offered here: probe_metric");
+  fireEvent.click(within(dialog).getByText("Naavik"));
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Resources" }));
+  // Installed: offered as any built-in. Not installed: shown, not offered, saying what to install.
+  expect(await within(dialog).findByRole("button", { name: "cifar10" })).toBeTruthy();
+  const greyed = within(dialog).getByLabelText("imagenet (needs naavik[vision])");
+  expect(greyed.getAttribute("aria-disabled")).toBe("true");
+  expect(within(dialog).queryByRole("button", { name: /imagenet/ })).toBeNull();
 });

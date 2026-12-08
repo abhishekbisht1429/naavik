@@ -291,7 +291,19 @@ def test_a_rank_plan_naming_an_unconfigured_component_is_reported(tmp_path):
 _DATASETS = "naavik.components.builtin.datasets"
 
 
-def test_binding_to_an_optional_dataset_that_was_not_imported(tmp_path):
+@pytest.fixture
+def without_torchvision(monkeypatch):
+    """As an environment without `naavik[vision]`: the datasets package not
+    imported yet, and importing torchvision fails (naming a dataset imports
+    its package, so only a failed import leaves it unregistered)."""
+    import sys
+
+    for module in [name for name in sys.modules if name == _DATASETS or name.startswith(_DATASETS + ".")]:
+        monkeypatch.delitem(sys.modules, module)
+    monkeypatch.setitem(sys.modules, "torchvision", None)
+
+
+def test_binding_to_an_optional_dataset_that_cannot_be_imported(tmp_path, without_torchvision):
     message = _error(
         ValueError,
         lambda: build_session(
@@ -306,19 +318,18 @@ def test_binding_to_an_optional_dataset_that_was_not_imported(tmp_path):
         "component"
     )
     assert (
-        f"'imagenet' is an optional built-in; it is registered only once "
-        f"{_DATASETS} is imported"
+        f"'imagenet' is an optional built-in of {_DATASETS}, which could "
+        "not be imported"
     ) in message
-    assert f"Add 'import {_DATASETS}'" in message
     assert "pip install naavik[vision]" in message
     assert "@resource('imagenet')" not in message
 
 
-def test_requiring_an_optional_dataset_that_was_not_imported(tmp_path):
+def test_requiring_an_optional_dataset_that_cannot_be_imported(tmp_path, without_torchvision):
     _consumer("cifar10")
 
     message = _error(RuntimeError, lambda: build_session(tmp_path, {"diag_consumer": {}}))
 
     assert message.startswith("unmet dependency! Resource 'cifar10'")
     assert "Required by: Step 'diag_consumer' (DiagConsumer)" in message
-    assert f"Add 'import {_DATASETS}'" in message
+    assert "pip install naavik[vision]" in message

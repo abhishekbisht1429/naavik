@@ -31,6 +31,7 @@ from torchvision.transforms import v2
 from naavik.components import Resource
 from naavik.components.importing import import_object
 from naavik.components.json_schema import ChoosesCode, Maximum, Minimum
+from naavik.components.optional import TORCHVISION
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -413,6 +414,8 @@ class TorchvisionDataset(Dataset, Resource):
     `_find_labels` defers `_build_source` to the first sample or length
     asked for.
     """
+
+    optional_distributions = (TORCHVISION,)
 
     config_schema: ClassVar[type[TorchvisionDatasetConfig]] = (
         TorchvisionDatasetConfig

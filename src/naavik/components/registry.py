@@ -27,6 +27,7 @@ from naavik.components.naming import (
     parse_instance_name,
     validate_component_name,
 )
+from naavik.components.optional import load_optional_component
 from naavik.util import ConfigDeprecationWarning
 
 
@@ -82,14 +83,51 @@ def _registration_registry(
     return _SESSION_COMPONENT_REGISTRIES.setdefault(normalized, {})
 
 
+class _LookupRegistry(Mapping):
+    """The components registered for a session type, looked up by name: a
+    name it does not have that is an optional built-in's imports that
+    built-in's package and is looked up again
+    (`optional.load_optional_component`), so naming it is enough. Listing
+    it gives only what is registered; registering never goes through it."""
+
+    def __init__(self, registered: Mapping[str, type[Component]]) -> None:
+        self._registered = registered
+
+    def __getitem__(self, name: str) -> type[Component]:
+        try:
+            return self._registered[name]
+        except KeyError:
+            if not load_optional_component(name):
+                raise
+        return self._registered[name]
+
+    def __contains__(self, name) -> bool:
+        try:
+            self[name]
+        except KeyError:
+            return False
+        return True
+
+    def __iter__(self):
+        return iter(self._registered)
+
+    def __len__(self) -> int:
+        return len(self._registered)
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({self._registered!r})"
+
+
 def component_registry(
         session_type: str | None = None,
 ) -> Mapping[str, type[Component]]:
+    """The components registered for `session_type` (None: the shared
+    ones), by name; an optional built-in is registered when first looked up."""
     normalized = _normalize_component_session_type(session_type)
     if normalized is None:
-        return _SHARED_COMPONENT_REGISTRY
+        return _LookupRegistry(_SHARED_COMPONENT_REGISTRY)
     scoped = _SESSION_COMPONENT_REGISTRIES.setdefault(normalized, {})
-    return ChainMap(scoped, _SHARED_COMPONENT_REGISTRY)
+    return _LookupRegistry(ChainMap(scoped, _SHARED_COMPONENT_REGISTRY))
 
 
 def _registration_role_registry(

@@ -82,14 +82,28 @@ class BaseUnavailable(Exception):
     start, ended, or took over BASE_START_TIMEOUT)."""
 
 
-def _environment() -> dict[str, str]:
-    """This naavik first on the process's path; it reads the repository and
-    writes nothing there (no `__pycache__`)."""
+def project_environment(repository: Path) -> dict[str, str]:
+    """The environment of a process reading `repository`'s code: this naavik
+    first on its path, then the project's `code.python_paths` (as a launch
+    puts them; the repository itself is the process's folder), then what
+    was there. It reads the repository and writes nothing there (no
+    `__pycache__`). An unreadable project file adds no paths: the launch
+    says what is wrong with it."""
+    import yaml
+
     import naavik
+    from naavik.config_files.new_files import project_python_paths
+    from naavik.launcher.errors import HpcError
 
     framework = os.path.dirname(os.path.dirname(naavik.__file__))
+    try:
+        paths = [str(path) for path in project_python_paths(repository)]
+    except (OSError, yaml.YAMLError, HpcError):     # an unreadable project file: a launch reports it
+        paths = []
+    # Run in the repository, an inherited relative entry would name a folder there.
+    inherited = [os.path.abspath(entry) for entry in os.environ.get("PYTHONPATH", "").split(os.pathsep) if entry]
     return {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": os.pathsep.join(
-        filter(None, [framework, os.environ.get("PYTHONPATH")]))}
+        [framework, *paths, *inherited])}
 
 
 class BaseProcess:
@@ -103,7 +117,7 @@ class BaseProcess:
         self._control, theirs = socket.socketpair()
         self._process = subprocess.Popen(
             [sys.executable, "-m", "naavik.component_services", "--base", str(theirs.fileno())],
-            cwd=repository, env=_environment(), stdin=subprocess.DEVNULL, stdout=self._output,
+            cwd=repository, env=project_environment(repository), stdin=subprocess.DEVNULL, stdout=self._output,
             stderr=self._output, pass_fds=[theirs.fileno()], start_new_session=True)
         theirs.close()
         self._replies = self._control.makefile("rb")
@@ -283,7 +297,7 @@ class StartedComponentsProcess(ComponentsProcess):
         super().__init__(package)
         self._process = subprocess.Popen(
             [sys.executable, "-m", "naavik.component_services", "--package", package or ""],
-            cwd=repository, env=_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            cwd=repository, env=project_environment(repository), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=self._errors, start_new_session=True)    # Ctrl-C is for the caller; input ending ends it
 
     def _send(self, data: bytes) -> None:
@@ -392,6 +406,20 @@ class ComponentServices:
             self._replace_base(base)
         answers = [self._ask_part(package, part, timeout) for package, part in questions.parts(request)]
         return questions.joined(request, answers)
+
+    def imported_files(self, request: Mapping) -> dict[str, list[int] | None]:
+        """What the processes answering `request` imported from the
+        repository (and the folders holding it), each with its stamp, as
+        their last answers said: an answer to `request` is the same while
+        none of it changed (`imported.changed`) and git's view is the same."""
+        with self._lock:
+            processes = [self._processes.get(package) for package, _ in questions.parts(request)]
+            base = self._base
+        found: dict[str, list[int] | None] = dict(base.files) if base is not None else {}
+        for process in processes:
+            if process is not None:
+                found.update(process.files)
+        return found
 
     def _ask_part(self, package: str | None, part: dict, timeout: float) -> dict:
         process = self._process(package)

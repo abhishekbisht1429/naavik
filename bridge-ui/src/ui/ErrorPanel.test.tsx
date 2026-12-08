@@ -33,3 +33,10 @@ test("a problem that only repeats the message is not said twice", () => {
   expect(alert.textContent?.match(/jobs are queued/g)).toHaveLength(1);
   expect(screen.queryByRole("list")).toBeNull();
 });
+
+test("a problem that repeats the message, placed only at a file, is not said twice", () => {
+  const message = "/work/repo/a.yaml already exists";
+  const alert = shown({ message, problems: [{ message, kind: "conflict", location: { file: "/work/repo/a.yaml", path: [] } }] });
+  expect(alert.textContent?.match(/already exists/g)).toHaveLength(1);
+  expect(screen.queryByRole("list")).toBeNull();
+});

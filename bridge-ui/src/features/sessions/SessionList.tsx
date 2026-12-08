@@ -1,15 +1,19 @@
 /** A campaign's sessions: by type (a vertical tab each), by folder, as cards (`SessionCard`),
  * filtered by name; each opens in the main area, or starts a mission. **New session**
  * writes one in the campaign, its fields as the bridge describes a
- * session_config (`/session-config`). */
+ * session_config (`/session-config`), checked as typing settles (`/sessions/new/check`): each problem shows
+ * on its field, and Create waits for a clean check. */
 
-import { Button, Group, Input, Modal, NumberInput, SegmentedControl, Select, Stack, Tabs, Text, TextInput } from "@mantine/core";
+import { Alert, Button, Group, Input, List, Loader, Modal, NumberInput, SegmentedControl, Select, Stack, Tabs, Text, TextInput } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
-import { useDomain, useDomainChange } from "../../api/hooks";
+import type { ApiError } from "../../api/client";
+import { useDomain, useDomainChange, useDomainPost } from "../../api/hooks";
+import type { Model } from "../../api/models";
+import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { LoadOlder, PinnedLine, useRecent } from "../../ui/recent";
 import { type Campaign, lengthLabel, type Reference } from "../campaigns/campaigns";
@@ -20,6 +24,23 @@ import { type ConfigFile, countsByType, sessionFolders, typeLabel } from "./sess
 
 /** The queries a new or moved file changes. */
 export const FILE_QUERIES = ["/api/v1/config-graph", "/api/v1/campaigns", "/api/v1/campaigns/{name}", "/api/v1/outside-campaigns"];
+
+/** How long typing settles before a new session is checked. */
+export const NEW_SESSION_CHECK_AFTER_MS = 300;
+
+/** The problems of a new session by field (`name`, `campaign`, `session_type`, `session_config.<field>`): the
+ * check's, and those of a refused Create (each located at its field). */
+function fieldProblems(checked: Model<"NewSessionPlanView"> | undefined, refused: ApiError | null) {
+  const byField = new Map<string, string[]>(Object.entries(checked?.field_problems ?? {}));
+  const general = [...(checked?.problems ?? [])];
+  for (const problem of refused?.problems ?? []) {
+    const field = problem.location?.path.join(".");
+    if (field) byField.set(field, [...(byField.get(field) ?? []), problem.message]);
+    else general.push(problem.message);
+  }
+  if (refused && !refused.problems.length) general.push(refused.message);
+  return { on: (field: string) => byField.get(field)?.join("; ") || undefined, byField, general };
+}
 
 export function NewSession({ campaign, types, sessionType, onClose }: {
   campaign: Campaign;
@@ -41,64 +62,89 @@ export function NewSession({ campaign, types, sessionType, onClose }: {
   const [picked, setUnit] = useState<string | null>(null);
   const unit = picked ?? lengths[0] ?? null;
   const [length, setLength] = useState<number | string>("");
-  const ready = name.trim() !== "" && componentsPackage.trim() !== "" && sessionsDir.trim() !== "" && unit !== null &&
-    Number(length) >= 1;
+  const filled = name.trim() !== "" && componentsPackage.trim() !== "" && sessionsDir.trim() !== "" && unit !== null &&
+    length !== "";
+  const body = useMemo(() => ({
+    name: name.trim(),
+    session_type: kind,
+    campaign: campaign.name,
+    session_config: {
+      rng_seed: Number(seed),
+      sessions_dir: sessionsDir.trim(),
+      components_package: componentsPackage.trim(),
+      ...(unit ? { [unit]: Number(length) } : {}),
+    },
+  }), [name, kind, campaign.name, seed, sessionsDir, componentsPackage, unit, length]);
+  // Checked as typing settles, once every field has something: each problem shows on its field.
+  const settled = useDebounced(filled ? body : null, NEW_SESSION_CHECK_AFTER_MS);
+  const checked = useDomainPost("/api/v1/sessions/new/check", settled);
+  const current = filled && settled === body && !checked.isFetching && !checked.isPlaceholderData;
+  const problems = fieldProblems(current ? checked.data : undefined, create.error);
+  const checking = filled && !current && !checked.error;
   const submit = () =>
-    create.mutate(
-      {
-        name: name.trim(),
-        session_type: kind,
-        campaign: campaign.name,
-        session_config: {
-          rng_seed: Number(seed),
-          sessions_dir: sessionsDir.trim(),
-          components_package: componentsPackage.trim(),
-          [unit!]: Number(length),
-        },
+    create.mutate(body, {
+      onSuccess: (saved) => {
+        for (const key of FILE_QUERIES) void queries.invalidateQueries({ queryKey: [key] });
+        onClose();
+        void navigate({ to: "/sessions/$", params: { _splat: saved.path } });
       },
-      {
-        onSuccess: (saved) => {
-          for (const key of FILE_QUERIES) void queries.invalidateQueries({ queryKey: [key] });
-          onClose();
-          void navigate({ to: "/sessions/$", params: { _splat: saved.path } });
-        },
-      },
-    );
+    });
+  const edited = <T,>(set: (value: T) => void) => (value: T) => {
+    set(value);
+    create.reset();
+  };
+  const packageChecking = checking && Boolean(componentsPackage.trim());
+  // A folder or file path is written as the dotted name the project's code imports it by.
+  const written = current ? checked.data?.components_package : undefined;
+  const savedAs = written && written !== componentsPackage.trim() ? written : null;
   return (
     <Stack>
       <Select label="Session type" data={types.map((value) => ({ value, label: typeLabel(value) }))} value={kind}
-        onChange={(value) => value && setKind(value)} allowDeselect={false} />
+        onChange={(value) => value && edited(setKind)(value)} allowDeselect={false} error={problems.on("session_type")} />
       <TextInput
         label="Name"
         description={`written as ${campaign.folder}/sessions/${name.trim() || "<name>"}.yaml`}
         placeholder="vit/small"
         value={name}
-        onChange={(event) => setName(event.currentTarget.value)}
+        onChange={(event) => edited(setName)(event.currentTarget.value)}
+        error={problems.on("name") ?? problems.on("campaign")}
         data-autofocus
       />
-      <TextInput label="Components package" placeholder="my_project.components" value={componentsPackage}
-        onChange={(event) => setComponentsPackage(event.currentTarget.value)} />
-      <Group grow>
-        <TextInput label="Sessions directory" value={sessionsDir} onChange={(event) => setSessionsDir(event.currentTarget.value)} />
-        <NumberInput label="Random seed" value={seed} onChange={setSeed} allowDecimal={false} />
+      <TextInput label="Components package" placeholder="my_project.components, or its folder: src/my_project/components"
+        value={componentsPackage}
+        description={savedAs ? `saved as ${savedAs}` : undefined}
+        onChange={(event) => edited(setComponentsPackage)(event.currentTarget.value)}
+        error={problems.on("session_config.components_package")}
+        rightSection={packageChecking ? <Loader size="xs" aria-label="checking the components package" /> : null} />
+      <Group grow align="flex-start">
+        <TextInput label="Sessions directory" value={sessionsDir} onChange={(event) => edited(setSessionsDir)(event.currentTarget.value)}
+          error={problems.on("session_config.sessions_dir")} />
+        <NumberInput label="Random seed" value={seed} onChange={edited(setSeed)} allowDecimal={false}
+          error={problems.on("session_config.rng_seed")} />
       </Group>
       {described.error && <ErrorPanel error={described.error} title="Could not read session_config fields" />}
       {unit !== null && (
-        <Input.Wrapper label="Length" description="how long it runs: exactly one of these" required>
+        <Input.Wrapper label="Length" description="how long it runs: exactly one of these" required
+          error={problems.on(`session_config.${unit}`)}>
           <Group gap="sm" mt={4} wrap="nowrap" align="flex-end">
-            <SegmentedControl size="xs" aria-label="Length in" value={unit} onChange={setUnit}
+            <SegmentedControl size="xs" aria-label="Length in" value={unit} onChange={edited(setUnit)}
               data={lengths.map((field) => ({ value: field, label: lengthLabel(field).choice }))} />
-            <NumberInput aria-label={lengthLabel(unit).input} value={length} onChange={setLength} min={1}
+            <NumberInput aria-label={lengthLabel(unit).input} value={length} onChange={edited(setLength)} min={1}
               allowDecimal={false} w={140} />
           </Group>
         </Input.Wrapper>
       )}
-      {create.error && <ErrorPanel error={create.error} title="Session not created" />}
+      {checked.error && <ErrorPanel error={checked.error} title="Could not check the session" />}
+      {problems.general.length > 0 && (
+        <Alert color="red" title="Session not created" role="alert">
+          <List size="sm">{problems.general.map((message) => <List.Item key={message}>{message}</List.Item>)}</List>
+        </Alert>
+      )}
       <Group justify="flex-end">
         <Button variant="default" onClick={onClose}>
           Cancel
         </Button>
-        <Button onClick={submit} disabled={!ready} loading={create.isPending}>
+        <Button onClick={submit} disabled={!current || !checked.data?.saveable || create.isError} loading={create.isPending}>
           Create
         </Button>
       </Group>
