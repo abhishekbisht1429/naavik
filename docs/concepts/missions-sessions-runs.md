@@ -23,7 +23,8 @@ campaign                       the missions of one purpose, with their session f
 A mission file says what to run; each launch of it runs the file as it was
 then. Edit the file and launch it again, and the mission has two launches of
 two **versions** of its file. A session file launched by itself
-(`naavik launch --session`) is a launch of no mission file.
+(`naavik launch --session`) is launched as the **generated mission file**
+naavik makes from it: the mission is the session file's.
 ```
 
 **A session and its runs are a program and its processes.** The session is
@@ -102,8 +103,19 @@ checkpoints to analyse (`from_mission`, which names the launch by its ID).
 or the project's) and every launch of it. A mission is known by its file's
 path in the repository: a renamed or moved file starts a new mission, its
 earlier launches staying with the earlier path. `naavik launches --file
-PATH` lists a mission's launches; the UI shows a mission on its own page:
-what it runs, launching it, and its launches by file version.
+PATH` lists a mission's launches (those launched from this repository); the
+UI shows a mission on its own page: what it runs, launching it, and its
+launches by file version.
+
+A mission file is **regular** (written, as above) or **generated**: a
+session file launched by itself is launched as a mission file naavik
+generates from it, the project's run defaults (`naavik-project.yaml`) and
+that launch's own choices (GPUs, time limit, overrides) making one job of
+one experiment. Its mission is named by the session file's path, and its
+versions are the session file's; it is not written anywhere and not edited
+(edit the session file, or save it as a regular mission file to add jobs,
+recipes and values to vary). Each launch keeps the text it generated in its
+receipt.
 
 **Launch.** A set of experiments started together on one host with `naavik
 launch`: from a mission file, or from one session file (`naavik launch

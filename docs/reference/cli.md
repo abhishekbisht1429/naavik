@@ -414,8 +414,9 @@ the components of their kind; Add component from the catalog, under its
 group when the session has that group (else at the top level), under a name the session does not have; and a YAML view of the
 whole session, applied as the fewest overrides over the base), the
 missions (`/missions`: every mission file, each with how many launches it
-has and its newest; the session files launched by themselves and the files
-launched from that are no longer in the repository), a mission
+has and its newest, a session file launched by itself as its generated
+mission file; and the files launched from that are no longer in the
+repository), a mission
 (`/missions/PATH`: its Mission summary and version history, then New launch: Preview launch and Launch with a host
 (and a host per job, each host's jobs one launch) and the code to run, its launches each with the version of the file it ran,
 v1, v2, … and whether that is the file now, one launch's file shown or

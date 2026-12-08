@@ -283,9 +283,10 @@ jobs:
 ### Building a mission file in the control room
 
 `naavik bridge`'s **Missions** page (`/missions`) lists the repository's
-mission files, each with how many launches it has and its newest; the files
-launches were made from that are not among them (session files launched by
-themselves, and files no longer in the repository); and, under **New from a
+mission files, each with how many launches it has and its newest: the
+regular ones, and the **generated** ones (marked so: a session file
+launched by itself from here, named by its path); the files launches were
+made from that are no longer in the repository; and, under **New from a
 session file**, its session files. The **Launches** window (on the right
 edge) and page (`/launches`) list every launch. **New mission** asks for the session to start from, by
 name; so does a session's **New mission from it**. A new mission file begins as
@@ -354,6 +355,20 @@ start while another fails. A job cannot wait (`after`) for a job on another
 host. **Remember these choices** keeps each job's host too.
 A launch's page (`/launches/LAUNCH`) says the mission it is of and the
 version of its file it ran.
+
+**A generated mission's page.** A session file launched by itself is
+launched as the mission file naavik generates from it, so it has a
+mission page too (`/missions/SESSION-PATH`, marked **generated**; a
+session's bar links it). Its **Mission summary** is the mission file a
+launch with no choices of its own would generate now (the project's run
+defaults); its version is the session file's. **Edit session file** opens
+the session, and **Save as a mission file** starts a regular one from it
+(`/missions/new?from=PATH`): a generated mission file is not edited, and
+`?edit=true` says so. **New launch** launches the session file by itself,
+asking its host, GPUs, time limit and code as the session's **Launch**
+does. A launch of it picked under **Launches** shows the mission file it
+generated, then the session file it was generated from as it was then (a
+launch from before naavik kept the generated text shows only the latter).
 
 **Analysing a launch's checkpoints from the control room.** On a
 launch's page, **List checkpoints** reads them as `naavik checkpoints`
@@ -794,7 +809,10 @@ naavik launch --session configs/model/vit-attnpool.yaml \
     --override optimizer:optimizer.kwargs.lr=3.0e-4 --note "attention pooling"
 ```
 
-`naavik launch --session CONFIG` runs one session file as a launch of one experiment, built
+`naavik launch --session CONFIG` runs one session file as a launch of one experiment, from
+the **generated mission file** naavik makes from it (the mission is the session file's: its
+launches are listed under its path, `naavik launches --file CONFIG`, and the control room
+shows it as a mission, marked generated; each receipt keeps the text it generated), built
 from the project file at the root of the repository holding `CONFIG` (it is
 required; [`naavik init`](00-naavik-first-run.md#launch-it-on-a-host)
 writes one, and a host for this machine): job `run`, one recipe named after the file
@@ -943,8 +961,10 @@ naavik missions --file campaigns/vit/missions/sweep.yaml
 ```
 
 lists only the launches made from that file (a path from the working
-directory, or absolute; the file need not exist any more). A session file
-launched by itself (`launch --session`) is listed under its own path.
+directory, or absolute; the file need not exist any more), and only those
+launched from this repository. A session file launched by itself (`launch
+--session`) is launched as its **generated mission file** and listed under
+the session file's path.
 
 A file is edited between launches, so each launch also records the
 **version** of the file it ran: the ID Git gives the file's content at the
