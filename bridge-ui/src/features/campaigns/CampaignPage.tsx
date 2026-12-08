@@ -130,8 +130,10 @@ function Shared({ campaign }: { campaign: Campaign }) {
   const references = graph.data?.references ?? [];
   const levels = [
     { tab: "campaign", title: "This campaign", level: campaign.name, paths: campaign.shared_components,
+      moveTo: { level: "repository", campaign: null } as const,
       empty: "None yet: share a component from one of its sessions (Share in campaign), or make one." },
     { tab: "global", title: "Global components", level: GLOBAL, paths: outside.data?.shared_components ?? [],
+      moveTo: { level: "campaign", campaign: campaign.name } as const,
       empty: "None yet: share a component from a session (Share globally), or make one." },
   ];
   return (
@@ -154,7 +156,8 @@ function Shared({ campaign }: { campaign: Campaign }) {
                 New shared component
               </Button>
               {level.paths.length === 0 && <Text size="sm" c="dimmed">{level.empty}</Text>}
-              <SharedComponents paths={level.paths} filter={filter} users={(path) => usedBy(files, references, path)} />
+              <SharedComponents paths={level.paths} filter={filter} moveTo={level.moveTo}
+                users={(path) => usedBy(files, references, path)} />
             </Stack>
           </Tabs.Panel>
         ))}

@@ -3,7 +3,7 @@
  * that component), and, asked for, the sessions and missions that use it. */
 
 import { Button, Group, Paper, Stack, Text } from "@mantine/core";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
 import { AnchorLink, ButtonLink } from "../../ui/links";
@@ -31,13 +31,15 @@ export function fileName(path: string): string {
   return path.replace(/^.*\//, "").replace(/\.ya?ml$/, "");
 }
 
-export function SharedFile({ path, users, catalog, filter = "" }: {
+export function SharedFile({ path, users, catalog, filter = "", action }: {
   path: string;
   users: FileUser[];
   /** The registered components (to say each one's category), when known. */
   catalog?: Map<string, CatalogComponent>;
   /** Shown only when the path or one of its components holds it (any case). */
   filter?: string;
+  /** What can be done with the file, at the card's top right. */
+  action?: ReactNode;
 }) {
   const view = useDomain("/api/v1/configs/{path}", { params: { path: { path } } }, { staleTime: 30_000 });
   const [usage, setUsage] = useState(false);
@@ -62,14 +64,16 @@ export function SharedFile({ path, users, catalog, filter = "" }: {
             <AnchorLink to="/component-files/$" params={{ _splat: path }} fw={600}>{fileName(path)}</AnchorLink>
             <Text size="xs" c="dimmed" ff="monospace" truncate>{path}</Text>
           </Stack>
-          {users.length === 0
-            ? <Text size="xs" c="dimmed" style={{ flexShrink: 0 }}>Unused</Text>
-            : (
-              <Button size="compact-xs" variant="subtle" style={{ flexShrink: 0 }} aria-expanded={usage}
-                onClick={() => setUsage((shown) => !shown)}>
-                {usage ? "Hide usage" : `Show usage (${users.length})`}
-              </Button>
-            )}
+          <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
+            {action}
+            {users.length === 0
+              ? <Text size="xs" c="dimmed">Unused</Text>
+              : (
+                <Button size="compact-xs" variant="subtle" aria-expanded={usage} onClick={() => setUsage((shown) => !shown)}>
+                  {usage ? "Hide usage" : `Show usage (${users.length})`}
+                </Button>
+              )}
+          </Group>
         </Group>
         {view.error && <Text size="xs" c="red">Cannot read it: {String((view.error as { message?: string }).message ?? view.error)}</Text>}
         {view.data && components.length === 0 && <Text size="xs" c="dimmed">Defines no component</Text>}

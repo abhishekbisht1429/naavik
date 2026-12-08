@@ -39,7 +39,11 @@ together and apart from the others':
 - **Sharing has a level.** A component's configuration is shared in its
   campaign (`<campaign>/shared-components/`) or globally: **global
   components**, in the repository's `shared-components/`, which every
-  campaign may include. Either can be brought back into one session alone.
+  campaign may include. Either can be brought back into one session alone,
+  and a file moves between its campaign and the global components
+  (`moves.move_shared_files`, every include of it rewritten): shared
+  globally unless it includes its campaign's files (move them with it),
+  brought into a campaign only when no other campaign's file uses it.
 - **Launches have a campaign**: the campaign of the file they were launched
   from, so a campaign's launches can be listed apart. In the control room a
   campaign's launches are grouped by their state, and in each state by the

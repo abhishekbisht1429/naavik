@@ -2044,6 +2044,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shared-file-moves/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Shared File Move
+         * @description What moving the shared component files between their campaign and
+         *     the global components would do; nothing is written.
+         */
+        post: operations["plan_shared_file_move_api_v1_shared_file_moves_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shared-file-moves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move Shared Files
+         * @description Move the shared component files between their campaign and the
+         *     global components: every file written or none, then the moved files
+         *     removed (refused when the plan has problems, or a file is one the
+         *     editor never writes). Never commits.
+         */
+        post: operations["move_shared_files_api_v1_shared_file_moves_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2218,11 +2262,12 @@ export interface components {
         /**
          * CampaignMovePlanView
          * @description What the move does (`moves.MovePlan`): each file's move, each name
-         *     rewritten, every file's new text, and why it cannot be done.
+         *     rewritten, every file's new text, and why it cannot be done. `campaign`:
+         *     the campaign moved into; None: the global components.
          */
         CampaignMovePlanView: {
             /** Campaign */
-            campaign: string;
+            campaign: string | null;
             /** Moves */
             moves: components["schemas"]["FileMoveView"][];
             /** Rewritten */
@@ -5165,6 +5210,23 @@ export interface components {
             session_type?: "training" | "analysis";
             /** Components Package */
             components_package?: string | null;
+        };
+        /**
+         * SharedFileMove
+         * @description Shared component files (the repository's paths) and the level to
+         *     move them to: their campaign's shared components (`campaign`, the
+         *     campaign's name) or the global ones (`repository`, no campaign).
+         */
+        SharedFileMove: {
+            /** Paths */
+            paths: string[];
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "campaign" | "repository";
+            /** Campaign */
+            campaign?: string | null;
         };
         /** SkippedExperiment */
         SkippedExperiment: {
@@ -8793,6 +8855,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CampaignMove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignMovePlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plan_shared_file_move_api_v1_shared_file_moves_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedFileMove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignMovePlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    move_shared_files_api_v1_shared_file_moves_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedFileMove"];
             };
         };
         responses: {

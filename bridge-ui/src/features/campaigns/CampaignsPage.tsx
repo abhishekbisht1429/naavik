@@ -11,7 +11,6 @@ import { useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange } from "../../api/hooks";
-import type { Model } from "../../api/models";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
 import { LoadOlder, useRecent } from "../../ui/recent";
@@ -21,6 +20,7 @@ import { useComponentsPackage, useProjectCatalog } from "../components/projectCa
 import { SharedFile } from "../components/SharedFile";
 import { FILE_QUERIES } from "../sessions/SessionList";
 import { type Campaign, usedBy } from "./campaigns";
+import { MovePlan, MoveSharedFile, type SharedFileDestination } from "./sharedFileMoves";
 
 function CampaignCard({ campaign }: { campaign: Campaign }) {
   return (
@@ -93,8 +93,10 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
 
 /** Shared components, a week at a time, each with what it defines and what uses it. */
 /** `filter`: only the files whose path, or one of whose components (name, registered component,
- * category), holds it. */
-export function SharedComponents({ paths, users, filter = "" }: { paths: string[]; users: (path: string) => string[]; filter?: string }) {
+ * category), holds it. `moveTo`: where each file can move (with the others of `paths`, if picked). */
+export function SharedComponents({ paths, users, filter = "", moveTo }: {
+  paths: string[]; users: (path: string) => string[]; filter?: string; moveTo?: SharedFileDestination;
+}) {
   const times = useFileTimes();
   const pins = usePinnedFiles();
   const graph = useDomain("/api/v1/config-graph", {});
@@ -108,34 +110,13 @@ export function SharedComponents({ paths, users, filter = "" }: { paths: string[
         <Stack key={path} gap={2}>
           <PinFile path={path} pins={pins} />
           <SharedFile path={path} catalog={components} filter={filter}
+            action={moveTo && <MoveSharedFile path={path} to={moveTo} alongside={paths.filter((other) => other !== path)} />}
             users={users(path).map((user) => ({ path: user, kind: kinds.get(user) ?? "other" }))} />
         </Stack>
       ))}
       {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
       <LoadOlder older={older} onClick={showOlder} />
     </>
-  );
-}
-
-function MovePlan({ plan }: { plan: Model<"CampaignMovePlanView"> }) {
-  return (
-    <Stack gap={4} aria-label="The move">
-      {plan.moves.map((move) => (
-        <Text key={move.source} size="sm" ff="monospace">
-          {move.source} → {move.destination}
-        </Text>
-      ))}
-      {plan.rewritten.map((name) => (
-        <Text key={`${name.file}:${name.old}`} size="xs" c="dimmed" ff="monospace">
-          in {name.file}: {name.old} → {name.new}
-        </Text>
-      ))}
-      {plan.problems.map((problem) => (
-        <Text key={problem.message} size="sm" c="red">
-          {problem.message}
-        </Text>
-      ))}
-    </Stack>
   );
 }
 

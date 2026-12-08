@@ -5491,6 +5491,90 @@
           }
         }
       }
+    },
+    "/api/v1/shared-file-moves/plan": {
+      "post": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "Plan Shared File Move",
+        "description": "What moving the shared component files between their campaign and\nthe global components would do; nothing is written.",
+        "operationId": "plan_shared_file_move_api_v1_shared_file_moves_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedFileMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignMovePlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shared-file-moves": {
+      "post": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "Move Shared Files",
+        "description": "Move the shared component files between their campaign and the\nglobal components: every file written or none, then the moved files\nremoved (refused when the plan has problems, or a file is one the\neditor never writes). Never commits.",
+        "operationId": "move_shared_files_api_v1_shared_file_moves_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedFileMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignMovePlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5917,7 +6001,14 @@
       "CampaignMovePlanView": {
         "properties": {
           "campaign": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Campaign"
           },
           "moves": {
@@ -5963,7 +6054,7 @@
           "movable"
         ],
         "title": "CampaignMovePlanView",
-        "description": "What the move does (`moves.MovePlan`): each file's move, each name\nrewritten, every file's new text, and why it cannot be done."
+        "description": "What the move does (`moves.MovePlan`): each file's move, each name\nrewritten, every file's new text, and why it cannot be done. `campaign`:\nthe campaign moved into; None: the global components."
       },
       "CampaignView": {
         "properties": {
@@ -13816,6 +13907,43 @@
           "instance"
         ],
         "title": "SharedComponentEditRequest"
+      },
+      "SharedFileMove": {
+        "properties": {
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Paths"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "campaign",
+              "repository"
+            ],
+            "title": "Level"
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign"
+          }
+        },
+        "type": "object",
+        "required": [
+          "paths",
+          "level"
+        ],
+        "title": "SharedFileMove",
+        "description": "Shared component files (the repository's paths) and the level to\nmove them to: their campaign's shared components (`campaign`, the\ncampaign's name) or the global ones (`repository`, no campaign)."
       },
       "SkippedExperiment": {
         "properties": {

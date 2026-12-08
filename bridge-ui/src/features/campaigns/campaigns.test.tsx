@@ -231,3 +231,39 @@ test("a campaign page opens the tab its address names, and keeps the tab it show
   fireEvent.click(screen.getByRole("tab", { name: /^Missions/ }));
   await waitFor(() => expect(router.state.location.search).toEqual({}));
 });
+
+test("a campaign's shared file is shared globally once its plan is reviewed, with the files picked to move with it", async () => {
+  const optim = "campaigns/vit/shared-components/optimizer.yaml";
+  const extra = "campaigns/vit/shared-components/warm.yaml";
+  const answer = repository();
+  const { sent } = renderAt("/campaigns/vit?tab=shared", (url, request) => {
+    if (url.pathname === "/api/v1/campaigns/vit") return json({ ...VIT, shared_components: [optim, extra] });
+    const paths = (request.body as { paths?: string[] } | undefined)?.paths ?? [];
+    const plan = {
+      campaign: null, moves: paths.map((path) => ({ source: path, destination: path.replace("campaigns/vit/", "") })),
+      rewritten: [{ file: "campaigns/vit/sessions/small.yaml", old: "../shared-components/optimizer.yaml", new: "../../../shared-components/optimizer.yaml" }],
+      would_write: [], problems: paths.length === 1 ? [{ message: `${optim} includes warm.yaml: move them together`, code: "invalid", location: null }] : [],
+      movable: paths.length > 1,
+    };
+    if (url.pathname === "/api/v1/shared-file-moves/plan") return json(plan);
+    if (url.pathname === "/api/v1/shared-file-moves") return json(plan, 201);
+    return answer(url, request);
+  });
+  const card = await screen.findByLabelText(`Shared file ${optim}`);
+  fireEvent.click(within(card).getByRole("button", { name: "Share globally" }));
+  const dialog = await screen.findByRole("dialog", { name: `Share globally: ${optim}` });
+  expect(await within(dialog).findByText(/move them together/)).toBeTruthy();
+  const move = within(dialog).getByRole("button", { name: "Move" });
+  expect(move.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(within(dialog).getByLabelText("Move with"));
+  fireEvent.click(await screen.findByRole("option", { name: extra, hidden: true }));
+  expect(await within(dialog).findByText(`${extra} → shared-components/warm.yaml`)).toBeTruthy();
+  await waitFor(() => expect(move.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(move);
+  await waitFor(() => expect(sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/shared-file-moves")?.body)
+    .toEqual({ paths: [optim, extra], level: "repository", campaign: null }));
+  // The global tab's files come into this campaign.
+  fireEvent.click(screen.getByRole("tab", { name: /^Global components/ }));
+  const global = await screen.findByLabelText("Shared file shared-components/data.yaml");
+  expect(within(global).getByRole("button", { name: "Bring into campaign vit" })).toBeTruthy();
+});

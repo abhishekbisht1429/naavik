@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from naavik.config_files.campaigns import (
+    place_in_words,
     campaign_folder,
     campaign_of,
     in_shared_components,
@@ -43,6 +44,7 @@ from naavik.config_files.graph import (
     FRAGMENT,
     MISSING,
     MISSION,
+    OTHER,
     SESSION,
     ConfigFileGraph,
     Reference,
@@ -53,6 +55,8 @@ from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
 
 #: The kinds of file a move takes into a campaign, and the campaign folder each goes in.
 _MOVED_KINDS = (SESSION, MISSION, FRAGMENT)
+#: The kinds of file a shared component folder holds (as `campaigns.campaign_contents` lists them).
+_SHARED_KINDS = (FRAGMENT, SESSION, OTHER)
 
 
 @dataclass(frozen=True)
@@ -66,14 +70,15 @@ class FileMove:
 
 @dataclass(frozen=True)
 class MovePlan:
-    """What moving files into `campaign` would do: `moves`, each file whose
+    """What moving files into `campaign` (None: into the global components,
+    `plan_sharing_move`) would do: `moves`, each file whose
     references change and how (`rewritten`: file -> (old name, new name)
     pairs, under its path after the move), each file's text to write
     (`would_write`, by path from the root after the move; the campaign
     file first when the default campaign is made), and why it cannot be
     done (`problems`)."""
 
-    campaign: str
+    campaign: str | None
     moves: tuple[FileMove, ...]
     rewritten: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
     would_write: dict[str, bytes] = field(default_factory=dict)
@@ -104,11 +109,24 @@ def plan_move(root: str | os.PathLike, paths: Sequence[str], campaign: str, *,
         first = campaign_files_to_write(repository, campaign)
     except PlanError as error:
         return MovePlan(campaign, (), problems=tuple(error.located))
+    first_texts = {str(path.relative_to(repository)): writing.mapping_text(content) for path, content in first.items()}
+    return _planned(repository, graph, layout, campaign, paths,
+                    lambda path: _destination(path, graph, layout, campaign), first_texts)
+
+
+def _planned(repository: Path, graph: ConfigFileGraph, layout, campaign: str | None, paths: Sequence[str],
+             destination_of: Callable[[str], tuple[str, str | None]], first: Mapping[str, bytes]) -> MovePlan:
+    """The plan of moving the files at `paths` to where `destination_of`
+    says (a destination, or why the file cannot move), every reference to
+    and from them rewritten, `first` written before them (path -> text),
+    for `campaign` (the destination's; None: the repository's shared
+    components)."""
+    from naavik.config_files import writing
 
     problems: list[Problem] = []
     moves: dict[str, str] = {}
     for path in dict.fromkeys(PurePosixPath(path).as_posix() for path in paths):
-        destination, refusal = _destination(path, graph, layout, campaign)
+        destination, refusal = destination_of(path)
         if refusal is not None:
             problems.append(Problem(f"{path}: {refusal}", ProblemKind.INVALID_VALUE, Location(file=path)))
         else:
@@ -137,16 +155,18 @@ def plan_move(root: str | os.PathLike, paths: Sequence[str], campaign: str, *,
         if not reference_allowed(moved, layout):
             problems.append(Problem(
                 f"{reference.source} {reference.relation.name.replace('_', ' ')} {reference.target}: after the "
-                f"move, {moved.source} would name {moved.target}, which a campaign's file may not (move them "
-                "together, or copy the file)", ProblemKind.INVALID_VALUE, Location(file=reference.source)))
+                f"move, {moved.source} ({place_in_words(moved.source, layout)}) would name {moved.target} "
+                f"({place_in_words(moved.target, layout)}), which it may not: a campaign's files name only their "
+                f"campaign's and the global components ({layout.shared_components}/), and global components "
+                "only each other (move them together, or copy the file)",
+                ProblemKind.INVALID_VALUE, Location(file=reference.source)))
             continue
         name = (posixpath.relpath(moved.target, posixpath.dirname(moved.source) or ".")
                 if reference.relation.relative_to_source else moved.target)
         changes.setdefault(reference.source, []).append((reference, name))
 
     read: dict[str, str] = {}
-    would_write: dict[str, bytes] = {str(path.relative_to(repository)): writing.mapping_text(content)
-                                     for path, content in first.items()}
+    would_write: dict[str, bytes] = dict(first)
     rewritten: dict[str, tuple[tuple[str, str], ...]] = {}
     for path in dict.fromkeys([*moves, *changes]):
         data = (repository / path).read_bytes()
@@ -184,11 +204,17 @@ def move_into_campaign(root: str | os.PathLike, paths: Sequence[str], campaign: 
     rewritten file and of each file removed, before anything is written),
     then each moved file removed. Refused (PlanError, every problem) when
     the plan has problems. Returns the plan carried out."""
-    from naavik.config_files import writing
     from naavik.launcher.ports.repository import GitRepository
 
     repository = Path(GitRepository(root).root)
-    plan = plan_move(repository, paths, campaign, kinds=kinds)
+    return _carried_out(repository, plan_move(repository, paths, campaign, kinds=kinds), may_write)
+
+
+def _carried_out(repository: Path, plan: MovePlan, may_write: Callable[[str], None] | None) -> MovePlan:
+    """`plan` written: every file or none, then each moved file removed
+    (`move_into_campaign`)."""
+    from naavik.config_files import writing
+
     if not plan.movable:
         raise PlanError(list(plan.problems))
     sources = {move.source for move in plan.moves}
@@ -214,6 +240,86 @@ def move_into_campaign(root: str | os.PathLike, paths: Sequence[str], campaign: 
     for source in sorted(sources):
         os.remove(repository / source)
     return plan
+
+
+def plan_sharing_move(root: str | os.PathLike, paths: Sequence[str], level: str, campaign: str | None = None, *,
+                      kinds=None) -> MovePlan:
+    """What moving the shared component files at `paths` to `level` would
+    write (nothing is written): `SHARED_IN_REPOSITORY` (`session_edit`),
+    the repository's `<layout.shared_components>/`, from their campaign's;
+    or `SHARED_IN_CAMPAIGN` with `campaign`, an existing campaign's, from
+    the repository's. Each keeps its path below the folder. Refused when a
+    file is no shared component file, is at `level` already, or is in
+    another campaign (a file moves between its campaign and the repository
+    only), and as `plan_move` refuses (a reference the move would make
+    cross a campaign's edge: a file of another campaign naming a file
+    brought into this one, say; a session that would load differently).
+    `kinds`: as `plan_move`. ValueError for a `level` it does not know, or
+    a `campaign` given with `SHARED_IN_REPOSITORY` or missing with
+    `SHARED_IN_CAMPAIGN`."""
+    from naavik.config_files.new_files import campaign_files_to_write, project_layout
+    from naavik.config_files.session_edit import SHARED_IN_CAMPAIGN, SHARED_IN_REPOSITORY
+    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
+    from naavik.launcher.ports.repository import GitRepository
+
+    if level == SHARED_IN_REPOSITORY and campaign is not None:
+        raise ValueError(f"a campaign ({campaign!r}) is given only with {SHARED_IN_CAMPAIGN!r}")
+    if level == SHARED_IN_CAMPAIGN and not campaign:
+        raise ValueError(f"{SHARED_IN_CAMPAIGN!r} needs the campaign's name")
+    if level not in (SHARED_IN_CAMPAIGN, SHARED_IN_REPOSITORY):
+        raise ValueError(f"{level!r} is not a sharing level ({SHARED_IN_CAMPAIGN!r} or {SHARED_IN_REPOSITORY!r})")
+    repository = Path(GitRepository(root).root)
+    layout = project_layout(repository)
+    graph = read_config_file_graph(repository, REPOSITORY_KINDS if kinds is None else kinds)
+    if campaign is not None:
+        try:
+            made = campaign_files_to_write(repository, campaign)
+        except PlanError as error:
+            return MovePlan(campaign, (), problems=tuple(error.located))
+        if made:
+            problem = Problem(f"there is no campaign {campaign}", ProblemKind.INVALID_VALUE)
+            return MovePlan(campaign, (), problems=(problem,))
+    return _planned(repository, graph, layout, campaign, paths,
+                    lambda path: _shared_destination(path, graph, layout, campaign), {})
+
+
+def move_shared_files(root: str | os.PathLike, paths: Sequence[str], level: str, campaign: str | None = None, *,
+                      kinds=None, may_write: Callable[[str], None] | None = None) -> MovePlan:
+    """Move the shared component files at `paths` to `level` as
+    `plan_sharing_move` plans it, written as `move_into_campaign` writes
+    (every file or none; `may_write`; then each moved file removed).
+    Refused (PlanError, every problem) when the plan has problems. Returns
+    the plan carried out."""
+    from naavik.launcher.ports.repository import GitRepository
+
+    repository = Path(GitRepository(root).root)
+    plan = plan_sharing_move(repository, paths, level, campaign, kinds=kinds)
+    return _carried_out(repository, plan, may_write)
+
+
+def _shared_destination(path: str, graph: ConfigFileGraph, layout, campaign: str | None) -> tuple[str, str | None]:
+    """Where the shared component file at `path` goes: the repository's
+    shared components (`campaign` None), or `campaign`'s; or why it cannot
+    move."""
+    item = graph.file(path)
+    if item is None or item.kind not in _SHARED_KINDS:
+        return "", "is not a shared component file of the repository"
+    shared = layout.shared_components
+    home = campaign_of(path, layout)
+    below = PurePosixPath(path).parts
+    if home is None and in_shared_components(path, layout):
+        if campaign is None:
+            return "", "is one of the global components already"
+        return posixpath.join(campaign_folder(layout, campaign), shared, *below[1:]), None
+    folder = PurePosixPath(campaign_folder(layout, home)).parts if home is not None else ()
+    if home is None or len(below) < len(folder) + 2 or below[len(folder)] != shared:
+        return "", "is not a shared component file of the repository"
+    if campaign == home:
+        return "", f"is shared in the campaign {home} already"
+    if campaign is not None:
+        return "", (f"is shared in the campaign {home}; a shared component file moves between its campaign "
+                    "and the global components only")
+    return posixpath.join(shared, *below[len(folder) + 1:]), None
 
 
 def _destination(path: str, graph: ConfigFileGraph, layout, campaign: str) -> tuple[str, str | None]:

@@ -213,6 +213,7 @@ file of its working tree with `session_config` or `includes` at its top):
 | `/outside-campaigns` | the repository's config files in no campaign: its `shared_components` (at its root, shared by every campaign) and the sessions, missions and fragments to move into one (`in_no_campaign`) |
 | `POST /campaigns` | a new campaign (`{name, description}`, `201`); refused (`422 invalid`) for a name that is not one folder name, or an existing campaign |
 | `POST /campaign-moves/plan`, `POST /campaign-moves` | files that are in no campaign (`{paths, campaign}`) moved into one: the plan (`moves` each `{source, destination}`, `rewritten` names each `{file, old, new}`, `would_write`, `problems`, `movable`; nothing written), then the move (`201`: every file or none, the moved files removed, never committed; `422 invalid` when not movable) |
+| `POST /shared-file-moves/plan`, `POST /shared-file-moves` | shared component files moved between their campaign and the global components (`{paths, level: "repository"}`, or `{paths, level: "campaign", campaign}` for global files brought into it; `422` for a campaign without its level or a level without it): the plan and the move as for `campaign-moves` (`campaign` null: the global components). Refused when a file would name one it may not (a global file its campaign's; a file of another campaign one brought into this one), when a file is at that level already, or in another campaign |
 | `/session-config` | what a `session_config` holds: the fields it must give (`required`), those it may give with their defaults (`optional`), and those of which it gives exactly one (`run_length`) |
 | `/project-layout`, `/session-types` | where new session and mission files go (the project file's `layout`, else `configs` and `missions`); the session types a new session may have |
 | `POST /sessions/new` | a new session file (`{name, session_type, session_config, campaign}`) at `<campaign>/sessions/<name>.yaml` (`campaign` null: `scratch`, the default campaign, made on first use; `201`); refused (`422 invalid`) for a name leaving the folder, a campaign that does not exist, an unregistered type, a `session_config` the session refuses, an existing file |
@@ -315,7 +316,9 @@ length in iterations or epochs as the bridge describes a `session_config`),
 components**, each with **New shared component** at its level; a filter by
 name, registered component or category; a card per file: its name, which
 opens the file's canvas, a chip per component, which opens the canvas zoomed
-in on it, and **Show usage**: the sessions and missions using it) and
+in on it, **Show usage**: the sessions and missions using it, and **Share
+globally** or **Bring into campaign NAME**: the move planned first, with
+the files to move with it) and
 **Launches** (its launches). The open tab is in the address
 (`?tab=sessions`), so going back returns to it; a session's back link opens
 its campaign's **Sessions**. A list of config files shows those changed in the last
