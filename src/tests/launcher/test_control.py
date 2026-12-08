@@ -63,7 +63,7 @@ def test_logs_prints_a_tasks_log_and_names_what_exists(tmp_path, here, capsys):
     assert naavik_cli(["logs", batch_dir.name, "cpu/seeds/000", "--attempt", "2"]) == 2
     assert "has no attempt 2 (attempts: 1)" in capsys.readouterr().err
     assert naavik_cli(["logs", batch_dir.name, "cpu/seeds/999"]) == 2
-    assert "not an experiment or step of this mission (have: cpu/seeds/000)" in capsys.readouterr().err
+    assert "not an experiment or step of this launch (have: cpu/seeds/000)" in capsys.readouterr().err
 
 
 def test_logs_follow_streams_until_interrupted(tmp_path, here, capsys):

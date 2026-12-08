@@ -47,6 +47,8 @@ import { type Category, type Pin, type PinState, type Wiring } from "./wiring";
 
 type Data = {
   node: CanvasNode;
+  /** The node the page has chosen (`SessionCanvas`'s `chosen`). */
+  chosen?: boolean;
   /** A panel drawn tightened round what is in it: how far its origin moved for that. */
   shift?: { x: number; y: number };
   onOpen: (node: CanvasNode) => void;
@@ -432,7 +434,7 @@ function Chips({ node }: { node: CanvasNode }) {
 }
 
 function Box({ data }: NodeProps<Node<Data>>) {
-  const { node, onOpen } = data;
+  const { node, onOpen, chosen } = data;
   const unfilledRole = node.kind === "role";
   const filler = unfilledRole ? null : node.id;
   // A step's card: a tab, where the run order ribbon cuts it, and what it says.
@@ -474,6 +476,7 @@ function Box({ data }: NodeProps<Node<Data>>) {
         {!unfilledRole && (
           <UnstyledButton
             aria-label={`Open ${node.label}`}
+            aria-current={chosen || undefined}
             title={node.component && node.component !== node.label ? `${node.label} (${node.component})` : node.label}
             onClick={() => onOpen(node)}
           >
@@ -929,6 +932,15 @@ function following(nodes: CanvasNode[], shown: Node<Data>[]) {
   return { byId, at, follow };
 }
 
+/** How far zooming in on one node goes (beyond what a whole small drawing is shown at). */
+const NODE_ZOOM = 1.8;
+/** A zoom asked for follows the canvas resized this soon after (a panel beside it opening). */
+const ZOOM_FOLLOWS_RESIZE_MS = 1000;
+/** The chosen node: a steady ring in the primary colour, with a glow (a pointed-at one is LIT). */
+const CHOSEN: CSSProperties = {
+  outline: "3px solid var(--neon, var(--mantine-primary-color-filled))", outlineOffset: 3,
+  borderRadius: "var(--mantine-radius-sm)", boxShadow: "0 0 0 7px color-mix(in srgb, var(--neon, var(--mantine-primary-color-filled)) 25%, transparent)",
+};
 const LIT: CSSProperties = { outline: "3px solid var(--neon-contrast, var(--mantine-color-yellow-5))", outlineOffset: 2, borderRadius: "var(--mantine-radius-sm)" };
 
 export default function SessionCanvas({
@@ -943,6 +955,8 @@ export default function SessionCanvas({
   onRemove,
   addedFor = {},
   onLayoutAction,
+  zoomTo,
+  chosen = null,
   ariaLabel = "Session canvas",
 }: {
   /** The session file: where its nodes were moved to is kept by it. */
@@ -965,6 +979,11 @@ export default function SessionCanvas({
   addedFor?: Record<string, string>;
   /** A user move, resize, or reset begins; the previous layout joins edit history. */
   onLayoutAction?: (before: string | null) => void;
+  /** Zoom in on this node (null: everything in view), the first view included. A new object each
+   * time it is asked for, so asking for the same node again zooms to it again. */
+  zoomTo?: { node: string | null };
+  /** The node the page has chosen (its form open beside the canvas, say): outlined. */
+  chosen?: string | null;
 }) {
   const neon = useShownScheme() === "neon";
   const [legend, setLegend] = useState(false);
@@ -1054,6 +1073,32 @@ export default function SessionCanvas({
     // Back where the layout put them, all in view.
     requestAnimationFrame(() => void flow?.fitView());
   };
+  // Asked to zoom: the first view is made so (by `fitViewOptions`); later asks, here. The canvas
+  // resized soon after an ask (a panel beside it opened or closed) zooms again, to the new size.
+  const firstZoom = useRef(zoomTo);
+  const lastZoom = useRef<{ node: string | null; at: number } | null>(zoomTo ? { ...zoomTo, at: Date.now() } : null);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const zoomed = useCallback((node: string | null) => {
+    requestAnimationFrame(() => void flowRef.current?.fitView(node ? { nodes: [{ id: node }], duration: 200, maxZoom: NODE_ZOOM } : { duration: 200 }));
+  }, []);
+  useEffect(() => {
+    if (!flow || !zoomTo || zoomTo === firstZoom.current) return;
+    lastZoom.current = { node: zoomTo.node, at: Date.now() };
+    zoomed(zoomTo.node);
+  }, [flow, zoomTo, zoomed]);
+  useEffect(() => {
+    const element = canvasRef.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    let width = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      const asked = lastZoom.current;
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      if (asked && Date.now() - asked.at < ZOOM_FOLLOWS_RESIZE_MS) zoomed(asked.node);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [zoomed]);
   const pointed = focus && "node" in focus ? focus.node : null;
   const visible = useMemo(
     () =>
@@ -1155,8 +1200,10 @@ export default function SessionCanvas({
     return Boolean(wanted) && !nodes.find((node) => node.id === consumer)?.checkpointImport && filler !== consumer && wiring.wiring.categories.get(filler) === wanted!.category;
   };
   const marked = useMemo(
-    () => (lit ? shown.map((node) => (lit.nodes.has(node.id) && node.type === "box" ? { ...node, style: LIT } : node)) : shown),
-    [shown, lit],
+    () => (lit || chosen ? shown.map((node) => node.type !== "box" ? node
+      : node.id === chosen ? { ...node, style: CHOSEN, data: { ...node.data, chosen: true } }
+        : lit?.nodes.has(node.id) ? { ...node, style: LIT } : node) : shown),
+    [shown, lit, chosen],
   );
   // The drawing and a margin around it: the view, and what is dragged, stay in it.
   return (
@@ -1178,6 +1225,7 @@ export default function SessionCanvas({
         </Group>
       </Group>
       <div
+        ref={canvasRef}
         style={{ flex: 1, minHeight: 420 }}
         aria-label={ariaLabel}
         role="figure"
@@ -1214,6 +1262,7 @@ export default function SessionCanvas({
           deleteKeyCode={onRemove ? ["Delete", "Backspace"] : null}
           onNodesDelete={(deleted) => onRemove?.(deleted.map((node) => node.id))}
           fitView
+          fitViewOptions={firstZoom.current?.node ? { nodes: [{ id: firstZoom.current.node }], maxZoom: NODE_ZOOM } : undefined}
           minZoom={0.1}
           proOptions={{ hideAttribution: true }}
         >

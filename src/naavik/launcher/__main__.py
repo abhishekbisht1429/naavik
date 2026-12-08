@@ -37,7 +37,7 @@ from naavik.launcher.actions.hosts import (
     load_host,
     require_tools,
 )
-from naavik.launcher.actions.listing import list_missions, mission_status
+from naavik.launcher.actions.listing import file_in_repository, list_missions, mission_status
 from naavik.launcher.actions.missions import (
     CompiledMission,
     check_upload_sources,
@@ -129,8 +129,13 @@ class WorkstationFacts:
 
 #: Command names kept as aliases, and the command they run.
 #: Earlier command names -> current ones (both work).
-COMMAND_ALIASES = {"submit": "launch", "batches": "missions",
+COMMAND_ALIASES = {"submit": "launch", "batches": "launches", "missions": "launches",
                    "probe-python": "show-site-interpreter"}
+
+#: Said when `naavik missions` is typed: it lists launches until a later
+#: release, in which it lists missions (each mission file with its launches).
+MISSIONS_COMMAND_NOTICE = ("`naavik missions` lists launches, as `naavik launches` does; in a later "
+                           "release it lists missions (each mission file with its launches)")
 
 
 def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
@@ -156,7 +161,7 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
 
     for name, help_text in (
             ("validate", "compile the mission file and report every offline problem"),
-            ("render", "write a preview of the mission directory"),
+            ("render", "write a preview of the launch directory"),
             ("launch", "start a mission: stage it on its host and start its jobs"),
     ):
         command = add(name, help=help_text)
@@ -172,8 +177,8 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                                  help="with --session: set PATH (in the session) or "
                                       "component:PATH to VALUE, read as YAML; repeatable")
             command.add_argument("--note", help="with --session: why this mission runs")
-            command.add_argument("--after", action="append", default=[], metavar="MISSION",
-                                 help="with --session: start only after this mission's jobs "
+            command.add_argument("--after", action="append", default=[], metavar="LAUNCH",
+                                 help="with --session: start only after this launch's jobs "
                                       "succeeded, on the same host (repeatable; a mission file "
                                       "says it as `after:`)")
             command.add_argument("--gpus", type=int,
@@ -216,7 +221,7 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
         description="Run the session of CONFIG with the engine, here, in this process and "
                     "environment: one run, recorded in the run registry (no mission). "
                     "--resume-session continues a session from its latest checkpoint. "
-                    "To launch it as a mission (a host, status, resume by mission), use "
+                    "To launch it as a mission (a host, status, resume by launch), use "
                     "naavik launch --session CONFIG.")
     run.add_argument("config", nargs="?", metavar="CONFIG",
                      help="the session file (not with --resume-session...)")
@@ -280,42 +285,45 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     init.add_argument("--dry-run", action="store_true", help="print the files; write nothing")
     init.add_argument("--yes", action="store_true",
                       help="add the host to an existing hosts file without asking")
-    status = add("status", help="show the state of every experiment of a mission")
-    status.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+    status = add("status", help="show the state of every experiment of a launch")
+    status.add_argument("batch_id", metavar="LAUNCH", help="a launch's ID, or the path to its receipt")
     receipts(status)
     host_options(status)
     listing = add(
-        "missions", help="list every mission you launched, past and present",
-        description="List every mission launched from this machine (from its receipts). "
-                    "--live adds what each mission is doing now; --experiments shows every "
-                    "experiment.")
+        "launches", help="list every launch you made, past and present",
+        description="List every launch made from this machine (from its receipts). "
+                    "--live adds what each launch is doing now; --experiments shows every "
+                    "experiment. `naavik missions` is its earlier name; in a later release it "
+                    "lists missions (each mission file with its launches).")
     listing.add_argument("--live", action="store_true",
-                         help="connect to the host(s) and show what each mission is doing now")
+                         help="connect to the host(s) and show what each launch is doing now")
     listing.add_argument("--experiments", "--tasks", dest="tasks", action="store_true",
-                         help="show every experiment of each mission (implies --live); "
+                         help="show every experiment of each launch (implies --live); "
                               "--tasks is its earlier name")
     listing.add_argument("--remote", action="store_true",
-                         help="also list missions launched from other machines (needs a host)")
+                         help="also list launches made from other machines (needs a host)")
     listing.add_argument("--all-hosts", action="store_true",
-                         help="list the missions on every host of the hosts file (one "
+                         help="list the launches on every host of the hosts file (one "
                               "connection each; a host that cannot be reached is one ? row)")
     listing.add_argument("--active", action="store_true",
-                         help="only missions with queued or running experiments (implies --live)")
-    listing.add_argument("--since", metavar="AGE", help="only missions launched within AGE: 30m, 12h, 7d, 2w")
-    listing.add_argument("--name", help="only missions whose id contains NAME")
-    listing.add_argument("--analysing", metavar="MISSION",
-                         help="only the missions analysing MISSION's checkpoints (from_mission); "
+                         help="only launches with queued or running experiments (implies --live)")
+    listing.add_argument("--since", metavar="AGE", help="only launches made within AGE: 30m, 12h, 7d, 2w")
+    listing.add_argument("--name", help="only launches whose ID contains NAME")
+    listing.add_argument("--analysing", metavar="LAUNCH",
+                         help="only the launches analysing LAUNCH's checkpoints (from_mission); "
                               "those launched before naavik recorded this are not found")
-    listing.add_argument("--limit", type=count(1), help="only the newest LIMIT missions (at least 1)")
+    listing.add_argument("--file", dest="launched_file", metavar="PATH",
+                         help="only the launches of the mission file PATH (or of a session file launched by itself)")
+    listing.add_argument("--limit", type=count(1), help="only the newest LIMIT launches (at least 1)")
     listing.add_argument("--json", action="store_true", help="print JSON instead of a table")
     receipts(listing)
     host_options(listing)
     resume = add(
-        "resume", help="continue a mission's unfinished experiments from their checkpoints",
-        description="Resubmit a mission's interrupted experiments (and those that ended "
+        "resume", help="continue a launch's unfinished experiments from their checkpoints",
+        description="Resubmit a launch's interrupted experiments (and those that ended "
                     "without a record) from their latest checkpoints, as a new attempt in the "
-                    "same mission directory, with the same environment.")
-    resume.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+                    "same launch directory, with the same environment.")
+    resume.add_argument("batch_id", metavar="LAUNCH", help="a launch's ID, or the path to its receipt")
     resume.add_argument("--experiment", "--task", dest="task", action="append", metavar="NAME",
                         help="resume this experiment (repeatable; --task is its earlier name); "
                              "default: every interrupted experiment and every one that ended "
@@ -337,13 +345,13 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     receipts(resume)
     host_options(resume)
     extend = add(
-        "extend", help="continue a mission's finished experiments with changed settings",
-        description="Extend a mission's finished experiments: each continues from its latest "
+        "extend", help="continue a launch's finished experiments with changed settings",
+        description="Extend a launch's finished experiments: each continues from its latest "
                     "checkpoint with these overrides (such as more iterations), as a new attempt "
-                    "in the same mission directory, with the same environment. The engine's "
+                    "in the same launch directory, with the same environment. The engine's "
                     "extension rules decide what may change; an override they refuse fails the "
                     "experiment when it starts, its error recorded (`naavik failures`).")
-    extend.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+    extend.add_argument("batch_id", metavar="LAUNCH", help="a launch's ID, or the path to its receipt")
     extend.add_argument("--override", action="append", default=[], required=True, metavar="PATH=VALUE",
                         help="a setting to change (repeatable), such as "
                              "session_config.max_iterations=5000")
@@ -361,15 +369,15 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     receipts(extend)
     host_options(extend)
     fetch = add(
-        "fetch", help="download a mission's results (records, logs, run files, checkpoints)",
-        description="Download the results of a mission's experiments to this machine: "
+        "fetch", help="download a launch's results (records, logs, run files, checkpoints)",
+        description="Download the results of a launch's experiments to this machine: "
                     "records, configs, run directories (TensorBoard events, outputs), job "
                     "logs, and the latest complete checkpoint of each experiment. Running it "
                     "again copies only what is new.")
-    fetch.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+    fetch.add_argument("batch_id", metavar="LAUNCH", help="a launch's ID, or the path to its receipt")
     fetch.add_argument("--dest", type=Path, default=None,
-                       help="where to put it: <dest>/<mission-id>/ (default: ./hpc-results; "
-                            "a mission that ran on this machine is copied only with --dest)")
+                       help="where to put it: <dest>/<launch-id>/ (default: ./hpc-results; "
+                            "a launch that ran on this machine is copied only with --dest)")
     fetch.add_argument("--experiment", "--task", dest="task", action="append", metavar="NAME",
                        help="fetch this experiment (repeatable; --task is its earlier name)")
     fetch.add_argument("--state", choices=("done", "finished", "all"), default="done",
@@ -379,28 +387,28 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                        help="which checkpoints of each experiment (default: latest complete one)")
     fetch.add_argument("--no-logs", action="store_true", help="skip the job logs")
     fetch.add_argument("--include", action="append", default=[], metavar="GLOB",
-                       help="also fetch files matching GLOB, relative to the mission directory")
+                       help="also fetch files matching GLOB, relative to the launch directory")
     fetch.add_argument("--yes", action="store_true", help="do not ask, even for large downloads")
     fetch.add_argument("--dry-run", action="store_true", help="show what would be fetched")
     receipts(fetch)
     host_options(fetch)
     cancel = add(
-        "cancel", help="stop a mission's queued and running jobs, or some of its experiments",
-        description="Cancel every job of a mission that is still queued or running, or (with "
+        "cancel", help="stop a launch's queued and running jobs, or some of its experiments",
+        description="Cancel every job of a launch that is still queued or running, or (with "
                     "--experiment) only those experiments. Running experiments get the "
                     "scheduler's stop signal first; the receipt records what was cancelled.")
-    cancel.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+    cancel.add_argument("batch_id", metavar="LAUNCH", help="a launch's ID, or the path to its receipt")
     cancel.add_argument("--experiment", "--task", dest="task", action="append", default=[],
                         metavar="NAME", help="cancel only this experiment (repeatable)")
     cancel.add_argument("--yes", action="store_true", help="do not ask")
     receipts(cancel)
     host_options(cancel)
     logs = add(
-        "logs", help="show (or follow) the log of an experiment or step of a mission",
+        "logs", help="show (or follow) the log of an experiment or step of a launch",
         description="Print the job log of an experiment (<job>/<recipe>/<NNN>) or step "
-                    "(setup, prepare-...) of a mission, from its host; its latest attempt "
+                    "(setup, prepare-...) of a launch, from its host; its latest attempt "
                     "unless --attempt is given.")
-    logs.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+    logs.add_argument("batch_id", metavar="LAUNCH", help="a launch's ID, or the path to its receipt")
     logs.add_argument("task", metavar="EXPERIMENT",
                       help="an experiment name, or a step (setup, prepare-...)")
     logs.add_argument("--attempt", type=int, help="this attempt's log (default: the latest)")
@@ -411,14 +419,14 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     host_options(logs)
     events_parser = add(
         "events", help="print (or follow) the events of a session",
-        description="Print the events of an experiment's session (MISSION EXPERIMENT), read "
+        description="Print the events of an experiment's session (LAUNCH EXPERIMENT), read "
                     "on its host, or of a session on this machine (SESSION_DIR): one JSON "
                     "line per event, as recorded.")
-    events_parser.add_argument("target", metavar="MISSION|SESSION_DIR",
-                               help="a mission id or the path to its receipt; or a session "
+    events_parser.add_argument("target", metavar="LAUNCH|SESSION_DIR",
+                               help="a launch's ID or the path to its receipt; or a session "
                                     "directory on this machine")
     events_parser.add_argument("task", metavar="EXPERIMENT", nargs="?",
-                               help="the experiment (with MISSION)")
+                               help="the experiment (with LAUNCH)")
     events_parser.add_argument("--type", dest="types", action="append", metavar="PATTERN",
                                help="only events whose type matches (shell pattern, e.g. "
                                     "'checkpoint.*'; repeatable)")
@@ -437,12 +445,12 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                        help="the hosts file (default: $XDG_CONFIG_HOME/naavik/hosts.yaml)")
     hosts.add_argument("--json", action="store_true", help="print JSON instead of a table")
     receipts(hosts)
-    listed = add("checkpoints", help="list a mission's complete checkpoints",
-                 description="List every complete checkpoint of a mission's experiments: each one's "
+    listed = add("checkpoints", help="list a launch's complete checkpoints",
+                 description="List every complete checkpoint of a launch's experiments: each one's "
                              "iteration, the run's iterations and when it was written, from its "
                              "manifest (no tensor is read), with what each experiment varied. "
-                             "Read on the mission's host, read-only.")
-    listed.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+                             "Read on the launch's host, read-only.")
+    listed.add_argument("batch_id", metavar="LAUNCH", help="a launch's ID, or the path to its receipt")
     listed.add_argument("--experiment", dest="experiments", action="append", default=[], metavar="GLOB",
                         help="only experiments whose name matches GLOB (repeatable)")
     listed.add_argument("--fetched-copy", dest="fetched", nargs="?", const="hpc-results", default=None,
@@ -451,37 +459,37 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     listed.add_argument("--json", action="store_true", help="print JSON instead of a table")
     receipts(listed)
     host_options(listed)
-    failures = add("failures", help="a mission's failed experiments, grouped by how they failed",
-                   description="Group a mission's failed experiments by their error: the last line of "
+    failures = add("failures", help="a launch's failed experiments, grouped by how they failed",
+                   description="Group a launch's failed experiments by their error: the last line of "
                                "the exception each one's record holds, with numbers, paths and hex ids "
                                "masked; those without one (killed, or ended without a record) by their "
-                               "state. Read from the mission's status (no log is read).")
-    failures.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+                               "state. Read from the launch's status (no log is read).")
+    failures.add_argument("batch_id", metavar="LAUNCH", help="a launch's ID, or the path to its receipt")
     failures.add_argument("--json", action="store_true", help="print JSON instead of groups")
     receipts(failures)
     host_options(failures)
-    hours = add("gpu-hours", help="the GPU time of a mission's runs",
-                description="The GPU time of every run (every attempt) of a mission, read on its "
+    hours = add("gpu-hours", help="the GPU time of a launch's runs",
+                description="The GPU time of every run (every attempt) of a launch, read on its "
                             "host and in this machine's run registry: the distinct GPUs its workers used "
                             "x its hours. How many experiments have a run is said, so one that could "
                             "not be read is not counted as none.")
-    hours.add_argument("batch_id", metavar="MISSION", help="a mission id")
+    hours.add_argument("batch_id", metavar="LAUNCH", help="a launch's ID")
     hours.add_argument("--json", action="store_true", help="print JSON instead of lines")
     receipts(hours)
-    disk = add("disk-use", help="how much disk a mission takes on its host",
-               description="How much disk a mission takes on its host: its directory and each "
+    disk = add("disk-use", help="how much disk a launch takes on its host",
+               description="How much disk a launch takes on its host: its directory and each "
                            "experiment's, read there with one read-only `du -sk`, the largest first.")
-    disk.add_argument("batch_id", metavar="MISSION", help="a mission id, or the path to its receipt")
+    disk.add_argument("batch_id", metavar="LAUNCH", help="a launch's ID, or the path to its receipt")
     disk.add_argument("--json", action="store_true", help="print JSON instead of lines")
     receipts(disk)
     host_options(disk)
-    annotate = add("annotate", help="star, tag or note a mission, an experiment or a run",
-                   description="Change one annotation on a mission, one of its experiments, or a run: "
+    annotate = add("annotate", help="star, tag or note a launch, an experiment or a run",
+                   description="Change one annotation on a launch, one of its experiments, or a run: "
                                "a star, a tag, or its note (one per target; a new one replaces it). "
                                "Kept on this machine, apart from the records, which stay as written.")
-    annotate.add_argument("target", metavar="TARGET", help="a mission id, or a run id")
+    annotate.add_argument("target", metavar="TARGET", help="a launch's ID, or a run's ID")
     annotate.add_argument("experiment", metavar="EXPERIMENT", nargs="?", default=None,
-                          help="one of the mission's experiments (such as run/seeds/000)")
+                          help="one of the launch's experiments (such as run/seeds/000)")
     change = annotate.add_mutually_exclusive_group(required=True)
     change.add_argument("--star", dest="change", action="store_const", const=("star", None, True))
     change.add_argument("--unstar", dest="change", action="store_const", const=("star", None, False))
@@ -492,7 +500,7 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     change.add_argument("--clear-note", dest="change", action="store_const", const=("note", None, False))
     annotate.add_argument("--json", action="store_true", help="print what it has now as JSON")
     listing = add("annotations", help="list what is starred, tagged or noted",
-                  description="List every mission, experiment and run annotated on this machine, "
+                  description="List every launch, experiment and run annotated on this machine, "
                               "with its star, tags and note.")
     listing.add_argument("--starred", action="store_true", help="only those starred")
     listing.add_argument("--tag", default=None, metavar="TAG", help="only those tagged TAG")
@@ -615,7 +623,7 @@ def _status(args) -> int:
     status = mission_status(args.batch_id, receipts_dir=args.receipts,
                             selection=_selection(args), report=_REPORT)
     receipt = status.receipt
-    print(f"mission {receipt['batch_id']}: {launch_text(receipt, status.launch)} | {status.host}:{receipt['batch_dir']}")
+    print(f"launch {receipt['batch_id']}: {launch_text(receipt, status.launch)} | {status.host}:{receipt['batch_dir']}")
     if receipt.get("description"):
         print(f"note: {receipt['description']}")
     for line in reconciliation_lines(receipt):
@@ -632,10 +640,13 @@ def _batches(args) -> int:
     from naavik.launcher.services import batches as listing
 
     live = args.live or args.tasks or args.active
+    # A file's launches are those of its repository: the same path names another file elsewhere.
+    repository, launched_file = file_in_repository(args.launched_file) if args.launched_file else (None, None)
     found = list_missions(receipts_dir=args.receipts, selection=_selection(args), report=_REPORT,
                           since=args.since, name=args.name, limit=args.limit,
                           live=live, active=args.active, remote=args.remote,
-                          all_hosts=args.all_hosts, analysing=args.analysing)
+                          all_hosts=args.all_hosts, analysing=args.analysing,
+                          launched_file=launched_file, repository=repository)
     views, unreachable_targets = found.views, found.unreachable_hosts
     if args.json:
         print(json.dumps(listing.as_json(views, tasks=args.tasks)
@@ -646,8 +657,8 @@ def _batches(args) -> int:
                                    origins=args.remote or args.all_hosts,
                                    unreachable=unreachable_targets))
         if not views and not args.all_hosts:
-            print(f"note: no missions were launched from this machine (receipts in "
-                  f"{found.receipts_dir}){'' if args.remote else '; `missions --remote` also lists the missions on the host'}",
+            print(f"note: no launches were made from this machine (receipts in "
+                  f"{found.receipts_dir}){'' if args.remote else '; `launches --remote` also lists the launches on the host'}",
                   file=sys.stderr)
     unreachable = sorted({view.unreachable for view in views if view.unreachable})
     for host in unreachable:
@@ -1473,9 +1484,11 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     """`prog`: the name shown in usage lines (`naavik` passes its own)."""
     args = (_parser(prog) if prog else _parser()).parse_args(argv)
     # Dispatch on one name whichever was typed (`submit` is `launch`).
+    if args.command == "missions":
+        _REPORT.warning(MISSIONS_COMMAND_NOTICE)
     args.command = COMMAND_ALIASES.get(args.command, args.command)
     try:
-        if args.command == "missions":
+        if args.command == "launches":
             return _batches(args)
         if args.command == "status":
             return _status(args)

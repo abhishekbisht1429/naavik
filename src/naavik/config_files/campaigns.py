@@ -108,7 +108,7 @@ def in_shared_components(path: str, layout: Layout) -> bool:
     return len(parts) > 1 and parts[0] == layout.shared_components
 
 
-def _place(path: str, layout: Layout) -> str:
+def place_in_words(path: str, layout: Layout) -> str:
     """Where a file is, in words, for a refusal."""
     campaign = campaign_of(path, layout)
     if campaign is not None:
@@ -153,8 +153,8 @@ def _crossing(reference: Reference, layout: Layout) -> Problem:
     path naming the file."""
     path = () if reference.at is None else tuple(Item(key) if isinstance(key, int) else key for key in reference.at)
     return Problem(
-        f"{reference.source} ({_place(reference.source, layout)}) {reference.relation.name.replace('_', ' ')} "
-        f"{reference.target} ({_place(reference.target, layout)}): a campaign's files name only "
+        f"{reference.source} ({place_in_words(reference.source, layout)}) {reference.relation.name.replace('_', ' ')} "
+        f"{reference.target} ({place_in_words(reference.target, layout)}): a campaign's files name only "
         f"files of their own campaign and the repository's {layout.shared_components}/; copy the "
         "file, or move it into the campaign",
         ProblemKind.INVALID_VALUE, Location(reference.source, path))
@@ -299,6 +299,19 @@ def launched_file(receipt: Mapping) -> str | None:
     if not isinstance(manifest, str) or not manifest:
         return None
     return manifest.removeprefix(SESSION_LAUNCH_LABEL)
+
+
+def generated_from(receipt: Mapping) -> str | None:
+    """The session file a launch's mission file was generated from, from
+    its repository's root, when the session file was launched by itself
+    (its receipt's `manifest` is `SESSION_LAUNCH_LABEL` and the path);
+    None when its mission file is a regular one (or not recorded)."""
+    from naavik.launcher.actions.missions import SESSION_LAUNCH_LABEL
+
+    manifest = receipt.get("manifest")
+    if not isinstance(manifest, str) or not manifest.startswith(SESSION_LAUNCH_LABEL):
+        return None
+    return manifest.removeprefix(SESSION_LAUNCH_LABEL) or None
 
 
 def launch_campaign(receipt: Mapping) -> str | None:

@@ -41,7 +41,7 @@ export default function YamlView({
           setChanged(true);
         }}
       />
-      {apply.error && <ErrorPanel error={apply.error} title="It was not applied" />}
+      {apply.error && <ErrorPanel error={apply.error} title="Not applied" />}
       {changed && (
         <Alert color="blue" p="xs">
           <Group justify="space-between">

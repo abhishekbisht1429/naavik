@@ -1,0 +1,149 @@
+.mission-timeline {
+  --phase-ring-size: 1.75rem;
+  --phase-ring-border: 2.5px;
+  --phase-ring-gap: var(--mantine-spacing-sm);
+  /* The line between two rings: as long as a ring is tall, about as thick as its border. */
+  --phase-line-gap: var(--phase-ring-size);
+  --phase-line-width: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mission-stage-status {
+  --phase-ring: var(--mantine-color-dimmed);
+  --phase-glow: transparent;
+}
+
+.mission-timeline-phase {
+  position: relative;
+  padding-block-end: var(--phase-line-gap);
+}
+
+.mission-timeline-phase:last-child { padding-block-end: 0; }
+
+/* The line from a phase's ring to the next one's: the flow, in the colour it reached that phase with
+   (`data-line-tone`: the phase's own, or past a skipped one the colour that reached it); dimmed where
+   it has not reached yet. */
+.mission-timeline-phase {
+  --phase-line: var(--mantine-color-dimmed);
+  --phase-line-glow: transparent;
+}
+.mission-timeline-phase[data-line-tone="done"] { --phase-line: var(--mantine-color-green-text); }
+.mission-timeline-phase[data-line-tone="running"] { --phase-line: var(--mantine-color-yellow-text); }
+.mission-timeline-phase[data-line-tone="failed"] { --phase-line: var(--mantine-color-red-text); }
+.mission-timeline-phase[data-line-tone="stopped"] { --phase-line: var(--mantine-color-orange-text); }
+.mission-timeline-phase:is([data-line-tone="done"], [data-line-tone="running"], [data-line-tone="failed"], [data-line-tone="stopped"]) {
+  --phase-line-glow: color-mix(in srgb, var(--phase-line) 52%, transparent);
+}
+.mission-timeline-phase:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  inset-block: calc(var(--phase-ring-size) + 2px) 2px;
+  inset-inline-start: calc(var(--phase-ring-size) / 2 - var(--phase-line-width) / 2);
+  width: var(--phase-line-width);
+  border-radius: var(--phase-line-width);
+  background: color-mix(in srgb, var(--phase-line) 70%, var(--mantine-color-default-border));
+}
+
+/* Neon: the line glows as the rings do. */
+[data-neon] .mission-timeline-phase:not(:last-child)::before {
+  background: var(--phase-line);
+  box-shadow: 0 0 6px var(--phase-line-glow), 0 0 2px var(--phase-line);
+}
+
+.mission-stage-status[data-tone="done"] { --phase-ring: var(--mantine-color-green-text); }
+.mission-stage-status[data-tone="running"] { --phase-ring: var(--mantine-color-yellow-text); }
+.mission-stage-status[data-tone="failed"] { --phase-ring: var(--mantine-color-red-text); }
+.mission-stage-status[data-tone="stopped"] { --phase-ring: var(--mantine-color-orange-text); }
+
+.mission-stage-status:is([data-tone="done"], [data-tone="running"], [data-tone="failed"], [data-tone="stopped"]) {
+  --phase-glow: color-mix(in srgb, var(--phase-ring) 52%, transparent);
+}
+
+.mission-timeline-link {
+  display: flex;
+  align-items: center;
+  gap: var(--phase-ring-gap);
+  width: fit-content;
+  max-width: 100%;
+  padding-inline-end: var(--phase-ring-gap);
+  border-radius: calc(var(--phase-ring-size) / 2);
+}
+
+.mission-timeline-link:hover { background: var(--mantine-color-default-hover); }
+
+.mission-timeline-ring {
+  display: grid;
+  place-items: center;
+  flex: 0 0 var(--phase-ring-size);
+  width: var(--phase-ring-size);
+  height: var(--phase-ring-size);
+  border: var(--phase-ring-border, 3px) solid var(--phase-ring);
+  border-radius: 50%;
+  color: var(--phase-ring);
+  background: var(--mantine-color-body);
+  box-shadow: 0 0 8px var(--phase-glow);
+}
+
+.mission-timeline-status { color: var(--phase-ring); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .mission-stage-status[data-tone="running"] .mission-timeline-ring {
+    animation: mission-ring-pulse 1.8s ease-in-out infinite;
+  }
+  .mission-phase-pulse { animation: mission-icon-pulse 1.8s ease-in-out infinite; }
+}
+
+/* Running stays yellow in Neon too (orange means stopped); the icon's colour comes from its status. */
+[data-neon] .mission-phase-pulse {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--mantine-color-yellow-text) 52%, transparent));
+}
+
+.setup-pipeline {
+  --phase-ring-size: 1.375rem;
+  --phase-ring-border: 2px;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  margin: 0;
+  padding: var(--mantine-spacing-sm) 0 var(--mantine-spacing-xs);
+  list-style: none;
+}
+
+.setup-pipeline-stage {
+  display: flex;
+  flex: 0 0 6.25rem;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  position: relative;
+  padding-inline: 4px;
+}
+
+.setup-pipeline-stage:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-block-start: calc(var(--phase-ring-size) / 2 - 1px);
+  inset-inline-start: calc(50% + var(--phase-ring-size) / 2 + 3px);
+  inset-inline-end: calc(-50% + var(--phase-ring-size) / 2 + 3px);
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--phase-ring) 70%, var(--mantine-color-default-border));
+}
+
+[data-neon] .setup-pipeline-stage:not(:last-child)::after {
+  background: var(--phase-ring);
+  box-shadow: 0 0 6px var(--phase-glow), 0 0 2px var(--phase-ring);
+}
+
+@keyframes mission-ring-pulse {
+  0%, 100% { box-shadow: 0 0 4px var(--phase-glow); transform: scale(0.94); }
+  50% { box-shadow: 0 0 18px var(--phase-ring), inset 0 0 8px var(--phase-glow); transform: scale(1.08); }
+}
+
+@keyframes mission-icon-pulse {
+  0%, 100% { opacity: 0.55; transform: scale(0.88); }
+  50% { opacity: 1; transform: scale(1.18); }
+}

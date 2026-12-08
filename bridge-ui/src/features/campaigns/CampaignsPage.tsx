@@ -11,16 +11,16 @@ import { useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange } from "../../api/hooks";
-import type { Model } from "../../api/models";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
-import { LoadOlder, useRecent } from "../../ui/recent";
+import { LoadOlder, PinnedFirst, useRecent } from "../../ui/recent";
 import { useFileTimes } from "../configs/fileTimes";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { useComponentsPackage, useProjectCatalog } from "../components/projectCatalog";
 import { SharedFile } from "../components/SharedFile";
 import { FILE_QUERIES } from "../sessions/SessionList";
 import { type Campaign, usedBy } from "./campaigns";
+import { MovePlan, MoveSharedFile, type SharedFileDestination } from "./sharedFileMoves";
 
 function CampaignCard({ campaign }: { campaign: Campaign }) {
   return (
@@ -91,49 +91,31 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Shared components, a week at a time, each with what it defines and what uses it. */
-export function SharedComponents({ paths, users }: { paths: string[]; users: (path: string) => string[] }) {
+/** Shared components, a week at a time, as a list of cards, each with what it defines and what
+ * uses it. `filter`: only the files whose path, or one of whose components (name, component class,
+ * category), holds it. `moveTo`: where each file can move (with the others of `paths`, if picked). */
+export function SharedComponents({ paths, users, filter = "", moveTo }: {
+  paths: string[]; users: (path: string) => string[]; filter?: string; moveTo?: SharedFileDestination;
+}) {
   const times = useFileTimes();
   const pins = usePinnedFiles();
   const graph = useDomain("/api/v1/config-graph", {});
   const [componentsPackage] = useComponentsPackage();
   const { components } = useProjectCatalog(componentsPackage);
   const kinds = new Map((graph.data?.files ?? []).map((file) => [file.path, file.kind]));
-  const { shown, older, showOlder } = useRecent(paths, times, pins.isPinned);
+  const { shown, pinned, older, showOlder } = useRecent(paths, times, pins.isPinned);
   return (
     <>
-      {shown.map((path) => (
-        <Stack key={path} gap={2}>
-          <PinFile path={path} pins={pins} />
-          <SharedFile path={path} catalog={components}
+      <Stack gap="xs">
+        <PinnedFirst items={shown} pinned={pinned}>{(path) => (
+          <SharedFile key={path} path={path} catalog={components} filter={filter} pin={<PinFile path={path} pins={pins} />}
+            action={moveTo && <MoveSharedFile path={path} to={moveTo} alongside={paths.filter((other) => other !== path)} />}
             users={users(path).map((user) => ({ path: user, kind: kinds.get(user) ?? "other" }))} />
-        </Stack>
-      ))}
+        )}</PinnedFirst>
+      </Stack>
       {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
       <LoadOlder older={older} onClick={showOlder} />
     </>
-  );
-}
-
-function MovePlan({ plan }: { plan: Model<"CampaignMovePlanView"> }) {
-  return (
-    <Stack gap={4} aria-label="The move">
-      {plan.moves.map((move) => (
-        <Text key={move.source} size="sm" ff="monospace">
-          {move.source} → {move.destination}
-        </Text>
-      ))}
-      {plan.rewritten.map((name) => (
-        <Text key={`${name.file}:${name.old}`} size="xs" c="dimmed" ff="monospace">
-          in {name.file}: {name.old} → {name.new}
-        </Text>
-      ))}
-      {plan.problems.map((problem) => (
-        <Text key={problem.message} size="sm" c="red">
-          {problem.message}
-        </Text>
-      ))}
-    </Stack>
   );
 }
 
@@ -145,7 +127,7 @@ function MoveIntoCampaign({ files, campaigns }: { files: string[]; campaigns: Ca
   const [target, setTarget] = useState<string | null>(null);
   const times = useFileTimes();
   const pins = usePinnedFiles();
-  const { shown, older, showOlder } = useRecent(files, times, pins.isPinned);
+  const { shown, pinned, older, showOlder } = useRecent(files, times, pins.isPinned);
   const names = [...new Set([...campaigns.map((campaign) => campaign.name), "scratch"])].sort();
   const request = { paths: picked, campaign: target ?? "" };
   const reset = () => {
@@ -156,12 +138,12 @@ function MoveIntoCampaign({ files, campaigns }: { files: string[]; campaigns: Ca
     <Stack gap="sm">
       <Checkbox.Group value={picked} onChange={(value) => { setPicked(value); reset(); }} aria-label="Files in no campaign">
         <Stack gap={4}>
-          {shown.map((file) => (
+          <PinnedFirst items={shown} pinned={pinned}>{(file) => (
             <Group key={file} gap={4} wrap="nowrap">
               <PinFile path={file} pins={pins} />
               <Checkbox value={file} label={<Code>{file}</Code>} size="xs" />
             </Group>
-          ))}
+          )}</PinnedFirst>
         </Stack>
       </Checkbox.Group>
       <LoadOlder older={older} onClick={showOlder} />
@@ -204,10 +186,10 @@ function OutsideCampaigns({ campaigns }: { campaigns: Campaign[] }) {
   return (
     <>
       <Stack gap={4}>
-        <Title order={5}>Shared by every campaign</Title>
+        <Title order={5}>Global components</Title>
         {outside.data.shared_components.length === 0 ? (
           <Text size="sm" c="dimmed">
-            no shared components at the repository's root yet: share one from a session (Share across campaigns)
+            No global components yet: share one from a session (Share globally)
           </Text>
         ) : (
           <SharedComponents paths={outside.data.shared_components} users={(path) => usedBy(files, references, path)} />

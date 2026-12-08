@@ -1,15 +1,24 @@
-import { Alert, Button, Center, Group, Loader, NativeSelect, Paper, Stack, Text, Title } from "@mantine/core";
+/** A shared component file's canvas: every component the file defines and the wiring between them,
+ * the file's components listed on the left, and the one selected (from the list or the canvas) with
+ * its form on the right, which can be hidden. The file's address shows it all; a component's address
+ * (`/components/$instance/$`) shows the same canvas zoomed in on that component, its form open.
+ * Changes are made to one component at a time: saved or discarded before another is changed. */
+
+import { ActionIcon, Alert, Badge, Box, Button, Center, Group, Loader, NativeSelect, NavLink, Paper, Stack, Text, Title, Tooltip } from "@mantine/core";
+import { IconLayoutSidebarRightCollapse, IconLayoutSidebarRightExpand } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Navigate, useNavigate } from "@tanstack/react-router";
+import { Navigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
 import { useDomain, useDomainChange, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { AnchorLink, ButtonLink } from "../../ui/links";
+import { AnchorLink, BackLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
+import { CATEGORY_COLOURS } from "../../ui/theme";
 import { useUnsavedChanges } from "../../ui/unsaved";
+import { campaignOf } from "../campaigns/campaigns";
 import type { Catalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
 import { hasSessionConfig, nodeAt, type Override, type Path, type Schema, type SessionComponent, withOverride, withoutOverride } from "../configs/session";
@@ -18,7 +27,11 @@ import { PinDialog } from "../sessions/PinDialog";
 import SessionCanvas from "../sessions/SessionCanvas";
 import { categoryOf, type Changes, type Pin, unwire, wire, wiringOf } from "../sessions/wiring";
 import { useComponentsPackage, useProjectCatalog } from "./projectCatalog";
+import { fileName } from "./SharedFile";
 
+type SessionType = "training" | "analysis";
+
+/** The file that defines `item`: `view`'s own, or the included one it comes from. */
 function componentFile(view: Model<"ConfigView">, item: SessionComponent): string {
   const files = originFiles(view.session, item.path);
   return files.has(view.path) ? view.path : [...files][0] ?? view.path;
@@ -27,33 +40,40 @@ function componentFile(view: Model<"ConfigView">, item: SessionComponent): strin
 interface ComponentCanvasLocation {
   file: string;
   instance: string;
-  sessionType?: "training" | "analysis";
+  sessionType?: SessionType;
   componentsPackage?: string;
 }
 
-interface EditorProps {
+interface CanvasProps {
   view: Model<"ConfigView">;
-  item: SessionComponent;
+  /** The component shown zoomed in, its form open; null: the whole file. */
+  focus: string | null;
   componentsPackage: string;
-  sessionType: "training" | "analysis";
+  sessionType: SessionType;
   onSaved: () => Promise<{ isError: boolean }>;
 }
 
-function SharedComponentCanvas({ view: latestView, item: selectedItem, componentsPackage, sessionType: initialType, onSaved }: EditorProps) {
+function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessionType: initialType, onSaved }: CanvasProps) {
   const [sessionType, setSessionType] = useState(initialType);
   const [overrides, setOverrides] = useState<Override[]>([]);
   // A background refresh must not replace the version these edits started from.
   const [editingBase, setEditingBase] = useState<Model<"ConfigView"> | null>(null);
+  // The component whose changes are pending.
+  const [editing, setEditing] = useState<string | null>(null);
   const view = overrides.length > 0 && editingBase ? editingBase : latestView;
-  const item = view.components.find((component) => component.instance === selectedItem.instance) ?? selectedItem;
-  const [selected, setSelected] = useState<Path>(item.path);
-  const [pin, setPin] = useState<Pin | null>(null);
+  const [chosen, setChosen] = useState<string | null>(focus);
+  const [formShown, setFormShown] = useState(true);
+  // A new object each time a component is chosen, so choosing it again zooms to it again.
+  const [zoom, setZoom] = useState<{ node: string | null }>({ node: focus });
+  const [selected, setSelected] = useState<Path | null>(
+    () => view.components.find((component) => component.instance === focus)?.path ?? null);
+  const [pin, setPin] = useState<{ consumer: string; pin: Pin } | null>(null);
   const [saved, setSaved] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [reloading, setReloading] = useState(false);
   const leave = useUnsavedChanges(overrides.length > 0 && !refreshFailed);
   const queries = useQueryClient();
-  const navigate = useNavigate();
+  const campaigns = useDomain("/api/v1/campaigns", {});
   const project = useProjectCatalog(componentsPackage, sessionType);
   const catalog: Catalog = {
     components: project.components,
@@ -66,71 +86,94 @@ function SharedComponentCanvas({ view: latestView, item: selectedItem, component
     base_file: view.path, sources: view.sources.map(({ path, sha256 }) => ({ path, sha256 })), overrides,
   }), [view.path, view.sources, overrides]);
   const draft = useDebounced(edit, 400);
-  const preview = useDomainPost("/api/v1/configs/resolve", draft.overrides.length && overrides.length ? draft : null);
-  const request = { edit: draft, instance: item.instance, components_package: componentsPackage.trim() || null, session_type: sessionType };
-  const plan = useDomainPost("/api/v1/shared-component-edits/plan", draft.overrides.length && overrides.length ? request : null);
+  const pending = draft.overrides.length > 0 && overrides.length > 0 && editing !== null;
+  const preview = useDomainPost("/api/v1/configs/resolve", pending ? draft : null);
+  const request = { edit: draft, instance: editing ?? "", components_package: componentsPackage.trim() || null, session_type: sessionType };
+  const plan = useDomainPost("/api/v1/shared-component-edits/plan", pending ? request : null);
   const save = useDomainChange("/api/v1/shared-component-edits");
   const current = overrides.length ? preview.data ?? view : view;
   const busy = save.isPending || reloading;
   const editable = !busy && !refreshFailed;
 
   const components = current.components.filter((component) => componentFile(view, component) === view.path);
+  const item = components.find((component) => component.instance === chosen) ?? null;
   const wiring = wiringOf(components, current.session, catalog);
-  const inputs = wiring.pins.get(item.instance) ?? [];
-  const surrounding = new Set([item.instance, ...inputs.map((input) => input.filler)]);
-  const nodes = components.filter((component) => surrounding.has(component.instance)).map((component) => ({
-    name: component.instance, component: component.component,
-    category: categoryOf(catalog.components.get(component.component)?.kind) ?? "resource",
-  }));
+  const own = new Set(components.map((component) => component.instance));
+  const categoryOfComponent = (component: SessionComponent) => categoryOf(catalog.components.get(component.component)?.kind);
   const layout = canvasLayout({
     fragment: true, sessionFile: view.path, base: view.session, components: current.components, files: undefined,
     changed: overrides.map(({ path }) => path),
     graph: {
-      nodes, setup: [], steps: [], pre_iteration: [], imported: [], import_previews: [],
-      edges: inputs.flatMap((input) => input.filler && input.filler !== item.instance && wiring.categories.has(input.filler)
-        ? [{ source: item.instance, target: input.filler, kind: "requires", asked: input.name }] : []),
+      nodes: components.map((component) => ({
+        name: component.instance, component: component.component, category: categoryOfComponent(component) ?? "resource",
+      })),
+      setup: [], steps: [], pre_iteration: [], imported: [], import_previews: [],
+      edges: components.flatMap((component) => (wiring.pins.get(component.instance) ?? []).flatMap((input) =>
+        input.filler && input.filler !== component.instance && own.has(input.filler) && wiring.categories.has(input.filler)
+          ? [{ source: component.instance, target: input.filler, kind: "requires", asked: input.name }] : [])),
     },
-    pinsOf: new Map([[item.instance, inputs.map((input) => input.name)]]),
+    pinsOf: new Map(components.map((component) => [component.instance, (wiring.pins.get(component.instance) ?? []).map((input) => input.name)])),
   });
 
-  const change = (override: Override) => {
-    if (!editable) return;
-    if (!overrides.length) setEditingBase(view);
+  // Every box is the file's own: no "this session" badge (that tells a session's own from what it includes).
+  const boxes = layout.nodes.map((node) => node.kind === "panel" || node.group !== "own" ? node : { ...node, group: undefined });
+  // Only the component being changed takes more changes until they are saved or discarded.
+  const mayChange = (instance: string) => editable && (editing === null || editing === instance);
+  const begin = (instance: string) => {
+    if (!overrides.length) {
+      setEditingBase(view);
+      setEditing(instance);
+    }
     setSaved(false);
+  };
+  const choose = (instance: string) => {
+    setChosen(instance);
+    setFormShown(true);
+    setZoom({ node: instance });
+    setSelected(components.find((component) => component.instance === instance)?.path ?? null);
+  };
+  const change = (override: Override) => {
+    if (!item || !mayChange(item.instance)) return;
+    begin(item.instance);
     setOverrides((all) => withOverride(all, override));
   };
-  const apply = (changes: Changes) => {
-    if (!editable) return;
-    if (!overrides.length) setEditingBase(view);
-    setSaved(false);
+  const apply = (instance: string, changes: Changes) => {
+    if (!mayChange(instance)) return;
+    begin(instance);
     setOverrides((all) => changes.overrides.reduce(withOverride, changes.resets.reduce(withoutOverride, all)));
     setPin(null);
+  };
+  const discard = () => {
+    setOverrides([]);
+    setEditingBase(null);
+    setEditing(null);
   };
   const refresh = async () => {
     setReloading(true);
     try {
       const reloaded = await onSaved();
       setRefreshFailed(reloaded.isError);
-      if (!reloaded.isError) {
-        setOverrides([]);
-        setEditingBase(null);
-      }
+      if (!reloaded.isError) discard();
     } finally {
       setReloading(false);
     }
   };
+  const componentNamed = (instance: string) => components.find((component) => component.instance === instance);
+  const pinOwner = pin && componentNamed(pin.consumer);
+  const campaign = campaignOf(campaigns.data ?? [], view.path);
 
   return (
     <Stack gap="sm">
       {leave}
-      <Group justify="space-between">
+      {campaign
+        ? <BackLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} search={{ tab: "shared" }}>Back to campaign {campaign.name}</BackLink>
+        : <BackLink to="/campaigns">Back to campaigns</BackLink>}
+      <Group justify="space-between" align="end">
         <Stack gap={2}>
-          <Title order={3}>{item.instance}</Title>
+          <Title order={3}>{fileName(view.path)}</Title>
           <Group gap="xs">
-            <AnchorLink to="/configs/$" params={{ _splat: view.path }} size="xs" ff="monospace">{view.path}</AnchorLink>
-            {view.components.length > 1 && (
-              <AnchorLink to="/component-files/$" params={{ _splat: view.path }} size="xs">Choose component</AnchorLink>
-            )}
+            <Text size="xs" c="dimmed" ff="monospace">{view.path}</Text>
+            <AnchorLink to="/configs/$" params={{ _splat: view.path }} size="xs">Edit as YAML</AnchorLink>
           </Group>
         </Stack>
         <Group align="end">
@@ -140,7 +183,7 @@ function SharedComponentCanvas({ view: latestView, item: selectedItem, component
             onChange={(event) => setSessionType(event.currentTarget.value === "analysis" ? "analysis" : "training")} />
           {saved && <Text size="sm" role="status">Saved</Text>}
           <Button variant="default" size="xs" disabled={!overrides.length || !editable}
-            onClick={() => { setOverrides([]); setEditingBase(null); setSelected(selectedItem.path); }}>Discard</Button>
+            onClick={() => { discard(); if (item) setSelected(item.path); }}>Discard</Button>
           <Button size="xs" loading={busy} disabled={!overrides.length || edit !== draft
             || plan.isFetching || plan.isPlaceholderData || !plan.data?.saveable || !editable} onClick={() => save.mutate(request, {
             onSuccess: async () => {
@@ -152,38 +195,85 @@ function SharedComponentCanvas({ view: latestView, item: selectedItem, component
           })}>Save component</Button>
         </Group>
       </Group>
-      {project.error && <ErrorPanel error={project.error} title="The catalog cannot be read" />}
+      {project.error && <ErrorPanel error={project.error} title="Could not read the component catalog" />}
       {preview.error && <ErrorPanel error={preview.error} />}
       {plan.error && <ErrorPanel error={plan.error} />}
       {save.error && <ErrorPanel error={save.error} />}
       {refreshFailed && <Alert color="orange" title="The component was saved">
         <Button size="xs" variant="light" loading={reloading} onClick={() => void refresh()}>Reload component</Button>
       </Alert>}
-      <Group align="stretch" gap="sm" style={{ flexWrap: "wrap" }}>
-        <div style={{ flex: "1 1 400px", minWidth: 0 }}>
-          <SessionCanvas ariaLabel="Component canvas" session={`component:${view.path}:${item.instance}`}
-            nodes={layout.nodes} edges={layout.edges}
-            onOpen={(node) => {
-              if (node.id === item.instance) setSelected(item.path);
-              else void navigate({ to: "/components/$instance/$", params: { instance: node.id, _splat: view.path },
-                search: { componentsPackage, sessionType: sessionType === "analysis" ? sessionType : undefined } });
-            }}
-            wiring={{
-              wiring: { ...wiring, pins: new Map([[item.instance, inputs]]) },
-              onPin: (_consumer, input) => { if (editable) setPin(input); }, choices: () => [], onChoose: () => {},
-            }}
-            onWire={(filler, consumer, input) => { if (consumer === item.instance) apply(wire(item, input, filler)); }}
-          />
-        </div>
-        <Paper withBorder p="sm" style={{ flex: "1 1 320px", minWidth: 0 }}>
-          <fieldset disabled={!editable} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-            <Form session={current.session} base={view.session} baseFile={view.path}
-              components={current.components} catalog={catalog} problems={[...current.problems, ...(plan.data?.problems ?? [])]}
-              overrides={overrides} selected={selected} root={item.path} showDependencyWiring={false}
-              onSelect={setSelected} onOverride={change}
-              onReset={(address) => { if (editable) setOverrides((all) => withoutOverride(all, address)); }} />
-          </fieldset>
+      <Group align="stretch" gap="sm" wrap="nowrap" mih={420} h="calc(100vh - 250px)">
+        <Paper withBorder p={4} w={210} style={{ flexShrink: 0, overflowY: "auto" }} aria-label="Components in this file">
+          {components.length === 0 && <Text size="sm" c="dimmed" p="xs">This file has no component declarations.</Text>}
+          {components.map((component) => {
+            const category = categoryOfComponent(component);
+            return (
+              <NavLink key={component.instance} active={component.instance === chosen} onClick={() => choose(component.instance)}
+                label={<Text size="sm" ff="monospace" fw={500} truncate>{component.instance}</Text>}
+                description={component.component !== component.instance ? component.component : undefined}
+                leftSection={<Box w={8} h={8} style={{ borderRadius: 4, background: `var(--mantine-color-${category ? CATEGORY_COLOURS[category] : "gray"}-6)` }} />}
+                rightSection={editing === component.instance && overrides.length > 0
+                  ? <Badge size="xs" variant="light" color="orange">changed</Badge> : undefined} />
+            );
+          })}
         </Paper>
+        <Box style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+          <SessionCanvas ariaLabel="Component canvas" session={`component-file:${view.path}`}
+            nodes={boxes} edges={layout.edges} zoomTo={zoom} chosen={chosen}
+            onOpen={(node) => { if (own.has(node.id)) choose(node.id); }}
+            wiring={{
+              wiring,
+              onPin: (consumer, input) => {
+                choose(consumer);
+                if (mayChange(consumer)) setPin({ consumer, pin: input });
+              },
+              choices: () => [], onChoose: () => {},
+            }}
+            onWire={(filler, consumer, input) => {
+              const owner = componentNamed(consumer);
+              if (owner) apply(consumer, wire(owner, input, filler));
+            }}
+          />
+        </Box>
+        {formShown ? (
+          <Paper withBorder p="sm" w={380} style={{ flexShrink: 0, overflowY: "auto" }}
+            aria-label={item ? `Form of ${item.instance}` : "Form"}>
+            <Stack gap="xs">
+              <Group justify="space-between" wrap="nowrap" align="flex-start">
+                <Stack gap={0} style={{ minWidth: 0 }}>
+                  <Text size="xs" fw={700} c="dimmed" tt="uppercase">Form</Text>
+                  {item && <Text size="xs" c="dimmed" ff="monospace" truncate>class {item.component}</Text>}
+                </Stack>
+                <Tooltip label="Hide the form">
+                  <ActionIcon variant="subtle" size="sm" aria-label="Hide the form" onClick={() => setFormShown(false)}>
+                    <IconLayoutSidebarRightCollapse size={16} />
+                  </ActionIcon>
+                </Tooltip>
+              </Group>
+              {!item && (
+                <Text size="sm" c="dimmed">Choose a component in the list or on the canvas to see its values here.</Text>
+              )}
+              {item && editing !== null && editing !== item.instance && overrides.length > 0 && (
+                <Text size="xs" c="orange">Save or discard the changes to {editing} first.</Text>
+              )}
+              {item && (
+                <fieldset disabled={!mayChange(item.instance)} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+                  <Form session={current.session} base={view.session} baseFile={view.path}
+                    components={current.components} catalog={catalog} problems={[...current.problems, ...(plan.data?.problems ?? [])]}
+                    overrides={overrides} selected={selected ?? item.path} root={item.path} showDependencyWiring={false}
+                    onSelect={setSelected} onOverride={change}
+                    onReset={(address) => { if (mayChange(item.instance)) setOverrides((all) => withoutOverride(all, address)); }} />
+                </fieldset>
+              )}
+            </Stack>
+          </Paper>
+        ) : (
+          <Tooltip label="Show the form" position="left">
+            <ActionIcon variant="light" size="lg" style={{ flexShrink: 0 }} aria-label="Show the form" onClick={() => setFormShown(true)}>
+              <IconLayoutSidebarRightExpand size={18} />
+            </ActionIcon>
+          </Tooltip>
+        )}
       </Group>
       {plan.data && overrides.length > 0 && (
         <Paper withBorder p="sm" aria-label="Affected sessions">
@@ -204,66 +294,65 @@ function SharedComponentCanvas({ view: latestView, item: selectedItem, component
           </Stack>
         </Paper>
       )}
-      {pin && (
-        <PinDialog consumer={item.instance} pin={inputs.find((input) => input.name === pin.name) ?? pin}
+      {pin && pinOwner && (
+        <PinDialog consumer={pin.consumer} pin={(wiring.pins.get(pin.consumer) ?? []).find((input) => input.name === pin.pin.name) ?? pin.pin}
           wiring={wiring} fragment onClose={() => setPin(null)}
-          onWire={(filler) => apply(wire(item, pin.name, filler))}
-          onUnwire={() => apply(unwire(view.session, item, pin.name))} />
+          onWire={(filler) => apply(pin.consumer, wire(pinOwner, pin.pin.name, filler))}
+          onUnwire={() => apply(pin.consumer, unwire(view.session, pinOwner, pin.pin.name))} />
       )}
     </Stack>
   );
 }
 
+/** Whether the file's components are those of an analysis session: written so, or only analysis
+ * sessions include it. */
+function useSessionType(view: Model<"ConfigView"> | undefined, file: string): { sessionType?: SessionType; deciding: boolean } {
+  const files = useDomain("/api/v1/config-graph", {});
+  if (!view) return { deciding: true };
+  const written = nodeAt(view.session, ["session_type"]);
+  const writtenType = written?.kind === "scalar" ? written.text : null;
+  const consumers = files.data && new Set(sessionsSharing(files.data, file, file));
+  const types = new Set(files.data?.files
+    .filter((item) => consumers?.has(item.path) && item.session_type)
+    .map((item) => item.session_type));
+  const sessionType = writtenType === "analysis" || (!writtenType && types.size === 1 && types.has("analysis"))
+    ? "analysis" as const : undefined;
+  return { sessionType, deciding: !writtenType && view.components.length > 0 && files.isLoading };
+}
+
+/** The canvas of the file a component is in, zoomed in on it (a component defined in a file the
+ * address's file includes: that file's canvas). */
 export function ComponentCanvasPage({ file, instance, componentsPackage, sessionType = "training" }: ComponentCanvasLocation) {
   const [projectPackage] = useComponentsPackage();
   const view = useDomain("/api/v1/configs/{path}", { params: { path: { path: file } } });
   return <Loading query={view}>{(data) => {
     const item = data.components.find((component) => component.instance === instance);
-    return item ? <SharedComponentCanvas view={data} item={item}
-      componentsPackage={componentsPackage ?? projectPackage} sessionType={sessionType} onSaved={() => view.refetch()} />
-      : <Alert color="orange" title="Component not found">{instance} is absent from {file}.</Alert>;
+    if (!item) return <Alert color="orange" title="Component not found">{instance} is absent from {file}.</Alert>;
+    const defining = componentFile(data, item);
+    if (defining !== data.path)
+      return <Navigate to="/components/$instance/$" params={{ instance, _splat: defining }} search={{ sessionType: sessionType === "analysis" ? "analysis" : undefined, componentsPackage }} replace />;
+    return <ComponentFileCanvas view={data} focus={instance}
+      componentsPackage={componentsPackage ?? projectPackage} sessionType={sessionType} onSaved={() => view.refetch()} />;
   }}</Loading>;
 }
 
-
+/** A shared component file's canvas, all of it in view (`focus`, or the file's only component:
+ * zoomed in on that component, its form open); a session file opens as a session. */
 export function SharedFileCanvasPage({ file, focus }: { file: string; focus?: string }) {
+  const [projectPackage] = useComponentsPackage();
   const view = useDomain("/api/v1/configs/{path}", { params: { path: { path: file } } });
-  const files = useDomain("/api/v1/config-graph", {});
+  const { sessionType, deciding } = useSessionType(view.data, file);
   return <Loading query={view}>{(data) => {
     if (hasSessionConfig(data.session))
       return <Navigate to="/sessions/$" params={{ _splat: data.path }} search={{ focus }} replace />;
-
-    const written = nodeAt(data.session, ["session_type"]);
-    const writtenType = written?.kind === "scalar" ? written.text : null;
-    const consumers = files.data && new Set(sessionsSharing(files.data, file, file));
-    const types = new Set(files.data?.files
-      .filter((item) => consumers?.has(item.path) && item.session_type)
-      .map((item) => item.session_type));
-    const sessionType = writtenType === "analysis" || (!writtenType && types.size === 1 && types.has("analysis"))
-      ? "analysis" as const : undefined;
-
-    const selected = data.components.find((item) => item.instance === focus)
-      ?? (data.components.length === 1 ? data.components[0] : undefined);
-    if (!writtenType && data.components.length > 0 && files.isLoading)
-      return <Center p="xl"><Loader size="sm" aria-label="Opening component canvas" /></Center>;
-    if (selected)
-      return <Navigate to="/components/$instance/$"
-        params={{ instance: selected.instance, _splat: componentFile(data, selected) }} search={{ sessionType }} replace />;
-
-    return (
-      <Stack gap="sm">
-        <Title order={3}>Choose a component</Title>
-        <AnchorLink to="/configs/$" params={{ _splat: data.path }} size="sm" ff="monospace">{data.path}</AnchorLink>
-        {data.components.length ? (
-          <Stack gap="xs" align="flex-start" aria-label="Components in this file">
-            {data.components.map((item) => (
-              <ButtonLink key={item.instance} to="/components/$instance/$"
-                params={{ instance: item.instance, _splat: componentFile(data, item) }} search={{ sessionType }}
-                variant="light" size="sm">{item.instance}</ButtonLink>
-            ))}
-          </Stack>
-        ) : <Text c="dimmed">This file has no component declarations.</Text>}
-      </Stack>
-    );
+    if (deciding) return <Center p="xl"><Loader size="sm" aria-label="Opening component canvas" /></Center>;
+    const focused = data.components.find((item) => item.instance === focus);
+    if (focused && componentFile(data, focused) !== data.path)
+      return <Navigate to="/components/$instance/$" params={{ instance: focused.instance, _splat: componentFile(data, focused) }}
+        search={{ sessionType: sessionType === "analysis" ? "analysis" : undefined }} replace />;
+    // A file of one component: that one, chosen.
+    const own = data.components.filter((item) => componentFile(data, item) === data.path);
+    return <ComponentFileCanvas view={data} focus={focused?.instance ?? (own.length === 1 ? own[0]!.instance : null)}
+      componentsPackage={projectPackage} sessionType={sessionType ?? "training"} onSaved={() => view.refetch()} />;
   }}</Loading>;
 }

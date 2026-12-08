@@ -1,7 +1,8 @@
-/** The main area's page tabs: a link to another kind of page opens it in a
- * tab of its own, one to the same kind in the tab it is in; with Cmd or
- * Ctrl held, or the middle button, always in a tab of its own; every route
- * says its tab's title and its kind. */
+/** The main area's page tabs: a link in the page showing opens in its tab; one
+ * from the top bar to another kind of page opens it in a tab of its own, one
+ * to the same kind in the tab it is in; with Cmd or Ctrl held, or the middle
+ * button, always in a tab of its own; every route says its tab's title and
+ * its kind. */
 
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -31,11 +32,16 @@ const META = {
   repository: "/work/repo",
 };
 
+const CAMPAIGNS = [{ name: "vit", description: "", folder: "campaigns/vit", problem: null, sessions: [], missions: [], shared_components: [] }];
+
 function renderAt(path: string) {
   const bridge = fakeBridge((url) =>
     url.pathname === "/api/v1/meta"
       ? json(META)
-      : json({ items: [], warnings: [], next_cursor: null }),
+      : url.pathname === "/api/v1/campaigns"
+        ? json(CAMPAIGNS)
+        : json({ items: [], files: [], references: [], problems: [], sessions: [], missions: [],
+          shared_components: [], other_files: [], in_no_campaign: [], warnings: [], next_cursor: null }),
   );
   const router = createRouter({
     routeTree,
@@ -166,6 +172,21 @@ test("the open tabs are there again after a reload, and an address from outside 
   expect(titles()).toHaveLength(3);
 }, 15_000);
 
+test("a link in the page showing opens in its tab, and with Cmd/Ctrl in a tab of its own", async () => {
+  const router = renderAt("/campaigns");
+  await waitFor(() => expect(titles()).toEqual(["Campaigns"]));
+
+  fireEvent.click(await screen.findByRole("link", { name: "vit" }), { ctrlKey: true });
+  await waitFor(() => expect(titles()).toHaveLength(2));
+  fireEvent.click(tabs()[0]!);
+  await waitFor(() => expect(showing()).toBe("Campaigns"));
+
+  fireEvent.click(await screen.findByRole("link", { name: "vit" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/campaigns/vit"));
+  expect(titles()).toHaveLength(2);
+  expect(tabs()[0]!.getAttribute("aria-selected")).toBe("true");
+});
+
 test("a page of the same kind opens in the tab showing", async () => {
   const router = renderAt("/campaigns/one");
   await waitFor(() => expect(titles()).toEqual(["Campaign · one"]));
@@ -192,7 +213,7 @@ test("Hosts dock on the left and Action history and Launches share the top right
   expect(left.map((button) => button.getAttribute("aria-label"))).toEqual(["Campaigns", "Components", "Hosts", "Project settings"]);
   expect(left[2]!.parentElement).not.toBe(left[0]!.parentElement);
   const right = within(screen.getByRole("navigation", { name: "right tool windows" })).getAllByRole("button");
-  expect(right.map((button) => button.getAttribute("aria-label"))).toEqual(["Action history", "Launches"]);
+  expect(right.map((button) => button.getAttribute("aria-label"))).toEqual(["Action history", "All launches"]);
   expect(right[1]!.parentElement).toBe(right[0]!.parentElement);
   fireEvent.click(left[2]!);
   expect(await screen.findByRole("region", { name: "Hosts" })).toBeTruthy();

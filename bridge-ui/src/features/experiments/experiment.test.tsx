@@ -66,7 +66,7 @@ function show(detail: Model<"ExperimentDetail">) {
       return json({ left: "r1", right: "r2", code: null, config: [{ key: "lr", left: 0.1, right: 0.2, in_left: true, in_right: true }], environment: [], ranks: [], not_compared: [] });
     return json({ code: "not_found", message: "not there", problems: [] }, 404);
   });
-  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/missions/m/experiments/${NAME}`] }) });
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/launches/m/experiments/${NAME}`] }) });
   render(
     <MantineProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -85,7 +85,7 @@ const selectedTab = (name: string | RegExp) => screen.getByRole("tab", { name, s
 test("an experiment shows its run log and links to each setup prerequisite", async () => {
   const { outputs } = show(DETAIL);
   const setup = await screen.findByRole("group", { name: "Setup prerequisites" });
-  expect(within(setup).getByRole("link", { name: "Setup · built" }).getAttribute("href")).toBe("/missions/m?setup=setup");
+  expect(within(setup).getByRole("link", { name: "Setup · built" }).getAttribute("href")).toBe("/launches/m?setup=setup");
   fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
   await waitFor(() => expect(outputs().map((url) => url.pathname)).toEqual([`${BASE}/output`]));
   expect(outputs()[0]!.searchParams.get("attempt")).toBe("2");
@@ -99,7 +99,7 @@ test("an experiment blocked by setup links directly to that step's log on the mi
   const { outputs } = show(NOT_STARTED);
   const reason = await screen.findByText(/setup failed \(no conda\)/);
   expect(selectedTab("Logs")).toBeTruthy();
-  expect(screen.getByText("It never started: setup did not complete.")).toBeTruthy();
+  expect(screen.getByText("Never started: setup did not complete.")).toBeTruthy();
   expect(outputs()).toEqual([]);
   // Why is said once.
   expect(screen.getAllByText(/setup failed \(no conda\)/)).toEqual([reason]);
@@ -114,8 +114,8 @@ test("an experiment blocked by setup links directly to that step's log on the mi
 
 test("one that succeeded without events is not said to have ended before its session", async () => {
   show(DETAIL);
-  expect(await screen.findByText("its session recorded no events")).toBeTruthy();
-  expect(screen.queryByText("It ended before its session started")).toBeNull();
+  expect(await screen.findByText("No session events recorded")).toBeTruthy();
+  expect(screen.queryByText("Ended before the session started")).toBeNull();
   expect(selectedTab(/Metrics/)).toBeTruthy();
 });
 
@@ -131,7 +131,7 @@ test("the run's record and each step's are under their own headings", async () =
   fireEvent.click(await screen.findByRole("tab", { name: "Record" }));
   expect(within(await screen.findByRole("region", { name: "Record of Run" })).getByText(/exit_status/)).toBeTruthy();
   expect(within(screen.getByRole("region", { name: "Record of Setup" })).getByText(/"node": "setup"/)).toBeTruthy();
-  expect(within(screen.getByRole("region", { name: "Record of Prepare-d" })).getByText("it wrote no record")).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Record of Prepare-d" })).getByText("No record written")).toBeTruthy();
 });
 
 test("its config is apart from the tabs of what changes", async () => {
@@ -157,8 +157,8 @@ test("its record tab lists its runs, says where they disagree with the mission, 
   fireEvent.click(await screen.findByRole("tab", { name: "Record" }));
   const table = await screen.findByRole("table", { name: "Run records" });
   expect(within(table).queryByText("r0")).toBeNull();                      // another experiment's
-  expect(within(table).getByRole("link", { name: "r2" }).getAttribute("href")).toBe("/missions/m/runs/r2");
-  expect(screen.getByText("the mission says it is done; the run record r2 says failed")).toBeTruthy();
+  expect(within(table).getByRole("link", { name: "r2" }).getAttribute("href")).toBe("/launches/m/runs/r2");
+  expect(screen.getByText("the launch says it is done; the run record r2 says failed")).toBeTruthy();
   expect(screen.getByText("one could not be read")).toBeTruthy();
   for (const id of ["r1", "r2"]) fireEvent.click(screen.getByLabelText(`compare ${id}`));
   fireEvent.click(screen.getByRole("link", { name: "Compare" }));
@@ -169,5 +169,22 @@ test("a run of a mission links back to its experiment", async () => {
   show(DETAIL);
   fireEvent.click(await screen.findByRole("tab", { name: "Record" }));
   fireEvent.click(await screen.findByRole("link", { name: "r2" }));
-  expect((await screen.findByRole("link", { name: `← m ${NAME}` })).getAttribute("href")).toBe(`/missions/m/experiments/${NAME}`);
+  expect((await screen.findByRole("link", { name: `Back to experiment ${NAME}` })).getAttribute("href")).toBe(`/launches/m/experiments/${NAME}`);
+});
+
+test("an experiment with checkpoints links to analysing it in its launch's checkpoint grid", async () => {
+  const checkpoints = [2, 4].map((iteration) => ({ path: `/runs/iteration_${iteration}`, iteration, total_iterations: 4 }));
+  show({ ...DETAIL, checkpoints });
+  fireEvent.click(await screen.findByRole("tab", { name: /Checkpoints and attempts/ }));
+  const link = await screen.findByRole("link", { name: "Analyze" });
+  const target = new URL(link.getAttribute("href")!, "http://x");
+  expect(target.pathname).toBe("/launches/m");
+  expect(target.searchParams.get("analyseExperiment")).toBe(NAME);
+});
+
+test("an experiment without checkpoints offers no analysis", async () => {
+  show(DETAIL);
+  fireEvent.click(await screen.findByRole("tab", { name: /Checkpoints and attempts/ }));
+  await screen.findByText("no checkpoints yet");
+  expect(screen.queryByRole("link", { name: "Analyze" })).toBeNull();
 });

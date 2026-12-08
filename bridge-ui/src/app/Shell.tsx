@@ -7,7 +7,7 @@ import { Group, Stack, Text, Title } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
 
 import { useDomain } from "../api/hooks";
-import { MissionWatches } from "../features/missions/notifications";
+import { LaunchWatches } from "../features/launches/notifications";
 import { AppearanceMenu } from "../ui/appearance";
 import { ErrorPanel } from "../ui/ErrorPanel";
 import { AnchorLink } from "../ui/links";
@@ -63,14 +63,14 @@ export function Shell() {
     return (
       <Stack p="md">
         <TopBar />
-        <ErrorPanel error={meta.error} title="The bridge cannot be read" />
+        <ErrorPanel error={meta.error} title="Could not reach the bridge" />
       </Stack>
     );
   }
   return (
     <ToolWindowFrame windows={TOOL_WINDOWS} header={<TopBar repository={meta.data?.repository} version={meta.data?.naavik_version} />}>
       <PageTabs />
-      <MissionWatches />
+      <LaunchWatches />
     </ToolWindowFrame>
   );
 }
@@ -80,7 +80,7 @@ export function NotFound() {
     <Stack>
       <Title order={3}>No such page</Title>
       <Text size="sm">
-        The control room has <Link to="/campaigns">campaigns</Link>, <Link to="/missions">missions</Link>,{" "}
+        The control room has <Link to="/campaigns">campaigns</Link>, <Link to="/missions">missions</Link>, <Link to="/launches">launches</Link>,{" "}
         <Link to="/configs">session files</Link> and <Link to="/operations">action history</Link>. The tool windows on the
         edges open them too.
       </Text>

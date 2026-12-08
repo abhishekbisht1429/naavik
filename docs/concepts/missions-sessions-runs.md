@@ -1,4 +1,4 @@
-# Missions, Experiments, Sessions, and Runs
+# Missions, Launches, Experiments, Sessions, and Runs
 
 [← Docs](../README.md) · [Project README](../../README.md)
 
@@ -9,15 +9,22 @@ it. The guides use these words only in these senses.
 ## How they nest
 
 ```text
-campaign                   the missions of one purpose, with their session files
- └─ mission                one `naavik launch`, on one host
-     └─ job                experiments that share an allocation (GPUs, time): one scheduler job
-         └─ recipe         makes experiments: overrides, vary, config files, from_mission
-             └─ experiment one session file with its values: <job>/<recipe>/<NNN>
-                 └─ session    training or analysis, in its session directory
-                     ├─ runs   one per start or continuation: a run id and a run record
-                     │         (in a mission, attempt 1, then 2, 3, ... with each `naavik resume`)
-                     └─ checkpoints
+campaign                       the missions of one purpose, with their session files
+ └─ mission                    a mission file and every launch of it
+     └─ launch                 one `naavik launch` of it, on one host (a launch ID)
+         └─ job                experiments that share an allocation (GPUs, time): one scheduler job
+             └─ recipe         makes experiments: overrides, vary, config files, from_mission
+                 └─ experiment one session file with its values: <job>/<recipe>/<NNN>
+                     └─ session    training or analysis, in its session directory
+                         ├─ runs   one per start or continuation: a run id and a run record
+                         │         (in a launch, attempt 1, then 2, 3, ... with each `naavik resume`)
+                         └─ checkpoints
+
+A mission file says what to run; each launch of it runs the file as it was
+then. Edit the file and launch it again, and the mission has two launches of
+two **versions** of its file. A session file launched by itself
+(`naavik launch --session`) is launched as the **generated mission file**
+naavik makes from it: the mission is the session file's.
 ```
 
 **A session and its runs are a program and its processes.** The session is
@@ -30,8 +37,8 @@ process is a program running. Two facts follow:
   new run id) that continues the *same* session, in the same session
   directory. One session can have several runs; `naavik summarize` compares
   sessions, `naavik runs` lists runs.
-- **A run need not belong to a mission.** `naavik run CONFIG` runs a
-  session here, in its own process: a run, with a record, but no mission,
+- **A run need not belong to a launch.** `naavik run CONFIG` runs a
+  session here, in its own process: a run, with a record, but no launch,
   experiment, or attempt. So does running the engine from a program of your
   own ([Running the engine from Python](../reference/engine.md)).
 
@@ -71,7 +78,7 @@ stopped. `naavik run CONFIG` starts a session as a run; `naavik run
 --resume-session SESSION_DIR` continues one as another run, from its latest
 checkpoint. Every run gets a **run id** and leaves a **run record** (what
 ran, where, on which devices, how it ended) in the **run registry** of the
-machine it ran on; a mission's run leaves it in the mission, on its host. See [Every run is recorded](../guide/13-run-registry.md).
+machine it ran on; a launch's run leaves it in the launch's directory, on its host. See [Every run is recorded](../guide/13-run-registry.md).
 (A program of your own can register several sessions with one engine; that
 launch is then one run of all of them.)
 
@@ -89,17 +96,42 @@ session.
 experiments that need the same allocation (GPUs, time) and run as one
 scheduler job. A job's **recipes** say which experiments to make: values to
 set (`overrides`), values to sweep (`vary`: one experiment per combination),
-other session files (`config_file`, `config_files`), or another mission's
-checkpoints to analyse (`from_mission`).
+other session files (`config_file`, `config_files`), or another launch's
+checkpoints to analyse (`from_mission`, which names the launch by its ID).
 
-**Mission.** A set of experiments launched together on one host with
-`naavik launch`: from a mission file, or from one session file (`naavik
-launch --session`: a mission of one experiment). It has a **mission id**,
-`<name>-<UTC time>-<short commit>`; a **mission directory** on the host
-(the code that runs, the **plan**, each experiment's config, records, logs,
-and sessions); and a **receipt** on your machine (what was launched, where,
-and the job references). The code a mission runs is one exact commit, or a
-**snapshot** of your working tree kept as a Git ref.
+**Mission.** A **mission file** (YAML, in a campaign's `missions/` folder
+or the project's) and every launch of it. A mission is known by its file's
+path in the repository: a renamed or moved file starts a new mission, its
+earlier launches staying with the earlier path. `naavik launches --file
+PATH` lists a mission's launches (those launched from this repository); the
+UI shows a mission on its own page: what it runs, launching it, and its
+launches by file version.
+
+A mission file is **regular** (written, as above) or **generated**: a
+session file launched by itself is launched as a mission file naavik
+generates from it, the project's run defaults (`naavik-project.yaml`) and
+that launch's own choices (GPUs, time limit, overrides) making one job of
+one experiment. Its mission is named by the session file's path, and its
+versions are the session file's; it is not written anywhere and not edited
+(edit the session file, or save it as a regular mission file to add jobs,
+recipes and values to vary). Each launch keeps the text it generated in its
+receipt.
+
+**Launch.** A set of experiments started together on one host with `naavik
+launch`: from a mission file, or from one session file (`naavik launch
+--session`: a launch of one experiment). It has a **launch ID**,
+`<name>-<UTC time>-<short commit>`; a **launch directory** on the host, under
+the host's `missions_directory` (the code that runs, the **plan**, each
+experiment's config, records, logs, and sessions); and a **receipt** on your
+machine (what was launched, where, and the job references). The code a
+launch runs is one exact commit, or a **snapshot** of your working tree
+kept as a Git ref. Its receipt records the **mission file version** it ran:
+the Git ID of the file's content at that commit, so launches of an edited
+file can be told apart and their files compared. A launch's **observed
+state** is what its host last said about its experiments, and when, kept
+beside its receipt; it is **final** once every experiment has ended and none
+is queued, and is then not asked about again (until a resume or an extension
+adds jobs).
 
 **Host** and **scheduler.** A **host** is a machine you run on, described in
 your **hosts file**: how it is reached (**connection**: `local` or SSH) and
@@ -114,8 +146,8 @@ stops it at its walltime. On a cluster the scheduler is Slurm. See
 | File | What it says | Committed? | Reference |
 |---|---|---|---|
 | session file (`config.yaml`) | one session: `session_config` and its components | yes | [Configuration](../guide/04-configuration.md) |
-| mission file (`missions/sweep.yaml`) | the experiments of a mission: jobs, recipes, resources | yes | [mission files](../reference/mission-files.md) |
-| project file (`naavik-project.yaml`) | what a project's missions share: where the framework comes from, `PYTHONPATH`, defaults for `naavik launch --session` | yes | [the project file](../reference/mission-files.md#the-project-file) |
+| mission file (`missions/sweep.yaml`) | the experiments each launch of the mission makes: jobs, recipes, resources | yes | [mission files](../reference/mission-files.md) |
+| project file (`naavik-project.yaml`) | what a project's launches share: where the framework comes from, `PYTHONPATH`, defaults for `naavik launch --session` | yes | [the project file](../reference/mission-files.md#the-project-file) |
 | hosts file (`~/.config/naavik/hosts.yaml`) | your machines: connection, scheduler, directories | no | [the hosts file](../reference/hosts-file.md) |
 
 `naavik init` writes the project file and a host for this machine. `naavik
@@ -149,7 +181,7 @@ checkpoint: ./sessions/session_20261124_012629/checkpoints/20261124_012635_45434
 (iteration 20000)`, and its record says it continues
 `01M85JJPEMVQKQ75WZD31G4K78`.
 
-**A mission.**
+**A launch.**
 
 ```bash
 naavik launch --session my_project/config.yaml
@@ -159,12 +191,12 @@ makes, in order:
 
 | Term | Here |
 |---|---|
-| mission | `config-20261124T004953Z-18e63472adeb` (the file's name, the time, the commit) |
+| launch | `config-20261124T004953Z-18e63472adeb` (the file's name, the time, the commit) |
 | job, recipe | `run`, `config` |
 | experiment | `run/config/000` |
 | attempt | 1 |
 | run | `01M85GFTEYNDFWT721KWR9QE8X` |
-| session directory | `<mission dir>/tasks/run/config/000/sessions/session_20261124_004957/` |
+| session directory | `<launch dir>/tasks/run/config/000/sessions/session_20261124_004957/` |
 | checkpoints | `.../session_20261124_004957/checkpoints/<time>/` |
 
 Cancelled mid-way, the experiment is `interrupted`. Then
@@ -183,25 +215,30 @@ it (when the session writes TensorBoard scalars, as reports need).
 
 | Term | Lives in | Shown by |
 |---|---|---|
-| mission | its mission directory on the host; its receipt on your machine | `naavik missions`, `naavik status` |
-| experiment, attempt | `<mission dir>/tasks/<experiment>/` (its config, `record.json`, `sessions/`) and `logs/` | `naavik status`, `naavik logs` |
-| run | a mission's: `<mission dir>/run_records/`; any other: the run registry of the machine that ran it (`~/.local/share/naavik/runs`) | `naavik runs list`, `show`, `diff` (`--mission ID` for a mission's); `naavik runs sync` copies a registry |
+| mission | its mission file in the repository; its launches as below | `naavik launches --file PATH`; its page in the UI |
+| launch | its launch directory on the host; its receipt on your machine | `naavik launches`, `naavik status` |
+| experiment, attempt | `<launch dir>/tasks/<experiment>/` (its config, `record.json`, `sessions/`) and `logs/` | `naavik status`, `naavik logs` |
+| run | a launch's: `<launch dir>/run_records/`; any other: the run registry of the machine that ran it (`~/.local/share/naavik/runs`) | `naavik runs list`, `show`, `diff` (`--mission ID` for a launch's); `naavik runs sync` copies a registry |
 | session | its session directory | `naavik summarize` |
 | checkpoint | `<session dir>/checkpoints/` | `naavik runs show`, `naavik resume` |
 
-`naavik fetch` copies a mission's results from its host to your machine.
+`naavik fetch` copies a launch's results from its host to your machine.
 
 ## Earlier names
 
-Some of these had other names before: a mission was a *batch*, an
-experiment a *task*, a job a *group*, a recipe an *experiment*, a mission
+Some of these had other names before: a launch was a *mission* (until
+missions became a file and its launches) and before that a *batch*;
+`naavik missions` is the earlier name of `naavik launches`. An
+experiment was a *task*, a job a *group*, a recipe an *experiment*, a mission
 file a *manifest* or *experiment file*, a host a *target* or *profile*. Files
 written with them are still read; see [Earlier names](../reference/earlier-names.md).
-Mission directories still hold a `tasks/` directory, and logs say `task`,
-under the earlier name.
+Stored names keep the earlier words: a receipt's `batch_id` is the launch
+ID, the hosts file's `missions_directory` holds the launch directories,
+`after:` and `from_mission.id` take launch IDs, launch directories hold a
+`tasks/` directory, and logs say `task`.
 
 ---
 
 **See also:** [Architecture and process model](architecture.md) for what
 happens inside one run;
-[Running missions](../guide/08-missions.md) for missions in practice.
+[Running missions](../guide/08-missions.md) for missions and their launches in practice.

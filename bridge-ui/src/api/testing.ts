@@ -41,6 +41,16 @@ export function eventStream(...pieces: string[]): Response {
   );
 }
 
+/** A stream a test writes to as it goes: `response` answers its request, open until `close`; `send`
+ * adds a piece (`message`). */
+export function liveEventStream(): { response: Response; send: (piece: string) => void; close: () => void } {
+  const encoder = new TextEncoder();
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const response = new Response(new ReadableStream<Uint8Array>({ start(given) { controller = given; } }),
+    { headers: { "content-type": "text/event-stream" } });
+  return { response, send: (piece) => controller.enqueue(encoder.encode(piece)), close: () => controller.close() };
+}
+
 export function message(kind: string, id: string, data: unknown): string {
   return `id: ${id}\nevent: ${kind}\ndata: ${JSON.stringify(data)}\n\n`;
 }

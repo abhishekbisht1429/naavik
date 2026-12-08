@@ -48,7 +48,7 @@ export function AddHost({ onClose }: { onClose: () => void }) {
     <Stack>
       <TextInput label="Name" description="letters, digits, _ and -" value={name} onChange={(event) => setName(event.currentTarget.value)} data-autofocus />
       <Select label="Reached" allowDeselect={false} value={connection} onChange={(value) => { setConnection(value ?? "ssh"); if (value === "ssh" && environment === "current") setEnvironment("uv"); }}
-        data={[{ value: "ssh", label: "over SSH" }, { value: "local", label: "it is this machine" }]} />
+        data={[{ value: "ssh", label: "over SSH" }, { value: "local", label: "this machine" }]} />
       {connection === "ssh" && (
         <TextInput label="SSH name" description="a host name, or its name in ~/.ssh/config" value={ssh} onChange={(event) => setSsh(event.currentTarget.value)} />
       )}
@@ -63,8 +63,8 @@ export function AddHost({ onClose }: { onClose: () => void }) {
         data={connection === "ssh" ? ENVIRONMENTS.filter((item) => item.value !== "current") : ENVIRONMENTS} />
       {builds && directory("python_environments", "Python environments directory")}
       <Text size="xs" c="dimmed">After it is added, these are changed only by hand. The default host stays as it is.</Text>
-      {plan.error && <ErrorPanel error={plan.error} title="It cannot be added" />}
-      {add.error && <ErrorPanel error={add.error} title="It was not added" />}
+      {plan.error && <ErrorPanel error={plan.error} title="Cannot add host" />}
+      {add.error && <ErrorPanel error={add.error} title="Host not added" />}
       <Group justify="flex-end">
         <Button variant="default" onClick={onClose}>Cancel</Button>
         <Button disabled={!ready} loading={plan.isPending} onClick={() => plan.mutate(host)}>Review the addition</Button>

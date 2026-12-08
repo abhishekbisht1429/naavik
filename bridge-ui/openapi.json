@@ -42,7 +42,7 @@
           "missions"
         ],
         "summary": "List Missions",
-        "description": "Every mission launched from here, newest first (`all_hosts`: and\nthose found on every host; `campaign`: only those launched from that\ncampaign's files; `analysing`: only those analysing that mission's\ncheckpoints); `live` adds what each is doing now; `session_path`, each\none's values at that place of its experiments' sessions.",
+        "description": "Every launch made from here, newest first (`all_hosts`: and those\nfound on every host; `campaign`: only those launched from that\ncampaign's files; `launched_file`: only those launched from that file,\na path from this repository's root, i.e. one mission's launches;\n`analysing`: only those analysing that launch's checkpoints); each as\nlast observed (`observed_at`), or with `live` as its host says now (a\nfinal one's from its last observation, not asked again); `session_path`, each one's values at that\nplace of its experiments' sessions.",
         "operationId": "list_missions_api_v1_missions_get",
         "parameters": [
           {
@@ -180,6 +180,22 @@
               ],
               "title": "Session Path"
             }
+          },
+          {
+            "name": "launched_file",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Launched File"
+            }
           }
         ],
         "responses": {
@@ -189,6 +205,38 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MissionList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/launched-files": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Launched Files",
+        "description": "Every file of this repository the launches made from here were\nlaunched from, the one launched from last first; from the receipts here\n(nothing live).",
+        "operationId": "launched_files_api_v1_launched_files_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaunchedFileList"
                 }
               }
             }
@@ -256,13 +304,115 @@
         }
       }
     },
+    "/api/v1/missions/{mission}/mission-file": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Launched Mission File",
+        "description": "The file the launch was made from, as it ran it: its path, commit,\nversion and text.",
+        "operationId": "launched_mission_file_api_v1_missions__mission__mission_file_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionFileContent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/missions/{mission}/mission-file/difference": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Mission File Difference",
+        "description": "How the file another launch (`compared_with`, its ID) ran, or (no\n`compared_with`) the file as it is now, differs from the file this\nlaunch ran.",
+        "operationId": "mission_file_difference_api_v1_missions__mission__mission_file_difference_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          },
+          {
+            "name": "compared_with",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Compared With"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionFileDifference"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/missions/{mission}": {
       "get": {
         "tags": [
           "missions"
         ],
         "summary": "Mission Status",
-        "description": "A mission's experiments and setup steps; with `setup_stages`, also their stage progress and\nwhat each login-node step did with the jobs held for it.",
+        "description": "A launch's experiments and setup steps; with `setup_stages`, also their stage progress and\nwhat each login-node step did with the jobs held for it.",
         "operationId": "mission_status_api_v1_missions__mission__get",
         "parameters": [
           {
@@ -309,13 +459,101 @@
         }
       }
     },
+    "/api/v1/launch-states/events": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Launch State Events",
+        "description": "Which host was just asked about which of its launches\n(`launch.states_observed`; `launch.observing_failed` for a round that\nfailed), as the bridge asks every host about its launches whose state is\nnot final, while this stream is read: `GET /missions` then says what\nthey said, each launch as last observed.",
+        "operationId": "launch_state_events_api_v1_launch_states_events_get",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Types"
+            }
+          },
+          {
+            "name": "follow",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Follow"
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "server-sent events: `events` messages (`{events, reset}`); not following, `end` once caught up",
+            "content": {
+              "text/event-stream": {}
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/missions/{mission}/events": {
       "get": {
         "tags": [
           "missions"
         ],
         "summary": "Mission Events",
-        "description": "The mission's own events, as launch, resume and cancel write them.",
+        "description": "The launch's own events, as launch, resume and cancel write them.",
         "operationId": "mission_events_api_v1_missions__mission__events_get",
         "parameters": [
           {
@@ -412,7 +650,7 @@
           "missions"
         ],
         "summary": "Mission Events Snapshot",
-        "description": "The mission's own events, as launch, resume and cancel write them.",
+        "description": "The launch's own events, as launch, resume and cancel write them.",
         "operationId": "mission_events_snapshot_api_v1_missions__mission__events_snapshot_get",
         "parameters": [
           {
@@ -1071,7 +1309,7 @@
           "missions"
         ],
         "summary": "Mission Checkpoints",
-        "description": "Every complete checkpoint of the mission's experiments, read where it\nran (read-only), or (`fetched_copy`) from its copy in the repository's\n`hpc-results/`, as `naavik checkpoints` does.",
+        "description": "Every complete checkpoint of the launch's experiments, read where it\nran (read-only), or (`fetched_copy`) from its copy in the repository's\n`hpc-results/`, as `naavik checkpoints` does.",
         "operationId": "mission_checkpoints_api_v1_missions__mission__checkpoints_get",
         "parameters": [
           {
@@ -1124,7 +1362,7 @@
           "missions"
         ],
         "summary": "Mission Failures",
-        "description": "The mission's failed experiments grouped by how they failed, as\n`naavik failures` prints them (read with its status; no log read).",
+        "description": "The launch's failed experiments grouped by how they failed, as\n`naavik failures` prints them (read with its status; no log read).",
         "operationId": "mission_failures_api_v1_missions__mission__failures_get",
         "parameters": [
           {
@@ -1210,7 +1448,7 @@
           "missions"
         ],
         "summary": "Mission Disk Use",
-        "description": "The mission's disk use, read on its host with one `du -sk`, as\n`naavik disk-use` prints it.",
+        "description": "The launch's disk use, read on its host with one `du -sk`, as\n`naavik disk-use` prints it.",
         "operationId": "mission_disk_use_api_v1_missions__mission__disk_use_get",
         "parameters": [
           {
@@ -1253,7 +1491,7 @@
           "missions"
         ],
         "summary": "Mission Chain",
-        "description": "The missions it runs after (`after`) and those that run after it.",
+        "description": "The launches it runs after (`after`) and those that run after it.",
         "operationId": "mission_chain_api_v1_missions__mission__chain_get",
         "parameters": [
           {
@@ -1415,7 +1653,7 @@
           "runs"
         ],
         "summary": "List Mission Runs",
-        "description": "The mission's runs (every attempt of its experiments), newest first,\nas `naavik runs list --mission` reads them on its host.",
+        "description": "The launch's runs (every attempt of its experiments), newest first,\nas `naavik runs list --mission` reads them on its host.",
         "operationId": "list_mission_runs_api_v1_missions__mission__runs_get",
         "parameters": [
           {
@@ -1510,7 +1748,7 @@
           "runs"
         ],
         "summary": "Diff Mission Runs",
-        "description": "What differs between two runs of the mission (`/runs/.../diff/...`).",
+        "description": "What differs between two runs of the launch (`/runs/.../diff/...`).",
         "operationId": "diff_mission_runs_api_v1_missions__mission__runs__left__diff__right__get",
         "parameters": [
           {
@@ -1643,7 +1881,7 @@
           "comparisons"
         ],
         "summary": "Compare Sessions",
-        "description": "The sessions of `mission`s and `run`s compared (`summarize`): the\nhyperparameters that differ, each metric per session, and sessions that\ndiffer only in their seed grouped (mean, std, min, max).",
+        "description": "The sessions of launches (`mission`) and runs (`run`) compared (`summarize`): the\nhyperparameters that differ, each metric per session, and sessions that\ndiffer only in their seed grouped (mean, std, min, max).",
         "operationId": "compare_sessions_api_v1_comparisons_summary_get",
         "parameters": [
           {
@@ -1655,11 +1893,11 @@
               "items": {
                 "type": "string"
               },
-              "description": "A mission, by id (repeatable).",
+              "description": "A launch, by its ID (repeatable).",
               "default": [],
               "title": "Mission"
             },
-            "description": "A mission, by id (repeatable)."
+            "description": "A launch, by its ID (repeatable)."
           },
           {
             "name": "run",
@@ -1891,11 +2129,11 @@
               "items": {
                 "type": "string"
               },
-              "description": "A mission, by id (repeatable).",
+              "description": "A launch, by its ID (repeatable).",
               "default": [],
               "title": "Mission"
             },
-            "description": "A mission, by id (repeatable)."
+            "description": "A launch, by its ID (repeatable)."
           },
           {
             "name": "run",
@@ -3648,7 +3886,7 @@
           "mission files"
         ],
         "summary": "Mission Files",
-        "description": "The repository's mission files: every `.yaml` / `.yml` file of its\nworking tree whose top lists `jobs`.",
+        "description": "The repository's mission files: every `.yaml` / `.yml` file of its\nworking tree whose top lists `jobs`; and the generated ones, of its\nsession files launched by themselves.",
         "operationId": "mission_files_api_v1_mission_files_get",
         "responses": {
           "200": {
@@ -3853,7 +4091,7 @@
           "mission files"
         ],
         "summary": "Mission File",
-        "description": "A mission file of the repository, as written and as its mapping.",
+        "description": "A mission file of the repository: a regular one as written, or for a\nsession file the one generated from it (`generated_from`); 404 for a\nfile that is neither.",
         "operationId": "mission_file_api_v1_mission_files__path__get",
         "parameters": [
           {
@@ -3980,7 +4218,7 @@
           "operations"
         ],
         "summary": "Prepare Launch",
-        "description": "What launching an edit as a mission of one experiment (`naavik launch\n--session`), or a committed mission file (`naavik launch MISSION_FILE`),\nwould do, compiled with every check.",
+        "description": "What launching an edit as a launch of one experiment (`naavik launch\n--session`), or a committed mission file (`naavik launch MISSION_FILE`),\nwould do, compiled with every check.",
         "operationId": "prepare_launch_api_v1_operations_launch_prepare_post",
         "requestBody": {
           "content": {
@@ -4148,7 +4386,7 @@
           "operations"
         ],
         "summary": "Prepare Resume",
-        "description": "What resuming experiments of a mission would do (`naavik resume`).",
+        "description": "What resuming experiments of a launch would do (`naavik resume`).",
         "operationId": "prepare_resume_api_v1_operations_resume_prepare_post",
         "requestBody": {
           "content": {
@@ -4232,7 +4470,7 @@
           "operations"
         ],
         "summary": "Prepare Extend",
-        "description": "What extending finished experiments of a mission would do (`naavik extend`).",
+        "description": "What extending finished experiments of a launch would do (`naavik extend`).",
         "operationId": "prepare_extend_api_v1_operations_extend_prepare_post",
         "requestBody": {
           "content": {
@@ -4316,7 +4554,7 @@
           "operations"
         ],
         "summary": "Prepare Cancel",
-        "description": "Which jobs of a mission cancelling would stop (`naavik cancel`).",
+        "description": "Which jobs of a launch cancelling would stop (`naavik cancel`).",
         "operationId": "prepare_cancel_api_v1_operations_cancel_prepare_post",
         "requestBody": {
           "content": {
@@ -4400,7 +4638,7 @@
           "operations"
         ],
         "summary": "Prepare Fetch",
-        "description": "What fetching a mission's results would copy, into where `naavik\nfetch` run in the repository puts them.",
+        "description": "What fetching a launch's results would copy, into where `naavik\nfetch` run in the repository puts them.",
         "operationId": "prepare_fetch_api_v1_operations_fetch_prepare_post",
         "requestBody": {
           "content": {
@@ -4568,7 +4806,7 @@
           "operations"
         ],
         "summary": "Operations",
-        "description": "The operations kept, newest first (of `mission`, when given).",
+        "description": "The operations kept, newest first (of the launch `mission`, when given).",
         "operationId": "operations_api_v1_operations_get",
         "parameters": [
           {
@@ -5253,6 +5491,90 @@
           }
         }
       }
+    },
+    "/api/v1/shared-file-moves/plan": {
+      "post": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "Plan Shared File Move",
+        "description": "What moving the shared component files between their campaign and\nthe global components would do; nothing is written.",
+        "operationId": "plan_shared_file_move_api_v1_shared_file_moves_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedFileMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignMovePlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/shared-file-moves": {
+      "post": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "Move Shared Files",
+        "description": "Move the shared component files between their campaign and the\nglobal components: every file written or none, then the moved files\nremoved (refused when the plan has problems, or a file is one the\neditor never writes). Never commits.",
+        "operationId": "move_shared_files_api_v1_shared_file_moves_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedFileMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignMovePlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5301,7 +5623,7 @@
           "jobs"
         ],
         "title": "AfterMissionView",
-        "description": "A mission another runs after, and the jobs of it that one waited for\nwhen it was launched (none: it had ended)."
+        "description": "A launch another runs after, and the jobs of it that one waited for\nwhen it was launched (none: it had ended)."
       },
       "AnalysisAfter": {
         "properties": {
@@ -5454,7 +5776,7 @@
         },
         "type": "object",
         "title": "AnnotationTarget",
-        "description": "A mission (`mission`), one of its experiments (`mission` and\n`experiment`), or a run (`run`)."
+        "description": "A launch (`mission`), one of its experiments (`mission` and\n`experiment`), or a run (`run`)."
       },
       "AnnotationTarget-Output": {
         "properties": {
@@ -5499,7 +5821,7 @@
           "run"
         ],
         "title": "AnnotationTarget",
-        "description": "A mission (`mission`), one of its experiments (`mission` and\n`experiment`), or a run (`run`)."
+        "description": "A launch (`mission`), one of its experiments (`mission` and\n`experiment`), or a run (`run`)."
       },
       "AnnotationsView": {
         "properties": {
@@ -5679,7 +6001,14 @@
       "CampaignMovePlanView": {
         "properties": {
           "campaign": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Campaign"
           },
           "moves": {
@@ -5725,7 +6054,7 @@
           "movable"
         ],
         "title": "CampaignMovePlanView",
-        "description": "What the move does (`moves.MovePlan`): each file's move, each name\nrewritten, every file's new text, and why it cannot be done."
+        "description": "What the move does (`moves.MovePlan`): each file's move, each name\nrewritten, every file's new text, and why it cannot be done. `campaign`:\nthe campaign moved into; None: the global components."
       },
       "CampaignView": {
         "properties": {
@@ -5831,7 +6160,7 @@
           "mission"
         ],
         "title": "CancelRequest",
-        "description": "Cancel `mission`'s jobs: all, or those of `experiments`."
+        "description": "Cancel the jobs of the launch `mission`: all, or those of `experiments`."
       },
       "CancelSummary": {
         "properties": {
@@ -7788,7 +8117,7 @@
           "overrides"
         ],
         "title": "ExtendRequest",
-        "description": "Extend finished experiments of `mission` with changed settings (`naavik\nextend`): each from its newest checkpoint, by the engine's extension rules."
+        "description": "Extend finished experiments of the launch `mission` with changed settings (`naavik\nextend`): each from its newest checkpoint, by the engine's extension rules."
       },
       "ExtendSummary": {
         "properties": {
@@ -8029,7 +8358,7 @@
           "mission"
         ],
         "title": "FetchRequest",
-        "description": "What of `mission` to fetch, into where `naavik fetch` run in the\nrepository would put it."
+        "description": "What of the launch `mission` to fetch, into where `naavik fetch` run in the\nrepository would put it."
       },
       "FetchSummary": {
         "properties": {
@@ -8356,7 +8685,7 @@
           "name"
         ],
         "title": "Host",
-        "description": "A machine missions run on (`launcher.ports.targets.Target`)."
+        "description": "A machine launches run on (`launcher.ports.targets.Target`)."
       },
       "HostChanges": {
         "properties": {
@@ -9199,7 +9528,7 @@
         },
         "type": "object",
         "title": "LaunchRequest",
-        "description": "Launch an edit as a mission of one experiment (`naavik launch\n--session`; `note`, `gpus`, `walltime` are its), or a committed mission\nfile of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`\nselect part of it): exactly one of `edit` and `mission_file`. On `host`\n(None: the project's, else the default one); `code_from` takes the code\nas `naavik launch --code-from` does (None: as the host says)."
+        "description": "Launch an edit as a launch of one experiment (`naavik launch\n--session`; `note`, `gpus`, `walltime` are its), or a committed mission\nfile of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`\nselect part of it): exactly one of `edit` and `mission_file`. On `host`\n(None: the project's, else the default one); `code_from` takes the code\nas `naavik launch --code-from` does (None: as the host says)."
       },
       "LaunchSummary": {
         "properties": {
@@ -9331,6 +9660,45 @@
         ],
         "title": "LaunchUpload",
         "description": "A copy from this machine to the host."
+      },
+      "LaunchedFileList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LaunchedFileSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "LaunchedFileList"
+      },
+      "LaunchedFileSummary": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "launch_count": {
+            "type": "integer",
+            "title": "Launch Count"
+          },
+          "newest": {
+            "$ref": "#/components/schemas/Mission"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "launch_count",
+          "newest"
+        ],
+        "title": "LaunchedFileSummary",
+        "description": "A file launches were made from (a mission file, or a session file\nlaunched by itself) and its launches in short\n(`services.batches.LaunchedFileSummary`)."
       },
       "LayoutView": {
         "properties": {
@@ -9766,6 +10134,23 @@
             ],
             "title": "Problem"
           },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "state_is_final": {
+            "type": "boolean",
+            "title": "State Is Final",
+            "default": false
+          },
           "launch_notice": {
             "anyOf": [
               {
@@ -9795,6 +10180,17 @@
               }
             ],
             "title": "Launched File"
+          },
+          "mission_file_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission File Version"
           },
           "campaign": {
             "anyOf": [
@@ -9845,15 +10241,18 @@
           "active",
           "experiment_states",
           "problem",
+          "observed_at",
+          "state_is_final",
           "launch_notice",
           "attempts",
           "launched_file",
+          "mission_file_version",
           "campaign",
           "source_missions",
           "session_values"
         ],
         "title": "Mission",
-        "description": "A launched mission (`services.batches.BatchView`)."
+        "description": "A launch (`services.batches.BatchView`)."
       },
       "MissionAddress": {
         "properties": {
@@ -9920,7 +10319,7 @@
           "runs_after_it"
         ],
         "title": "MissionChainView",
-        "description": "What a mission runs after and what runs after it\n(`actions.missions.MissionChain`), from the receipts here."
+        "description": "What a launch runs after and what runs after it\n(`actions.missions.MissionChain`), from the receipts here."
       },
       "MissionCheckpointsView": {
         "properties": {
@@ -10021,7 +10420,7 @@
           "problem"
         ],
         "title": "MissionDiskUseView",
-        "description": "How much disk a mission takes on its host\n(`actions.experiments.MissionDiskUse`), the largest experiment first."
+        "description": "How much disk a launch takes on its host\n(`actions.experiments.MissionDiskUse`), the largest experiment first."
       },
       "MissionFailuresView": {
         "properties": {
@@ -10064,7 +10463,139 @@
           "problem"
         ],
         "title": "MissionFailuresView",
-        "description": "A mission's failed experiments grouped, the largest group first\n(`actions.experiments.MissionFailures`)."
+        "description": "A launch's failed experiments grouped, the largest group first\n(`actions.experiments.MissionFailures`)."
+      },
+      "MissionFileContent": {
+        "properties": {
+          "launch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Launch"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "generated_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated From"
+          },
+          "generated_mission_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated Mission File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "launch",
+          "path",
+          "commit",
+          "version",
+          "text",
+          "problem",
+          "generated_from",
+          "generated_mission_file"
+        ],
+        "title": "MissionFileContent",
+        "description": "A mission file as a launch ran it, or (`launch` None) as it is now\n(`services.mission_file_versions.MissionFileContent`)."
+      },
+      "MissionFileDifference": {
+        "properties": {
+          "left": {
+            "$ref": "#/components/schemas/MissionFileContent"
+          },
+          "right": {
+            "$ref": "#/components/schemas/MissionFileContent"
+          },
+          "same": {
+            "type": "boolean",
+            "title": "Same"
+          },
+          "difference": {
+            "type": "string",
+            "title": "Difference"
+          }
+        },
+        "type": "object",
+        "required": [
+          "left",
+          "right",
+          "same",
+          "difference"
+        ],
+        "title": "MissionFileDifference",
+        "description": "How a launch's mission file differs from another launch's, or from\nthe file as it is now (`services.mission_file_versions.FileDifference`)."
       },
       "MissionFileList": {
         "properties": {
@@ -10074,11 +10605,20 @@
             },
             "type": "array",
             "title": "Items"
+          },
+          "generated_mission_files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Generated Mission Files",
+            "default": []
           }
         },
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "generated_mission_files"
         ],
         "title": "MissionFileList"
       },
@@ -10100,6 +10640,28 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Mission"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "generated_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated From"
           }
         },
         "type": "object",
@@ -10107,10 +10669,12 @@
           "path",
           "sha256",
           "text",
-          "mission"
+          "mission",
+          "version",
+          "generated_from"
         ],
         "title": "MissionFileView",
-        "description": "A mission file: its text as written, its content's hash (what a save\nover it expects) and the mapping its YAML says (what a draft edits)."
+        "description": "A mission file (`actions.missions.MissionFileView`): a regular one as\nwritten, or one generated from a session file launched by itself, as a\nlaunch of it with no choices would generate it now. Its text, its\ncontent's hash (what a save over a regular one expects) and the mapping\nits YAML says (what a draft edits)."
       },
       "MissionGpuHoursView": {
         "properties": {
@@ -10168,7 +10732,7 @@
           "registry"
         ],
         "title": "MissionGpuHoursView",
-        "description": "A mission's GPU time from the runs recorded with it\n(`actions.experiments.MissionGpuHours`)."
+        "description": "A launch's GPU time from the runs recorded with it\n(`actions.experiments.MissionGpuHours`)."
       },
       "MissionList": {
         "properties": {
@@ -11782,7 +12346,7 @@
           "mission"
         ],
         "title": "ResumeRequest",
-        "description": "Which experiments of `mission` to resume, and how (`naavik resume`)."
+        "description": "Which experiments of the launch `mission` to resume, and how (`naavik resume`)."
       },
       "ResumeSummary": {
         "properties": {
@@ -12178,7 +12742,7 @@
           "open_ended"
         ],
         "title": "RunGpuHoursView",
-        "description": "One run (an attempt) of a mission and its GPU time (`RunGpuHours`)."
+        "description": "One run (an attempt) of a launch and its GPU time (`RunGpuHours`)."
       },
       "RunList": {
         "properties": {
@@ -13344,6 +13908,43 @@
         ],
         "title": "SharedComponentEditRequest"
       },
+      "SharedFileMove": {
+        "properties": {
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Paths"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "campaign",
+              "repository"
+            ],
+            "title": "Level"
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign"
+          }
+        },
+        "type": "object",
+        "required": [
+          "paths",
+          "level"
+        ],
+        "title": "SharedFileMove",
+        "description": "Shared component files (the repository's paths) and the level to\nmove them to: their campaign's shared components (`campaign`, the\ncampaign's name) or the global ones (`repository`, no campaign)."
+      },
       "SkippedExperiment": {
         "properties": {
           "task": {
@@ -13811,7 +14412,7 @@
           "tensorboard_command"
         ],
         "title": "SummaryView",
-        "description": "Sessions compared (`reporting.Summary`), and where each mission is\nread (`sources`, in the order asked)."
+        "description": "Sessions compared (`reporting.Summary`), and where each launch is\nread (`sources`, in the order asked)."
       },
       "SyncDone": {
         "properties": {

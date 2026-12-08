@@ -7,7 +7,7 @@ same machine or a different one, with the same hyperparameters or changed ones.
 This page covers what a checkpoint holds, how it is laid out on disk, reading
 part of one, what happens when a component changes between saving and
 loading, the two ways to continue a session (resume: `naavik run
---resume-session`, or `naavik resume` for a mission; extend: the engine's
+--resume-session`, or `naavik resume` for a launch; extend: the engine's
 `--extend-session`), and what may safely change in each.
 
 To turn checkpointing on, configure the built-in `checkpointer` hook; its
@@ -223,12 +223,12 @@ so the one to resume is on screen. The engine loads the session in the
 parent, resolves the launch topology, sends session state to workers, and
 continues from the saved iteration, in the same session directory.
 
-A session launched as a mission (`naavik launch`) is resumed through its
-mission, which finds each unfinished experiment's latest checkpoint itself:
+A session launched with `naavik launch` is resumed through its
+launch, which finds each unfinished experiment's latest checkpoint itself:
 
 ```bash
-naavik resume <mission-id>                          # every unfinished experiment
-naavik resume <mission-id> --experiment run/config/000
+naavik resume <launch-id>                           # every unfinished experiment
+naavik resume <launch-id> --experiment run/config/000
 ```
 
 Each continues as a new attempt; see
@@ -251,7 +251,7 @@ the entry point and its options.
 ## Resuming on a different number of GPUs
 
 A run trained on eight GPUs resumes on four with `naavik run --resume-session`
-(a mission's `naavik resume` keeps its experiments' GPUs). If the
+(a launch's `naavik resume` keeps its experiments' GPUs). If the
 stored world size no longer fits the visible CUDA devices of an `nccl` run,
 the launch warns and falls back to the device count. Choose a size explicitly with
 `--override ddp.world_size=N`, which is the one kind of override
@@ -282,17 +282,17 @@ position is converted to the topology-independent form.
 ## Extend
 
 To continue a training session from its latest checkpoint with changed,
-extension-safe hyperparameters, extend it. For a mission's finished
-experiments, `naavik extend MISSION --override PATH=VALUE ...` does it as a
-new attempt of the mission ([Extending finished
+extension-safe hyperparameters, extend it. For a launch's finished
+experiments, `naavik extend LAUNCH --override PATH=VALUE ...` does it as a
+new attempt of the launch ([Extending finished
 experiments](08-missions.md#extending-finished-experiments-extend)).
 Otherwise, run the engine yourself (see [Running the engine from Python](../reference/engine.md)),
 naming the session directory (`--extend-session`, from its latest
 checkpoint, said in the log) or a checkpoint
 (`--extend-session-from-checkpoint`), with overrides relative to the
-session. A mission's experiment's session is under its mission directory,
+session. A launch's experiment's session is under its launch directory,
 `tasks/<experiment>/sessions/session_<time>/`; an extension run this way is outside the
-mission, so `naavik status` does not show it (the
+launch, so `naavik status` does not show it (the
 [run registry](13-run-registry.md) records it):
 
 ```bash

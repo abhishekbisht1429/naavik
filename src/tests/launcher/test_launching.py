@@ -214,11 +214,11 @@ def test_status_says_launching_then_interrupted(tmp_path, monkeypatch, capsys):
     with MissionLock(path, operation="launch"):
         assert naavik_cli(["status", "m1", "--receipts", str(path.parent)]) == 0
     out = capsys.readouterr().out
-    assert "mission m1: launching |" in out and "not submitted yet" in out and "It was at" not in out
+    assert "launch m1: launching |" in out and "not submitted yet" in out and "It was at" not in out
     killed_launch(path)
     assert naavik_cli(["status", "m1", "--receipts", str(path.parent)]) == 0
     out = capsys.readouterr().out
-    assert "mission m1: submit interrupted" in out and "It was at setup" in out
+    assert "launch m1: submit interrupted" in out and "It was at setup" in out
 
 
 # A launch, seen while it submits ------------------------------------------------------

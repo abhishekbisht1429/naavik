@@ -17,7 +17,7 @@ test("a missing import leaves the session editable, and a shared component saves
 
   await page.goto(new URL("/components", address).toString());
   const sharedFile = page.getByLabel("Shared file shared-components/periodic.yaml");
-  await sharedFile.getByRole("link", { name: "Open in canvas" }).click();
+  await sharedFile.getByLabel("Its components").getByRole("link", { name: /^timer/ }).click();
   await expect(page.getByRole("figure", { name: "Component canvas" })).toBeVisible();
   const field = page.getByLabel("timer.call_every", { exact: true });
   await field.fill("12");

@@ -12,7 +12,7 @@ import { useDomain, usePaged } from "../../api/hooks";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { at, valueText } from "../../ui/format";
 import { Loading } from "../../ui/Loading";
-import { REFRESH_MS } from "../missions/MissionsPage";
+import { REFRESH_MS } from "../launches/LaunchesPage";
 import { AcrossCheckpointsSection } from "./AcrossCheckpointsSection";
 import { CurvesSection } from "./CurvesSection";
 import { FetchMetrics, NotFetched } from "./FetchMetrics";
@@ -90,7 +90,7 @@ function Experiments({ mission, search, onSearch }: { mission: string } & Search
     <MultiSelect
       label={`Experiments of ${mission}`}
       placeholder={mine.length ? undefined : "all of them"}
-      error={status.error ? `its experiments could not be read: ${status.error.message}` : undefined}
+      error={status.error ? `Could not read experiments: ${status.error.message}` : undefined}
       data={names}
       value={mine}
       onChange={(picked) =>
@@ -115,8 +115,8 @@ function Sources({ search, onSearch }: { search: ComparisonSearch; onSearch: (se
   return (
     <Group align="flex-end" wrap="wrap">
       <MultiSelect
-        label="Missions"
-        placeholder={search.mission.length ? undefined : "pick missions"}
+        label="Launches"
+        placeholder={search.mission.length ? undefined : "pick launches"}
         data={missionIds}
         value={search.mission}
         onChange={(mission) => onSearch(comparisonSearch({ ...search, mission }))}

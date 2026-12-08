@@ -63,7 +63,7 @@ def test_a_table_of_five_columns_reads_as_before():
 def test_json_carries_the_file_only_when_there_is_one(config_file):
     from naavik.launcher.services.status import Row
 
-    view = SimpleNamespace(batch_id="m", receipt={}, origin="here", now="running", problem=None,
+    view = SimpleNamespace(batch_id="m", receipt={}, origin="here", now="running", problem=None, observed_at=None,
                            rows=[Row("g/e/000", "", "running", "job 5_0", True, config_file)])
     (entry,) = as_json([view], tasks=True)
     (task,) = entry["tasks"]

@@ -1,0 +1,384 @@
+/** One launch: where it went and how it stands, its experiments and setup
+ * steps (refreshed while any is queued or running), and its own events. */
+
+import { Accordion, Alert, Box, Button, Code, Group, Loader, Modal, Paper, Stack, Text, Title } from "@mantine/core";
+import { IconCheck, IconCircle, IconClock, IconMinus, IconX } from "@tabler/icons-react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+
+import { ActionGlyph, actionIcons } from "../../ui/actionIcons";
+import type { Tone } from "../../ui/theme";
+import { GeneratedBadge } from "../missions/launchedFiles";
+import { useDomain } from "../../api/hooks";
+import type { Model } from "../../api/models";
+import { DataTable, columnsOf } from "../../ui/DataTable";
+import { ErrorPanel } from "../../ui/ErrorPanel";
+import { Loading } from "../../ui/Loading";
+import { ago } from "../../ui/format";
+import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
+import { comparisonSearch } from "../comparisons/search";
+import { AnnotationBar, StarToggle, TagBadges } from "../annotations/Annotations";
+import { LaunchChain } from "./Chain";
+import { LaunchCheckpoints } from "./Checkpoints";
+import { ExtendForm } from "./Extend";
+import { Output } from "../experiments/stages";
+import { LaunchProgress } from "./Launch";
+import { LaunchFailures } from "./Failures";
+import { LaunchRunEvents } from "./RunEvents";
+import { LaunchTimeline } from "./LaunchTimeline";
+import { SetupPipeline } from "./SetupPipeline";
+import { NotifyToggle } from "./notifications";
+import { LaunchUsage } from "./Usage";
+import { OperationAction } from "../operations/OperationAction";
+import { OperationsTable } from "../operations/OperationsPage";
+import { StateBadge } from "../../ui/StateBadge";
+import { hasExperimentError, launchPhases, phaseTitles, type Phase, type PhaseStatus } from "./phases";
+import { isActive, isRunning, launching, useMissionStatus } from "./status";
+
+type Experiment = Model<"ExperimentState">;
+
+function experimentColumns(mission: string) {
+  const column = columnsOf<Experiment>();
+  return [
+    column.display({
+      id: "star",
+      header: "",
+      cell: (cell) => <StarToggle target={{ mission, experiment: cell.row.original.name }} />,
+    }),
+    column.accessor("name", {
+      header: "Experiment",
+      cell: (cell) => (
+        <AnchorLink
+          to="/launches/$launch/experiments/$"
+          params={{ launch: mission, _splat: cell.getValue() }}
+          ff="monospace"
+          size="sm"
+        >
+          {cell.getValue()}
+        </AnchorLink>
+      ),
+    }),
+    column.accessor("values", { header: "Values", enableSorting: false }),
+    column.display({
+      id: "tags",
+      header: "Tags",
+      cell: (cell) => <TagBadges target={{ mission, experiment: cell.row.original.name }} />,
+    }),
+    column.accessor("state", { header: "State", cell: (cell) => <StateBadge state={cell.getValue()} /> }),
+    column.accessor("attempt", { header: "Attempt" }),
+    column.accessor((row) => row.waiting ?? row.detail, {
+      id: "detail", header: "Detail", enableSorting: false,
+      cell: ({ getValue }) => <ExperimentDetail detail={getValue()} />,
+    }),
+  ];
+}
+
+function ExperimentDetail({ detail }: { detail: string }) {
+  if (detail.length <= 120) return <Text size="sm" style={{ overflowWrap: "anywhere" }}>{detail}</Text>;
+  return (
+    <Box component="details" maw={520}>
+      <Box component="summary" style={{ cursor: "pointer", overflowWrap: "anywhere" }}>
+        {detail.slice(0, 117)}…
+      </Box>
+      <Text size="sm" mt={4} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{detail}</Text>
+    </Box>
+  );
+}
+
+/** The mission a launch is of: its mission file, linked; a session file launched by itself, or a file no
+ * longer in the repository, named only. */
+/** The mission file a launch was made from, as the repository has it now: whether it is still a
+ * mission file (or a session file launched by itself: `generated`) or is gone. */
+function useLaunchedFile(file: string | null) {
+  const missionFiles = useDomain("/api/v1/mission-files", {}, { enabled: file !== null });
+  const generated = file !== null && (missionFiles.data?.generated_mission_files.includes(file) ?? false);
+  const there = file !== null && (generated || (missionFiles.data?.items.includes(file) ?? false));
+  return { there, generated };
+}
+
+function LaunchedFrom({ file, version }: { file: string | null; version: string | null }) {
+  const { there, generated } = useLaunchedFile(file);
+  if (file === null) return null;
+  // The version of the file it ran: the ID Git gives its content, shortened as Git shortens it.
+  const ran = version && <Text span size="sm" c="dimmed"> · mission file version <Code fz="sm" title={version}>{version.slice(0, 7)}</Code></Text>;
+  if (there) {
+    return (
+      <Group gap={6}>
+        <Text size="sm">
+          of mission <AnchorLink to="/missions/$" params={{ _splat: file }} ff="monospace" size="sm">{file}</AnchorLink>{ran}
+        </Text>
+        {generated && <GeneratedBadge />}
+      </Group>
+    );
+  }
+  return <Text size="sm" c="dimmed">launched from <Code fz="sm">{file}</Code>{ran}</Text>;
+}
+
+/** Back to the mission file a launch was made from, or (none recorded, or gone) to every launch. */
+function LaunchBack({ file }: { file: string | null }) {
+  const { there } = useLaunchedFile(file);
+  return file && there
+    ? <BackLink to="/missions/$" params={{ _splat: file }}>Back to mission {file.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}</BackLink>
+    : <BackLink to="/launches">Back to launches</BackLink>;
+}
+
+function MissionSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Accordion.Item value={title} data-mission-section={title}>
+      <Accordion.Control>{title}</Accordion.Control>
+      <Accordion.Panel>{children}</Accordion.Panel>
+    </Accordion.Item>
+  );
+}
+
+const setupWait = new Map([
+  ["priority", "Waiting for scheduling priority"],
+  ["resources", "Waiting for resources"],
+  ["dependency", "Waiting for a prerequisite"],
+  ["held", "Waiting for release"],
+  ["gpus", "Waiting for GPUs"],
+  ["limit", "Waiting on a scheduler limit"],
+  ["other", "Waiting on the scheduler"],
+]);
+
+/** The setup steps, each with its output (live while it runs). */
+function Steps({ mission, steps, stages, releases, openSetup }: {
+  mission: string; steps: Experiment[]; stages: Model<"MissionStatus">["setup_stages"];
+  releases: Model<"MissionStatus">["setup_releases"]; openSetup?: string;
+}) {
+  const [shown, setShown] = useState<string | null>(openSetup ?? null);
+  useEffect(() => {
+    if (openSetup) setShown(openSetup);
+  }, [openSetup]);
+  return (
+    <Stack component="ul" role="list" aria-label="Setup steps" gap="md" m={0} p={0} style={{ listStyle: "none" }}>
+      {steps.map((step) => {
+        const { name, location, log, waiting_for } = step;
+        const showing = shown === name;
+        const where = location === "login" ? "Login node" : location === "job" ? "Scheduled job" : location;
+        const reason = waiting_for && setupWait.get(waiting_for);
+        const detail = step.detail || step.waiting;
+        return (
+          <Stack key={name} component="li" gap={4}>
+            <Group gap="xs">
+              <Text component="h5" size="sm" fw={600}>{name === "setup" ? "Environment setup" : name}</Text>
+              <StateBadge state={step.state} />
+              {where && <Text size="xs" c="dimmed">{where}</Text>}
+              {log && (
+                <Button variant="subtle" size="compact-xs" aria-expanded={showing}
+                  aria-label={`${showing ? "Hide" : "Show"} log for ${name}`} onClick={() => setShown(showing ? null : name)}>
+                  {showing ? "Hide log" : "Show log"}
+                </Button>
+              )}
+            </Group>
+            {reason && <Text size="xs" c="dimmed">{reason}</Text>}
+            {detail && <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>{detail}</Text>}
+            <SetupPipeline step={name} stages={stages?.[name]} release={releases?.[name]} />
+            {showing && (
+              <Stack gap="xs" mt="xs">
+                <Title order={5}>Setup log · {name}</Title>
+                {log
+                  ? <Output mission={mission} name={name} attempts={[]} setup />
+                  : <Text size="sm" c="dimmed">No log recorded for this step.</Text>}
+              </Stack>
+            )}
+          </Stack>
+        );
+      })}
+    </Stack>
+  );
+}
+
+/** States whose experiments resume may run again (see `resumable`). */
+const RESUMABLE_STATES = new Set(["interrupted", "ended without a record", "cancelled"]);
+
+const statusStyles = {
+  done: [IconCheck, "green"],
+  failed: [IconX, "red"],
+  stopped: [actionIcons.cancel, "orange"],
+  pending: [IconClock, "gray"],
+  running: [IconCircle, "yellow"],
+  neutral: [IconMinus, "gray"],
+} as const;
+
+function MissionPhase({ phase, status, children }: { phase: Phase; status: PhaseStatus; children: ReactNode }) {
+  const heading = useId();
+  const [Icon, color] = statusStyles[status.tone];
+  return (
+    <Paper component="section" withBorder p="md" radius="md" data-tone={color satisfies Tone}
+      data-mission-phase={phase} aria-labelledby={heading} tabIndex={-1}>
+      <Stack gap="xs">
+        <Group gap="sm">
+          <Title id={heading} order={4} data-toned>{phaseTitles[phase]}</Title>
+          <Group gap={4} style={{ color: `var(--mantine-color-${color}-text)` }}>
+            <Icon size={16} aria-hidden className={status.tone === "running" ? "mission-phase-pulse" : undefined} />
+            <Text size="sm" fw={600}>{status.label}</Text>
+          </Group>
+        </Group>
+        {children}
+      </Stack>
+    </Paper>
+  );
+}
+
+function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
+  mission: string; data: Model<"MissionStatus">; openSetup?: string; analyseExperiment?: string;
+}) {
+  const content = useRef<HTMLDivElement>(null);
+  const [annotations, setAnnotations] = useState(false);
+  // The sections open: an experiment to analyse opens Checkpoints.
+  const [sections, setSections] = useState<string[]>(analyseExperiment ? ["Checkpoints"] : []);
+  useEffect(() => {
+    if (analyseExperiment) setSections((open) => (open.includes("Checkpoints") ? open : [...open, "Checkpoints"]));
+  }, [analyseExperiment]);
+  const phases = launchPhases(data);
+  const active = launching(data.mission) || [...data.steps, ...data.experiments].some(isActive);
+  const goTo = (phase: Phase) => {
+    const section = content.current?.querySelector<HTMLElement>(`[data-mission-phase="${phase}"]`);
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView?.({ block: "start" });
+  };
+  useEffect(() => {
+    if (openSetup) goTo("setup");
+  }, [openSetup]);
+  useEffect(() => {
+    if (analyseExperiment) content.current?.querySelector('[data-mission-section="Checkpoints"]')?.scrollIntoView?.({ block: "start" });
+  }, [analyseExperiment]);
+  const running = data.experiments.filter(isRunning).length;
+  // Resume's own choice (interrupted, ended without a record), and cancelled: its job may still be
+  // ending, after which resume reads it as interrupted. This page stops refreshing once nothing is
+  // queued, so it may never see that; the preparation ("What it would do") reads the status again.
+  const resumable = data.experiments.some((row) => RESUMABLE_STATES.has(row.state));
+  // An empty status response has not established that there is nothing to resume.
+  const canResume = !active && (data.experiments.length === 0 || resumable);
+  const canCancel = active || (data.experiments.length === 0 && data.steps.length === 0);
+  const resumeReason = active ? "Wait for the active jobs to end or cancel them first" : "No interrupted or cancelled experiments to resume";
+  const counts = [`${data.experiments.length} total`, running ? `${running} running` : null].filter(Boolean).join(" · ");
+  return (
+    <Stack ref={content}>
+      <Stack gap="xs">
+        <LaunchBack file={data.mission.launched_file ?? null} />
+        <Group gap="sm" align="baseline">
+          <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {data.mission.mission}</Title>
+          <StateBadge state={data.mission.state ?? data.mission.status} />
+        </Group>
+        <LaunchedFrom file={data.mission.launched_file ?? null} version={data.mission.mission_file_version ?? null} />
+        <Text size="sm" c="dimmed">
+          on <b>{data.host.name}</b> ({data.host.transport}) · launched {ago(data.mission.created)} ·{" "}
+          {data.mission.attempts.length} attempt{data.mission.attempts.length === 1 ? "" : "s"}
+          {data.mission.description ? ` · ${data.mission.description}` : ""}
+        </Text>
+        <Group gap="xs">
+          <OperationAction kind="resume" request={{ mission }} label="Resume" size="xs" variant="filled"
+            disabled={!canResume} disabledReason={resumeReason} />
+          <OperationAction kind="fetch" request={{ mission }} label="Fetch" size="xs" variant={active ? "filled" : "light"} />
+          <NotifyToggle mission={mission} />
+        </Group>
+        <Box component="details" w="fit-content">
+          <Box component="summary" style={{ cursor: "pointer" }}>More actions</Box>
+          <Group gap="xs" py="xs">
+            <OperationAction kind="resume" request={{ mission, restart: true }} label="Resume or restart" size="xs"
+              disabled={!canResume} disabledReason={resumeReason} />
+            <ExtendForm mission={mission} experiments={data.experiments} />
+            <ButtonLink to="/comparisons" search={comparisonSearch({ mission })} variant="light" size="xs" leftSection={<ActionGlyph action="compare" />}>
+              Compare sessions
+            </ButtonLink>
+            <OperationAction kind="cancel" request={{ mission }} label="Cancel" color="red" size="xs"
+              disabled={!canCancel} disabledReason="No active jobs to cancel" />
+            <Button variant="light" size="xs" onClick={() => setAnnotations(true)}>Edit launch annotations</Button>
+          </Group>
+        </Box>
+      </Stack>
+      <LaunchTimeline phases={phases} goTo={goTo} />
+      <MissionPhase phase="launch" status={phases.launch}>
+        {data.mission.launch_notice && (
+          <Alert color="orange"
+            title={data.mission.state === "submit_interrupted" ? "Its launch was interrupted" : "Its launch may have been interrupted"}>
+            <Text size="sm" style={{ whiteSpace: "pre-line" }}>{data.mission.launch_notice}</Text>
+          </Alert>
+        )}
+        {(data.problem ?? data.mission.error) && (
+          <Alert color="red" title="The launch says">
+            {data.problem ?? data.mission.error}
+          </Alert>
+        )}
+        {data.warnings.map((warning) => (
+          <Text key={warning} size="sm" c="yellow">
+            {warning}
+          </Text>
+        ))}
+        <LaunchProgress mission={mission} launching={launching(data.mission)} />
+      </MissionPhase>
+      <MissionPhase phase="setup" status={phases.setup}>
+        {data.steps.length > 0
+          ? <Steps key={openSetup} mission={mission} steps={data.steps} stages={data.setup_stages}
+              releases={data.setup_releases} openSetup={openSetup} />
+          : <Text size="sm" c="dimmed">No setup steps reported</Text>}
+      </MissionPhase>
+      <MissionPhase phase="run" status={phases.run}>
+        <Text size="sm" c="dimmed">{counts}</Text>
+        <DataTable rows={data.experiments} columns={experimentColumns(mission)} rowKey={(row) => row.name} label="Experiments" />
+        <LaunchRunEvents mission={mission} />
+        {data.experiments.some(hasExperimentError) && <LaunchFailures mission={mission} />}
+      </MissionPhase>
+      <Accordion multiple variant="separated" transitionDuration={0} value={sections} onChange={setSections}>
+        <MissionSection title="Usage"><LaunchUsage mission={mission} /></MissionSection>
+        <MissionSection title="Checkpoints">
+          <LaunchCheckpoints mission={mission} host={data.mission.launched_with_host} shown={sections.includes("Checkpoints")}
+            analyseExperiment={analyseExperiment} />
+        </MissionSection>
+        <MissionSection title="Action history"><OperationsTable mission={mission} /></MissionSection>
+        <LaunchChain mission={mission} />
+      </Accordion>
+      <Modal opened={annotations} onClose={() => setAnnotations(false)} title="Launch annotations"
+        closeButtonProps={{ "aria-label": "Close launch annotations" }}>
+        <AnnotationBar target={{ mission }} />
+      </Modal>
+    </Stack>
+  );
+}
+
+/** The launch phase's status while the host has not said how the launch is. */
+const READING_THE_HOST: PhaseStatus = { tone: "neutral", label: "Reading its status on the host" };
+
+/** How long the host may take before the page shows what this machine knows. */
+export const HOST_SLOW_MS = 1500;
+
+/** Whether `pending` has gone on for `ms`. */
+function useSlow(pending: boolean, ms: number): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!pending) return setSlow(false);
+    const timer = setTimeout(() => setSlow(true), ms);
+    return () => clearTimeout(timer);
+  }, [pending, ms]);
+  return slow;
+}
+
+/** A mission's page. When its host is slow to answer (a transfer keeps it
+ * busy) or cannot, its launch shows as this machine knows it. */
+/** `analyseExperiment`: open its Checkpoints with that experiment's newest picked. */
+export function LaunchPage({ mission, openSetup, analyseExperiment }: { mission: string; openSetup?: string; analyseExperiment?: string }) {
+  const status = useMissionStatus(mission, true);
+  const slow = useSlow(status.data === undefined && !status.error, HOST_SLOW_MS);
+  if (status.data !== undefined) return <MissionDetail mission={mission} data={status.data} openSetup={openSetup} analyseExperiment={analyseExperiment} />;
+  if (status.error?.code === "not_found" || (!status.error && !slow)) {
+    return <Loading query={status}>{() => null}</Loading>;
+  }
+  return (
+    <Stack>
+      <LaunchBack file={null} />
+      <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {mission}</Title>
+      {status.error
+        ? <ErrorPanel error={status.error} title="Could not read status from the host" />
+        : (
+          <Group gap="xs">
+            <Loader size="xs" />
+            <Text size="sm" c="dimmed">Loading status…</Text>
+          </Group>
+        )}
+      <MissionPhase phase="launch" status={READING_THE_HOST}>
+        <LaunchProgress mission={mission} launching={false} />
+      </MissionPhase>
+    </Stack>
+  );
+}

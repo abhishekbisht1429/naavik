@@ -1,4 +1,4 @@
-"""Stars, tags and notes on missions, experiments and runs
+"""Stars, tags and notes on launches, experiments and runs
 (`actions.annotations`), as `naavik annotate` and `naavik annotations`
 change and list them: kept on this machine, apart from the records."""
 
@@ -15,7 +15,7 @@ router = APIRouter(tags=["annotations"])
 
 
 class AnnotationTarget(ApiModel):
-    """A mission (`mission`), one of its experiments (`mission` and
+    """A launch (`mission`), one of its experiments (`mission` and
     `experiment`), or a run (`run`)."""
 
     mission: str | None = None

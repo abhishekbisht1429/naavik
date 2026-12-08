@@ -44,7 +44,7 @@ def _mission(plan) -> str:
 
 
 class ResumeRequest(ApiModel):
-    """Which experiments of `mission` to resume, and how (`naavik resume`)."""
+    """Which experiments of the launch `mission` to resume, and how (`naavik resume`)."""
 
     mission: str
     #: None: every one that can.
@@ -115,7 +115,7 @@ class ResumeDone(ApiModel):
 
 
 class ExtendRequest(ApiModel):
-    """Extend finished experiments of `mission` with changed settings (`naavik
+    """Extend finished experiments of the launch `mission` with changed settings (`naavik
     extend`): each from its newest checkpoint, by the engine's extension rules."""
 
     mission: str
@@ -161,7 +161,7 @@ class ExtendDone(ApiModel):
 
 
 class CancelRequest(ApiModel):
-    """Cancel `mission`'s jobs: all, or those of `experiments`."""
+    """Cancel the jobs of the launch `mission`: all, or those of `experiments`."""
 
     mission: str
     experiments: list[str] = []
@@ -215,7 +215,7 @@ class CancelDone(ApiModel):
 
 
 class FetchRequest(ApiModel):
-    """What of `mission` to fetch, into where `naavik fetch` run in the
+    """What of the launch `mission` to fetch, into where `naavik fetch` run in the
     repository would put it."""
 
     mission: str
@@ -400,7 +400,7 @@ class LaunchSummary(ApiModel):
     experiments, the copies from this machine, and every check's notes."""
 
     kind: Literal["launch"] = "launch"
-    #: None until it is launched: a mission's id is made when it is.
+    #: None until it is launched: a launch's ID is made when it is.
     mission: None = None
     #: The edit's session file; None for a mission file.
     session_file: str | None
@@ -531,7 +531,7 @@ def _launch(plan: LaunchPlan, report, cancellation):
 @domain_operation(router, "launch", summary=LaunchSummary, run=_launch, result=LaunchDone,
                   started=OperationView)
 def prepare_launch(request: LaunchRequest, http: Request, reading: Reading = Depends()):
-    """What launching an edit as a mission of one experiment (`naavik launch
+    """What launching an edit as a launch of one experiment (`naavik launch
     --session`), or a committed mission file (`naavik launch MISSION_FILE`),
     would do, compiled with every check."""
     return configs.prepare_launch(request, Path(http.app.state.settings.repository).resolve(),
@@ -562,7 +562,7 @@ def prepare_fetch_datasets(request: LaunchRequest, http: Request, reading: Readi
 @domain_operation(router, "resume", summary=ResumeSummary, run=_resume, result=ResumeDone,
                   started=OperationView)
 def prepare_resume(request: ResumeRequest, reading: Reading = Depends()):
-    """What resuming experiments of a mission would do (`naavik resume`)."""
+    """What resuming experiments of a launch would do (`naavik resume`)."""
     from naavik.launcher.services.resume import ResourceChanges
 
     changes = ResourceChanges(walltime=request.walltime, cpus=request.cpus,
@@ -576,7 +576,7 @@ def prepare_resume(request: ResumeRequest, reading: Reading = Depends()):
 @domain_operation(router, "extend", summary=ExtendSummary, run=_resume, result=ExtendDone,
                   started=OperationView)
 def prepare_extend(request: ExtendRequest, reading: Reading = Depends()):
-    """What extending finished experiments of a mission would do (`naavik extend`)."""
+    """What extending finished experiments of a launch would do (`naavik extend`)."""
     from naavik.launcher.services.resume import ResourceChanges
 
     changes = ResourceChanges(walltime=request.walltime, cpus=request.cpus,
@@ -592,7 +592,7 @@ def _cancel(plan, report, cancellation):
 @domain_operation(router, "cancel", summary=CancelSummary, run=_cancel, result=CancelDone,
                   started=OperationView)
 def prepare_cancel(request: CancelRequest, reading: Reading = Depends()):
-    """Which jobs of a mission cancelling would stop (`naavik cancel`)."""
+    """Which jobs of a launch cancelling would stop (`naavik cancel`)."""
     return experiments.prepare_cancel(request.mission, **reading.arguments,
                                       experiments=request.experiments)
 
@@ -604,7 +604,7 @@ def _fetch(plan, report, cancellation):
 @domain_operation(router, "fetch", summary=FetchSummary, run=_fetch, result=FetchDone,
                   started=OperationView)
 def prepare_fetch(request: FetchRequest, http: Request, reading: Reading = Depends()):
-    """What fetching a mission's results would copy, into where `naavik
+    """What fetching a launch's results would copy, into where `naavik
     fetch` run in the repository puts them."""
     return experiments.prepare_fetch(
         request.mission, **reading.arguments, experiments=request.experiments,
@@ -637,7 +637,7 @@ def prepare_sync(request: SyncRequest, root=Depends(run_registry)):
 def operations(mission: str | None = None, cursor: str | None = None,
                limit: Annotated[int, Query(ge=1, le=500)] = 50,
                kept=Depends(bridge_operations)):
-    """The operations kept, newest first (of `mission`, when given)."""
+    """The operations kept, newest first (of the launch `mission`, when given)."""
     items, next_cursor = page(kept.listing(mission=mission), lambda item: item.operation,
                               cursor=cursor, limit=limit)
     return {"items": items, "next_cursor": next_cursor}

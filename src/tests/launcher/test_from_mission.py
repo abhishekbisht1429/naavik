@@ -193,7 +193,7 @@ def test_without_a_port_from_mission_is_refused_not_ignored(tmp_path):
 
 
 @pytest.mark.parametrize("change, message", [
-    ({"id": "arch"}, r"from_mission.id must be a mission id"),
+    ({"id": "arch"}, r"from_mission.id must be a launch's ID"),
     ({"id": None}, r"from_mission.id is required"),
     ({"checkpoint": "best"}, r"from_mission.checkpoint must be one of latest, all"),
     ({"experiments": "short/*"}, r"from_mission.experiments must be a list"),

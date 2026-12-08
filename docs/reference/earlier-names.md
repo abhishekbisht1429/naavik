@@ -23,13 +23,14 @@ Python API stay plain `DeprecationWarning`s.
 |---|---|
 | `hpc.yaml`, `targets.yaml` | `hosts.yaml` |
 | manifest, experiment file | mission file |
-| batch | mission |
+| batch | launch |
+| mission, meaning one `naavik launch` (a mission ID) | launch (a launch's ID, the same form); a mission is now its mission file and every launch of it |
 | group (in a mission file) | job |
 | experiment (in a mission file) | recipe: "experiment" now means one run, the former task |
 | task | experiment |
-| `naavik batches`, `submit`, `probe-python` | `naavik missions`, `launch`, `show-site-interpreter` |
+| `naavik batches`, `naavik missions`, `submit`, `probe-python` | `naavik launches`, `launch`, `show-site-interpreter` (`naavik missions` says that in a later release it lists missions: each mission file with its launches) |
 | `--target`, `--profile` / `--targets`, `--profiles` | `--host` / `--hosts-file` |
-| `--task` (resume, fetch, cancel), `missions --tasks` | `--experiment`, `missions --experiments` |
+| `--task` (resume, fetch, cancel), `missions --tasks` | `--experiment`, `launches --experiments` |
 
 ## The hosts file
 
@@ -164,8 +165,8 @@ one `FutureWarning`:
 
 | Earlier | Current | What still works |
 |---|---|---|
-| package `training_framework` | `naavik` | imports, `components_package` strings, legacy single-file checkpoints, and `python -m training_framework...` commands recorded in earlier missions' job scripts (no warning there) |
+| package `training_framework` | `naavik` | imports, `components_package` strings, legacy single-file checkpoints, and `python -m training_framework...` commands recorded in earlier launches' job scripts (no warning there) |
 | distribution `training-framework` | `naavik` | requirements may pin either name, once; an installed `training-framework` is found |
 | `TRAINING_FRAMEWORK_CODE_CHECK`, `_RUNS`, `_RUNS_SNAPSHOT` | `NAAVIK_CODE_CHECK`, `NAAVIK_RUNS`, `NAAVIK_RUNS_SNAPSHOT` | read when the new one is not set; both set differently is an error |
 | directories `~/.config/training-framework`, `~/.local/state/...`, `~/.local/share/...`, `~/.cache/...` | `.../naavik` | an earlier one is used where it is when no `naavik` one exists (nothing is moved); jobs of the `builtin` scheduler are found under either |
-| job scripts running `training_framework.hpc.task` (execution protocol 1) | `naavik.launcher.task` (protocol 2) | a mission keeps the commands its plan recorded, so missions launched before the rename resume |
+| job scripts running `training_framework.hpc.task` (execution protocol 1) | `naavik.launcher.task` (protocol 2) | a launch keeps the commands its plan recorded, so launches made before the rename resume |

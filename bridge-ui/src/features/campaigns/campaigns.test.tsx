@@ -127,8 +127,9 @@ test("the campaigns page shows each campaign, the repository's shared components
   const card = await screen.findByLabelText("Campaign vit");
   expect(within(card).getByText("how ViTs scale")).toBeTruthy();
   expect(within(card).getByText("1 missions")).toBeTruthy();
-  expect(await screen.findByRole("link", { name: "shared-components/data.yaml" })).toBeTruthy();
-  expect(await screen.findByText("used by nothing yet")).toBeTruthy();
+  const data = await screen.findByLabelText("Shared file shared-components/data.yaml");
+  expect(within(data).getByRole("link", { name: "data" }).getAttribute("href")).toBe("/component-files/shared-components/data.yaml");
+  expect(within(data).getByText("Unused")).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: "configs/old.yaml" })).toBeTruthy();
 });
 
@@ -167,15 +168,28 @@ test("a campaign's page has its missions, shared components with what uses them,
   const { router } = renderAt("/campaigns/vit", repository());
   expect(await screen.findByText("how ViTs scale")).toBeTruthy();
   const missions = await screen.findByLabelText("Mission files");
-  expect(within(missions).getByRole("link", { name: /sweep/ }).getAttribute("href")).toBe("/mission-files/campaigns/vit/missions/sweep.yaml");
+  expect(within(missions).getByRole("link", { name: /sweep/ }).getAttribute("href")).toBe("/missions/campaigns/vit/missions/sweep.yaml");
 
   fireEvent.click(screen.getByRole("tab", { name: /^Shared/ }));
   const shared = await screen.findByLabelText("Shared components");
-  // What it shares (each component, its values) and what uses it, by name.
-  expect(await within(shared).findByText("used by 2:")).toBeTruthy();
-  expect(within(shared).getByRole("link", { name: "campaigns/vit/sessions/small.yaml" })).toBeTruthy();
-  expect(await within(shared).findByText("adam")).toBeTruthy();
-  expect(within(shared).getByText("lr: 0.1")).toBeTruthy();
+  // Each file: its name (its canvas), its components (the canvas at each), what uses it when asked.
+  const file = await within(shared).findByLabelText("Shared file campaigns/vit/shared-components/optimizer.yaml");
+  expect(within(file).getByRole("link", { name: "optimizer" }).getAttribute("href"))
+    .toBe("/component-files/campaigns/vit/shared-components/optimizer.yaml");
+  const listed = await within(file).findByLabelText("Its components");
+  expect(within(listed).getByText("adam")).toBeTruthy();
+  expect(within(listed).getByRole("link", { name: /^optimizer/ }).getAttribute("href"))
+    .toBe("/components/optimizer/campaigns/vit/shared-components/optimizer.yaml");
+  expect(within(file).queryByText("lr: 0.1")).toBeNull();
+  expect(within(file).queryByRole("link", { name: "campaigns/vit/sessions/small.yaml" })).toBeNull();
+  fireEvent.click(within(file).getByRole("button", { name: "Show usage (2)" }));
+  expect(within(file).getByRole("link", { name: "campaigns/vit/sessions/small.yaml" })).toBeTruthy();
+  // The filter leaves the files with a match; the global ones are a tab of their own.
+  fireEvent.change(within(shared).getByLabelText("Filter shared components"), { target: { value: "sgd" } });
+  await waitFor(() => expect(within(shared).queryByLabelText(/^Shared file campaigns/)).toBeNull());
+  fireEvent.change(within(shared).getByLabelText("Filter shared components"), { target: { value: "" } });
+  fireEvent.click(within(shared).getByRole("tab", { name: /^Global components/ }));
+  expect(await within(shared).findByLabelText("Shared file shared-components/data.yaml")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("tab", { name: "Launches" }));
   const launches = await screen.findByLabelText("Launched from this campaign");
@@ -188,6 +202,114 @@ test("a campaign's page has its missions, shared components with what uses them,
   fireEvent.click(within(dialog).getByLabelText(/^Session/));
   fireEvent.click(await screen.findByRole("option", { name: /small/, hidden: true }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Build it" }));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/mission-files/new"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
   expect(router.state.location.search).toEqual({ from: "campaigns/vit/sessions/small.yaml" });
+});
+
+test("a campaign's missions are its mission files and those generated from its session files", async () => {
+  const answer = repository();
+  renderAt("/campaigns/vit", (url, sent) => {
+    if (url.pathname === "/api/v1/mission-files") {
+      // One generated from this campaign's session file; one from a file of no campaign.
+      return json({ items: ["campaigns/vit/missions/sweep.yaml"], generated_mission_files: ["campaigns/vit/sessions/small.yaml", "configs/old.yaml"] });
+    }
+    return answer(url, sent);
+  });
+
+  const missions = within(await screen.findByLabelText("Mission files"));
+  const generated = within(await missions.findByLabelText("Mission campaigns/vit/sessions/small.yaml"));
+  expect(generated.getByRole("link", { name: "small" }).getAttribute("href")).toBe("/missions/campaigns/vit/sessions/small.yaml");
+  expect(generated.getByText("generated")).toBeTruthy();
+  expect(within(missions.getByLabelText("Mission campaigns/vit/missions/sweep.yaml")).queryByText("generated")).toBeNull();
+  expect(missions.queryByLabelText("Mission configs/old.yaml")).toBeNull();
+  expect(screen.getByRole("tab", { name: /^Missions/ }).textContent).toContain("2");
+});
+
+test("a campaign page opens the tab its address names, and keeps the tab it shows in its address", async () => {
+  const { router } = renderAt("/campaigns/vit?tab=sessions", repository());
+  await waitFor(() => expect(screen.getByRole("tab", { name: /^Sessions/ }).getAttribute("aria-selected")).toBe("true"));
+  fireEvent.click(screen.getByRole("tab", { name: /^Shared/ }));
+  await waitFor(() => expect(router.state.location.search).toEqual({ tab: "shared" }));
+  fireEvent.click(screen.getByRole("tab", { name: /^Missions/ }));
+  await waitFor(() => expect(router.state.location.search).toEqual({}));
+});
+
+test("a campaign's shared file is shared globally once its plan is reviewed, with the files picked to move with it", async () => {
+  const optim = "campaigns/vit/shared-components/optimizer.yaml";
+  const extra = "campaigns/vit/shared-components/warm.yaml";
+  const answer = repository();
+  const { sent } = renderAt("/campaigns/vit?tab=shared", (url, request) => {
+    if (url.pathname === "/api/v1/campaigns/vit") return json({ ...VIT, shared_components: [optim, extra] });
+    const paths = (request.body as { paths?: string[] } | undefined)?.paths ?? [];
+    const plan = {
+      campaign: null, moves: paths.map((path) => ({ source: path, destination: path.replace("campaigns/vit/", "") })),
+      rewritten: [{ file: "campaigns/vit/sessions/small.yaml", old: "../shared-components/optimizer.yaml", new: "../../../shared-components/optimizer.yaml" }],
+      would_write: [], problems: paths.length === 1 ? [{ message: `${optim} includes warm.yaml: move them together`, code: "invalid", location: null }] : [],
+      movable: paths.length > 1,
+    };
+    if (url.pathname === "/api/v1/shared-file-moves/plan") return json(plan);
+    if (url.pathname === "/api/v1/shared-file-moves") return json(plan, 201);
+    return answer(url, request);
+  });
+  const card = await screen.findByLabelText(`Shared file ${optim}`);
+  fireEvent.click(within(card).getByRole("button", { name: "Share globally" }));
+  const dialog = await screen.findByRole("dialog", { name: `Share globally: ${optim}` });
+  expect(await within(dialog).findByText(/move them together/)).toBeTruthy();
+  const move = within(dialog).getByRole("button", { name: "Move" });
+  expect(move.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(within(dialog).getByLabelText("Move with"));
+  fireEvent.click(await screen.findByRole("option", { name: extra, hidden: true }));
+  expect(await within(dialog).findByText(`${extra} → shared-components/warm.yaml`)).toBeTruthy();
+  await waitFor(() => expect(move.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(move);
+  await waitFor(() => expect(sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/shared-file-moves")?.body)
+    .toEqual({ paths: [optim, extra], level: "repository", campaign: null }));
+  // The global tab's files come into this campaign.
+  fireEvent.click(screen.getByRole("tab", { name: /^Global components/ }));
+  const global = await screen.findByLabelText("Shared file shared-components/data.yaml");
+  expect(within(global).getByRole("button", { name: "Bring into campaign vit" })).toBeTruthy();
+});
+
+test("a shared file card lists six of its components, the rest on Show more", async () => {
+  const path = "campaigns/vit/shared-components/optimizer.yaml";
+  const names = ["a", "b", "c", "d", "e", "f", "g"];
+  const answer = repository();
+  renderAt("/campaigns/vit?tab=shared", (url, request) => url.pathname === `/api/v1/configs/${path}`
+    ? json({ path, sha256: "o", text: "", sources: [], problems: [],
+      session: { kind: "mapping", entries: names.map((key) => ({ key, node: { kind: "mapping", entries: [] } })) },
+      components: names.map((name) => ({ instance: name, component: "adam", path: [name] })) })
+    : answer(url, request));
+  const card = await screen.findByLabelText(`Shared file ${path}`);
+  const listed = await within(card).findByLabelText("Its components");
+  expect(within(listed).getAllByRole("link")).toHaveLength(6);
+  fireEvent.click(within(listed).getByRole("button", { name: "Show more (1)" }));
+  expect(within(listed).getAllByRole("link")).toHaveLength(7);
+  fireEvent.click(within(listed).getByRole("button", { name: "Hide" }));
+  expect(within(listed).getAllByRole("link")).toHaveLength(6);
+});
+
+test("a shared file card tags each component with its category, and none it cannot tell", async () => {
+  const path = "campaigns/vit/shared-components/optimizer.yaml";
+  const answer = repository();
+  const adam = { name: "adam", kind: "stateful_resource", origin: "framework", config_schema: {}, summary: "", group: "resources",
+    implementation: "x.adam", session_types: ["training"], description: null, reads: [], writes: [], activates: [], singleton: false,
+    rank_zero_only: false, deprecated: null, dependencies: [] };
+  renderAt("/campaigns/vit?tab=shared", (url, request) => url.pathname === `/api/v1/configs/${path}`
+    ? json({ path, sha256: "o", text: "", sources: [], problems: [],
+      session: { kind: "mapping", entries: ["optimizer", "mystery"].map((key) => ({ key, node: { kind: "mapping", entries: [] } })) },
+      components: [{ instance: "optimizer", component: "adam", path: ["optimizer"] }, { instance: "mystery", component: "unknown_class", path: ["mystery"] }] })
+    : url.pathname === "/api/v1/catalog/components" ? json([adam]) : answer(url, request));
+  const card = await screen.findByLabelText(`Shared file ${path}`);
+  const listed = await within(card).findByLabelText("Its components");
+  const row = (name: string) => within(listed).getByRole("link", { name: new RegExp(`^${name}`) });
+  await waitFor(() => expect(within(row("optimizer")).getByText("resource")).toBeTruthy());
+  expect(within(row("mystery")).queryByText(/^(step|hook|resource)$/)).toBeNull();
+});
+
+test("a mission's card lists the sessions it runs, each opening its canvas", async () => {
+  renderAt("/campaigns/vit", repository());
+  const card = within(await screen.findByLabelText("Mission campaigns/vit/missions/sweep.yaml"));
+  const runs = within(await card.findByLabelText("Sessions it runs"));
+  expect(runs.getByRole("link", { name: "campaigns/vit/sessions/small.yaml" }).getAttribute("href"))
+    .toBe("/sessions/campaigns/vit/sessions/small.yaml");
 });

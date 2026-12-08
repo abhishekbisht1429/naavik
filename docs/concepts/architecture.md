@@ -20,7 +20,7 @@ heartbeats. One such launch is a run
 
 ## Two layers
 
-`naavik launch` is the launcher: it compiles a mission, stages it on a
+`naavik launch` is the launcher: it compiles a mission file, stages the launch on a
 host, and starts each experiment through the scheduler as
 `python -m naavik.launcher.task`, which builds a `Configurator` and a
 `TrainingEngine` for that experiment's config. A launch ends once it has

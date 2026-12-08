@@ -10,9 +10,10 @@ import { useDomain, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { AnchorLink, ButtonLink } from "../../ui/links";
+import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { PinFile, pinnedFirst, usePinnedFiles } from "./pinnedFiles";
+import { PinnedFirst } from "../../ui/recent";
 import { AddComponent } from "./AddComponent";
 import { useCatalog } from "./catalog";
 import { Changes } from "./Changes";
@@ -63,6 +64,7 @@ function Editor({
   const onReset = (address: string) => setOverrides((items) => withoutOverride(items, address));
   return (
     <Stack>
+      <BackLink to="/sessions/$" params={{ _splat: view.path }}>Back to session</BackLink>
       <Group justify="space-between">
         <Group gap="xs">
           <Title order={3} ff="monospace">
@@ -209,7 +211,8 @@ export function ConfigsPage() {
               no session files in the repository
             </Text>
           )}
-          {pinnedFirst(files.data ?? [], (file) => file.path, pins.isPinned).map((file) => (
+          <PinnedFirst items={pinnedFirst(files.data ?? [], (file) => file.path, pins.isPinned)}
+            pinned={(files.data ?? []).filter((file) => pins.isPinned(file.path)).length}>{(file) => (
             <Group key={file.path} gap="xs">
               <PinFile path={file.path} pins={pins} />
               <AnchorLink to="/configs/$" params={{ _splat: file.path }} ff="monospace" size="sm">
@@ -221,7 +224,7 @@ export function ConfigsPage() {
                 </Text>
               )}
             </Group>
-          ))}
+          )}</PinnedFirst>
           {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
         </Stack>
       )}

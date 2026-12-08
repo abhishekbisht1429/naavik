@@ -61,7 +61,7 @@ class Follower:
         for row in self.rows():
             if row.name == self.task:
                 return row
-        raise NotFound(f"'{self.task}' is not an experiment of this mission")
+        raise NotFound(f"'{self.task}' is not an experiment of this launch")
 
     def _drain(self) -> None:
         path = self.log()

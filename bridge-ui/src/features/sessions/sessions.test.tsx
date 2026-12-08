@@ -70,7 +70,7 @@ function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | und
       </QueryClientProvider>
     </MantineProvider>,
   );
-  return { router, sent: bridge.sent };
+  return { router, sent: bridge.sent, asked: bridge.asked };
 }
 
 /** A campaign whose folder is `configs`: the sessions of FILES are its. */
@@ -108,22 +108,22 @@ async function openSessions() {
   return screen.findByRole("tabpanel", { name: /^Sessions/ });
 }
 
-test("a campaign's Sessions lists each type's sessions, opens one, or starts a mission from it", async () => {
+test("a campaign's Sessions lists each type's sessions, filtered, and opens one", async () => {
   const { router } = renderAt("/campaigns/vit", repository(FILES));
   const window = await openSessions();
   const list = await within(window).findByLabelText("Sessions");
   expect(within(list).getByRole("link", { name: "small" })).toBeTruthy();
-  expect(within(window).getByRole("tab", { name: "Training (3)" })).toBeTruthy();
+  expect(within(window).getByRole("tab", { name: /^Training\s*3$/ })).toBeTruthy();
   expect(within(list).getByText("problem")).toBeTruthy();       // the unreadable one, under every type
-  fireEvent.click(within(window).getByRole("tab", { name: "Analysis (1)" }));
+  fireEvent.click(within(window).getByRole("tab", { name: /^Analysis\s*1$/ }));
   expect(within(list).getByRole("link", { name: "probe" })).toBeTruthy();
   expect(within(list).queryByRole("link", { name: "small" })).toBeNull();
   fireEvent.change(within(window).getByLabelText("Filter sessions"), { target: { value: "nothing" } });
-  expect(within(list).getByText("no session matches")).toBeTruthy();
+  expect(within(list).getByText("No session matches")).toBeTruthy();
   fireEvent.change(within(window).getByLabelText("Filter sessions"), { target: { value: "" } });
-  fireEvent.click(within(list).getByRole("link", { name: "New mission from configs/probe.yaml" }));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/mission-files/new"));
-  expect(router.state.location.search).toEqual({ from: "configs/probe.yaml" });
+  expect(within(list).queryByRole("link", { name: /^New mission/ })).toBeNull();
+  fireEvent.click(within(list).getByRole("link", { name: "probe" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/configs/probe.yaml"));
 });
 
 test("New session writes one in the campaign, and opens it", async () => {
@@ -140,7 +140,7 @@ test("New session writes one in the campaign, and opens it", async () => {
   expect(create.hasAttribute("disabled")).toBe(true);
   fireEvent.change(await within(dialog).findByLabelText("Iterations"), { target: { value: "50" } });
   fireEvent.click(create);
-  expect(await within(dialog).findByText("The session was not written")).toBeTruthy();
+  expect(await within(dialog).findByText("Session not created")).toBeTruthy();
   fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "vit/tiny" } });
   fireEvent.click(create);
   await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/configs/sessions/vit/tiny.yaml"));
@@ -197,4 +197,44 @@ test("a campaign's sessions are a week's at first; Load older shows the rest, an
   fireEvent.click(within(list).getByRole("button", { name: "Load older (1)" }));
   expect(within(list).getByRole("link", { name: "old" })).toBeTruthy();
   expect(within(list).queryByRole("button", { name: /Load older/ })).toBeNull();
+});
+
+test("a session's card shows the shared files it includes and the missions running it, not its components", async () => {
+  const small = "configs/vit/small.yaml";
+  const answer = repository(FILES);
+  const { router, asked } = renderAt("/campaigns/vit", (url, sent) => {
+    if (url.pathname === "/api/v1/config-graph") return json({ files: FILES, problems: [], references: [
+      { source: small, target: "configs/shared-components/optim.yaml", relation: "includes", at: ["includes", 0] },
+      { source: small, target: "shared-components/data.yaml", relation: "includes", at: ["includes", 1] },
+      { source: "configs/missions/sweep.yaml", target: small, relation: "runs", at: null },
+    ] });
+    if (url.pathname === `/api/v1/configs/${small}`)
+      return json({ path: small, sha256: "s", text: "", sources: [], problems: [], session: { kind: "mapping", entries: [] },
+        components: [{ instance: "optimizer", component: "adam", path: ["optimizer"] }] });
+    return answer(url, sent);
+  });
+  const window = await openSessions();
+  const card = await within(window).findByLabelText(`Session ${small}`);
+  const uses = within(card).getByLabelText("Shared files it includes");
+  expect(within(card).queryByLabelText("Its components")).toBeNull();
+  expect(asked.some((url) => url.pathname === `/api/v1/configs/${small}`)).toBe(false);
+  const level = (name: string) => within(within(uses).getByRole("link", { name: new RegExp(`^${name}`) })).getByText(/^(this campaign|global)$/).textContent;
+  expect(level("optim")).toBe("this campaign");
+  expect(level("data")).toBe("global");
+  fireEvent.click(within(card).getByRole("button", { name: "Show usage in missions (1)" }));
+  fireEvent.click(within(within(card).getByLabelText("Missions running it")).getByRole("link", { name: "configs/missions/sweep.yaml" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/missions/configs/missions/sweep.yaml"));
+});
+
+test("the side tabs collapse to a strip, still choosing, and open again, remembered", async () => {
+  renderAt("/campaigns/vit", repository(FILES));
+  const window = await openSessions();
+  expect(await within(window).findByRole("tab", { name: /^Analysis\s*1$/ })).toBeTruthy();
+  fireEvent.click(within(window).getByRole("button", { name: "Collapse the side tabs" }));
+  fireEvent.click(within(window).getByRole("tab", { name: /^Analysis\s*1$/ }));
+  const list = within(window).getByLabelText("Sessions");
+  expect(within(list).getByRole("link", { name: "probe" })).toBeTruthy();
+  expect(localStorage.getItem("naavik.side-tabs.collapsed")).toBe("true");
+  fireEvent.click(within(window).getByRole("button", { name: "Expand the side tabs" }));
+  expect(within(window).getByRole("button", { name: "Collapse the side tabs" })).toBeTruthy();
 });

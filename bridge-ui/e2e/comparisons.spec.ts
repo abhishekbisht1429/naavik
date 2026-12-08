@@ -21,7 +21,7 @@ async function open(page: Page, path: string): Promise<void> {
 test("a mission's sessions are compared: its seed group, its sessions and their curves", async ({ page }) => {
   test.setTimeout(90_000);
   await open(page, "/comparisons");
-  await page.getByRole("combobox", { name: "Missions" }).click();
+  await page.getByRole("combobox", { name: "Launches" }).click();
   await page.getByRole("option", { name: mission, exact: true }).click();
   await page.keyboard.press("Escape");
   const metrics = page.getByRole("combobox", { name: "Metrics" });

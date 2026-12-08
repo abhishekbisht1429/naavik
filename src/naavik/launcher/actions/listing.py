@@ -18,6 +18,7 @@ from naavik.launcher.actions.reporting import Reporter
 from naavik.launcher.errors import HpcError, NotFound
 
 if TYPE_CHECKING:
+    from naavik.launcher.services.mission_file_versions import FileDifference, MissionFileContent
     from naavik.launcher.services.step_progress import StepRelease, StepStageProgress
 
 
@@ -64,6 +65,7 @@ def mission_status(mission: str, *, receipts_dir: Path | None, selection: HostSe
                    report: Reporter, setup_stages: bool = False) -> MissionStatus:
     """A mission's experiments and steps, with recorded stage progress when asked."""
     from naavik.launcher.scheduler import get_scheduler
+    from naavik.launcher.services.launch_states import keep_observation
     from naavik.launcher.services.status import fetch_batches, missing_files, task_rows
 
     path, receipt, launch = load_launch(mission, receipts_dir)
@@ -75,8 +77,10 @@ def mission_status(mission: str, *, receipts_dir: Path | None, selection: HostSe
     live = queued_states(get_scheduler(scheduler), executor, receipt)
     files = fetch_batches(executor, [receipt["batch_dir"]]).get(receipt["batch_dir"])
     if problem := missing_files(receipt, files):
+        keep_observation(path, receipt, rows=None, problem=f"{problem} on {host}")
         return MissionStatus(receipt, host, None, f"{problem} on {host}", launch, path)
     status = MissionStatus(receipt, host, task_rows(receipt, files, live), launch=launch, receipt_path=path)
+    keep_observation(path, receipt, rows=status.rows)
     if setup_stages:
         from naavik.launcher.services.step_progress import read_step_progress, step_event_store, step_stages
 
@@ -117,21 +121,39 @@ def differing_session_paths(*, receipts_dir: Path | None, campaign: str | None =
     return listing.differing_session_paths(listing.select(views, campaign=campaign))
 
 
+def launched_files(*, receipts_dir: Path | None, repository: Path | None = None) -> list:
+    """Every file the launches made from here were launched from, with how
+    many and the newest (`services.batches.LaunchedFileSummary`), the one
+    launched from last first; from the receipts here, nothing is asked of a
+    host. `repository`: only the launches made from that repository (a
+    file's path names another file in another repository)."""
+    from naavik.launcher.services import batches as listing
+    from naavik.launcher.services.receipt import default_receipts_dir
+
+    views = listing.load_receipts(str(receipts_dir or default_receipts_dir()))
+    return listing.launched_files(listing.select(views, repository=repository) if repository is not None else views)
+
+
 def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report: Reporter,
                   since: str | None = None, name: str | None = None, limit: int | None = None,
-                  live: bool = False, active: bool = False, remote: bool = False,
+                  live: bool = False, observed: bool = False, active: bool = False, remote: bool = False,
                   all_hosts: bool = False, campaign: str | None = None,
-                  analysing: str | None = None, session_path: str | None = None) -> MissionList:
+                  analysing: str | None = None, session_path: str | None = None,
+                  launched_file: str | None = None, repository: Path | None = None) -> MissionList:
     """The missions launched from this machine (their receipts), and with
     `remote` those on the selected host, or with `all_hosts` on every host
     of the hosts file. `campaign`: only those launched from that campaign's
     files (`BatchView.campaign`). `analysing`: only those whose experiments
-    analyse that mission's checkpoints (`BatchView.source_missions`). `live` adds each one's state from its host and queue;
+    analyse that mission's checkpoints (`BatchView.source_missions`).
+    `launched_file`: only those launched from that file (a path from the
+    repository's root; `BatchView.launched_file`); `repository`: only those
+    launched from that repository (give it with `launched_file`). `live` adds each one's state from its host and queue
+    (a final one's from its last observation, `services.launch_states`); `observed`, without `live`,
+    each one's state as last observed, asking no host (`BatchView.observed_at` says when);
     `active` keeps those with jobs still queued or running. `session_path`:
     each one's different values at that place of its experiments' sessions
     (`BatchView.session_values`; a path as `overrides` writes one)."""
     from naavik.launcher.ports.targets import target_of_profile
-    from naavik.launcher.scheduler import get_scheduler
     from naavik.launcher.services import batches as listing
     from naavik.launcher.services.receipt import default_receipts_dir
 
@@ -163,11 +185,7 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
         unreachable_hosts = _add_every_host(selection, views, report)
         views = listing.sort_views(views)
 
-    def connect(target, scheduler: str):
-        require_tools(*target.tools(transfer=False))
-        executor = target_ports(target, report).executor
-        bundle = get_scheduler(scheduler)
-        return executor, (lambda: bundle.user_job_states(executor)) if bundle.user_job_states else None
+    connect = _host_connection(report)
 
     if remote:
         if profile is None:
@@ -181,6 +199,7 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
         views = listing.sort_views(views)
     # Cheap filters first, so a live listing only reads the missions shown.
     views = listing.select(views, since=age, name=name, campaign=campaign, analysing=analysing,
+                           launched_file=launched_file, repository=repository,
                            limit=None if active else limit)
     if address is not None:
         for view in views:
@@ -193,6 +212,8 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
         listing.add_live_state(views, connect, fallback)
         if active:
             views = listing.select(views, active=True, limit=limit)
+    elif observed:
+        listing.fill_last_observations(views)
     if live and not views:
         # Nothing to look up, but a live listing should still say whether the
         # host can be reached (e.g. after a launch failed before its receipt).
@@ -204,6 +225,39 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
             require_tools(*target_of_profile(selected).tools(transfer=False))
             target_ports(target_of_profile(selected), report).executor.run(["true"])  # raises TransportError
     return MissionList(views, unreachable_hosts, receipts)
+
+
+def _host_connection(report: Reporter):
+    """`connect(target, scheduler)` for `batches.add_live_state`: the
+    target's executor (its connections shared, `ports.ssh`) and a function
+    returning all of the user's job states there (None when its scheduler
+    has none)."""
+    from naavik.launcher.scheduler import get_scheduler
+
+    def connect(target, scheduler: str):
+        require_tools(*target.tools(transfer=False))
+        executor = target_ports(target, report).executor
+        bundle = get_scheduler(scheduler)
+        return executor, (lambda: bundle.user_job_states(executor)) if bundle.user_job_states else None
+
+    return connect
+
+
+def launch_state_observer(*, receipts_dir: Path | None, selection: HostSelection, report: Reporter):
+    """A `services.launch_state_observer.LaunchStateObserver` of the
+    launches made from here (their receipts), asking their hosts as a live
+    listing does (a receipt that does not record its host: the selected one)."""
+    from naavik.launcher.ports.targets import target_of_profile
+    from naavik.launcher.services import batches
+    from naavik.launcher.services.launch_state_observer import LaunchStateObserver
+    from naavik.launcher.services.receipt import default_receipts_dir
+
+    def fallback():
+        selected = load_host(selection, report)
+        return target_of_profile(selected), selected.scheduler
+
+    return LaunchStateObserver(lambda: batches.load_receipts(str(receipts_dir or default_receipts_dir())),
+                               _host_connection(report), fallback)
 
 
 def _add_every_host(selection: HostSelection, views: list, report: Reporter) -> list:
@@ -238,6 +292,56 @@ def _add_every_host(selection: HostSelection, views: list, report: Reporter) -> 
                 known.add(receipt["batch_id"])
                 views.append(listing.BatchView(receipt, "cluster"))
     return missing
+
+
+def file_in_repository(path: str | Path) -> tuple[Path, str]:
+    """(its repository's root, `path` from that root) for `path` (as given:
+    from the working directory, or absolute), as a launch's receipt records
+    the repository and the file it was launched from. The file need not
+    exist any more (its launches are still listed): the repository is the
+    one holding its nearest folder."""
+    from naavik.launcher.ports.repository import GitRepository
+
+    resolved = Path(path).resolve()
+    folder = next((parent for parent in resolved.parents if parent.is_dir()), None)
+    if folder is None:
+        raise HpcError(f"{path}: no folder of it exists")
+    root = GitRepository(folder).root.resolve()
+    try:
+        return root, resolved.relative_to(root).as_posix()
+    except ValueError:
+        raise HpcError(f"{path} is not inside the repository {root}") from None
+
+
+def repository_path(path: str | Path) -> str:
+    """`path` from its repository's root (`file_in_repository`)."""
+    return file_in_repository(path)[1]
+
+
+def launched_mission_file(mission: str, *, receipts_dir: Path | None) -> MissionFileContent:
+    """The file `mission` was launched from, its version and its text as
+    launched (`services.mission_file_versions`)."""
+    from naavik.launcher.services import mission_file_versions
+
+    _, receipt = load_receipt(mission, receipts_dir)
+    return mission_file_versions.launched_file(receipt)
+
+
+def mission_file_difference(mission: str, *, compared_with: str | None,
+                            receipts_dir: Path | None) -> FileDifference:
+    """How the file `compared_with` (another launch) was launched, or (None)
+    the file as it is now in the repository, differs from the file `mission`
+    was launched from."""
+    from naavik.launcher.services import mission_file_versions
+
+    _, receipt = load_receipt(mission, receipts_dir)
+    left = mission_file_versions.launched_file(receipt)
+    if compared_with is not None:
+        return mission_file_versions.difference(
+            left, launched_mission_file(compared_with, receipts_dir=receipts_dir))
+    if left.path is None:
+        raise HpcError(f"{mission}: {left.problem}; it cannot be compared with the file as it is now")
+    return mission_file_versions.difference(left, mission_file_versions.current_file_of(receipt))
 
 
 def mission_events(mission: str, *, receipts_dir: Path | None):

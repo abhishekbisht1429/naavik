@@ -85,7 +85,7 @@ a warning.
 every rank runs there; any other address is reported at launch too.
 
 `naavik run` uses the GPUs the process can see (`CUDA_VISIBLE_DEVICES`).
-In a mission, an experiment's GPUs are its `per_experiment.gpus` (with
+In a launch, an experiment's GPUs are its `per_experiment.gpus` (with
 `nccl`, `ddp.world_size` must equal it). The port is chosen as above either
 way. Running the engine yourself,
 `--resume-session` accepts these three overrides and rejects any other, which

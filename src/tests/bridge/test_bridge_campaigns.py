@@ -212,3 +212,48 @@ def test_the_files_outside_campaigns_are_the_shared_components_and_those_to_move
                        "in_no_campaign": ["configs/a.yaml", "configs/b.yaml", "configs/common/opt.yaml",
                                           "missions/m.yaml"]}
 
+
+
+def test_a_shared_file_moves_between_its_campaign_and_the_global_components(api, repository):
+    for name in ("vit", "resnet"):
+        api.post("/api/v1/campaigns", json={"name": name})
+    files = {
+        "campaigns/vit/sessions/small.yaml": "includes: [../shared-components/optim.yaml]\n" + SESSION,
+        "campaigns/vit/shared-components/optim.yaml": "checkpointer: {checkpoint_every: 10}\n",
+        "campaigns/resnet/sessions/big.yaml": SESSION,
+    }
+    for name, text in files.items():
+        (repository / name).parent.mkdir(parents=True, exist_ok=True)
+        (repository / name).write_text(text)
+    share = {"paths": ["campaigns/vit/shared-components/optim.yaml"], "level": "repository"}
+
+    plan = api.post("/api/v1/shared-file-moves/plan", json=share).json()
+
+    assert plan["movable"], plan["problems"]
+    assert plan["campaign"] is None
+    assert plan["moves"] == [{"source": "campaigns/vit/shared-components/optim.yaml",
+                              "destination": "shared-components/optim.yaml"}]
+    assert plan["rewritten"] == [{"file": "campaigns/vit/sessions/small.yaml", "old": "../shared-components/optim.yaml",
+                                  "new": "../../../shared-components/optim.yaml"}]
+    assert api.post("/api/v1/shared-file-moves", json=share).status_code == 201
+    assert "shared-components/optim.yaml" in api.get("/api/v1/outside-campaigns").json()["shared_components"]
+
+    # Used by resnet too, it cannot come back into vit; used by vit only, it can.
+    (repository / "campaigns/resnet/sessions/big.yaml").write_text(
+        "includes: [../../../shared-components/optim.yaml]\n" + SESSION)
+    back = {"paths": ["shared-components/optim.yaml"], "level": "campaign", "campaign": "vit"}
+    refused = api.post("/api/v1/shared-file-moves/plan", json=back).json()
+    assert not refused["movable"] and "campaigns/resnet/sessions/big.yaml" in refused["problems"][0]["message"]
+    assert api.post("/api/v1/shared-file-moves", json=back).status_code == 422
+    (repository / "campaigns/resnet/sessions/big.yaml").write_text(SESSION)
+    assert api.post("/api/v1/shared-file-moves", json=back).status_code == 201
+    assert api.get("/api/v1/campaigns/vit").json()["shared_components"] == ["campaigns/vit/shared-components/optim.yaml"]
+
+
+@pytest.mark.parametrize("body", [
+    {"paths": ["shared-components/a.yaml"], "level": "campaign"},
+    {"paths": ["shared-components/a.yaml"], "level": "repository", "campaign": "vit"},
+    {"paths": ["shared-components/a.yaml"], "level": "everywhere"},
+])
+def test_a_shared_file_move_needs_a_campaign_with_its_level_only(api, repository, body):
+    assert api.post("/api/v1/shared-file-moves/plan", json=body).status_code == 422

@@ -1,8 +1,10 @@
-/** The main area's page tabs. A link to another kind of page (a page's, a
- * tool window's or the top bar's) opens it in a tab of its own, or shows the
- * tab it is open in; one to a page of the same kind opens in the tab
- * showing, unless that has unsaved changes (`followed`). With Cmd or Ctrl
- * held, or with the middle button, always in a tab of its own.
+/** The main area's page tabs. A link in the page showing opens in its tab,
+ * as a browser follows one; a link from the top bar or a tool window to
+ * another kind of page opens it in a tab of its own, or shows the tab it is
+ * open in (one to a page of the same kind opens in the tab showing). A tab
+ * with unsaved changes is left as it is: the link opens in a tab of its own
+ * (`followed`). With Cmd or Ctrl held, or with the middle button, always in a
+ * tab of its own.
  *
  * Each tab is a router of its own on the control room's routes (its own
  * history: back and forward move in it), kept while hidden (React's
@@ -134,11 +136,12 @@ export function PageTabs() {
   unsavedNow.current = unsaved;
   // The tabs as they would be after a link to `href` is followed.
   const follow = useCallback(
-    (href: string) => {
+    (href: string, inPage = false) => {
       const now = current.current;
       return followed(now, href, {
         kindOf: (page) => kindOf(outer, page),
         unsaved: unsavedNow.current.has(activeTab(now).id),
+        inPage,
       });
     },
     [outer],
@@ -258,7 +261,7 @@ export function PageTabs() {
       const now = current.current;
       // Not a page of the control room (a file the bridge serves, say).
       if (kindOf(outer, to) === undefined) return;
-      const next = inOwnTab ? opened(now, to) : follow(to);
+      const next = inOwnTab ? opened(now, to) : follow(to, link.closest("[data-page-content]") !== null);
       if (!inOwnTab && next.active === now.active) return;
       event.preventDefault();
       event.stopPropagation();
@@ -408,7 +411,7 @@ export function PageTabs() {
             key={tab.id}
             mode={tab.id === state.active ? "visible" : "hidden"}
           >
-            <Box p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+            <Box p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }} data-page-content>
               <InPageTab.Provider value>
                 <UnsavedContext.Provider value={mark}>
                   <RouterProvider router={router} />

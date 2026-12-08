@@ -4,7 +4,7 @@ import type { Model } from "../../api/models";
 
 export type Run = Model<"RunSummary">;
 
-/** The experiment and attempt a run's launch names, when it is a mission's. */
+/** The experiment and attempt a run's launch names, when it is a launch's. */
 export function launchOf(run: Run): { task: string | null; attempt: number | null } {
   const launch = (run.launch ?? {}) as { task?: unknown; attempt?: unknown };
   return {
@@ -30,5 +30,5 @@ export function disagreement(experiment: { state: string; attempt: number | null
     .filter((run) => launchOf(run).attempt === experiment.attempt && ENDED.has(run.state))
     .sort((a, b) => (a.run_id < b.run_id ? 1 : -1))[0];
   if (!last || (last.state === "done") === (experiment.state === "done")) return null;
-  return `the mission says it is ${experiment.state}; the run record ${last.run_id} says ${last.state}`;
+  return `the launch says it is ${experiment.state}; the run record ${last.run_id} says ${last.state}`;
 }

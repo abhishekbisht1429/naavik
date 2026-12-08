@@ -522,7 +522,7 @@ def _experiment_session(mission: str, experiment: str, receipts_dir: Path | None
     found = mission_on_host(data, selection, report)
     jobs = control.task_jobs(data, found.files.tables)
     if experiment not in jobs:
-        raise NotFound(f"'{experiment}' is not an experiment of this mission "
+        raise NotFound(f"'{experiment}' is not an experiment of this launch "
                        f"(have: {', '.join(sorted(jobs))})")
     sessions = f"{data['batch_dir']}/tasks/{experiment}/sessions"
     listing = found.ports.executor.run(["ls", "-1", "--", sessions])
@@ -687,7 +687,7 @@ def experiment_detail(mission: str, experiment: str, *, receipts_dir: Path | Non
     found = mission_on_host(data, selection, report)
     jobs = control.task_jobs(data, found.files.tables)
     if experiment not in jobs:
-        raise NotFound(f"'{experiment}' is not an experiment of this mission "
+        raise NotFound(f"'{experiment}' is not an experiment of this launch "
                        f"(have: {', '.join(sorted(jobs))})")
     live = queued_states(found.scheduler, found.ports.executor, data)
     rows = {row.name: row for row in task_rows(data, found.files, live)}

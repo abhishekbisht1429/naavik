@@ -2,11 +2,13 @@
 
 The local receipts (one per `submit`, see `receipt.py`) are the list; they
 need no connection. `--live` adds what each batch is doing now, with one SSH
-connection per cluster: one scheduler query for all your jobs and one remote
-command for every batch's records and task tables (`status.fetch_batches`).
+connection per cluster, every cluster at once: one scheduler query for all
+your jobs and one remote command for every batch's records and task tables
+(`status.fetch_batches`). What it finds is kept (`launch_states`), so a batch
+whose state is final is not asked about again.
 `--remote` also lists batches whose receipts are only on the cluster
 (submitted from another machine), from `<roots.batches>/*/receipt.json`.
-Nothing is written anywhere.
+Nothing else is written.
 """
 
 from __future__ import annotations
@@ -14,11 +16,14 @@ from __future__ import annotations
 import json
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from naavik.launcher.ports.targets import Target, target_of_receipt
 from naavik.launcher.scheduler import LEGACY_SCHEDULER
+from naavik.launcher.services import launch_states
 from naavik.launcher.services.mission_lock import last_launch_line, launch_state
 from naavik.launcher.services.receipt import SUBMITTING
 from naavik.launcher.services.status import (
@@ -70,6 +75,11 @@ class BatchView:
     #: asked to group by (`session_values`); None when none was asked, or its
     #: receipt records no sessions.
     session_values: list | None = None
+    #: When its `rows` were observed (UTC, ISO): now, or its last observation's
+    #: time when they come from it (`launch_states`); None without rows.
+    observed_at: str | None = None
+    #: Its state is final (`launch_states.is_final`): its host is not asked again.
+    state_is_final: bool = False
 
     def __post_init__(self) -> None:
         if self.receipt.get("status") != SUBMITTING:
@@ -105,6 +115,17 @@ class BatchView:
             return True
         jobs = None if self.rows is None else has_active_jobs(self.rows)
         return None if self.launch == "unknown" and not jobs else jobs
+
+    def show(self, observation: "launch_states.Observation") -> None:
+        """Show it as `observation` said: its rows (and `now`), when they
+        were observed, and the problem asking after them found, unless it
+        has one of its own already."""
+        if observation.rows is not None:
+            self.rows, self.observed_at = observation.rows, observation.observed_at
+            self.now = summarize(self.receipt, self.rows, self.launch)
+            self.state_is_final = launch_states.is_final(observation, self.receipt)
+        if self.problem is None and observation.problem is not None:
+            self.problem, self.unreachable = observation.problem, observation.unreachable
 
     @property
     def launch_notice(self) -> str | None:
@@ -145,6 +166,21 @@ class BatchView:
         from naavik.config_files.campaigns import launched_file
 
         return launched_file(self.receipt)
+
+    @property
+    def repository(self) -> str | None:
+        """The repository it was launched from, resolved; None when the
+        receipt does not record one."""
+        recorded = self.receipt.get("repository")
+        return str(Path(recorded).resolve()) if isinstance(recorded, str) and recorded else None
+
+    @property
+    def mission_file_version(self) -> str | None:
+        """The version of the file it was launched from, as it ran it
+        (`services.mission_file_versions`); None when that is not known."""
+        from naavik.launcher.services.mission_file_versions import version_of
+
+        return version_of(self.receipt)
 
     @property
     def campaign(self) -> str | None:
@@ -294,6 +330,28 @@ def sort_views(views: list[BatchView]) -> list[BatchView]:
     return sorted(views, key=lambda view: view.created or oldest, reverse=True)
 
 
+@dataclass(frozen=True)
+class LaunchedFileSummary:
+    """A file launches were made from (a mission file, or a session file
+    launched by itself), and its launches in short."""
+
+    #: From the repository's root (`BatchView.launched_file`).
+    path: str
+    launch_count: int
+    #: The newest launch made from it.
+    newest: BatchView
+
+
+def launched_files(views: list[BatchView]) -> list[LaunchedFileSummary]:
+    """Every file `views` were launched from, the one launched from last
+    first; launches whose receipt records no file are left out."""
+    by_file: dict[str, list[BatchView]] = {}
+    for view in sort_views(views):
+        if view.launched_file is not None:
+            by_file.setdefault(view.launched_file, []).append(view)
+    return [LaunchedFileSummary(path, len(launches), launches[0]) for path, launches in by_file.items()]
+
+
 def remote_receipts(executor, batches_root: str) -> list[dict]:
     """The receipts mirrored in each batch directory under `batches_root`."""
     script = ('for f in "$1"/*/receipt.json; do [ -f "$f" ] && { tr -d "\\n" < "$f"; echo; }; '
@@ -313,15 +371,23 @@ def remote_receipts(executor, batches_root: str) -> list[dict]:
 def select(views: list[BatchView], *, since: timedelta | None = None, name: str | None = None,
            active: bool = False, limit: int | None = None,
            now: datetime | None = None, campaign: str | None = None,
-           analysing: str | None = None) -> list[BatchView]:
+           analysing: str | None = None, launched_file: str | None = None,
+           repository: str | os.PathLike | None = None) -> list[BatchView]:
     """Filter: submitted within `since`; batch name containing `name`;
-    launched from the campaign `campaign` (`BatchView.campaign`); analysing
+    launched from the campaign `campaign` (`BatchView.campaign`); launched
+    from the repository `repository` (`BatchView.repository`); launched
+    from the file `launched_file` (`BatchView.launched_file`, a path from
+    the repository's root: give `repository` too, as the same path names
+    another file in another repository); analysing
     the checkpoints of the mission `analysing` (`BatchView.source_missions`); only
     batches launching or with queued or running tasks (`active`, needs live state);
     the newest `limit`."""
     now = now or datetime.now(timezone.utc)
+    within = str(Path(repository).resolve()) if repository is not None else None
     chosen = []
     for view in views:
+        if within is not None and view.repository != within:
+            continue
         if since is not None and (view.created is None or now - view.created > since):
             continue
         if name and name not in view.batch_id:
@@ -329,6 +395,8 @@ def select(views: list[BatchView], *, since: timedelta | None = None, name: str 
         if campaign is not None and view.campaign != campaign:
             continue
         if analysing is not None and analysing not in view.source_missions:
+            continue
+        if launched_file is not None and view.launched_file != launched_file:
             continue
         if active and not view.active:
             continue
@@ -338,11 +406,30 @@ def select(views: list[BatchView], *, since: timedelta | None = None, name: str 
 
 def add_live_state(views: list[BatchView], connect, fallback=None) -> None:
     """Fill `now` and `rows` of every view, or `problem` when its state cannot
-    be known. `connect(target, scheduler)` returns (executor, function
-    returning all of the user's job states), for a `Target`. Receipts that
-    do not record their target (written before receipts did) use
-    `fallback()`, called at most once and only if such a receipt is listed;
-    it returns (target, scheduler) or raises with the reason it cannot."""
+    be known, asking each host (`observe_host`, every host at once) about its
+    launches whose state is not final (`hosts_to_ask`); each observation made
+    is kept. `connect(target, scheduler)` returns (executor, function
+    returning all of the user's job states), for a `Target`."""
+    by_host = hosts_to_ask(views, fallback)
+    if len(by_host) <= 1:
+        for (host, scheduler), members in by_host.items():
+            observe_host(host, scheduler, members, connect)
+        return
+    # One host's slowness (a login, a timeout) does not delay another's launches.
+    with ThreadPoolExecutor(max_workers=len(by_host), thread_name_prefix="observe-host") as pool:
+        for done in [pool.submit(observe_host, host, scheduler, members, connect)
+                     for (host, scheduler), members in by_host.items()]:
+            done.result()
+
+
+def hosts_to_ask(views: list[BatchView], fallback=None) -> dict[tuple, list[BatchView]]:
+    """The launches of `views` to ask their hosts about, by (host, scheduler):
+    those whose state is not final. A final one is shown as last observed
+    (`launch_states`); an unreadable receipt, or one that does not record its
+    host (written before receipts did) when there is no `fallback()` host,
+    gets its `problem`. `fallback()`, called at most once and only if such a
+    receipt is listed, returns (target, scheduler) or raises with the reason
+    it cannot."""
     resolved: dict = {}
 
     def fallback_cluster():
@@ -354,55 +441,105 @@ def add_live_state(views: list[BatchView], connect, fallback=None) -> None:
                 resolved["value"], resolved["error"] = None, str(error)
         return resolved["value"], resolved["error"]
 
-    by_cluster: dict[tuple, list[BatchView]] = {}
+    by_host: dict[tuple, list[BatchView]] = {}
     for view in views:
         if view.receipt.get("status") == "unreadable receipt":
             view.problem = view.receipt.get("error")
             continue
+        if view.receipt_path is not None:
+            observation = launch_states.last_observation(view.receipt_path)
+            if launch_states.is_final(observation, view.receipt):
+                view.show(observation)
+                continue
         target = target_of_receipt(view.receipt)
         if target is not None:
-            cluster = (target, view.receipt.get("scheduler") or LEGACY_SCHEDULER)
+            host = (target, view.receipt.get("scheduler") or LEGACY_SCHEDULER)
         else:
-            cluster, error = fallback_cluster()
-            if cluster is None:
+            host, error = fallback_cluster()
+            if host is None:
                 view.problem = ("this receipt predates receipts recording their cluster, so the "
                                 f"host is needed ({error}); pass --host")
                 continue
-        by_cluster.setdefault(cluster, []).append(view)
-    for (host, scheduler), members in by_cluster.items():
-        try:
-            executor, job_states = connect(host, scheduler)
-            live = job_states() if job_states else {}
-            files = fetch_batches(executor, [view.receipt["batch_dir"] for view in members])
-        except Exception as error:  # reported on each affected batch
-            from naavik.launcher.ports.ssh import TransportError
+        by_host.setdefault(host, []).append(view)
+    return by_host
 
-            reason = (error.reason if isinstance(error, TransportError)
-                      else f"{type(error).__name__}: {error}")
-            for view in members:
-                view.problem = f"cannot read {host}: {reason}"
-                view.unreachable = str(host) if isinstance(error, TransportError) else None
-            continue
-        for view in members:
-            receipt = view.receipt
-            try:
-                found = files.get(receipt["batch_dir"])
-                problem = missing_files(receipt, found)
-                if problem:
-                    refs = [node["job_ref"] for node in receipt["nodes"].values() if node.get("job_ref")]
-                    queued = any(element == ref or element.startswith(f"{ref}_")
-                                 for ref in refs for element in live)
-                    view.problem = f"{problem} on {host}" + (
-                        "; its jobs are still in the queue" if queued else "")
-                    continue
+
+def observe_host(host: Target, scheduler: str, views: list[BatchView], connect) -> bool:
+    """Ask `host` how its launches `views` stand: one scheduler query for all
+    of the user's jobs, one command reading every launch's records; fill each
+    view's `rows` and `now`, or its `problem`, and keep what was found
+    (`launch_states.record_observation`) for those with a receipt here.
+    Whether the host could be read."""
+    try:
+        executor, job_states = connect(host, scheduler)
+        live = job_states() if job_states else {}
+        files = fetch_batches(executor, [view.receipt["batch_dir"] for view in views])
+    except Exception as error:  # reported on each affected batch
+        from naavik.launcher.ports.ssh import TransportError
+
+        reason = (error.reason if isinstance(error, TransportError)
+                  else f"{type(error).__name__}: {error}")
+        for view in views:
+            view.problem = f"cannot read {host}: {reason}"
+            view.unreachable = str(host) if isinstance(error, TransportError) else None
+            _keep(view)
+            # What it was when last observed, said as such (`observed_at`).
+            if view.receipt_path is not None:
+                observation = launch_states.last_observation(view.receipt_path)
+                if observation is not None:
+                    view.show(observation)
+        return False
+    for view in views:
+        receipt = view.receipt
+        try:
+            found = files.get(receipt["batch_dir"])
+            problem = missing_files(receipt, found)
+            if problem:
+                refs = [node["job_ref"] for node in receipt["nodes"].values() if node.get("job_ref")]
+                queued = any(element == ref or element.startswith(f"{ref}_")
+                             for ref in refs for element in live)
+                view.problem = f"{problem} on {host}" + (
+                    "; its jobs are still in the queue" if queued else "")
+            else:
                 view.rows = task_rows(receipt, found, live)
                 view.now = summarize(receipt, view.rows, view.launch)
-            except Exception as error:  # one bad batch does not hide the others
-                view.rows, view.now = None, None
-                view.problem = f"cannot summarize: {type(error).__name__}: {error}"
+                view.state_is_final = launch_states.rows_are_final(view.rows)
+        except Exception as error:  # one bad batch does not hide the others
+            view.rows, view.now = None, None
+            view.problem = f"cannot summarize: {type(error).__name__}: {error}"
+        view.observed_at = datetime.now(timezone.utc).isoformat()
+        _keep(view)
+    return True
+
+
+def _keep(view: BatchView) -> None:
+    """Keep what asking its host found of `view`."""
+    launch_states.keep_observation(view.receipt_path, view.receipt, rows=view.rows,
+                                   problem=view.problem, unreachable=view.unreachable)
+
+
+def fill_last_observations(views: list[BatchView]) -> None:
+    """Show each view with a receipt here as its last observation said
+    (asking no host): `rows`, `now` and when it was observed, and the problem
+    the asking after found, if it found one."""
+    for view in views:
+        if view.receipt_path is not None and view.rows is None and view.problem is None:
+            observation = launch_states.last_observation(view.receipt_path)
+            if observation is not None:
+                view.show(observation)
 
 
 # Output ---------------------------------------------------------------------------
+
+
+def _now_text(view: BatchView) -> str:
+    """The `now` column: what it is doing, or what it was when last observed
+    and why it is not known now."""
+    if view.now and view.problem:
+        observed = (datetime.fromisoformat(view.observed_at).astimezone().strftime("%Y-%m-%d %H:%M")
+                    if view.observed_at else "?")
+        return f"{view.now} (as observed at {observed}; now {view.problem})"
+    return view.now if view.now else f"? ({view.problem})" if view.problem else "?"
 
 
 def _local_time(view: BatchView) -> str:
@@ -437,7 +574,7 @@ def format_views(views: list[BatchView], *, live: bool, tasks: bool, origins: bo
                  unreachable: list[UnreachableTarget] = ()) -> str:
     if not views and not unreachable:
         return "no missions"
-    headers = ["mission", "launched", "host", "experiments", "submit"]
+    headers = ["launch", "launched", "host", "experiments", "submit"]
     if origins:
         headers.insert(3, "from")
     # Why each batch ran, only when some batch says.
@@ -460,7 +597,7 @@ def format_views(views: list[BatchView], *, live: bool, tasks: bool, origins: bo
         if notes:
             row.insert(len(row) - 1, receipt.get("description") or "-")
         if live:
-            row.append(view.now if view.now else f"? ({view.problem})" if view.problem else "?")
+            row.append(_now_text(view))
         table.append(row)
     for target in unreachable:
         reason = f"(cannot list: {target.reason})"
@@ -486,6 +623,9 @@ _STRUCTURED_ROW_FIELDS = frozenset({"variant", "attempt", "record", "log"})
 
 
 def as_json(views: list[BatchView], *, tasks: bool) -> list[dict]:
+    from naavik.config_files.campaigns import launched_file
+    from naavik.launcher.services.mission_file_versions import version_of
+
     output = []
     for view in views:
         receipt = view.receipt
@@ -499,12 +639,15 @@ def as_json(views: list[BatchView], *, tasks: bool) -> list[dict]:
             "batch_dir": receipt.get("batch_dir"),
             **({"description": receipt["description"]} if receipt.get("description") else {}),
             **({"source_missions": sources} if sources else {}),
+            **({"launched_file": file} if (file := launched_file(receipt)) else {}),
+            **({"mission_file_version": version} if (version := version_of(receipt)) else {}),
             "task_count": receipt.get("task_count"),
             "status": receipt.get("status"),
             "error": receipt.get("error"),
             "origin": view.origin,
             "submitted_from": receipt.get("submitted_from"),
             "now": view.now,
+            **({"observed_at": view.observed_at} if view.observed_at else {}),
             "problem": view.problem,
             "attempts": receipt.get("attempts") or [],
         }

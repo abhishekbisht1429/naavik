@@ -134,7 +134,7 @@ function Picture({ bytes, label }: { bytes: ArrayBuffer; label: string }) {
       element.width = bitmap.width;
       element.height = bitmap.height;
       element.getContext("2d")?.drawImage(bitmap, 0, 0);
-    }, (error: Error) => setProblem(`it cannot be decoded: ${error.message}`));
+    }, (error: Error) => setProblem(`Cannot decode: ${error.message}`));
     return () => { cancelled = true; };
   }, [bytes, drawn]);
   if (problem) return <Text size="sm" c="red">{problem}</Text>;

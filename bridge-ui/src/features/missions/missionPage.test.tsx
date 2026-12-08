@@ -1,0 +1,409 @@
+import { MantineProvider } from "@mantine/core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
+
+import { bridgeClient } from "../../api/client";
+import { BridgeProvider } from "../../api/hooks";
+import type { Model } from "../../api/models";
+import { fakeBridge, json, liveEventStream, type Sent } from "../../api/testing";
+import { routeTree } from "../../app/router";
+
+afterEach(cleanup);
+
+const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
+const PATH = "campaigns/vit/missions/sweep.yaml";
+const MISSION = {
+  name: "sweep",
+  note: "learning rates for the small model",
+  base: { config_file: "campaigns/vit/sessions/small.yaml" },
+  after: ["pretrain-20261201T090000Z-0123456789ab"],
+  jobs: {
+    train: {
+      recipes: [
+        { name: "lr", overrides: [{ path: "session_config.max_iterations", value: 10 }],
+          vary: [{ path: "optimizer.lr", values: [0.1, 0.01] }] },
+        { name: "probe", from_mission: { id: "train-20261202T090000Z-0123456789ab" } },
+      ],
+    },
+  },
+};
+const FILE: Model<"MissionFileView"> = { path: PATH, sha256: "s", text: "name: sweep\n", mission: MISSION, version: "v-now", generated_from: null };
+const CAMPAIGNS = [{ name: "vit", folder: "campaigns/vit", description: "", missions: [PATH], sessions: [] }];
+
+function launch(id: string, created: string, version: string | null, overrides: Partial<Model<"Mission">> = {}): Model<"Mission"> {
+  return {
+    mission: id, created, host: { transport: "ssh", name: "cluster" }, launched_with_host: "cluster",
+    batch_dir: `/scratch/${id}`, description: null, experiment_count: 2, status: "submitted", error: null,
+    origin: "local", submitted_from: null, state: null, active: null, experiment_states: null, now: null,
+    problem: null, observed_at: null, state_is_final: false, launch_notice: null, attempts: [], campaign: "vit", launched_file: PATH,
+    mission_file_version: version, session_values: null, source_missions: [], ...overrides,
+  };
+}
+
+const LAUNCHES = [
+  launch("sweep-new", "2026-12-03T09:00:00Z", "v-now"),
+  launch("sweep-mid", "2026-12-02T09:00:00Z", "v-old"),
+  launch("sweep-old", "2026-12-01T09:00:00Z", "v-old"),
+];
+
+type Answer = (url: URL, sent: Sent) => Response | undefined;
+
+const HOST = (name: string) => ({ name, transport: "ssh", scheduler: "slurm", problem: null });
+
+/** The mission page's own requests answered (its file `file`, the hosts `hosts`); `more` answers the rest. */
+function missionAnswers(launches: Model<"Mission">[], more: Answer = () => undefined, file = FILE, hosts = ["cluster"]): Answer {
+  return (url, sent) => {
+    if (url.pathname === `/api/v1/mission-files/${PATH}`) return json(file);
+    // The bridge's observer of launch states: open, no host answers here.
+    if (url.pathname === "/api/v1/launch-states/events") return liveEventStream().response;
+    if (url.pathname === "/api/v1/campaigns") return json(CAMPAIGNS);
+    if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: hosts.map(HOST) });
+    if (url.pathname === "/api/v1/missions" && url.searchParams.get("launched_file") === PATH) {
+      return json({ items: launches, next_cursor: null, unreachable_hosts: [] });
+    }
+    return more(url, sent);
+  };
+}
+
+function renderAt(path: string, answer: Answer) {
+  const bridge = fakeBridge((url, sent) => (url.pathname === "/api/v1/meta" ? json(META) : answer(url, sent)));
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={queries}>
+        <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
+          <RouterProvider router={router} />
+        </BridgeProvider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  return { ...bridge, router };
+}
+
+test("a mission's page says what its file runs, links its campaign and opens the builder to edit it", async () => {
+  renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES));
+
+  expect(await screen.findByRole("heading", { name: "Mission · sweep" })).toBeTruthy();
+  expect(screen.getByText("learning rates for the small model")).toBeTruthy();
+  expect((await screen.findByRole("link", { name: "vit" })).getAttribute("href")).toBe("/campaigns/vit");
+  expect(screen.getByRole("link", { name: "Edit mission" }).getAttribute("href")).toBe(`/missions/${PATH}?edit=true`);
+  const runs = within(screen.getByRole("region", { name: "Mission summary" }));
+  expect(runs.getByRole("link", { name: "campaigns/vit/sessions/small.yaml" }).getAttribute("href"))
+    .toBe("/configs/campaigns/vit/sessions/small.yaml");
+  const job = within(runs.getByLabelText("Job train"));
+  // Said in words: what each job's recipes make, and how many experiments.
+  const lr = within(job.getByLabelText("Recipe lr"));
+  expect(lr.getByText("(2 experiments):", { exact: false })).toBeTruthy();
+  expect(lr.getByText(", with 1 setting changed, varying optimizer.lr over 0.1, 0.01", { exact: false })).toBeTruthy();
+  expect(within(job.getByLabelText("Recipe probe")).getByText("one experiment per checkpoint analysed", { exact: false })).toBeTruthy();
+  expect(runs.getByLabelText("Experiments in all").textContent).toContain("depends on the checkpoints analysed");
+  expect(job.getByRole("link", { name: "train-20261202T090000Z-0123456789ab" }).getAttribute("href"))
+    .toBe("/launches/train-20261202T090000Z-0123456789ab");
+  expect(runs.getByRole("link", { name: "pretrain-20261201T090000Z-0123456789ab" })).toBeTruthy();
+  expect(runs.getByText("Mission YAML")).toBeTruthy();
+});
+
+test("a mission's page is its summary, then, apart, a new launch and its launches", async () => {
+  renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES));
+
+  const summary = await screen.findByRole("region", { name: "Mission summary" });
+  const regions = screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"));
+  expect(regions.filter((name) => ["Mission summary", "New launch", "Launches"].includes(name!)))
+    .toEqual(["Mission summary", "New launch", "Launches"]);
+  expect(screen.getByRole("separator")).toBeTruthy();
+  // Each part says what it is: a short note, and more on its ⓘ.
+  const parts = within(summary);
+  expect(parts.getByRole("heading", { name: "Session file" })).toBeTruthy();
+  expect(parts.getByText("The base session config for this mission.")).toBeTruthy();
+  expect(parts.getByRole("heading", { name: "Jobs" })).toBeTruthy();
+  expect(parts.getByText("The jobs under this mission.")).toBeTruthy();
+  expect(parts.getByLabelText("About Jobs")).toBeTruthy();
+  expect(within(parts.getByLabelText("Job train")).getByRole("heading", { name: "train" })).toBeTruthy();
+  // A panel says what it is on its ⓘ.
+  for (const panel of ["Mission summary", "New launch", "Launches"]) expect(screen.getByLabelText(`About ${panel}`)).toBeTruthy();
+});
+
+test("a mission's summary tags the file's version now, and lists the versions its launches ran", async () => {
+  const bridge = renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES));
+
+  const version = within(await screen.findByLabelText("Mission file version"));
+  expect(await version.findByText("v2 · current file")).toBeTruthy();
+  fireEvent.click(version.getByRole("button", { name: "Version history" }));
+  const versions = await screen.findByRole("table", { name: "Versions" });
+  const rows = within(versions).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[0]!.textContent);
+  expect(rows).toEqual(["v2current file", "v1"]);
+  fireEvent.click(within(versions).getByRole("button", { name: "Compare with the file now" }));
+  // The newest launch of v1 stands for it.
+  await waitFor(() => expect(bridge.sent.some((item) => item.url.pathname === "/api/v1/missions/sweep-mid/mission-file/difference")).toBe(true));
+});
+
+test("a file edited since its last launch is tagged as not launched yet", async () => {
+  renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES, () => undefined, { ...FILE, version: "v-edited" }));
+
+  expect(await within(await screen.findByLabelText("Mission file version")).findByText("not launched yet (edited since v2)")).toBeTruthy();
+});
+
+test("a mission's launches say the version of its file each ran, and whether that is the file now", async () => {
+  renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES));
+
+  const table = await screen.findByRole("table", { name: "Launches" });
+  const row = (id: string) => within(within(table).getByRole("link", { name: id }).closest("tr")!);
+  expect(row("sweep-old").getByText("v1")).toBeTruthy();
+  expect(row("sweep-mid").getByText("v1")).toBeTruthy();
+  expect(row("sweep-old").getByText("edited since")).toBeTruthy();
+  expect(row("sweep-new").getByText("v2")).toBeTruthy();
+  expect(row("sweep-new").getByText("current file")).toBeTruthy();
+  expect(within(table).getByRole("link", { name: "sweep-new" }).getAttribute("href")).toBe("/launches/sweep-new");
+});
+
+test("a mission page goes back to its campaign", async () => {
+  renderAt(`/missions/${PATH}`, missionAnswers([]));
+  expect((await screen.findByRole("link", { name: "Back to campaign vit" })).getAttribute("href")).toBe("/campaigns/vit");
+});
+
+test("a mission never launched says so", async () => {
+  renderAt(`/missions/${PATH}`, missionAnswers([]));
+
+  expect(await screen.findByText("Not launched yet")).toBeTruthy();
+});
+
+test("two launches' files are compared, the older first", async () => {
+  const bridge = renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES, (url) => {
+    if (url.pathname === "/api/v1/missions/sweep-old/mission-file/difference") {
+      return json({
+        left: { launch: "sweep-old", path: PATH, commit: "c1", version: "v-old", text: "a\n", problem: null },
+        right: { launch: "sweep-new", path: PATH, commit: "c2", version: "v-now", text: "b\n", problem: null },
+        same: false, difference: `--- ${PATH} (sweep-old)\n+++ ${PATH} (sweep-new)\n@@ -1 +1 @@\n-a\n+b\n`,
+      });
+    }
+    return undefined;
+  }));
+
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Pick sweep-new" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Pick sweep-old" }));
+  fireEvent.click(screen.getByRole("button", { name: "Compare their files" }));
+
+  const difference = await screen.findByLabelText("The file sweep-old and sweep-new ran");
+  expect(difference.querySelector('[data-line="removed"]')?.textContent).toBe("-a");
+  expect(difference.querySelector('[data-line="added"]')?.textContent).toBe("+b");
+  const asked = bridge.asked.find((url) => url.pathname.endsWith("/mission-file/difference"))!;
+  expect(asked.searchParams.get("compared_with")).toBe("sweep-new");
+});
+
+test("one launch's file is compared with the file now, or shown as it ran it", async () => {
+  const bridge = renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES, (url) => {
+    if (url.pathname === "/api/v1/missions/sweep-new/mission-file/difference") {
+      const side = { path: PATH, commit: null, version: "v-now", text: "a\n", problem: null };
+      return json({ left: { ...side, launch: "sweep-new", commit: "c2" }, right: { ...side, launch: null }, same: true, difference: "" });
+    }
+    if (url.pathname === "/api/v1/missions/sweep-new/mission-file") {
+      return json({ launch: "sweep-new", path: PATH, commit: "c2", version: "v-now", text: "name: as it ran\n", problem: null });
+    }
+    return undefined;
+  }));
+
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Pick sweep-new" }));
+  fireEvent.click(screen.getByRole("button", { name: "Compare with the file now" }));
+  expect(await screen.findByText("sweep-new and the file now are the same mission file version.")).toBeTruthy();
+  const asked = bridge.asked.find((url) => url.pathname.endsWith("/mission-file/difference"))!;
+  expect(asked.searchParams.has("compared_with")).toBe(false);
+
+  fireEvent.click(screen.getByRole("button", { name: "Show the file it ran" }));
+  expect((await screen.findByLabelText("The file sweep-new ran")).textContent).toContain("name: as it ran");
+});
+
+test("a mission is launched from its page once a preview has no problem", async () => {
+  let problems: Model<"ErrorProblem">[] = [{ message: `${PATH} is not committed`, kind: "launch_only", location: null }];
+  const bridge = renderAt(`/missions/${PATH}`, missionAnswers([], (url) => {
+    if (url.pathname === "/api/v1/mission-files/preview") {
+      return json({ warnings: [], experiments: [], problems, code_from: "commit", snapshot: null, data_migration: null });
+    }
+    return undefined;
+  }));
+
+  const launchIt = within(await screen.findByRole("region", { name: "New launch" }));
+  const launchButton = () => launchIt.getByRole("button", { name: "Launch" }) as HTMLButtonElement;
+  expect(launchButton().disabled).toBe(true);
+  // Nothing is compiled until asked.
+  expect(bridge.sent.some((item) => item.url.pathname === "/api/v1/mission-files/preview")).toBe(false);
+
+  fireEvent.click(launchIt.getByRole("button", { name: "Preview launch" }));
+  expect(await launchIt.findByText(`${PATH} is not committed`)).toBeTruthy();
+  expect(launchButton().disabled).toBe(true);
+  const body = bridge.sent.find((item) => item.url.pathname === "/api/v1/mission-files/preview")!.body as Record<string, unknown>;
+  expect(body.path).toBe(PATH);
+  expect(body.mission).toEqual(MISSION);
+
+  problems = [];
+  fireEvent.click(launchIt.getByRole("combobox", { name: "Launch host" }));
+  fireEvent.click(await screen.findByRole("option", { name: "cluster", hidden: true }));
+  expect(launchButton().disabled).toBe(true);           // a preview is of the choices it was asked with
+  fireEvent.click(launchIt.getByRole("button", { name: "Preview launch" }));
+  await waitFor(() => expect(launchButton().disabled).toBe(false));
+});
+
+/** Pick `option` in the select `select`, among its own options (each select's stay in the page). */
+async function choose(select: HTMLElement, option: string): Promise<void> {
+  fireEvent.click(select);
+  await waitFor(() => expect(select.getAttribute("aria-controls")).toBeTruthy());
+  const list = document.getElementById(select.getAttribute("aria-controls")!)!;
+  fireEvent.click(await within(list).findByRole("option", { name: option, hidden: true }));
+}
+
+test("a job given another host is launched there, by itself, the other jobs together on the launch host", async () => {
+  const twoJobs = { ...MISSION, after: [], jobs: { train: { recipes: [{ name: "lr" }] }, eval: { recipes: [{ name: "probe" }] } } };
+  const bridge = renderAt(`/missions/${PATH}`, missionAnswers([], (url) => {
+    if (url.pathname === "/api/v1/mission-files/preview") {
+      return json({ warnings: [], experiments: [], problems: [], code_from: "commit", snapshot: null, data_migration: null });
+    }
+    return undefined;
+  }, { ...FILE, mission: twoJobs }, ["cluster", "workstation"]));
+
+  const launchIt = within(await screen.findByRole("region", { name: "New launch" }));
+  const plan = () => launchIt.getByLabelText("What Launch makes").textContent;
+  expect(plan()).toContain("One launch on the default host.");
+  await choose(launchIt.getByRole("combobox", { name: "Launch host" }), "cluster");
+  await waitFor(() => expect(plan()).toContain("One launch on cluster."));
+  expect(launchIt.getByText("Hosts per job (all on cluster)")).toBeTruthy();
+
+  await choose(launchIt.getByRole("combobox", { name: "Host for job eval" }), "workstation");
+  await waitFor(() => expect(plan()).toContain("2 launches: train on cluster; eval on workstation."));
+  expect(launchIt.getByText("Hosts per job (split across 2 hosts)")).toBeTruthy();
+  const onCluster = () => launchIt.getByRole("button", { name: "Launch train on cluster" }) as HTMLButtonElement;
+  const onWorkstation = () => launchIt.getByRole("button", { name: "Launch eval on workstation" }) as HTMLButtonElement;
+  expect(onCluster().disabled).toBe(true);
+  expect(launchIt.queryByRole("button", { name: "Launch" })).toBeNull();
+
+  // Each host's jobs are previewed and launched by themselves.
+  fireEvent.click(launchIt.getByRole("button", { name: "Preview launch" }));
+  await waitFor(() => expect(onCluster().disabled).toBe(false));
+  await waitFor(() => expect(onWorkstation().disabled).toBe(false));
+  const previewed = bridge.sent.filter((item) => item.url.pathname === "/api/v1/mission-files/preview")
+    .map((item) => item.body as { host: string; jobs?: string[] });
+  expect(previewed.map(({ host, jobs }) => [host, jobs])).toEqual(expect.arrayContaining([["cluster", ["train"]], ["workstation", ["eval"]]]));
+  fireEvent.click(onWorkstation());
+  await waitFor(() => expect(bridge.sent.find((item) => item.url.pathname === "/api/v1/operations/launch/prepare")?.body)
+    .toEqual({ mission_file: PATH, host: "workstation", jobs: ["eval"] }));
+
+  // Given back the launch host, it is launched with the others again.
+  await choose(launchIt.getByRole("combobox", { name: "Host for job eval" }), "workstation");
+  await waitFor(() => expect(plan()).toContain("One launch on cluster."));
+});
+
+test("remembered choices keep each job's host for the next visit", async () => {
+  localStorage.clear();
+  const twoJobs = { ...MISSION, after: [], jobs: { train: { recipes: [{ name: "lr" }] }, eval: { recipes: [{ name: "probe" }] } } };
+  const answers = missionAnswers([], () => undefined, { ...FILE, mission: twoJobs }, ["cluster", "workstation"]);
+  renderAt(`/missions/${PATH}`, answers);
+  let launchIt = within(await screen.findByRole("region", { name: "New launch" }));
+  fireEvent.click(launchIt.getByLabelText("Remember these choices"));
+  await choose(launchIt.getByRole("combobox", { name: "Host for job eval" }), "workstation");
+  await waitFor(() => expect(launchIt.getByLabelText("What Launch makes").textContent).toContain("eval on workstation"));
+  cleanup();
+
+  renderAt(`/missions/${PATH}`, answers);
+  launchIt = within(await screen.findByRole("region", { name: "New launch" }));
+  await waitFor(() => expect(launchIt.getByLabelText("What Launch makes").textContent)
+    .toContain("2 launches: train on the default host; eval on workstation."));
+  localStorage.clear();
+});
+
+test("the missions list has the regular and generated mission files, each with its launches in short", async () => {
+  renderAt("/missions", (url) => {
+    if (url.pathname === "/api/v1/mission-files") {
+      return json({ items: [PATH, "campaigns/vit/missions/new.yaml"], generated_mission_files: ["campaigns/vit/sessions/small.yaml"] });
+    }
+    if (url.pathname === "/api/v1/configs") return json([{ path: "campaigns/vit/sessions/small.yaml", kind: "session" }]);
+    if (url.pathname === "/api/v1/launched-files") {
+      return json({
+        items: [
+          { path: PATH, launch_count: 3, newest: LAUNCHES[0] },
+          { path: "campaigns/vit/sessions/small.yaml", launch_count: 1, newest: launch("small-1", "2026-12-01T09:00:00Z", null) },
+          { path: "missions/removed.yaml", launch_count: 2, newest: launch("removed-1", "2026-11-01T09:00:00Z", null) },
+        ],
+      });
+    }
+    return undefined;
+  });
+
+  const missions = await screen.findByLabelText("Missions");
+  const card = (path: string) => within(within(missions).getByLabelText(`Mission ${path}`));
+  expect(await card(PATH).findByText("3 launches", { exact: false })).toBeTruthy();
+  expect(card(PATH).getByRole("link", { name: /ago|sweep-new/ }).getAttribute("href")).toBe("/launches/sweep-new");
+  expect(card("campaigns/vit/missions/new.yaml").getByText("Not launched yet")).toBeTruthy();
+  expect(card("campaigns/vit/missions/new.yaml").queryByText("generated")).toBeNull();
+  // A session file launched by itself: its generated mission file, in the same list.
+  const generated = card("campaigns/vit/sessions/small.yaml");
+  expect(generated.getByText("generated")).toBeTruthy();
+  expect(generated.getByText("1 launch", { exact: false })).toBeTruthy();
+  expect(generated.getByRole("link", { name: "small" }).getAttribute("href")).toBe("/missions/campaigns/vit/sessions/small.yaml");
+  const gone = within(screen.getByLabelText("Launched from files no longer in the repository"));
+  expect(gone.getByText("missions/removed.yaml")).toBeTruthy();
+  expect(gone.getByText("2 launches", { exact: false })).toBeTruthy();
+});
+
+const SESSION_FILE = "campaigns/vit/sessions/small.yaml";
+const GENERATED: Model<"MissionFileView"> = {
+  path: SESSION_FILE, sha256: "g", text: "name: small\njobs: {}\n", mission: { name: "small", jobs: {} }, version: "v-session",
+  generated_from: SESSION_FILE,
+};
+
+/** A generated mission file's page: its file `GENERATED`, launched as `launches`; `more` answers the rest. */
+function generatedAnswers(launches: Model<"Mission">[], more: Answer = () => undefined): Answer {
+  return (url, sent) => {
+    if (url.pathname === `/api/v1/mission-files/${SESSION_FILE}`) return json(GENERATED);
+    if (url.pathname === "/api/v1/launch-states/events") return liveEventStream().response;
+    if (url.pathname === "/api/v1/campaigns") return json(CAMPAIGNS);
+    if (url.pathname === `/api/v1/configs/${SESSION_FILE}`) return json({ path: SESSION_FILE, sources: [{ path: SESSION_FILE, sha256: "s" }] });
+    if (url.pathname === "/api/v1/missions" && url.searchParams.get("launched_file") === SESSION_FILE) {
+      return json({ items: launches, next_cursor: null, unreachable_hosts: [] });
+    }
+    return more(url, sent);
+  };
+}
+
+test("a generated mission file's page says its session file, edits that and launches it by itself", async () => {
+  renderAt(`/missions/${SESSION_FILE}`, generatedAnswers([launch("small-1", "2026-12-03T09:00:00Z", "v-session", { launched_file: SESSION_FILE })]));
+
+  expect(await screen.findByText("generated")).toBeTruthy();
+  const from = screen.getByLabelText("Generated from");
+  expect(within(from).getByRole("link", { name: SESSION_FILE })).toBeTruthy();
+  const summary = within(screen.getByRole("region", { name: "Mission summary" }));
+  expect(summary.getByRole("link", { name: "Edit session file" }).getAttribute("href")).toBe(`/configs/${SESSION_FILE}`);
+  expect(summary.getByRole("link", { name: "Save as a mission file" }).getAttribute("href"))
+    .toBe(`/missions/new?from=${encodeURIComponent(SESSION_FILE)}`);
+  expect(summary.queryByRole("link", { name: "Edit mission" })).toBeNull();
+  expect(summary.getByText("Generated mission YAML")).toBeTruthy();
+  // New launch: the session file launched by itself, asked its choices.
+  const launchIt = within(screen.getByRole("region", { name: "New launch" }));
+  expect(await launchIt.findByRole("button", { name: "Launch" })).toBeTruthy();
+  expect(launchIt.queryByLabelText("What Launch makes")).toBeNull();
+  expect(await screen.findByRole("link", { name: "small-1" })).toBeTruthy();
+});
+
+test("a generated mission file is not opened in the builder: its page says to edit the session file", async () => {
+  renderAt(`/missions/${SESSION_FILE}?edit=true`, generatedAnswers([]));
+
+  const notice = within(await screen.findByLabelText("Generated mission file"));
+  expect(notice.getByText(SESSION_FILE)).toBeTruthy();
+  expect(notice.getByRole("link", { name: "Edit session file" }).getAttribute("href")).toBe(`/configs/${SESSION_FILE}`);
+  expect(notice.getByRole("link", { name: /Back to its mission page/ }).getAttribute("href")).toBe(`/missions/${SESSION_FILE}`);
+});
+
+test("the file a generated mission's launch ran is the mission file it generated, then its session file as it was", async () => {
+  renderAt(`/missions/${SESSION_FILE}`, generatedAnswers([launch("small-1", "2026-12-03T09:00:00Z", "v-session", { launched_file: SESSION_FILE })], (url) => {
+    if (url.pathname === "/api/v1/missions/small-1/mission-file") {
+      return json({ launch: "small-1", path: SESSION_FILE, commit: "c1", version: "v-session", text: "sessions: []\n", problem: null,
+        generated_from: SESSION_FILE, generated_mission_file: "name: small\njobs:\n  run: {}\n" });
+    }
+    return undefined;
+  }));
+
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Pick small-1" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show the file it ran" }));
+  expect((await screen.findByLabelText("The file small-1 ran")).textContent).toContain("run: {}");
+  expect(screen.getByLabelText("The session file small-1 generated it from").textContent).toContain("sessions: []");
+});

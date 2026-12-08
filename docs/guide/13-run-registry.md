@@ -4,7 +4,7 @@
 
 A run is a session in progress, as a process is a program running
 ([the terms](../concepts/missions-sessions-runs.md)). Every run leaves a
-record: `naavik run`, a mission's experiment on any host, a resume, an
+record: `naavik run`, a launch's experiment on any host, a resume, an
 extension, the engine run from a program of your own or your IDE, and a
 launch that fails while its config is being built. The record says what ran
 (the config, the code, the environment), where (the host, every rank's
@@ -32,9 +32,9 @@ run                         started           host    state  code               
 ```
 
 Newest first, at most 50 (`--limit N`, `0` for all). `what` is the config
-file, the checkpoint a resume or extension started from, or a mission's
-experiment (`<mission-id> <experiment>`). A `note` column (before `what`)
-shows a mission's note when some run has one. `code` is the commit; `(snapshot)` when the working
+file, the checkpoint a resume or extension started from, or a launch's
+experiment (`<launch-id> <experiment>`). A `note` column (before `what`)
+shows a launch's note when some run has one. `code` is the commit; `(snapshot)` when the working
 tree was taken as a snapshot commit, `(dirty)` when it had changes and no
 snapshot was kept (see [The code](#the-code)).
 
@@ -43,7 +43,7 @@ snapshot was kept (see [The code](#the-code)).
 | `--since 30m` / `12h` / `7d` / `2w` | runs started within that time |
 | `--state S` | runs in this state (repeatable) |
 | `--host H` | runs on this host (repeatable) |
-| `--mission MISSION` | the runs of this mission, read on its host (see [A mission's runs](#a-missions-runs)); of no mission launched from here: runs in the registry of missions whose id contains the text |
+| `--mission LAUNCH` | the runs of this launch, read on its host (see [A launch's runs](#a-launchs-runs)); of no launch made from here: runs in the registry of launches whose ID contains the text |
 | `--where KEY=VALUE` | runs whose config has `KEY` (a dotted path, e.g. `optimizer.optimizer.kwargs.lr`) equal to `VALUE` (read as YAML, so `0.2` is a number); repeatable, all must hold |
 | `--json` | the records as JSON |
 | `--registry PATH` | another registry than this machine's |
@@ -77,7 +77,7 @@ finished 2026-11-17T02:19:13.025363+00:00 | ok | last iteration [4]
 ```
 
 - `launch`: how it was started (`config`, `resume`, or `extend`) and the
-  command. A mission's experiment adds its mission, experiment, attempt, and scheduler.
+  command. A launch's experiment adds its launch, experiment, attempt, and scheduler.
 - `continues <run>`: for a resume or an extension, the earlier run of the
   same session (the latest one whose session directory it restored).
 - `env`: Python, torch, CUDA, and a hash of the installed packages (equal
@@ -127,39 +127,39 @@ A direct run records the Git repository holding its components package
   `refs/naavik/runs/<run-id>`, so `git diff <HEAD> refs/naavik/runs/<run-id>`
   shows exactly what ran. The same tree on the same HEAD is the same commit.
   This is the [working tree snapshot](08-missions.md#uncommitted-work-code_to_run-working_tree)
-  missions use, with the same limit on untracked files (50 MB);
+  launches use, with the same limit on untracked files (50 MB);
 - outside a Git repository: nothing.
 
 With `NAAVIK_RUNS_SNAPSHOT=0`, or when untracked files exceed
 the limit, no snapshot is kept: the record says the tree was dirty and why.
-A mission's experiment records its mission's commit (and snapshot base) instead.
+A launch's experiment records its launch's commit (and snapshot base) instead.
 
 `naavik summarize` uses these records to tell sessions on different code apart
 (see [Comparing sessions](12-comparing-sessions.md#which-settings-are-compared)).
-A run or mission launched with a note (`naavik run --note TEXT`, `naavik launch
+A run or launch made with a note (`naavik run --note TEXT`, `naavik launch
 --session --note TEXT`, or the mission
 file's `note`) keeps it in each experiment's record; `naavik runs
 show` prints it as `note`.
 
-## A mission's runs
+## A launch's runs
 
-A mission's runs are recorded in its directory on its host, in
+A launch's runs are recorded in its directory on its host, in
 `run_records/` (laid out as a registry), not in the host's registry:
 
 ```bash
-naavik runs list --mission <mission-id>
-naavik runs show RUN --mission <mission-id>
-naavik runs diff A B --mission <mission-id>
+naavik runs list --mission <launch-id>
+naavik runs show RUN --mission <launch-id>
+naavik runs diff A B --mission <launch-id>
 ```
 
 They are read on the host each time, with one command and nothing copied
-here for later. Runs of that mission an earlier naavik put in a registry are
+here for later. Runs of that launch an earlier naavik put in a registry are
 listed with them, when they are in this machine's. A host that cannot be
 reached is said, and only those are listed. `naavik fetch` copies
 `run_records/` with the results. `NAAVIK_RUNS=off` on the host turns
-recording off for missions too; a path there is not used for them (the
+recording off for launches too; a path there is not used for them (the
 experiment's log says so). Without `--mission`, every `naavik runs` command
-reads the registry: direct runs, and missions' from before.
+reads the registry: direct runs, and launches' from before.
 
 In the control room, an experiment's **Record** tab lists its runs; pick two
 to compare them. Direct runs are listed by `naavik runs list` only.

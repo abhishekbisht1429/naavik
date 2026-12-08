@@ -45,6 +45,8 @@ EVENT_TYPE_MODULES = (
     "naavik.launcher.actions.annotations",
     "naavik.bridge.operations",
     "naavik.launcher.services.mission_events",
+    "naavik.launcher.services.launch_states",
+    "naavik.launcher.services.launch_state_observer",
     "naavik.launcher.remote.step_events",
     "naavik.runs.registry",
 )

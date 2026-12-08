@@ -563,7 +563,7 @@ def checked_edit(edit: Edit, root: Path) -> edits.ConfigEdit:
 
 
 class LaunchRequest(ApiModel):
-    """Launch an edit as a mission of one experiment (`naavik launch
+    """Launch an edit as a launch of one experiment (`naavik launch
     --session`; `note`, `gpus`, `walltime` are its), or a committed mission
     file of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`
     select part of it): exactly one of `edit` and `mission_file`. On `host`
