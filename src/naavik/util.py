@@ -156,18 +156,26 @@ class CaptureInitMeta(ABCMeta):
 
 
 def import_all_modules(package_name: str) -> None:
-    package = importlib.import_module(package_name)
+    """Import `package_name` and every module below it (subfolders that are
+    packages, depth first), except the framework's optional packages
+    (`naavik.components.optional`): those are imported when a session names
+    one of their components, or when named here themselves."""
+    from naavik.components.optional import OPTIONAL_COMPONENTS
 
+    package = importlib.import_module(package_name)
     if not hasattr(package, "__path__"):
         return
+    optional = {found.module for found in OPTIONAL_COMPONENTS.values()} - {package.__name__}
+    _import_below(package, optional)
 
-    prefix = package.__name__ + "."
 
-    for module_info in pkgutil.walk_packages(
-        package.__path__,
-        prefix=prefix,
-    ):
-        importlib.import_module(module_info.name)
+def _import_below(package, skipped: set[str]) -> None:
+    for module_info in pkgutil.iter_modules(package.__path__, prefix=package.__name__ + "."):
+        if module_info.name in skipped:
+            continue
+        module = importlib.import_module(module_info.name)
+        if module_info.ispkg:
+            _import_below(module, skipped)
 
 
 def format_execution_time(nanos: int) -> str:

@@ -63,10 +63,9 @@ python path):
 naavik init --python-paths .
 ```
 
-The datasets are optional components, so the session must import them. With
-no components of your own, name their package as the `components_package`;
-with a package of your own, import
-`naavik.components.builtin.datasets` from it instead:
+The datasets are optional components (`pip install "naavik[vision]"`):
+naming one, as `role_bindings.dataset` does below, imports them. With no
+components of your own, name their package as the `components_package`:
 
 ```yaml
 session_config:

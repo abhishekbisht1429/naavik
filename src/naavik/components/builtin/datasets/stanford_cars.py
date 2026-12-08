@@ -12,6 +12,7 @@ from naavik.components.builtin.datasets.base import (
     missing_files,
 )
 from naavik.data import DataError, DataRequirement
+from naavik.components.optional import SCIPY, TORCHVISION
 
 
 @dataclass
@@ -24,6 +25,8 @@ class StanfordCars(TorchvisionDataset):
     """Stanford Cars: 196 car models (8144 train, 8041 test). Reading it
     needs scipy; torchvision can no longer download it, so place the files
     under `root` by hand."""
+
+    optional_distributions = (TORCHVISION, SCIPY)
 
     config_schema = StanfordCarsConfig
 

@@ -28,18 +28,26 @@ They need torchvision (and scipy, for Flowers-102 and Stanford Cars):
 pip install "naavik[vision]"
 ```
 
-They are not imported with the other built-ins. Import the package from any
-module of your `session_config.components_package`, so the parent process,
-every rank and a restored checkpoint all register them:
+Naming one in a session is enough: looking up `cifar10` (or any name in the
+table above, or `normalize_images`) imports
+`naavik.components.builtin.datasets`, which registers them all, in every
+process that builds or checks the session (the bridge, each rank, a restored
+checkpoint). Walking a `components_package` never imports the package on its
+own, so sessions that do not use them never import torchvision.
+
+Without torchvision the name stays unregistered, and the error says the
+package could not be imported and which extra to install. A mission naming
+one declares torchvision (and scipy for Flowers-102 and Stanford Cars), so
+`validate` refuses an environment it builds without them, before anything
+is queued.
+
+An import of the package from your `components_package`, as earlier
+releases required, still works:
 
 ```python
 # my_project/components/__init__.py
 import naavik.components.builtin.datasets  # noqa: F401
 ```
-
-Without torchvision that import fails with an `ImportError` naming the extra.
-Naming a dataset without the import fails as an unregistered component, and
-the error says which import is missing.
 
 ## Configuration
 

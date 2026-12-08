@@ -26,7 +26,7 @@ from naavik.components.registry import (
     _normalize_component_session_type,
 )
 from naavik.components.naming import format_instance_name, parse_instance_name
-from naavik.components.optional import OPTIONAL_COMPONENTS
+from naavik.components.optional import OPTIONAL_COMPONENTS, optional_load_failure
 
 
 @dataclass(frozen=True)
@@ -302,16 +302,28 @@ def explain_missing_component(
                 )
             optional = OPTIONAL_COMPONENTS.get(resolved_name)
             if optional is not None and role is None and not role_scopes:
-                lines.append(
-                    f"Reason: '{resolved_name}' is an optional built-in; it "
-                    f"is registered only once {optional.module} is imported."
-                )
-                lines.append(
-                    f"Fix: Add 'import {optional.module}' to a module of "
-                    "your session_config.components_package (or set "
-                    f"components_package to {optional.module}). It needs "
-                    f"`pip install naavik[{optional.extra}]`."
-                )
+                failure = optional_load_failure(resolved_name)
+                if failure is not None:
+                    # Naming it imports its package: here that import failed.
+                    lines.append(
+                        f"Reason: '{resolved_name}' is an optional built-in of "
+                        f"{optional.module}, which could not be imported: {failure}"
+                    )
+                    lines.append(
+                        f"Fix: `pip install naavik[{optional.extra}]` in the "
+                        "environment that builds the session."
+                    )
+                else:
+                    lines.append(
+                        f"Reason: '{resolved_name}' is an optional built-in; it "
+                        f"is registered only once {optional.module} is imported."
+                    )
+                    lines.append(
+                        f"Fix: Add 'import {optional.module}' to a module of "
+                        "your session_config.components_package (or set "
+                        f"components_package to {optional.module}). It needs "
+                        f"`pip install naavik[{optional.extra}]`."
+                    )
                 return "\n".join(f"  {line}" for line in lines)
             scoped_hint = (
                 f" (add session_type='{session_type}' to limit it to "
