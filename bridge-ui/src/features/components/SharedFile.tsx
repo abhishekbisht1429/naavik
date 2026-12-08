@@ -2,12 +2,13 @@
  * defines (each opening the file's canvas at it), what can be done with it, and, asked for, the
  * sessions and missions that use it. */
 
-import { Box, Button, Group, Stack, Text } from "@mantine/core";
+import { Badge, Box, Button, Group, Stack, Text } from "@mantine/core";
 import { type ReactNode, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
 import { AnchorLink } from "../../ui/links";
-import { ListCard } from "../../ui/ListCard";
+import { LimitedList } from "../../ui/LimitedList";
+import { CardSection, ListCard } from "../../ui/ListCard";
 import { CATEGORY_COLOURS } from "../../ui/theme";
 import type { CatalogComponent } from "../configs/catalog";
 import { originFiles } from "../sessions/canvas";
@@ -46,37 +47,31 @@ export interface ListedComponent {
 }
 
 /** A file's components, LISTED_COMPONENTS at a time: a row each (its category's colour, its name,
- * its component class), opening it; in columns where the card is wide. */
+ * its component class), opening it. */
 export function ComponentList({ items }: { items: ListedComponent[] }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? items : items.slice(0, LISTED_COMPONENTS);
   return (
-    <Stack gap={0} aria-label="Its components">
-      <div style={{ display: "grid", columnGap: "var(--mantine-spacing-lg)", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 240px), 280px))" }}>
-      {shown.map((item) => (
+    <LimitedList items={items} limit={LISTED_COMPONENTS} label="Its components" maw={LIST_WIDTH}>
+      {(item) => (
         <AnchorLink key={item.instance} {...(item.link as { to: "/sessions/$"; params: { _splat: string } })}
           underline="never" c="var(--mantine-color-text)" className="component-row"
           title={`${item.instance}: ${item.component}${item.category ? ` (${item.category})` : ""}`}>
-          <Group gap={8} wrap="nowrap">
+          <Group gap={10} wrap="nowrap">
             <Box w={8} h={8} style={{ flexShrink: 0, borderRadius: 4,
-              background: `var(--mantine-color-${item.category ? CATEGORY_COLOURS[item.category] : "gray"}-6)` }}
-              aria-hidden />
+              background: `var(--mantine-color-${item.category ? CATEGORY_COLOURS[item.category] : "gray"}-5)` }} aria-hidden />
             <Text size="sm" ff="monospace" fw={500} truncate style={{ minWidth: 0 }}>{item.instance}</Text>
             {item.component !== item.instance && (
-              <Text size="xs" c="dimmed" ff="monospace" truncate ml="auto" style={{ minWidth: 0 }}>{item.component}</Text>
+              <Text size="xs" ff="monospace" truncate style={{ minWidth: 0 }}
+                c={item.category ? `${CATEGORY_COLOURS[item.category]}.3` : "dimmed"}>{item.component}</Text>
             )}
           </Group>
         </AnchorLink>
-      ))}
-      </div>
-      {items.length > LISTED_COMPONENTS && (
-        <Button size="compact-xs" variant="subtle" w="fit-content" mt={2} aria-expanded={all} onClick={() => setAll((open) => !open)}>
-          {all ? "Hide" : `Show more (${items.length - LISTED_COMPONENTS})`}
-        </Button>
       )}
-    </Stack>
+    </LimitedList>
   );
 }
+
+/** How wide a card's list grows: past it, a row's parts drift apart. */
+export const LIST_WIDTH = 440;
 
 export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
   path: string;
@@ -106,23 +101,32 @@ export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
   if (needle && !matches(path) && !components.some((item) => matches(item.instance) || matches(item.component) || matches(item.category)))
     return null;
   return (
-    <ListCard label={`Shared file ${path}`}
+    <ListCard label={`Shared file ${path}`} tone="violet"
       head={(
         <Group gap={6} wrap="nowrap" align="flex-start">
           {pin}
           <Stack gap={0} style={{ minWidth: 0 }}>
-            <AnchorLink to="/component-files/$" params={{ _splat: path }} fw={600} truncate>{fileName(path)}</AnchorLink>
+            <AnchorLink to="/component-files/$" params={{ _splat: path }} fw={600} style={{ overflowWrap: "anywhere" }}>
+              {fileName(path)}
+            </AnchorLink>
             <Text size="xs" c="dimmed" ff="monospace" truncate title={path}>{path}</Text>
           </Stack>
         </Group>
+      )}
+      meta={view.data && (
+        <Badge size="sm" variant="light" color="violet" tt="none">
+          {components.length} component{components.length === 1 ? "" : "s"}
+        </Badge>
       )}
       actions={(
         <>
           {users.length === 0
             ? <Text size="xs" c="dimmed">Unused</Text>
             : (
-              <Button size="compact-xs" variant="subtle" aria-expanded={usage} onClick={() => setUsage((shown) => !shown)}>
-                {usage ? "Hide usage" : `Show usage (${users.length})`}
+              <Button size="compact-xs" variant="subtle" aria-expanded={usage} onClick={() => setUsage((shown) => !shown)}
+                aria-label={usage ? "Hide usage" : `Show usage (${users.length})`}
+                rightSection={<Badge size="xs" variant="filled" color="yellow" c="dark">{users.length}</Badge>}>
+                {usage ? "Hide usage" : "Show usage"}
               </Button>
             )}
           {action}
@@ -136,7 +140,7 @@ export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
       {view.error && <Text size="xs" c="red">Could not read it: {String((view.error as { message?: string }).message ?? view.error)}</Text>}
       {view.isLoading && <Text size="xs" c="dimmed">Loading</Text>}
       {view.data && components.length === 0 && <Text size="xs" c="dimmed">Defines no component</Text>}
-      {components.length > 0 && <ComponentList items={components} />}
+      {components.length > 0 && <CardSection title="Components"><ComponentList items={components} /></CardSection>}
     </ListCard>
   );
 }

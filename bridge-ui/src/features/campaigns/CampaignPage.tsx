@@ -22,6 +22,7 @@ import { nameOf } from "../sessions/sessions";
 import { SessionList } from "../sessions/SessionList";
 import { type Campaign, usedBy } from "./campaigns";
 import { SharedComponents } from "./CampaignsPage";
+import { SideTabList } from "../../ui/SideTabList";
 
 function NewMission({ campaign, onClose }: { campaign: Campaign; onClose: () => void }) {
   const navigate = useNavigate();
@@ -148,13 +149,7 @@ function Shared({ campaign }: { campaign: Campaign }) {
         </Button>
       </Group>
       <Tabs orientation="vertical" value={open} onChange={(value) => value && setOpen(value)} variant="pills">
-        <Tabs.List miw={170} style={{ flexShrink: 0 }}>
-          {levels.map((level) => (
-            <Tabs.Tab key={level.tab} value={level.tab} rightSection={<Badge size="xs" variant="default">{level.paths.length}</Badge>}>
-              {level.title}
-            </Tabs.Tab>
-          ))}
-        </Tabs.List>
+        <SideTabList tabs={levels.map((level) => ({ value: level.tab, label: level.title, count: level.paths.length }))} />
         {levels.map((level) => (
           <Tabs.Panel key={level.tab} value={level.tab} pl="md" style={{ flex: 1, minWidth: 0 }}>
             <Stack gap="xs">

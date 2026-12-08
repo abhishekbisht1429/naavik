@@ -108,7 +108,7 @@ async function openSessions() {
   return screen.findByRole("tabpanel", { name: /^Sessions/ });
 }
 
-test("a campaign's Sessions lists each type's sessions, opens one, or starts a mission from it", async () => {
+test("a campaign's Sessions lists each type's sessions, filtered, and opens one", async () => {
   const { router } = renderAt("/campaigns/vit", repository(FILES));
   const window = await openSessions();
   const list = await within(window).findByLabelText("Sessions");
@@ -121,9 +121,9 @@ test("a campaign's Sessions lists each type's sessions, opens one, or starts a m
   fireEvent.change(within(window).getByLabelText("Filter sessions"), { target: { value: "nothing" } });
   expect(within(list).getByText("No session matches")).toBeTruthy();
   fireEvent.change(within(window).getByLabelText("Filter sessions"), { target: { value: "" } });
-  fireEvent.click(within(list).getByRole("link", { name: "New mission from configs/probe.yaml" }));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
-  expect(router.state.location.search).toEqual({ from: "configs/probe.yaml" });
+  expect(within(list).queryByRole("link", { name: /^New mission/ })).toBeNull();
+  fireEvent.click(within(list).getByRole("link", { name: "probe" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/configs/probe.yaml"));
 });
 
 test("New session writes one in the campaign, and opens it", async () => {
@@ -218,9 +218,23 @@ test("a session's card shows the shared files it includes and the missions runni
   const uses = within(card).getByLabelText("Shared files it includes");
   expect(within(card).queryByLabelText("Its components")).toBeNull();
   expect(asked.some((url) => url.pathname === `/api/v1/configs/${small}`)).toBe(false);
-  expect(within(uses).getByText("optim · campaign")).toBeTruthy();
-  expect(within(uses).getByText("data · global")).toBeTruthy();
+  const level = (name: string) => within(within(uses).getByRole("link", { name: new RegExp(`^${name}`) })).getByText(/^(campaign|global)$/).textContent;
+  expect(level("optim")).toBe("campaign");
+  expect(level("data")).toBe("global");
   fireEvent.click(within(card).getByRole("button", { name: "Show missions (1)" }));
   fireEvent.click(within(within(card).getByLabelText("Missions running it")).getByRole("link", { name: "configs/missions/sweep.yaml" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/missions/configs/missions/sweep.yaml"));
+});
+
+test("the side tabs collapse to a strip, still choosing, and open again, remembered", async () => {
+  renderAt("/campaigns/vit", repository(FILES));
+  const window = await openSessions();
+  expect(await within(window).findByRole("tab", { name: /^Analysis\s*1$/ })).toBeTruthy();
+  fireEvent.click(within(window).getByRole("button", { name: "Collapse the side tabs" }));
+  fireEvent.click(within(window).getByRole("tab", { name: /^Analysis\s*1$/ }));
+  const list = within(window).getByLabelText("Sessions");
+  expect(within(list).getByRole("link", { name: "probe" })).toBeTruthy();
+  expect(localStorage.getItem("naavik.side-tabs.collapsed")).toBe("true");
+  fireEvent.click(within(window).getByRole("button", { name: "Expand the side tabs" }));
+  expect(within(window).getByRole("button", { name: "Collapse the side tabs" })).toBeTruthy();
 });

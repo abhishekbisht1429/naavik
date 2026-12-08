@@ -1,15 +1,16 @@
-/** A session file as a card: its name (opening its canvas), when it was edited, its problem, the
- * shared files it includes, and, asked for, the missions that run it; a new mission from it. */
+/** A session file as a card, in rows: its name (opening its canvas) with when it was edited, its
+ * problem, the shared files it includes (each opening its canvas), and, asked for, the missions that
+ * run it. Its edge says its type. */
 
-import { Badge, Button, Group, Stack, Text, Tooltip } from "@mantine/core";
+import { Badge, Box, Button, Group, Stack, Text, Tooltip } from "@mantine/core";
 import { type ReactNode, useState } from "react";
 
-import { ActionGlyph } from "../../ui/actionIcons";
 import { ago } from "../../ui/format";
-import { AnchorLink, ButtonLink } from "../../ui/links";
-import { ListCard } from "../../ui/ListCard";
+import { LimitedList } from "../../ui/LimitedList";
+import { AnchorLink } from "../../ui/links";
+import { CardSection, ListCard } from "../../ui/ListCard";
 import type { Campaign, Reference } from "../campaigns/campaigns";
-import { fileName } from "../components/SharedFile";
+import { fileName, LIST_WIDTH } from "../components/SharedFile";
 import type { ConfigFile } from "./sessions";
 
 /** What a session names in the config graph: the files it includes, the mission files running it. */
@@ -21,11 +22,17 @@ export function sessionReferences(references: Reference[], path: string): { incl
 }
 
 /** Where an included file is shared, in words: its campaign's, global, or neither (a file of its own). */
-function levelOf(path: string, campaign: Campaign): string | null {
+function levelOf(path: string, campaign: Campaign): "campaign" | "global" | null {
   if (path.startsWith(`${campaign.folder}/shared-components/`)) return "campaign";
   if (path.startsWith("shared-components/")) return "global";
   return null;
 }
+
+/** Each level's colour, the same wherever a level is shown. */
+const LEVEL_COLOURS = { campaign: "blue", global: "orange" } as const;
+
+/** How many included files show before "Show more". */
+const LISTED_INCLUDES = 3;
 
 export function SessionCard({ session, references, campaign, pin }: {
   session: ConfigFile;
@@ -37,44 +44,35 @@ export function SessionCard({ session, references, campaign, pin }: {
   const [missions, setMissions] = useState(false);
   const { includes, runBy } = sessionReferences(references, session.path);
   return (
-    <ListCard label={`Session ${session.path}`}
+    <ListCard label={`Session ${session.path}`} tone={session.session_type === "analysis" ? "violet" : "primary"}
       head={(
-        <Stack gap={6}>
-          <Group gap={6} wrap="nowrap" align="flex-start">
-            {pin}
-            <Stack gap={0} style={{ minWidth: 0 }}>
-              <Group gap={6} wrap="nowrap">
-                <AnchorLink to="/sessions/$" params={{ _splat: session.path }} fw={600} truncate title={session.path}>
-                  {fileName(session.path)}
-                </AnchorLink>
-                {session.problem && (
-                  <Tooltip label={session.problem} multiline w={320}>
-                    <Badge size="xs" color="red" variant="light" style={{ flexShrink: 0 }}>problem</Badge>
-                  </Tooltip>
-                )}
-              </Group>
-              {session.modified && (
-                <Text size="xs" c="dimmed" title={new Date(session.modified).toLocaleString()}>edited {ago(session.modified)}</Text>
-              )}
-            </Stack>
-          </Group>
-        </Stack>
-      )}
-      actions={(
-        <>
-          <ButtonLink to="/missions/new" search={{ from: session.path }} size="compact-xs" variant="light"
-            leftSection={<ActionGlyph action="newMission" size={12} />} aria-label={`New mission from ${session.path}`}>
-            New mission
-          </ButtonLink>
-          {runBy.length === 0
-            ? <Text size="xs" c="dimmed">No mission runs it</Text>
-            : (
-              <Button size="compact-xs" variant="subtle" aria-expanded={missions} onClick={() => setMissions((shown) => !shown)}>
-                {missions ? "Hide missions" : `Show missions (${runBy.length})`}
-              </Button>
+        <Group gap={6} wrap="nowrap" align="flex-start">
+          {pin}
+          <Stack gap={2} style={{ minWidth: 0 }}>
+            <AnchorLink to="/sessions/$" params={{ _splat: session.path }} fw={600} title={session.path}
+              style={{ overflowWrap: "anywhere" }}>
+              {fileName(session.path)}
+            </AnchorLink>
+            {session.problem && (
+              <Tooltip label={session.problem} multiline w={320}>
+                <Badge size="xs" color="red" variant="light" w="fit-content" leftSection={<span aria-hidden>⚠</span>}>problem</Badge>
+              </Tooltip>
             )}
-        </>
+          </Stack>
+        </Group>
       )}
+      meta={session.modified && (
+        <Text size="xs" c="dimmed" title={new Date(session.modified).toLocaleString()}>edited {ago(session.modified)}</Text>
+      )}
+      actions={runBy.length === 0
+        ? <Text size="xs" c="dimmed">No mission runs it</Text>
+        : (
+          <Button size="compact-xs" variant="subtle" aria-expanded={missions} onClick={() => setMissions((shown) => !shown)}
+            aria-label={missions ? "Hide missions" : `Show missions (${runBy.length})`}
+            rightSection={<Badge size="xs" variant="filled" color="yellow" c="dark">{runBy.length}</Badge>}>
+            {missions ? "Hide missions" : "Show missions"}
+          </Button>
+        )}
       below={missions && (
         <Stack gap={0} aria-label="Missions running it">
           {runBy.map((path) => (
@@ -82,23 +80,28 @@ export function SessionCard({ session, references, campaign, pin }: {
           ))}
         </Stack>
       )}>
-      {includes.length > 0 && (
-        <Group gap={4} aria-label="Shared files it includes">
-          <Text size="xs" c="dimmed">Uses</Text>
-          {includes.map((path) => {
-            const level = levelOf(path, campaign);
-            return (
-              <AnchorLink key={path} to="/component-files/$" params={{ _splat: path }} underline="never" title={path}>
-                <Badge size="sm" variant="light" tt="none" style={{ cursor: "pointer" }}
-                  color={level === "global" ? "cyan" : level === "campaign" ? "blue" : "gray"}>
-                  {fileName(path)}{level ? ` · ${level}` : ""}
-                </Badge>
-              </AnchorLink>
-            );
-          })}
-        </Group>
-      )}
-      {includes.length === 0 && <Text size="xs" c="dimmed">Uses no shared file</Text>}
+      <CardSection title="Uses">
+        {includes.length === 0
+          ? <Text size="xs" c="dimmed">No shared file</Text>
+          : (
+            <LimitedList items={includes} limit={LISTED_INCLUDES} label="Shared files it includes" maw={LIST_WIDTH}>
+              {(path) => {
+                const level = levelOf(path, campaign);
+                const colour = level ? LEVEL_COLOURS[level] : "gray";
+                return (
+                  <AnchorLink key={path} to="/component-files/$" params={{ _splat: path }} underline="never" title={path}
+                    c="var(--mantine-color-text)" className="component-row">
+                    <Group gap={10} wrap="nowrap">
+                      <Box w={3} h={14} style={{ flexShrink: 0, borderRadius: 2, background: `var(--mantine-color-${colour}-5)` }} aria-hidden />
+                      <Text size="sm" ff="monospace" fw={500} truncate style={{ minWidth: 0 }}>{fileName(path)}</Text>
+                      {level && <Text size="xs" c={`${colour}.4`} ml="auto" style={{ flexShrink: 0 }}>{level}</Text>}
+                    </Group>
+                  </AnchorLink>
+                );
+              }}
+            </LimitedList>
+          )}
+      </CardSection>
     </ListCard>
   );
 }

@@ -3,7 +3,7 @@
  * writes one in the campaign, its fields as the bridge describes a
  * session_config (`/session-config`). */
 
-import { Badge, Button, Group, Input, Modal, NumberInput, SegmentedControl, Select, Stack, Tabs, Text, TextInput } from "@mantine/core";
+import { Button, Group, Input, Modal, NumberInput, SegmentedControl, Select, Stack, Tabs, Text, TextInput } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -15,6 +15,7 @@ import { LoadOlder, useRecent } from "../../ui/recent";
 import { type Campaign, lengthLabel, type Reference } from "../campaigns/campaigns";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { SessionCard } from "./SessionCard";
+import { SideTabList } from "../../ui/SideTabList";
 import { type ConfigFile, countsByType, sessionFolders, typeLabel } from "./sessions";
 
 /** The queries a new or moved file changes. */
@@ -135,13 +136,7 @@ export function SessionList({ files, references, campaign }: { files: ConfigFile
         </Button>
       </Group>
       <Tabs orientation="vertical" variant="pills" value={sessionType} onChange={(value) => value && setSessionType(value)}>
-        <Tabs.List miw={170} style={{ flexShrink: 0 }}>
-          {shownTypes.map((type) => (
-            <Tabs.Tab key={type} value={type} rightSection={<Badge size="xs" variant="default">{counts.get(type) ?? 0}</Badge>}>
-              {typeLabel(type)}
-            </Tabs.Tab>
-          ))}
-        </Tabs.List>
+        <SideTabList tabs={shownTypes.map((type) => ({ value: type, label: typeLabel(type), count: counts.get(type) ?? 0 }))} />
         <Stack gap="md" pl="md" style={{ flex: 1, minWidth: 0 }} aria-label="Sessions">
           {folders.length === 0 && pinned.length === 0 && (
             <Text size="sm" c="dimmed">

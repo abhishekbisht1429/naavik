@@ -22,6 +22,7 @@ import { FILE_QUERIES } from "../sessions/SessionList";
 import { type Category, categoryOf } from "../sessions/wiring";
 import { useComponentsPackage, useProjectCatalog } from "./projectCatalog";
 import { fieldsOf, type SchemaField, valuesOf } from "./schemaForm";
+import { SideTabList } from "../../ui/SideTabList";
 
 const SECTIONS = CATEGORIES;
 
@@ -219,11 +220,7 @@ function ComponentClassChooser({ catalog, chosen, onChoose, onNext, onClose }: {
         aria-label="Search component classes" onChange={(event) => setSearch(event.currentTarget.value)} />
       <Group align="stretch" wrap="nowrap" gap="md" mih="50vh">
         <Tabs orientation="vertical" variant="pills" value={category} onChange={(value) => value && setCategory(value as ClassCategory)}>
-          <Tabs.List miw={160} aria-label="Categories">
-            {tabs.map(([kind, title]) => (
-              <Tabs.Tab key={kind} value={kind} rightSection={<Badge size="xs" variant="default">{count(kind)}</Badge>}>{title}</Tabs.Tab>
-            ))}
-          </Tabs.List>
+          <SideTabList label="Categories" width={160} tabs={tabs.map(([kind, title]) => ({ value: kind, label: title, count: count(kind) }))} />
         </Tabs>
         <ScrollArea.Autosize mah="55vh" style={{ flex: 1, minWidth: 0 }}>
           <div aria-label="Component classes" style={{ display: "grid", gap: "var(--mantine-spacing-xs)",
