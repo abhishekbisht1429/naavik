@@ -2,6 +2,7 @@
  * its latest metrics (and the recent ones), and how its run ended. */
 
 import type { StreamBatch, StreamedEvent } from "../../api/stream";
+import type { Tone } from "../../ui/theme";
 import { foldSaved, type DataSaved } from "../sessionData/views";
 
 export interface Progress {
@@ -112,4 +113,14 @@ export function metricsByIteration(metrics: Metrics[]): Metrics[] {
 /** The names of every configured value the metrics have, in first-seen order. */
 export function valueNames(metrics: Metrics[]): string[] {
   return [...new Set(metrics.flatMap((row) => Object.keys(row.values)))];
+}
+
+/** The colour of its progress: how its run is going. Running: the highlight (`Tone`); stopping:
+ * orange; ended: green when it succeeded (or its run finished ok), else red, whatever stopped it.
+ * `ended`: how it ended (null while it is active); `succeeded`: it ran to its end. */
+export function progressTone(live: Pick<Live, "stopping" | "finished">, ended: string | null, succeeded: boolean): Tone {
+  if (succeeded || live.finished?.status === "ok") return "green";
+  if (live.finished || ended !== null) return "red";
+  if (live.stopping) return "orange";
+  return "highlight";
 }

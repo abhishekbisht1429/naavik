@@ -6,7 +6,7 @@ import { Alert, Group, Loader, Paper, Progress as Bar, SimpleGrid, Stack, Text }
 import type { Streamed } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { valueText } from "../../ui/format";
-import type { Live } from "./live";
+import { type Live, progressTone } from "./live";
 
 function Figure({ label, value }: { label: string; value: string }) {
   return (
@@ -92,7 +92,12 @@ export function LivePanel({
           </Text>
         )}
       </Group>
-      {share !== null && <Bar value={share} aria-label="progress" />}
+      {share !== null && (() => {
+        const tone = progressTone(live.state, ended, succeeded);
+        // Its colour says how its run is going; moving only while it runs.
+        return <Bar value={share} aria-label="progress" data-tone={tone} color="var(--tone)"
+          striped={tone === "highlight"} animated={tone === "highlight"} />;
+      })()}
       {latest && (
         <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
           <Figure label={`loss (iteration ${latest.iteration})`} value={valueText(latest.loss)} />
