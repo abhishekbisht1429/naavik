@@ -90,8 +90,12 @@ test("a mission's page says what its file runs, links its campaign and opens the
   expect(runs.getByRole("link", { name: "campaigns/vit/sessions/small.yaml" }).getAttribute("href"))
     .toBe("/configs/campaigns/vit/sessions/small.yaml");
   const job = within(runs.getByLabelText("Job train"));
-  expect(job.getByText("1 override", { exact: false })).toBeTruthy();
-  expect(job.getByText("varies optimizer.lr in 0.1, 0.01", { exact: false })).toBeTruthy();
+  // Said in words: what each job's recipes make, and how many experiments.
+  const lr = within(job.getByLabelText("Recipe lr"));
+  expect(lr.getByText("(2 experiments):", { exact: false })).toBeTruthy();
+  expect(lr.getByText(", with 1 setting changed, varying optimizer.lr over 0.1, 0.01", { exact: false })).toBeTruthy();
+  expect(within(job.getByLabelText("Recipe probe")).getByText("one experiment per checkpoint analysed", { exact: false })).toBeTruthy();
+  expect(runs.getByLabelText("Experiments in all").textContent).toContain("depends on the checkpoints analysed");
   expect(job.getByRole("link", { name: "train-20261202T090000Z-0123456789ab" }).getAttribute("href"))
     .toBe("/launches/train-20261202T090000Z-0123456789ab");
   expect(runs.getByRole("link", { name: "pretrain-20261201T090000Z-0123456789ab" })).toBeTruthy();

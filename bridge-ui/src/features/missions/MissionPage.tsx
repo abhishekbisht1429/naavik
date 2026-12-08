@@ -17,6 +17,7 @@ import { OperationAction } from "../operations/OperationAction";
 import {
   addressLabel, addressOfRow, afterOf, baseFileOf, jobsOf, type Mission, recipeSessionsOf, recipesOf, rowsOf, valuesText,
 } from "./draft";
+import { experimentCount, plural, resourcesText, totalExperiments } from "./describe";
 import { LaunchChoices, useLaunchChoices } from "./LaunchChoices";
 import { experimentColumns, Problems } from "./MissionFilesPage";
 
@@ -43,45 +44,68 @@ function WhatItRuns({ mission }: { mission: Mission }) {
   const base = baseFileOf(mission);
   const after = afterOf(mission);
   const jobs = jobsOf(mission);
+  const total = totalExperiments(jobs.map(([, job]) => job));
   return (
     <Stack gap="sm">
-      {base && <Text size="sm">from the session file <SessionLink path={base} /></Text>}
-      {jobs.length === 0 && <Text size="sm" c="dimmed">no jobs</Text>}
-      {jobs.map(([name, job]) => (
-        <Paper key={name} withBorder p="sm" aria-label={`Job ${name}`}>
-          <Text size="sm" fw={600}>{name}</Text>
-          <List size="sm" spacing={4}>
-            {recipesOf(job).map((recipe, index) => {
-              const sessions = recipeSessionsOf(recipe);
-              const varies = rowsOf(recipe, "vary").map((row) => {
-                const address = addressOfRow(row);
-                return `${address ? addressLabel(address) : "?"} in ${valuesText(row.values)}`;
-              });
-              const overrides = rowsOf(recipe, "overrides").length;
-              const source = recipe.from_mission;
-              const analyses = source && typeof source === "object" && "id" in source ? String((source as { id: unknown }).id) : null;
-              return (
-                <List.Item key={index}>
-                  <Text size="sm" span fw={500}>{String(recipe.name ?? `recipe ${index + 1}`)}</Text>
-                  {": "}
-                  {sessions.length ? sessions.map((path, at) => <span key={path}>{at ? ", " : ""}<SessionLink path={path} /></span>)
-                    : <Text size="sm" span c="dimmed">the base session</Text>}
-                  {overrides > 0 && <Text size="sm" span c="dimmed"> · {overrides} override{overrides === 1 ? "" : "s"}</Text>}
-                  {varies.length > 0 && <Text size="sm" span> · varies {varies.join("; ")}</Text>}
-                  {analyses && (
-                    <Text size="sm" span> · analyses the checkpoints of{" "}
-                      <AnchorLink to="/launches/$launch" params={{ launch: analyses }} ff="monospace" size="sm">{analyses}</AnchorLink>
+      <Text size="sm" c="dimmed">
+        Each launch makes experiments: a job is experiments that share their resources and run as one
+        scheduler job, and each of its recipes says which experiments to make.
+      </Text>
+      {base && <Text size="sm">Its experiments start from the session file <SessionLink path={base} />.</Text>}
+      {jobs.length === 0 ? <Text size="sm" c="dimmed">It has no jobs yet, so a launch makes nothing.</Text> : (
+        <Text size="sm" aria-label="Experiments in all">
+          {total === null ? `It makes experiments in ${plural(jobs.length, "job")}: how many depends on the checkpoints analysed.`
+            : `It makes ${plural(total, "experiment")} in ${plural(jobs.length, "job")}.`}
+        </Text>
+      )}
+      {jobs.map(([name, job]) => {
+        const resources = resourcesText(job);
+        return (
+          <Paper key={name} withBorder p="sm" aria-label={`Job ${name}`}>
+            <Text size="sm"><Text span size="sm" c="dimmed">Job </Text><Text span size="sm" fw={600}>{name}</Text></Text>
+            <Text size="sm" c="dimmed">
+              {resources ? `Each of its experiments gets ${resources}.` : "It gives its experiments no resources yet."}
+            </Text>
+            <List size="sm" spacing={4} mt={4}>
+              {recipesOf(job).map((recipe, index) => {
+                const sessions = recipeSessionsOf(recipe);
+                const count = experimentCount(recipe);
+                const varies = rowsOf(recipe, "vary").map((row) => {
+                  const address = addressOfRow(row);
+                  return `${address ? addressLabel(address) : "?"} over ${valuesText(row.values)}`;
+                });
+                const overrides = rowsOf(recipe, "overrides").length;
+                const source = recipe.from_mission;
+                const analyses = source && typeof source === "object" && "id" in source ? String((source as { id: unknown }).id) : null;
+                return (
+                  <List.Item key={index} aria-label={`Recipe ${String(recipe.name ?? index + 1)}`}>
+                    <Text size="sm" span c="dimmed">Recipe </Text>
+                    <Text size="sm" span fw={500}>{String(recipe.name ?? `${index + 1}`)}</Text>
+                    <Text size="sm" span c="dimmed">
+                      {" "}({count === null ? "one experiment per checkpoint analysed" : plural(count, "experiment")}):
+                    </Text>{" "}
+                    {sessions.length ? <>the session file{sessions.length === 1 ? "" : "s"}{" "}
+                      {sessions.map((path, at) => <span key={path}>{at ? ", " : ""}<SessionLink path={path} /></span>)}</>
+                      : <Text size="sm" span>the session file above</Text>}
+                    <Text size="sm" span>
+                      {overrides > 0 ? `, with ${plural(overrides, "setting")} changed` : overrides === 0 && varies.length === 0 && !analyses ? ", unchanged" : ""}
+                      {varies.length > 0 && `, varying ${varies.join("; ")}`}
                     </Text>
-                  )}
-                </List.Item>
-              );
-            })}
-          </List>
-        </Paper>
-      ))}
+                    {analyses && (
+                      <Text size="sm" span>, analysing the checkpoints of the launch{" "}
+                        <AnchorLink to="/launches/$launch" params={{ launch: analyses }} ff="monospace" size="sm">{analyses}</AnchorLink>
+                      </Text>
+                    )}
+                  </List.Item>
+                );
+              })}
+            </List>
+          </Paper>
+        );
+      })}
       {after.length > 0 && (
         <Text size="sm">
-          runs after{" "}
+          A launch of it starts only once these launches succeeded:{" "}
           {after.map((id, index) => (
             <span key={id}>{index ? ", " : ""}<AnchorLink to="/launches/$launch" params={{ launch: id }} ff="monospace" size="sm">{id}</AnchorLink></span>
           ))}
