@@ -901,6 +901,31 @@ mission launched elsewhere (`--remote`), or by an earlier naavik, says
 say where the launch was, the last thing it said, and what to do, and an experiment it has not come to
 is `not submitted yet`. `missions --active` lists a launching mission too.
 
+### One mission file's launches, and the version each ran: `--file`
+
+```bash
+naavik missions --file campaigns/vit/missions/sweep.yaml
+```
+
+lists only the launches made from that file (a path from the working
+directory, or absolute; the file need not exist any more). A session file
+launched by itself (`launch --session`) is listed under its own path.
+
+A file is edited between launches, so each launch also records the
+**version** of the file it ran: the ID Git gives the file's content at the
+commit it launched (for a working-tree launch, its snapshot's commit).
+Launches with the same version ran the same file, whatever else changed in
+the repository in between; `--json` shows it as `mission_file_version`.
+Launches from before naavik recorded it are looked up in their repository at
+their commit; when that commit is gone the version is unknown and listed
+empty. The same version can still run other code or session files when its
+commits differ, so a launch's commit (`sha`) stays the full answer.
+
+The bridge serves the file as a launch ran it
+(`/api/v1/missions/<launch>/mission-file`) and how it differs from another
+launch's (`.../mission-file/difference?compared_with=<launch>`) or from the
+file as it is now (no `compared_with`).
+
 ### What they are doing now: `--live`
 
 ```bash

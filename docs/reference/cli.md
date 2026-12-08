@@ -161,8 +161,10 @@ So far the API reads (`GET`; the OpenAPI description is
 | Route | Gives |
 |---|---|
 | `/meta` | the naavik and API versions, the repository |
-| `/missions?since&name&live&active&all_hosts&campaign&cursor&limit` | the missions, newest first, a page at a time, as `naavik missions` lists them; each with its `campaign` (of the file it was launched from; null outside campaigns or when unknown); `campaign=NAME`: only that campaign's |
+| `/missions?since&name&live&active&all_hosts&campaign&launched_file&cursor&limit` | the missions, newest first, a page at a time, as `naavik missions` lists them; each with its `campaign` (of the file it was launched from; null outside campaigns or when unknown); `campaign=NAME`: only that campaign's; `launched_file=PATH`: only those launched from that file (a path from the repository's root); each with the `mission_file_version` it ran (null when it cannot be known) |
 | `/missions/MISSION` | its experiments and setup steps, read on its host and queue |
+| `/missions/MISSION/mission-file` | the file it was launched from, as it ran it: `path`, `commit`, `version`, `text`, and `problem` when they cannot be known |
+| `/missions/MISSION/mission-file/difference?compared_with` | how another launch's file (`compared_with`, its ID), or without it the file as it is now, differs from this launch's: `left`, `right`, `same`, `difference` (unified) |
 | `/missions/MISSION/experiments/NAME` | one experiment: state, record, session config (`config_text`: its file exactly as on the host; `config`: parsed), attempts, checkpoints |
 | `/missions/MISSION/events`, `/missions/MISSION/experiments/NAME/events` (and `.../snapshot`) | the mission's own events (launch, resume, cancel); an experiment's session events, read on its host (`404` until its session starts) |
 | `/missions/MISSION/experiments/NAME/output?attempt&tail` | an experiment's raw output as `output.text` events, terminal codes kept; with `tail=BYTES`, from a line's start in about its last `BYTES` |

@@ -30,11 +30,13 @@ export interface paths {
         };
         /**
          * List Missions
-         * @description Every mission launched from here, newest first (`all_hosts`: and
-         *     those found on every host; `campaign`: only those launched from that
-         *     campaign's files; `analysing`: only those analysing that mission's
-         *     checkpoints); `live` adds what each is doing now; `session_path`, each
-         *     one's values at that place of its experiments' sessions.
+         * @description Every launch made from here, newest first (`all_hosts`: and those
+         *     found on every host; `campaign`: only those launched from that
+         *     campaign's files; `launched_file`: only those launched from that file,
+         *     a path from the repository's root, i.e. one mission's launches;
+         *     `analysing`: only those analysing that launch's checkpoints); `live`
+         *     adds what each is doing now; `session_path`, each one's values at that
+         *     place of its experiments' sessions.
          */
         get: operations["list_missions_api_v1_missions_get"];
         put?: never;
@@ -59,6 +61,49 @@ export interface paths {
          *     listing can group by (`session_path`).
          */
         get: operations["session_paths_api_v1_missions_session_paths_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/missions/{mission}/mission-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Launched Mission File
+         * @description The file the launch was made from, as it ran it: its path, commit,
+         *     version and text.
+         */
+        get: operations["launched_mission_file_api_v1_missions__mission__mission_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/missions/{mission}/mission-file/difference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission File Difference
+         * @description How the file another launch (`compared_with`, its ID) ran, or (no
+         *     `compared_with`) the file as it is now, differs from the file this
+         *     launch ran.
+         */
+        get: operations["mission_file_difference_api_v1_missions__mission__mission_file_difference_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3602,6 +3647,8 @@ export interface components {
             }[];
             /** Launched File */
             launched_file: string | null;
+            /** Mission File Version */
+            mission_file_version: string | null;
             /** Campaign */
             campaign: string | null;
             /** Source Missions */
@@ -3695,6 +3742,38 @@ export interface components {
             groups: components["schemas"]["FailureGroupView"][];
             /** Problem */
             problem: string | null;
+        };
+        /**
+         * MissionFileContent
+         * @description A mission file as a launch ran it, or (`launch` None) as it is now
+         *     (`services.mission_file_versions.MissionFileContent`).
+         */
+        MissionFileContent: {
+            /** Launch */
+            launch: string | null;
+            /** Path */
+            path: string | null;
+            /** Commit */
+            commit: string | null;
+            /** Version */
+            version: string | null;
+            /** Text */
+            text: string | null;
+            /** Problem */
+            problem: string | null;
+        };
+        /**
+         * MissionFileDifference
+         * @description How a launch's mission file differs from another launch's, or from
+         *     the file as it is now (`services.mission_file_versions.FileDifference`).
+         */
+        MissionFileDifference: {
+            left: components["schemas"]["MissionFileContent"];
+            right: components["schemas"]["MissionFileContent"];
+            /** Same */
+            same: boolean;
+            /** Difference */
+            difference: string;
         };
         /** MissionFileList */
         MissionFileList: {
@@ -5325,6 +5404,7 @@ export interface operations {
                 campaign?: string | null;
                 analysing?: string | null;
                 session_path?: string | null;
+                launched_file?: string | null;
             };
             header?: never;
             path?: never;
@@ -5370,6 +5450,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionPaths"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    launched_mission_file_api_v1_missions__mission__mission_file_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mission: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionFileContent"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mission_file_difference_api_v1_missions__mission__mission_file_difference_get: {
+        parameters: {
+            query?: {
+                compared_with?: string | null;
+            };
+            header?: never;
+            path: {
+                mission: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionFileDifference"];
                 };
             };
             /** @description an error, in the one shape */

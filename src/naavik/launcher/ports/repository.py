@@ -64,6 +64,8 @@ class RepositoryReader(Protocol):
 
     def object_id(self, sha: str, path: str) -> str | None: ...
 
+    def content_id(self, data: bytes) -> str: ...
+
     def is_directory(self, sha: str, path: str) -> bool: ...
 
 
@@ -128,6 +130,15 @@ class GitRepository:
         """Git's content hash of a file or directory at `sha`."""
         result = self._run(["rev-parse", "--verify", "--quiet", self._spec(sha, path)])
         return result.stdout.decode().strip() if result.returncode == 0 else None
+
+    def content_id(self, data: bytes) -> str:
+        """The ID Git gives a file whose content is `data` (what `object_id`
+        is for a file committed with it), without writing it."""
+        result = subprocess.run(["git", "hash-object", "--stdin"], cwd=self.root, input=data,
+                                capture_output=True, check=False)
+        if result.returncode != 0:
+            raise HpcError(f"git hash-object failed: {result.stderr.decode().strip()}")
+        return result.stdout.decode().strip()
 
     def _must(self, args: list[str], what: str, env: dict | None = None) -> str:
         result = subprocess.run(["git", *args], cwd=self.root, capture_output=True, check=False,

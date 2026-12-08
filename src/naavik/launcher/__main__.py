@@ -37,7 +37,7 @@ from naavik.launcher.actions.hosts import (
     load_host,
     require_tools,
 )
-from naavik.launcher.actions.listing import list_missions, mission_status
+from naavik.launcher.actions.listing import list_missions, mission_status, repository_path
 from naavik.launcher.actions.missions import (
     CompiledMission,
     check_upload_sources,
@@ -306,6 +306,8 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     listing.add_argument("--analysing", metavar="MISSION",
                          help="only the missions analysing MISSION's checkpoints (from_mission); "
                               "those launched before naavik recorded this are not found")
+    listing.add_argument("--file", dest="launched_file", metavar="PATH",
+                         help="only those launched from the mission file (or session file) PATH")
     listing.add_argument("--limit", type=count(1), help="only the newest LIMIT missions (at least 1)")
     listing.add_argument("--json", action="store_true", help="print JSON instead of a table")
     receipts(listing)
@@ -635,7 +637,9 @@ def _batches(args) -> int:
     found = list_missions(receipts_dir=args.receipts, selection=_selection(args), report=_REPORT,
                           since=args.since, name=args.name, limit=args.limit,
                           live=live, active=args.active, remote=args.remote,
-                          all_hosts=args.all_hosts, analysing=args.analysing)
+                          all_hosts=args.all_hosts, analysing=args.analysing,
+                          launched_file=(repository_path(args.launched_file)
+                                         if args.launched_file else None))
     views, unreachable_targets = found.views, found.unreachable_hosts
     if args.json:
         print(json.dumps(listing.as_json(views, tasks=args.tasks)

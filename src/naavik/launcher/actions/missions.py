@@ -203,6 +203,18 @@ def _session_project(session_file: Path, needed_by: str):
     return config, repository, project
 
 
+def _mission_file_version(repository, commit: str, label: str) -> dict:
+    """The receipt's `mission_file_version` of a launch of the file `label`
+    names at `commit` (`services.mission_file_versions`); nothing when the
+    commit has no such file."""
+    from naavik.config_files.campaigns import launched_file
+    from naavik.launcher.services.mission_file_versions import MISSION_FILE_VERSION, recorded_version
+
+    path = launched_file({"manifest": label})
+    version = recorded_version(repository, commit, path) if path else None
+    return {MISSION_FILE_VERSION: version} if version else {}
+
+
 def mission_draft(session_file: Path) -> dict:
     """A mission file's mapping that runs the session file as it is, for a
     person to grow into a sweep (its job says no resources yet)."""
@@ -861,6 +873,7 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
             "code_check": "done" if code_check_enabled() else "skipped",
             "repository": str(repository.root),
             "manifest": mission.label,
+            **_mission_file_version(repository, plan.sha, mission.label),
             **({"description": plan.description} if plan.description else {}),
             **({"selection": plan.selection} if plan.selection else {}),
             **({"after": [{"mission": item.mission, "jobs": list(item.jobs)} for item in after]}

@@ -147,6 +147,14 @@ class BatchView:
         return launched_file(self.receipt)
 
     @property
+    def mission_file_version(self) -> str | None:
+        """The version of the file it was launched from, as it ran it
+        (`services.mission_file_versions`); None when that is not known."""
+        from naavik.launcher.services.mission_file_versions import version_of
+
+        return version_of(self.receipt)
+
+    @property
     def campaign(self) -> str | None:
         """The campaign of the file it was launched from
         (`config_files.campaigns.launch_campaign`; None outside campaigns,
@@ -313,9 +321,11 @@ def remote_receipts(executor, batches_root: str) -> list[dict]:
 def select(views: list[BatchView], *, since: timedelta | None = None, name: str | None = None,
            active: bool = False, limit: int | None = None,
            now: datetime | None = None, campaign: str | None = None,
-           analysing: str | None = None) -> list[BatchView]:
+           analysing: str | None = None, launched_file: str | None = None) -> list[BatchView]:
     """Filter: submitted within `since`; batch name containing `name`;
-    launched from the campaign `campaign` (`BatchView.campaign`); analysing
+    launched from the campaign `campaign` (`BatchView.campaign`); launched
+    from the file `launched_file` (`BatchView.launched_file`, a path from
+    the repository's root); analysing
     the checkpoints of the mission `analysing` (`BatchView.source_missions`); only
     batches launching or with queued or running tasks (`active`, needs live state);
     the newest `limit`."""
@@ -329,6 +339,8 @@ def select(views: list[BatchView], *, since: timedelta | None = None, name: str 
         if campaign is not None and view.campaign != campaign:
             continue
         if analysing is not None and analysing not in view.source_missions:
+            continue
+        if launched_file is not None and view.launched_file != launched_file:
             continue
         if active and not view.active:
             continue
@@ -486,6 +498,9 @@ _STRUCTURED_ROW_FIELDS = frozenset({"variant", "attempt", "record", "log"})
 
 
 def as_json(views: list[BatchView], *, tasks: bool) -> list[dict]:
+    from naavik.config_files.campaigns import launched_file
+    from naavik.launcher.services.mission_file_versions import version_of
+
     output = []
     for view in views:
         receipt = view.receipt
@@ -499,6 +514,8 @@ def as_json(views: list[BatchView], *, tasks: bool) -> list[dict]:
             "batch_dir": receipt.get("batch_dir"),
             **({"description": receipt["description"]} if receipt.get("description") else {}),
             **({"source_missions": sources} if sources else {}),
+            **({"launched_file": file} if (file := launched_file(receipt)) else {}),
+            **({"mission_file_version": version} if (version := version_of(receipt)) else {}),
             "task_count": receipt.get("task_count"),
             "status": receipt.get("status"),
             "error": receipt.get("error"),

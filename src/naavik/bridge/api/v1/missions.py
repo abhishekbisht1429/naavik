@@ -70,6 +70,10 @@ class Mission(FromDomain):
     #: file, or a session file launched as one); None when its receipt does
     #: not record one.
     launched_file: str | None = None
+    #: The version of that file it ran (the ID Git gives its content;
+    #: `services.mission_file_versions`): launches with the same version ran
+    #: the same file. None when it cannot be known.
+    mission_file_version: str | None = None
     #: The campaign of the file it was launched from; None outside
     #: campaigns, or when that cannot be known.
     campaign: str | None
@@ -189,16 +193,20 @@ class ExperimentDetail(Reported):
 def list_missions(since: str | None = None, name: str | None = None, live: bool = False,
                   active: bool = False, all_hosts: bool = False, cursor: str | None = None,
                   limit: int = Query(50), campaign: str | None = None, analysing: str | None = None,
-                  session_path: str | None = None, reading: Reading = Depends()):
-    """Every mission launched from here, newest first (`all_hosts`: and
-    those found on every host; `campaign`: only those launched from that
-    campaign's files; `analysing`: only those analysing that mission's
-    checkpoints); `live` adds what each is doing now; `session_path`, each
-    one's values at that place of its experiments' sessions."""
+                  session_path: str | None = None, launched_file: str | None = None,
+                  reading: Reading = Depends()):
+    """Every launch made from here, newest first (`all_hosts`: and those
+    found on every host; `campaign`: only those launched from that
+    campaign's files; `launched_file`: only those launched from that file,
+    a path from the repository's root, i.e. one mission's launches;
+    `analysing`: only those analysing that launch's checkpoints); `live`
+    adds what each is doing now; `session_path`, each one's values at that
+    place of its experiments' sessions."""
     from naavik.launcher.actions.listing import list_missions as listed
 
     found = listed(**reading.arguments, since=since, name=name, live=live, active=active,
-                   all_hosts=all_hosts, campaign=campaign, analysing=analysing, session_path=session_path)
+                   all_hosts=all_hosts, campaign=campaign, analysing=analysing, session_path=session_path,
+                   launched_file=launched_file)
     items, next_cursor = page(found.views, lambda view: view.batch_id, cursor=cursor, limit=limit)
     return {"items": items, "next_cursor": next_cursor,
             "unreachable_hosts": found.unreachable_hosts}
@@ -212,6 +220,55 @@ def session_paths(campaign: str | None = None):
     from naavik.launcher.actions.listing import differing_session_paths
 
     return {"paths": differing_session_paths(receipts_dir=None, campaign=campaign)}
+
+
+class MissionFileContent(FromDomain):
+    """A mission file as a launch ran it, or (`launch` None) as it is now
+    (`services.mission_file_versions.MissionFileContent`)."""
+
+    #: The launch that ran it; None: the file as it is now.
+    launch: str | None
+    #: From the repository's root; None: the launch's receipt records none.
+    path: str | None
+    #: The commit the launch ran; None for the file as it is now.
+    commit: str | None
+    #: The ID Git gives its content; None: not known (`problem` says why).
+    version: str | None
+    #: None: it cannot be read (`problem` says why).
+    text: str | None
+    problem: str | None
+
+
+class MissionFileDifference(FromDomain):
+    """How a launch's mission file differs from another launch's, or from
+    the file as it is now (`services.mission_file_versions.FileDifference`)."""
+
+    left: MissionFileContent
+    right: MissionFileContent
+    #: Both versions are known and the same.
+    same: bool
+    #: Their unified difference, left to right; empty when they are the same
+    #: or either text is not known.
+    difference: str
+
+
+@domain_route(router, "/missions/{mission}/mission-file", MissionFileContent)
+def launched_mission_file(mission: str):
+    """The file the launch was made from, as it ran it: its path, commit,
+    version and text."""
+    from naavik.launcher.actions.listing import launched_mission_file as launched
+
+    return launched(mission, receipts_dir=None)
+
+
+@domain_route(router, "/missions/{mission}/mission-file/difference", MissionFileDifference)
+def mission_file_difference(mission: str, compared_with: str | None = None):
+    """How the file another launch (`compared_with`, its ID) ran, or (no
+    `compared_with`) the file as it is now, differs from the file this
+    launch ran."""
+    from naavik.launcher.actions.listing import mission_file_difference as compared
+
+    return compared(mission, compared_with=compared_with, receipts_dir=None)
 
 
 @domain_route(router, "/missions/{mission}", MissionStatus)

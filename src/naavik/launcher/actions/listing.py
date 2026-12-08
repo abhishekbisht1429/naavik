@@ -18,6 +18,7 @@ from naavik.launcher.actions.reporting import Reporter
 from naavik.launcher.errors import HpcError, NotFound
 
 if TYPE_CHECKING:
+    from naavik.launcher.services.mission_file_versions import FileDifference, MissionFileContent
     from naavik.launcher.services.step_progress import StepRelease, StepStageProgress
 
 
@@ -121,12 +122,15 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
                   since: str | None = None, name: str | None = None, limit: int | None = None,
                   live: bool = False, active: bool = False, remote: bool = False,
                   all_hosts: bool = False, campaign: str | None = None,
-                  analysing: str | None = None, session_path: str | None = None) -> MissionList:
+                  analysing: str | None = None, session_path: str | None = None,
+                  launched_file: str | None = None) -> MissionList:
     """The missions launched from this machine (their receipts), and with
     `remote` those on the selected host, or with `all_hosts` on every host
     of the hosts file. `campaign`: only those launched from that campaign's
     files (`BatchView.campaign`). `analysing`: only those whose experiments
-    analyse that mission's checkpoints (`BatchView.source_missions`). `live` adds each one's state from its host and queue;
+    analyse that mission's checkpoints (`BatchView.source_missions`).
+    `launched_file`: only those launched from that file (a path from the
+    repository's root; `BatchView.launched_file`). `live` adds each one's state from its host and queue;
     `active` keeps those with jobs still queued or running. `session_path`:
     each one's different values at that place of its experiments' sessions
     (`BatchView.session_values`; a path as `overrides` writes one)."""
@@ -181,6 +185,7 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
         views = listing.sort_views(views)
     # Cheap filters first, so a live listing only reads the missions shown.
     views = listing.select(views, since=age, name=name, campaign=campaign, analysing=analysing,
+                           launched_file=launched_file,
                            limit=None if active else limit)
     if address is not None:
         for view in views:
@@ -238,6 +243,50 @@ def _add_every_host(selection: HostSelection, views: list, report: Reporter) -> 
                 known.add(receipt["batch_id"])
                 views.append(listing.BatchView(receipt, "cluster"))
     return missing
+
+
+def repository_path(path: str | Path) -> str:
+    """`path` (as given: from the working directory, or absolute) as a
+    launch's receipt records the file it was launched from: from its
+    repository's root. The file need not exist any more (its launches are
+    still listed): the repository is the one holding its nearest folder."""
+    from naavik.launcher.ports.repository import GitRepository
+
+    resolved = Path(path).resolve()
+    folder = next((parent for parent in resolved.parents if parent.is_dir()), None)
+    if folder is None:
+        raise HpcError(f"{path}: no folder of it exists")
+    root = GitRepository(folder).root.resolve()
+    try:
+        return resolved.relative_to(root).as_posix()
+    except ValueError:
+        raise HpcError(f"{path} is not inside the repository {root}") from None
+
+
+def launched_mission_file(mission: str, *, receipts_dir: Path | None) -> MissionFileContent:
+    """The file `mission` was launched from, its version and its text as
+    launched (`services.mission_file_versions`)."""
+    from naavik.launcher.services import mission_file_versions
+
+    _, receipt = load_receipt(mission, receipts_dir)
+    return mission_file_versions.launched_file(receipt)
+
+
+def mission_file_difference(mission: str, *, compared_with: str | None,
+                            receipts_dir: Path | None) -> FileDifference:
+    """How the file `compared_with` (another launch) was launched, or (None)
+    the file as it is now in the repository, differs from the file `mission`
+    was launched from."""
+    from naavik.launcher.services import mission_file_versions
+
+    _, receipt = load_receipt(mission, receipts_dir)
+    left = mission_file_versions.launched_file(receipt)
+    if compared_with is not None:
+        return mission_file_versions.difference(
+            left, launched_mission_file(compared_with, receipts_dir=receipts_dir))
+    if left.path is None:
+        raise HpcError(f"{mission}: {left.problem}; it cannot be compared with the file as it is now")
+    return mission_file_versions.difference(left, mission_file_versions.current_file_of(receipt))
 
 
 def mission_events(mission: str, *, receipts_dir: Path | None):

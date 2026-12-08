@@ -42,7 +42,7 @@
           "missions"
         ],
         "summary": "List Missions",
-        "description": "Every mission launched from here, newest first (`all_hosts`: and\nthose found on every host; `campaign`: only those launched from that\ncampaign's files; `analysing`: only those analysing that mission's\ncheckpoints); `live` adds what each is doing now; `session_path`, each\none's values at that place of its experiments' sessions.",
+        "description": "Every launch made from here, newest first (`all_hosts`: and those\nfound on every host; `campaign`: only those launched from that\ncampaign's files; `launched_file`: only those launched from that file,\na path from the repository's root, i.e. one mission's launches;\n`analysing`: only those analysing that launch's checkpoints); `live`\nadds what each is doing now; `session_path`, each one's values at that\nplace of its experiments' sessions.",
         "operationId": "list_missions_api_v1_missions_get",
         "parameters": [
           {
@@ -180,6 +180,22 @@
               ],
               "title": "Session Path"
             }
+          },
+          {
+            "name": "launched_file",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Launched File"
+            }
           }
         ],
         "responses": {
@@ -239,6 +255,108 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SessionPaths"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/missions/{mission}/mission-file": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Launched Mission File",
+        "description": "The file the launch was made from, as it ran it: its path, commit,\nversion and text.",
+        "operationId": "launched_mission_file_api_v1_missions__mission__mission_file_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionFileContent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/missions/{mission}/mission-file/difference": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Mission File Difference",
+        "description": "How the file another launch (`compared_with`, its ID) ran, or (no\n`compared_with`) the file as it is now, differs from the file this\nlaunch ran.",
+        "operationId": "mission_file_difference_api_v1_missions__mission__mission_file_difference_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          },
+          {
+            "name": "compared_with",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Compared With"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionFileDifference"
                 }
               }
             }
@@ -9796,6 +9914,17 @@
             ],
             "title": "Launched File"
           },
+          "mission_file_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission File Version"
+          },
           "campaign": {
             "anyOf": [
               {
@@ -9848,6 +9977,7 @@
           "launch_notice",
           "attempts",
           "launched_file",
+          "mission_file_version",
           "campaign",
           "source_missions",
           "session_values"
@@ -10065,6 +10195,114 @@
         ],
         "title": "MissionFailuresView",
         "description": "A mission's failed experiments grouped, the largest group first\n(`actions.experiments.MissionFailures`)."
+      },
+      "MissionFileContent": {
+        "properties": {
+          "launch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Launch"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "launch",
+          "path",
+          "commit",
+          "version",
+          "text",
+          "problem"
+        ],
+        "title": "MissionFileContent",
+        "description": "A mission file as a launch ran it, or (`launch` None) as it is now\n(`services.mission_file_versions.MissionFileContent`)."
+      },
+      "MissionFileDifference": {
+        "properties": {
+          "left": {
+            "$ref": "#/components/schemas/MissionFileContent"
+          },
+          "right": {
+            "$ref": "#/components/schemas/MissionFileContent"
+          },
+          "same": {
+            "type": "boolean",
+            "title": "Same"
+          },
+          "difference": {
+            "type": "string",
+            "title": "Difference"
+          }
+        },
+        "type": "object",
+        "required": [
+          "left",
+          "right",
+          "same",
+          "difference"
+        ],
+        "title": "MissionFileDifference",
+        "description": "How a launch's mission file differs from another launch's, or from\nthe file as it is now (`services.mission_file_versions.FileDifference`)."
       },
       "MissionFileList": {
         "properties": {
