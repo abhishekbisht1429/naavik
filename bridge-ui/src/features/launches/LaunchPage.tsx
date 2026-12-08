@@ -84,17 +84,19 @@ function ExperimentDetail({ detail }: { detail: string }) {
 
 /** The mission a launch is of: its mission file, linked; a session file launched by itself, or a file no
  * longer in the repository, named only. */
-function LaunchedFrom({ file }: { file: string | null }) {
+function LaunchedFrom({ file, version }: { file: string | null; version: string | null }) {
   const missionFiles = useDomain("/api/v1/mission-files", {}, { enabled: file !== null });
   if (file === null) return null;
+  // The version of the file it ran: the ID Git gives its content, shortened as Git shortens it.
+  const ran = version && <Text span size="sm" c="dimmed"> · file version <Code fz="sm" title={version}>{version.slice(0, 7)}</Code></Text>;
   if (missionFiles.data?.items.includes(file)) {
     return (
       <Text size="sm">
-        of mission <AnchorLink to="/missions/$" params={{ _splat: file }} ff="monospace" size="sm">{file}</AnchorLink>
+        of mission <AnchorLink to="/missions/$" params={{ _splat: file }} ff="monospace" size="sm">{file}</AnchorLink>{ran}
       </Text>
     );
   }
-  return <Text size="sm" c="dimmed">launched from <Code fz="sm">{file}</Code></Text>;
+  return <Text size="sm" c="dimmed">launched from <Code fz="sm">{file}</Code>{ran}</Text>;
 }
 
 function MissionSection({ title, children }: { title: string; children: ReactNode }) {
@@ -228,7 +230,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
           <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {data.mission.mission}</Title>
           <StateBadge state={data.mission.state ?? data.mission.status} />
         </Group>
-        <LaunchedFrom file={data.mission.launched_file ?? null} />
+        <LaunchedFrom file={data.mission.launched_file ?? null} version={data.mission.mission_file_version ?? null} />
         <Text size="sm" c="dimmed">
           on <b>{data.host.name}</b> ({data.host.transport}) · launched {ago(data.mission.created)} ·{" "}
           {data.mission.attempts.length} attempt{data.mission.attempts.length === 1 ? "" : "s"}

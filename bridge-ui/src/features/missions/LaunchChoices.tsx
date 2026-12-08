@@ -1,0 +1,117 @@
+/** What a launch of a mission file is made with beside the file: the host and the code it runs, kept
+ * per file in this browser when asked. The builder and the mission page offer the same choices. */
+
+import { Checkbox, Group, Select, Text } from "@mantine/core";
+import { useMemo, useState } from "react";
+
+import { useDomain } from "../../api/hooks";
+import { CODE } from "../sessions/LaunchSession";
+import { keepMissionChoices, readMissionChoices } from "../sessions/launchChoices";
+
+export type CodeFrom = keyof typeof CODE;
+
+export interface LaunchChoiceState {
+  /** The host picked (null: the default host). */
+  host: string | null;
+  /** Where its code comes from, picked for this launch (null: as the file says). */
+  codeFrom: CodeFrom | null;
+  /** The hosts file's hosts. */
+  hosts: ReturnType<typeof useHosts>;
+  hostNames: string[];
+  /** Whether a host was picked here (else the remembered or suggested one is taken). */
+  hostPicked: boolean;
+  suggestionListed: boolean;
+  remember: boolean;
+  canRemember: boolean;
+  rememberFailed: boolean;
+  setHost: (host: string | null) => void;
+  setCodeFrom: (code: CodeFrom | null) => void;
+  setRemember: (remember: boolean) => void;
+}
+
+function useHosts() {
+  return useDomain("/api/v1/hosts", {});
+}
+
+/** The choices for launches of the file `file` (null: a new one, nothing remembered for it), saved at
+ * `path` once `canRemember`; `suggestedHost` until one is picked, when the hosts file lists it. */
+export function useLaunchChoices({ file, path, canRemember, suggestedHost = null }: {
+  file: string | null;
+  path: string;
+  canRemember: boolean;
+  suggestedHost?: string | null;
+}): LaunchChoiceState {
+  // undefined: none picked yet (the remembered or suggested host when listed, else the default).
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
+  const [pickedCode, setPickedCode] = useState<CodeFrom | null | undefined>(undefined);
+  const [remembered, setRemembered] = useState<{ key: string; value: boolean } | null>(null);
+  const [rememberFailed, setRememberFailed] = useState(false);
+  const repository = useDomain("/api/v1/meta", {}, { staleTime: Infinity }).data?.repository;
+  const kept = useMemo(() => (repository && file ? readMissionChoices(repository, file) : null), [repository, file]);
+  const rememberKey = JSON.stringify([repository, file]);
+  const remember = remembered?.key === rememberKey ? remembered.value : kept !== null;
+  const hosts = useHosts();
+  const hostNames = (hosts.data?.items ?? []).map((item) => item.name);
+  const suggestionListed = suggestedHost !== null && hostNames.includes(suggestedHost);
+  const rememberedHost = kept?.host && hostNames.includes(kept.host) ? kept.host : null;
+  const host = picked !== undefined ? picked : rememberedHost ?? (suggestionListed ? suggestedHost : null);
+  const codeFrom = pickedCode !== undefined ? pickedCode : kept?.code_from ?? null;
+  const allowed = Boolean(repository && canRemember);
+  const store = (choices: { host: string | null; code_from: CodeFrom | null } | null) => {
+    if (!repository || !allowed) return false;
+    try {
+      keepMissionChoices(repository, path, choices);
+      setRememberFailed(false);
+      return true;
+    } catch {
+      setRememberFailed(true);
+      return false;
+    }
+  };
+  return {
+    host, codeFrom, hosts, hostNames, hostPicked: picked !== undefined, suggestionListed, remember,
+    canRemember: allowed, rememberFailed,
+    setHost: (value) => {
+      setPicked(value);
+      if (remember) store({ host: value, code_from: codeFrom });
+    },
+    setCodeFrom: (value) => {
+      setPickedCode(value);
+      if (remember) store({ host, code_from: value });
+    },
+    setRemember: (value) => {
+      if (store(value ? { host, code_from: codeFrom } : null)) setRemembered({ key: rememberKey, value });
+    },
+  };
+}
+
+/** The host, the code to run and whether to remember them; `runs`: where the code comes from as the file
+ * says (`code_to_run`), when known. */
+export function LaunchChoices({ choices, runs }: { choices: LaunchChoiceState; runs?: CodeFrom | null }) {
+  return (
+    <>
+      <Group align="end">
+        <Select
+          label="Launch host"
+          placeholder="the default host"
+          clearable
+          data={choices.hostNames}
+          value={choices.host}
+          onChange={choices.setHost}
+        />
+        <Select
+          label="Code override for this launch"
+          placeholder={runs ? `${CODE[runs]} (code_to_run)` : "Use the saved preference or default"}
+          clearable
+          w={285}
+          data={Object.entries(CODE).map(([value, label]) => ({ value, label }))}
+          value={choices.codeFrom}
+          onChange={(value) => choices.setCodeFrom(value as CodeFrom | null)}
+        />
+        <Checkbox label="Remember these choices" checked={choices.remember} disabled={!choices.canRemember}
+          onChange={(event) => choices.setRemember(event.currentTarget.checked)} />
+      </Group>
+      {choices.rememberFailed && <Text role="status" size="sm" c="red">This browser could not save the choices.</Text>}
+    </>
+  );
+}

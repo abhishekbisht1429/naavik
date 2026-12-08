@@ -118,7 +118,7 @@ function GroupTitle({ group }: { group: LaunchGroupOf }) {
 }
 
 /** A launch's state now: from its host (or from here alone, while it is launching), or why it is not known. */
-function LaunchState({ launch, live, asking }: { launch: Mission; live: Mission | undefined; asking: boolean }) {
+export function LaunchState({ launch, live, asking }: { launch: Mission; live: Mission | undefined; asking: boolean }) {
   const state = live?.state ?? launch.state;
   if (state) return <StateBadge state={state} />;
   const why = live?.problem ?? null;
@@ -134,13 +134,13 @@ function LaunchState({ launch, live, asking }: { launch: Mission; live: Mission 
 }
 
 /** A mission's experiments by state, the commonest first: "3 done, 1 failed". */
-function statesText(states: Record<string, number> | null | undefined, total: number | null): string {
+export function statesText(states: Record<string, number> | null | undefined, total: number | null): string {
   const counts = Object.entries(states ?? {}).sort((a, b) => b[1] - a[1]);
   if (counts.length > 0) return counts.map(([state, count]) => `${count} ${state}`).join(", ");
   return total === null ? "" : String(total);
 }
 
-function LaunchLink({ mission }: { mission: string }) {
+export function LaunchLink({ mission }: { mission: string }) {
   return (
     <AnchorLink to="/launches/$launch" params={{ launch: mission }} size="sm" ff="monospace"
       style={{ overflowWrap: "anywhere" }}>

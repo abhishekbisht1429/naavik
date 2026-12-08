@@ -6,7 +6,7 @@
  * committed (the bridge never commits), or as a snapshot of the working
  * tree (`code_from: working_tree`, as `naavik launch --code-from` does). */
 
-import { ActionIcon, Alert, Badge, Button, Checkbox, Code, Group, MultiSelect, Paper, Select, Stack, Switch, Text, TextInput, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Button, Code, Group, MultiSelect, Paper, Select, Stack, Switch, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { useMemo, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
@@ -22,8 +22,8 @@ import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
 import { OperationAction } from "../operations/OperationAction";
-import { CODE } from "../sessions/LaunchSession";
-import { keepMissionChoices, readMissionChoices } from "../sessions/launchChoices";
+import { LaunchChoices, useLaunchChoices } from "./LaunchChoices";
+import { type LaunchedFile, LaunchesInShort, useLaunchedFiles } from "./launchedFiles";
 import { AdvancedFields, JobFields, MissionFields, RecipeSessions, ResourceFields, SavedCodeSettings } from "./MissionParts";
 import {
   addressKey,
@@ -66,7 +66,7 @@ type Change = (change: (mission: Mission) => Mission) => void;
 /** The keys of the Advanced part, whose problems are shown under it. */
 const YAML_PROBLEM_KEYS = ["project_file", "base", "code", "code_transfer", "python_packages", "data_sources"];
 
-function Problems({ problems }: { problems: Problem[] }) {
+export function Problems({ problems }: { problems: Problem[] }) {
   return problems.map((problem) => (
     <Text key={`${problem.kind}:${problem.message}`} size="xs" c={launchOnly(problem) ? "yellow.8" : "red"}>
       {problem.message}
@@ -276,7 +276,7 @@ function JobForm({ name, mission, slurm, places, problems, change }: {
   );
 }
 
-function experimentColumns() {
+export function experimentColumns() {
   const column = columnsOf<Experiment>();
   return [
     column.accessor("name", { header: "Experiment", cell: (cell) => <Code>{cell.getValue()}</Code> }),
@@ -353,34 +353,9 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   const [saved, setSaved] = useState<{ path: string; sha256: string; mission: Mission } | null>(
     openedPath && sha256 ? { path: openedPath, sha256, mission: initial } : null,
   );
-  // undefined: none picked yet (the suggested host when listed, else the default).
-  const [picked, setHost] = useState<string | null | undefined>(undefined);
-  const [pickedCode, setCodeFrom] = useState<keyof typeof CODE | null | undefined>(undefined);
-  const [remembered, setRemembered] = useState<{ key: string; value: boolean } | null>(null);
-  const [rememberFailed, setRememberFailed] = useState(false);
-  const repository = useDomain("/api/v1/meta", {}, { staleTime: Infinity }).data?.repository;
-  const kept = useMemo(() => repository && openedPath ? readMissionChoices(repository, openedPath) : null, [repository, openedPath]);
-  const rememberKey = JSON.stringify([repository, openedPath]);
-  const remember = remembered?.key === rememberKey ? remembered.value : kept !== null;
   const change: Change = (step) => setMission((current) => step(current));
-  const hosts = useDomain("/api/v1/hosts", {});
-  const hostNames = (hosts.data?.items ?? []).map((item) => item.name);
-  const suggestionListed = suggestedHost !== null && hostNames.includes(suggestedHost);
-  const rememberedHost = kept?.host && hostNames.includes(kept.host) ? kept.host : null;
-  const host = picked !== undefined ? picked : rememberedHost ?? (suggestionListed ? suggestedHost : null);
-  const codeFrom = pickedCode !== undefined ? pickedCode : kept?.code_from ?? null;
-  const canRemember = Boolean(repository && saved?.path === path);
-  const storeChoices = (choices: { host: string | null; code_from: keyof typeof CODE | null } | null) => {
-    if (!repository || !canRemember) return false;
-    try {
-      keepMissionChoices(repository, path, choices);
-      setRememberFailed(false);
-      return true;
-    } catch {
-      setRememberFailed(true);
-      return false;
-    }
-  };
+  const choices = useLaunchChoices({ file: openedPath, path, canRemember: saved?.path === path, suggestedHost });
+  const { host, codeFrom, hosts, suggestionListed } = choices;
   const baseFile = baseFileOf(mission);
   const addresses = useDomain(
     "/api/v1/session-addresses/{path}",
@@ -420,9 +395,16 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
     <Stack>
       <Group justify="space-between">
         <Title order={3}>{openedPath ? <>Mission · <Code fz="inherit">{openedPath}</Code></> : "New mission"}</Title>
-        <AnchorLink to="/missions" size="sm">
-          All missions
-        </AnchorLink>
+        <Group gap="md">
+          {(saved?.path ?? openedPath) && (
+            <AnchorLink to="/missions/$" params={{ _splat: (saved?.path ?? openedPath)! }} size="sm">
+              Its mission page
+            </AnchorLink>
+          )}
+          <AnchorLink to="/missions" size="sm">
+            All missions
+          </AnchorLink>
+        </Group>
       </Group>
       {baseFile && (
         <Text size="sm" c="dimmed">
@@ -456,38 +438,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
       <Stack gap="xs">
         <Title order={5}>Launch options</Title>
         <Text size="sm" c="dimmed">These choices apply to this preview and the next launch from this page.</Text>
-        <Group align="end">
-          <Select
-            label="Launch host"
-            placeholder="the default host"
-            clearable
-            data={hostNames}
-            value={host}
-            onChange={(value) => {
-              setHost(value);
-              if (remember) storeChoices({ host: value, code_from: codeFrom });
-            }}
-          />
-          <Select
-            label="Code override for this launch"
-            placeholder={runs ? `${CODE[runs]} (code_to_run)` : "Use the saved preference or default"}
-            clearable
-            w={285}
-            data={Object.entries(CODE).map(([value, label]) => ({ value, label }))}
-            value={codeFrom}
-            onChange={(value) => {
-              const code = value as keyof typeof CODE | null;
-              setCodeFrom(code);
-              if (remember) storeChoices({ host, code_from: code });
-            }}
-          />
-          <Checkbox label="Remember these choices" checked={remember} disabled={!canRemember} onChange={(event) => {
-            const checked = event.currentTarget.checked;
-            if (storeChoices(checked ? { host, code_from: codeFrom } : null))
-              setRemembered({ key: rememberKey, value: checked });
-          }} />
-        </Group>
-        {rememberFailed && <Text role="status" size="sm" c="red">This browser could not save the choices.</Text>}
+        <LaunchChoices choices={choices} runs={runs} />
         <details onToggle={(event) => setShowMigration(event.currentTarget.open)}>
           <summary>Preview dataset migration</summary>
           {showMigration && settled.preview_data_migration && (
@@ -499,7 +450,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
             </Loading>
           )}
         </details>
-        {suggestedHost !== null && hosts.data && !suggestionListed && picked === undefined && (
+        {suggestedHost !== null && hosts.data && !suggestionListed && !choices.hostPicked && (
           <Text size="xs" c="yellow.8">
             Its checkpoints were written on host <Code>{suggestedHost}</Code>, which the hosts file no longer lists.
           </Text>
@@ -668,15 +619,43 @@ function RecentPaths({ paths, label, link }: { paths: string[]; label: string; l
   );
 }
 
+/** Files launched from that are not the repository's mission files: session files launched by
+ * themselves, and files no longer in the repository; each with its launches in short. */
+function OtherLaunchedFiles({ missionFiles, sessionFiles }: { missionFiles: string[]; sessionFiles: string[] }) {
+  const launched = useLaunchedFiles();
+  const known = new Set(missionFiles);
+  const sessions = new Set(sessionFiles);
+  const others = launched.items.filter((item) => !known.has(item.path));
+  if (others.length === 0) return null;
+  const group = (title: string, items: LaunchedFile[]) => items.length > 0 && (
+    <Stack gap={4} aria-label={title}>
+      <Title order={5}>{title}</Title>
+      {items.map((item) => (
+        <Group key={item.path} gap="xs" wrap="nowrap">
+          <Code fz="sm">{item.path}</Code>
+          <LaunchesInShort launched={item} />
+        </Group>
+      ))}
+    </Stack>
+  );
+  return (
+    <>
+      {group("Session files launched by themselves", others.filter((item) => sessions.has(item.path)))}
+      {group("Launched from files no longer in the repository", others.filter((item) => !sessions.has(item.path)))}
+    </>
+  );
+}
+
 export function MissionFilesPage() {
   const files = useDomain("/api/v1/mission-files", {});
   const sessions = useDomain("/api/v1/configs", {});
+  const launched = useLaunchedFiles();
   return (
     <Stack>
       <Title order={3}>Missions</Title>
       <Text size="sm" c="dimmed">
-        A mission file says which experiments to run: open one to change it, or start one from a session file and add
-        recipes, overrides and the values to vary.
+        A mission is a mission file and every launch of it: open one to see what it runs and its launches, or start
+        one from a session file and add recipes, overrides and the values to vary.
       </Text>
       <Loading query={files}>
         {(data) => (
@@ -686,13 +665,19 @@ export function MissionFilesPage() {
             </Text>
           ) : (
             <RecentPaths paths={data.items} label="Missions" link={(path) => (
-              <AnchorLink key={path} to="/missions/$" params={{ _splat: path }} ff="monospace" size="sm">
-                {path}
-              </AnchorLink>
+              <Group key={path} gap="xs" wrap="nowrap">
+                <AnchorLink to="/missions/$" params={{ _splat: path }} ff="monospace" size="sm">
+                  {path}
+                </AnchorLink>
+                <LaunchesInShort launched={launched.byPath.get(path)} />
+              </Group>
             )} />
           )
         )}
       </Loading>
+      {files.data && sessions.data && (
+        <OtherLaunchedFiles missionFiles={files.data.items} sessionFiles={sessions.data.map((file) => file.path)} />
+      )}
       <Title order={5}>New from a session file</Title>
       <Loading query={sessions}>
         {(data) => (

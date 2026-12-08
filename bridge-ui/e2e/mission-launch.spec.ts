@@ -11,13 +11,15 @@ test.beforeAll(() => {
   expect(missionFile, "MISSION_FILE: the committed mission file").not.toBe("");
 });
 
-test("a committed mission file is launched from the builder", async ({ page }) => {
+test("a committed mission file is launched from its mission page", async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto(address);
   await expect(page).toHaveURL(/\/campaigns$/);
   // Mission files, all campaigns' (each campaign's page lists its own).
   await page.goto(new URL("/missions", address).toString());
   await page.getByLabel("Missions").getByRole("link", { name: missionFile }).click();
+  await expect(page.getByRole("region", { name: "Launches" })).toBeVisible();
+  await page.getByRole("button", { name: "Preview launch" }).click();
   await expect(page.getByRole("table", { name: "Experiments" })).toContainText("run/base/001", { timeout: 60_000 });
 
   const launch = page.getByRole("button", { name: "Launch", exact: true });

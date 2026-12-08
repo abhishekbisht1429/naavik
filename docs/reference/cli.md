@@ -413,9 +413,15 @@ the session's instances of the component each names, the roles offering
 the components of their kind; Add component from the catalog, under its
 group when the session has that group (else at the top level), under a name the session does not have; and a YAML view of the
 whole session, applied as the fewest overrides over the base), the
-missions and the sweep builder (`/missions`, a new one from a
-session file at `/missions/new?from=PATH`, one opened at
-`/missions/PATH`: the mission's name and note; jobs added, renamed and
+missions (`/missions`: every mission file, each with how many launches it
+has and its newest; the session files launched by themselves and the files
+launched from that are no longer in the repository), a mission
+(`/missions/PATH`: what its file runs, Preview launch and Launch with a host
+and the code to run, its launches each with the version of the file it ran,
+v1, v2, … and whether that is the file now, one launch's file shown or
+compared with the file now, two launches' files compared; its YAML) and the
+sweep builder (**Edit mission**, `/missions/PATH?edit=true`, or a new one
+from a session file at `/missions/new?from=PATH`: the mission's name and note; jobs added, renamed and
 removed, each with its resources (one added or taken away), the most at
 once (`max_parallel_experiments`) and its `stop_grace_period`; each recipe's
 sessions (one written as `config_file`, more as `config_files`), overrides

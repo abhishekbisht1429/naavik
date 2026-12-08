@@ -60,7 +60,7 @@ test("a mission file is built from a session file, previewed and saved", async (
   await page.getByRole("option", { name: "the working tree, as a snapshot", exact: true }).click();
   const remember = page.getByRole("checkbox", { name: "Remember these choices" });
   await remember.check();
-  await page.goto(new URL("/missions/missions/base.yaml", address).toString());
+  await page.goto(new URL("/missions/missions/base.yaml?edit=true", address).toString());
   await expect(remember).toBeChecked();
   await expect(code).toHaveValue("the working tree, as a snapshot");
   await page.getByText("Mission YAML", { exact: true }).click();

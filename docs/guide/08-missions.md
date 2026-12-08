@@ -320,6 +320,22 @@ until then the page says so and **Launch** stays off. With the working tree
 says what the snapshot takes. Launching runs `naavik launch MISSION_FILE` as the
 command line does.
 
+**A mission's page.** A mission is its file and every launch of it. Opening
+a mission file (the **Missions** page, `/missions`, or a campaign's
+**Missions** tab, each file with how many launches it has and its newest)
+shows its page, `/missions/PATH`, where nothing is compiled until asked:
+what the file runs (each job's recipes, their sessions, what they change
+and vary, the launch whose checkpoints one analyses, what it runs after);
+**Launch it**, with the host and the code to run, **Preview launch**
+(the experiments it would launch and every problem) and **Launch** once the
+preview has none; its **Launches**, each with the version of the file it
+ran (v1, v2, … in the order each was first launched, marked **current
+file** or **edited since**), where one picked shows the file it ran or
+compares it with the file now, and two picked compare their files; and its
+YAML. **Edit mission** opens the builder above (`/missions/PATH?edit=true`).
+A launch's page (`/launches/LAUNCH`) says the mission it is of and the
+version of its file it ran.
+
 **Analysing a mission's checkpoints from the control room.** On a
 mission's page, **List checkpoints** reads them as `naavik checkpoints`
 does (where the mission ran, read-only, or from its fetched copy here), as

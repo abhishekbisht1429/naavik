@@ -16,6 +16,7 @@ import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
 import { ExperimentPage } from "../features/experiments/ExperimentPage";
 import { HostPage, HostsPage } from "../features/hosts/HostsPage";
 import { MissionFilePage, MissionFilesPage, NewMissionFilePage } from "../features/missions/MissionFilesPage";
+import { MissionPage } from "../features/missions/MissionPage";
 import { annotationFilters, AnnotationsPage } from "../features/annotations/AnnotationsPage";
 import { type Picks, picksOrNull } from "../features/missions/draft";
 import { launchFilters } from "../features/launches/filters";
@@ -339,13 +340,16 @@ const newMission = createRoute({
 const mission = createRoute({
   getParentRoute: () => missions,
   path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission" },
+  // `edit`: the builder, on the file; else the mission's page.
+  validateSearch: (search: Record<string, unknown>): { edit?: true } =>
+    search.edit === true || search.edit === "true" ? { edit: true } : {},
   beforeLoad: ({ params, location }) => {
     const path = params._splat ?? "";
     if (!isMissionFilePath(path)) throw redirect({ href: `/launches/${path}${location.searchStr}${location.hash ? `#${location.hash}` : ""}` });
   },
   component: function Mission() {
     const path = mission.useParams()._splat ?? "";
-    return <MissionFilePage key={path} path={path} />;
+    return mission.useSearch().edit ? <MissionFilePage key={path} path={path} /> : <MissionPage key={path} path={path} />;
   },
 });
 

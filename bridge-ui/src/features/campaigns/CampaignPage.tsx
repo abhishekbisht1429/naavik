@@ -15,6 +15,7 @@ import { LoadOlder, useRecent } from "../../ui/recent";
 import { useFileTimes } from "../configs/fileTimes";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { Launches } from "../launches/Launches";
+import { LaunchesInShort, useLaunchedFiles } from "../missions/launchedFiles";
 import { nameOf } from "../sessions/sessions";
 import { SessionList } from "../sessions/SessionList";
 import { type Campaign, usedBy } from "./campaigns";
@@ -54,6 +55,7 @@ function NewMission({ campaign, onClose }: { campaign: Campaign; onClose: () => 
 }
 
 function Missions({ campaign }: { campaign: Campaign }) {
+  const launched = useLaunchedFiles();
   const [creating, setCreating] = useState(false);
   const times = useFileTimes();
   const pins = usePinnedFiles();
@@ -81,7 +83,12 @@ function Missions({ campaign }: { campaign: Campaign }) {
             <PinFile path={path} pins={pins} />
             <NavLinkLink to="/missions/$" params={{ _splat: path }}
               label={<Text size="sm" fw={600}>{nameOf(path)}</Text>}
-              description={<Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: "anywhere" }}>{path}</Text>} />
+              description={
+                <>
+                  <Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: "anywhere" }}>{path}</Text>
+                  <LaunchesInShort launched={launched.byPath.get(path)} />
+                </>
+              } />
           </Group>
         ))}
         {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}

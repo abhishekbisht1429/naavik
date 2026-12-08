@@ -199,7 +199,7 @@ test("a vary row the session refuses shows its problem on that row", async () =>
     ...DRAFT,
     jobs: { run: { recipes: [{ name: "base", vary: [{ component: "nope", path: "every", values: [1] }] }] } },
   };
-  renderAt("/missions/missions/sweep.yaml", (url) => {
+  renderAt("/missions/missions/sweep.yaml?edit=true", (url) => {
     if (url.pathname === "/api/v1/mission-files/missions/sweep.yaml") {
       return json({ path: "missions/sweep.yaml", sha256: "s0", text: "# the sweep\n", mission });
     }
