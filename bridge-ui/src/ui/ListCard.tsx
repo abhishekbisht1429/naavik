@@ -2,13 +2,13 @@
  * the right, its content, its actions, and what was asked for below. `tone`: the colour of its kind
  * (theme.css `data-tone`). */
 
-import { Box, Group, Paper, Stack, Text } from "@mantine/core";
+import { Box, Group, Paper, Stack, Text, Tooltip } from "@mantine/core";
 import type { ReactNode } from "react";
 
 export function ListCard({ label, tone, head, meta, children, actions, below }: {
   /** Its accessible name. */
   label: string;
-  tone?: "primary" | "highlight" | "violet";
+  tone?: "primary" | "highlight" | "violet" | "accent";
   head: ReactNode;
   /** Beside its head, on the right: when it changed, say. */
   meta?: ReactNode;
@@ -32,10 +32,21 @@ export function ListCard({ label, tone, head, meta, children, actions, below }: 
 }
 
 /** A part of a card under a small title (its components, the files it uses). */
-export function CardSection({ title, children }: { title: string; children: ReactNode }) {
+export function CardSection({ title, hint, children }: {
+  title: string;
+  /** What the title means, on hover. */
+  hint?: string;
+  children: ReactNode;
+}) {
+  const heading = (
+    <Text size="10px" fw={600} c="dimmed" tt="uppercase" w="fit-content"
+      style={{ letterSpacing: "0.08em", cursor: hint ? "help" : undefined, borderBottom: hint ? "1px dotted" : undefined }}>
+      {title}
+    </Text>
+  );
   return (
     <Stack gap={2}>
-      <Text size="10px" fw={600} c="dimmed" tt="uppercase" style={{ letterSpacing: "0.08em" }}>{title}</Text>
+      {hint ? <Tooltip label={hint}>{heading}</Tooltip> : heading}
       {children}
     </Stack>
   );

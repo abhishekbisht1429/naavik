@@ -287,3 +287,21 @@ test("a shared file card lists six of its components, the rest on Show more", as
   fireEvent.click(within(listed).getByRole("button", { name: "Hide" }));
   expect(within(listed).getAllByRole("link")).toHaveLength(6);
 });
+
+test("a shared file card tags each component with its category, and none it cannot tell", async () => {
+  const path = "campaigns/vit/shared-components/optimizer.yaml";
+  const answer = repository();
+  const adam = { name: "adam", kind: "stateful_resource", origin: "framework", config_schema: {}, summary: "", group: "resources",
+    implementation: "x.adam", session_types: ["training"], description: null, reads: [], writes: [], activates: [], singleton: false,
+    rank_zero_only: false, deprecated: null, dependencies: [] };
+  renderAt("/campaigns/vit?tab=shared", (url, request) => url.pathname === `/api/v1/configs/${path}`
+    ? json({ path, sha256: "o", text: "", sources: [], problems: [],
+      session: { kind: "mapping", entries: ["optimizer", "mystery"].map((key) => ({ key, node: { kind: "mapping", entries: [] } })) },
+      components: [{ instance: "optimizer", component: "adam", path: ["optimizer"] }, { instance: "mystery", component: "unknown_class", path: ["mystery"] }] })
+    : url.pathname === "/api/v1/catalog/components" ? json([adam]) : answer(url, request));
+  const card = await screen.findByLabelText(`Shared file ${path}`);
+  const listed = await within(card).findByLabelText("Its components");
+  const row = (name: string) => within(listed).getByRole("link", { name: new RegExp(`^${name}`) });
+  await waitFor(() => expect(within(row("optimizer")).getByText("resource")).toBeTruthy());
+  expect(within(row("mystery")).queryByText(/^(step|hook|resource)$/)).toBeNull();
+});

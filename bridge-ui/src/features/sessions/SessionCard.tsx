@@ -1,8 +1,9 @@
 /** A session file as a card, in rows: its name (opening its canvas) with when it was edited, its
- * problem, the shared files it includes (each opening its canvas), and, asked for, the missions that
- * run it. Its edge says its type. */
+ * problem, the shared files it includes components from (each opening its canvas), and, asked for,
+ * the missions that run it. Its edge says its type. */
 
-import { Badge, Button, Group, Stack, Text, Tooltip } from "@mantine/core";
+import { Badge, Box, Button, Group, Stack, Text, Tooltip } from "@mantine/core";
+import { IconFlag } from "@tabler/icons-react";
 import { type ReactNode, useState } from "react";
 
 import { ago } from "../../ui/format";
@@ -30,6 +31,11 @@ function levelOf(path: string, campaign: Campaign): "campaign" | "global" | null
 
 /** Each level in words: a file of this campaign's shared components, or a global one. */
 const LEVEL_WORDS = { campaign: "this campaign", global: "global" } as const;
+
+/** The folder a file is in ("a/b/c.yaml" -> "a/b/"). */
+function folderOf(path: string): string {
+  return path.slice(0, path.lastIndexOf("/") + 1);
+}
 
 /** How many included files show before "Show more". */
 const LISTED_INCLUDES = 3;
@@ -68,19 +74,28 @@ export function SessionCard({ session, references, campaign, pin }: {
         ? <Text size="xs" c="dimmed">No mission runs it</Text>
         : (
           <Button size="compact-xs" variant="subtle" aria-expanded={missions} onClick={() => setMissions((shown) => !shown)}
-            aria-label={missions ? "Hide missions" : `Show missions (${runBy.length})`}
+            aria-label={missions ? "Hide usage in missions" : `Show usage in missions (${runBy.length})`}
             rightSection={<Badge size="xs" variant="filled" color="yellow" c="dark">{runBy.length}</Badge>}>
-            {missions ? "Hide missions" : "Show missions"}
+            {missions ? "Hide usage in missions" : "Show usage in missions"}
           </Button>
         )}
       below={missions && (
-        <Stack gap={0} aria-label="Missions running it">
-          {runBy.map((path) => (
-            <AnchorLink key={path} to="/missions/$" params={{ _splat: path }} size="xs" ff="monospace">{path}</AnchorLink>
-          ))}
-        </Stack>
+        <CardSection title="Missions running it">
+          <Stack gap={2} aria-label="Missions running it" maw={LIST_WIDTH}>
+            {runBy.map((path) => (
+              <AnchorLink key={path} to="/missions/$" params={{ _splat: path }} underline="never" aria-label={path} title={path}
+                c="var(--mantine-color-text)" className="component-row">
+                <Group gap={8} wrap="nowrap">
+                  <IconFlag size={14} style={{ flexShrink: 0, color: "var(--neon, var(--mantine-primary-color-filled))" }} aria-hidden />
+                  <Text size="sm" fw={500} truncate style={{ minWidth: 0 }}>{fileName(path)}</Text>
+                  <Text size="xs" c="dimmed" ff="monospace" truncate ml="auto" style={{ minWidth: 0 }}>{folderOf(path)}</Text>
+                </Group>
+              </AnchorLink>
+            ))}
+          </Stack>
+        </CardSection>
       )}>
-      <CardSection title="Uses">
+      <CardSection title="Includes" hint="Includes components from these shared files">
         {includes.length === 0
           ? <Text size="xs" c="dimmed">No shared file</Text>
           : (
@@ -89,10 +104,15 @@ export function SessionCard({ session, references, campaign, pin }: {
                 const level = levelOf(path, campaign);
                 return (
                   <AnchorLink key={path} to="/component-files/$" params={{ _splat: path }} underline="never" title={path}
-                    c="var(--mantine-color-text)" className="level-row" data-level={level ?? undefined}>
+                    c="var(--mantine-color-text)" className="component-row level-row" data-level={level ?? undefined}>
                     <Group gap={10} wrap="nowrap">
+                      <Box w={8} h={8} style={{ flexShrink: 0, borderRadius: 4, background: level ? "var(--level)" : "transparent" }} aria-hidden />
                       <Text size="sm" ff="monospace" fw={500} truncate style={{ minWidth: 0 }}>{fileName(path)}</Text>
-                      {level && <Text size="xs" fw={600} className="level-word" ml="auto" style={{ flexShrink: 0 }}>{LEVEL_WORDS[level]}</Text>}
+                      {level && (
+                        <Badge size="xs" variant="outline" color="var(--level)" ml="auto" tt="none" style={{ flexShrink: 0 }}>
+                          {LEVEL_WORDS[level]}
+                        </Badge>
+                      )}
                     </Group>
                   </AnchorLink>
                 );

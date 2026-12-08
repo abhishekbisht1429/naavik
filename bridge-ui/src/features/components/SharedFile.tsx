@@ -9,7 +9,6 @@ import { useDomain } from "../../api/hooks";
 import { AnchorLink } from "../../ui/links";
 import { LimitedList } from "../../ui/LimitedList";
 import { CardSection, ListCard } from "../../ui/ListCard";
-import { CATEGORY_COLOURS } from "../../ui/theme";
 import type { CatalogComponent } from "../configs/catalog";
 import { originFiles } from "../sessions/canvas";
 import { type Category, categoryOf } from "../sessions/wiring";
@@ -57,13 +56,15 @@ export function ComponentList({ items }: { items: ListedComponent[] }) {
           title={`${item.instance}: ${item.component}${item.category ? ` (${item.category})` : ""}`}>
           <Group gap={10} wrap="nowrap">
             <Box w={8} h={8} style={{ flexShrink: 0, borderRadius: 4,
-              background: `var(--mantine-color-${item.category ? CATEGORY_COLOURS[item.category] : "gray"}-5)` }} aria-hidden />
+              background: item.category ? `var(--edge-${item.category})` : "var(--mantine-color-gray-6)" }} aria-hidden />
             <Text size="sm" ff="monospace" fw={500} truncate style={{ minWidth: 0 }}>{item.instance}</Text>
             {item.component !== item.instance && (
               <Text size="xs" ff="monospace" c="dimmed" truncate style={{ minWidth: 0 }}>{item.component}</Text>
             )}
             {item.category && (
-              <Text size="xs" fw={600} ml="auto" style={{ flexShrink: 0 }} c={`${CATEGORY_COLOURS[item.category]}.4`}>{item.category}</Text>
+              <Badge size="xs" variant="outline" color={`var(--edge-${item.category})`} ml="auto" tt="none" style={{ flexShrink: 0 }}>
+                {item.category}
+              </Badge>
             )}
           </Group>
         </AnchorLink>
@@ -82,7 +83,7 @@ export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
   catalog?: Map<string, CatalogComponent>;
   /** Shown only when the path or one of its components holds it (any case). */
   filter?: string;
-  /** What can be done with the file, with its other actions. */
+  /** What can be done with the file, at the card's top right (an icon). */
   action?: ReactNode;
   /** Its pin, before its name. */
   pin?: ReactNode;
@@ -103,7 +104,7 @@ export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
   if (needle && !matches(path) && !components.some((item) => matches(item.instance) || matches(item.component) || matches(item.category)))
     return null;
   return (
-    <ListCard label={`Shared file ${path}`} tone="violet"
+    <ListCard label={`Shared file ${path}`} tone="accent"
       head={(
         <Group gap={6} wrap="nowrap" align="flex-start">
           {pin}
@@ -115,10 +116,15 @@ export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
           </Stack>
         </Group>
       )}
-      meta={view.data && (
-        <Badge size="sm" variant="light" color="violet" tt="none">
-          {components.length} component{components.length === 1 ? "" : "s"}
-        </Badge>
+      meta={(
+        <Group gap={6} wrap="nowrap">
+          {view.data && (
+            <Badge size="sm" variant="outline" color="var(--tone)" tt="none">
+              {components.length} component{components.length === 1 ? "" : "s"}
+            </Badge>
+          )}
+          {action}
+        </Group>
       )}
       actions={(
         <>
@@ -131,7 +137,6 @@ export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
                 {usage ? "Hide usage" : "Show usage"}
               </Button>
             )}
-          {action}
         </>
       )}
       below={usage && (

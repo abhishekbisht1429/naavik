@@ -29,11 +29,8 @@
 /* The run order ribbon and where a step's card is cut by it: a dark strip, its edges and numbers lit. */
 .session-canvas {
   --run-neon: #22e6ff;
-  --edge-step: #2b5cff;
   --fill-step: var(--mantine-color-indigo-light);
   --fill-resource: var(--mantine-color-teal-light);
-  --edge-hook: #7a3dff;
-  --edge-resource: #00a862;
   --edge-own: #0a84ff;
   /* Shared: a neutral steel, apart from every line's colour (needs are yellow). */
   --edge-shared: #5f6f86;
@@ -54,11 +51,8 @@
   --run-title: var(--run-neon);
 }
 [data-mantine-color-scheme="dark"] .session-canvas {
-  --edge-step: #4da3ff;
   --fill-step: #10163f;
   --fill-resource: #04231a;
-  --edge-hook: #a66bff;
-  --edge-resource: #3dff9e;
   --edge-own: #2fa8ff;
   --edge-shared: #b4c2d8;
   --glow: 1;

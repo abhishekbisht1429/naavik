@@ -456,16 +456,22 @@
   background: var(--mantine-color-default-hover);
 }
 
-/* A row naming where a file is shared (`--level`: its accent): a solid pipe and a faint panel of it. */
+/* A row naming where a file is shared (`--level`: its accent, for its bullet and its tag). */
 .level-row {
   --level: var(--neon, var(--mantine-primary-color-filled));
-  display: block;
-  padding: 4px 8px;
-  margin-bottom: 4px;
-  border-left: 3px solid var(--level);
-  border-radius: 0 var(--mantine-radius-sm) var(--mantine-radius-sm) 0;
-  background: color-mix(in srgb, var(--level) 9%, transparent);
 }
 .level-row[data-level="global"] { --level: var(--neon-contrast, var(--mantine-color-orange-6)); }
-.level-row:hover { background: color-mix(in srgb, var(--level) 18%, transparent); }
-.level-row .level-word { color: var(--level); }
+
+/* Each component category's colour, as the canvas draws its cards' edges and as a tag names it. */
+:root {
+  --edge-step: #2b5cff;
+  --edge-hook: #7a3dff;
+  --edge-resource: #00a862;
+}
+:root[data-mantine-color-scheme="dark"] {
+  --edge-step: #4da3ff;
+  --edge-hook: #a66bff;
+  --edge-resource: #3dff9e;
+}
+/* A theme's second accent as a part's tone (a shared component file's card). */
+[data-tone="accent"] { --tone: var(--neon-contrast, var(--tone-highlight)); }

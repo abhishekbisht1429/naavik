@@ -2,7 +2,8 @@
  * between its campaign and the global components (planned as the dialog opens; moved only as
  * planned, with any other files of its level picked to move with it). */
 
-import { Button, Group, Modal, MultiSelect, Stack, Text } from "@mantine/core";
+import { ActionIcon, Button, Group, Modal, MultiSelect, Stack, Text, Tooltip } from "@mantine/core";
+import { IconFolderDown, IconShare } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -42,14 +43,18 @@ export function sharedFileMoveTitle(to: SharedFileDestination): string {
   return to.level === "repository" ? "Share globally" : `Bring into campaign ${to.campaign}`;
 }
 
-/** The button moving the shared component file `path` to `to`, with its plan reviewed first;
+/** The icon button (named by its tooltip) moving the shared component file `path` to `to`, with its plan reviewed first;
  * `alongside`: the other files of its level, which can move with it. */
 export function MoveSharedFile({ path, to, alongside }: { path: string; to: SharedFileDestination; alongside: string[] }) {
   const [open, setOpen] = useState(false);
   const title = sharedFileMoveTitle(to);
   return (
     <>
-      <Button size="compact-xs" variant="subtle" onClick={() => setOpen(true)}>{title}</Button>
+      <Tooltip label={title}>
+        <ActionIcon variant="subtle" size="sm" aria-label={title} onClick={() => setOpen(true)}>
+          {to.level === "repository" ? <IconShare size={16} /> : <IconFolderDown size={16} />}
+        </ActionIcon>
+      </Tooltip>
       <Modal opened={open} onClose={() => setOpen(false)} title={`${title}: ${path}`} size="lg">
         {open && <SharedFileMoveReview path={path} to={to} alongside={alongside} onClose={() => setOpen(false)} />}
       </Modal>

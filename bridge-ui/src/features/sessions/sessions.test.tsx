@@ -221,7 +221,7 @@ test("a session's card shows the shared files it includes and the missions runni
   const level = (name: string) => within(within(uses).getByRole("link", { name: new RegExp(`^${name}`) })).getByText(/^(this campaign|global)$/).textContent;
   expect(level("optim")).toBe("this campaign");
   expect(level("data")).toBe("global");
-  fireEvent.click(within(card).getByRole("button", { name: "Show missions (1)" }));
+  fireEvent.click(within(card).getByRole("button", { name: "Show usage in missions (1)" }));
   fireEvent.click(within(within(card).getByLabelText("Missions running it")).getByRole("link", { name: "configs/missions/sweep.yaml" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/missions/configs/missions/sweep.yaml"));
 });
