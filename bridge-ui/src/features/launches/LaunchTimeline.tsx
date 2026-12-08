@@ -4,11 +4,11 @@ import { useId } from "react";
 
 import { actionIcons } from "../../ui/actionIcons";
 import { PHASES, phaseTitles, type Phase, type PhaseStatus } from "./phases";
-import "./MissionTimeline.css";
+import "./LaunchTimeline.css";
 
 const phaseIcons = { launch: actionIcons.launch, setup: actionIcons.settings, run: IconActivity };
 
-export function MissionTimeline({ phases, goTo }: {
+export function LaunchTimeline({ phases, goTo }: {
   phases: Record<Phase, PhaseStatus>;
   goTo: (phase: Phase) => void;
 }) {

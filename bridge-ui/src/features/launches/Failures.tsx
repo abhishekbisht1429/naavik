@@ -10,7 +10,7 @@ import { useDomain } from "../../api/hooks";
 import { AnchorLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 
-export function MissionFailures({ mission }: { mission: string }) {
+export function LaunchFailures({ mission }: { mission: string }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
     <Accordion variant="separated" value={open} onChange={setOpen}>

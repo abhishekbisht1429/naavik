@@ -1,7 +1,7 @@
 /** Which missions the list shows, kept in the page's address
  * (`/missions?name=sweep&since=7d&live=1`), so a view can be bookmarked. */
 
-export interface MissionFilters {
+export interface LaunchFilters {
   /** Missions whose id contains this. */
   name?: string;
   /** Launched within this age: 1h, 12h, 7d, ... */
@@ -25,8 +25,8 @@ function text(value: unknown): string | undefined {
 }
 
 /** The filters an address's search holds; anything else in it is dropped. */
-export function missionFilters(search: Record<string, unknown>): MissionFilters {
-  const filters: MissionFilters = {};
+export function launchFilters(search: Record<string, unknown>): LaunchFilters {
+  const filters: LaunchFilters = {};
   const name = text(search.name);
   const since = text(search.since);
   if (name) filters.name = name;

@@ -12,7 +12,7 @@ import { BridgeProvider } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { event, eventStream, fakeBridge, json, message, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
-import { HOST_SLOW_MS } from "../missions/MissionPage";
+import { HOST_SLOW_MS } from "../launches/LaunchPage";
 import { summaryLines } from "./describe";
 
 afterEach(cleanup);

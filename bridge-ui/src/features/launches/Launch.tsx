@@ -30,7 +30,7 @@ export function foldLaunch(events: StreamedEvent[], batch: StreamBatch): Streame
 /** How many of the mission's latest operations are looked at for its launch. */
 const LOOKED_AT = 20;
 
-export function MissionLaunch({ mission, launching }: { mission: string; launching: boolean }) {
+export function LaunchProgress({ mission, launching }: { mission: string; launching: boolean }) {
   const operations = useDomain("/api/v1/operations", { params: { query: { mission, limit: LOOKED_AT } } }, {
     // Read again while it launches, as the mission or its launch operation says.
     refetchInterval: (query) => (launching || query.state.data?.items.some((operation) =>

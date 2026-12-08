@@ -9,7 +9,7 @@ import { BridgeProvider } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
-import type { Mission } from "../missionFiles/draft";
+import type { Mission } from "../missions/draft";
 import { latestOfEach, picksOf } from "./checkpointGrid";
 
 afterEach(cleanup);

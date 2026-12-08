@@ -120,7 +120,7 @@ function DiskUse({ mission }: { mission: string }) {
   );
 }
 
-export function MissionUsage({ mission }: { mission: string }) {
+export function LaunchUsage({ mission }: { mission: string }) {
   return (
     <Stack gap="sm">
       <GpuHours mission={mission} />

@@ -3,7 +3,7 @@
 
 import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { REFRESH_MS } from "./MissionsPage";
+import { REFRESH_MS } from "./LaunchesPage";
 
 type Experiment = Model<"ExperimentState">;
 

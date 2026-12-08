@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 
-import { missionFilters } from "./filters";
+import { launchFilters } from "./filters";
 
 test("the filters are read from an address's search, the rest dropped", () => {
-  expect(missionFilters({ name: " sweep ", since: "7d", live: "1", active: true, all_hosts: "true", other: "x" })).toEqual({
+  expect(launchFilters({ name: " sweep ", since: "7d", live: "1", active: true, all_hosts: "true", other: "x" })).toEqual({
     name: "sweep",
     since: "7d",
     live: true,
@@ -13,5 +13,5 @@ test("the filters are read from an address's search, the rest dropped", () => {
 });
 
 test("a filter given wrong is no filter", () => {
-  expect(missionFilters({ name: "  ", since: "forever", live: "0", active: "yes" })).toEqual({});
+  expect(launchFilters({ name: "  ", since: "forever", live: "0", active: "yes" })).toEqual({});
 });

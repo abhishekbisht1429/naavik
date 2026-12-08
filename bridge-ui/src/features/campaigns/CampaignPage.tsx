@@ -14,7 +14,7 @@ import { Loading } from "../../ui/Loading";
 import { LoadOlder, useRecent } from "../../ui/recent";
 import { useFileTimes } from "../configs/fileTimes";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
-import { Launches } from "../missions/Launches";
+import { Launches } from "../launches/Launches";
 import { nameOf } from "../sessions/sessions";
 import { SessionList } from "../sessions/SessionList";
 import { type Campaign, usedBy } from "./campaigns";

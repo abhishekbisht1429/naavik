@@ -7,7 +7,7 @@ import { at } from "../../ui/format";
 import { LogLines } from "../logs/Log";
 import { describe, foldTimeline, RUN_EVENT_TYPES } from "./timeline";
 
-export function MissionRunEvents({ mission }: { mission: string }) {
+export function LaunchRunEvents({ mission }: { mission: string }) {
   const url = streamUrl("/api/v1/missions/{mission}/events", { path: { mission }, query: { types: RUN_EVENT_TYPES } });
   const events = useStream(url, foldTimeline, []);
   if (events.error && events.error.code !== "not_found") {

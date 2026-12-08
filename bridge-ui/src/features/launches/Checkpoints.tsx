@@ -240,7 +240,7 @@ function Listing({ listed, host, analyseExperiment }: { listed: Listed; host: st
 /** `host`: the hosts file's host the mission was launched with, for the
  * analysis to run on first. */
 /** `analyseExperiment`: listed at once, with that experiment's newest checkpoint picked. */
-export function MissionCheckpoints({ mission, host, analyseExperiment }: {
+export function LaunchCheckpoints({ mission, host, analyseExperiment }: {
   mission: string; host: string | null; analyseExperiment?: string;
 }) {
   const [asked, setAsked] = useState(analyseExperiment !== undefined);

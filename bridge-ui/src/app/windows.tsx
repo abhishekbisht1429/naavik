@@ -14,7 +14,7 @@ import { NewCampaign, SharedComponents } from "../features/campaigns/CampaignsPa
 import { NewComponent } from "../features/components/ComponentsPage";
 import { useComponentsPackage, useProjectCatalog } from "../features/components/projectCatalog";
 import { OperationsTable } from "../features/operations/OperationsPage";
-import { Launches } from "../features/missions/Launches";
+import { Launches } from "../features/launches/Launches";
 import { HostsList } from "../features/hosts/HostsPage";
 import { ProjectSettingsForm } from "../features/settings/SettingsForm";
 import { ActionGlyph, actionIcons } from "../ui/actionIcons";

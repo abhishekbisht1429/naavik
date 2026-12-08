@@ -15,12 +15,12 @@ import { comparisonSearch } from "../features/comparisons/search";
 import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
 import { ExperimentPage } from "../features/experiments/ExperimentPage";
 import { HostPage, HostsPage } from "../features/hosts/HostsPage";
-import { MissionFilePage, MissionFilesPage, NewMissionFilePage } from "../features/missionFiles/MissionFilesPage";
+import { MissionFilePage, MissionFilesPage, NewMissionFilePage } from "../features/missions/MissionFilesPage";
 import { annotationFilters, AnnotationsPage } from "../features/annotations/AnnotationsPage";
-import { type Picks, picksOrNull } from "../features/missionFiles/draft";
-import { missionFilters } from "../features/missions/filters";
-import { MissionPage } from "../features/missions/MissionPage";
-import { MissionsPage } from "../features/missions/MissionsPage";
+import { type Picks, picksOrNull } from "../features/missions/draft";
+import { launchFilters } from "../features/launches/filters";
+import { LaunchPage } from "../features/launches/LaunchPage";
+import { LaunchesPage } from "../features/launches/LaunchesPage";
 import { OperationPage, OperationsPage } from "../features/operations/OperationsPage";
 import { MissionRunDiffPage, RunDiffPage } from "../features/runs/RunDiffPage";
 import { MissionRunPage, RunPage } from "../features/runs/RunPage";
@@ -63,10 +63,10 @@ const campaign = createRoute({
 const missions = createRoute({
   getParentRoute: () => root,
   path: "/missions", staticData: { title: () => "Missions", kind: "missions" },
-  validateSearch: missionFilters,
+  validateSearch: launchFilters,
   component: function Missions() {
     const navigate = missions.useNavigate();
-    return <MissionsPage filters={missions.useSearch()} onFilters={(search) => navigate({ search })} />;
+    return <LaunchesPage filters={missions.useSearch()} onFilters={(search) => navigate({ search })} />;
   },
 });
 
@@ -90,7 +90,7 @@ const mission = createRoute({
   component: function Mission() {
     const { mission: name } = mission.useParams();
     const { setup, analyseExperiment } = mission.useSearch();
-    return <MissionPage key={name} mission={name} openSetup={setup} analyseExperiment={analyseExperiment} />;
+    return <LaunchPage key={name} mission={name} openSetup={setup} analyseExperiment={analyseExperiment} />;
   },
 });
 

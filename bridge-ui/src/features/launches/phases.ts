@@ -37,7 +37,7 @@ function launchPhase(mission: Model<"Mission">): PhaseStatus {
   return unknown;
 }
 
-export function missionPhases(data: Model<"MissionStatus">) {
+export function launchPhases(data: Model<"MissionStatus">) {
   const launch = launchPhase(data.mission);
   const summarize = (rows: Row[], setup: boolean): PhaseStatus => {
     if (rows.some(isRunning)) return running;

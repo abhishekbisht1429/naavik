@@ -14,21 +14,21 @@ import { ago } from "../../ui/format";
 import { AnchorLink, ButtonLink } from "../../ui/links";
 import { comparisonSearch } from "../comparisons/search";
 import { AnnotationBar, StarToggle, TagBadges } from "../annotations/Annotations";
-import { MissionChain } from "./Chain";
-import { MissionCheckpoints } from "./Checkpoints";
+import { LaunchChain } from "./Chain";
+import { LaunchCheckpoints } from "./Checkpoints";
 import { ExtendForm } from "./Extend";
 import { Output } from "../experiments/stages";
-import { MissionLaunch } from "./Launch";
-import { MissionFailures } from "./Failures";
-import { MissionRunEvents } from "./RunEvents";
-import { MissionTimeline } from "./MissionTimeline";
+import { LaunchProgress } from "./Launch";
+import { LaunchFailures } from "./Failures";
+import { LaunchRunEvents } from "./RunEvents";
+import { LaunchTimeline } from "./LaunchTimeline";
 import { SetupPipeline } from "./SetupPipeline";
 import { NotifyToggle } from "./notifications";
-import { MissionUsage } from "./Usage";
+import { LaunchUsage } from "./Usage";
 import { OperationAction } from "../operations/OperationAction";
 import { OperationsTable } from "../operations/OperationsPage";
 import { StateBadge } from "../../ui/StateBadge";
-import { hasExperimentError, missionPhases, phaseTitles, type Phase, type PhaseStatus } from "./phases";
+import { hasExperimentError, launchPhases, phaseTitles, type Phase, type PhaseStatus } from "./phases";
 import { isActive, isRunning, launching, useMissionStatus } from "./status";
 
 type Experiment = Model<"ExperimentState">;
@@ -182,7 +182,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
 }) {
   const content = useRef<HTMLDivElement>(null);
   const [annotations, setAnnotations] = useState(false);
-  const phases = missionPhases(data);
+  const phases = launchPhases(data);
   const active = launching(data.mission) || [...data.steps, ...data.experiments].some(isActive);
   const goTo = (phase: Phase) => {
     const section = content.current?.querySelector<HTMLElement>(`[data-mission-phase="${phase}"]`);
@@ -238,7 +238,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
           </Group>
         </Box>
       </Stack>
-      <MissionTimeline phases={phases} goTo={goTo} />
+      <LaunchTimeline phases={phases} goTo={goTo} />
       <MissionPhase phase="launch" status={phases.launch}>
         {data.mission.launch_notice && (
           <Alert color="orange"
@@ -256,7 +256,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
             {warning}
           </Text>
         ))}
-        <MissionLaunch mission={mission} launching={launching(data.mission)} />
+        <LaunchProgress mission={mission} launching={launching(data.mission)} />
       </MissionPhase>
       <MissionPhase phase="setup" status={phases.setup}>
         {data.steps.length > 0
@@ -267,16 +267,16 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
       <MissionPhase phase="run" status={phases.run}>
         <Text size="sm" c="dimmed">{counts}</Text>
         <DataTable rows={data.experiments} columns={experimentColumns(mission)} rowKey={(row) => row.name} label="Experiments" />
-        <MissionRunEvents mission={mission} />
-        {data.experiments.some(hasExperimentError) && <MissionFailures mission={mission} />}
+        <LaunchRunEvents mission={mission} />
+        {data.experiments.some(hasExperimentError) && <LaunchFailures mission={mission} />}
       </MissionPhase>
       <Accordion multiple variant="separated" transitionDuration={0} defaultValue={analyseExperiment ? ["Checkpoints"] : []}>
-        <MissionSection title="Usage"><MissionUsage mission={mission} /></MissionSection>
+        <MissionSection title="Usage"><LaunchUsage mission={mission} /></MissionSection>
         <MissionSection title="Checkpoints">
-          <MissionCheckpoints mission={mission} host={data.mission.launched_with_host} analyseExperiment={analyseExperiment} />
+          <LaunchCheckpoints mission={mission} host={data.mission.launched_with_host} analyseExperiment={analyseExperiment} />
         </MissionSection>
         <MissionSection title="Action history"><OperationsTable mission={mission} /></MissionSection>
-        <MissionChain mission={mission} />
+        <LaunchChain mission={mission} />
       </Accordion>
       <Modal opened={annotations} onClose={() => setAnnotations(false)} title="Mission annotations"
         closeButtonProps={{ "aria-label": "Close mission annotations" }}>
@@ -306,7 +306,7 @@ function useSlow(pending: boolean, ms: number): boolean {
 /** A mission's page. When its host is slow to answer (a transfer keeps it
  * busy) or cannot, its launch shows as this machine knows it. */
 /** `analyseExperiment`: open its Checkpoints with that experiment's newest picked. */
-export function MissionPage({ mission, openSetup, analyseExperiment }: { mission: string; openSetup?: string; analyseExperiment?: string }) {
+export function LaunchPage({ mission, openSetup, analyseExperiment }: { mission: string; openSetup?: string; analyseExperiment?: string }) {
   const status = useMissionStatus(mission, true);
   const slow = useSlow(status.data === undefined && !status.error, HOST_SLOW_MS);
   if (status.data !== undefined) return <MissionDetail mission={mission} data={status.data} openSetup={openSetup} analyseExperiment={analyseExperiment} />;
@@ -325,7 +325,7 @@ export function MissionPage({ mission, openSetup, analyseExperiment }: { mission
           </Group>
         )}
       <MissionPhase phase="launch" status={READING_THE_HOST}>
-        <MissionLaunch mission={mission} launching={false} />
+        <LaunchProgress mission={mission} launching={false} />
       </MissionPhase>
     </Stack>
   );

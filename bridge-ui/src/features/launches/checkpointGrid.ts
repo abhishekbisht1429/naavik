@@ -8,7 +8,7 @@
  * iterations. */
 
 import type { Model } from "../../api/models";
-import { addressLabel, type MissionAddress, type Picks, valueText } from "../missionFiles/draft";
+import { addressLabel, type MissionAddress, type Picks, valueText } from "../missions/draft";
 
 export type Listed = Model<"MissionCheckpointsView">;
 type Checkpoint = Model<"CheckpointView">;

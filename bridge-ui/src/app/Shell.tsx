@@ -7,7 +7,7 @@ import { Group, Stack, Text, Title } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
 
 import { useDomain } from "../api/hooks";
-import { MissionWatches } from "../features/missions/notifications";
+import { LaunchWatches } from "../features/launches/notifications";
 import { AppearanceMenu } from "../ui/appearance";
 import { ErrorPanel } from "../ui/ErrorPanel";
 import { AnchorLink } from "../ui/links";
@@ -70,7 +70,7 @@ export function Shell() {
   return (
     <ToolWindowFrame windows={TOOL_WINDOWS} header={<TopBar repository={meta.data?.repository} version={meta.data?.naavik_version} />}>
       <PageTabs />
-      <MissionWatches />
+      <LaunchWatches />
     </ToolWindowFrame>
   );
 }

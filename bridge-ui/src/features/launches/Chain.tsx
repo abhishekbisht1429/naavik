@@ -20,7 +20,7 @@ function waitedFor(jobs: number): string {
   return jobs === 0 ? "(they had ended when it was launched)" : `(launched waiting for ${jobs} of their jobs)`;
 }
 
-export function MissionChain({ mission }: { mission: string }) {
+export function LaunchChain({ mission }: { mission: string }) {
   const chain = useDomain("/api/v1/missions/{mission}/chain", {
     params: { path: { mission } },
   });

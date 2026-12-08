@@ -8,7 +8,7 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago, at } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { StateBadge, stateLabel } from "../../ui/StateBadge";
-import { REFRESH_MS } from "./MissionsPage";
+import { REFRESH_MS } from "./LaunchesPage";
 
 /** How often the launches' states are asked of their hosts: when one is
  * queued or running, and otherwise. */

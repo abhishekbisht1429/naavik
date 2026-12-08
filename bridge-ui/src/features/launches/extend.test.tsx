@@ -9,7 +9,7 @@ import { BridgeProvider } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
-import { afterOf, withAfter } from "../missionFiles/draft";
+import { afterOf, withAfter } from "../missions/draft";
 import { resultLines } from "../operations/describe";
 import { overrideLines } from "./Extend";
 

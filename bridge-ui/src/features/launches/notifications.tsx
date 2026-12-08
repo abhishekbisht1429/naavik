@@ -99,7 +99,7 @@ function Watch({ mission }: { mission: string }) {
 
 /** Watches every mission watched in this browser (mounted once, in the
  * frame of every page). */
-export function MissionWatches() {
+export function LaunchWatches() {
   return (
     <>
       {useWatchedMissions().map((mission) => (

@@ -11,7 +11,7 @@ import { useState } from "react";
 import { useDomain } from "../../api/hooks";
 import { ButtonLink } from "../../ui/links";
 import { sessionFileChoices } from "../configs/sessionFiles";
-import type { Picks } from "../missionFiles/draft";
+import type { Picks } from "../missions/draft";
 
 /** How many checkpoints `picks` names. */
 export function pickedCount(picks: Picks): number {

@@ -13,7 +13,7 @@ import { ago, at } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
 import { StarToggle, TagBadges } from "../annotations/Annotations";
-import { AGES, type MissionFilters } from "./filters";
+import { AGES, type LaunchFilters } from "./filters";
 
 export const REFRESH_MS = 10_000;
 
@@ -48,7 +48,7 @@ const columns = [
   }),
 ];
 
-export function MissionsPage({ filters, onFilters }: { filters: MissionFilters; onFilters: (next: MissionFilters) => void }) {
+export function LaunchesPage({ filters, onFilters }: { filters: LaunchFilters; onFilters: (next: LaunchFilters) => void }) {
   const [name, setName] = useState(filters.name ?? "");
   const missions = usePaged("/api/v1/missions", { params: { query: filters } }, { refetchInterval: REFRESH_MS });
   // Shown apart unless the list itself is only the active ones.
