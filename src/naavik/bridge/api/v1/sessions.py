@@ -580,14 +580,59 @@ def save_shared_component_edit(body: SharedComponentEditRequest, request: Reques
     return Saved(path=_shown(str(path), root), sha256=replace_file(str(path), plan.text, plan.sha256))
 
 
+class NewSessionPlanView(ApiModel):
+    """Whether a new session file can be written (`new_files.NewSessionPlan`):
+    where it goes, and each problem on the field it is about (`name`,
+    `campaign`, `session_type`, `session_config.<field>`) or on none."""
+
+    path: str | None
+    field_problems: dict[str, list[str]]
+    problems: list[str]
+    saveable: bool
+
+
+def _package_check(root):
+    """Why the repository's code cannot import a components package (its
+    catalog cannot be read: `isolated_project.read_catalog`), or None."""
+    from naavik.components.catalog import SESSION_TYPES
+    from naavik.components.isolated_project import CatalogError, read_catalog
+
+    def check(session_type: str, package: str) -> str | None:
+        try:
+            read_catalog(root, session_type=session_type if session_type in SESSION_TYPES else "training",
+                         components_package=package)
+        except CatalogError as error:
+            return str(error)
+        return None
+
+    return check
+
+
+@router.post("/sessions/new/check", response_model=NewSessionPlanView)
+def check_new_session(body: NewSession, request: Request) -> Any:
+    """Whether the new session file would be written, and if not why, on
+    each field (`new_files.plan_new_session`); nothing is written."""
+    from naavik.config_files.new_files import plan_new_session
+
+    root = _root(request)
+    plan = plan_new_session(root, body.name, body.session_config, session_type=body.session_type,
+                            campaign=body.campaign, check_package=_package_check(root))
+    return NewSessionPlanView(
+        path=None if plan.path is None else _shown(str(plan.path), root),
+        field_problems={field: list(messages) for field, messages in plan.field_problems.items()},
+        problems=list(plan.problems), saveable=plan.saveable)
+
+
 @router.post("/sessions/new", response_model=Saved, status_code=201)
 def new_session(body: NewSession, request: Request) -> Any:
     """Write a new session file in its campaign
-    (`new_files.new_session_file`; never over an existing file, never one
-    the editor may not write)."""
+    (`new_files.new_session_file`; refused, on each field, for what
+    `check_new_session` finds; never over an existing file, never one the
+    editor may not write)."""
     from naavik.config_files.new_files import new_session_file
 
     root = _root(request)
     written = new_session_file(root, body.name, body.session_config, session_type=body.session_type,
-                               campaign=body.campaign, may_write=lambda file: writable_path(file, root))
+                               campaign=body.campaign, check_package=_package_check(root),
+                               may_write=lambda file: writable_path(file, root))
     return Saved(path=_shown(written.path, root), sha256=written.sha256)

@@ -88,6 +88,15 @@ function repository(files: ConfigFile[]) {
       return json({ required: ["components_package", "rng_seed", "sessions_dir"], optional: { device: "cpu" }, run_length: ["max_iterations", "epochs"] });
     if (url.pathname === "/api/v1/configs/configs/sessions/vit/tiny.yaml")
       return json({ path: "configs/sessions/vit/tiny.yaml", sha256: "a", text: "", sources: [], session: { kind: "mapping", entries: [] }, components: [], problems: [] });
+    if (url.pathname === "/api/v1/sessions/new/check" && sent.method === "POST") {
+      const body = sent.body as { name: string; session_config: { components_package: string } };
+      const fieldProblems: Record<string, string[]> = {};
+      if (body.name === "taken") fieldProblems.name = ["configs/sessions/taken.yaml already exists; a new session never replaces a file"];
+      if (body.session_config.components_package === "missing.pkg")
+        fieldProblems["session_config.components_package"] = ["cannot import the components package missing.pkg: No module named 'missing'"];
+      const saveable = Object.keys(fieldProblems).length === 0;
+      return json({ path: saveable ? `configs/sessions/${body.name}.yaml` : null, field_problems: fieldProblems, problems: [], saveable });
+    }
     if (url.pathname === "/api/v1/sessions/new" && sent.method === "POST") {
       const body = sent.body as { name: string; session_type: string };
       if (body.name === "taken")
@@ -139,9 +148,12 @@ test("New session writes one in the campaign, and opens it", async () => {
   // How long it runs is required: in iterations (or epochs), as the bridge describes it.
   expect(create.hasAttribute("disabled")).toBe(true);
   fireEvent.change(await within(dialog).findByLabelText("Iterations"), { target: { value: "50" } });
-  fireEvent.click(create);
-  expect(await within(dialog).findByText("Session not created")).toBeTruthy();
+  // Checked before anything is written: the name is taken, said on the name, and Create waits.
+  expect(await within(dialog).findByText(/taken.yaml already exists/)).toBeTruthy();
+  expect(create.hasAttribute("disabled")).toBe(true);
   fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "vit/tiny" } });
+  await waitFor(() => expect(create.hasAttribute("disabled")).toBe(false));
+  expect(within(dialog).queryByText(/already exists/)).toBeNull();
   fireEvent.click(create);
   await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/configs/sessions/vit/tiny.yaml"));
   const posted = sent.filter((item) => item.url.pathname === "/api/v1/sessions/new").at(-1)!;
@@ -153,6 +165,21 @@ test("New session writes one in the campaign, and opens it", async () => {
   });
 });
 
+test("New session with a components package the project cannot import says so on that field, writing nothing", async () => {
+  const { sent } = renderAt("/campaigns/vit", repository(FILES));
+  const window = await openSessions();
+  fireEvent.click(within(window).getByRole("button", { name: "New session" }));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "vit/tiny" } });
+  fireEvent.change(within(dialog).getByLabelText("Components package"), { target: { value: "missing.pkg" } });
+  fireEvent.change(await within(dialog).findByLabelText("Iterations"), { target: { value: "50" } });
+  const field = within(dialog).getByLabelText("Components package");
+  expect(await within(dialog).findByText(/cannot import the components package missing.pkg/)).toBeTruthy();
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(within(dialog).getByRole("button", { name: "Create" }).hasAttribute("disabled")).toBe(true);
+  expect(sent.some((item) => item.url.pathname === "/api/v1/sessions/new")).toBe(false);
+});
+
 test("New session runs for a number of epochs instead, when asked", async () => {
   const { router, sent } = renderAt("/campaigns/vit", repository(FILES));
   const window = await openSessions();
@@ -162,7 +189,9 @@ test("New session runs for a number of epochs instead, when asked", async () => 
   fireEvent.change(within(dialog).getByLabelText("Components package"), { target: { value: "project.components" } });
   fireEvent.click(await within(dialog).findByRole("radio", { name: "by epochs" }));
   fireEvent.change(within(dialog).getByLabelText("Epochs"), { target: { value: "3" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+  const create = within(dialog).getByRole("button", { name: "Create" });
+  await waitFor(() => expect(create.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(create);
   await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/configs/sessions/vit/tiny.yaml"));
   const posted = sent.filter((item) => item.url.pathname === "/api/v1/sessions/new").at(-1)!;
   expect(posted.body).toEqual({

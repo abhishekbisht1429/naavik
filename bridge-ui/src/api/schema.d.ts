@@ -1321,6 +1321,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/new/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check New Session
+         * @description Whether the new session file would be written, and if not why, on
+         *     each field (`new_files.plan_new_session`); nothing is written.
+         */
+        post: operations["check_new_session_api_v1_sessions_new_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/new": {
         parameters: {
             query?: never;
@@ -1333,8 +1354,9 @@ export interface paths {
         /**
          * New Session
          * @description Write a new session file in its campaign
-         *     (`new_files.new_session_file`; never over an existing file, never one
-         *     the editor may not write).
+         *     (`new_files.new_session_file`; refused, on each field, for what
+         *     `check_new_session` finds; never over an existing file, never one the
+         *     editor may not write).
          */
         post: operations["new_session_api_v1_sessions_new_post"];
         delete?: never;
@@ -4109,6 +4131,24 @@ export interface components {
             };
             /** Campaign */
             campaign?: string | null;
+        };
+        /**
+         * NewSessionPlanView
+         * @description Whether a new session file can be written (`new_files.NewSessionPlan`):
+         *     where it goes, and each problem on the field it is about (`name`,
+         *     `campaign`, `session_type`, `session_config.<field>`) or on none.
+         */
+        NewSessionPlanView: {
+            /** Path */
+            path: string | null;
+            /** Field Problems */
+            field_problems: {
+                [key: string]: string[];
+            };
+            /** Problems */
+            problems: string[];
+            /** Saveable */
+            saveable: boolean;
         };
         /**
          * NewSharedComponent
@@ -7657,6 +7697,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Saved"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    check_new_session_api_v1_sessions_new_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSession"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewSessionPlanView"];
                 };
             };
             /** @description an error, in the one shape */

@@ -3838,13 +3838,55 @@
         }
       }
     },
+    "/api/v1/sessions/new/check": {
+      "post": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Check New Session",
+        "description": "Whether the new session file would be written, and if not why, on\neach field (`new_files.plan_new_session`); nothing is written.",
+        "operationId": "check_new_session_api_v1_sessions_new_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSession"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewSessionPlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sessions/new": {
       "post": {
         "tags": [
           "sessions"
         ],
         "summary": "New Session",
-        "description": "Write a new session file in its campaign\n(`new_files.new_session_file`; never over an existing file, never one\nthe editor may not write).",
+        "description": "Write a new session file in its campaign\n(`new_files.new_session_file`; refused, on each field, for what\n`check_new_session` finds; never over an existing file, never one the\neditor may not write).",
         "operationId": "new_session_api_v1_sessions_new_post",
         "requestBody": {
           "content": {
@@ -11094,6 +11136,51 @@
         ],
         "title": "NewSession",
         "description": "A new session file: `<campaign>/sessions/<name>.yaml` (`name` may\nhold folders), with its `session_type` and `session_config`; `campaign`\nNone: the default campaign (made when first used)."
+      },
+      "NewSessionPlanView": {
+        "properties": {
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "field_problems": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Field Problems"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          },
+          "saveable": {
+            "type": "boolean",
+            "title": "Saveable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "field_problems",
+          "problems",
+          "saveable"
+        ],
+        "title": "NewSessionPlanView",
+        "description": "Whether a new session file can be written (`new_files.NewSessionPlan`):\nwhere it goes, and each problem on the field it is about (`name`,\n`campaign`, `session_type`, `session_config.<field>`) or on none."
       },
       "NewSharedComponent": {
         "properties": {

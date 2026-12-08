@@ -221,12 +221,9 @@ def _too_long(what: str, repository: Path, timeout: float) -> str:
 
 def _ask_in_process(repository: Path, given: str, timeout: float, what: str,
                     failed: type[ProjectCodeError], too_long: type[ProjectCodeTimeout]) -> dict:
-    import naavik
+    from naavik.component_services.processes import project_environment
 
-    framework = os.path.dirname(os.path.dirname(naavik.__file__))
-    # It reads the repository and writes nothing there (no `__pycache__`).
-    environment = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": os.pathsep.join(
-        filter(None, [framework, os.environ.get("PYTHONPATH")]))}
+    environment = project_environment(repository)
     with tempfile.TemporaryDirectory(prefix="naavik-project-") as folder:
         question, answer = Path(folder) / "input.json", Path(folder) / "output.json"
         question.write_text(given)

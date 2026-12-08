@@ -82,45 +82,67 @@ def normalize_session_type(session_type: str) -> str:
     return normalized
 
 
-def normalize_session_config(config: Mapping[str, Any]) -> dict[str, Any]:
-    if not isinstance(config, Mapping):
-        raise TypeError("'session_config' must be a mapping")
+@dataclass(frozen=True)
+class SessionConfigProblem:
+    """Why a `session_config` would be refused: its message, the fields it
+    is about (none: the mapping itself), and the error building raises."""
 
+    message: str
+    fields: tuple[str, ...] = ()
+    error_type: type[Exception] = ValueError
+
+
+def session_config_problems(config: Any) -> list[SessionConfigProblem]:
+    """Every reason building a session would refuse `config` as its
+    `session_config` (none: it is accepted), in the order
+    `normalize_session_config` meets them: a field missing or unknown, then
+    each given field's value."""
+    if not isinstance(config, Mapping):
+        return [SessionConfigProblem("'session_config' must be a mapping", (), TypeError)]
+    problems = []
     missing = sorted(_REQUIRED_SESSION_CONFIG_FIELDS - config.keys())
     if missing:
-        raise ValueError(
-            "Missing required session_config fields: " + ", ".join(missing)
-        )
+        problems.append(SessionConfigProblem(
+            "Missing required session_config fields: " + ", ".join(missing), tuple(missing)))
     unknown = sorted(config.keys() - _SESSION_CONFIG_FIELDS)
     if unknown:
-        raise ValueError(
-            "Unknown session_config fields: " + ", ".join(unknown)
-        )
+        problems.append(SessionConfigProblem(
+            "Unknown session_config fields: " + ", ".join(unknown), tuple(unknown)))
 
+    given = {**_OPTIONAL_SESSION_CONFIG_DEFAULTS, **config}
+    if "rng_seed" in given:
+        rng_seed = given["rng_seed"]
+        if not isinstance(rng_seed, int) or isinstance(rng_seed, bool):
+            problems.append(SessionConfigProblem(
+                "session_config.rng_seed must be an integer", ("rng_seed",), TypeError))
+    try:
+        field = run_length_field(given)
+    except ValueError as error:
+        problems.append(SessionConfigProblem(
+            str(error), tuple(name for name in RUN_LENGTH_FIELDS if name in given) or RUN_LENGTH_FIELDS))
+    else:
+        length = given[field]
+        if not isinstance(length, int) or isinstance(length, bool) or length < 0:
+            problems.append(SessionConfigProblem(
+                f"session_config.{field} must be a non-negative integer", (field,)))
+    for name in ("sessions_dir", "components_package", "device"):
+        if name in given and (not isinstance(given[name], str) or not given[name]):
+            problems.append(SessionConfigProblem(f"session_config.{name} must be a non-empty string", (name,)))
+    if not isinstance(given["show_execution_graph"], bool):
+        problems.append(SessionConfigProblem(
+            "session_config.show_execution_graph must be a boolean", ("show_execution_graph",), TypeError))
+    return problems
+
+
+def normalize_session_config(config: Mapping[str, Any]) -> dict[str, Any]:
+    """`config` (a `session_config`) with the defaults of the fields it
+    leaves out; raises the first of its `session_config_problems`."""
+    problems = session_config_problems(config)
+    if problems:
+        raise problems[0].error_type(problems[0].message)
     normalized = dict(config)
     for name, default in _OPTIONAL_SESSION_CONFIG_DEFAULTS.items():
         normalized.setdefault(name, default)
-
-    rng_seed = normalized["rng_seed"]
-    if not isinstance(rng_seed, int) or isinstance(rng_seed, bool):
-        raise TypeError("session_config.rng_seed must be an integer")
-    field = run_length_field(normalized)
-    length = normalized[field]
-    if (
-            not isinstance(length, int)
-            or isinstance(length, bool)
-            or length < 0
-    ):
-        raise ValueError(
-            f"session_config.{field} must be a non-negative integer"
-        )
-    for name in ("sessions_dir", "components_package", "device"):
-        value = normalized[name]
-        if not isinstance(value, str) or not value:
-            raise ValueError(f"session_config.{name} must be a non-empty string")
-    if not isinstance(normalized["show_execution_graph"], bool):
-        raise TypeError("session_config.show_execution_graph must be a boolean")
-
     return normalized
 
 

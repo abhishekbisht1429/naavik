@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from naavik.config_files.loading import ConfigSource
@@ -17,19 +18,44 @@ from naavik.config_files.loading import ConfigSource
 from naavik.launcher.config.schema import Layout
 
 
-def project_layout(root: str | os.PathLike) -> Layout:
-    """The layout of the project whose repository holds `root`: its project
-    file's `layout`, the documented defaults without one (or without a
-    project file). Raises what reading the project file raises."""
+def _project(root: str | os.PathLike):
+    """(the repository holding `root`, its project file read; None without
+    one). Raises what reading the project file raises."""
     import yaml
 
     from naavik.launcher.config.schema import PROJECT_FILE, parse_project
     from naavik.launcher.ports.repository import GitRepository
 
-    project_file = Path(GitRepository(root).root) / PROJECT_FILE
+    repository = Path(GitRepository(root).root)
+    project_file = repository / PROJECT_FILE
     if not project_file.is_file():
-        return Layout()
-    return parse_project(yaml.safe_load(project_file.read_text(encoding="utf-8")), PROJECT_FILE).layout
+        return repository, None
+    return repository, parse_project(yaml.safe_load(project_file.read_text(encoding="utf-8")), PROJECT_FILE)
+
+
+def project_layout(root: str | os.PathLike) -> Layout:
+    """The layout of the project whose repository holds `root`: its project
+    file's `layout`, the documented defaults without one (or without a
+    project file). Raises what reading the project file raises."""
+    _, project = _project(root)
+    return Layout() if project is None else project.layout
+
+
+def project_python_paths(root: str | os.PathLike) -> tuple[Path, ...]:
+    """The folders a launch puts on PYTHONPATH for the project whose
+    repository holds `root` (its project file's `code.python_paths`), as
+    absolute paths; none without a project file, or for paths a launch
+    refuses (outside the repository). Raises what reading the project file
+    raises."""
+    import posixpath
+
+    repository, project = _project(root)
+    code = project.mission_file_keys.get("code") if project is not None else None
+    paths = code.get("python_paths") if isinstance(code, Mapping) else None
+    # Only relative paths inside the repository: a launch refuses the others, saying why.
+    inside = [posixpath.normpath(path) for path in paths or () if isinstance(path, str) and path
+              and not posixpath.isabs(path) and ".." not in posixpath.normpath(path).split("/")]
+    return tuple(repository / path for path in inside)
 
 
 def new_campaign(root: str | os.PathLike, name: str, description: str = "", *,
@@ -125,33 +151,109 @@ def _in_campaign(repository: Path, campaign: str, folder: str, name: str, what: 
     return target, first
 
 
+@dataclass(frozen=True)
+class NewSessionPlan:
+    """What writing a new session file would do (`plan_new_session`):
+    where it goes (`path`; None while the campaign or name gives no place)
+    and why it would be refused, each problem on the field it is about
+    (`field_problems`: `campaign`, `name`, `session_type`,
+    `session_config.<field>`) or on none (`problems`). Nothing is written."""
+
+    path: Path | None
+    field_problems: Mapping[str, tuple[str, ...]]
+    problems: tuple[str, ...] = ()
+
+    @property
+    def saveable(self) -> bool:
+        return not self.field_problems and not self.problems
+
+
+def plan_new_session(root: str | os.PathLike, name: str, session_config: Mapping, *,
+                     session_type: str | None = None, campaign: str | None = None,
+                     check_package: Callable[[str, str], str | None] | None = None) -> NewSessionPlan:
+    """Whether a new session file `name` of `campaign` (None: the default)
+    can be written as `new_session_file` would write it, and if not, why,
+    on each field. `check_package(session_type, components_package)` says
+    why the project's code cannot import the components package (None: it
+    can); asked only once every field typed in is valid."""
+    from naavik.config_files.campaigns import DEFAULT_CAMPAIGN, SESSIONS_FOLDER
+    from naavik.launcher.errors import PlanError
+    from naavik.launcher.ports.repository import GitRepository
+    from naavik.session.config import TRAINING_SESSION_TYPE, normalize_session_type, session_config_problems
+    from naavik.session.registry import registered_session_types
+
+    fields: dict[str, list[str]] = {}
+
+    def refused(field: str, message: str) -> None:
+        fields.setdefault(field, []).append(message)
+
+    def said(error: PlanError) -> str:
+        return "; ".join(str(problem) for problem in error.problems)
+
+    try:
+        kind = normalize_session_type(session_type or TRAINING_SESSION_TYPE)
+    except (TypeError, ValueError) as error:
+        kind = None
+        refused("session_type", str(error))
+    if kind is not None and kind not in registered_session_types():
+        refused("session_type", f"session_type {kind!r} is not registered; registered: "
+                                f"{', '.join(registered_session_types())}")
+    problems: list[str] = []
+    for problem in session_config_problems(session_config):
+        if problem.fields:
+            for field in problem.fields:
+                refused(f"session_config.{field}", problem.message)
+        else:
+            problems.append(f"session_config: {problem.message}")
+
+    repository = Path(GitRepository(root).root)
+    target = None
+    try:
+        campaign_files_to_write(repository, campaign or DEFAULT_CAMPAIGN)
+    except PlanError as error:
+        refused("campaign", said(error))
+    else:
+        try:
+            target, _ = _in_campaign(repository, campaign or DEFAULT_CAMPAIGN, SESSIONS_FOLDER, name, "session")
+        except PlanError as error:
+            refused("name", said(error))
+
+    package = session_config.get("components_package") if isinstance(session_config, Mapping) else None
+    if check_package is not None and not fields and not problems and kind is not None:
+        if (problem := check_package(kind, package)) is not None:
+            refused("session_config.components_package", problem)
+    return NewSessionPlan(target, {field: tuple(messages) for field, messages in fields.items()}, tuple(problems))
+
+
 def new_session_file(root: str | os.PathLike, name: str, session_config: Mapping, *,
                      session_type: str | None = None, campaign: str | None = None,
+                     check_package: Callable[[str, str], str | None] | None = None,
                      may_write: Callable[[str], None] | None = None) -> ConfigSource:
     """Write a new session file in a campaign's `sessions/` folder:
     `<name>.yaml` (`name` may hold folders, `vit/base`), holding the
     `session_type` (unless training) and `session_config`. `campaign`:
     its campaign (None: the default one, made when first used). Refused
-    (PlanError), writing nothing, for a name leaving the folder, a
+    (PlanError, each problem located at its field), writing nothing, for
+    whatever `plan_new_session` finds: a name leaving the folder, a
     campaign that does not exist, an unregistered session type, a
-    `session_config` the session would refuse (`normalize_session_config`),
-    or an existing file. `may_write(file)` raises for a file the caller
-    may not write (asked for every file before any is written). Returns the
-    session file written, with its content's hash."""
+    `session_config` the session would refuse, an existing file, or a
+    components package `check_package` says cannot be imported.
+    `may_write(file)` raises for a file the caller may not write (asked for
+    every file before any is written). Returns the session file written,
+    with its content's hash."""
     from naavik.config_files.campaigns import DEFAULT_CAMPAIGN, SESSIONS_FOLDER
-    from naavik.launcher.errors import PlanError, Problem
+    from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
     from naavik.launcher.ports.repository import GitRepository
-    from naavik.session.config import TRAINING_SESSION_TYPE, normalize_session_config, normalize_session_type
-    from naavik.session.registry import registered_session_types
+    from naavik.session.config import TRAINING_SESSION_TYPE, normalize_session_type
 
+    plan = plan_new_session(root, name, session_config, session_type=session_type, campaign=campaign,
+                            check_package=check_package)
+    if not plan.saveable:
+        raise PlanError([
+            *(Problem(message, ProblemKind.INVALID_VALUE, Location(path=tuple(field.split("."))))
+              for field, messages in plan.field_problems.items() for message in messages),
+            *(Problem(message) for message in plan.problems)])
     kind = normalize_session_type(session_type or TRAINING_SESSION_TYPE)
-    if kind not in registered_session_types():
-        raise PlanError([Problem(f"session_type {kind!r} is not registered; registered: "
-                                 f"{', '.join(registered_session_types())}")])
-    try:
-        normalize_session_config(session_config)        # what building would refuse
-    except (TypeError, ValueError) as error:
-        raise PlanError([Problem(f"session_config: {error}")]) from None
     repository = Path(GitRepository(root).root)
     target, first = _in_campaign(repository, campaign or DEFAULT_CAMPAIGN, SESSIONS_FOLDER, name, "session")
     content = ({} if kind == TRAINING_SESSION_TYPE else {"session_type": kind}) | {
