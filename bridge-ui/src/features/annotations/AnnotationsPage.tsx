@@ -36,13 +36,13 @@ function TargetLink({ item }: { item: Annotated }) {
   }
   if (mission && experiment) {
     return (
-      <AnchorLink to="/missions/$mission/experiments/$" params={{ mission, _splat: experiment }} ff="monospace" size="sm">
+      <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: mission, _splat: experiment }} ff="monospace" size="sm">
         {mission} {experiment}
       </AnchorLink>
     );
   }
   return (
-    <AnchorLink to="/missions/$mission" params={{ mission: mission ?? "" }} ff="monospace" size="sm">
+    <AnchorLink to="/launches/$launch" params={{ launch: mission ?? "" }} ff="monospace" size="sm">
       {mission}
     </AnchorLink>
   );

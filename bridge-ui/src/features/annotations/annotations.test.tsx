@@ -68,7 +68,7 @@ test("what is starred and tagged is listed, filtered by the bridge, each linking
   const table = await screen.findByRole("table", { name: "Annotated" });
   await waitFor(() => expect(within(table).getAllByRole("row").length).toBe(4));
   expect(within(table).getByRole("link", { name: `${MISSION} run/seeds/001` }).getAttribute("href")).toBe(
-    `/missions/${MISSION}/experiments/run/seeds/001`,
+    `/launches/${MISSION}/experiments/run/seeds/001`,
   );
   expect(within(table).getByRole("link", { name: RUN }).getAttribute("href")).toBe(`/runs/${RUN}`);
   expect(within(table).getByText("lr too high")).toBeTruthy();
@@ -92,7 +92,7 @@ test("filters in the address are read strictly", () => {
 });
 
 function missionPage(store: (url: URL, sent: Sent) => Response | undefined, failures: Model<"MissionFailuresView">) {
-  return renderAt(`/missions/${MISSION}`, (url, sent) => {
+  return renderAt(`/launches/${MISSION}`, (url, sent) => {
     if (url.pathname === `/api/v1/missions/${MISSION}`) {
       return json({
         warnings: [],

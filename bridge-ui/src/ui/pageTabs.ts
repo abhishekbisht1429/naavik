@@ -15,7 +15,7 @@ export interface PageTabState {
 }
 
 /** Where a tab goes when every tab is closed. */
-export const HOME = "/missions";
+export const HOME = "/launches";
 
 const KEY = "naavik.page-tabs.v1";
 

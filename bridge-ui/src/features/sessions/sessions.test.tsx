@@ -122,7 +122,7 @@ test("a campaign's Sessions lists each type's sessions, opens one, or starts a m
   expect(within(list).getByText("no session matches")).toBeTruthy();
   fireEvent.change(within(window).getByLabelText("Filter sessions"), { target: { value: "" } });
   fireEvent.click(within(list).getByRole("link", { name: "New mission from configs/probe.yaml" }));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/mission-files/new"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
   expect(router.state.location.search).toEqual({ from: "configs/probe.yaml" });
 });
 

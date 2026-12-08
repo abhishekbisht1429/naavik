@@ -23,7 +23,7 @@ const columns = [
   column.accessor("mission", {
     header: "Mission",
     cell: (cell) => (
-      <AnchorLink to="/missions/$mission" params={{ mission: cell.getValue() }} ff="monospace" size="sm">
+      <AnchorLink to="/launches/$launch" params={{ launch: cell.getValue() }} ff="monospace" size="sm">
         {cell.getValue()}
       </AnchorLink>
     ),
@@ -61,7 +61,7 @@ export function LaunchesPage({ filters, onFilters }: { filters: LaunchFilters; o
 
   return (
     <Stack>
-      <Title order={3}>Missions</Title>
+      <Title order={3}>Launches</Title>
       <Group align="end">
         <TextInput
           label="Mission"
@@ -123,8 +123,8 @@ export function LaunchesPage({ filters, onFilters }: { filters: LaunchFilters; o
           rows={missions.items}
           columns={columns}
           rowKey={(mission) => mission.mission}
-          label="Missions"
-          empty={missions.isPending ? "reading the missions…" : "no mission matches"}
+          label="Launches"
+          empty={missions.isPending ? "reading the launches…" : "no launch matches"}
         />
       )}
       {missions.hasNextPage && (

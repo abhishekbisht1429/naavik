@@ -174,7 +174,7 @@ const SWEEP: Model<"MissionCheckpointsView"> = {
 const NO_ANALYSES = { items: [], next_cursor: null, unreachable_hosts: [], warnings: [] };
 
 async function listedGrid(analyses: (url: URL) => Response | undefined = (url) => (url.pathname === "/api/v1/missions" ? json(NO_ANALYSES) : undefined)) {
-  const { router } = renderWithRouter(`/missions/${SOURCE}`, (url) => {
+  const { router } = renderWithRouter(`/launches/${SOURCE}`, (url) => {
     const answered = analyses(url);
     if (answered) return answered;
     if (url.pathname === `/api/v1/missions/${SOURCE}`) return json(sourceStatus());
@@ -246,7 +246,7 @@ test("the checkpoints picked open the analysis builder with each experiment's it
   expect(screen.queryByRole("option", { name: "configs/train.yaml", hidden: true })).toBeNull();   // only analysis files
   fireEvent.click(offered);
   fireEvent.click(await screen.findByRole("link", { name: "Analyse picked (3)" }));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/mission-files/new"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
   expect(router.state.location.search).toMatchObject({
     from: ANALYSIS, analyse: SOURCE, picks: { "lr1/s1": [4], "lr1/s2": [2], "lr2/s1": [4] },
   });
@@ -293,7 +293,7 @@ test("the missions analysing a mission put their results in its checkpoint grid,
   const asked: URL[] = [];
   const { grid } = await listedGrid(answerAnalyses(asked));
   const result = await within(grid).findByRole("link", { name: "0.71" });
-  expect(result.getAttribute("href")).toBe("/missions/eval-1/experiments/eval/test/000");
+  expect(result.getAttribute("href")).toBe("/launches/eval-1/experiments/eval/test/000");
   expect(within(grid).getByRole("link", { name: "0.64" })).toBeTruthy();
   expect(asked.find((url) => url.pathname === "/api/v1/missions")?.searchParams.get("analysing")).toBe(SOURCE);
   const compared = asked.find((url) => url.pathname === "/api/v1/comparisons/summary")!;
@@ -360,7 +360,7 @@ test("a mission is analysed when it ends: the builder opens with an analysis run
   fireEvent.click(screen.getByRole("combobox", { name: "Analyse with the session file" }));
   fireEvent.click(await screen.findByRole("option", { name: ANALYSIS, hidden: true }));
   fireEvent.click(await screen.findByRole("link", { name: "Analyse when it ends" }));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/mission-files/new"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
   expect(router.state.location.search).toMatchObject({ from: ANALYSIS, analyse: SOURCE, afterIt: true });
   expect(router.state.location.search).not.toHaveProperty("picks");
 });
@@ -415,7 +415,7 @@ test("an analysis not ended yet (one run after the mission waits for it) is name
       : json({ ...NO_ANALYSES, items: [{ mission: "eval-1", active: null }, { mission: "eval-2", active: null }] });
   });
   const pending = await screen.findByLabelText("Analyses not ended");
-  expect(within(pending).getByRole("link", { name: "eval-2" }).getAttribute("href")).toBe("/missions/eval-2");
+  expect(within(pending).getByRole("link", { name: "eval-2" }).getAttribute("href")).toBe("/launches/eval-2");
   expect(within(pending).queryByRole("link", { name: "eval-1" })).toBeNull();
 });
 
@@ -463,7 +463,7 @@ function gridFor(path: string) {
 }
 
 test("opened to analyse one experiment, the grid is listed at once with its newest checkpoint picked", async () => {
-  gridFor(`/missions/${SOURCE}?analyseExperiment=lr1/s1`);
+  gridFor(`/launches/${SOURCE}?analyseExperiment=lr1/s1`);
   await screen.findByRole("table", { name: "Checkpoints" });                   // no List checkpoints click
   fireEvent.click(screen.getByRole("combobox", { name: "Analyse with the session file" }));
   fireEvent.click(await screen.findByRole("option", { name: ANALYSIS, hidden: true }));
@@ -473,7 +473,7 @@ test("opened to analyse one experiment, the grid is listed at once with its newe
 });
 
 test("opened to analyse an experiment without a listed checkpoint, the grid says so and picks nothing", async () => {
-  gridFor(`/missions/${SOURCE}?analyseExperiment=lr3/s1`);
+  gridFor(`/launches/${SOURCE}?analyseExperiment=lr3/s1`);
   expect(await screen.findByText("lr3/s1 has no complete checkpoint listed here.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Analyse picked (0)" })).toHaveProperty("disabled", true);
 });

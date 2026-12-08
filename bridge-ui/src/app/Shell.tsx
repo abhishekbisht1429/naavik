@@ -80,7 +80,7 @@ export function NotFound() {
     <Stack>
       <Title order={3}>No such page</Title>
       <Text size="sm">
-        The control room has <Link to="/campaigns">campaigns</Link>, <Link to="/missions">missions</Link>,{" "}
+        The control room has <Link to="/campaigns">campaigns</Link>, <Link to="/missions">missions</Link>, <Link to="/launches">launches</Link>,{" "}
         <Link to="/configs">session files</Link> and <Link to="/operations">action history</Link>. The tool windows on the
         edges open them too.
       </Text>

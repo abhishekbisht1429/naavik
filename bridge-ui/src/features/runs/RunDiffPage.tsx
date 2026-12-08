@@ -75,7 +75,7 @@ function Difference({
         return (
           <Stack>
             {mission && (
-              <AnchorLink to="/missions/$mission" params={{ mission }} size="sm" ff="monospace">
+              <AnchorLink to="/launches/$launch" params={{ launch: mission }} size="sm" ff="monospace">
                 ← {mission}
               </AnchorLink>
             )}

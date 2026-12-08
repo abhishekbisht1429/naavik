@@ -55,7 +55,7 @@ describe("page tabs", () => {
     const back = readTabs("/runs", storage);
     expect(hrefs(back)).toEqual(["/runs", "/hosts"]);
     expect(activeTab(back).href).toBe("/runs");
-    expect(hrefs(readTabs("/missions/m", storage))).toEqual(["/runs", "/hosts", "/missions/m"]);
+    expect(hrefs(readTabs("/launches/m", storage))).toEqual(["/runs", "/hosts", "/launches/m"]);
   });
 
   it("starts afresh from what it cannot read", () => {
@@ -78,8 +78,8 @@ describe("a link followed", () => {
   });
 
   it("to the same kind stays in the tab, unless it has unsaved changes", () => {
-    expect(after(at("/missions/a"), "/missions/b").hrefs).toEqual(["/missions/b"]);
-    expect(after(at("/missions/a"), "/missions/b", true)).toEqual({ hrefs: ["/missions/a", "/missions/b"], shows: "/missions/b" });
+    expect(after(at("/launches/a"), "/launches/b").hrefs).toEqual(["/launches/b"]);
+    expect(after(at("/launches/a"), "/launches/b", true)).toEqual({ hrefs: ["/launches/a", "/launches/b"], shows: "/launches/b" });
   });
 
   it("to a page already open shows its tab", () => {
@@ -87,10 +87,10 @@ describe("a link followed", () => {
   });
 
   it("without a search shows the page's tab, whatever its search has become", () => {
-    expect(after(at("/sessions/a", "/missions?x=1"), "/missions")).toEqual({ hrefs: ["/sessions/a", "/missions?x=1"], shows: "/missions?x=1" });
+    expect(after(at("/sessions/a", "/launches?x=1"), "/launches")).toEqual({ hrefs: ["/sessions/a", "/launches?x=1"], shows: "/launches?x=1" });
   });
 
   it("that changes only the search or hash stays in the tab, unsaved or not", () => {
-    expect(after(at("/missions?x=1"), "/missions?x=2", true).hrefs).toEqual(["/missions?x=2"]);
+    expect(after(at("/launches?x=1"), "/launches?x=2", true).hrefs).toEqual(["/launches?x=2"]);
   });
 });

@@ -66,7 +66,7 @@ function ErrorGroups({ mission }: { mission: string }) {
                       <Stack gap={4}>
                         {group.experiments.map((item) => (
                           <Group key={`${item.experiment}:${String(item.attempt)}`} gap="xs">
-                            <AnchorLink to="/missions/$mission/experiments/$" params={{ mission, _splat: item.experiment }} ff="monospace" size="sm">
+                            <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: mission, _splat: item.experiment }} ff="monospace" size="sm">
                               {item.experiment}
                             </AnchorLink>
                             <Text size="xs" c="dimmed">

@@ -26,5 +26,5 @@ test("the hosts are listed, and a host's page shows its GPUs and the experiment 
   await expect(gpus).toContainText("5000 / 16384 MiB");
   const jobs = page.getByRole("table", { name: "Your jobs" });
   await jobs.getByRole("link", { name: experiment }).click();
-  await expect(page).toHaveURL(new RegExp(`/missions/${mission}/experiments/`));
+  await expect(page).toHaveURL(new RegExp(`/launches/${mission}/experiments/`));
 });

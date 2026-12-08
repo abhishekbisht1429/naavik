@@ -40,11 +40,11 @@ export function MissionRunPage({ mission, run }: { mission: string; run: string 
             data={data}
             head={
               task ? (
-                <AnchorLink to="/missions/$mission/experiments/$" params={{ mission, _splat: task }} size="sm" ff="monospace">
+                <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: mission, _splat: task }} size="sm" ff="monospace">
                   ← {mission} {task}
                 </AnchorLink>
               ) : (
-                <AnchorLink to="/missions/$mission" params={{ mission }} size="sm" ff="monospace">
+                <AnchorLink to="/launches/$launch" params={{ launch: mission }} size="sm" ff="monospace">
                   ← {mission}
                 </AnchorLink>
               )

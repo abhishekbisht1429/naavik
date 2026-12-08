@@ -167,7 +167,7 @@ test("a campaign's page has its missions, shared components with what uses them,
   const { router } = renderAt("/campaigns/vit", repository());
   expect(await screen.findByText("how ViTs scale")).toBeTruthy();
   const missions = await screen.findByLabelText("Mission files");
-  expect(within(missions).getByRole("link", { name: /sweep/ }).getAttribute("href")).toBe("/mission-files/campaigns/vit/missions/sweep.yaml");
+  expect(within(missions).getByRole("link", { name: /sweep/ }).getAttribute("href")).toBe("/missions/campaigns/vit/missions/sweep.yaml");
 
   fireEvent.click(screen.getByRole("tab", { name: /^Shared/ }));
   const shared = await screen.findByLabelText("Shared components");
@@ -188,6 +188,6 @@ test("a campaign's page has its missions, shared components with what uses them,
   fireEvent.click(within(dialog).getByLabelText(/^Session/));
   fireEvent.click(await screen.findByRole("option", { name: /small/, hidden: true }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Build it" }));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/mission-files/new"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
   expect(router.state.location.search).toEqual({ from: "campaigns/vit/sessions/small.yaml" });
 });

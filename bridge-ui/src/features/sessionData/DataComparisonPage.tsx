@@ -36,7 +36,7 @@ function SideLink({ letter, side }: { letter: string; side: ExperimentRef }) {
   return (
     <Group gap={6} wrap="nowrap">
       <Text fw={700}>{letter}</Text>
-      <AnchorLink to="/missions/$mission/experiments/$" params={{ mission: side.mission, _splat: side.experiment }} size="sm" ff="monospace">
+      <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: side.mission, _splat: side.experiment }} size="sm" ff="monospace">
         {side.mission} · {side.experiment}
       </AnchorLink>
     </Group>

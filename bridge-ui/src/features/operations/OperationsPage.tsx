@@ -29,7 +29,7 @@ const columns = [
     header: "Mission",
     cell: (cell) =>
       cell.getValue() ? (
-        <AnchorLink to="/missions/$mission" params={{ mission: cell.getValue() }} ff="monospace" size="sm">
+        <AnchorLink to="/launches/$launch" params={{ launch: cell.getValue() }} ff="monospace" size="sm">
           {cell.getValue()}
         </AnchorLink>
       ) : (

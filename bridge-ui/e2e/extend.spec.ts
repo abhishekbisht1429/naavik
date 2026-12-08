@@ -18,7 +18,7 @@ test.beforeAll(() => {
 test("a mission's chain, and extending it", async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto(address);
-  await page.goto(new URL("/missions", address).toString());
+  await page.goto(new URL("/launches", address).toString());
   await page.getByRole("link", { name: next }).click();
   await page.getByRole("button", { name: "Mission dependencies" }).click();
   await expect(page.getByText("Runs after", { exact: true })).toBeVisible();

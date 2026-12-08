@@ -144,7 +144,7 @@ test("a new mission file from a session file: a vary row picked from its places,
     if (url.pathname === "/api/v1/mission-files" && sent.method === "POST") return json({ path: "missions/base.yaml", sha256: "s1" }, 201);
     return undefined;
   });
-  expect(await screen.findByRole("heading", { name: "New mission config" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "New mission" })).toBeTruthy();
   expect(screen.getByLabelText("Mission file")).toHaveProperty("value", "missions/base.yaml");
   fireEvent.click(screen.getByRole("button", { name: "Add a vary row to recipe 1 in run" }));
   fireEvent.click(screen.getByRole("combobox", { name: "Vary 1 of recipe 1 in run: address" }));
@@ -199,7 +199,7 @@ test("a vary row the session refuses shows its problem on that row", async () =>
     ...DRAFT,
     jobs: { run: { recipes: [{ name: "base", vary: [{ component: "nope", path: "every", values: [1] }] }] } },
   };
-  renderAt("/mission-files/missions/sweep.yaml", (url) => {
+  renderAt("/missions/missions/sweep.yaml", (url) => {
     if (url.pathname === "/api/v1/mission-files/missions/sweep.yaml") {
       return json({ path: "missions/sweep.yaml", sha256: "s0", text: "# the sweep\n", mission });
     }

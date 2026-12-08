@@ -135,7 +135,7 @@ export function SessionList({ files, campaign }: { files: ConfigFile[]; campaign
           </Tooltip>
         )}
       </Group>
-      <AnchorLink to="/mission-files/new" search={{ from: session.path }} size="xs" c="dimmed"
+      <AnchorLink to="/missions/new" search={{ from: session.path }} size="xs" c="dimmed"
         aria-label={`New mission from ${session.path}`}>
         <Group component="span" gap={4} wrap="nowrap"><ActionGlyph action="newMission" size={12} />mission</Group>
       </AnchorLink>

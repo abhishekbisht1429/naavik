@@ -55,7 +55,7 @@ function open(state: string, launch_notice: string | null, events: ReturnType<ty
     if (url.pathname.endsWith("/output")) return followed([]);
     return undefined;
   });
-  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ["/missions/m1"] }) });
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: ["/launches/m1"] }) });
   render(
     <MantineProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -108,7 +108,7 @@ test("a launch that ended is folded, and shows why it failed when opened", async
 
 test("a mission shows its phases in order even without a recorded launch log", async () => {
   open("succeeded", null);
-  expect(await screen.findByRole("heading", { name: "Mission: m1" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Launch: m1" })).toBeTruthy();
   const expected = ["Events", "Launch", "Setup", "Experiment Run"];
   const headings = screen.getAllByRole("heading").map((item) => item.textContent);
   expect(headings.filter((name) => expected.includes(name ?? ""))).toEqual(expected);

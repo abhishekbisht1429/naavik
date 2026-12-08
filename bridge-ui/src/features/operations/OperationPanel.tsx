@@ -34,8 +34,8 @@ export function FollowLink({
     case "experiment":
       return (
         <ButtonLink
-          to="/missions/$mission/experiments/$"
-          params={{ mission: at.mission, _splat: at.experiment }}
+          to="/launches/$launch/experiments/$"
+          params={{ launch: at.mission, _splat: at.experiment }}
           variant={variant}
           size={size}
           tt="none"
@@ -46,8 +46,8 @@ export function FollowLink({
     case "mission":
       return (
         <ButtonLink
-          to="/missions/$mission"
-          params={{ mission: at.mission }}
+          to="/launches/$launch"
+          params={{ launch: at.mission }}
           variant={variant}
           size={size}
         >
@@ -324,7 +324,7 @@ export function OperationPanel({ operation, onSucceeded }: {
             <Group gap="xs">
               <Text fw={600}>{data.kind}</Text>
               {data.mission && (
-                <AnchorLink to="/missions/$mission" params={{ mission: data.mission }} ff="monospace" size="sm">
+                <AnchorLink to="/launches/$launch" params={{ launch: data.mission }} ff="monospace" size="sm">
                   {data.mission}
                 </AnchorLink>
               )}

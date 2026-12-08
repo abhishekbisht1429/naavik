@@ -142,7 +142,7 @@ function statesText(states: Record<string, number> | null | undefined, total: nu
 
 function LaunchLink({ mission }: { mission: string }) {
   return (
-    <AnchorLink to="/missions/$mission" params={{ mission }} size="sm" ff="monospace"
+    <AnchorLink to="/launches/$launch" params={{ launch: mission }} size="sm" ff="monospace"
       style={{ overflowWrap: "anywhere" }}>
       {mission}
     </AnchorLink>

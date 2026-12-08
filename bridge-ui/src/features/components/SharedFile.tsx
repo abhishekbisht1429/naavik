@@ -26,7 +26,7 @@ export function UserLink({ user }: { user: FileUser }) {
   if (user.kind === "session")
     return <AnchorLink to="/sessions/$" params={{ _splat: user.path }} size="xs" ff="monospace">{user.path}</AnchorLink>;
   if (user.kind === "mission")
-    return <AnchorLink to="/mission-files/$" params={{ _splat: user.path }} size="xs" ff="monospace">{user.path}</AnchorLink>;
+    return <AnchorLink to="/missions/$" params={{ _splat: user.path }} size="xs" ff="monospace">{user.path}</AnchorLink>;
   return <AnchorLink to="/configs/$" params={{ _splat: user.path }} size="xs" ff="monospace">{user.path}</AnchorLink>;
 }
 

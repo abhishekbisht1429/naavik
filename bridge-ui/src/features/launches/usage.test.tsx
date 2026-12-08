@@ -79,7 +79,7 @@ function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | und
 }
 
 test("a mission's page shows its GPU time, what is not synced, and its disk use when asked", async () => {
-  const { bridge } = renderAt(`/missions/${MISSION}`, (url) => {
+  const { bridge } = renderAt(`/launches/${MISSION}`, (url) => {
     if (url.pathname === `/api/v1/missions/${MISSION}`) return json(missionStatus("completed", false));
     if (url.pathname === `/api/v1/missions/${MISSION}/disk-use`) {
       return json({ warnings: [], mission: MISSION, host: "this-machine", batch_dir: "/scratch/m", kib: 3 * 1024 * 1024, problem: null,
@@ -90,7 +90,7 @@ test("a mission's page shows its GPU time, what is not synced, and its disk use 
   fireEvent.click(await screen.findByRole("button", { name: "Usage" }));
   const hours = await screen.findByRole("table", { name: "GPU time" });
   expect(within(hours).getByText("6.50 (so far: running)")).toBeTruthy();
-  expect(within(hours).getByRole("link", { name: RUN }).getAttribute("href")).toBe(`/missions/${MISSION}/runs/${RUN}`);
+  expect(within(hours).getByRole("link", { name: RUN }).getAttribute("href")).toBe(`/launches/${MISSION}/runs/${RUN}`);
   expect(screen.getByText("6.50 GPU-hours")).toBeTruthy();
   expect(screen.getByText("1 experiment has no run here")).toBeTruthy();
 
@@ -103,7 +103,7 @@ test("a mission's page shows its GPU time, what is not synced, and its disk use 
 });
 
 test("a mission whose directory is gone says so", async () => {
-  renderAt(`/missions/${MISSION}`, (url) => {
+  renderAt(`/launches/${MISSION}`, (url) => {
     if (url.pathname === `/api/v1/missions/${MISSION}`) return json(missionStatus("completed", false));
     if (url.pathname === `/api/v1/missions/${MISSION}/disk-use`) {
       return json({ warnings: [], mission: MISSION, host: "this-machine", batch_dir: "/scratch/m", kib: null, experiments: [],
@@ -119,7 +119,7 @@ test("a mission whose directory is gone says so", async () => {
 test("a watched mission's status change is notified on any page, and watching is kept in the browser", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   let status = "running";
-  const { router } = renderAt(`/missions/${MISSION}`, (url) =>
+  const { router } = renderAt(`/launches/${MISSION}`, (url) =>
     url.pathname === `/api/v1/missions/${MISSION}` ? json(missionStatus(status, status === "running")) : undefined,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Notify me" }));
@@ -135,7 +135,7 @@ test("a watched mission's status change is notified on any page, and watching is
 
 test("a browser that blocks notifications cannot be asked to notify", async () => {
   FakeNotification.permission = "denied";
-  renderAt(`/missions/${MISSION}`, (url) =>
+  renderAt(`/launches/${MISSION}`, (url) =>
     url.pathname === `/api/v1/missions/${MISSION}` ? json(missionStatus("running", false)) : undefined,
   );
   expect((await screen.findByRole("button", { name: "Notify me" })).hasAttribute("disabled")).toBe(true);

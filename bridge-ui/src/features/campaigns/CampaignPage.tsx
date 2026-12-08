@@ -43,7 +43,7 @@ function NewMission({ campaign, onClose }: { campaign: Campaign; onClose: () => 
           disabled={session === null}
           onClick={() => {
             onClose();
-            void navigate({ to: "/mission-files/new", search: { from: session! } });
+            void navigate({ to: "/missions/new", search: { from: session! } });
           }}
         >
           Build it
@@ -79,7 +79,7 @@ function Missions({ campaign }: { campaign: Campaign }) {
         {shown.map((path) => (
           <Group key={path} gap={4} wrap="nowrap">
             <PinFile path={path} pins={pins} />
-            <NavLinkLink to="/mission-files/$" params={{ _splat: path }}
+            <NavLinkLink to="/missions/$" params={{ _splat: path }}
               label={<Text size="sm" fw={600}>{nameOf(path)}</Text>}
               description={<Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: "anywhere" }}>{path}</Text>} />
           </Group>

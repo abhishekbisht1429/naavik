@@ -47,7 +47,7 @@ test("a session file is edited, checked, launched and its mission followed", asy
   const mission = /mission (\S+) submitted/.exec(did)?.[1];
   expect(mission, did).toBeTruthy();
 
-  await page.goto(new URL(`/missions/${mission}`, address).toString());
+  await page.goto(new URL(`/launches/${mission}`, address).toString());
   await expect(page.getByRole("table", { name: "Experiments" })).toContainText("run/base/000");
 
   // Queued jobs cannot be resumed, so the action is unavailable up front.

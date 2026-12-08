@@ -151,7 +151,7 @@ The UI is built when naavik is installed with `NAAVIK_BUILD_UI=1 pip install
 than `0` or `1` is refused), or with `cd bridge-ui && npm ci && npm run
 build`. Without it the bridge still starts, says so, and its address shows
 how to build it; the API is served either way. Every address of the UI
-(`/missions/...`) can be opened or reloaded. Each page has its own nonce in
+(`/launches/...`) can be opened or reloaded; the earlier ones go where they are now (a launch's `/missions/LAUNCH/...` to `/launches/LAUNCH/...`, `/mission-files/...` to `/missions/...`). Each page has its own nonce in
 its `Content-Security-Policy`: no script but the UI's, no style element
 without the nonce.
 
@@ -387,8 +387,8 @@ be written); see
 [session edits](../concepts/config-files-and-session-edits.md#the-session-edit).
 **Edit as fields** opens the editor below, whose **Open canvas** comes back.
 
-The UI's pages: the missions (filters in the address: `/missions?active=1&since=7d`), a
-mission (its experiments, steps, its own events, live, and its operations;
+The UI's pages: the launches (filters in the address: `/launches?active=1&since=7d`), a
+launch (`/launches/LAUNCH`: of which mission, linked; its experiments, steps, its own events, live, and its operations;
 what it runs after and what runs after it; Resume, Resume or restart
 (those without a checkpoint run again from their config), Extend (the
 overrides, one PATH=VALUE a line, and which finished experiments), Fetch
@@ -412,9 +412,9 @@ the session's instances of the component each names, the roles offering
 the components of their kind; Add component from the catalog, under its
 group when the session has that group (else at the top level), under a name the session does not have; and a YAML view of the
 whole session, applied as the fewest overrides over the base), the
-mission files and the sweep builder (`/mission-files`, a new one from a
-session file at `/mission-files/new?from=PATH`, one opened at
-`/mission-files/PATH`: the mission's name and note; jobs added, renamed and
+missions and the sweep builder (`/missions`, a new one from a
+session file at `/missions/new?from=PATH`, one opened at
+`/missions/PATH`: the mission's name and note; jobs added, renamed and
 removed, each with its resources (one added or taken away), the most at
 once (`max_parallel_experiments`) and its `stop_grace_period`; each recipe's
 sessions (one written as `config_file`, more as `config_files`), overrides

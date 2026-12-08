@@ -60,7 +60,7 @@ function show(recorded: unknown[], file: (path: string) => Response | undefined)
     if (url.pathname === `${BASE}/file`) return file(url.searchParams.get("path") ?? "");
     return undefined;
   });
-  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/missions/m/experiments/${NAME}`] }) });
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/launches/m/experiments/${NAME}`] }) });
   render(
     <MantineProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -177,7 +177,7 @@ test("two experiments' recorded data are compared at an iteration both recorded,
   expect(screen.getByRole("combobox", { name: "Iteration" })).toHaveProperty("value", "2");    // the one both recorded
   expect(await screen.findByLabelText("Difference")).toHaveProperty("textContent", "max |A − B| 4, mean 1.83333; 5 of 6 elements differ");
   for (const label of ["A as a heatmap", "B as a heatmap", "A − B as a heatmap"]) expect(screen.getByRole("img", { name: label })).toBeTruthy();
-  expect(screen.getByRole("link", { name: `m · ${OTHER}` }).getAttribute("href")).toBe(`/missions/m/experiments/${OTHER}`);
+  expect(screen.getByRole("link", { name: `m · ${OTHER}` }).getAttribute("href")).toBe(`/launches/m/experiments/${OTHER}`);
 });
 
 test("two tables are compared joined row by row, and arrays of other shapes are not subtracted", async () => {

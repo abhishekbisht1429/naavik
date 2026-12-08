@@ -197,6 +197,6 @@ test("New mission starts the builder from a campaign's session picked by name", 
   fireEvent.click(within(dialog).getByLabelText(/^Session/));
   fireEvent.click(await screen.findByRole("option", { name: "large · configs/large.yaml", hidden: true }));
   fireEvent.click(build);
-  await waitFor(() => expect(router.state.location.pathname).toBe("/mission-files/new"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
   expect(router.state.location.search).toEqual({ from: "configs/large.yaml" });
 });

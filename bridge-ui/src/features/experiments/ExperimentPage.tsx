@@ -108,7 +108,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
           : data.attempts.length === 0 ? "No run log yet." : null;
         return (
           <Stack>
-            <AnchorLink to="/missions/$mission" params={{ mission }} size="sm" ff="monospace">
+            <AnchorLink to="/launches/$launch" params={{ launch: mission }} size="sm" ff="monospace">
               ← {mission}
             </AnchorLink>
             <Stack gap={4} align="flex-start">
@@ -136,7 +136,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
             {row.blocked_by && (
               <Group gap="xs">
                 <Text size="sm">Blocked by {stageLabel(row.blocked_by)}</Text>
-                <AnchorLink to="/missions/$mission" params={{ mission }} search={{ setup: row.blocked_by }} size="sm">
+                <AnchorLink to="/launches/$launch" params={{ launch: mission }} search={{ setup: row.blocked_by }} size="sm">
                   View setup log
                 </AnchorLink>
               </Group>
@@ -145,7 +145,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
               <Group gap="xs" role="group" aria-label="Setup prerequisites">
                 <Text size="sm" c="dimmed">Setup prerequisites</Text>
                 {data.steps.filter(({ step }) => step.name !== row.blocked_by).map(({ step }) => (
-                  <AnchorLink key={step.name} to="/missions/$mission" params={{ mission }} search={{ setup: step.name }} size="sm">
+                  <AnchorLink key={step.name} to="/launches/$launch" params={{ launch: mission }} search={{ setup: step.name }} size="sm">
                     {stageLabel(step.name)} · {stateLabel(step.state)}
                   </AnchorLink>
                 ))}
@@ -219,7 +219,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                   />
                   {data.checkpoints.length > 0 && (
                     <Group>
-                      <ButtonLink to="/missions/$mission" params={{ mission }} search={{ analyseExperiment: experiment }} size="xs"
+                      <ButtonLink to="/launches/$launch" params={{ launch: mission }} search={{ analyseExperiment: experiment }} size="xs"
                         title="Pick its checkpoints in the mission's checkpoint grid, where the analyses' results show">
                         Analyze
                       </ButtonLink>

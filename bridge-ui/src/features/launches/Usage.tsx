@@ -25,7 +25,7 @@ function runColumns(mission: string) {
       header: "Experiment",
       cell: (cell) =>
         cell.getValue() ? (
-          <AnchorLink to="/missions/$mission/experiments/$" params={{ mission, _splat: cell.getValue() ?? "" }} ff="monospace" size="sm">
+          <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: mission, _splat: cell.getValue() ?? "" }} ff="monospace" size="sm">
             {cell.getValue()}
           </AnchorLink>
         ) : (
@@ -42,7 +42,7 @@ function runColumns(mission: string) {
       header: "Run",
       enableSorting: false,
       cell: (cell) => (
-        <AnchorLink to="/missions/$mission/runs/$run" params={{ mission, run: cell.getValue() }} ff="monospace" size="sm">
+        <AnchorLink to="/launches/$launch/runs/$run" params={{ launch: mission, run: cell.getValue() }} ff="monospace" size="sm">
           {cell.getValue()}
         </AnchorLink>
       ),

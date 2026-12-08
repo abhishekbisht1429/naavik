@@ -66,7 +66,7 @@ function show(detail: Model<"ExperimentDetail">) {
       return json({ left: "r1", right: "r2", code: null, config: [{ key: "lr", left: 0.1, right: 0.2, in_left: true, in_right: true }], environment: [], ranks: [], not_compared: [] });
     return json({ code: "not_found", message: "not there", problems: [] }, 404);
   });
-  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/missions/m/experiments/${NAME}`] }) });
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/launches/m/experiments/${NAME}`] }) });
   render(
     <MantineProvider>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -85,7 +85,7 @@ const selectedTab = (name: string | RegExp) => screen.getByRole("tab", { name, s
 test("an experiment shows its run log and links to each setup prerequisite", async () => {
   const { outputs } = show(DETAIL);
   const setup = await screen.findByRole("group", { name: "Setup prerequisites" });
-  expect(within(setup).getByRole("link", { name: "Setup · built" }).getAttribute("href")).toBe("/missions/m?setup=setup");
+  expect(within(setup).getByRole("link", { name: "Setup · built" }).getAttribute("href")).toBe("/launches/m?setup=setup");
   fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
   await waitFor(() => expect(outputs().map((url) => url.pathname)).toEqual([`${BASE}/output`]));
   expect(outputs()[0]!.searchParams.get("attempt")).toBe("2");
@@ -157,7 +157,7 @@ test("its record tab lists its runs, says where they disagree with the mission, 
   fireEvent.click(await screen.findByRole("tab", { name: "Record" }));
   const table = await screen.findByRole("table", { name: "Run records" });
   expect(within(table).queryByText("r0")).toBeNull();                      // another experiment's
-  expect(within(table).getByRole("link", { name: "r2" }).getAttribute("href")).toBe("/missions/m/runs/r2");
+  expect(within(table).getByRole("link", { name: "r2" }).getAttribute("href")).toBe("/launches/m/runs/r2");
   expect(screen.getByText("the mission says it is done; the run record r2 says failed")).toBeTruthy();
   expect(screen.getByText("one could not be read")).toBeTruthy();
   for (const id of ["r1", "r2"]) fireEvent.click(screen.getByLabelText(`compare ${id}`));
@@ -169,7 +169,7 @@ test("a run of a mission links back to its experiment", async () => {
   show(DETAIL);
   fireEvent.click(await screen.findByRole("tab", { name: "Record" }));
   fireEvent.click(await screen.findByRole("link", { name: "r2" }));
-  expect((await screen.findByRole("link", { name: `← m ${NAME}` })).getAttribute("href")).toBe(`/missions/m/experiments/${NAME}`);
+  expect((await screen.findByRole("link", { name: `← m ${NAME}` })).getAttribute("href")).toBe(`/launches/m/experiments/${NAME}`);
 });
 
 test("an experiment with checkpoints links to analysing it in its mission's checkpoint grid", async () => {
@@ -178,7 +178,7 @@ test("an experiment with checkpoints links to analysing it in its mission's chec
   fireEvent.click(await screen.findByRole("tab", { name: /Checkpoints and attempts/ }));
   const link = await screen.findByRole("link", { name: "Analyze" });
   const target = new URL(link.getAttribute("href")!, "http://x");
-  expect(target.pathname).toBe("/missions/m");
+  expect(target.pathname).toBe("/launches/m");
   expect(target.searchParams.get("analyseExperiment")).toBe(NAME);
 });
 

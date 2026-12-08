@@ -169,7 +169,7 @@ export function AnalysisResults({ mission, children }: { mission: string; childr
         <Group gap={6} aria-label="Analyses not ended">
           <Text size="xs">Waiting or running, placed when they end:</Text>
           {pending.map((item) => (
-            <AnchorLink key={item.mission} to="/missions/$mission" params={{ mission: item.mission }} size="xs" ff="monospace">
+            <AnchorLink key={item.mission} to="/launches/$launch" params={{ launch: item.mission }} size="xs" ff="monospace">
               {item.mission}
             </AnchorLink>
           ))}
@@ -196,8 +196,8 @@ export function ResultValue({ cell, mark, onMark }: { cell: ResultCell; mark?: "
         </ActionIcon>
       )}
       <AnchorLink
-        to="/missions/$mission/experiments/$"
-        params={{ mission: result.mission, _splat: result.experiment }}
+        to="/launches/$launch/experiments/$"
+        params={{ launch: result.mission, _splat: result.experiment }}
         size="xs"
         fw={cell.best ? 700 : undefined}
         title={`${result.mission} · ${result.experiment}${cell.count > 1 ? ` (${cell.count} results, the newest shown)` : ""}`}

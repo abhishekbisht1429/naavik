@@ -39,7 +39,7 @@ test("recorded arrays are drawn, and a session's picture is previewed", async ({
   const refused = refusedByPolicy(page);
   await page.goto(address);
   await expect(page).toHaveURL(/\/campaigns$/);
-  await page.goto(new URL(`/missions/${mission}/experiments/${experiment}`, address).toString());
+  await page.goto(new URL(`/launches/${mission}/experiments/${experiment}`, address).toString());
 
   await page.getByRole("tab", { name: "Data (2)" }).click();
   await expect(page.getByText("Iteration 2 (newest) · 2 of 2")).toBeVisible();

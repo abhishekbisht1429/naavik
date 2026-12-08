@@ -115,8 +115,8 @@ function Sources({ search, onSearch }: { search: ComparisonSearch; onSearch: (se
   return (
     <Group align="flex-end" wrap="wrap">
       <MultiSelect
-        label="Missions"
-        placeholder={search.mission.length ? undefined : "pick missions"}
+        label="Launches"
+        placeholder={search.mission.length ? undefined : "pick launches"}
         data={missionIds}
         value={search.mission}
         onChange={(mission) => onSearch(comparisonSearch({ ...search, mission }))}

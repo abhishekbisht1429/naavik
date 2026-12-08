@@ -9,7 +9,7 @@ import { AnchorLink } from "../../ui/links";
 
 function Linked({ missions }: { missions: string[] }) {
   return missions.map((id) => (
-    <AnchorLink key={id} to="/missions/$mission" params={{ mission: id }} ff="monospace" size="sm">
+    <AnchorLink key={id} to="/launches/$launch" params={{ launch: id }} ff="monospace" size="sm">
       {id}
     </AnchorLink>
   ));

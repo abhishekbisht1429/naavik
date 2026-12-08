@@ -44,7 +44,7 @@ export function AnalyseCheckpoints({ mission, picks, host, offerWhenItEnds = fal
         w={320}
       />
       {count > 0 && sessionFile ? (
-        <ButtonLink to="/mission-files/new" search={{ from: sessionFile, analyse: mission, picks, ...onHost }} size="xs">
+        <ButtonLink to="/missions/new" search={{ from: sessionFile, analyse: mission, picks, ...onHost }} size="xs">
           Analyse picked ({count})
         </ButtonLink>
       ) : (
@@ -53,7 +53,7 @@ export function AnalyseCheckpoints({ mission, picks, host, offerWhenItEnds = fal
         </Button>
       )}
       {offerWhenItEnds && (sessionFile ? (
-        <ButtonLink to="/mission-files/new" variant="light"
+        <ButtonLink to="/missions/new" variant="light"
           search={{ from: sessionFile, analyse: mission, afterIt: true, ...onHost }} size="xs"
           title="An analysis that runs after this mission, on each experiment's newest checkpoint when it ends">
           Analyse when it ends

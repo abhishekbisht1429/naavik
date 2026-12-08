@@ -1,11 +1,12 @@
-/** One mission: where it went and how it stands, its experiments and setup
+/** One launch: where it went and how it stands, its experiments and setup
  * steps (refreshed while any is queued or running), and its own events. */
 
-import { Accordion, Alert, Box, Button, Group, Loader, Modal, Stack, Text, Title } from "@mantine/core";
+import { Accordion, Alert, Box, Button, Code, Group, Loader, Modal, Stack, Text, Title } from "@mantine/core";
 import { IconCheck, IconCircle, IconClock, IconMinus, IconX } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { ActionGlyph, actionIcons } from "../../ui/actionIcons";
+import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { ErrorPanel } from "../../ui/ErrorPanel";
@@ -45,8 +46,8 @@ function experimentColumns(mission: string) {
       header: "Experiment",
       cell: (cell) => (
         <AnchorLink
-          to="/missions/$mission/experiments/$"
-          params={{ mission, _splat: cell.getValue() }}
+          to="/launches/$launch/experiments/$"
+          params={{ launch: mission, _splat: cell.getValue() }}
           ff="monospace"
           size="sm"
         >
@@ -79,6 +80,21 @@ function ExperimentDetail({ detail }: { detail: string }) {
       <Text size="sm" mt={4} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{detail}</Text>
     </Box>
   );
+}
+
+/** The mission a launch is of: its mission file, linked; a session file launched by itself, or a file no
+ * longer in the repository, named only. */
+function LaunchedFrom({ file }: { file: string | null }) {
+  const missionFiles = useDomain("/api/v1/mission-files", {}, { enabled: file !== null });
+  if (file === null) return null;
+  if (missionFiles.data?.items.includes(file)) {
+    return (
+      <Text size="sm">
+        of mission <AnchorLink to="/missions/$" params={{ _splat: file }} ff="monospace" size="sm">{file}</AnchorLink>
+      </Text>
+    );
+  }
+  return <Text size="sm" c="dimmed">launched from <Code fz="sm">{file}</Code></Text>;
 }
 
 function MissionSection({ title, children }: { title: string; children: ReactNode }) {
@@ -209,9 +225,10 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
     <Stack ref={content}>
       <Stack gap="xs">
         <Group gap="sm" align="baseline">
-          <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Mission: {data.mission.mission}</Title>
+          <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {data.mission.mission}</Title>
           <StateBadge state={data.mission.state ?? data.mission.status} />
         </Group>
+        <LaunchedFrom file={data.mission.launched_file ?? null} />
         <Text size="sm" c="dimmed">
           on <b>{data.host.name}</b> ({data.host.transport}) · launched {ago(data.mission.created)} ·{" "}
           {data.mission.attempts.length} attempt{data.mission.attempts.length === 1 ? "" : "s"}
@@ -315,7 +332,7 @@ export function LaunchPage({ mission, openSetup, analyseExperiment }: { mission:
   }
   return (
     <Stack>
-      <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Mission: {mission}</Title>
+      <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {mission}</Title>
       {status.error
         ? <ErrorPanel error={status.error} title="Its status on the host could not be read" />
         : (

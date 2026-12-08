@@ -175,7 +175,7 @@ test("the right panel groups launches by state first and then by mission", async
   fireEvent.click(running.getByRole("button", { name: /^demo \(2\)/ }));
   fireEvent.click(failures.getByRole("button", { name: /^demo \(1\)/ }));
   fireEvent.click(finished.getByRole("button", { name: /^demo \(1\)/ }));
-  expect((await running.findByRole("link", { name: current.mission })).getAttribute("href")).toBe(`/missions/${current.mission}`);
+  expect((await running.findByRole("link", { name: current.mission })).getAttribute("href")).toBe(`/launches/${current.mission}`);
   expect(await running.findByRole("link", { name: alsoRunning.mission })).toBeTruthy();
   expect(await failures.findByRole("link", { name: failed.mission })).toBeTruthy();
   expect(await finished.findByRole("link", { name: completed.mission })).toBeTruthy();

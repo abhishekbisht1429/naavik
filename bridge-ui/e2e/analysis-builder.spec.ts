@@ -19,7 +19,7 @@ test.beforeAll(() => {
 test("a trained mission's checkpoint is picked and an analysis over it is drafted and saved", async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto(address);
-  await page.goto(new URL("/missions", address).toString());
+  await page.goto(new URL("/launches", address).toString());
   await page.getByRole("link", { name: mission }).click();
   await page.getByRole("button", { name: "Checkpoints", exact: true }).click();
   await page.getByRole("button", { name: "List checkpoints" }).click();
@@ -34,7 +34,7 @@ test("a trained mission's checkpoint is picked and an analysis over it is drafte
   await page.getByRole("option", { name: sessionFile, exact: true }).click();
   await page.getByRole("link", { name: "Analyse picked (1)" }).click();
 
-  await expect(page.getByRole("heading", { name: "New mission config" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New mission" })).toBeVisible();
   await expect(page.getByLabel("Checkpoints analysed")).toContainText(mission);
   const experiments = page.getByRole("table", { name: "Experiments" });
   await expect(experiments).toContainText("cpu/seeds/000 @ 2", { timeout: 60_000 });

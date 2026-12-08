@@ -16,8 +16,8 @@ test("a committed mission file is launched from the builder", async ({ page }) =
   await page.goto(address);
   await expect(page).toHaveURL(/\/campaigns$/);
   // Mission files, all campaigns' (each campaign's page lists its own).
-  await page.goto(new URL("/mission-files", address).toString());
-  await page.getByLabel("Mission configs").getByRole("link", { name: missionFile }).click();
+  await page.goto(new URL("/missions", address).toString());
+  await page.getByLabel("Missions").getByRole("link", { name: missionFile }).click();
   await expect(page.getByRole("table", { name: "Experiments" })).toContainText("run/base/001", { timeout: 60_000 });
 
   const launch = page.getByRole("button", { name: "Launch", exact: true });

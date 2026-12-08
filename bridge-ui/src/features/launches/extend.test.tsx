@@ -53,7 +53,7 @@ function renderMission(chain: Model<"MissionChainView"> | null) {
     }
     return undefined;
   });
-  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/missions/${MISSION}`] }) });
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/launches/${MISSION}`] }) });
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <MantineProvider>
@@ -95,10 +95,10 @@ test("extending asks for overrides and offers only finished experiments", async 
 test("a mission's page says what it runs after and what runs after it, linked", async () => {
   renderMission({ mission: MISSION, after: [{ mission: FIRST, jobs: ["123", "124"] }], runs_after_it: [NEXT] });
   fireEvent.click(await screen.findByRole("button", { name: "Mission dependencies", expanded: false }));
-  expect((await screen.findByRole("link", { name: FIRST })).getAttribute("href")).toBe(`/missions/${FIRST}`);
+  expect((await screen.findByRole("link", { name: FIRST })).getAttribute("href")).toBe(`/launches/${FIRST}`);
   expect(screen.getByText("(launched waiting for 2 of their jobs)")).toBeTruthy();
   expect(screen.getByText("Runs after it")).toBeTruthy();
-  expect(screen.getByRole("link", { name: NEXT }).getAttribute("href")).toBe(`/missions/${NEXT}`);
+  expect(screen.getByRole("link", { name: NEXT }).getAttribute("href")).toBe(`/launches/${NEXT}`);
 });
 
 test("an extension's result says what it extended and with what", () => {

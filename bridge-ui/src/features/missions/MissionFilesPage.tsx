@@ -419,9 +419,9 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   return (
     <Stack>
       <Group justify="space-between">
-        <Title order={3}>{openedPath ? <>Mission config · <Code fz="inherit">{openedPath}</Code></> : "New mission config"}</Title>
-        <AnchorLink to="/mission-files" size="sm">
-          All mission configs
+        <Title order={3}>{openedPath ? <>Mission · <Code fz="inherit">{openedPath}</Code></> : "New mission"}</Title>
+        <AnchorLink to="/missions" size="sm">
+          All missions
         </AnchorLink>
       </Group>
       {baseFile && (
@@ -625,7 +625,7 @@ function FromMission({ origin, runsAfter, onRunsAfter, onRemove }: {
       <Badge variant="light" tt="none">
         from mission
       </Badge>
-      <AnchorLink to="/missions/$mission" params={{ mission: String(id) }} ff="monospace" size="xs">
+      <AnchorLink to="/launches/$launch" params={{ launch: String(id) }} ff="monospace" size="xs">
         {String(id)}
       </AnchorLink>
       <Text size="xs">
@@ -673,7 +673,7 @@ export function MissionFilesPage() {
   const sessions = useDomain("/api/v1/configs", {});
   return (
     <Stack>
-      <Title order={3}>Mission configs</Title>
+      <Title order={3}>Missions</Title>
       <Text size="sm" c="dimmed">
         A mission file says which experiments to run: open one to change it, or start one from a session file and add
         recipes, overrides and the values to vary.
@@ -681,12 +681,12 @@ export function MissionFilesPage() {
       <Loading query={files}>
         {(data) => (
           data.items.length === 0 ? (
-            <Text size="sm" c="dimmed" aria-label="Mission configs">
-              No mission configs in the repository
+            <Text size="sm" c="dimmed" aria-label="Missions">
+              No mission files in the repository
             </Text>
           ) : (
-            <RecentPaths paths={data.items} label="Mission configs" link={(path) => (
-              <AnchorLink key={path} to="/mission-files/$" params={{ _splat: path }} ff="monospace" size="sm">
+            <RecentPaths paths={data.items} label="Missions" link={(path) => (
+              <AnchorLink key={path} to="/missions/$" params={{ _splat: path }} ff="monospace" size="sm">
                 {path}
               </AnchorLink>
             )} />
@@ -697,7 +697,7 @@ export function MissionFilesPage() {
       <Loading query={sessions}>
         {(data) => (
           <RecentPaths paths={data.map((file) => file.path)} label="Start from a session file" link={(path) => (
-            <AnchorLink key={path} to="/mission-files/new" search={{ from: path }} ff="monospace" size="sm">
+            <AnchorLink key={path} to="/missions/new" search={{ from: path }} ff="monospace" size="sm">
               {path}
             </AnchorLink>
           )} />
