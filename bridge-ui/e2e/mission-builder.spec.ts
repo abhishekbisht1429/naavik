@@ -55,6 +55,6 @@ test("a mission file is built from a session file, previewed and saved", async (
   await yaml.getByText("Mission YAML", { exact: true }).click();
   await expect(yaml.locator("pre")).toContainText(/code_to_run:\s+commit:/);
   expect(await yaml.evaluate((item) => item.compareDocumentPosition(
-    [...document.querySelectorAll("h5")].find((heading) => heading.textContent?.startsWith("Experiments it makes"))!,
+    [...document.querySelectorAll("h5")].find((heading) => heading.textContent?.startsWith("Experiments preview"))!,
   ) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
 });

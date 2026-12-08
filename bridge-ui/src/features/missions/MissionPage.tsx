@@ -2,7 +2,8 @@
  * its launches with the version of the file each ran, and the file itself; Edit mission opens the
  * builder. Nothing is compiled on opening. */
 
-import { Badge, Button, Code, Group, List, Paper, Stack, Text, Title } from "@mantine/core";
+import { Badge, Button, Code, Divider, Group, List, Paper, Stack, Text, Title, Tooltip } from "@mantine/core";
+import { IconInfoCircle } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { useDomain, useDomainPost } from "../../api/hooks";
@@ -13,9 +14,10 @@ import { AnchorLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { campaignOf } from "../campaigns/campaigns";
 import { MissionLaunches } from "../launches/MissionLaunches";
+import { VersionTag } from "../launches/VersionHistory";
 import { OperationAction } from "../operations/OperationAction";
 import {
-  addressLabel, addressOfRow, afterOf, baseFileOf, jobsOf, type Mission, recipeSessionsOf, recipesOf, rowsOf, valuesText,
+  addressLabel, addressOfRow, afterOf, baseFileOf, jobsOf, type Mission, type Recipe, recipeSessionsOf, recipesOf, rowsOf, valuesText,
 } from "./draft";
 import { experimentCount, plural, resourcesText, totalExperiments } from "./describe";
 import { groupsText, type HostGroup, hostGroups, hostName } from "./hostGroups";
@@ -26,12 +28,39 @@ function nameOf(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1).replace(/\.ya?ml$/, "");
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+/** A heading with what it is about: `note` shown under it, `more` on its ⓘ. */
+function Heading({ order, title, note, more, children }: {
+  order: 3 | 4 | 5 | 6; title: string; note?: string; more?: string; children?: React.ReactNode;
+}) {
   return (
-    <Stack component="section" gap="xs" aria-label={title}>
-      <Title order={4}>{title}</Title>
-      {children}
+    <Stack gap={0}>
+      <Group justify="space-between" align="center" gap="xs">
+        <Group gap={6} align="center">
+          <Title order={order}>{title}</Title>
+          {more && (
+            <Tooltip label={more} multiline w={320}>
+              <IconInfoCircle size={16} aria-label={`About ${title}`} style={{ opacity: 0.7 }} />
+            </Tooltip>
+          )}
+        </Group>
+        {children}
+      </Group>
+      {note && <Text size="xs" c="dimmed">{note}</Text>}
     </Stack>
+  );
+}
+
+/** A part of the page, bordered: its heading (and `actions` beside it), then its content. */
+function Panel({ title, note, more, actions, children }: {
+  title: string; note?: string; more?: string; actions?: React.ReactNode; children: React.ReactNode;
+}) {
+  return (
+    <Paper component="section" withBorder p="md" radius="md" aria-label={title}>
+      <Stack gap="sm">
+        <Heading order={3} title={title} note={note} more={more}>{actions}</Heading>
+        {children}
+      </Stack>
+    </Paper>
   );
 }
 
@@ -39,71 +68,54 @@ function SessionLink({ path }: { path: string }) {
   return <AnchorLink to="/configs/$" params={{ _splat: path }} ff="monospace" size="sm">{path}</AnchorLink>;
 }
 
-/** Each job and its recipes, as the file says them: the sessions each runs, what it changes and varies,
- * the launch whose checkpoints it analyses; and the launches it runs after. */
-function WhatItRuns({ mission }: { mission: Mission }) {
+/** What the mission file says: its session file, and each job with its resources and the experiments
+ * its recipes make (the sessions each runs, what it changes and varies, the launch whose checkpoints it
+ * analyses); and the launches it runs after. Read from the file alone, nothing compiled. */
+function MissionSummary({ mission }: { mission: Mission }) {
   const base = baseFileOf(mission);
   const after = afterOf(mission);
   const jobs = jobsOf(mission);
   const total = totalExperiments(jobs.map(([, job]) => job));
   return (
-    <Stack gap="sm">
-      <Text size="sm" c="dimmed">
-        Each launch makes experiments: a job is experiments that share their resources and run as one
-        scheduler job, and each of its recipes says which experiments to make.
-      </Text>
-      {base && <Text size="sm">Its experiments start from the session file <SessionLink path={base} />.</Text>}
-      {jobs.length === 0 ? <Text size="sm" c="dimmed">It has no jobs yet, so a launch makes nothing.</Text> : (
-        <Text size="sm" aria-label="Experiments in all">
-          {total === null ? `It makes experiments in ${plural(jobs.length, "job")}: how many depends on the checkpoints analysed.`
-            : `It makes ${plural(total, "experiment")} in ${plural(jobs.length, "job")}.`}
-        </Text>
-      )}
-      {jobs.map(([name, job]) => {
-        const resources = resourcesText(job);
-        return (
-          <Paper key={name} withBorder p="sm" aria-label={`Job ${name}`}>
-            <Text size="sm"><Text span size="sm" c="dimmed">Job </Text><Text span size="sm" fw={600}>{name}</Text></Text>
-            <Text size="sm" c="dimmed">
-              {resources ? `Each of its experiments gets ${resources}.` : "It gives its experiments no resources yet."}
-            </Text>
-            <List size="sm" spacing={4} mt={4}>
-              {recipesOf(job).map((recipe, index) => {
-                const sessions = recipeSessionsOf(recipe);
-                const count = experimentCount(recipe);
-                const varies = rowsOf(recipe, "vary").map((row) => {
-                  const address = addressOfRow(row);
-                  return `${address ? addressLabel(address) : "?"} over ${valuesText(row.values)}`;
-                });
-                const overrides = rowsOf(recipe, "overrides").length;
-                const source = recipe.from_mission;
-                const analyses = source && typeof source === "object" && "id" in source ? String((source as { id: unknown }).id) : null;
-                return (
-                  <List.Item key={index} aria-label={`Recipe ${String(recipe.name ?? index + 1)}`}>
-                    <Text size="sm" span c="dimmed">Recipe </Text>
-                    <Text size="sm" span fw={500}>{String(recipe.name ?? `${index + 1}`)}</Text>
-                    <Text size="sm" span c="dimmed">
-                      {" "}({count === null ? "one experiment per checkpoint analysed" : plural(count, "experiment")}):
-                    </Text>{" "}
-                    {sessions.length ? <>the session file{sessions.length === 1 ? "" : "s"}{" "}
-                      {sessions.map((path, at) => <span key={path}>{at ? ", " : ""}<SessionLink path={path} /></span>)}</>
-                      : <Text size="sm" span>the session file above</Text>}
-                    <Text size="sm" span>
-                      {overrides > 0 ? `, with ${plural(overrides, "setting")} changed` : overrides === 0 && varies.length === 0 && !analyses ? ", unchanged" : ""}
-                      {varies.length > 0 && `, varying ${varies.join("; ")}`}
-                    </Text>
-                    {analyses && (
-                      <Text size="sm" span>, analysing the checkpoints of the launch{" "}
-                        <AnchorLink to="/launches/$launch" params={{ launch: analyses }} ff="monospace" size="sm">{analyses}</AnchorLink>
-                      </Text>
-                    )}
-                  </List.Item>
-                );
-              })}
-            </List>
-          </Paper>
-        );
-      })}
+    <Stack gap="md">
+      <Stack gap={4} aria-label="Session file">
+        <Heading order={5} title="Session file" note="The base session config for this mission."
+          more="Every recipe runs this session file unless it names its own; a recipe's overrides and vary rows change it." />
+        {base ? <Text size="sm"><SessionLink path={base} /></Text> : <Text size="sm" c="dimmed">none: each recipe names its own</Text>}
+      </Stack>
+      <Stack gap="xs" aria-label="Jobs">
+        <Heading order={5} title="Jobs" note="The jobs under this mission."
+          more="A job is experiments that share their resources and run as one scheduler job; each of its recipes says which experiments to make." />
+        {jobs.length === 0 ? <Text size="sm" c="dimmed">It has no jobs yet, so a launch makes nothing.</Text> : (
+          <Text size="sm" aria-label="Experiments in all">
+            {total === null ? `Experiments in ${plural(jobs.length, "job")}: how many depends on the checkpoints analysed.`
+              : `${plural(total, "experiment")} in ${plural(jobs.length, "job")}.`}
+          </Text>
+        )}
+        {jobs.map(([name, job]) => {
+          const resources = resourcesText(job);
+          const recipes = recipesOf(job);
+          const count = totalExperiments([job]);
+          return (
+            <Paper key={name} withBorder p="sm" aria-label={`Job ${name}`}>
+              <Stack gap={6}>
+                <Group gap="xs" align="baseline">
+                  <Title order={6} ff="monospace">{name}</Title>
+                  <Text size="xs" c="dimmed">
+                    {resources ? `each experiment: ${resources}` : "no resources set for its experiments yet"}
+                  </Text>
+                </Group>
+                <Text size="sm" fw={500}>
+                  Experiments ({count === null ? "one per checkpoint analysed, in part" : count})
+                </Text>
+                <List size="sm" spacing={4}>
+                  {recipes.map((recipe, index) => <RecipeLine key={index} recipe={recipe} index={index} />)}
+                </List>
+              </Stack>
+            </Paper>
+          );
+        })}
+      </Stack>
       {after.length > 0 && (
         <Text size="sm">
           A launch of it starts only once these launches succeeded:{" "}
@@ -113,6 +125,40 @@ function WhatItRuns({ mission }: { mission: Mission }) {
         </Text>
       )}
     </Stack>
+  );
+}
+
+/** One recipe in words: how many experiments, from which session file, what it changes and varies. */
+function RecipeLine({ recipe, index }: { recipe: Recipe; index: number }) {
+  const sessions = recipeSessionsOf(recipe);
+  const count = experimentCount(recipe);
+  const varies = rowsOf(recipe, "vary").map((row) => {
+    const address = addressOfRow(row);
+    return `${address ? addressLabel(address) : "?"} over ${valuesText(row.values)}`;
+  });
+  const overrides = rowsOf(recipe, "overrides").length;
+  const source = recipe.from_mission;
+  const analyses = source && typeof source === "object" && "id" in source ? String((source as { id: unknown }).id) : null;
+  return (
+    <List.Item aria-label={`Recipe ${String(recipe.name ?? index + 1)}`}>
+      <Text size="sm" span c="dimmed">Recipe </Text>
+      <Text size="sm" span fw={500}>{String(recipe.name ?? `${index + 1}`)}</Text>
+      <Text size="sm" span c="dimmed">
+        {" "}({count === null ? "one experiment per checkpoint analysed" : plural(count, "experiment")}):
+      </Text>{" "}
+      {sessions.length ? <>the session file{sessions.length === 1 ? "" : "s"}{" "}
+        {sessions.map((path, at) => <span key={path}>{at ? ", " : ""}<SessionLink path={path} /></span>)}</>
+        : <Text size="sm" span>the session file above</Text>}
+      <Text size="sm" span>
+        {overrides > 0 ? `, with ${plural(overrides, "setting")} changed` : varies.length === 0 && !analyses ? ", unchanged" : ""}
+        {varies.length > 0 && `, varying ${varies.join("; ")}`}
+      </Text>
+      {analyses && (
+        <Text size="sm" span>, analysing the checkpoints of the launch{" "}
+          <AnchorLink to="/launches/$launch" params={{ launch: analyses }} ff="monospace" size="sm">{analyses}</AnchorLink>
+        </Text>
+      )}
+    </List.Item>
   );
 }
 
@@ -225,16 +271,27 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
         {campaign && <> · campaign <AnchorLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} size="sm">{campaign.name}</AnchorLink></>}
       </Text>
       {note && <Text size="sm">{note}</Text>}
-      <Group gap="xs">
-        <ButtonLink to="/missions/$" params={{ _splat: file.path }} search={{ edit: true }} size="xs">Edit mission</ButtonLink>
-      </Group>
-      <Section title="What it runs"><WhatItRuns mission={file.mission} /></Section>
-      <Section title="Launch it"><LaunchIt path={file.path} mission={file.mission} /></Section>
-      <Section title="Launches"><MissionLaunches file={file.path} currentVersion={file.version ?? null} /></Section>
-      <details>
-        <summary>Mission YAML</summary>
-        <Code block>{file.text}</Code>
-      </details>
+      <Panel title="Mission summary" note="What the mission file says to run, read from the file as it is now."
+        actions={
+          <Group gap="xs">
+            <VersionTag file={file.path} currentVersion={file.version ?? null} />
+            <ButtonLink to="/missions/$" params={{ _splat: file.path }} search={{ edit: true }} size="xs">Edit mission</ButtonLink>
+          </Group>
+        }>
+        <MissionSummary mission={file.mission} />
+        <details>
+          <summary>Mission YAML</summary>
+          <Code block>{file.text}</Code>
+        </details>
+      </Panel>
+      <Divider size="sm" my="xs" label="Launching it" labelPosition="center" />
+      <Panel title="New launch" note="Launch the mission file as it is committed (or your working tree), on a host you pick.">
+        <LaunchIt path={file.path} mission={file.mission} />
+      </Panel>
+      <Panel title="Launches" note="All launches of this mission, newest first."
+        more="Each launch ran the mission file as it was then: its version (v1, v2, …) says which, and two can be compared.">
+        <MissionLaunches file={file.path} currentVersion={file.version ?? null} />
+      </Panel>
     </Stack>
   );
 }

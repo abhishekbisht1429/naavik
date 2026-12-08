@@ -105,7 +105,10 @@ export function ResourceFields({ name, job, slurm, change }: { name: string; job
     <Stack gap="sm">
       <Stack gap="sm" role="group" aria-label={`Each experiment of ${name} gets`}>
         <Text size="sm" fw={600}>
-          Each experiment gets
+          Job resources
+        </Text>
+        <Text size="xs" c="dimmed" mt={-8}>
+          Every experiment in this job gets these resources, each its own.
         </Text>
         <WalltimeInput
           label="Time limit"

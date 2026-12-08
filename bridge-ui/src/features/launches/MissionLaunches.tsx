@@ -34,9 +34,9 @@ function VersionCell({ label, version }: { label: VersionLabel | undefined; vers
 }
 
 /** The comparison asked: two launches' files (the older first), or one launch's and the file now. */
-type Comparison = { left: string; right: string | null } | { shown: string };
+export type Comparison = { left: string; right: string | null } | { shown: string };
 
-function FileComparison({ comparison }: { comparison: Comparison }) {
+export function FileComparison({ comparison }: { comparison: Comparison }) {
   const shownLaunch = "shown" in comparison ? comparison.shown : null;
   const shown = useDomain("/api/v1/missions/{mission}/mission-file", { params: { path: { mission: shownLaunch ?? "" } } },
     { enabled: shownLaunch !== null });

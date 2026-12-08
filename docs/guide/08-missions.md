@@ -293,10 +293,11 @@ one job that says no resources yet (0 GPUs, no limits), one recipe running the s
 Then, as forms:
 
 - the mission's `name` and `note`;
-- jobs, added, renamed and removed, each with its `per_experiment` resources
-  first (those the host picked requires are marked; a time limit is picked,
-  or typed as days, hours and minutes), then, optional,
-  `max_parallel_experiments` and `stop_grace_period`;
+- jobs, added, renamed and removed, each with its recipes first, then its
+  **Job resources** (its `per_experiment` resources, which every experiment
+  of the job gets, each its own: those the host picked requires are marked;
+  a time limit is picked, or typed as days, hours and minutes), then,
+  optional, `max_parallel_experiments` and `stop_grace_period`;
 - each recipe's sessions: none runs the mission's base, one is written as
   its `config_file`, two or more as its `config_files`;
 - recipes, added and removed, each with its `overrides` (set in each of its
@@ -309,8 +310,8 @@ Then, as forms:
   and `code`, `code_to_run`, `python_packages` and `data_sources`, each
   written as YAML (said when it does not read as YAML yet).
 
-As typing settles, the page shows the experiments the mission would make
-on the **Preview host** and every problem, each on the row it is about (an
+As typing settles, its **Preview** shows the experiments the mission would
+make (**Experiments preview**) on the **Preview host** and every problem, each on the row it is about (an
 address the session refuses, for one). It checks the file with your files as
 they are: that it is not committed yet matters only to launching it, which
 its mission page does. **Save** writes the mission file (**Save as** under
@@ -322,19 +323,26 @@ leaves the editor.
 **A mission's page.** A mission is its file and every launch of it. Opening
 a mission file (the **Missions** page, `/missions`, or a campaign's
 **Missions** tab, each file with how many launches it has and its newest)
-shows its page, `/missions/PATH`, where nothing is compiled until asked:
-what the file runs (each job's recipes, their sessions, what they change
-and vary, the launch whose checkpoints one analyses, what it runs after);
-**Launch it**, with the host and the code to run, **Preview launch**
-(the experiments it would launch and every problem) and **Launch** once the
-preview has none (the commit runs the file once it is committed, and the
-control room never commits; the working tree runs it as it is, and the
-preview says what its snapshot takes: see
-[Uncommitted work](#uncommitted-work-code_to_run-working_tree)); its **Launches**, each with the version of the file it
-ran (v1, v2, … in the order each was first launched, marked **current
-file** or **edited since**), where one picked shows the file it ran or
-compares it with the file now, and two picked compare their files; and its
-YAML. **Edit mission** opens the builder above (`/missions/PATH?edit=true`).
+shows its page, `/missions/PATH`, where nothing is compiled until asked.
+Its **Mission summary** says what the file runs: its **Session file** (the
+base session config), its **Jobs**, each with the resources every
+experiment of it gets and the experiments its recipes make (their sessions,
+what they change and vary, the launch whose checkpoints one analyses), what
+it runs after, and its YAML. Its header tags the file's version now (**v2 ·
+current file**, or *not launched yet (edited since v2)*), with **Version
+history** (each version a launch ran: when it was first launched, how many
+launches ran it, its file shown or compared with the file now) and **Edit
+mission**, which opens the builder above (`/missions/PATH?edit=true`).
+Below a divider, **New launch** has the host and the code to run,
+**Preview launch** (the experiments it would launch and every problem) and
+**Launch** once the preview has none (the commit runs the file once it is
+committed, and the control room never commits; the working tree runs it as
+it is, and the preview says what its snapshot takes: see
+[Uncommitted work](#uncommitted-work-code_to_run-working_tree)); then its
+**Launches**, each with the version of the file it ran (v1, v2, … in the
+order each was first launched, marked **current file** or **edited
+since**), where one picked shows the file it ran or compares it with the
+file now, and two picked compare their files.
 
 **A host per job.** Every job runs on the launch host unless **Hosts per
 job** (on a mission of several jobs) gives it another. The jobs on one host

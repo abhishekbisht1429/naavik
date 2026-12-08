@@ -21,6 +21,7 @@ import { LoadOlder, useRecent } from "../../ui/recent";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
+import { plural } from "./describe";
 import { HostChoice, useLaunchChoices } from "./LaunchChoices";
 import { type LaunchedFile, LaunchesInShort, useLaunchedFiles } from "./launchedFiles";
 import { AdvancedFields, JobFields, MissionFields, RecipeSessions, ResourceFields, SavedCodeSettings } from "./MissionParts";
@@ -227,8 +228,6 @@ function JobForm({ name, mission, slurm, places, problems, change }: {
     <Paper withBorder p="sm" aria-label={`Job ${name}`}>
       <Stack gap="sm">
         <JobFields name={name} change={change} />
-        <ResourceFields name={name} job={job} slurm={slurm} change={change} />
-        <Problems problems={problemsAt(problems, ["jobs", name, "per_experiment"], true)} />
         {recipesOf(job).map((recipe, index, recipes) => (
           <Paper key={`${index}:${recipes.length}`} withBorder p="xs" aria-label={`Recipe ${index + 1} in ${name}`}>
             <Stack gap="xs">
@@ -270,6 +269,9 @@ function JobForm({ name, mission, slurm, places, problems, change }: {
             Add a recipe to {name}
           </Button>
         </Group>
+        {/* What it runs first, then what each experiment of it gets. */}
+        <ResourceFields name={name} job={job} slurm={slurm} change={change} />
+        <Problems problems={problemsAt(problems, ["jobs", name, "per_experiment"], true)} />
       </Stack>
     </Paper>
   );
@@ -444,7 +446,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
         </Text>
       )}
       <Stack gap="xs">
-        <Title order={5}>Preview</Title>
+        <Title order={4}>Preview</Title>
         <Text size="sm" c="dimmed">
           Checked as a launch on this host would check it, with your files as they are (what is not committed included).
         </Text>
@@ -467,9 +469,9 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
         )}
       </Stack>
       <Title order={5}>
-        Experiments it makes{" "}
+        Experiments preview{" "}
         <Badge variant="light" tt="none">
-          {preview.data?.experiments.length ?? 0} experiments
+          {plural(preview.data?.experiments.length ?? 0, "experiment")}
         </Badge>
       </Title>
       {preview.error && <ErrorPanel error={preview.error} title="It cannot be previewed" />}

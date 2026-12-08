@@ -187,6 +187,27 @@ test("an opened mission file goes back to its mission page", async () => {
   expect(back.getAttribute("href")).toBe("/missions/missions/sweep.yaml");
 });
 
+test("a job's recipes come first, then the resources every experiment of it gets; the preview below", async () => {
+  renderAt("/missions/missions/sweep.yaml?edit=true", (url) => {
+    if (url.pathname === "/api/v1/mission-files/missions/sweep.yaml") {
+      return json({ path: "missions/sweep.yaml", sha256: "s0", text: "# the sweep\n", mission: DRAFT });
+    }
+    if (url.pathname === `/api/v1/session-addresses/${BASE}`) return json(ADDRESSES);
+    if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
+    if (url.pathname === "/api/v1/mission-files/preview") return json(previewOf(DRAFT));
+    return undefined;
+  });
+  const job = within(await screen.findByLabelText("Job run"));
+  const resources = job.getByText("Job resources");
+  expect(job.getByLabelText("Recipe 1 in run").compareDocumentPosition(resources) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(job.getByText("Every experiment in this job gets these resources, each its own.")).toBeTruthy();
+  const preview = screen.getByRole("heading", { name: "Preview", level: 4 });
+  const experiments = await screen.findByRole("heading", { name: /^Experiments preview/, level: 5 });
+  expect(preview.compareDocumentPosition(experiments) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await waitFor(() => expect(experiments.textContent).toContain("1 experiment"));
+  expect(experiments.textContent).not.toContain("1 experiments");
+});
+
 test("a vary row the session refuses shows its problem on that row", async () => {
   const mission: Mission = {
     ...DRAFT,

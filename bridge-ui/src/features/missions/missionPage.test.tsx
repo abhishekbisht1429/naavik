@@ -88,7 +88,7 @@ test("a mission's page says what its file runs, links its campaign and opens the
   expect(screen.getByText("learning rates for the small model")).toBeTruthy();
   expect((await screen.findByRole("link", { name: "vit" })).getAttribute("href")).toBe("/campaigns/vit");
   expect(screen.getByRole("link", { name: "Edit mission" }).getAttribute("href")).toBe(`/missions/${PATH}?edit=true`);
-  const runs = within(screen.getByRole("region", { name: "What it runs" }));
+  const runs = within(screen.getByRole("region", { name: "Mission summary" }));
   expect(runs.getByRole("link", { name: "campaigns/vit/sessions/small.yaml" }).getAttribute("href"))
     .toBe("/configs/campaigns/vit/sessions/small.yaml");
   const job = within(runs.getByLabelText("Job train"));
@@ -101,7 +101,46 @@ test("a mission's page says what its file runs, links its campaign and opens the
   expect(job.getByRole("link", { name: "train-20261202T090000Z-0123456789ab" }).getAttribute("href"))
     .toBe("/launches/train-20261202T090000Z-0123456789ab");
   expect(runs.getByRole("link", { name: "pretrain-20261201T090000Z-0123456789ab" })).toBeTruthy();
-  expect(screen.getByText("Mission YAML")).toBeTruthy();
+  expect(runs.getByText("Mission YAML")).toBeTruthy();
+});
+
+test("a mission's page is its summary, then, apart, a new launch and its launches", async () => {
+  renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES));
+
+  const summary = await screen.findByRole("region", { name: "Mission summary" });
+  const regions = screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"));
+  expect(regions.filter((name) => ["Mission summary", "New launch", "Launches"].includes(name!)))
+    .toEqual(["Mission summary", "New launch", "Launches"]);
+  expect(screen.getByRole("separator")).toBeTruthy();
+  // Each part says what it is: a short note, and more on its ⓘ.
+  const parts = within(summary);
+  expect(parts.getByRole("heading", { name: "Session file" })).toBeTruthy();
+  expect(parts.getByText("The base session config for this mission.")).toBeTruthy();
+  expect(parts.getByRole("heading", { name: "Jobs" })).toBeTruthy();
+  expect(parts.getByText("The jobs under this mission.")).toBeTruthy();
+  expect(parts.getByLabelText("About Jobs")).toBeTruthy();
+  expect(within(parts.getByLabelText("Job train")).getByRole("heading", { name: "train" })).toBeTruthy();
+  expect(screen.getByText("All launches of this mission, newest first.")).toBeTruthy();
+});
+
+test("a mission's summary tags the file's version now, and lists the versions its launches ran", async () => {
+  const bridge = renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES));
+
+  const version = within(await screen.findByLabelText("Mission file version"));
+  expect(await version.findByText("v2 · current file")).toBeTruthy();
+  fireEvent.click(version.getByRole("button", { name: "Version history" }));
+  const versions = await screen.findByRole("table", { name: "Versions" });
+  const rows = within(versions).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[0]!.textContent);
+  expect(rows).toEqual(["v2current file", "v1"]);
+  fireEvent.click(within(versions).getByRole("button", { name: "Compare with the file now" }));
+  // The newest launch of v1 stands for it.
+  await waitFor(() => expect(bridge.sent.some((item) => item.url.pathname === "/api/v1/missions/sweep-mid/mission-file/difference")).toBe(true));
+});
+
+test("a file edited since its last launch is tagged as not launched yet", async () => {
+  renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES, () => undefined, { ...FILE, version: "v-edited" }));
+
+  expect(await within(await screen.findByLabelText("Mission file version")).findByText("not launched yet (edited since v2)")).toBeTruthy();
 });
 
 test("a mission's launches say the version of its file each ran, and whether that is the file now", async () => {
@@ -177,7 +216,7 @@ test("a mission is launched from its page once a preview has no problem", async 
     return undefined;
   }));
 
-  const launchIt = within(await screen.findByRole("region", { name: "Launch it" }));
+  const launchIt = within(await screen.findByRole("region", { name: "New launch" }));
   const launchButton = () => launchIt.getByRole("button", { name: "Launch" }) as HTMLButtonElement;
   expect(launchButton().disabled).toBe(true);
   // Nothing is compiled until asked.
@@ -215,7 +254,7 @@ test("a job given another host is launched there, by itself, the other jobs toge
     return undefined;
   }, { ...FILE, mission: twoJobs }, ["cluster", "workstation"]));
 
-  const launchIt = within(await screen.findByRole("region", { name: "Launch it" }));
+  const launchIt = within(await screen.findByRole("region", { name: "New launch" }));
   const plan = () => launchIt.getByLabelText("What Launch makes").textContent;
   expect(plan()).toContain("One launch on the default host.");
   await choose(launchIt.getByRole("combobox", { name: "Launch host" }), "cluster");
@@ -251,14 +290,14 @@ test("remembered choices keep each job's host for the next visit", async () => {
   const twoJobs = { ...MISSION, after: [], jobs: { train: { recipes: [{ name: "lr" }] }, eval: { recipes: [{ name: "probe" }] } } };
   const answers = missionAnswers([], () => undefined, { ...FILE, mission: twoJobs }, ["cluster", "workstation"]);
   renderAt(`/missions/${PATH}`, answers);
-  let launchIt = within(await screen.findByRole("region", { name: "Launch it" }));
+  let launchIt = within(await screen.findByRole("region", { name: "New launch" }));
   fireEvent.click(launchIt.getByLabelText("Remember these choices"));
   await choose(launchIt.getByRole("combobox", { name: "Host for job eval" }), "workstation");
   await waitFor(() => expect(launchIt.getByLabelText("What Launch makes").textContent).toContain("eval on workstation"));
   cleanup();
 
   renderAt(`/missions/${PATH}`, answers);
-  launchIt = within(await screen.findByRole("region", { name: "Launch it" }));
+  launchIt = within(await screen.findByRole("region", { name: "New launch" }));
   await waitFor(() => expect(launchIt.getByLabelText("What Launch makes").textContent)
     .toContain("2 launches: train on the default host; eval on workstation."));
   localStorage.clear();
