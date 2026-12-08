@@ -407,6 +407,20 @@ class ComponentServices:
         answers = [self._ask_part(package, part, timeout) for package, part in questions.parts(request)]
         return questions.joined(request, answers)
 
+    def imported_files(self, request: Mapping) -> dict[str, list[int] | None]:
+        """What the processes answering `request` imported from the
+        repository (and the folders holding it), each with its stamp, as
+        their last answers said: an answer to `request` is the same while
+        none of it changed (`imported.changed`) and git's view is the same."""
+        with self._lock:
+            processes = [self._processes.get(package) for package, _ in questions.parts(request)]
+            base = self._base
+        found: dict[str, list[int] | None] = dict(base.files) if base is not None else {}
+        for process in processes:
+            if process is not None:
+                found.update(process.files)
+        return found
+
     def _ask_part(self, package: str | None, part: dict, timeout: float) -> dict:
         process = self._process(package)
         with process.lock:

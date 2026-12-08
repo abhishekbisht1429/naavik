@@ -73,6 +73,16 @@ def test_the_catalog_is_kept_until_the_code_changes(repository):
     assert "isolated_probe_two" not in {entry.name for entry in emptied.components}
 
 
+def test_a_module_added_where_git_ignores_it_is_read(repository):
+    (repository / ".gitignore").write_text(f"{PACKAGE}/\n")
+    write(repository, COMPONENT.format(name="isolated_probe_one"))
+    first = read_catalog(repository, components_package=PACKAGE)
+    assert "isolated_probe_one" in {entry.name for entry in first.components}
+    (repository / PACKAGE / "second.py").write_text(COMPONENT.format(name="isolated_probe_ignored"))
+    added = read_catalog(repository, components_package=PACKAGE)
+    assert {"isolated_probe_one", "isolated_probe_ignored"} <= {entry.name for entry in added.components}
+
+
 def test_outside_a_repository_the_catalog_is_read_every_time(tmp_path):
     first = read_catalog(tmp_path)
     assert read_catalog(tmp_path) is not first and read_catalog(tmp_path) == first
