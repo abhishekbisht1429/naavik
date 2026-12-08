@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field
 
 from naavik.bridge.api.paging import page
+from naavik.bridge.api.v1.configs import _root
 from naavik.bridge.api.v1.routing import (
     FromDomain,
     Page,
@@ -190,7 +191,7 @@ class ExperimentDetail(Reported):
 
 
 @domain_route(router, "/missions", MissionList)
-def list_missions(since: str | None = None, name: str | None = None, live: bool = False,
+def list_missions(request: Request, since: str | None = None, name: str | None = None, live: bool = False,
                   active: bool = False, all_hosts: bool = False, cursor: str | None = None,
                   limit: int = Query(50), campaign: str | None = None, analysing: str | None = None,
                   session_path: str | None = None, launched_file: str | None = None,
@@ -198,7 +199,7 @@ def list_missions(since: str | None = None, name: str | None = None, live: bool 
     """Every launch made from here, newest first (`all_hosts`: and those
     found on every host; `campaign`: only those launched from that
     campaign's files; `launched_file`: only those launched from that file,
-    a path from the repository's root, i.e. one mission's launches;
+    a path from this repository's root, i.e. one mission's launches;
     `analysing`: only those analysing that launch's checkpoints); `live`
     adds what each is doing now; `session_path`, each one's values at that
     place of its experiments' sessions."""
@@ -206,7 +207,9 @@ def list_missions(since: str | None = None, name: str | None = None, live: bool 
 
     found = listed(**reading.arguments, since=since, name=name, live=live, active=active,
                    all_hosts=all_hosts, campaign=campaign, analysing=analysing, session_path=session_path,
-                   launched_file=launched_file)
+                   launched_file=launched_file,
+                   # The same path names another file in another repository.
+                   repository=_root(request) if launched_file is not None else None)
     items, next_cursor = page(found.views, lambda view: view.batch_id, cursor=cursor, limit=limit)
     return {"items": items, "next_cursor": next_cursor,
             "unreachable_hosts": found.unreachable_hosts}
@@ -229,12 +232,13 @@ class LaunchedFileList(FromDomain):
 
 
 @domain_route(router, "/launched-files", LaunchedFileList)
-def launched_files():
-    """Every file the launches made from here were launched from, the one
-    launched from last first; from the receipts here (nothing live)."""
+def launched_files(request: Request):
+    """Every file of this repository the launches made from here were
+    launched from, the one launched from last first; from the receipts here
+    (nothing live)."""
     from naavik.launcher.actions.listing import launched_files as summarised
 
-    return {"items": summarised(receipts_dir=None)}
+    return {"items": summarised(receipts_dir=None, repository=_root(request))}
 
 
 @domain_route(router, "/missions/session-paths", SessionPaths)
@@ -262,6 +266,13 @@ class MissionFileContent(FromDomain):
     #: None: it cannot be read (`problem` says why).
     text: str | None
     problem: str | None
+    #: The session file its mission file was generated from (`path` names
+    #: it; `text` and `version` are its); None: a regular mission file.
+    generated_from: str | None = None
+    #: The text of the mission file the launch generated, its own choices
+    #: included; None for a regular mission file, the file as it is now, or
+    #: a launch made before receipts kept it.
+    generated_mission_file: str | None = None
 
 
 class MissionFileDifference(FromDomain):

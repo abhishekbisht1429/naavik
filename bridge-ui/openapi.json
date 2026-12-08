@@ -42,7 +42,7 @@
           "missions"
         ],
         "summary": "List Missions",
-        "description": "Every launch made from here, newest first (`all_hosts`: and those\nfound on every host; `campaign`: only those launched from that\ncampaign's files; `launched_file`: only those launched from that file,\na path from the repository's root, i.e. one mission's launches;\n`analysing`: only those analysing that launch's checkpoints); `live`\nadds what each is doing now; `session_path`, each one's values at that\nplace of its experiments' sessions.",
+        "description": "Every launch made from here, newest first (`all_hosts`: and those\nfound on every host; `campaign`: only those launched from that\ncampaign's files; `launched_file`: only those launched from that file,\na path from this repository's root, i.e. one mission's launches;\n`analysing`: only those analysing that launch's checkpoints); `live`\nadds what each is doing now; `session_path`, each one's values at that\nplace of its experiments' sessions.",
         "operationId": "list_missions_api_v1_missions_get",
         "parameters": [
           {
@@ -228,7 +228,7 @@
           "missions"
         ],
         "summary": "Launched Files",
-        "description": "Every file the launches made from here were launched from, the one\nlaunched from last first; from the receipts here (nothing live).",
+        "description": "Every file of this repository the launches made from here were\nlaunched from, the one launched from last first; from the receipts here\n(nothing live).",
         "operationId": "launched_files_api_v1_launched_files_get",
         "responses": {
           "200": {
@@ -3798,7 +3798,7 @@
           "mission files"
         ],
         "summary": "Mission Files",
-        "description": "The repository's mission files: every `.yaml` / `.yml` file of its\nworking tree whose top lists `jobs`.",
+        "description": "The repository's mission files: every `.yaml` / `.yml` file of its\nworking tree whose top lists `jobs`; and the generated ones, of its\nsession files launched by themselves.",
         "operationId": "mission_files_api_v1_mission_files_get",
         "responses": {
           "200": {
@@ -4003,7 +4003,7 @@
           "mission files"
         ],
         "summary": "Mission File",
-        "description": "A mission file of the repository, as written and as its mapping.",
+        "description": "A mission file of the repository: a regular one as written, or for a\nsession file the one generated from it (`generated_from`); 404 for a\nfile that is neither.",
         "operationId": "mission_file_api_v1_mission_files__path__get",
         "parameters": [
           {
@@ -10334,6 +10334,28 @@
               }
             ],
             "title": "Problem"
+          },
+          "generated_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated From"
+          },
+          "generated_mission_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated Mission File"
           }
         },
         "type": "object",
@@ -10343,7 +10365,9 @@
           "commit",
           "version",
           "text",
-          "problem"
+          "problem",
+          "generated_from",
+          "generated_mission_file"
         ],
         "title": "MissionFileContent",
         "description": "A mission file as a launch ran it, or (`launch` None) as it is now\n(`services.mission_file_versions.MissionFileContent`)."
@@ -10383,11 +10407,20 @@
             },
             "type": "array",
             "title": "Items"
+          },
+          "generated_mission_files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Generated Mission Files",
+            "default": []
           }
         },
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "generated_mission_files"
         ],
         "title": "MissionFileList"
       },
@@ -10420,6 +10453,17 @@
               }
             ],
             "title": "Version"
+          },
+          "generated_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated From"
           }
         },
         "type": "object",
@@ -10428,10 +10472,11 @@
           "sha256",
           "text",
           "mission",
-          "version"
+          "version",
+          "generated_from"
         ],
         "title": "MissionFileView",
-        "description": "A mission file: its text as written, its content's hash (what a save\nover it expects) and the mapping its YAML says (what a draft edits)."
+        "description": "A mission file (`actions.missions.MissionFileView`): a regular one as\nwritten, or one generated from a session file launched by itself, as a\nlaunch of it with no choices would generate it now. Its text, its\ncontent's hash (what a save over a regular one expects) and the mapping\nits YAML says (what a draft edits)."
       },
       "MissionGpuHoursView": {
         "properties": {

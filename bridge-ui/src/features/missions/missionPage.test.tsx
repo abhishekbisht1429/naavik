@@ -29,7 +29,7 @@ const MISSION = {
     },
   },
 };
-const FILE: Model<"MissionFileView"> = { path: PATH, sha256: "s", text: "name: sweep\n", mission: MISSION, version: "v-now" };
+const FILE: Model<"MissionFileView"> = { path: PATH, sha256: "s", text: "name: sweep\n", mission: MISSION, version: "v-now", generated_from: null };
 const CAMPAIGNS = [{ name: "vit", folder: "campaigns/vit", description: "", missions: [PATH], sessions: [] }];
 
 function launch(id: string, created: string, version: string | null, overrides: Partial<Model<"Mission">> = {}): Model<"Mission"> {

@@ -33,7 +33,7 @@ export interface paths {
          * @description Every launch made from here, newest first (`all_hosts`: and those
          *     found on every host; `campaign`: only those launched from that
          *     campaign's files; `launched_file`: only those launched from that file,
-         *     a path from the repository's root, i.e. one mission's launches;
+         *     a path from this repository's root, i.e. one mission's launches;
          *     `analysing`: only those analysing that launch's checkpoints); `live`
          *     adds what each is doing now; `session_path`, each one's values at that
          *     place of its experiments' sessions.
@@ -56,8 +56,9 @@ export interface paths {
         };
         /**
          * Launched Files
-         * @description Every file the launches made from here were launched from, the one
-         *     launched from last first; from the receipts here (nothing live).
+         * @description Every file of this repository the launches made from here were
+         *     launched from, the one launched from last first; from the receipts here
+         *     (nothing live).
          */
         get: operations["launched_files_api_v1_launched_files_get"];
         put?: never;
@@ -1327,7 +1328,8 @@ export interface paths {
         /**
          * Mission Files
          * @description The repository's mission files: every `.yaml` / `.yml` file of its
-         *     working tree whose top lists `jobs`.
+         *     working tree whose top lists `jobs`; and the generated ones, of its
+         *     session files launched by themselves.
          */
         get: operations["mission_files_api_v1_mission_files_get"];
         put?: never;
@@ -1417,7 +1419,9 @@ export interface paths {
         };
         /**
          * Mission File
-         * @description A mission file of the repository, as written and as its mapping.
+         * @description A mission file of the repository: a regular one as written, or for a
+         *     session file the one generated from it (`generated_from`); 404 for a
+         *     file that is neither.
          */
         get: operations["mission_file_api_v1_mission_files__path__get"];
         put?: never;
@@ -3800,6 +3804,10 @@ export interface components {
             text: string | null;
             /** Problem */
             problem: string | null;
+            /** Generated From */
+            generated_from: string | null;
+            /** Generated Mission File */
+            generated_mission_file: string | null;
         };
         /**
          * MissionFileDifference
@@ -3818,11 +3826,19 @@ export interface components {
         MissionFileList: {
             /** Items */
             items: string[];
+            /**
+             * Generated Mission Files
+             * @default []
+             */
+            generated_mission_files: string[];
         };
         /**
          * MissionFileView
-         * @description A mission file: its text as written, its content's hash (what a save
-         *     over it expects) and the mapping its YAML says (what a draft edits).
+         * @description A mission file (`actions.missions.MissionFileView`): a regular one as
+         *     written, or one generated from a session file launched by itself, as a
+         *     launch of it with no choices would generate it now. Its text, its
+         *     content's hash (what a save over a regular one expects) and the mapping
+         *     its YAML says (what a draft edits).
          */
         MissionFileView: {
             /** Path */
@@ -3837,6 +3853,8 @@ export interface components {
             };
             /** Version */
             version: string | null;
+            /** Generated From */
+            generated_from: string | null;
         };
         /**
          * MissionGpuHoursView

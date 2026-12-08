@@ -11,8 +11,8 @@ import pytest
 pytest.importorskip("fastapi")
 
 MISSION = "campaigns/vit/missions/sweep.yaml"
-FIRST = "name: sweep\nseeds: [1, 2]\n"
-EDITED = "name: sweep\nseeds: [1, 2, 3]\n"
+FIRST = "name: sweep\njobs: {}\nseeds: [1, 2]\n"
+EDITED = "name: sweep\njobs: {}\nseeds: [1, 2, 3]\n"
 
 
 def git(root: Path, *args: str) -> str:
@@ -114,7 +114,7 @@ def test_the_file_as_a_launch_ran_it_is_kept_after_it_is_edited(api, bridge_repo
 
     assert file == {"launch": "on-first", "path": MISSION, "commit": first,
                     "version": git(bridge_repository, "rev-parse", f"{first}:{MISSION}"),
-                    "text": FIRST, "problem": None}
+                    "text": FIRST, "problem": None, "generated_from": None, "generated_mission_file": None}
 
 
 def test_two_launches_files_are_compared(api, bridge_repository, receipts):

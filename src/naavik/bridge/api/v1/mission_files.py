@@ -10,7 +10,6 @@ commits: a saved mission file is launched once it is committed."""
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any
 
 import yaml
@@ -18,38 +17,53 @@ from fastapi import APIRouter, Request
 
 from naavik.bridge.api.errors import ErrorProblem
 from naavik.bridge.api.model import ApiModel
-from naavik.bridge.api.paths import ConfinedFiles
-from naavik.bridge.api.v1.configs import CodeFrom, _config_file, _existing, _problems, _root, _shown, writable_path
+from naavik.bridge.api.v1.configs import (
+    CodeFrom, _config_file, _config_file_graph, _existing, _problems, _root, _shown, writable_path)
 from naavik.bridge.api.v1.routing import FromDomain, Reading, Reported, domain_route
 
 router = APIRouter(tags=["mission files"])
 
 
 class MissionFileList(FromDomain):
-    #: Paths relative to the repository.
+    #: The regular mission files: paths relative to the repository.
     items: list[str]
+    #: The generated ones: each named by the session file it is generated
+    #: from, launched by itself from here (`actions.missions.
+    #: generated_mission_files`), the one launched last first.
+    generated_mission_files: list[str] = []
 
 
 @domain_route(router, "/mission-files", MissionFileList)
 def mission_files(request: Request):
     """The repository's mission files: every `.yaml` / `.yml` file of its
-    working tree whose top lists `jobs`."""
+    working tree whose top lists `jobs`; and the generated ones, of its
+    session files launched by themselves."""
+    from naavik.launcher.actions.missions import generated_mission_files
     from naavik.launcher.actions.missions import mission_files as listed
 
-    return MissionFileList(items=listed(_root(request)))
+    root = _root(request)
+    return MissionFileList(items=listed(root), generated_mission_files=generated_mission_files(
+        root, receipts_dir=None, graph=_config_file_graph(request)))
 
 
-class MissionFileView(ApiModel):
-    """A mission file: its text as written, its content's hash (what a save
-    over it expects) and the mapping its YAML says (what a draft edits)."""
+class MissionFileView(FromDomain):
+    """A mission file (`actions.missions.MissionFileView`): a regular one as
+    written, or one generated from a session file launched by itself, as a
+    launch of it with no choices would generate it now. Its text, its
+    content's hash (what a save over a regular one expects) and the mapping
+    its YAML says (what a draft edits)."""
 
+    #: From the repository's root (a generated one's: its session file's).
     path: str
     sha256: str
     text: str
     mission: dict[str, Any]
     #: The version a launch of it now would record (the ID Git gives its
-    #: content; `Mission.mission_file_version`); None when it cannot be known.
+    #: content, a generated one's session file's; `Mission.mission_file_version`);
+    #: None when it cannot be known.
     version: str | None = None
+    #: The session file it is generated from; None: a regular mission file.
+    generated_from: str | None = None
 
 
 @domain_route(router, "/mission-draft/{path:path}", dict[str, Any])
@@ -103,18 +117,14 @@ def analysis_after_draft(body: AnalysisAfter, request: Request) -> Any:
 
 @domain_route(router, "/mission-files/{path:path}", MissionFileView)
 def mission_file(path: str, request: Request):
-    """A mission file of the repository, as written and as its mapping."""
-    from naavik.config_files import read_yaml
+    """A mission file of the repository: a regular one as written, or for a
+    session file the one generated from it (`generated_from`); 404 for a
+    file that is neither."""
+    from naavik.launcher.actions.missions import mission_file_view
 
     root = _root(request)
     file = _existing(writable_path(path, root), path)
-    data = ConfinedFiles([root]).read(str(file)) or b""
-    mission = read_yaml(data)
-    from naavik.launcher.services.mission_file_versions import content_version
-
-    return MissionFileView(path=_shown(str(file), root), sha256=hashlib.sha256(data).hexdigest(),
-                           text=data.decode("utf-8"), mission=mission if isinstance(mission, dict) else {},
-                           version=content_version(str(root), data))
+    return mission_file_view(root, file, graph=_config_file_graph(request))
 
 
 class Draft(ApiModel):
