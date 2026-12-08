@@ -309,19 +309,15 @@ Then, as forms:
   and `code`, `code_to_run`, `python_packages` and `data_sources`, each
   written as YAML (said when it does not read as YAML yet).
 
-As typing settles, the page shows the experiments the mission would launch
-on the host picked and every problem, each on the row it is about (an
-address the session refuses, for one). **Save** writes the mission file
-(**Save as** under another path); an existing one keeps its comments and
-the text of what you did not change, and is written over only when it is
-as you opened it. **Code to run** picks the commit or the working tree (`--code-from`; empty:
-as `code_to_run` says), and the page checks the one that would run. The commit
-runs a saved file once it is committed: the control room never commits, and
-until then the page says so and **Launch** stays off. With the working tree
-**Launch** runs it as it is (see
-[Uncommitted work](#uncommitted-work-code_to_run-working_tree)), and the page
-says what the snapshot takes. Launching runs `naavik launch MISSION_FILE` as the
-command line does.
+As typing settles, the page shows the experiments the mission would make
+on the **Preview host** and every problem, each on the row it is about (an
+address the session refuses, for one). It checks the file with your files as
+they are: that it is not committed yet matters only to launching it, which
+its mission page does. **Save** writes the mission file (**Save as** under
+another path); an existing one keeps its comments and the text of what you
+did not change, and is written over only when it is as you opened it.
+**Back to its mission page** (**Back to missions** for a file not saved yet)
+leaves the editor.
 
 **A mission's page.** A mission is its file and every launch of it. Opening
 a mission file (the **Missions** page, `/missions`, or a campaign's
@@ -331,7 +327,10 @@ what the file runs (each job's recipes, their sessions, what they change
 and vary, the launch whose checkpoints one analyses, what it runs after);
 **Launch it**, with the host and the code to run, **Preview launch**
 (the experiments it would launch and every problem) and **Launch** once the
-preview has none; its **Launches**, each with the version of the file it
+preview has none (the commit runs the file once it is committed, and the
+control room never commits; the working tree runs it as it is, and the
+preview says what its snapshot takes: see
+[Uncommitted work](#uncommitted-work-code_to_run-working_tree)); its **Launches**, each with the version of the file it
 ran (v1, v2, … in the order each was first launched, marked **current
 file** or **edited since**), where one picked shows the file it ran or
 compares it with the file now, and two picked compare their files; and its

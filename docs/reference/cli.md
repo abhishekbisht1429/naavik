@@ -428,10 +428,10 @@ sessions (one written as `config_file`, more as `config_files`), overrides
 and vary rows as forms; under **Advanced** the project file, the engine
 options (one a line) and `code`, `code_to_run`, `python_packages` and
 `data_sources` as YAML; a row's address picked from the session's places,
-the experiments it would launch and its problems previewed as typing
-settles, each problem on its row; the launches it runs after (After);
-Save / Save as, the file's comments
-kept; Launch once it is committed), the
+the experiments it would make and its problems previewed as typing
+settles for a picked host, with the files as they are, each problem on its
+row; the launches it runs after (After); Save / Save as, the file's comments
+kept; **Back to its mission page**, where it is launched), the
 operations, and an operation (what it was to do, its log as
 it runs, how it ended; Cancel while it runs). An action's button prepares
 it and shows what it would do; Confirm runs that, and only that (it is

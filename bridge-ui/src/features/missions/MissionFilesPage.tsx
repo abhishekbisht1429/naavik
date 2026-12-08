@@ -15,14 +15,13 @@ import type { Model } from "../../api/models";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { AnchorLink } from "../../ui/links";
+import { AnchorLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { LoadOlder, useRecent } from "../../ui/recent";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
-import { OperationAction } from "../operations/OperationAction";
-import { LaunchChoices, useLaunchChoices } from "./LaunchChoices";
+import { HostChoice, useLaunchChoices } from "./LaunchChoices";
 import { type LaunchedFile, LaunchesInShort, useLaunchedFiles } from "./launchedFiles";
 import { AdvancedFields, JobFields, MissionFields, RecipeSessions, ResourceFields, SavedCodeSettings } from "./MissionParts";
 import {
@@ -355,7 +354,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   );
   const change: Change = (step) => setMission((current) => step(current));
   const choices = useLaunchChoices({ file: openedPath, path, canRemember: saved?.path === path, suggestedHost });
-  const { host, codeFrom, hosts, suggestionListed } = choices;
+  const { host, hosts, suggestionListed } = choices;
   const baseFile = baseFileOf(mission);
   const addresses = useDomain(
     "/api/v1/session-addresses/{path}",
@@ -374,17 +373,18 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   const [showMigration, setShowMigration] = useState(false);
   const draft = useMemo(
     () => ({
-      path, mission, host, ...(codeFrom ? { code_from: codeFrom } : {}),
+      // Checked with the files as they are: what is not committed yet matters only to a launch.
+      path, mission, host, code_from: "working_tree" as const,
       ...(showMigration ? { preview_data_migration: true } : {}),
     }),
-    [path, mission, host, codeFrom, showMigration],
+    [path, mission, host, showMigration],
   );
   const settled = useDebounced(draft, PREVIEW_AFTER_MS);
   const preview = useDomainPost("/api/v1/mission-files/preview", settled);
-  const problems = preview.data?.problems ?? [];
+  // What blocks only launching it (its commit) is the mission page's to say.
+  const problems = (preview.data?.problems ?? []).filter((problem) => !launchOnly(problem));
   const save = useDomainChange("/api/v1/mission-files");
   const unsaved = !saved || saved.path !== path || JSON.stringify(saved.mission) !== JSON.stringify(mission);
-  const runs = preview.data?.code_from;
   const unplaced = problems.filter((problem) => !problem.location?.path?.length);
   const onSave = () =>
     save.mutate(
@@ -393,19 +393,20 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
     );
   return (
     <Stack>
-      <Group justify="space-between">
-        <Title order={3}>{openedPath ? <>Mission · <Code fz="inherit">{openedPath}</Code></> : "New mission"}</Title>
-        <Group gap="md">
-          {(saved?.path ?? openedPath) && (
-            <AnchorLink to="/missions/$" params={{ _splat: (saved?.path ?? openedPath)! }} size="sm">
-              Its mission page
-            </AnchorLink>
-          )}
-          <AnchorLink to="/missions" size="sm">
-            All missions
-          </AnchorLink>
-        </Group>
+      {/* Back where the file is launched from: its mission page, or the missions before it has one. */}
+      <Group>
+        {(saved?.path ?? openedPath) ? (
+          <ButtonLink to="/missions/$" params={{ _splat: (saved?.path ?? openedPath)! }} variant="subtle" size="xs"
+            leftSection={<ActionGlyph action="back" />}>
+            Back to its mission page
+          </ButtonLink>
+        ) : (
+          <ButtonLink to="/missions" variant="subtle" size="xs" leftSection={<ActionGlyph action="back" />}>
+            Back to missions
+          </ButtonLink>
+        )}
       </Group>
+      <Title order={3}>{openedPath ? <>Mission · <Code fz="inherit">{openedPath}</Code></> : "New mission"}</Title>
       {baseFile && (
         <Text size="sm" c="dimmed">
           from the session file <Code>{baseFile}</Code>
@@ -435,10 +436,19 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
         </Button>
       </Group>
       {saved && <SavedMissionYaml path={saved.path} sha256={saved.sha256} />}
+      {saved && !unsaved && (
+        <Text size="sm" aria-label="Where it is launched">
+          Saved as <Code>{saved.path}</Code>. Launch it from{" "}
+          <AnchorLink to="/missions/$" params={{ _splat: saved.path }} size="sm">its mission page</AnchorLink>,
+          {" "}with the host and the code it runs.
+        </Text>
+      )}
       <Stack gap="xs">
-        <Title order={5}>Launch options</Title>
-        <Text size="sm" c="dimmed">These choices apply to this preview and the next launch from this page.</Text>
-        <LaunchChoices choices={choices} runs={runs} />
+        <Title order={5}>Preview</Title>
+        <Text size="sm" c="dimmed">
+          Checked as a launch on this host would check it, with your files as they are (what is not committed included).
+        </Text>
+        <HostChoice choices={choices} label="Preview host" />
         <details onToggle={(event) => setShowMigration(event.currentTarget.open)}>
           <summary>Preview dataset migration</summary>
           {showMigration && settled.preview_data_migration && (
@@ -455,24 +465,9 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
             Its checkpoints were written on host <Code>{suggestedHost}</Code>, which the hosts file no longer lists.
           </Text>
         )}
-        {saved && !unsaved && problems.some(launchOnly) && (
-          <Alert color="yellow" title="Commit it to launch it, or run the working tree">
-            <Text size="sm">
-              Saved as <Code>{saved.path}</Code>. Commit the file and your planned changes before launching,
-              or select <b>the working tree</b> in <b>Code override for this launch</b> to launch a snapshot of your current files.
-              The snapshot is kept as <Code>refs/naavik/snapshots/MISSION</Code>.
-            </Text>
-          </Alert>
-        )}
-        {saved && !unsaved && runs === "working_tree" && (
-          <Text size="sm" c="dimmed" aria-label="How it runs the code">
-            A launch runs the working tree as it is ({codeFrom ? "picked here" : <Code>code_to_run</Code>}):{" "}
-            {preview.data?.snapshot ?? "nothing uncommitted, so HEAD itself"}
-          </Text>
-        )}
       </Stack>
       <Title order={5}>
-        Launch preview{" "}
+        Experiments it makes{" "}
         <Badge variant="light" tt="none">
           {preview.data?.experiments.length ?? 0} experiments
         </Badge>
@@ -480,17 +475,6 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
       {preview.error && <ErrorPanel error={preview.error} title="It cannot be previewed" />}
       <Problems problems={unplaced} />
       <DataTable rows={preview.data?.experiments ?? []} columns={experimentColumns()} rowKey={(row) => row.name} label="Experiments" empty="No experiments to preview" />
-      {saved && (
-        <Group justify="flex-end">
-          <OperationAction
-            kind="launch"
-            label="Launch"
-            variant="filled"
-            request={{ mission_file: saved.path, host, ...(codeFrom ? { code_from: codeFrom } : {}) }}
-            disabled={unsaved || settled !== draft || !preview.isSuccess || preview.isPlaceholderData || problems.length > 0}
-          />
-        </Group>
-      )}
     </Stack>
   );
 }

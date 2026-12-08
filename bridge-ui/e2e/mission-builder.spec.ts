@@ -42,31 +42,19 @@ test("a mission file is built from a session file, previewed and saved", async (
   const experiments = page.getByRole("table", { name: "Experiments" });
   await expect(experiments).toContainText("run/base/001", { timeout: 60_000 });
   await expect(experiments).toContainText("session_config.rng_seed=2");
-  await expect(page.getByText("missions/base.yaml is not committed", { exact: false })).toBeVisible();
+  // Its being uncommitted keeps only a launch from it, which the mission page offers.
+  await expect(page.getByText("missions/base.yaml is not committed", { exact: false })).toHaveCount(0);
 
   await page.getByText("Saved code to run", { exact: true }).click();
   await page.getByRole("textbox", { name: "code_to_run as YAML" }).fill("commit: {}");
   await page.getByRole("button", { name: "Save mission" }).click();
-  await expect(page.getByRole("alert", { name: "Commit it to launch it" })).toBeVisible();
+  const where = page.getByLabel("Where it is launched");
+  await expect(where.getByRole("link", { name: "its mission page" })).toHaveAttribute("href", "/missions/missions/base.yaml");
+  await expect(page.getByRole("button", { name: "Launch", exact: true })).toHaveCount(0);
   const yaml = page.locator("details").filter({ has: page.getByText("Mission YAML", { exact: true }) });
   await yaml.getByText("Mission YAML", { exact: true }).click();
   await expect(yaml.locator("pre")).toContainText(/code_to_run:\s+commit:/);
   expect(await yaml.evaluate((item) => item.compareDocumentPosition(
-    [...document.querySelectorAll("h5")].find((heading) => heading.textContent?.startsWith("Launch preview"))!,
+    [...document.querySelectorAll("h5")].find((heading) => heading.textContent?.startsWith("Experiments it makes"))!,
   ) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
-
-  const code = page.getByRole("combobox", { name: "Code override for this launch" });
-  await code.click();
-  await page.getByRole("option", { name: "the working tree, as a snapshot", exact: true }).click();
-  const remember = page.getByRole("checkbox", { name: "Remember these choices" });
-  await remember.check();
-  await page.goto(new URL("/missions/missions/base.yaml?edit=true", address).toString());
-  await expect(remember).toBeChecked();
-  await expect(code).toHaveValue("the working tree, as a snapshot");
-  await page.getByText("Mission YAML", { exact: true }).click();
-  await expect(yaml.locator("pre")).toContainText(/code_to_run:\s+commit:/);
-  await remember.uncheck();
-  await page.reload();
-  await expect(remember).not.toBeChecked();
-  await expect(code).toHaveValue("");
 });

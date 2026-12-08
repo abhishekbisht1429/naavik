@@ -342,7 +342,7 @@ The explicit reference owns delivery for that field. A legacy
 
 To preview a migration for one mission and host, run
 `naavik validate MISSION_FILE --host HOST --preview-data-migration`, or open
-**Preview dataset migration** under **Launch options** in the mission editor.
+**Preview dataset migration** under **Preview** in the mission editor.
 The preview uses the mission's expanded experiment configs. It shows each
 field, its current destination, and the corresponding host, project, and
 session settings. Review other missions before removing a default delivery

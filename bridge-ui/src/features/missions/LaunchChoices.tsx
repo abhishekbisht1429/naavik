@@ -1,5 +1,6 @@
 /** What a launch of a mission file is made with beside the file: the host and the code it runs, kept
- * per file in this browser when asked. The builder and the mission page offer the same choices. */
+ * per file in this browser when asked. The mission page offers them all; the builder, the host it
+ * previews the file for. */
 
 import { Checkbox, Group, Select, Text } from "@mantine/core";
 import { useMemo, useState } from "react";
@@ -85,20 +86,27 @@ export function useLaunchChoices({ file, path, canRemember, suggestedHost = null
   };
 }
 
+/** The host of `choices` alone, under `label`: what the builder previews the file for. */
+export function HostChoice({ choices, label }: { choices: LaunchChoiceState; label: string }) {
+  return (
+    <Select
+      label={label}
+      placeholder="the default host"
+      clearable
+      data={choices.hostNames}
+      value={choices.host}
+      onChange={choices.setHost}
+    />
+  );
+}
+
 /** The host, the code to run and whether to remember them; `runs`: where the code comes from as the file
  * says (`code_to_run`), when known. */
 export function LaunchChoices({ choices, runs }: { choices: LaunchChoiceState; runs?: CodeFrom | null }) {
   return (
     <>
       <Group align="end">
-        <Select
-          label="Launch host"
-          placeholder="the default host"
-          clearable
-          data={choices.hostNames}
-          value={choices.host}
-          onChange={choices.setHost}
-        />
+        <HostChoice choices={choices} label="Launch host" />
         <Select
           label="Code override for this launch"
           placeholder={runs ? `${CODE[runs]} (code_to_run)` : "Use the saved preference or default"}
