@@ -169,6 +169,13 @@ function Editor({
           <Changes
             edit={edit}
             baseFile={view.path}
+            baseSha256={view.sha256}
+            onSaved={(saved) => {
+              // Saved into the file itself: it now holds the edit, so read it again.
+              if (saved.path !== view.path) return;
+              setOverrides(() => []);
+              onReload();
+            }}
             overrides={overrides}
             problems={problems}
             refused={refused}

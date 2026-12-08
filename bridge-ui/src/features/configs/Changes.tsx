@@ -87,15 +87,43 @@ function suggestedTarget(baseFile: string): string {
   return baseFile.replace(/(\.ya?ml)$/, "-edited$1");
 }
 
-function SaveAs({ edit, baseFile }: { edit: Edit | null; baseFile: string }) {
+type Saved = Model<"Saved">;
+
+/** Save the edit into its own file (as read: `baseSha256`), or as a copy at
+ * a path typed in. A file is only ever replaced with the hash it had when
+ * read: the base's, or the copy's as this box last wrote it, so saving the
+ * copy again replaces it. */
+function SaveAs({ edit, baseFile, baseSha256, onSaved }: {
+  edit: Edit | null;
+  baseFile: string;
+  baseSha256: string;
+  onSaved: (saved: Saved) => void;
+}) {
   const [target, setTarget] = useState(suggestedTarget(baseFile));
   const save = useDomainChange("/api/v1/configs");
+  // The copy as this box last wrote it: its hash lets the next save replace it.
+  const [copy, setCopy] = useState<Saved | null>(null);
+  const write = (path: string, expected: string | null) =>
+    edit && save.mutate({ edit, target: path, expected_sha256: expected }, {
+      onSuccess: (saved) => {
+        if (saved.path !== baseFile) setCopy(saved);
+        onSaved(saved);
+      },
+    });
+  const copyTarget = target.trim();
   return (
     <Stack gap={4}>
+      <Group gap="xs" wrap="nowrap">
+        <Button size="xs" leftSection={<ActionGlyph action="save" />} disabled={edit === null} loading={save.isPending && save.variables?.target === baseFile}
+          onClick={() => write(baseFile, baseSha256)}>
+          Save
+        </Button>
+        <Text size="xs" c="dimmed" ff="monospace" truncate="start" style={{ minWidth: 0 }}>{baseFile}</Text>
+      </Group>
       <Group gap="xs" align="flex-end" wrap="nowrap">
         <TextInput
           size="xs"
-          label="Save as a session file"
+          label="Or save a copy as"
           ff="monospace"
           value={target}
           onChange={(event) => {
@@ -104,8 +132,10 @@ function SaveAs({ edit, baseFile }: { edit: Edit | null; baseFile: string }) {
           }}
           style={{ flex: 1 }}
         />
-        <Button size="xs" leftSection={<ActionGlyph action="save" />} disabled={edit === null || !target.trim()} loading={save.isPending} onClick={() => edit && save.mutate({ edit, target: target.trim() })}>
-          Save
+        <Button size="xs" variant="light" disabled={edit === null || !copyTarget || copyTarget === baseFile}
+          loading={save.isPending && save.variables?.target === copyTarget}
+          onClick={() => write(copyTarget, copy?.path === copyTarget ? copy.sha256 : null)}>
+          Save copy
         </Button>
       </Group>
       {save.error && <ErrorPanel error={save.error as ApiError} title="Not saved" />}
@@ -124,15 +154,21 @@ function SaveAs({ edit, baseFile }: { edit: Edit | null; baseFile: string }) {
 export function Changes({
   edit,
   baseFile,
+  baseSha256,
   overrides,
   problems,
   refused,
   onReset,
   onSelect,
+  onSaved,
 }: {
   /** The edit as the bridge takes it. */
   edit: Edit;
   baseFile: string;
+  /** The base file's hash as read: saving into it replaces only that. */
+  baseSha256: string;
+  /** A file was written (the base itself, or a copy). */
+  onSaved: (saved: Saved) => void;
   overrides: Override[];
   /** The edit's problems now (none: it applies). */
   problems: Problem[];
@@ -180,7 +216,7 @@ export function Changes({
       <Group>
         <OperationAction kind="launch" request={{ edit }} label="Launch" variant="filled" disabled={!applies} />
       </Group>
-      <SaveAs edit={ready} baseFile={baseFile} />
+      <SaveAs edit={ready} baseFile={baseFile} baseSha256={baseSha256} onSaved={onSaved} />
     </Stack>
   );
 }

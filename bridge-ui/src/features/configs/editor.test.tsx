@@ -227,20 +227,50 @@ test("an edit the compiler refuses lists where, each opening its place", async (
   expect(await within(screen.getByLabelText("Form")).findByLabelText("optimizer.mode")).toBeTruthy();
 });
 
-test("an edit is saved as a new session file", async () => {
-  const { sent } = renderAt(`/configs/${FILE}`, (url, request) =>
-    url.pathname === "/api/v1/configs" && request.method === "POST" ? json({ path: "configs/base-edited.yaml", sha256: "n" }, 201) : resolving()(url, request),
-  );
+/** Changes optimizer.lr to 0.5 and waits until the edit can be saved. */
+async function editedAndReady() {
   const form = await openOptimizer();
   fireEvent.change(await within(form).findByLabelText("optimizer.lr"), { target: { value: "0.5" } });
   const changes = screen.getByLabelText("Changes");
   await within(changes).findByText("optimizer.lr = 0.5 (float)");
   await waitFor(() => expect((within(changes).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.click(within(changes).getByRole("button", { name: "Save" }));
+  return changes;
+}
+
+type SaveBody = { target: string; expected_sha256: string | null; edit: { overrides: unknown[] } };
+
+test("an edit is saved as a copy, and saving the copy again replaces it", async () => {
+  let saves = 0;
+  const { sent } = renderAt(`/configs/${FILE}`, (url, request) =>
+    url.pathname === "/api/v1/configs" && request.method === "POST"
+      ? json({ path: "configs/base-edited.yaml", sha256: `copy-${++saves}` }, 201) : resolving()(url, request),
+  );
+  const changes = await editedAndReady();
+  fireEvent.click(within(changes).getByRole("button", { name: "Save copy" }));
   expect(await within(changes).findByRole("link", { name: "configs/base-edited.yaml" })).toBeTruthy();
-  const saved = posted(sent, "/api/v1/configs")[0]?.body as { target: string; edit: { overrides: unknown[] } };
-  expect(saved.target).toBe("configs/base-edited.yaml");
-  expect(saved.edit.overrides).toEqual([{ path: "optimizer.lr", value: { text: "0.5", tag: "float" } }]);
+  fireEvent.click(within(changes).getByRole("button", { name: "Save copy" }));
+  await waitFor(() => expect(posted(sent, "/api/v1/configs")).toHaveLength(2));
+  const [first, second] = posted(sent, "/api/v1/configs").map((request) => request.body as SaveBody) as [SaveBody, SaveBody];
+  expect(first.target).toBe("configs/base-edited.yaml");
+  expect(first.expected_sha256).toBeNull();
+  expect(first.edit.overrides).toEqual([{ path: "optimizer.lr", value: { text: "0.5", tag: "float" } }]);
+  // The copy as the first save wrote it: replaced, not refused as a file that exists.
+  expect(second.expected_sha256).toBe("copy-1");
+});
+
+test("an edit is saved into its own file, which is then read again with no edit left", async () => {
+  const { sent } = renderAt(`/configs/${FILE}`, (url, request) =>
+    url.pathname === "/api/v1/configs" && request.method === "POST" ? json({ path: FILE, sha256: "s9" }, 201) : resolving()(url, request),
+  );
+  const changes = await editedAndReady();
+  const reads = () => sent.filter((request) => request.method === "GET" && request.url.pathname === `/api/v1/configs/${FILE}`).length;
+  const before = reads();
+  fireEvent.click(within(changes).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  const saved = posted(sent, "/api/v1/configs")[0]?.body as SaveBody;
+  expect(saved.target).toBe(FILE);
+  expect(saved.expected_sha256).toBe("s1");
+  expect(await within(changes).findByText("none yet: the base as it is")).toBeTruthy();
 });
 
 test("a base that changed since it was opened is read again, the edit kept", async () => {
