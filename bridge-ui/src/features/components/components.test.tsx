@@ -63,9 +63,12 @@ function repository(url: URL, sent: Sent): Response | undefined {
   return undefined;
 }
 
-/** In the New shared component dialog: the component class `name`'s card, then Next. */
+/** In the New shared component dialog (the insert dialog's chooser): the framework's hook `name`,
+ * then Next. */
 async function chooseClass(dialog: HTMLElement, name: string) {
-  fireEvent.click(await within(within(dialog).getByLabelText("Component classes")).findByRole("button", { name }));
+  fireEvent.click(await within(within(dialog).getByLabelText("Sources")).findByText("Naavik"));
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Hooks" }));
+  fireEvent.click(await within(within(dialog).getByLabelText("New hooks")).findByRole("button", { name }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
   expect(await within(dialog).findByLabelText("Component class")).toBeTruthy();
 }
@@ -156,20 +159,20 @@ test("New shared component in a campaign is made at the level whose tab is open,
     .toMatchObject({ entry: "timer", campaign: null }));
 });
 
-test("New shared component shows the component classes as cards, by category and searched, and goes back to them", async () => {
+test("New shared component chooses its component class and name as the insert dialog does, and goes back to it", async () => {
   renderAt("/components", repository);
   fireEvent.click(await screen.findByRole("button", { name: "New shared component" }));
   const dialog = await screen.findByRole("dialog", { name: "New shared component" });
-  const classes = within(dialog).getByLabelText("Component classes");
-  expect(await within(classes).findByRole("button", { name: "timer" })).toBeTruthy();
+  // The project's first: its steps.
+  expect(await within(within(dialog).getByLabelText("New steps")).findByRole("button", { name: "train" })).toBeTruthy();
   expect(within(dialog).getByRole("button", { name: "Next" }).hasAttribute("disabled")).toBe(true);
-  fireEvent.click(within(dialog).getByRole("tab", { name: /^Resources/ }));
-  expect(within(classes).queryByRole("button", { name: "timer" })).toBeNull();
-  expect(within(classes).getByRole("button", { name: "my_data" })).toBeTruthy();
-  fireEvent.click(within(dialog).getByRole("tab", { name: /^All/ }));
-  fireEvent.change(within(dialog).getByLabelText("Search component classes"), { target: { value: "tim" } });
-  expect(within(classes).queryByRole("button", { name: "my_data" })).toBeNull();
-  await chooseClass(dialog, "timer");
+  fireEvent.click(within(within(dialog).getByLabelText("Sources")).getByText("Naavik"));
+  fireEvent.click(within(dialog).getByRole("tab", { name: "Hooks" }));
+  fireEvent.click(await within(within(dialog).getByLabelText("New hooks")).findByRole("button", { name: "timer" }));
+  fireEvent.change(within(dialog).getByLabelText("Instance suffix"), { target: { value: "fast" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
+  expect(await within(dialog).findByLabelText("Component class")).toBeTruthy();
+  expect(within(dialog).getByLabelText("Name")).toHaveProperty("value", "timer#fast");
   fireEvent.click(within(dialog).getByRole("button", { name: "Component classes" }));
-  expect(within(dialog).getByLabelText("Component classes")).toBeTruthy();
+  expect(await within(dialog).findByLabelText("Sources")).toBeTruthy();
 });

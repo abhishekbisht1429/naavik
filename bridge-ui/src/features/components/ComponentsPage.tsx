@@ -3,11 +3,11 @@
  * its level and the file it is in), and New component: a component class's values, filled in a
  * form, saved as a shared component file. */
 
-import { Badge, Button, Code, Divider, Group, Modal, ScrollArea, SegmentedControl, Select, Stack, Switch, Table, Tabs, Text, TextInput, Title } from "@mantine/core";
+import { Badge, Button, Divider, Group, Modal, SegmentedControl, Select, Stack, Switch, Table, Tabs, Text, TextInput, Title } from "@mantine/core";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { CATEGORIES, CATEGORY_COLOURS } from "../../ui/theme";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { useDomain, useDomainChange } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
@@ -17,12 +17,11 @@ import { SharedComponents } from "../campaigns/CampaignsPage";
 import type { CatalogComponent } from "../configs/catalog";
 import { useOriginNames } from "./origins";
 import { originFiles } from "../sessions/canvas";
-import { ComponentCard } from "../sessions/InsertPicker";
+import { InsertChooser } from "../sessions/InsertPicker";
 import { FILE_QUERIES } from "../sessions/SessionList";
-import { type Category, categoryOf } from "../sessions/wiring";
+import { categoryOf } from "../sessions/wiring";
 import { useComponentsPackage, useProjectCatalog } from "./projectCatalog";
 import { fieldsOf, type SchemaField, valuesOf } from "./schemaForm";
-import { SideTabList } from "../../ui/SideTabList";
 
 const SECTIONS = CATEGORIES;
 
@@ -180,80 +179,31 @@ function FieldInput({ field, value, onChange }: { field: SchemaField; value: str
   );
 }
 
-/** A new shared component, in two steps: its component class, chosen from them all (by category,
- * searched, as cards), then its name, where it is shared (`level`: a campaign's name, or `GLOBAL`,
+/** A new shared component, in two steps: its component class and name, chosen as a component is
+ * inserted on a session's canvas (`InsertChooser`), then its name, where it is shared (`level`: a campaign's name, or `GLOBAL`,
  * preset when given; made from a campaign (`campaign`), in that campaign or globally, else in any
  * campaign or globally), its file's name, and its values. */
 export function NewComponent({ catalog, onClose, level: preset = REPOSITORY, campaign }: {
   catalog: Map<string, CatalogComponent>; onClose: () => void; level?: string; campaign?: string;
 }) {
-  const [name, setName] = useState<string | null>(null);
-  const [filling, setFilling] = useState(false);
-  const component = name ? catalog.get(name) : undefined;
-  if (filling && component)
-    return <NewComponentValues component={component} preset={preset} campaign={campaign} onBack={() => setFilling(false)} onClose={onClose} />;
-  return <ComponentClassChooser catalog={catalog} chosen={name} onChoose={setName}
-    onNext={(next) => { setName(next); setFilling(true); }} onClose={onClose} />;
-}
-
-type ClassCategory = Category | "all";
-
-/** The component classes as cards, by category (vertical tabs, each with how many), searched by
- * name or what it does; the project's first. */
-function ComponentClassChooser({ catalog, chosen, onChoose, onNext, onClose }: {
-  catalog: Map<string, CatalogComponent>; chosen: string | null; onChoose: (name: string) => void;
-  onNext: (name: string) => void; onClose: () => void;
-}) {
-  const origins = useOriginNames();
-  const [category, setCategory] = useState<ClassCategory>("all");
-  const [search, setSearch] = useState("");
-  const usable = [...catalog.values()].filter((item) => !item.deprecated)
-    .sort((a, b) => Number(b.origin === "project") - Number(a.origin === "project") || a.name.localeCompare(b.name));
-  const needle = search.trim().toLowerCase();
-  const found = usable.filter((item) => (category === "all" || categoryOf(item.kind) === category)
-    && (!needle || item.name.toLowerCase().includes(needle) || (item.summary ?? "").toLowerCase().includes(needle)));
-  const count = (wanted: ClassCategory) => usable.filter((item) => wanted === "all" || categoryOf(item.kind) === wanted).length;
-  const tabs: [ClassCategory, string][] = [["all", "All"], ...CATEGORIES.map(([kind, title]) => [kind, title] as [ClassCategory, string])];
-  return (
-    <Stack gap="sm">
-      <TextInput placeholder="Search component classes by name or what they do" value={search} data-autofocus
-        aria-label="Search component classes" onChange={(event) => setSearch(event.currentTarget.value)} />
-      <Group align="stretch" wrap="nowrap" gap="md" mih="50vh">
-        <Tabs orientation="vertical" variant="pills" value={category} onChange={(value) => value && setCategory(value as ClassCategory)}>
-          <SideTabList label="Categories" width={160} tabs={tabs.map(([kind, title]) => ({ value: kind, label: title, count: count(kind) }))} />
-        </Tabs>
-        <ScrollArea.Autosize mah="55vh" style={{ flex: 1, minWidth: 0 }}>
-          <div aria-label="Component classes" style={{ display: "grid", gap: "var(--mantine-spacing-xs)",
-            gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }}>
-            {found.map((item) => (
-              <ComponentCard key={item.name} component={item} chosen={chosen === item.name}
-                onChoose={() => onChoose(item.name)} onInsert={() => onNext(item.name)}
-                badge={item.origin === "project" ? <Badge size="xs" variant="light" tt="none">{origins.project}</Badge> : undefined} />
-            ))}
-          </div>
-          {found.length === 0 && <Text size="sm" c="dimmed" mt="sm">No component class matches</Text>}
-        </ScrollArea.Autosize>
-      </Group>
-      <Group justify="space-between">
-        <Text size="sm" c="dimmed">{chosen ? <>Chosen: <Code>{chosen}</Code></> : "Choose a component class (double click to go on)"}</Text>
-        <Group gap="xs">
-          <Button variant="default" onClick={onClose}>Cancel</Button>
-          <Button disabled={!chosen} onClick={() => chosen && onNext(chosen)}>Next</Button>
-        </Group>
-      </Group>
-    </Stack>
-  );
+  const [picked, setPicked] = useState<{ component: CatalogComponent; instance: string } | null>(null);
+  const classes = useMemo(() => [...catalog.values()], [catalog]);
+  if (picked)
+    return <NewComponentValues component={picked.component} instance={picked.instance} preset={preset} campaign={campaign}
+      onBack={() => setPicked(null)} onClose={onClose} />;
+  return <InsertChooser catalog={classes} components={[]} pickLabel="Next" onClose={onClose}
+    onPick={(component, instance) => setPicked({ component, instance })} />;
 }
 
 /** A chosen component class's new shared component: its name, level, file and values. */
-function NewComponentValues({ component, preset, campaign, onBack, onClose }: {
-  component: CatalogComponent; preset: string; campaign?: string; onBack: () => void; onClose: () => void;
+function NewComponentValues({ component, instance, preset, campaign, onBack, onClose }: {
+  component: CatalogComponent; instance: string; preset: string; campaign?: string; onBack: () => void; onClose: () => void;
 }) {
   const campaigns = useDomain("/api/v1/campaigns", {});
   const save = useDomainChange("/api/v1/shared-components");
   const queries = useQueryClient();
   const [componentsPackage] = useComponentsPackage();
-  const [entry, setEntry] = useState(component.name);
+  const [entry, setEntry] = useState(instance);
   const [level, setLevel] = useState<string>(preset);
   const [fragment, setFragment] = useState("");
   const [inputs, setInputs] = useState<Record<string, string | boolean>>({});

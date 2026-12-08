@@ -42,7 +42,7 @@ function useSharedComponents(path: string | null) {
 }
 
 /** A component class as a card: its name and what it does; chosen on a click, taken on a double click. */
-export function ComponentCard({ component, chosen, onChoose, onInsert, badge }: {
+function ComponentCard({ component, chosen, onChoose, onInsert, badge }: {
   component: CatalogComponent; chosen: boolean; onChoose: () => void; onInsert: () => void;
   /** Beside its name (where it comes from, say). */
   badge?: ReactNode;
@@ -81,9 +81,8 @@ function FileCard({ path, chosen, included, onChoose, onInsert }: {
   );
 }
 
-export function InsertPicker({ opened, catalog, components, only, shared, included = new Set(), onPick, onPickShared = () => {},
-  placement, onClose }: {
-  opened: boolean;
+/** What `InsertChooser` takes: what may be chosen, and what is done with it. */
+export interface InsertChoices {
   catalog: CatalogComponent[];
   /** The session's components: their names are taken. */
   components: SessionComponent[];
@@ -101,7 +100,21 @@ export function InsertPicker({ opened, catalog, components, only, shared, includ
   /** Where a new instance goes in the session, in words. */
   placement?: (component: CatalogComponent, instance: string) => string;
   onClose: () => void;
-}) {
+}
+
+/** The insert dialog: `InsertChooser` in a modal. */
+export function InsertPicker({ opened, ...choices }: InsertChoices & { opened: boolean }) {
+  return (
+    <Modal opened={opened} onClose={choices.onClose} size="90%" title={choices.only ? `Insert a ${choices.only}` : "Insert"}>
+      <InsertChooser {...choices} opened={opened} />
+    </Modal>
+  );
+}
+
+/** The choosing itself, in any dialog: `pickLabel` names its last button (Insert, or Next where
+ * more is asked after it); `opened` going true starts afresh. */
+export function InsertChooser({ catalog, components, only, shared, included = new Set(), onPick, onPickShared = () => {},
+  placement, onClose, opened = true, pickLabel = "Insert" }: InsertChoices & { opened?: boolean; pickLabel?: string }) {
   const origins = useOriginNames();
   const [source, setSource] = useState<Source>("project");
   const [category, setCategory] = useState<Category>(only ?? "step");
@@ -156,116 +169,114 @@ export function InsertPicker({ opened, catalog, components, only, shared, includ
     setTaking(null);
   };
   return (
-    <Modal opened={opened} onClose={onClose} size="90%" title={only ? `Insert a ${only}` : "Insert"}>
-      <Stack gap="sm">
-        <TextInput placeholder="Search by name or what it does" value={search} onChange={(event) => setSearch(event.currentTarget.value)}
-          data-autofocus aria-label="Search components" />
-        <Group align="stretch" wrap="nowrap" gap="sm" mih="55vh">
-          <Stack gap={2} w={220} style={{ flex: "none" }} aria-label="Sources">
-            <Text size="xs" fw={700} c="dimmed" tt="uppercase">Components</Text>
-            <NavLink label={origins.project} active={source === "project"} onClick={() => choose("project")} />
-            <NavLink label={origins.framework} active={source === "framework"} onClick={() => choose("framework")} />
-            {shared && <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="sm">Shared</Text>}
-            {shared?.campaign && (
-              <NavLink label={`In campaign ${shared.campaign.name}`} active={source === "campaign"} onClick={() => choose("campaign")}
-                rightSection={<Badge size="xs" variant="light">{shared.campaign.files.length}</Badge>} />
-            )}
-            {shared && (
-              <NavLink label="Global components" active={source === "repository"} onClick={() => choose("repository")}
-                rightSection={<Badge size="xs" variant="light">{shared.repository.length}</Badge>} />
-            )}
-          </Stack>
-          <Stack gap="xs" style={{ flex: 1, minWidth: 0 }}>
-            {isCatalog(source) && (
-              <Tabs value={category} onChange={(value) => {
-                if (!value) return;
-                const next = value as Category;
-                setCategory(next);
-                if (!catalog.some((item) => item.origin === source && categoryOf(item.kind) === next))
-                  setSource(source === "project" ? "framework" : "project");
-                setChosen(null);
-              }}>
-                <Tabs.List>
-                  {CATEGORIES.filter(([kind]) => !only || kind === only).map(([kind, title]) => (
-                    <Tabs.Tab key={kind} value={kind}>{title}</Tabs.Tab>
-                  ))}
-                </Tabs.List>
-              </Tabs>
-            )}
-            <ScrollArea.Autosize mah="55vh">
-              <SimpleGrid cols={{ base: 2, md: 3, lg: 4 }} spacing="xs" aria-label={isCatalog(source) ? `New ${category}s` : "Shared files"}>
-                {isCatalog(source) ? found.map((component) => (
-                  <ComponentCard key={component.name} component={component} chosen={chosen === component.name}
-                    onChoose={() => {
-                      setChosen(component.name);
-                      setSuffix(freeSuffix(component.name, components));
-                    }}
-                    onInsert={() => onPick(component, freeInstanceName(component.name, components))} />
-                )) : files.map((path) => (
-                  <FileCard key={path} path={path} chosen={chosen === path} included={included.has(path)}
-                    onChoose={() => {
-                      setChosen(path);
-                      setInstance(null);
-                      setTaking(null);
-                    }}
-                    onInsert={() => {
-                      setChosen(path);
-                      if (!only) onPickShared(path);
-                    }} />
+    <Stack gap="sm">
+      <TextInput placeholder="Search by name or what it does" value={search} onChange={(event) => setSearch(event.currentTarget.value)}
+        data-autofocus aria-label="Search components" />
+      <Group align="stretch" wrap="nowrap" gap="sm" mih="55vh">
+        <Stack gap={2} w={220} style={{ flex: "none" }} aria-label="Sources">
+          <Text size="xs" fw={700} c="dimmed" tt="uppercase">Components</Text>
+          <NavLink label={origins.project} active={source === "project"} onClick={() => choose("project")} />
+          <NavLink label={origins.framework} active={source === "framework"} onClick={() => choose("framework")} />
+          {shared && <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="sm">Shared</Text>}
+          {shared?.campaign && (
+            <NavLink label={`In campaign ${shared.campaign.name}`} active={source === "campaign"} onClick={() => choose("campaign")}
+              rightSection={<Badge size="xs" variant="light">{shared.campaign.files.length}</Badge>} />
+          )}
+          {shared && (
+            <NavLink label="Global components" active={source === "repository"} onClick={() => choose("repository")}
+              rightSection={<Badge size="xs" variant="light">{shared.repository.length}</Badge>} />
+          )}
+        </Stack>
+        <Stack gap="xs" style={{ flex: 1, minWidth: 0 }}>
+          {isCatalog(source) && (
+            <Tabs value={category} onChange={(value) => {
+              if (!value) return;
+              const next = value as Category;
+              setCategory(next);
+              if (!catalog.some((item) => item.origin === source && categoryOf(item.kind) === next))
+                setSource(source === "project" ? "framework" : "project");
+              setChosen(null);
+            }}>
+              <Tabs.List>
+                {CATEGORIES.filter(([kind]) => !only || kind === only).map(([kind, title]) => (
+                  <Tabs.Tab key={kind} value={kind}>{title}</Tabs.Tab>
                 ))}
-              </SimpleGrid>
-              {(isCatalog(source) ? found.length : files.length) === 0 && (
-                <Text size="sm" c="dimmed" mt="sm">{isCatalog(source) ? "nothing matches" : "no shared component files here"}</Text>
+              </Tabs.List>
+            </Tabs>
+          )}
+          <ScrollArea.Autosize mah="55vh">
+            <SimpleGrid cols={{ base: 2, md: 3, lg: 4 }} spacing="xs" aria-label={isCatalog(source) ? `New ${category}s` : "Shared files"}>
+              {isCatalog(source) ? found.map((component) => (
+                <ComponentCard key={component.name} component={component} chosen={chosen === component.name}
+                  onChoose={() => {
+                    setChosen(component.name);
+                    setSuffix(freeSuffix(component.name, components));
+                  }}
+                  onInsert={() => onPick(component, freeInstanceName(component.name, components))} />
+              )) : files.map((path) => (
+                <FileCard key={path} path={path} chosen={chosen === path} included={included.has(path)}
+                  onChoose={() => {
+                    setChosen(path);
+                    setInstance(null);
+                    setTaking(null);
+                  }}
+                  onInsert={() => {
+                    setChosen(path);
+                    if (!only) onPickShared(path);
+                  }} />
+              ))}
+            </SimpleGrid>
+            {(isCatalog(source) ? found.length : files.length) === 0 && (
+              <Text size="sm" c="dimmed" mt="sm">{isCatalog(source) ? "nothing matches" : "no shared component files here"}</Text>
+            )}
+          </ScrollArea.Autosize>
+        </Stack>
+        <Stack gap="xs" w={320} style={{ flex: "none" }} aria-label="Chosen">
+          {picked && (
+            <>
+              <Text fw={700} ff="monospace">{picked.name}</Text>
+              <Group gap={4}>
+                <Badge size="xs" color={COLOUR[categoryOf(picked.kind) ?? "resource"]}>{categoryOf(picked.kind)}</Badge>
+                <Badge size="xs" variant="light" tt="none">{origins[picked.origin as Origin] ?? picked.origin}</Badge>
+              </Group>
+              {picked.summary && <Text size="sm">{picked.summary}</Text>}
+              {picked.dependencies.length > 0 && (
+                <Text size="xs" c="dimmed">needs: {picked.dependencies.map((item) => item.name).join(", ")}</Text>
               )}
-            </ScrollArea.Autosize>
-          </Stack>
-          <Stack gap="xs" w={320} style={{ flex: "none" }} aria-label="Chosen">
-            {picked && (
-              <>
-                <Text fw={700} ff="monospace">{picked.name}</Text>
-                <Group gap={4}>
-                  <Badge size="xs" color={COLOUR[categoryOf(picked.kind) ?? "resource"]}>{categoryOf(picked.kind)}</Badge>
-                  <Badge size="xs" variant="light" tt="none">{origins[picked.origin as Origin] ?? picked.origin}</Badge>
-                </Group>
-                {picked.summary && <Text size="sm">{picked.summary}</Text>}
-                {picked.dependencies.length > 0 && (
-                  <Text size="xs" c="dimmed">needs: {picked.dependencies.map((item) => item.name).join(", ")}</Text>
-                )}
-                <InstanceNameField component={picked.name} suffix={suffix} onSuffix={setSuffix} components={components} />
-                {placement && <Text size="xs" c="dimmed">{placement(picked, instanceName(picked.name, suffix))}</Text>}
-              </>
-            )}
-            {!isCatalog(source) && chosen && (
-              <>
-                <SharedFile path={chosen} users={[]} catalog={byName} />
-                {included.has(chosen) && <Text size="xs" c="dimmed">The session includes it already.</Text>}
-                {!only && !included.has(chosen) && fileComponents.length > 1 && (
-                  <Checkbox.Group label="Take" description="All: the whole file. Some: only those components."
-                    value={taking ?? fileComponents.map((item) => item.instance)} onChange={setTaking}>
-                    <Stack gap={4} mt={4}>
-                      {fileComponents.map((item) => <Checkbox key={item.instance} value={item.instance} label={item.instance} />)}
-                    </Stack>
-                  </Checkbox.Group>
-                )}
-                {taking !== null && taking.length === 0 && <Text size="xs" c="dimmed">Tick a component to take.</Text>}
-                {only && fileComponents.length > 1 && (
-                  <Radio.Group label="Wire the pin to" value={instance} onChange={setInstance}>
-                    <Stack gap={4} mt={4}>
-                      {fileComponents.map((item) => <Radio key={item.instance} value={item.instance} label={item.instance} />)}
-                    </Stack>
-                  </Radio.Group>
-                )}
-                {only && fileComponents.length === 0 && <Text size="xs" c="dimmed">It defines no {only}.</Text>}
-              </>
-            )}
-            {!chosen && <Text size="sm" c="dimmed">Choose one to see what it is.</Text>}
-          </Stack>
-        </Group>
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onClose}>Cancel</Button>
-          <Button leftSection={<ActionGlyph action="insert" />} onClick={insert} disabled={!fits}>Insert</Button>
-        </Group>
-      </Stack>
-    </Modal>
+              <InstanceNameField component={picked.name} suffix={suffix} onSuffix={setSuffix} components={components} />
+              {placement && <Text size="xs" c="dimmed">{placement(picked, instanceName(picked.name, suffix))}</Text>}
+            </>
+          )}
+          {!isCatalog(source) && chosen && (
+            <>
+              <SharedFile path={chosen} users={[]} catalog={byName} />
+              {included.has(chosen) && <Text size="xs" c="dimmed">The session includes it already.</Text>}
+              {!only && !included.has(chosen) && fileComponents.length > 1 && (
+                <Checkbox.Group label="Take" description="All: the whole file. Some: only those components."
+                  value={taking ?? fileComponents.map((item) => item.instance)} onChange={setTaking}>
+                  <Stack gap={4} mt={4}>
+                    {fileComponents.map((item) => <Checkbox key={item.instance} value={item.instance} label={item.instance} />)}
+                  </Stack>
+                </Checkbox.Group>
+              )}
+              {taking !== null && taking.length === 0 && <Text size="xs" c="dimmed">Tick a component to take.</Text>}
+              {only && fileComponents.length > 1 && (
+                <Radio.Group label="Wire the pin to" value={instance} onChange={setInstance}>
+                  <Stack gap={4} mt={4}>
+                    {fileComponents.map((item) => <Radio key={item.instance} value={item.instance} label={item.instance} />)}
+                  </Stack>
+                </Radio.Group>
+              )}
+              {only && fileComponents.length === 0 && <Text size="xs" c="dimmed">It defines no {only}.</Text>}
+            </>
+          )}
+          {!chosen && <Text size="sm" c="dimmed">Choose one to see what it is.</Text>}
+        </Stack>
+      </Group>
+      <Group justify="flex-end">
+        <Button variant="default" onClick={onClose}>Cancel</Button>
+        <Button leftSection={pickLabel === "Insert" ? <ActionGlyph action="insert" /> : undefined} onClick={insert} disabled={!fits}>{pickLabel}</Button>
+      </Group>
+    </Stack>
   );
 }

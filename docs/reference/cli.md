@@ -351,10 +351,11 @@ classes**: every component class (a registered component, as the CLI
 calls it) by category, the project's apart from the framework's (its
 `origin`). The project's classes are read with the **Project components
 package** given there (a session's `components_package`, kept in this
-browser). **New shared component** shows the component classes as cards
-(by category, searched); one chosen (**Next**, or a double click), it
-fills its values as a form and saves it as a shared component file,
-globally or in a campaign.
+browser). **New shared component** chooses its component class as a
+session canvas's **Insert** does (the project's or Naavik's, by category,
+searched, as cards; the chosen one's name and suffix on the right); then
+(**Next**) it fills its values as a form and saves it as a shared
+component file, globally or in a campaign.
 
 A shared component file opens as its canvas (`/component-files/PATH`):
 every component it defines and the wiring between them, all in view, the
