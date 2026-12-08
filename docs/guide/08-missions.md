@@ -287,7 +287,7 @@ mission files, each with how many launches it has and its newest: the
 regular ones, and the **generated** ones (marked so: a session file
 launched by itself from here, named by its path); the files launches were
 made from that are no longer in the repository; and, under **New from a
-session file**, its session files. The **Launches** window (on the right
+session file**, its session files. The **All launches** window (on the right
 edge) and page (`/launches`) list every launch. Each launch shows at once as
 last observed (see `--live` below); while a launches view is open (these,
 a campaign's **Launches** tab, a mission's launches), the bridge asks every

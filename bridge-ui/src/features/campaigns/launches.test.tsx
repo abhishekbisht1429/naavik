@@ -90,7 +90,7 @@ async function openLaunches({ listed = IDS.map((id) => launch(id)), hosts = "sil
   );
   if (panel) {
     const right = await screen.findByRole("navigation", { name: "right tool windows" });
-    fireEvent.click(within(right).getByRole("button", { name: "Launches" }));
+    fireEvent.click(within(right).getByRole("button", { name: "All launches" }));
   } else {
     fireEvent.click(await screen.findByRole("tab", { name: "Launches" }));
   }
@@ -246,7 +246,7 @@ test("the right panel groups launches by state first and then by mission", async
   const other = launch("other-20261204T100000Z-abcdef012345");
   await openLaunches({ listed: [current, alsoRunning, failed, completed, other], hosts: "answered", panel: true });
 
-  const panel = within(await screen.findByRole("region", { name: "Launches" }));
+  const panel = within(await screen.findByRole("region", { name: "All launches" }));
   const running = within(await panel.findByRole("region", { name: "Running (2)" }));
   for (const name of ["Failed (1)", "Completed (1)", "Unknown state (1)"]) {
     fireEvent.click(await panel.findByRole("button", { name, expanded: false }));
@@ -275,7 +275,7 @@ test("an expanded group stays open as a host's answer updates its count", async 
   const current = launch("a", { state: "queued", active: true });
   const other = launch("b", { state: "queued", active: true });
   const opened = await openLaunches({ listed: [current, other], panel: true });
-  const panel = within(await screen.findByRole("region", { name: "Launches" }));
+  const panel = within(await screen.findByRole("region", { name: "All launches" }));
   fireEvent.click(await panel.findByRole("button", { name: "Queued (2)", expanded: false }));
 
   opened.answer([{ ...current, state: "running" }, other]);

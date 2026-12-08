@@ -103,5 +103,5 @@ export const TOOL_WINDOWS: ToolWindow[] = [
   { id: "operations", title: "Action history", icon: IconHistory, corner: "right-top", render: () => <OperationsTable /> },
   { id: "hosts", title: "Hosts", icon: IconServer, corner: "left-bottom", render: () => <HostsList /> },
   { id: "project-settings", title: "Project settings", icon: actionIcons.settings, corner: "left-bottom", render: () => <ProjectSettingsForm /> },
-  { id: "launches", title: "Launches", icon: actionIcons.launch, corner: "right-top", render: () => <Launches /> },
+  { id: "launches", title: "All launches", icon: actionIcons.launch, corner: "right-top", render: () => <Launches /> },
 ];

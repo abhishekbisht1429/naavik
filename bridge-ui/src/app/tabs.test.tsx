@@ -213,7 +213,7 @@ test("Hosts dock on the left and Action history and Launches share the top right
   expect(left.map((button) => button.getAttribute("aria-label"))).toEqual(["Campaigns", "Components", "Hosts", "Project settings"]);
   expect(left[2]!.parentElement).not.toBe(left[0]!.parentElement);
   const right = within(screen.getByRole("navigation", { name: "right tool windows" })).getAllByRole("button");
-  expect(right.map((button) => button.getAttribute("aria-label"))).toEqual(["Action history", "Launches"]);
+  expect(right.map((button) => button.getAttribute("aria-label"))).toEqual(["Action history", "All launches"]);
   expect(right[1]!.parentElement).toBe(right[0]!.parentElement);
   fireEvent.click(left[2]!);
   expect(await screen.findByRole("region", { name: "Hosts" })).toBeTruthy();
