@@ -42,8 +42,8 @@ def _parser(prog: str = "python -m naavik.reporting") -> argparse.ArgumentParser
                            help="also the session directories of this recorded run (a run id "
                                 "or a unique beginning of one, see `naavik runs`; repeatable)")
     summarize.add_argument("--mission", dest="batch", action="append", default=[],
-                           metavar="MISSION",
-                           help="also this mission (an id or its receipt): read on this machine "
+                           metavar="LAUNCH",
+                           help="also this launch (its ID or its receipt): read on this machine "
                                 "when it ran here, else from its fetched copy; never "
                                 "downloaded (repeatable)")
     summarize.add_argument("--fetched", metavar="DIR", default=None,

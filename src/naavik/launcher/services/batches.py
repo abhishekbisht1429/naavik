@@ -471,7 +471,7 @@ def format_views(views: list[BatchView], *, live: bool, tasks: bool, origins: bo
                  unreachable: list[UnreachableTarget] = ()) -> str:
     if not views and not unreachable:
         return "no missions"
-    headers = ["mission", "launched", "host", "experiments", "submit"]
+    headers = ["launch", "launched", "host", "experiments", "submit"]
     if origins:
         headers.insert(3, "from")
     # Why each batch ran, only when some batch says.

@@ -1383,7 +1383,7 @@ def _parse_after(raw, at, where: str, problems) -> tuple[str, ...]:
     found = []
     for index, item in enumerate(raw):
         problem = check_mission_id(item, f"{where}[{index}]") if isinstance(item, str) else (
-            f"{where}[{index}] must be a mission id; got {item!r}")
+            f"{where}[{index}] must be a launch's ID; got {item!r}")
         if problem:
             problems.add(problem, kind=_INVALID, at=_location(at, Item(index)))
         elif item in found:

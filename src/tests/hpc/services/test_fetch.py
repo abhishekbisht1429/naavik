@@ -75,7 +75,7 @@ def test_by_default_only_successful_tasks_are_fetched(tmp_path):
     assert [t.task for t in chosen] == ["g/e/000", "g/e/001", "g/e/002", "g/e/003"]
     chosen, _ = selection(batch, names=["g/e/001"])                    # named: fetched whatever its state
     assert [t.task for t in chosen] == ["g/e/001"]
-    with pytest.raises(HpcError, match="not experiments of this mission: nope"):
+    with pytest.raises(HpcError, match="not experiments of this launch: nope"):
         selection(batch, names=["nope"])
 
 

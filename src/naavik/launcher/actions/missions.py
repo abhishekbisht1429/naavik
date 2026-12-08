@@ -712,13 +712,13 @@ def jobs_to_wait_for(profile, after: Sequence[str], *, receipts_dir: Path | None
             _, receipt = load_receipt(mission, receipts_dir)
         except NotFound:
             raise HpcError(f"after: {mission} has no receipt on this machine; a mission runs after "
-                           "missions launched from here") from None
+                           "launches made from here") from None
         if receipt.get("status") != "submitted":
             raise HpcError(f"after: {mission} was not submitted ({receipt.get('status')})")
         if any(receipt.get(key) != value for key, value in here.items()) or (
                 receipt.get("scheduler", profile.scheduler) != profile.scheduler):
             raise HpcError(f"after: {mission} was launched on another host; a mission runs after "
-                           f"missions on its own host ({profile.name})")
+                           f"launches on its own host ({profile.name})")
         status = mission_status(mission, receipts_dir=receipts_dir, selection=HostSelection(), report=report)
         if status.rows is None:
             raise HpcError(f"after: {mission}: {status.problem}")

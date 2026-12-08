@@ -51,7 +51,7 @@ def test_a_finished_experiment_is_extended_from_its_checkpoint_as_a_new_attempt(
     assert code != 0 and "'max_iterations' is not PATH=VALUE" in said
     code, said = extend(capsys, mission, "--experiment", "cpu/seeds/009",
                         "--override", "session_config.max_iterations=80")
-    assert code != 0 and "'cpu/seeds/009' is not an experiment of this mission" in said
+    assert code != 0 and "'cpu/seeds/009' is not an experiment of this launch" in said
 
     code, said = extend(capsys, mission, "--experiment", NAMES[0], "--override", "session_config.max_iterations=80")
     assert code == 0, said

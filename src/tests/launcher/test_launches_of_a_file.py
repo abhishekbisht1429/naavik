@@ -1,5 +1,5 @@
 """A launch records the version of the file it was launched from, and `naavik
-missions --file` lists one mission file's launches."""
+launches --file` lists one mission file's launches."""
 
 from __future__ import annotations
 
@@ -68,11 +68,11 @@ def write_receipt(folder: Path, launch: str, repository: Path, manifest: str) ->
 
 
 def listed(capsys, *arguments: str) -> list[str]:
-    assert naavik_cli(["missions", "--json", *arguments]) == 0
+    assert naavik_cli(["launches", "--json", *arguments]) == 0
     return [entry["batch_id"] for entry in json.loads(capsys.readouterr().out)]
 
 
-def test_missions_file_lists_the_launches_of_that_file(receipts, repository, monkeypatch, capsys):
+def test_launches_file_lists_the_launches_of_that_file(receipts, repository, monkeypatch, capsys):
     write_receipt(receipts, "sweep", repository, "campaigns/vit/missions/sweep.yaml")
     write_receipt(receipts, "other", repository, "campaigns/vit/missions/other.yaml")
     (repository / "campaigns/vit/missions/sweep.yaml").write_text("name: sweep\n")
@@ -83,16 +83,16 @@ def test_missions_file_lists_the_launches_of_that_file(receipts, repository, mon
     assert listed(capsys, "--file", str(repository / "campaigns/vit/missions/other.yaml")) == ["other"]
 
 
-def test_missions_file_lists_the_launches_of_a_file_that_is_gone(receipts, repository, monkeypatch, capsys):
+def test_launches_file_lists_the_launches_of_a_file_that_is_gone(receipts, repository, monkeypatch, capsys):
     write_receipt(receipts, "sweep", repository, "campaigns/vit/missions/sweep.yaml")
 
     monkeypatch.chdir(repository)
     assert listed(capsys, "--file", "campaigns/vit/missions/sweep.yaml") == ["sweep"]
 
 
-def test_missions_file_outside_a_repository_is_refused(receipts, tmp_path, capsys):
+def test_launches_file_outside_a_repository_is_refused(receipts, tmp_path, capsys):
     outside = tmp_path / "not-a-repo"
     outside.mkdir()
 
-    assert naavik_cli(["missions", "--file", str(outside / "sweep.yaml")]) != 0
+    assert naavik_cli(["launches", "--file", str(outside / "sweep.yaml")]) != 0
     assert "not inside a Git repository" in capsys.readouterr().err

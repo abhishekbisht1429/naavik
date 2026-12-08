@@ -77,7 +77,7 @@ def target_of(*, mission: str | None = None, experiment: str | None = None, run:
             raise HpcError(f"{run!r} is not a run id")
         return {"run": run}
     if mission is None:
-        raise HpcError("an annotation is on a mission, one of its experiments, or a run")
+        raise HpcError("an annotation is on a launch, one of its experiments, or a run")
     if problem := check_mission_id(mission, "the mission"):
         raise HpcError(problem)
     if experiment is None:

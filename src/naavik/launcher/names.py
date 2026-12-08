@@ -43,8 +43,8 @@ def check_mission_id(value: Any, what: str) -> str | None:
     """The problem with `value` as a mission id, or None."""
     if not isinstance(value, str) or not _MISSION_ID.match(value):
         return (
-            f"{what} must be a mission id (<name>-<YYYYMMDDTHHMMSSZ>-<12 hex digits>, as "
-            f"`naavik missions` lists it); got {value!r}"
+            f"{what} must be a launch's ID (<name>-<YYYYMMDDTHHMMSSZ>-<12 hex digits>, as "
+            f"`naavik launches` lists it); got {value!r}"
         )
     return None
 

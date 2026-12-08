@@ -122,7 +122,7 @@ def select_tasks(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int
         problems = []
         for name in names:
             if name not in states:
-                problems.append(f"'{name}' is not an experiment of this mission")
+                problems.append(f"'{name}' is not an experiment of this launch")
             elif states[name] == "done":
                 problems.append(f"'{name}' finished (done); a finished experiment is not resumed")
         if problems:
@@ -141,7 +141,7 @@ def select_finished(receipt: dict, rows: list[Row], index: dict[str, tuple[str, 
     states = {row.name: row.state for row in rows if is_task(row, receipt) and row.name in index}
     details = {row.name: row.detail for row in rows if row.name in states}
     if names:
-        problems = [f"'{name}' is not an experiment of this mission" if name not in states else
+        problems = [f"'{name}' is not an experiment of this launch" if name not in states else
                     f"'{name}' has not finished ({states[name]}); only a finished experiment is "
                     "extended (resume one that stopped)"
                     for name in names if states.get(name) != "done"]
@@ -406,7 +406,7 @@ def check_cluster(plan: dict, filesystem, executor, *, restart: bool = False,
                         "checkpoint (--restart); resume only experiments with checkpoints, or "
                         "launch a new mission with a newer framework")
     if problems:
-        raise ResumeError("the host cannot resume this mission:\n"
+        raise ResumeError("the host cannot resume this launch:\n"
                           + "\n".join(f"- {problem}" for problem in problems))
 
 

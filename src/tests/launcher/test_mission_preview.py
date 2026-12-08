@@ -119,7 +119,7 @@ def test_an_analysis_draft_has_a_recipe_per_set_of_picked_iterations(tmp_path):
         {"name": "at-4", "from_mission": {"id": SOURCE, "experiments": ["cpu/seeds/002"], "checkpoint": [4]}}]
     assert draft["base"] == {"config_file": "configs/model/base.yaml"}
     for mission_id, picks, message in ((SOURCE, {}, "no checkpoint was picked"),
-                                       ("arch", {"a": [1]}, "must be a mission id"),
+                                       ("arch", {"a": [1]}, "must be a launch's ID"),
                                        (SOURCE, {"a": [1.5]}, "whole numbers")):
         with pytest.raises(HpcError, match=message):
             analysis_draft(root / "configs/model/base.yaml", mission_id, picks)
