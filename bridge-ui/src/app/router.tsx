@@ -6,7 +6,7 @@ import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet,
 import { Text } from "@mantine/core";
 import { lazy, Suspense, useContext } from "react";
 
-import { CampaignPage } from "../features/campaigns/CampaignPage";
+import { CampaignPage, campaignTab } from "../features/campaigns/CampaignPage";
 import { CampaignsPage } from "../features/campaigns/CampaignsPage";
 import { ComparisonsPage } from "../features/comparisons/ComparisonsPage";
 import type { ExperimentRef } from "../features/sessionData/compare";
@@ -55,9 +55,13 @@ const campaigns = createRoute({
 const campaign = createRoute({
   getParentRoute: () => root,
   path: "/campaigns/$campaign", staticData: { title: ({ params }) => `Campaign · ${params.campaign}`, kind: "campaign" },
+  validateSearch: campaignTab,
   component: function Campaign() {
     const { campaign: name } = campaign.useParams();
-    return <CampaignPage key={name} name={name} />;
+    const navigate = campaign.useNavigate();
+    // The tab replaces the address's: back from a page opened here returns to the tab it was on.
+    return <CampaignPage key={name} name={name} tab={campaign.useSearch().tab ?? "missions"}
+      onTab={(tab) => void navigate({ search: { tab: tab === "missions" ? undefined : tab }, replace: true })} />;
   },
 });
 

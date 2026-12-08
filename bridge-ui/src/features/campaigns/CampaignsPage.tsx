@@ -92,7 +92,9 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
 }
 
 /** Shared components, a week at a time, each with what it defines and what uses it. */
-export function SharedComponents({ paths, users }: { paths: string[]; users: (path: string) => string[] }) {
+/** `filter`: only the files whose path, or one of whose components (name, registered component,
+ * category), holds it. */
+export function SharedComponents({ paths, users, filter = "" }: { paths: string[]; users: (path: string) => string[]; filter?: string }) {
   const times = useFileTimes();
   const pins = usePinnedFiles();
   const graph = useDomain("/api/v1/config-graph", {});
@@ -105,7 +107,7 @@ export function SharedComponents({ paths, users }: { paths: string[]; users: (pa
       {shown.map((path) => (
         <Stack key={path} gap={2}>
           <PinFile path={path} pins={pins} />
-          <SharedFile path={path} catalog={components}
+          <SharedFile path={path} catalog={components} filter={filter}
             users={users(path).map((user) => ({ path: user, kind: kinds.get(user) ?? "other" }))} />
         </Stack>
       ))}
@@ -204,10 +206,10 @@ function OutsideCampaigns({ campaigns }: { campaigns: Campaign[] }) {
   return (
     <>
       <Stack gap={4}>
-        <Title order={5}>Shared by every campaign</Title>
+        <Title order={5}>Global components</Title>
         {outside.data.shared_components.length === 0 ? (
           <Text size="sm" c="dimmed">
-            no shared components at the repository's root yet: share one from a session (Share across campaigns)
+            No global components yet: share one from a session (Share globally)
           </Text>
         ) : (
           <SharedComponents paths={outside.data.shared_components} users={(path) => usedBy(files, references, path)} />

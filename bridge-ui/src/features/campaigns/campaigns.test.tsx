@@ -127,8 +127,9 @@ test("the campaigns page shows each campaign, the repository's shared components
   const card = await screen.findByLabelText("Campaign vit");
   expect(within(card).getByText("how ViTs scale")).toBeTruthy();
   expect(within(card).getByText("1 missions")).toBeTruthy();
-  expect(await screen.findByRole("link", { name: "shared-components/data.yaml" })).toBeTruthy();
-  expect(await screen.findByText("used by nothing yet")).toBeTruthy();
+  const data = await screen.findByLabelText("Shared file shared-components/data.yaml");
+  expect(within(data).getByRole("link", { name: "data" }).getAttribute("href")).toBe("/component-files/shared-components/data.yaml");
+  expect(within(data).getByText("Unused")).toBeTruthy();
   expect(screen.getByRole("checkbox", { name: "configs/old.yaml" })).toBeTruthy();
 });
 
@@ -171,11 +172,22 @@ test("a campaign's page has its missions, shared components with what uses them,
 
   fireEvent.click(screen.getByRole("tab", { name: /^Shared/ }));
   const shared = await screen.findByLabelText("Shared components");
-  // What it shares (each component, its values) and what uses it, by name.
-  expect(await within(shared).findByText("used by 2:")).toBeTruthy();
-  expect(within(shared).getByRole("link", { name: "campaigns/vit/sessions/small.yaml" })).toBeTruthy();
-  expect(await within(shared).findByText("adam")).toBeTruthy();
-  expect(within(shared).getByText("lr: 0.1")).toBeTruthy();
+  // Each file: its name (its canvas), its components (the canvas at each), what uses it when asked.
+  const file = await within(shared).findByLabelText("Shared file campaigns/vit/shared-components/optimizer.yaml");
+  expect(within(file).getByRole("link", { name: "optimizer" }).getAttribute("href"))
+    .toBe("/component-files/campaigns/vit/shared-components/optimizer.yaml");
+  expect((await within(file).findByRole("link", { name: "optimizer · adam" })).getAttribute("href"))
+    .toBe("/components/optimizer/campaigns/vit/shared-components/optimizer.yaml");
+  expect(within(file).queryByText("lr: 0.1")).toBeNull();
+  expect(within(file).queryByRole("link", { name: "campaigns/vit/sessions/small.yaml" })).toBeNull();
+  fireEvent.click(within(file).getByRole("button", { name: "Show usage (2)" }));
+  expect(within(file).getByRole("link", { name: "campaigns/vit/sessions/small.yaml" })).toBeTruthy();
+  // The filter leaves the files with a match; the global ones are a tab of their own.
+  fireEvent.change(within(shared).getByLabelText("Filter shared components"), { target: { value: "sgd" } });
+  await waitFor(() => expect(within(shared).queryByLabelText(/^Shared file campaigns/)).toBeNull());
+  fireEvent.change(within(shared).getByLabelText("Filter shared components"), { target: { value: "" } });
+  fireEvent.click(within(shared).getByRole("tab", { name: /^Global components/ }));
+  expect(await within(shared).findByLabelText("Shared file shared-components/data.yaml")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("tab", { name: "Launches" }));
   const launches = await screen.findByLabelText("Launched from this campaign");
@@ -209,4 +221,13 @@ test("a campaign's missions are its mission files and those generated from its s
   expect(within(missions.getByRole("link", { name: /sweep/ })).queryByText("generated")).toBeNull();
   expect(missions.queryByRole("link", { name: /old/ })).toBeNull();
   expect(screen.getByRole("tab", { name: /^Missions/ }).textContent).toContain("2");
+});
+
+test("a campaign page opens the tab its address names, and keeps the tab it shows in its address", async () => {
+  const { router } = renderAt("/campaigns/vit?tab=sessions", repository());
+  await waitFor(() => expect(screen.getByRole("tab", { name: /^Sessions/ }).getAttribute("aria-selected")).toBe("true"));
+  fireEvent.click(screen.getByRole("tab", { name: /^Shared/ }));
+  await waitFor(() => expect(router.state.location.search).toEqual({ tab: "shared" }));
+  fireEvent.click(screen.getByRole("tab", { name: /^Missions/ }));
+  await waitFor(() => expect(router.state.location.search).toEqual({}));
 });

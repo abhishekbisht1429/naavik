@@ -943,6 +943,7 @@ export default function SessionCanvas({
   onRemove,
   addedFor = {},
   onLayoutAction,
+  zoomTo,
   ariaLabel = "Session canvas",
 }: {
   /** The session file: where its nodes were moved to is kept by it. */
@@ -965,6 +966,9 @@ export default function SessionCanvas({
   addedFor?: Record<string, string>;
   /** A user move, resize, or reset begins; the previous layout joins edit history. */
   onLayoutAction?: (before: string | null) => void;
+  /** Zoom in on this node (null: everything in view), the first view included. A new object each
+   * time it is asked for, so asking for the same node again zooms to it again. */
+  zoomTo?: { node: string | null };
 }) {
   const neon = useShownScheme() === "neon";
   const [legend, setLegend] = useState(false);
@@ -1054,6 +1058,12 @@ export default function SessionCanvas({
     // Back where the layout put them, all in view.
     requestAnimationFrame(() => void flow?.fitView());
   };
+  // Asked to zoom: the first view is made so (by `fitViewOptions`); later asks, here.
+  const firstZoom = useRef(zoomTo);
+  useEffect(() => {
+    if (!flow || !zoomTo || zoomTo === firstZoom.current) return;
+    requestAnimationFrame(() => void flow.fitView(zoomTo.node ? { nodes: [{ id: zoomTo.node }], duration: 200, maxZoom: 1.2 } : { duration: 200 }));
+  }, [flow, zoomTo]);
   const pointed = focus && "node" in focus ? focus.node : null;
   const visible = useMemo(
     () =>
@@ -1214,6 +1224,7 @@ export default function SessionCanvas({
           deleteKeyCode={onRemove ? ["Delete", "Backspace"] : null}
           onNodesDelete={(deleted) => onRemove?.(deleted.map((node) => node.id))}
           fitView
+          fitViewOptions={firstZoom.current?.node ? { nodes: [{ id: firstZoom.current.node }], maxZoom: 1.2 } : undefined}
           minZoom={0.1}
           proOptions={{ hideAttribution: true }}
         >

@@ -769,8 +769,8 @@ test("a component is shared in the campaign or across campaigns, a shared one ke
   fireEvent.click(await canvasNode("train"));
   let dialog = await screen.findByRole("dialog");
   expect(within(dialog).queryByRole("button", { name: "Keep in this session" })).toBeNull();      // its own entry
-  fireEvent.click(within(dialog).getByRole("button", { name: "Share across campaigns" }));
-  expect(within(dialog).getByText(/shared across campaigns when saved/)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Share globally" }));
+  expect(within(dialog).getByText(/shared globally when saved/)).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "undo" }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Share in campaign" }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
@@ -1068,7 +1068,7 @@ test("a shared component file of the campaign or the repository is inserted: the
   fireEvent.click(await screen.findByRole("button", { name: "Insert" }));
   const picker = await screen.findByRole("dialog", { name: "Insert" });
   expect(within(picker).getByText("In campaign vit")).toBeTruthy();
-  fireEvent.click(within(picker).getByText("In the repository"));
+  fireEvent.click(within(picker).getByText("Global components"));
   fireEvent.click(await within(picker).findByRole("button", { name: repositoryFile }));
   fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
   // Drawn as the session including it (resolved with it), saved as an include.
@@ -1095,7 +1095,7 @@ test("only the components ticked of a shared file are taken: the session include
   await canvasNode("train");
   fireEvent.click(await screen.findByRole("button", { name: "Insert" }));
   const picker = await screen.findByRole("dialog", { name: "Insert" });
-  fireEvent.click(within(picker).getByText("In the repository"));
+  fireEvent.click(within(picker).getByText("Global components"));
   fireEvent.click(await within(picker).findByRole("button", { name: repositoryFile }));
   // All ticked at first (the whole file); none ticked, nothing to insert.
   const take = await within(picker).findByRole("checkbox", { name: "data_recorder" });
@@ -1464,3 +1464,10 @@ test("session settings a shared file sets stop the launch until moved into the s
   fireEvent.click(within(changes).getByLabelText("Undo moving the session settings"));
   expect(await screen.findByLabelText("Session settings in a shared file")).toBeTruthy();
 }, 15_000);
+
+test("a campaign's session links back to the campaign's sessions", async () => {
+  const answer = editingBridge();
+  renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/campaigns"
+    ? json([{ name: "vit", folder: "configs", sessions: [FILE], missions: [], shared_components: [] }]) : answer(url, request));
+  expect((await screen.findByRole("link", { name: "Back to campaign vit" })).getAttribute("href")).toBe("/campaigns/vit?tab=sessions");
+});

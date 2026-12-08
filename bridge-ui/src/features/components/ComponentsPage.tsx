@@ -70,7 +70,7 @@ function CatalogList({ components }: { components: Map<string, CatalogComponent>
 }
 
 /** One session's components: each with its level (this session, shared in
- * its campaign, shared across campaigns, from another file) and its file;
+ * its campaign, global, from another file) and its file;
  * the framework defaults it activates, not written. */
 function SessionComponents({ session, campaignShared, repositoryShared, catalog }: {
   session: string;
@@ -87,7 +87,7 @@ function SessionComponents({ session, campaignShared, repositoryShared, catalog 
   const levelOf = (file: string | undefined) =>
     !file || file === session ? "this session"
       : campaignShared.has(file) ? "shared in campaign"
-        : repositoryShared.has(file) ? "shared across campaigns" : "included";
+        : repositoryShared.has(file) ? "global" : "included";
   const rows = [
     ...view.data.components.map((item) => {
       const file = [...originFiles(view.data!.session, item.path)].find((origin) => origin !== session) ?? session;
@@ -125,6 +125,8 @@ function SessionComponents({ session, campaignShared, repositoryShared, catalog 
 }
 
 const REPOSITORY = "";
+/** `NewComponent`'s level of a global component (the repository's shared-components/). */
+export const GLOBAL = REPOSITORY;
 
 /** The configured components of a scope: the repository's shared ones, a campaign's, or one session's. */
 function Configured({ catalog }: { catalog: Map<string, CatalogComponent> }) {
@@ -181,15 +183,18 @@ function FieldInput({ field, value, onChange }: { field: SchemaField; value: str
   );
 }
 
-/** A new shared component: a registered component, its values, where it is shared, and its file's name. */
-export function NewComponent({ catalog, onClose }: { catalog: Map<string, CatalogComponent>; onClose: () => void }) {
+/** A new shared component: a registered component, its values, where it is shared (`level`: a
+ * campaign's name, or `GLOBAL`, preset when given), and its file's name. */
+export function NewComponent({ catalog, onClose, level: preset = REPOSITORY }: {
+  catalog: Map<string, CatalogComponent>; onClose: () => void; level?: string;
+}) {
   const campaigns = useDomain("/api/v1/campaigns", {});
   const save = useDomainChange("/api/v1/shared-components");
   const queries = useQueryClient();
   const [componentsPackage] = useComponentsPackage();
   const [name, setName] = useState<string | null>(null);
   const [entry, setEntry] = useState("");
-  const [level, setLevel] = useState<string>(REPOSITORY);
+  const [level, setLevel] = useState<string>(preset);
   const [fragment, setFragment] = useState("");
   const [inputs, setInputs] = useState<Record<string, string | boolean>>({});
   const [saved, setSaved] = useState<string | null>(null);
@@ -215,7 +220,7 @@ export function NewComponent({ catalog, onClose }: { catalog: Map<string, Catalo
           <Group grow align="start">
             <TextInput label="Name" description="its entry: the component's name, or name#instance" value={entry} onChange={(event) => setEntry(event.currentTarget.value)} />
             <Select label="Shared" allowDeselect={false} value={level}
-              data={[{ value: REPOSITORY, label: "across campaigns (the repository's)" },
+              data={[{ value: REPOSITORY, label: "global (every campaign)" },
                 ...(campaigns.data ?? []).map((item) => ({ value: item.name, label: `in campaign ${item.name}` }))]}
               onChange={(next) => setLevel(next ?? REPOSITORY)} />
             <TextInput label="File" description="in shared-components/ (default: its name)" placeholder={`${entry.replace("#", "-")}.yaml`}

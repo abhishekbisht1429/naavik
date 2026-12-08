@@ -170,7 +170,7 @@ export function InsertPicker({ opened, catalog, components, only, shared, includ
                 rightSection={<Badge size="xs" variant="light">{shared.campaign.files.length}</Badge>} />
             )}
             {shared && (
-              <NavLink label="In the repository" active={source === "repository"} onClick={() => choose("repository")}
+              <NavLink label="Global components" active={source === "repository"} onClick={() => choose("repository")}
                 rightSection={<Badge size="xs" variant="light">{shared.repository.length}</Badge>} />
             )}
           </Stack>

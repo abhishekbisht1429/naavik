@@ -77,7 +77,7 @@ type EditSnapshot = {
 export function moveText(move: Move): string {
   if (move.kind === "keep_in_this_session") return "kept in this session alone";
   if (move.kind === "stop_taking_component") return "taken out of its shared file into this session";
-  return move.level === "campaign" ? "shared in its campaign" : "shared across campaigns";
+  return move.level === "campaign" ? "shared in its campaign" : "shared globally";
 }
 
 /** A component's entry: shared from this session's file, or kept here when it is shared. */
@@ -106,7 +106,7 @@ function Sharing({ group, entry, move, onMove, onUndo }: {
           Share in campaign
         </Button>
         <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "share_component", entry, level: "repository" })}>
-          Share across campaigns
+          Share globally
         </Button>
       </Group>
     );
@@ -882,7 +882,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     <>
       <Tooltip label={back}>
         {campaign ? (
-          <ActionIconLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} variant="subtle" size="sm" aria-label={back}>
+          <ActionIconLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} search={{ tab: "sessions" }} variant="subtle" size="sm" aria-label={back}>
             <ActionGlyph action="back" size={16} />
           </ActionIconLink>
         ) : (

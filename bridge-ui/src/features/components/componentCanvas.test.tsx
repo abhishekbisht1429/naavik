@@ -120,7 +120,7 @@ test("a session component with both shared values and local overrides opens that
   fireEvent.click((await screen.findAllByLabelText("Where"))[0]!);
   fireEvent.click(await screen.findByRole("option", { name: "Campaign example", hidden: true }));
   const shared = await screen.findByLabelText(`Shared file ${SHARED}`);
-  expect((await within(shared).findByRole("link", { name: "Open in canvas" })).getAttribute("href"))
+  expect((await within(await within(shared).findByLabelText("Its components")).findByRole("link", { name: /^checkpointer/ })).getAttribute("href"))
     .toBe(`/components/checkpointer/${SHARED}`);
   fireEvent.click(screen.getAllByLabelText("Session")[0]!);
   fireEvent.click(await screen.findByRole("option", { name: SESSION, hidden: true }));
@@ -147,7 +147,7 @@ test("Open canvas from a shared analysis YAML file opens its component with the 
   expect(sent.some(({ url }) => url.pathname.endsWith("/execution-graph"))).toBe(false);
 });
 
-test("an existing session canvas link to a shared YAML file lets you choose its component", async () => {
+test("a shared YAML file opens as one canvas of its components, each chosen from the list with its form beside it", async () => {
   const data = config("shared", 10);
   const { sent } = renderAt(`/sessions/${SHARED}`, (url) => {
     if (url.pathname === `/api/v1/configs/${SHARED}`) return json({
@@ -162,9 +162,17 @@ test("an existing session canvas link to a shared YAML file lets you choose its 
     return undefined;
   });
 
-  expect(await screen.findByRole("heading", { name: "Choose a component" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("link", { name: "checkpointer#extra" }));
   expect(await screen.findByRole("figure", { name: "Component canvas" })).toBeTruthy();
+  const list = screen.getByLabelText("Components in this file");
+  expect(within(list).getAllByText("checkpointer").length).toBeGreaterThan(0);
+  expect(within(list).getByText("checkpointer#extra")).toBeTruthy();
+  // Zoomed out, nothing chosen: no form yet.
+  expect(screen.queryByLabelText(/^Form of /)).toBeNull();
+  fireEvent.click(within(list).getByText("checkpointer#extra"));
   expect((await screen.findByLabelText("checkpointer#extra.checkpoint_every") as HTMLInputElement).value).toBe("40");
+  fireEvent.click(screen.getByRole("button", { name: "Hide the form" }));
+  expect(screen.queryByLabelText("Form of checkpointer#extra")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show the form" }));
+  expect(screen.getByLabelText("Form of checkpointer#extra")).toBeTruthy();
   expect(sent.some(({ url }) => url.pathname.endsWith("/execution-graph"))).toBe(false);
 });

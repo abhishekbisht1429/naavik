@@ -317,7 +317,7 @@ fragments from their campaign's `shared-components/` and from the
 repository's `shared-components/` (shared by every campaign), never from
 another campaign's: `naavik validate` and a launch refuse that, naming the
 include. In the control room, a component's dialog moves its configuration
-into either place (**Share in campaign**, **Share across campaigns**), or
+into either place (**Share in campaign**, **Share globally**), or
 back into one session (**Keep in this session**).
 
 ## Running a config

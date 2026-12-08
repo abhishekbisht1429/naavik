@@ -119,3 +119,18 @@ test("New component fills a registered component's form and saves it as a shared
   expect(sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/shared-components")?.body).toEqual({
     entry: "timer#fast", values: { call_every: 5 }, campaign: null, fragment: null, components_package: null });
 });
+
+test("a campaign's shared components tab makes a new one at the level it shows", async () => {
+  const { sent } = renderAt("/campaigns/vit", (url, made) =>
+    url.pathname === "/api/v1/campaigns/vit" ? json(campaign) : repository(url, made));
+  fireEvent.click(await screen.findByRole("tab", { name: /^Shared/ }));
+  const shared = await screen.findByLabelText("Shared components");
+  fireEvent.click(within(shared).getAllByRole("button", { name: "New shared component" })[0]!);
+  const dialog = await screen.findByRole("dialog", { name: "New shared component" });
+  fireEvent.click(within(dialog).getByLabelText("Component"));
+  fireEvent.click(await screen.findByRole("option", { name: "timer", hidden: true }));
+  fireEvent.change(await within(dialog).findByLabelText("call_every *"), { target: { value: "5" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/shared-components")?.body)
+    .toMatchObject({ entry: "timer", campaign: "vit" }));
+});

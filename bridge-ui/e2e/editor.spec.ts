@@ -227,7 +227,7 @@ test("components are inserted and wired pin to pin; a role's selector says what 
   await page.getByRole("button", { name: "Insert", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "Insert", exact: true });
   // A new component's tab per category; the shared files of the campaign and the repository beside.
-  await expect(picker.getByText("In the repository")).toBeVisible();
+  await expect(picker.getByText("Global components")).toBeVisible();
   await picker.getByText("Naavik", { exact: true }).click();
   await picker.getByRole("tab", { name: "Hooks" }).click();
   await picker.getByRole("button", { name: "timer", exact: true }).click();

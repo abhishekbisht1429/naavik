@@ -2,7 +2,7 @@
  * sessions), its sessions (`SessionList`), its shared components (with
  * what uses each), and its launches. */
 
-import { Badge, Button, Group, Modal, Select, Stack, Tabs, Text, Title } from "@mantine/core";
+import { Badge, Button, Group, Modal, Select, Stack, Tabs, Text, TextInput, Title } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -12,6 +12,8 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { NavLinkLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { LoadOlder, useRecent } from "../../ui/recent";
+import { GLOBAL, NewComponent } from "../components/ComponentsPage";
+import { useComponentsPackage, useProjectCatalog } from "../components/projectCatalog";
 import { useFileTimes } from "../configs/fileTimes";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { Launches } from "../launches/Launches";
@@ -114,26 +116,68 @@ function Sessions({ campaign }: { campaign: Campaign }) {
   return <SessionList files={(graph.data?.files ?? []).filter((file) => own.has(file.path))} campaign={campaign} />;
 }
 
+/** The shared components its sessions may include, by level (vertical tabs): this campaign's, and
+ * the global ones (every campaign's); filtered by name, registered component or category; each level
+ * makes a new one. */
 function Shared({ campaign }: { campaign: Campaign }) {
   const graph = useDomain("/api/v1/config-graph", {});
+  const outside = useDomain("/api/v1/outside-campaigns", {});
+  const [componentsPackage] = useComponentsPackage();
+  const { components } = useProjectCatalog(componentsPackage);
+  const [filter, setFilter] = useState("");
+  const [creating, setCreating] = useState<string | null>(null);
   const files = graph.data?.files ?? [];
   const references = graph.data?.references ?? [];
+  const levels = [
+    { tab: "campaign", title: "This campaign", level: campaign.name, paths: campaign.shared_components,
+      empty: "None yet: share a component from one of its sessions (Share in campaign), or make one." },
+    { tab: "global", title: "Global components", level: GLOBAL, paths: outside.data?.shared_components ?? [],
+      empty: "None yet: share a component from a session (Share globally), or make one." },
+  ];
   return (
-    <Stack gap={4} aria-label="Shared components">
-      {campaign.shared_components.length === 0 && (
-        <Text size="sm" c="dimmed">
-          none yet: share a component from one of its sessions (Share in campaign), and the others can include it
-        </Text>
-      )}
-      <SharedComponents paths={campaign.shared_components} users={(path) => usedBy(files, references, path)} />
+    <Stack gap="sm" aria-label="Shared components">
+      <TextInput size="xs" maw={360} aria-label="Filter shared components" placeholder="Filter by name, component or category"
+        value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />
+      <Tabs orientation="vertical" defaultValue="campaign" variant="pills">
+        <Tabs.List miw={170}>
+          {levels.map((level) => (
+            <Tabs.Tab key={level.tab} value={level.tab} rightSection={<Badge size="xs" variant="default">{level.paths.length}</Badge>}>
+              {level.title}
+            </Tabs.Tab>
+          ))}
+        </Tabs.List>
+        {levels.map((level) => (
+          <Tabs.Panel key={level.tab} value={level.tab} pl="md">
+            <Stack gap="xs">
+              <Button size="xs" variant="light" w="fit-content" leftSection={<ActionGlyph action="insert" />}
+                onClick={() => setCreating(level.level)}>
+                New shared component
+              </Button>
+              {level.paths.length === 0 && <Text size="sm" c="dimmed">{level.empty}</Text>}
+              <SharedComponents paths={level.paths} filter={filter} users={(path) => usedBy(files, references, path)} />
+            </Stack>
+          </Tabs.Panel>
+        ))}
+      </Tabs>
+      <Modal opened={creating !== null} onClose={() => setCreating(null)} title="New shared component" size="xl">
+        {creating !== null && <NewComponent catalog={components} level={creating} onClose={() => setCreating(null)} />}
+      </Modal>
     </Stack>
   );
 }
 
-export function CampaignPage({ name }: { name: string }) {
+/** A campaign page's tabs. */
+export const CAMPAIGN_TABS = ["missions", "sessions", "shared", "launches"] as const;
+export type CampaignTab = (typeof CAMPAIGN_TABS)[number];
+
+/** The campaign page's address search: its open tab (missions when none). */
+export function campaignTab(search: Record<string, unknown>): { tab?: CampaignTab } {
+  return CAMPAIGN_TABS.includes(search.tab as CampaignTab) ? { tab: search.tab as CampaignTab } : {};
+}
+
+export function CampaignPage({ name, tab, onTab }: { name: string; tab: CampaignTab; onTab: (tab: CampaignTab) => void }) {
   const campaign = useDomain("/api/v1/campaigns/{name}", { params: { path: { name } } });
   const generated = useGeneratedMissionFiles();
-  const [tab, setTab] = useState("missions");
   return (
     <Loading query={campaign}>
       {(data) => (
@@ -151,7 +195,7 @@ export function CampaignPage({ name }: { name: string }) {
           ) : (
             data.description && <Text size="sm">{data.description}</Text>
           )}
-          <Tabs value={tab} onChange={(value) => value && setTab(value)} keepMounted={false}>
+          <Tabs value={tab} onChange={(value) => value && onTab(value as CampaignTab)} keepMounted={false}>
             <Tabs.List>
               <Tabs.Tab value="missions">
                 Missions <Badge size="xs" variant="default">{missionFilesOf(data, generated).length}</Badge>

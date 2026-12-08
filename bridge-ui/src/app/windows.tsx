@@ -86,7 +86,7 @@ function ComponentsWindow() {
         <Button size="compact-xs" variant="light" leftSection={<ActionGlyph action="insert" />} onClick={() => setCreating(true)}>New component</Button>
         <AnchorLink to="/components" size="xs">All components, by campaign and session</AnchorLink>
       </Group>
-      <Text size="xs" fw={700} c="dimmed" tt="uppercase">Shared by every campaign</Text>
+      <Text size="xs" fw={700} c="dimmed" tt="uppercase">Global components</Text>
       {outside.error && <ErrorPanel error={outside.error} />}
       {outside.data && shared.length === 0 && <Text size="sm" c="dimmed">none yet</Text>}
       <SharedComponents paths={shared} users={(path) => usedBy(graph.data?.files ?? [], graph.data?.references ?? [], path)} />

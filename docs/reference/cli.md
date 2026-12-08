@@ -304,16 +304,21 @@ bridge-ui && npx playwright install --with-deps chromium`;
 
 It opens on **Campaigns** (`/campaigns`): a card per campaign (its
 description, how many missions, sessions and shared components), **New
-campaign**, the repository's shared components (shared by every campaign;
-what uses each), and the files in no campaign, picked and moved into one
+campaign**, the global components (the repository's shared components,
+which every campaign may include), and the files in no campaign, picked and moved into one
 (**Plan the move** shows every move and rewritten name; **Move** writes
 them). A campaign's page (`/campaigns/NAME`) has **Missions** (its mission
 files; **New mission** from one of its sessions, saved in its `missions/`),
 **Sessions** (by type and folder, filtered by name; **New session**, its
 length in iterations or epochs as the bridge describes a `session_config`),
-**Shared components** (each file's components, their values in short,
-and the sessions and missions using it, by name) and **Launches** (its
-launches). A list of config files shows those changed in the last
+**Shared components** (two tabs: **This campaign** and **Global
+components**, each with **New shared component** at its level; a filter by
+name, registered component or category; a card per file: its name, which
+opens the file's canvas, a chip per component, which opens the canvas zoomed
+in on it, and **Show usage**: the sessions and missions using it) and
+**Launches** (its launches). The open tab is in the address
+(`?tab=sessions`), so going back returns to it; a session's back link opens
+its campaign's **Sessions**. A list of config files shows those changed in the last
 week; **Load older** shows the rest. The launches list shows
 those in progress apart, above all of them.
 
@@ -341,6 +346,14 @@ framework's (its `origin`). The project's components are read with the
 `components_package`, kept in this browser). **New component** picks a
 registered component, fills its values as a form, and saves it as a shared
 component file of the repository or a campaign.
+
+A shared component file opens as its canvas (`/component-files/PATH`):
+every component it defines and the wiring between them, all in view, the
+file's components listed on the left, and the one chosen (in the list or
+the canvas) with its form on the right (**Hide the form**). A component's
+address (`/components/INSTANCE/PATH`) is the same canvas zoomed in on it.
+Changes go to one component at a time; **Save component** first shows the
+sessions it affects. **Edit as YAML** opens the file's text.
 
 Pages open in **tabs** across the middle. A link opens its page in the tab
 showing; with **Cmd** or **Ctrl** held, or with the middle button, in a tab
