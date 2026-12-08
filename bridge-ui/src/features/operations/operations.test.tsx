@@ -236,7 +236,7 @@ test("an operation opens where what it acted on is followed, from its page and f
   ).toBe("/launches/sweep-1/experiments/probes/frozen/001");
   expect(
     within(follow)
-      .getByRole("link", { name: "Open mission" })
+      .getByRole("link", { name: "Open launch" })
       .getAttribute("href"),
   ).toBe("/launches/sweep-1");
   cleanup();
@@ -365,7 +365,7 @@ test("a launch's own page sends to its mission for its log, and keeps its plan",
     return undefined;
   });
   const follow = within(await screen.findByLabelText("Follow it"));
-  expect(follow.getByRole("link", { name: "Open mission" }).getAttribute("href")).toBe("/launches/sweep-1");
+  expect(follow.getByRole("link", { name: "Open launch" }).getAttribute("href")).toBe("/launches/sweep-1");
   expect(screen.getByText("Launch plan")).toBeTruthy();
   expect(screen.getByText(summaryLines(launch.summary)[0]!)).toBeTruthy();
   expect(screen.queryByText("Launch log")).toBeNull();

@@ -47,7 +47,7 @@ export default function DataComparisonPage({ a, b }: { a: ExperimentRef | null; 
   if (!a || !b) {
     return (
       <Text size="sm" c="dimmed">
-        Compare two experiments' recorded data: mark two results in a mission's checkpoint grid.
+        Compare two experiments' recorded data: mark two results in a launch's checkpoint grid.
       </Text>
     );
   }

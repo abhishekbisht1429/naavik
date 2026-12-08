@@ -21,7 +21,7 @@ const column = columnsOf<Model<"Mission">>();
 const columns = [
   column.display({ id: "star", header: "", cell: (cell) => <StarToggle target={{ mission: cell.row.original.mission }} /> }),
   column.accessor("mission", {
-    header: "Mission",
+    header: "Launch",
     cell: (cell) => (
       <AnchorLink to="/launches/$launch" params={{ launch: cell.getValue() }} ff="monospace" size="sm">
         {cell.getValue()}
@@ -64,7 +64,7 @@ export function LaunchesPage({ filters, onFilters }: { filters: LaunchFilters; o
       <Title order={3}>Launches</Title>
       <Group align="end">
         <TextInput
-          label="Mission"
+          label="Launch"
           placeholder="part of its id"
           value={name}
           onChange={(event) => setName(event.currentTarget.value)}

@@ -3,7 +3,7 @@
 [← Docs](../README.md)
 
 `naavik run CONFIG` runs a session file's session with the engine, here,
-and `naavik launch` runs missions; both build the engine for you. This page
+and `naavik launch` launches missions; both build the engine for you. This page
 is for running the engine yourself, from a program of your own. Use it to:
 
 - embed a session in a larger program or a notebook;
@@ -13,7 +13,7 @@ Resuming (`--resume-session`) and `--debug` are also on `naavik run`, which
 needs no entry point of your own.
 
 Such a launch is a run like any other, recorded in the
-[run registry](../guide/13-run-registry.md); it is not a mission: no
+[run registry](../guide/13-run-registry.md); it is not a launch: no
 receipt, no `naavik status`.
 
 ## The entry point
@@ -118,7 +118,7 @@ Values are read by OmegaConf, as session files, mission files and `naavik
 run --override` are: `3e-4` is the number 0.0003 in all of them; quote it
 (`'3e-4'`) for the string.
 
-A mission passes some of these options to every experiment through
+A launch passes some of these options to every experiment through
 `base.engine_options` (`--heartbeat-timeout`, `--stop-sync-grace-period`,
 `--stop-sync-poll-interval`, `--process_timeout_on_join`; see
 [mission files](mission-files.md#base)).

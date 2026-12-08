@@ -19,7 +19,7 @@ test("a failed mission is annotated and its failures grouped", async ({ page }) 
   await page.goto(new URL("/launches", address).toString());
   await page.getByRole("link", { name: mission }).click();
   await page.getByText("More actions", { exact: true }).click();
-  await page.getByRole("button", { name: "Edit mission annotations" }).click();
+  await page.getByRole("button", { name: "Edit launch annotations" }).click();
   const bar = page.getByLabel(`Annotations of ${mission}`);
   await bar.getByRole("button", { name: `Star ${mission}` }).click();
   await expect(bar.getByRole("button", { name: `Unstar ${mission}` })).toBeVisible();
@@ -30,7 +30,7 @@ test("a failed mission is annotated and its failures grouped", async ({ page }) 
   await bar.getByRole("button", { name: "Save note" }).click();
   await expect(bar.getByRole("button", { name: "Clear note" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Close mission annotations" }).click();
+  await page.getByRole("button", { name: "Close launch annotations" }).click();
   const run = page.getByRole("region", { name: "Experiment Run" });
   await run.getByRole("button", { name: "Common errors", exact: true }).click();
   const groups = run.getByLabel("Experiment error groups");

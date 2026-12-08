@@ -239,7 +239,7 @@ function LaunchTable({ title, launches, live, asking }: LaunchGroup) {
     column.accessor((launch) => statesText(live.get(launch.mission)?.experiment_states, launch.experiment_count), { id: "experiments", header: "Experiments" }),
     column.accessor((launch) => launch.launched_with_host ?? launch.host?.name ?? "", { id: "host", header: "Host" }),
     column.accessor("mission", {
-      header: "Mission",
+      header: "Launch",
       cell: (cell) => <LaunchLink mission={cell.getValue()} />,
     }),
   ];

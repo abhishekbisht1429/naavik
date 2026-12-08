@@ -21,7 +21,7 @@ export function pickedCount(picks: Picks): number {
 export function AnalyseCheckpoints({ mission, picks, host, offerWhenItEnds = false }: {
   mission: string;
   picks: Picks;
-  /** The hosts file's host the mission ran on (suggested for the analysis); null: unknown. */
+  /** The hosts file's host the launch ran on (suggested for the analysis); null: unknown. */
   host: string | null;
   /** Also offer an analysis run after the whole mission ends. */
   offerWhenItEnds?: boolean;
@@ -55,7 +55,7 @@ export function AnalyseCheckpoints({ mission, picks, host, offerWhenItEnds = fal
       {offerWhenItEnds && (sessionFile ? (
         <ButtonLink to="/missions/new" variant="light"
           search={{ from: sessionFile, analyse: mission, afterIt: true, ...onHost }} size="xs"
-          title="An analysis that runs after this mission, on each experiment's newest checkpoint when it ends">
+          title="An analysis that runs after this launch, on each experiment's newest checkpoint when it ends">
           Analyse when it ends
         </ButtonLink>
       ) : (

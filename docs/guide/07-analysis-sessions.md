@@ -102,7 +102,7 @@ report:
   output_path: ./analysis-runs/report.json
 ```
 
-To analyse every checkpoint of a training mission instead of one, a mission
+To analyse every checkpoint of a training launch instead of one, a mission
 file's recipe can take them from it: one experiment per checkpoint, its path
 written at `trained_model.model_checkpoint_path`, compared in summaries by
 the training settings behind it. See
@@ -130,7 +130,7 @@ Run it like any config:
 naavik run my_project/analysis.yaml
 ```
 
-To analyse every checkpoint of a mission's experiments at once, a mission
+To analyse every checkpoint of a launch's experiments at once, a mission
 file's recipe takes them with
 [`from_mission`](08-missions.md#analysing-another-missions-checkpoints-from_mission).
 

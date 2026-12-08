@@ -22,8 +22,8 @@ Start with [your first Naavik run](docs/guide/00-naavik-first-run.md), or follow
 - **Component**: a piece of a session: a **resource** (a model, a dataset,
   the optimizer), a **step** (work every iteration), or a **hook** (work at
   fixed points).
-- **Mission**: sessions launched together on a host as **experiments**,
-  with `naavik launch`: a **mission file** of **jobs** and **recipes**, or
+- **Mission**: a **mission file** and every **launch** of it. A launch is the sessions started together on a host as **experiments**,
+  with `naavik launch`: from a mission file, of **jobs** and **recipes**, or from
   one session file (`naavik launch --session`). An **attempt** is one try
   at an experiment (`naavik resume` makes the next); each attempt is a run.
 - **Host**: a machine you launch missions on (this one, over SSH, or a
@@ -32,8 +32,8 @@ Start with [your first Naavik run](docs/guide/00-naavik-first-run.md), or follow
 - **Project file** (`naavik-project.yaml`): what your project's missions
   share; `naavik init` writes it and a host for this machine.
 
-A session is run by runs; a mission runs experiments, each attempt a run.
-See [Missions, experiments, sessions, and runs](docs/concepts/missions-sessions-runs.md).
+A session is run by runs; a launch runs experiments, each attempt a run.
+See [Missions, launches, experiments, sessions, and runs](docs/concepts/missions-sessions-runs.md).
 
 > **Project status:** This project is under active development. The current API is suitable for experimentation and framework development, but review [Current behavior and limitations](docs/concepts/limitations.md) before using it for long-running or production workloads.
 
@@ -261,10 +261,10 @@ the run registry (`naavik runs list`). It prints the session directory, so
 an interrupted session continues with
 `naavik run --resume-session ./sessions/session_<time>`.
 
-### 5. Launch it as a mission (optional)
+### 5. Launch it on a host (optional)
 
 To run on another host, follow it with `naavik status`, or sweep values,
-launch it as a mission. Missions run a commit (or a snapshot of your working
+launch it. Launches run a commit (or a snapshot of your working
 tree), so make the directory a Git repository with a first commit, and let
 `naavik init` write the project file and a host for this machine, once:
 

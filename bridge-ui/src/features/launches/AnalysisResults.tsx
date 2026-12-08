@@ -138,7 +138,7 @@ export function AnalysisResults({ mission, children }: { mission: string; childr
   let panel: ReactNode;
   if (analyses.isPending) panel = <Text size="xs" c="dimmed">looking for its analyses...</Text>;
   else if (analyses.error) panel = <Text size="xs" c="red">its analyses could not be listed: {analyses.error.message}</Text>;
-  else if (newestFirst.length === 0) panel = <Stack gap={2}><Text size="sm">No analysis mission analyses its checkpoints yet.</Text>{before}</Stack>;
+  else if (newestFirst.length === 0) panel = <Stack gap={2}><Text size="sm">No analysis launch analyses its checkpoints yet.</Text>{before}</Stack>;
   else if (toFetch.length > 0) panel = <NotFetched missions={toFetch} />;
   else if (summary.error) panel = <Text size="xs" c="red">its analyses could not be compared: {summary.error.message}</Text>;
   else if (!summary.data || !placed) panel = <Text size="xs" c="dimmed">reading its analyses...</Text>;

@@ -29,8 +29,8 @@ export function LaunchChain({ mission }: { mission: string }) {
     return chain.error.status === 404 ? null : <ErrorPanel error={chain.error} title="What it runs after" />;
   if (!chain.data || (chain.data.after.length === 0 && chain.data.runs_after_it.length === 0)) return null;
   return (
-    <Accordion.Item value="Mission dependencies">
-      <Accordion.Control>Mission dependencies</Accordion.Control>
+    <Accordion.Item value="Launch dependencies">
+      <Accordion.Control>Launch dependencies</Accordion.Control>
       <Accordion.Panel>
         <Stack gap="xs">
           {chain.data.after.length > 0 && (

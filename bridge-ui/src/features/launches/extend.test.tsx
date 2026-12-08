@@ -94,7 +94,7 @@ test("extending asks for overrides and offers only finished experiments", async 
 
 test("a mission's page says what it runs after and what runs after it, linked", async () => {
   renderMission({ mission: MISSION, after: [{ mission: FIRST, jobs: ["123", "124"] }], runs_after_it: [NEXT] });
-  fireEvent.click(await screen.findByRole("button", { name: "Mission dependencies", expanded: false }));
+  fireEvent.click(await screen.findByRole("button", { name: "Launch dependencies", expanded: false }));
   expect((await screen.findByRole("link", { name: FIRST })).getAttribute("href")).toBe(`/launches/${FIRST}`);
   expect(screen.getByText("(launched waiting for 2 of their jobs)")).toBeTruthy();
   expect(screen.getByText("Runs after it")).toBeTruthy();

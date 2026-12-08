@@ -1,4 +1,4 @@
-/** Browser notifications of a mission's status: "Notify me" on a mission
+/** Browser notifications of a launch's status: "Notify me" on a launch
  * keeps it watched in this browser (`localStorage`), and while a tab of the
  * control room is open, each change of its status (as the bridge says it)
  * shows a notification. Nothing is kept by the bridge; which statuses are

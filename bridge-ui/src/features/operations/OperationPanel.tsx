@@ -51,7 +51,7 @@ export function FollowLink({
           variant={variant}
           size={size}
         >
-          Open mission
+          Open launch
         </ButtonLink>
       );
   }
@@ -343,7 +343,7 @@ export function OperationPanel({ operation, onSucceeded }: {
           <Title order={5}>{isLaunch ? "Launch plan" : "Operation plan"}</Title>
           <OperationPlan summary={data.summary} />
           {onMissionPage ? (
-            <Text size="sm" c="dimmed">Its launch log, how far its uploads are and Cancel are on its mission’s page.</Text>
+            <Text size="sm" c="dimmed">Its launch log, how far its uploads are and Cancel are on its launch’s page.</Text>
           ) : (
             <>
               <Title order={5}>{logTitle}</Title>

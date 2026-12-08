@@ -36,7 +36,7 @@ A YAML file committed in your repository; its path is the argument of
 | Key | Required | Default | Meaning |
 |---|---|---|---|
 | `format_version` | yes | | Mission file format version; must be `1`. |
-| `name` | yes | | Mission name; mission ids are `<name>-<UTC time>-<short commit>`. |
+| `name` | yes | | Mission name; each launch's ID is `<name>-<UTC time>-<short commit>`. |
 | `note` | no | | Why the mission runs; kept in the receipt and each experiment's run record (`naavik launch --session --note`). |
 | `project_file` | no | | A project file at a path in the repository. It can supply shared launch settings and named dataset recipes. See [The project file](#the-project-file). |
 | `code_to_run` | no | bundle of `HEAD` | Whether a commit or the working tree runs, and how a commit reaches the host; see [code_to_run](#code_to_run). |
@@ -45,15 +45,15 @@ A YAML file committed in your repository; its path is the argument of
 | `base` | yes | | The session config the experiments start from, and engine options; see [base](#base). |
 | `data_sources` | no | | Config values that are datasets; see [data_sources](#data_sources). |
 | `jobs` | yes | | Experiments grouped by what each needs; see [jobs](#jobs). |
-| `after` | no | | Missions (ids, each once) this one runs after: its jobs wait for theirs, on the same host, and run only once they succeeded (`naavik launch --session --after`); see [Running after another mission](../guide/08-missions.md#running-after-another-mission-after). |
+| `after` | no | | Launches (their IDs, each once) a launch of this file runs after: its jobs wait for theirs, on the same host, and run only once they succeeded (`naavik launch --session --after`); see [Running after another launch](../guide/08-missions.md#running-after-another-launch-after). |
 
 `code` is required in the mission file or its project file.
 
 ### The project file
 
 `naavik-project.yaml` at the repository root (any path, when a mission file
-names it with `project_file:`): what a project's missions share. Read from
-the mission's commit; it must be identical at `code_to_run.commit.ref`. A key in
+names it with `project_file:`): what a project's mission files share. Read from
+the launch's commit; it must be identical at `code_to_run.commit.ref`. A key in
 both the mission file and the project file is an error.
 
 | Key | Meaning |
@@ -79,7 +79,7 @@ dataset_preparations:
 
 | Key | Required | Meaning |
 |---|---|---|
-| `command` | yes | Argument list run from the staged repository in the mission's Python environment. `{path}` expands to the host's dataset root. Write `{{` and `}}` for literal braces. The command must create or update the destination and exit successfully. |
+| `command` | yes | Argument list run from the staged repository in the launch's Python environment. `{path}` expands to the host's dataset root. Write `{{` and `}}` for literal braces. The command must create or update the destination and exit successfully. |
 | `content_version` | yes | A non-empty string. Change it when the expected output changes, including changes to input data outside the repository. |
 | `rerun_when_changed` | no | A non-empty list of tracked paths relative to the repository root. With this list, changes to the listed paths affect reuse. By default any change to the launched commit affects reuse. |
 
@@ -134,7 +134,7 @@ replaced by the ranges of `pyproject.toml`.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `config_file` | | Repository path of the session config: a file that is one session. Required. Its [includes](../guide/04-configuration.md#sharing-configuration-between-files) are read at the mission's commit, by paths that stay inside the repository; each experiment's rendered config has them merged. A recipe may name its own (`config_file`). |
+| `config_file` | | Repository path of the session config: a file that is one session. Required. Its [includes](../guide/04-configuration.md#sharing-configuration-between-files) are read at the launch's commit, by paths that stay inside the repository; each experiment's rendered config has them merged. A recipe may name its own (`config_file`). |
 | `session_index` | | No longer needed: a config file is one session. `0` is accepted with a note to remove it; any other value is an error. |
 | `engine_options` | `[]` | Engine command-line options passed to every experiment. Only `--heartbeat-timeout`, `--stop-sync-grace-period`, `--stop-sync-poll-interval`, and `--process_timeout_on_join` are accepted; config changes belong in overrides. |
 
@@ -158,7 +158,7 @@ other path is left as written. Each source has:
 | exactly one of `copy_from_here`, `already_on_host`, `prepare_on_host` | How the data gets there (below). |
 
 **`copy_from_here`**: the value is an absolute path on your machine; it is
-copied once with rsync and reused by every mission with the same content.
+copied once with rsync and reused by every launch with the same content.
 
 | Key | Meaning |
 |---|---|
@@ -232,7 +232,7 @@ them; a mission file that leaves them out runs on builtin hosts only.
 | `config_files` | no | Two or more session configs, distinct: one more axis, each file with every `vary` combination. Every override and `vary` address is checked against each file (a problem ends with `(in <file>)`). Each experiment records its own file, and `status` shows it (`config=<file>`). Not with `config_file`. |
 | `overrides` | no | List of `{component?, path, value}`: values set for every experiment of the recipe. `{component?, path, remove: true}` removes the key (or a list item) instead, and `{component, remove: true}` the component's whole entry; removing what is not there is an error. `vary` cannot remove. |
 | `vary` | no | List of `{component?, path, values}`: one experiment per combination of the values; the last entry varies fastest. Without it the recipe is one experiment. |
-| `from_mission` | no | Take the recipe's experiments from another mission's checkpoints: one experiment per chosen checkpoint (below). Its session must be an analysis session. |
+| `from_mission` | no | Take the recipe's experiments from another launch's checkpoints: one experiment per chosen checkpoint (below). Its session must be an analysis session. |
 
 Each experiment's config is: its session config (with its includes merged;
 with `config_files`, one of them), then the recipe's `overrides`, then its
@@ -247,12 +247,12 @@ itself. A [named path of the host](../guide/04-configuration.md#named-paths-of-t
 
 | Key | Required | Default | Meaning |
 |---|---|---|---|
-| `id` | yes | | The mission whose checkpoints are analysed, as `naavik missions` lists it. Its receipt must be on this machine. |
+| `id` | yes | | The ID of the launch whose checkpoints are analysed, as `naavik launches` lists it. Its receipt must be on this machine. |
 | `experiments` | no | all | Names or globs of its experiments (`short/*`). A glob that matches none is an error. |
 | `checkpoint` | no | `latest` | `latest`: each experiment's newest complete checkpoint; `all`: every complete one; a list of iterations (`[1000, 2000]`): each experiment's complete checkpoint at each of them (`naavik checkpoints` lists them). |
 | `into` | no | `{component: trained_model, path: model_checkpoint_path}` | The address the checkpoint's path is written at. It must not also be set by `overrides` or `vary`. |
 
-The checkpoints are chosen when the mission is compiled (`validate`,
+The checkpoints are chosen when the mission file is compiled (`validate`,
 `render`, `launch`), so the plan names each experiment's exact checkpoint
 and a resume reuses it. The checkpoint is the slowest axis: each checkpoint
 with every combination of `vary` values. An experiment without a complete
@@ -262,7 +262,7 @@ them is an error, naming the iterations it has (located at the recipe's
 `from_mission.checkpoint`).
 
 The source is read where the analysis runs: on the same host (read-only;
-`validate` connects for it and says so), or, for a mission on this
+`validate` connects for it and says so), or, for a launch on this
 machine, from the source's copy fetched into `./hpc-results/<id>`
 (`naavik fetch`, with `--checkpoints all` for `checkpoint: all`). A source
 on another host is refused.
@@ -301,5 +301,5 @@ session config.
   a `null`, is filled in; a position past a list's end, or a key under a
   plain value (`optimizer.name.module`), is an error naming the path.
 - `session_config.sessions_dir` is owned by naavik (each experiment gets its
-  own, `<mission dir>/tasks/<experiment>/sessions`) and cannot be addressed;
+  own, `<launch dir>/tasks/<experiment>/sessions`) and cannot be addressed;
   the session file's value is not used, and `launch` says so in a note.

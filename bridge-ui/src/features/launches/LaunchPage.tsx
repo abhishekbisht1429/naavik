@@ -253,7 +253,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
             </ButtonLink>
             <OperationAction kind="cancel" request={{ mission }} label="Cancel" color="red" size="xs"
               disabled={!canCancel} disabledReason="No active jobs to cancel" />
-            <Button variant="light" size="xs" onClick={() => setAnnotations(true)}>Edit mission annotations</Button>
+            <Button variant="light" size="xs" onClick={() => setAnnotations(true)}>Edit launch annotations</Button>
           </Group>
         </Box>
       </Stack>
@@ -266,7 +266,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
           </Alert>
         )}
         {(data.problem ?? data.mission.error) && (
-          <Alert color="red" title="The mission says">
+          <Alert color="red" title="The launch says">
             {data.problem ?? data.mission.error}
           </Alert>
         )}
@@ -297,15 +297,15 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
         <MissionSection title="Action history"><OperationsTable mission={mission} /></MissionSection>
         <LaunchChain mission={mission} />
       </Accordion>
-      <Modal opened={annotations} onClose={() => setAnnotations(false)} title="Mission annotations"
-        closeButtonProps={{ "aria-label": "Close mission annotations" }}>
+      <Modal opened={annotations} onClose={() => setAnnotations(false)} title="Launch annotations"
+        closeButtonProps={{ "aria-label": "Close launch annotations" }}>
         <AnnotationBar target={{ mission }} />
       </Modal>
     </Stack>
   );
 }
 
-/** The launch phase's status while the host has not said how the mission is. */
+/** The launch phase's status while the host has not said how the launch is. */
 const READING_THE_HOST: PhaseStatus = { tone: "neutral", label: "Reading its status on the host" };
 
 /** How long the host may take before the page shows what this machine knows. */

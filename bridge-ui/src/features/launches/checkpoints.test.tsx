@@ -310,7 +310,7 @@ test("the missions analysing a mission put their results in its checkpoint grid,
 
 test("a mission no analysis has used yet says so, and that older analyses are not found here", async () => {
   await listedGrid();
-  expect(await screen.findByText("No analysis mission analyses its checkpoints yet.")).toBeTruthy();
+  expect(await screen.findByText("No analysis launch analyses its checkpoints yet.")).toBeTruthy();
   expect(screen.getByText(/receipts were written before receipts named what they analyse/)).toBeTruthy();
 });
 
@@ -426,7 +426,7 @@ test("a mission no analysis analyses is not looked up on its host", async () => 
     asked.push(url);
     return json(NO_ANALYSES);
   });
-  await screen.findByText("No analysis mission analyses its checkpoints yet.");
+  await screen.findByText("No analysis launch analyses its checkpoints yet.");
   expect(asked.length).toBeGreaterThan(0);
   expect(asked.some((url) => url.searchParams.get("active") === "true")).toBe(false);
 });

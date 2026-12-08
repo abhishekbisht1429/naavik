@@ -3,10 +3,10 @@
 [← Docs](../README.md) · [Project README](../../README.md)
 
 This guide runs one small session on your own computer, continues it after
-an interruption, and then launches it as a mission. It uses the counter
+an interruption, and then launches it on a host. It uses the counter
 example from the project README; no GPU or cluster is needed. The words
-**session**, **run**, and **mission** have exact meanings in naavik; see
-[Missions, experiments, sessions, and runs](../concepts/missions-sessions-runs.md).
+**session**, **run**, **launch**, and **mission** have exact meanings in naavik; see
+[Missions, launches, experiments, sessions, and runs](../concepts/missions-sessions-runs.md).
 
 ## Before you start
 
@@ -75,11 +75,11 @@ Replace `RUN_ID` with the id, or a unique prefix, from the list. The record
 includes the configuration, the code, the outcome, and the session's
 directory and checkpoints; a resume's record says which run it continues.
 
-## Launch it as a mission
+## Launch it on a host
 
-A **mission** runs sessions as experiments on a host: this machine, one
+A **launch** runs sessions as experiments on a host: this machine, one
 over SSH, or a cluster, followed with `naavik status`, resumed with `naavik
-resume`, swept over values with a mission file. Missions run one exact
+resume`; a **mission** file sweeps over values, and each launch of it runs them. Launches run one exact
 commit (or a snapshot of your working tree on top of one), so make the
 directory a Git repository with a first commit (Git needs your name and
 email for it):
@@ -120,11 +120,11 @@ and `--python-paths` change what it writes. Every key is described in the
 references for [the hosts file](../reference/hosts-file.md) and
 [mission files](../reference/mission-files.md).
 
-Now launch the session file as a mission of one experiment:
+Now launch the session file as a launch of one experiment:
 
 ```bash
 git add naavik-project.yaml my_project && git commit -m "describe the project"
-naavik launch --session my_project/config.yaml --note "first mission" --gpus 0
+naavik launch --session my_project/config.yaml --note "first launch" --gpus 0
 ```
 
 The session gets the host's GPU pool, with no time, CPU, or memory limit
@@ -132,16 +132,16 @@ The session gets the host's GPU pool, with no time, CPU, or memory limit
 it ends; the example needs no GPU, hence `--gpus 0`. To try an edit without a commit, add `--code-from
 working_tree`: the working tree runs as it is, and a snapshot keeps what ran.
 
-Naavik creates a mission containing one experiment, checks and stages it,
+Naavik makes a launch of one experiment, checks and stages it,
 then follows its log. The final line should look like:
 
 ```text
 run/config/000: done
 ```
 
-The launch also prints the mission directory: its receipt, experiment
-files, logs, and the experiment's session. `naavik missions` lists your
-missions and `naavik status MISSION_ID` shows their experiments.
+The launch also prints the launch directory: its receipt, experiment
+files, logs, and the experiment's session. `naavik launches` lists your
+launches and `naavik status LAUNCH_ID` shows their experiments.
 
 Next, learn how to [run missions on other hosts](08-missions.md),
 [compare sessions](12-comparing-sessions.md), or [build your own components](01-resources-hooks-steps.md).

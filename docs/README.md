@@ -14,17 +14,17 @@ you can return to the reference and concepts pages whenever you need them.
 2. Run one configuration or a sweep locally, over SSH, or on a cluster with
    [missions](guide/08-missions.md). For a single configuration, see
    [`naavik launch --session`](guide/08-missions.md#one-session-file-followed-naavik-launch---session),
-   or run it here, without a mission, with
+   or run it here, without a launch, with
    [`naavik run`](guide/04-configuration.md#running-a-config).
-3. Use the same guide to [follow a mission](guide/08-missions.md#7-keeping-track-of-your-missions),
+3. Use the same guide to [follow its launches](guide/08-missions.md#7-keeping-track-of-your-launches),
    [resume unfinished experiments](guide/08-missions.md#10-resuming-unfinished-experiments),
    and [fetch results](guide/08-missions.md#11-getting-results-back).
 4. Find and inspect recorded runs with the [run registry](guide/13-run-registry.md),
    then [compare their sessions' results](guide/12-comparing-sessions.md).
 
-A **mission** holds experiments; each attempt of an experiment is a **run**;
+A **mission** is a mission file and its **launches**; a launch holds experiments; each attempt of an experiment is a **run**;
 a run builds or continues a **session**. These and the other terms are
-defined in [Missions, experiments, sessions, and runs](concepts/missions-sessions-runs.md).
+defined in [Missions, launches, experiments, sessions, and runs](concepts/missions-sessions-runs.md).
 
 For a new project, see [setting up a project for missions](guide/10-mission-projects.md).
 For IU's cluster, follow the [Big Red 200 checklist](guide/09-big-red-200.md).
@@ -58,7 +58,7 @@ task you need.
 8. [Running missions: here, over SSH, or on a cluster](guide/08-missions.md) — sweeps of
    experiments from one mission file on this machine, a machine over SSH, or a
    Slurm cluster (committed or as a snapshot of your working tree), and
-   keeping track of every mission you launched.
+   keeping track of every launch you made.
 9. [First runs on Big Red 200](guide/09-big-red-200.md) — SSH, host settings,
    and a staged checklist for bringing missions up on IU's cluster.
 10. [Setting up a project for missions](guide/10-mission-projects.md) — where
@@ -68,7 +68,7 @@ task you need.
     a ViT-S/16 DINO run built part by part, checked on a small scale,
     resumed, and evaluated with a linear probe; what changes for BYOL.
 12. [Comparing sessions](guide/12-comparing-sessions.md) — one report over a sweep's
-    sessions, local or from a mission: the hyperparameters that differ, each metric, and
+    sessions, local or from a launch: the hyperparameters that differ, each metric, and
     sessions that differ only in their seed as mean ± std.
 13. [Every run is recorded](guide/13-run-registry.md) — the record each
     launch leaves (config, code, environment, devices, outcome), and
@@ -118,7 +118,7 @@ task you need.
 
 ## Understand it
 
-- [Missions, experiments, sessions, and runs](concepts/missions-sessions-runs.md)
+- [Missions, launches, experiments, sessions, and runs](concepts/missions-sessions-runs.md)
   — every naavik term, how they nest, where each lives, and which command
   shows it.
 - [Campaigns](concepts/campaigns.md) — the missions of one purpose with the

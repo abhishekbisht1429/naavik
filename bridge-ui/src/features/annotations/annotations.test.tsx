@@ -125,7 +125,7 @@ test("a mission's page stars, tags and notes it, and groups its failures when as
     ],
   });
   fireEvent.click(await screen.findByText("More actions"));
-  fireEvent.click(await screen.findByRole("button", { name: "Edit mission annotations" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit launch annotations" }));
   const bar = await screen.findByLabelText(`Annotations of ${MISSION}`);
   fireEvent.click(within(bar).getByRole("button", { name: `Star ${MISSION}` }));
   await waitFor(() => expect(within(bar).getByRole("button", { name: `Unstar ${MISSION}` })).toBeTruthy());
@@ -145,7 +145,7 @@ test("a mission's page stars, tags and notes it, and groups its failures when as
     { target: { mission: MISSION }, kind: "note", value: "try a smaller batch", present: true },
     { target: { mission: MISSION }, kind: "tag", value: "oom", present: false },
   ]);
-  fireEvent.click(screen.getByRole("button", { name: "Close mission annotations" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close launch annotations" }));
   const experiments = screen.getByRole("table", { name: "Experiments" });
   expect(within(experiments).getByRole("button", { name: `Star ${MISSION} run/seeds/000` })).toBeTruthy();
 

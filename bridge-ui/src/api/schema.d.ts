@@ -142,7 +142,7 @@ export interface paths {
         };
         /**
          * Mission Status
-         * @description A mission's experiments and setup steps; with `setup_stages`, also their stage progress and
+         * @description A launch's experiments and setup steps; with `setup_stages`, also their stage progress and
          *     what each login-node step did with the jobs held for it.
          */
         get: operations["mission_status_api_v1_missions__mission__get"];
@@ -163,7 +163,7 @@ export interface paths {
         };
         /**
          * Mission Events
-         * @description The mission's own events, as launch, resume and cancel write them.
+         * @description The launch's own events, as launch, resume and cancel write them.
          */
         get: operations["mission_events_api_v1_missions__mission__events_get"];
         put?: never;
@@ -183,7 +183,7 @@ export interface paths {
         };
         /**
          * Mission Events Snapshot
-         * @description The mission's own events, as launch, resume and cancel write them.
+         * @description The launch's own events, as launch, resume and cancel write them.
          */
         get: operations["mission_events_snapshot_api_v1_missions__mission__events_snapshot_get"];
         put?: never;
@@ -369,7 +369,7 @@ export interface paths {
         };
         /**
          * Mission Checkpoints
-         * @description Every complete checkpoint of the mission's experiments, read where it
+         * @description Every complete checkpoint of the launch's experiments, read where it
          *     ran (read-only), or (`fetched_copy`) from its copy in the repository's
          *     `hpc-results/`, as `naavik checkpoints` does.
          */
@@ -391,7 +391,7 @@ export interface paths {
         };
         /**
          * Mission Failures
-         * @description The mission's failed experiments grouped by how they failed, as
+         * @description The launch's failed experiments grouped by how they failed, as
          *     `naavik failures` prints them (read with its status; no log read).
          */
         get: operations["mission_failures_api_v1_missions__mission__failures_get"];
@@ -433,7 +433,7 @@ export interface paths {
         };
         /**
          * Mission Disk Use
-         * @description The mission's disk use, read on its host with one `du -sk`, as
+         * @description The launch's disk use, read on its host with one `du -sk`, as
          *     `naavik disk-use` prints it.
          */
         get: operations["mission_disk_use_api_v1_missions__mission__disk_use_get"];
@@ -454,7 +454,7 @@ export interface paths {
         };
         /**
          * Mission Chain
-         * @description The missions it runs after (`after`) and those that run after it.
+         * @description The launches it runs after (`after`) and those that run after it.
          */
         get: operations["mission_chain_api_v1_missions__mission__chain_get"];
         put?: never;
@@ -515,7 +515,7 @@ export interface paths {
         };
         /**
          * List Mission Runs
-         * @description The mission's runs (every attempt of its experiments), newest first,
+         * @description The launch's runs (every attempt of its experiments), newest first,
          *     as `naavik runs list --mission` reads them on its host.
          */
         get: operations["list_mission_runs_api_v1_missions__mission__runs_get"];
@@ -556,7 +556,7 @@ export interface paths {
         };
         /**
          * Diff Mission Runs
-         * @description What differs between two runs of the mission (`/runs/.../diff/...`).
+         * @description What differs between two runs of the launch (`/runs/.../diff/...`).
          */
         get: operations["diff_mission_runs_api_v1_missions__mission__runs__left__diff__right__get"];
         put?: never;
@@ -598,7 +598,7 @@ export interface paths {
         };
         /**
          * Compare Sessions
-         * @description The sessions of `mission`s and `run`s compared (`summarize`): the
+         * @description The sessions of launches (`mission`) and runs (`run`) compared (`summarize`): the
          *     hyperparameters that differ, each metric per session, and sessions that
          *     differ only in their seed grouped (mean, std, min, max).
          */
@@ -1482,7 +1482,7 @@ export interface paths {
         put?: never;
         /**
          * Prepare Launch
-         * @description What launching an edit as a mission of one experiment (`naavik launch
+         * @description What launching an edit as a launch of one experiment (`naavik launch
          *     --session`), or a committed mission file (`naavik launch MISSION_FILE`),
          *     would do, compiled with every check.
          */
@@ -1564,7 +1564,7 @@ export interface paths {
         put?: never;
         /**
          * Prepare Resume
-         * @description What resuming experiments of a mission would do (`naavik resume`).
+         * @description What resuming experiments of a launch would do (`naavik resume`).
          */
         post: operations["prepare_resume_api_v1_operations_resume_prepare_post"];
         delete?: never;
@@ -1604,7 +1604,7 @@ export interface paths {
         put?: never;
         /**
          * Prepare Extend
-         * @description What extending finished experiments of a mission would do (`naavik extend`).
+         * @description What extending finished experiments of a launch would do (`naavik extend`).
          */
         post: operations["prepare_extend_api_v1_operations_extend_prepare_post"];
         delete?: never;
@@ -1644,7 +1644,7 @@ export interface paths {
         put?: never;
         /**
          * Prepare Cancel
-         * @description Which jobs of a mission cancelling would stop (`naavik cancel`).
+         * @description Which jobs of a launch cancelling would stop (`naavik cancel`).
          */
         post: operations["prepare_cancel_api_v1_operations_cancel_prepare_post"];
         delete?: never;
@@ -1684,7 +1684,7 @@ export interface paths {
         put?: never;
         /**
          * Prepare Fetch
-         * @description What fetching a mission's results would copy, into where `naavik
+         * @description What fetching a launch's results would copy, into where `naavik
          *     fetch` run in the repository puts them.
          */
         post: operations["prepare_fetch_api_v1_operations_fetch_prepare_post"];
@@ -1764,7 +1764,7 @@ export interface paths {
         };
         /**
          * Operations
-         * @description The operations kept, newest first (of `mission`, when given).
+         * @description The operations kept, newest first (of the launch `mission`, when given).
          */
         get: operations["operations_api_v1_operations_get"];
         put?: never;
@@ -2027,7 +2027,7 @@ export interface components {
         };
         /**
          * AfterMissionView
-         * @description A mission another runs after, and the jobs of it that one waited for
+         * @description A launch another runs after, and the jobs of it that one waited for
          *     when it was launched (none: it had ended).
          */
         AfterMissionView: {
@@ -2094,7 +2094,7 @@ export interface components {
         };
         /**
          * AnnotationTarget
-         * @description A mission (`mission`), one of its experiments (`mission` and
+         * @description A launch (`mission`), one of its experiments (`mission` and
          *     `experiment`), or a run (`run`).
          */
         "AnnotationTarget-Input": {
@@ -2107,7 +2107,7 @@ export interface components {
         };
         /**
          * AnnotationTarget
-         * @description A mission (`mission`), one of its experiments (`mission` and
+         * @description A launch (`mission`), one of its experiments (`mission` and
          *     `experiment`), or a run (`run`).
          */
         "AnnotationTarget-Output": {
@@ -2242,7 +2242,7 @@ export interface components {
         };
         /**
          * CancelRequest
-         * @description Cancel `mission`'s jobs: all, or those of `experiments`.
+         * @description Cancel the jobs of the launch `mission`: all, or those of `experiments`.
          */
         CancelRequest: {
             /** Mission */
@@ -2933,7 +2933,7 @@ export interface components {
         };
         /**
          * ExtendRequest
-         * @description Extend finished experiments of `mission` with changed settings (`naavik
+         * @description Extend finished experiments of the launch `mission` with changed settings (`naavik
          *     extend`): each from its newest checkpoint, by the engine's extension rules.
          */
         ExtendRequest: {
@@ -3029,7 +3029,7 @@ export interface components {
         };
         /**
          * FetchRequest
-         * @description What of `mission` to fetch, into where `naavik fetch` run in the
+         * @description What of the launch `mission` to fetch, into where `naavik fetch` run in the
          *     repository would put it.
          */
         FetchRequest: {
@@ -3170,7 +3170,7 @@ export interface components {
         };
         /**
          * Host
-         * @description A machine missions run on (`launcher.ports.targets.Target`).
+         * @description A machine launches run on (`launcher.ports.targets.Target`).
          */
         Host: {
             /** Transport */
@@ -3443,7 +3443,7 @@ export interface components {
         };
         /**
          * LaunchRequest
-         * @description Launch an edit as a mission of one experiment (`naavik launch
+         * @description Launch an edit as a launch of one experiment (`naavik launch
          *     --session`; `note`, `gpus`, `walltime` are its), or a committed mission
          *     file of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`
          *     select part of it): exactly one of `edit` and `mission_file`. On `host`
@@ -3642,7 +3642,7 @@ export interface components {
         };
         /**
          * Mission
-         * @description A launched mission (`services.batches.BatchView`).
+         * @description A launch (`services.batches.BatchView`).
          */
         Mission: {
             /** Mission */
@@ -3712,7 +3712,7 @@ export interface components {
         };
         /**
          * MissionChainView
-         * @description What a mission runs after and what runs after it
+         * @description What a launch runs after and what runs after it
          *     (`actions.missions.MissionChain`), from the receipts here.
          */
         MissionChainView: {
@@ -3742,7 +3742,7 @@ export interface components {
         };
         /**
          * MissionDiskUseView
-         * @description How much disk a mission takes on its host
+         * @description How much disk a launch takes on its host
          *     (`actions.experiments.MissionDiskUse`), the largest experiment first.
          */
         MissionDiskUseView: {
@@ -3766,7 +3766,7 @@ export interface components {
         };
         /**
          * MissionFailuresView
-         * @description A mission's failed experiments grouped, the largest group first
+         * @description A launch's failed experiments grouped, the largest group first
          *     (`actions.experiments.MissionFailures`).
          */
         MissionFailuresView: {
@@ -3840,7 +3840,7 @@ export interface components {
         };
         /**
          * MissionGpuHoursView
-         * @description A mission's GPU time from the runs recorded with it
+         * @description A launch's GPU time from the runs recorded with it
          *     (`actions.experiments.MissionGpuHours`).
          */
         MissionGpuHoursView: {
@@ -4447,7 +4447,7 @@ export interface components {
         };
         /**
          * ResumeRequest
-         * @description Which experiments of `mission` to resume, and how (`naavik resume`).
+         * @description Which experiments of the launch `mission` to resume, and how (`naavik resume`).
          */
         ResumeRequest: {
             /** Mission */
@@ -4608,7 +4608,7 @@ export interface components {
         };
         /**
          * RunGpuHoursView
-         * @description One run (an attempt) of a mission and its GPU time (`RunGpuHours`).
+         * @description One run (an attempt) of a launch and its GPU time (`RunGpuHours`).
          */
         RunGpuHoursView: {
             /** Run Id */
@@ -5249,7 +5249,7 @@ export interface components {
         };
         /**
          * SummaryView
-         * @description Sessions compared (`reporting.Summary`), and where each mission is
+         * @description Sessions compared (`reporting.Summary`), and where each launch is
          *     read (`sources`, in the order asked).
          */
         SummaryView: {
@@ -6332,7 +6332,7 @@ export interface operations {
     compare_sessions_api_v1_comparisons_summary_get: {
         parameters: {
             query?: {
-                /** @description A mission, by id (repeatable). */
+                /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
@@ -6388,7 +6388,7 @@ export interface operations {
                 curve: string[];
                 /** @description The most points of a curve; a longer one is reduced, keeping its extremes. */
                 max_points?: number;
-                /** @description A mission, by id (repeatable). */
+                /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];

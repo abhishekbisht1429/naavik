@@ -12,7 +12,7 @@ get one, and the stages below use both:
   (`python_environment.existing`). Nothing is built. Quickest for a
   first run.
 - **Managed**: naavik builds an environment from your pinned requirements
-  file, once, and every later mission with the same inputs reuses it.
+  file, once, and every later launch with the same inputs reuses it.
   Reproducible and no manual setup; see [section 5](#5-managed-environments-building-on-the-cluster).
 
 ## 0. On your workstation
@@ -86,7 +86,7 @@ sbatch --test-only -p general -A <candidate> -t 00:05:00 --wrap="true"  # valid 
   account. Check RT Projects, ask your PI to add you, or ask UITS Research
   Technologies (rtech@iu.edu) for the account name.
 
-After setting it, `render` the mission and check that the job script has
+After setting it, `render` the mission file and check that the job script has
 `#SBATCH --account=...`.
 
 Scratch is purged after a period without access; keep results you need
@@ -160,10 +160,10 @@ D repeats them with a managed one.
 
 ```bash
 naavik launch missions/smoke.yaml
-naavik status <mission-id>          # pending -> running -> done
-naavik missions --experiments       # every mission and experiment at a glance
-ssh bigred200 'cat <mission-dir>/logs/cpu/*.out'
-ssh bigred200 'cat <mission-dir>/tasks/cpu/seeds/000/record.json'
+naavik status <launch-id>           # pending -> running -> done
+naavik launches --experiments       # every launch and experiment at a glance
+ssh bigred200 'cat <launch-dir>/logs/cpu/*.out'
+ssh bigred200 'cat <launch-dir>/tasks/cpu/seeds/000/record.json'
 ```
 
 Passes when both experiments are `done`, each log has `task cpu/seeds/00N |
@@ -182,7 +182,7 @@ scancel --signal=USR1 --batch <jobid>_0
 
 The log shows `received the scheduler advance signal...` and `finished:
 exit 75 (interrupted)`; `status` shows `interrupted`. Continue it with
-`naavik resume <mission-id> --walltime 01:00:00`
+`naavik resume <launch-id> --walltime 01:00:00`
 (see [Resuming unfinished experiments](08-missions.md#10-resuming-unfinished-experiments)).
 For the real time limit: `walltime: "00:05:00"` with `stop_grace_period: 60s`.
 
@@ -191,7 +191,7 @@ build on the login node (D1), reuse it (D2), then try a build in a job (D3),
 and repeat stages A and B on it.
 
 **E. Data.** Add a `copy_from_here: {}` source pointing at a small local
-directory. `launch` shows rsync's progress; a second mission skips the copy.
+directory. `launch` shows rsync's progress; a second launch skips the copy.
 
 ## 5. Managed environments (building on the cluster)
 
@@ -282,29 +282,29 @@ Commit the requirements file with the mission file.
 
 With `build_on: login_node`, `launch` starts the environment build on the
 login node and ends (installing torch takes several minutes there); the
-mission's jobs are held until the build succeeds, which then preflights the
+launch's jobs are held until the build succeeds, which then preflights the
 environment and releases them:
 
 ```bash
 naavik launch missions/smoke.yaml
-naavik status <mission-id>        # setup: waiting, running, then done
-naavik logs <mission-id> setup    # the build's output
+naavik status <launch-id>        # setup: waiting, running, then done
+naavik logs <launch-id> setup    # the build's output
 ```
 
 `launch` prints `environment: will be built` and `started setup on the login
 node` (see [Steps on the login node](08-missions.md#steps-on-the-login-node)).
-The build's record is at `<mission-dir>/nodes/setup/record.json`
+The build's record is at `<launch-dir>/nodes/setup/record.json`
 (`status: built`; status shows it as `done`). Then repeat stages A and B.
 
 ### D2. Reuse
 
-Launch the mission again (or another mission with the same requirements):
+Launch the mission again (or another with the same requirements):
 `launch` prints `environment: ready` and builds nothing. The environment
 lives at `<venv.directory>/<key>`; the key is a hash of the
 pinned requirements, the kind, the interpreter's identity, and the
 environment build's shell commands. Changing any of them gives a new
 environment next to the old one; old ones are never deleted automatically.
-`launch --fresh-env` builds a private environment for one mission.
+`launch --fresh-env` builds a private environment for one launch.
 
 ### D3. Build in a job
 
@@ -318,8 +318,8 @@ Login nodes are shared; a large build is better in a job. Switch to
 ```
 
 Change a pin (or use `--fresh-env`) so there is something to build. The
-mission now starts with a `setup` job; the arrays wait for it (`afterok`)
-and are cancelled if it fails. Its log is `<mission-dir>/logs/setup/<job>.out`:
+launch now starts with a `setup` job; the arrays wait for it (`afterok`)
+and are cancelled if it fails. Its log is `<launch-dir>/logs/setup/<job>.out`:
 
 ```
 [hpc setup ...] creating the venv environment at ...
@@ -331,7 +331,7 @@ and are cancelled if it fails. Its log is `<mission-dir>/logs/setup/<job>.out`:
 ```
 
 A pip network error in that log means compute nodes cannot reach the
-package index: keep `on: login_node`. Two missions that need the same new
+package index: keep `on: login_node`. Two launches that need the same new
 environment at once build it once: the second build job logs `waiting for
 the lease on ... held by ...` and then `another job finished building the
 environment meanwhile`.
@@ -344,23 +344,23 @@ environment meanwhile`.
   bigred200 true` works in a terminal without a prompt, re-open the Duo
   control connection if it expired (`ssh bigred200 true`), and keep the key
   private (`chmod 600 ~/.ssh/id_*`).
-- `launch` prints the mission directory and the receipt path on failure;
-  the receipt is `~/.local/state/naavik/submissions/<mission-id>.json`.
+- `launch` prints the launch directory and the receipt path on failure;
+  the receipt is `~/.local/state/naavik/submissions/<launch-id>.json`.
 - `sbatch` refusing with `Invalid account or account/partition combination
   specified`: the host's account is missing, wrong, or not allowed on that
   partition; see [Finding your Slurm account](#finding-your-slurm-account).
   Nothing ran, and jobs submitted before it were cancelled.
 - `needs reconciliation` prints a `squeue --name=...` query: run it before
   launching again.
-- Logs: `<mission-dir>/logs/<job>/<job id>_<index>.out` and `logs/setup/`.
+- Logs: `<launch-dir>/logs/<job>/<job id>_<index>.out` and `logs/setup/`.
 - `status` shows `ended without a record` (with the log's path) for a job
   killed before it could write its record: out of memory, or the time limit
   without enough `stop_grace_period`.
 - A failed environment build ends its log with `FAILED: ...`; the pip output
   above it says why. It leaves no ready marker, so the next launch rebuilds.
-- Clean up: `scancel -u $USER --name=<mission-id>.group-<job>`, then remove
-  the mission directory. Environments under that directory
-  are shared by missions; remove one only when no mission uses it.
+- Clean up: `scancel -u $USER --name=<launch-id>.group-<job>`, then remove
+  the launch directory. Environments under that directory
+  are shared by launches; remove one only when no launch uses it.
 
 Not yet verified on Big Red 200 itself: its `squeue` output as read by
 `status`, its module names, and network access from compute nodes. Stages A

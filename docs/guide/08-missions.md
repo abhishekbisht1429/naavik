@@ -1,6 +1,6 @@
 # Running missions: here, over SSH, or on a cluster
 
-The launcher (`naavik`) turns one session config into a **mission**: a set
+The launcher (`naavik`) runs a **mission**: a mission file and every **launch** of it, each a set
 of experiments, launched on a **host**: this machine, a machine you reach
 over SSH, or a Slurm cluster. A mission file groups its experiments into
 **jobs** (experiments that need the same allocation, GPUs and time, run as one scheduler job:
@@ -17,14 +17,14 @@ pip install naavik
 naavik validate missions/sweep.yaml
 naavik render   missions/sweep.yaml --output /tmp/preview
 naavik launch   missions/sweep.yaml
-naavik launch --session configs/model/base.yaml   # one session file as a mission of one experiment, followed
-naavik missions --live        # all your missions and what they are doing
-naavik status   <mission-id>  # one mission, experiment by experiment
-naavik resume   <mission-id>  # continue unfinished experiments from their checkpoints
-naavik fetch    <mission-id>  # download results, logs, latest checkpoints
-naavik logs     <mission-id> <experiment> --follow   # an experiment's log
-naavik events   <mission-id> <experiment> --follow   # its session's events
-naavik cancel   <mission-id> [--experiment <name>]   # stop jobs, or some experiments
+naavik launch --session configs/model/base.yaml   # one session file as a launch of one experiment, followed
+naavik launches --live        # all your launches and what they are doing
+naavik status   <launch-id>   # one launch, experiment by experiment
+naavik resume   <launch-id>   # continue unfinished experiments from their checkpoints
+naavik fetch    <launch-id>   # download results, logs, latest checkpoints
+naavik logs     <launch-id>  <experiment> --follow   # an experiment's log
+naavik events   <launch-id>  <experiment> --follow   # its session's events
+naavik cancel   <launch-id>  [--experiment <name>]   # stop jobs, or some experiments
 ```
 
 Every key is described in the references for [the hosts
@@ -41,7 +41,7 @@ A mission file was called an *experiment file*, and before that a
 *manifest*; checkpoints have a `manifest.json` of their own, which is a
 different thing.
 
-Missions always run one exact tree. By default it is a commit you made, so
+Launches always run one exact tree. By default it is a commit you made, so
 uncommitted or untracked files are an error; with `code_to_run:
 {working_tree: {}}` it is your working tree as it is (see
 [Uncommitted work](#uncommitted-work-code_to_run-working_tree)).
@@ -133,7 +133,7 @@ cluster host.
 - **GPUs on a builtin host:** an experiment sees only its own GPUs
   (`CUDA_VISIBLE_DEVICES` holds their UUIDs, numbered from 0 inside the
   experiment, so use `device: cuda` in the config); an experiment of a job
-  without GPUs sees none. The pool's GPUs are shared by every mission on the
+  without GPUs sees none. The pool's GPUs are shared by every launch on the
   machine and never given to two experiments at once. With `when_gpus_busy:
   wait` (default) a GPU someone else is using is skipped until it is free:
   one with a compute process `nvidia-smi` lists, or with memory in use
@@ -142,7 +142,7 @@ cluster host.
 - **What a host is doing (`naavik hosts`):** `naavik hosts` lists the hosts
   of your hosts file; `naavik hosts HOST` shows what that host is doing for
   you now: each GPU with its memory and who holds it (which of your
-  experiments, linked to its mission; `busy outside naavik` for anything
+  experiments, linked to its launch; `busy outside naavik` for anything
   your runners did not start, whose processes are never named), the pool
   and limit, and your queued and running jobs with why those waiting wait.
   A Slurm host lists your jobs only (a cluster's GPUs are not yours to
@@ -186,7 +186,7 @@ If the site later changes its Python, `launch` stops with the new block to
 paste; the new identity gives a new, separate environment.
 
 Results, logs, `status`, `resume`, `cancel`, and `fetch` are the same on
-every host. A mission that ran on this machine is already here: `fetch`
+every host. A launch that ran on this machine is already here: `fetch`
 prints its directory (`--dest` copies it).
 
 ### Uncommitted work: `code_to_run: working_tree`
@@ -204,8 +204,8 @@ for that command whatever `code_to_run` says, and `--code-from commit` runs
 the commit of a project that takes the working tree. Every launch prints
 which code runs and who says so.
 
-`launch` keeps the commit as `refs/naavik/snapshots/<mission-id>`, so what
-ran stays in your repository: `git diff <HEAD> refs/naavik/snapshots/<mission-id>`.
+`launch` keeps the commit as `refs/naavik/snapshots/<launch-id>`, so what
+ran stays in your repository: `git diff <HEAD> refs/naavik/snapshots/<launch-id>`.
 `validate` and `render` keep nothing. Plans, receipts, and experiment
 records carry `base_sha` (the HEAD it was taken on) besides `sha`.
 
@@ -282,9 +282,12 @@ jobs:
 
 ### Building a mission file in the control room
 
-`naavik bridge`'s **Missions** window (on the left edge) lists the missions
-launched and, under **Mission files**, the repository's mission files and
-its session files. **New mission** asks for the session to start from, by
+`naavik bridge`'s **Missions** page (`/missions`) lists the repository's
+mission files, each with how many launches it has and its newest; the files
+launches were made from that are not among them (session files launched by
+themselves, and files no longer in the repository); and, under **New from a
+session file**, its session files. The **Launches** window (on the right
+edge) and page (`/launches`) list every launch. **New mission** asks for the session to start from, by
 name; so does a session's **New mission from it**. A new mission file begins as
 one job that says no resources yet (0 GPUs, no limits), one recipe running the session as it is.
 Then, as forms:
@@ -336,12 +339,12 @@ YAML. **Edit mission** opens the builder above (`/missions/PATH?edit=true`).
 A launch's page (`/launches/LAUNCH`) says the mission it is of and the
 version of its file it ran.
 
-**Analysing a mission's checkpoints from the control room.** On a
-mission's page, **List checkpoints** reads them as `naavik checkpoints`
-does (where the mission ran, read-only, or from its fetched copy here), as
+**Analysing a launch's checkpoints from the control room.** On a
+launch's page, **List checkpoints** reads them as `naavik checkpoints`
+does (where the launch ran, read-only, or from its fetched copy here), as
 a grid: a row per iteration any experiment saved a checkpoint at, a column
 per experiment with what it varied (hover a checkpoint for its path and when
-it was written). When the mission varies several settings, **Group columns
+it was written). When the launch varies several settings, **Group columns
 by** puts the experiments sharing one setting's value side by side under
 it. Tick the checkpoints to analyse, one by one, or a whole row (every
 experiment at that iteration), column (every checkpoint of that experiment)
@@ -353,7 +356,7 @@ exactly those: a recipe per set of iterations, each with its
 [`from_mission`](#analysing-another-missions-checkpoints-from_mission)
 (`checkpoint: [iterations]`). The builder shows each recipe's `from_mission`
 and, for each experiment it would launch, the checkpoint it analyses. It
-is previewed for the host the training mission was launched with (where
+is previewed for the host the training launch ran on (where
 its checkpoints are; it says so when your hosts file no longer lists that
 host), and you can pick another; then save, commit and launch it as any
 mission file. The new file is saved by default in the missions folder of
@@ -362,17 +365,17 @@ a campaign's session runs only from its own campaign's mission files; a
 session file outside every campaign gives `missions/`.
 
 An experiment's page links here: **Analyze**, under **Checkpoints and
-attempts**, opens its mission's Checkpoints listed, with that experiment's
+attempts**, opens its launch's Checkpoints listed, with that experiment's
 newest complete checkpoint picked.
 
-The grid also shows what the missions analysing this one found: the
-results of every mission found by `naavik missions --analysing` (read as the
+The grid also shows what the launches analysing this one found: the
+results of every launch found by `naavik launches --analysing` (read as the
 Comparisons page reads them; one that ran elsewhere and is not fetched here
 is offered to fetch). Pick the **Analysis** (its session file; when it
 varied settings of its own, which of them), the **Metric** and the value
 shown (last, best), and whether the highest or the lowest is best (marked
 ★). Each result links to its analysis experiment; a checkpoint analysed by
-several missions shows the newest one's result and how many there are. A
+several launches shows the newest one's result and how many there are. A
 checkpoint whose result is shown can still be picked to analyse again.
 
 To compare what two analyses recorded with
@@ -389,8 +392,8 @@ numbers with A − B. What only one of them recorded is listed.
 ### Analysing another mission's checkpoints: `from_mission`
 
 An [analysis session](07-analysis-sessions.md) evaluates one trained
-checkpoint. To evaluate every checkpoint a training mission wrote, a recipe
-takes its experiments from that mission:
+checkpoint. To evaluate every checkpoint a training launch wrote, a recipe
+takes its experiments from that launch:
 
 ```yaml
 # missions/eval-arch.yaml
@@ -404,7 +407,7 @@ jobs:
     recipes:
       - name: test-set
         from_mission:
-          id: arch-20261118T090000Z-9e04101571a2   # the training mission
+          id: arch-20261118T090000Z-9e04101571a2   # the training launch
           experiments: ["short/*"]                 # optional: names or globs
           checkpoint: latest                       # latest (default) | all | [1000, 2000]
           # into: {component: trained_model, path: model_checkpoint_path}   (the default)
@@ -418,7 +421,7 @@ ok: 6 experiment(s) in 1 job(s); commit ...
 ```
 
 - **What there is to choose from:** `naavik checkpoints <id>` lists every
-  complete checkpoint of the training mission, each experiment with what it
+  complete checkpoint of the training launch, each experiment with what it
   varied and each checkpoint's iteration and when it was written (read from
   the manifests on its host; `--fetched-copy` reads `./hpc-results/<id>`
   instead).
@@ -438,14 +441,14 @@ ok: 6 experiment(s) in 1 job(s); commit ...
   iterations it has (never left out, as `latest` and `all` leave out an
   experiment with no checkpoint yet). It combines with `overrides`
   and `vary`: each checkpoint with every combination.
-- **Chosen when the mission is compiled.** The plan names each
+- **Chosen when the launch is compiled.** The plan names each
   experiment's exact checkpoint, so `validate` shows what will run, and
-  `resume` continues with the same checkpoints. A training mission still
+  `resume` continues with the same checkpoints. A training launch still
   running gives the checkpoints written so far -- unless the analysis runs
   `after` it: then each task chooses its checkpoint when it starts
-  ([below](#running-after-another-mission-after)).
+  ([below](#running-after-another-launch-after)).
 - **Where the source is read.** On the host the analysis runs on, if the
-  training ran there. For a mission on this machine, a training mission
+  training ran there. For a launch on this machine, a training launch
   from another host is read from its fetched copy, `./hpc-results/<id>`
   (`naavik fetch <id>`; add `--checkpoints all` for `checkpoint: all`).
   A source on another host is refused, naming both: checkpoints are never
@@ -453,16 +456,16 @@ ok: 6 experiment(s) in 1 job(s); commit ...
 - **Refused:** a session that is not an analysis session, an `into` that
   `overrides` or `vary` also sets, a glob that matches no experiment, and
   a choice left with no complete checkpoint.
-- **Each experiment records its source** (mission, experiment, checkpoint,
+- **Each experiment records its source** (launch, experiment, checkpoint,
   iteration, and what the source experiment varied). `summarize` compares
   the results by those training settings, so analyses of training runs
   that differ only in their seed are one group
-  ([Comparing sessions](12-comparing-sessions.md#analysis-missions-compared-by-their-training)).
-- **A training mission's analyses are found by it.** The receipt of an
-  analysis mission names the missions it analyses (`source_missions`), so
-  `naavik missions --analysing <id>` lists the missions analysing `<id>`'s
+  ([Comparing sessions](12-comparing-sessions.md#analysis-launches-compared-by-their-training)).
+- **A training launch's analyses are found by it.** The receipt of an
+  analysis launch names the launches it analyses (`source_missions`), so
+  `naavik launches --analysing <id>` lists the launches analysing `<id>`'s
   checkpoints, as the control room's checkpoint grid does. An analysis
-  mission whose receipt was written before receipts recorded this is not
+  launch whose receipt was written before receipts recorded this is not
   found; compare it by its id instead.
 - **A launch's receipt records its experiments' sessions.** Each
   experiment's resolved session (without `session_config.sessions_dir`,
@@ -500,8 +503,8 @@ jobs: {...}
 The project file is read from the mission's commit, like the mission file,
 and must be identical at `code_to_run.commit.ref`. A key set in both files is
 an error (each setting has one place). The staged `mission.yaml` is the two
-merged, in the current names (missions before this release staged
-`experiments.yaml` or `manifest.yaml`), and the mission's hash of its
+merged, in the current names (launches before this release staged
+`experiments.yaml` or `manifest.yaml`), and the launch's hash of its
 mission file (`manifest_hash`) covers both.
 
 ## 3. Data
@@ -544,7 +547,7 @@ A config's path that names a directory of the host
 ([`${path:NAME}`](04-configuration.md#named-paths-of-the-host-pathname)) is
 used as the host gives it, never mapped, and cannot be `copy_from_here`.
 
-Two missions (or a mission and a direct run on the same machine) never
+Two launches (or a launch and a direct run on the same machine) never
 download the same data at once: downloading takes a lease on the location,
 and a ready marker next to it (`<path>.tf-hpc-ready`) records what is
 there. A location that holds other content (an older version) is refused,
@@ -580,7 +583,7 @@ data_sources:
 `validate --suggest-data` prints `copy_from_here: {}` entries for absolute
 local paths found in your configs. Copies are keyed by content and stored
 once (under `datasets_directory`, or the `local_to_host_paths` target);
-later missions reuse them. A ready artifact is never modified. Keep
+later launches reuse them. A ready artifact is never modified. Keep
 `download: false` for copied or prepared datasets; ImageNet must be copied
 or placed on the host. Sources whose values are the same local path (for
 example the train and val components of one dataset) are one copy, counted
@@ -591,7 +594,7 @@ once.
 With `python_environment.existing` on the host, experiments use your own
 environment as is. Otherwise a managed environment is built once per
 distinct input (pinned requirements, kind, interpreter identity, shell
-commands) by an environment build step and shared by later missions. The
+commands) by an environment build step and shared by later launches. The
 requirements file must pin everything; it is made from `pyproject.toml`:
 
 ```bash
@@ -720,9 +723,9 @@ naavik launch missions/arch.yaml --recipe long/full --host cluster
 
 Experiments keep the names and numbers the whole mission file gives them,
 and the config files they record are the whole file's, so the parts compare
-as one mission. The receipt records the `selection`.
+as one launch. The receipt records the `selection`.
 
-`render` runs the same checks and writes the mission directory it would
+`render` runs the same checks and writes the launch directory it would
 stage (job scripts, experiment configs, `plan.json`, `tasks.tsv`) to
 `--output`, which must be empty or missing, so you can read exactly what
 would be sent.
@@ -730,10 +733,10 @@ would be sent.
 ## 6. What `launch` does
 
 1. Checks that `ssh` and `rsync` are installed (for an SSH host), then
-   compiles the mission (the same checks as `validate`).
+   compiles the mission file (the same checks as `validate`).
 2. Checks the site interpreter's identity, then which environment, copies,
    and prepared data are already ready.
-3. Claims a new mission directory, stages the exact commit (a Git bundle),
+3. Claims a new launch directory, stages the exact commit (a Git bundle),
    and writes the plan files.
 4. Shows a summary (experiments, environment, copies and their size) and
    asks for confirmation (`--yes` to skip; required when not interactive).
@@ -755,19 +758,19 @@ to resume (rsync never deletes at the destination, so files you removed
 would stay) and says what to delete.
 
 **Ctrl-C** during `launch` is recorded in the receipt. Jobs already
-submitted are cancelled, so no partial mission runs. If an `sbatch` was in
+submitted are cancelled, so no partial launch runs. If an `sbatch` was in
 flight, the receipt says `needs reconciliation` with the `squeue` query to
 check it; otherwise `failed`.
 
-The receipt (`~/.local/state/naavik/submissions/<mission-id>.json`,
-mirrored as `receipt.json` in the mission directory) lists every job
+The receipt (`~/.local/state/naavik/submissions/<launch-id>.json`,
+mirrored as `receipt.json` in the launch directory) lists every job
 submitted. If a submission's outcome is uncertain (a dropped connection),
 nothing is retried; the receipt says `needs reconciliation` and prints the
 `squeue --name=...` query that finds the job.
 
 ### One session file, followed: `naavik launch --session`
 
-(To run a session here without a mission, as one run, use
+(To run a session here without a launch, as one run, use
 [`naavik run CONFIG`](04-configuration.md#running-a-config).)
 
 ```bash
@@ -775,9 +778,9 @@ naavik launch --session configs/model/vit-attnpool.yaml \
     --override optimizer:optimizer.kwargs.lr=3.0e-4 --note "attention pooling"
 ```
 
-`naavik launch --session CONFIG` runs one session file as a mission of one experiment, built
+`naavik launch --session CONFIG` runs one session file as a launch of one experiment, built
 from the project file at the root of the repository holding `CONFIG` (it is
-required; [`naavik init`](00-naavik-first-run.md#launch-it-as-a-mission)
+required; [`naavik init`](00-naavik-first-run.md#launch-it-on-a-host)
 writes one, and a host for this machine): job `run`, one recipe named after the file
 (`run/vit-attnpool/000`), with every GPU of the host's pool and no
 limits (`--gpus N`: only N, `--walltime`: a limit). It waits until the whole
@@ -795,7 +798,7 @@ that too).
   a list item by its key, `optimizer:param_groups[match=backbone.*].kwargs.lr=0.1`.
   `VALUE` is YAML, read as a session file is: `3e-4` and `3.0e-4` are both
   numbers (quote it for the string), as in the mission file. Repeatable.
-- `--note TEXT` is the mission's `note`: kept in the receipt and in the run
+- `--note TEXT` is the launch's `note`: kept in the receipt and in the run
   record (`naavik runs show` prints it).
 
 It then **follows the experiment**: its log as it grows, then a last line
@@ -804,14 +807,14 @@ status (`1` when it ended without one: cancelled, no record). This works the
 same on every host. **Ctrl-C** cancels the experiment (as `naavik cancel
 --experiment`) and keeps following until it stops (mid-training it saves and
 ends `interrupted`); a **second Ctrl-C** stops following, and prints the
-`naavik logs <mission-id> <experiment> --follow` command to resume.
+`naavik logs <launch-id> <experiment> --follow` command to resume.
 `--detach` returns once the experiment is launched.
 
 With `--code-from working_tree`, `naavik launch --session` runs your
 working tree as it is: no commit is needed for a quick try, and the snapshot
 keeps exactly what ran.
 
-### Running after another mission: `after`
+### Running after another launch: `after`
 
 ```yaml
 after:
@@ -819,27 +822,27 @@ after:
 ```
 
 A mission file's `after` lists missions this one runs after (a quick run
-says it as `naavik launch --session CONFIG --after MISSION`). Its jobs are
-submitted at once and wait in the queue for every job of those missions not
+says it as `naavik launch --session CONFIG --after LAUNCH`). Its jobs are
+submitted at once and wait in the queue for every job of those launches not
 yet ended; they run only once those succeeded, the scheduler's own "after
 these succeeded" (Slurm's `afterok`; the `host` scheduler's runner waits
 the same way). If one of them does not complete -- an experiment fails, is
 cancelled or stopped at its time limit -- the jobs waiting for it are
 cancelled (Slurm) or end without running (`host`), and `status` shows it.
 
-`launch` checks first: each mission named was launched from this machine
+`launch` checks first: each launch named was made from this machine
 (it has its receipt), on the same host (job references mean nothing on
 another), and none of its experiments ended without succeeding (one
 `failed`, `interrupted`, `cancelled`, `not started`, or `ended without a
-record` would never let it run: resume or fix it first). A mission that has ended
+record` would never let it run: resume or fix it first). A launch that has ended
 successfully is waited for by nothing. The receipt records what it waited
-for (`after`: each mission and its jobs).
+for (`after`: each launch and its jobs).
 
-Every job of the mission waits, its setup job included. What runs on the
+Every job of the launch waits, its setup job included. What runs on the
 login node (an environment built there, `prepare` steps at `location:
 login`) runs when it is launched, not after the other.
 
-**Analysing a training mission when it ends.** A recipe may take its
+**Analysing a training launch when it ends.** A recipe may take its
 checkpoints (`from_mission`) from a mission it runs after: launch the
 analysis while the training is queued or running, and it runs once the
 training has succeeded, on the checkpoints it wrote. Those do not exist when
@@ -853,42 +856,42 @@ chosen when compiling is; `validate` notes "each checkpoint ... is chosen
 when its task starts". A task whose checkpoint is not there fails, saying
 which iterations the experiment has. `checkpoint: all` is refused: how many
 experiments it would make is not known before the training has run. The
-training must be on the same host (as `after` requires), and the mission's
+training must be on the same host (as `after` requires), and the launch's
 naavik must be one that chooses checkpoints at start (its setup says so
-otherwise). In the control room, a training mission's checkpoint grid has
+otherwise). In the control room, a training launch's checkpoint grid has
 **Analyse when it ends** (beside **Analyse picked**): it opens the builder
 with such an analysis, and the builder's **Run after it** on a recipe's
 `from_mission` turns the waiting on or off. The grid names the analyses not
 ended yet; their results are placed when they end.
 
-In the control room, the sweep builder's **After** picks the missions a
+In the control room, the sweep builder's **After** picks the launches a
 mission file runs after, and a mission's page says what it runs after and
 what runs after it.
 
-## 7. Keeping track of your missions
+## 7. Keeping track of your launches
 
 Every `launch` leaves a **receipt**: a small JSON file describing the
-mission (when and from where it was launched, its host, commit, experiment
+launch (when and from where it was launched, its host, commit, experiment
 count) and every job it submitted, with its job ID. Receipts live in
-`~/.local/state/naavik/submissions/<mission-id>.json` (or
-`$XDG_STATE_HOME/...`), and a copy is kept in the mission directory on the
+`~/.local/state/naavik/submissions/<launch-id>.json` (or
+`$XDG_STATE_HOME/...`), and a copy is kept in the launch directory on the
 host as `receipt.json`. Two commands read them; neither changes anything.
 
 | Command | Shows | Connects to the host |
 |---|---|---|
-| `missions` | every mission, one line each | no |
-| `missions --live` | ... plus what each mission is doing now | yes, once per host |
-| `missions --experiments` | ... plus every experiment of every mission | yes, once per host |
-| `status <mission-id>` | one mission in detail | yes |
+| `launches` | every launch, one line each | no |
+| `launches --live` | ... plus what each launch is doing now | yes, once per host |
+| `launches --experiments` | ... plus every experiment of every launch | yes, once per host |
+| `status <launch-id>` | one launch in detail | yes |
 
-### All your missions: `missions`
+### All your launches: `launches`
 
 ```bash
-naavik missions
+naavik launches
 ```
 
 ```
-mission                                 launched          host       experiments  submit
+launch                                  launched          host       experiments  submit
 ssl-dino-20261015T091200Z-3f2a1c9e4b7d  2026-10-15 09:12  bigred200  4            submitted
 vit-probes-20261014T220100Z-9a8b7c6d5e4f  2026-10-14 22:01  bigred200  24           submitted
 vit-probes-20261014T214000Z-9a8b7c6d5e4f  2026-10-14 21:40  bigred200  24           staged (declined at confirmation)
@@ -901,21 +904,21 @@ no host settings. The `submit` column is how the launch itself ended:
 | `submit` | Meaning |
 |---|---|
 | `submitted` | every job was accepted by the scheduler |
-| `staged (...)` | the mission was prepared but not submitted (declined, or over `confirm_uploads_over`) |
+| `staged (...)` | the launch was prepared but not submitted (declined, or over `confirm_uploads_over`) |
 | `failed (...)` | the launch stopped with an error; jobs already submitted were cancelled |
 | `needs reconciliation (...)` | an `sbatch` had an uncertain outcome; check with the `squeue --name` query in the receipt |
 | `launching` | `launch` is still running: building, staging, uploading, submitting |
 | `submit interrupted` | `launch` ended before it could record an outcome (killed, or an unexpected error) |
 | `launching or interrupted` | one of these two; which cannot be told from here |
 
-A launch holds its mission's lock until it ends, and that is read from
+A launch holds its lock until it ends, and that is read from
 Linux's list of locks (`/proc/locks`), never by taking the lock. So it is
 known only on the machine, and in the container, the launch runs on; a
-mission launched elsewhere (`--remote`), or by an earlier naavik, says
+launch made elsewhere (`--remote`), or by an earlier naavik, says
 `launching or interrupted`, as does any launch where there is no
-`/proc/locks`. Both `status` and the mission's page in the control room then
+`/proc/locks`. Both `status` and the launch's page in the control room then
 say where the launch was, the last thing it said, and what to do, and an experiment it has not come to
-is `not submitted yet`. `missions --active` lists a launching mission too.
+is `not submitted yet`. `launches --active` lists a launch still launching too.
 
 ### One mission file's launches, and the version each ran: `--file`
 
@@ -945,19 +948,19 @@ file as it is now (no `compared_with`).
 ### What they are doing now: `--live`
 
 ```bash
-naavik missions --live
+naavik launches --live
 ```
 
 ```
-mission                                 launched          host       experiments  submit     now
+launch                                  launched          host       experiments  submit     now
 ssl-dino-20261015T091200Z-3f2a1c9e4b7d  2026-10-15 09:12  bigred200  4            submitted  running: 2 running, 2 pending
 vit-probes-20261014T220100Z-9a8b7c6d5e4f  2026-10-14 22:01  bigred200  24           submitted  finished: 20 done, 3 interrupted, 1 failed
 vit-probes-20261014T214000Z-9a8b7c6d5e4f  2026-10-14 21:40  bigred200  24           staged     not submitted
 ```
 
-`--live` makes one SSH connection per host, whatever the number of missions:
+`--live` makes one SSH connection per host, whatever the number of launches:
 one query of the scheduler for all your jobs, and one command that reads
-every listed mission's experiment records. The `now` column summarizes the
+every listed launch's experiment records. The `now` column summarizes the
 experiments:
 
 - `running: ...` / `queued: ...`: some experiments are still in the
@@ -977,25 +980,25 @@ If a host cannot be reached over SSH (a missing or unreadable key, an empty
 agent, no open control connection for two-factor login), every command that
 connects says so with SSH's own reason and what to check, e.g. `error:
 cannot reach bigred200 over SSH: me@h: Permission denied (publickey).`, and
-exits non-zero. `missions --live` checks the connection even when this
-machine has no receipts; a plain `missions` never connects, and an empty
-list notes that it shows only missions launched from this machine.
+exits non-zero. `launches --live` checks the connection even when this
+machine has no receipts; a plain `launches` never connects, and an empty
+list notes that it shows only launches made from this machine.
 
-When a mission's state cannot be known, `now` says why instead of guessing:
-`? (cannot read <host>: ...)` for a host that cannot be reached, `? (mission
-directory ... not found ...)` when the mission directory or an experiment
+When a launch's state cannot be known, `now` says why instead of guessing:
+`? (cannot read <host>: ...)` for a host that cannot be reached, `? (launch
+directory ... not found ...)` when the launch directory or an experiment
 table is gone (deleted, purged from scratch, or the receipt points at
-another host; it adds when the mission's jobs are still in the queue), or
-`? (...receipt...)` for a damaged receipt. Other missions are unaffected.
+another host; it adds when the launch's jobs are still in the queue), or
+`? (...receipt...)` for a damaged receipt. Other launches are unaffected.
 
 ### Every experiment: `--experiments`
 
 ```bash
-naavik missions --experiments --since 1d
+naavik launches --experiments --since 1d
 ```
 
 ```
-mission                                launched          host       experiments  submit     now
+launch                                 launched          host       experiments  submit     now
 listing-20261015T012123Z-97dfad756615  2026-10-15 01:21  bigred200  3            submitted  running: 2 running, 1 done
     experiment     values                     state    detail
     cpu/seeds/000  session_config.rng_seed=1  done     /N/scratch/.../tasks/cpu/seeds/000/sessions/session_...
@@ -1003,7 +1006,7 @@ listing-20261015T012123Z-97dfad756615  2026-10-15 01:21  bigred200  3           
     cpu/seeds/002  session_config.rng_seed=3  running  job 8565732_2
 ```
 
-Each mission is followed by its steps (`setup`, `prepare-...`) and
+Each launch is followed by its steps (`setup`, `prepare-...`) and
 experiments: the experiment's name (`<job>/<recipe>/<NNN>`), its varied
 values, its state, and a detail. `--experiments` implies `--live`.
 Experiment states:
@@ -1015,7 +1018,7 @@ Experiment states:
 | `failed (exit N)` | exited non-zero | the last line of the error |
 | `interrupted` | stopped by the early-stop signal before the time limit, or by `scancel --signal=USR1` | |
 | `ended without a record` | the job (a step's too) ended without writing its record: killed for memory or time, the node failed, or a command before it failed | the log to read, or the builtin scheduler's own reason |
-| `not started` | a step it waits for (`setup`, `prepare-...`) did not complete, so it never ran; `resume` has nothing to continue: correct the cause and launch again | the step, its error, and the `naavik logs MISSION STEP` that shows its log |
+| `not started` | a step it waits for (`setup`, `prepare-...`) did not complete, so it never ran; `resume` has nothing to continue: correct the cause and launch again | the step, its error, and the `naavik logs LAUNCH STEP` that shows its log |
 | `cancelled` | cancelled before it ran (for example, its environment build failed) | |
 
 Step states are the same wherever a step runs (a job, or the login node,
@@ -1027,10 +1030,10 @@ as its `build_on` says); a step's row also says where it runs:
 | `held` | a job held until a step on the login node succeeds; that step releases it (or cancels it when it fails) | if that step ended without releasing it, how to cancel it |
 | `running` | running, as a job or on the login node | the job, or `on the login node` |
 | `done` | it built the environment or prepared the data | its location |
-| `reused` | the environment or data was ready already (or made ready meanwhile by another mission) | its location |
+| `reused` | the environment or data was ready already (or made ready meanwhile by another launch) | its location |
 | `failed`, `cancelled` | as for an experiment | |
 
-Missions launched before steps were handed over to the host say
+Launches made before steps were handed over to the host say
 `built`, `prepared`, `ran on login` (now `done`) and `already ready`
 (now `reused`) in their records; status shows them in the new states.
 
@@ -1038,27 +1041,27 @@ Missions launched before steps were handed over to the host say
 
 | Option | Lists |
 |---|---|
-| `--since 30m` / `12h` / `7d` / `2w` | missions launched within that time |
+| `--since 30m` / `12h` / `7d` / `2w` | launches made within that time |
 | `--name TEXT` | missions whose id contains `TEXT` (ids start with the mission file's `name`) |
-| `--active` | only missions with queued or running experiments (implies `--live`) |
+| `--active` | only launches with queued or running experiments (implies `--live`) |
 | `--limit N` | the newest `N` |
 | `--json` | the same information as JSON (with `--experiments`, every experiment), for scripts and notebooks |
 | `--receipts DIR` | receipts from another directory |
 
-For example, `missions --active` answers "what is running right now", and
-`missions --experiments --name vit-probes --limit 1` shows the latest sweep
+For example, `launches --active` answers "what is running right now", and
+`launches --experiments --name vit-probes --limit 1` shows the latest sweep
 experiment by experiment.
 
-### Missions launched from other machines: `--remote`
+### Launches made from other machines: `--remote`
 
-Receipts are per machine: a mission launched from your laptop is not in the
+Receipts are per machine: a launch made from your laptop is not in the
 list on a workstation. `--remote` also reads the receipts kept in the
 mission directories on the host (under its `missions_directory`) and adds
-the missions that are missing here, with a `from` column naming the machine
+the launches that are missing here, with a `from` column naming the machine
 that launched them:
 
 ```bash
-naavik missions --remote --live
+naavik launches --remote --live
 ```
 
 `--remote` needs a host (`--host`, or the hosts file's `default_host`). So
@@ -1068,14 +1071,14 @@ recorded their host; newer receipts carry it.
 ### Every host at once: `--all-hosts`
 
 ```text
-$ naavik missions --all-hosts
-mission                     launched          host         from          experiments  note               submit
+$ naavik launches --all-hosts
+launch                      launched          host         from          experiments  note               submit
 arch-20261118T090000Z-...   2026-11-18 09:00  workstation  this machine  6            attn pool vs base  submitted
 arch-20261118T090500Z-...   2026-11-18 09:05  cluster      laptop        8            attn pool vs base  submitted
 ?                                             lab-box                                                    (cannot list: cannot reach lab-box over SSH: ...)
 ```
 
-Every host of the hosts file, one connection each: the missions in its
+Every host of the hosts file, one connection each: the launches in its
 `missions_directory` beside the receipts here (each mission once), with
 the `from` column of `--remote`. A host that cannot be listed (out of reach,
 a mistake in its settings) is one `?` row giving the reason and an `error:`
@@ -1083,18 +1086,18 @@ line; the others are listed all the same, and the exit status is 1. It
 combines with `--live`, `--experiments`, and `--json`, not with `--host` or
 `--remote`.
 
-The `note` column shows a mission's note (`naavik launch --session --note`, a mission
-file's `note`) when some mission has one; `status` prints it as a `note:`
+The `note` column shows a launch's note (`naavik launch --session --note`, a mission
+file's `note`) when some launch has one; `status` prints it as a `note:`
 line.
 
-### One mission in detail: `status`
+### One launch in detail: `status`
 
 ```bash
-naavik status <mission-id>      # or the receipt's path
+naavik status <launch-id>       # or the receipt's path
 ```
 
 ```
-mission vit-fine-tuning-20261011T030035Z-2926f55be79e: submitted | /N/scratch/...
+launch vit-fine-tuning-20261011T030035Z-2926f55be79e: submitted | /N/scratch/...
 experiment         values                 state            detail
 setup                                     built            /N/scratch/me/naavik/envs/ea3c...
 probes/frozen/000  lr=0.001 rng_seed=41   done             .../sessions/session_...
@@ -1102,14 +1105,14 @@ probes/frozen/001  lr=0.001 rng_seed=42   running          job 4711_1
 probes/frozen/002  lr=0.0001 rng_seed=41  failed (exit 1)  ValueError: ...
 ```
 
-The same rows as `missions --experiments`, for one mission, with its host
+The same rows as `launches --experiments`, for one launch, with its host
 and directory. `status` connects to the host recorded in the receipt,
 whatever your default host is; the hosts file is read only for receipts
 written before receipts recorded their host, and a `--host` that points at a
-different one is refused rather than queried. A mission whose directory is
+different one is refused rather than queried. A launch whose directory is
 gone is an error, not a list of experiments without records. (Values are
 shortened above; both print each varied value's path, such as
-`optimizer.kwargs.lr=0.001`.) In a mission that uses more than one session
+`optimizer.kwargs.lr=0.001`.) In a launch that uses more than one session
 config file, the values start with the experiment's file,
 `config=configs/model/vit-attnpool.yaml ...`, and `--json` gives it as
 `config_file`.
@@ -1117,15 +1120,15 @@ config file, the values start with the experiment's file,
 ### Logs
 
 ```bash
-naavik logs <mission-id> probes/frozen/001             # the latest attempt's log
-naavik logs <mission-id> probes/frozen/001 --attempt 1
-naavik logs <mission-id> setup --follow                # a step; Ctrl-C stops following
+naavik logs <launch-id>  probes/frozen/001             # the latest attempt's log
+naavik logs <launch-id>  probes/frozen/001 --attempt 1
+naavik logs <launch-id>  setup --follow                # a step; Ctrl-C stops following
 ```
 
-An experiment's log is `<mission-dir>/logs/<job>/<job id>_<index>.out` on
-the host (a step's `<mission-dir>/logs/<step>/<job id>.out`, or
+An experiment's log is `<launch-dir>/logs/<job>/<job id>_<index>.out` on
+the host (a step's `<launch-dir>/logs/<step>/<job id>.out`, or
 `login.out` there when it ran on the login node); `logs` finds it from the
-receipt and reads it where the mission ran, also while a step still runs.
+receipt and reads it where the launch ran, also while a step still runs.
 (Steps that ran on the login node before naavik kept their output have none.)
 
 ### Steps on the login node
@@ -1133,21 +1136,21 @@ receipt and reads it where the mission ran, also while a step still runs.
 An environment built on the login node, and a `prepare` step at `location:
 login`, are started there detached from the launch's connection, and the
 launch ends: it says what it handed over and how to follow it. The steps
-run one after another, in the mission's order. A login-node preparation
+run one after another, in the launch's order. A login-node preparation
 also waits for its environment build when that runs as a compute job. A
 job that needs a login-node step is submitted held,
 and the last of the steps it needs releases it when it succeeds, or cancels
 it when it does not (so nothing runs on an environment that was not built).
 
-- Follow them with `naavik status MISSION` (`waiting`, `running`, `done`,
+- Follow them with `naavik status LAUNCH` (`waiting`, `running`, `done`,
   `failed`; see [step states](#choosing-what-to-list) above) and their output
-  with `naavik logs MISSION STEP`.
+  with `naavik logs LAUNCH STEP`.
 - A step that is not running on the host any more, or that gives no sign of
   life for two minutes, `ended without a record`: the host ended it. Some
   sites end background processes when you log out; use
   `build_on: compute_node` there. Its held jobs stay held: status says so,
-  and `naavik cancel MISSION` cancels them.
-- `naavik cancel MISSION` stops the steps still running too; a stopped step
+  and `naavik cancel LAUNCH` cancels them.
+- `naavik cancel LAUNCH` stops the steps still running too; a stopped step
   cancels the jobs held for it.
 - A Ctrl-C while the launch hands its nodes over cancels the jobs it
   submitted and stops the steps it started.
@@ -1158,33 +1161,33 @@ it when it does not (so nothing runs on an environment that was not built).
 ### Events
 
 ```bash
-naavik events <mission-id> probes/frozen/001                         # its session's events
-naavik events <mission-id> probes/frozen/001 --type 'checkpoint.*'   # only checkpoints
-naavik events <mission-id> probes/frozen/001 --follow                # to the session's end
+naavik events <launch-id> probes/frozen/001                         # its session's events
+naavik events <launch-id> probes/frozen/001 --type 'checkpoint.*'   # only checkpoints
+naavik events <launch-id> probes/frozen/001 --follow                # to the session's end
 naavik events <session-dir>                                          # a session on this machine
 ```
 
 `events` prints the experiment's latest session's events (a resumed attempt
 continues the same session) as one JSON line each, exactly as recorded, read
-where the mission ran: pipe them into `jq` or a script. `--type` takes shell
+where the launch ran: pipe them into `jq` or a script. `--type` takes shell
 patterns and may be repeated. `--follow` keeps printing until the session's
 writer closes; Ctrl-C stops following, not the session.
 
-A mission also has events of its own: `mission.launch_progress` (each line of
+A launch also has events of its own (their types keep the earlier word): `mission.launch_progress` (each line of
 what the launch does, from when its receipt exists; what a step prints is in
 the step's log), `mission.launch_ended` (its status, and why it failed; none
 when it was killed), `mission.submitted` (launch),
 `mission.experiments_ended` and `mission.attempt_started` (resume, extend)
-and `mission.cancel_requested` (cancel), kept on this machine in `missions/<mission-id>/events.jsonl` beside the
+and `mission.cancel_requested` (cancel), kept on this machine in `missions/<launch-id>/events.jsonl` beside the
 receipts directory. They are written by the commands run here, so an
 experiment that stops on its host (interrupted at a time limit, failed)
-is no event of the mission's until a resume or extension submits it again:
+is no event of the launch's until a resume or extension submits it again:
 `mission.experiments_ended` then says how each ended (its `states`, their
 `details`, and the attempt that ended), just before the new attempt.
 
 Each step (`setup`, `prepare-...`) writes events of its own on the host, as
 it runs (as a job or on the login node), into
-`<mission-dir>/nodes/<step>/events.jsonl`: `step.started` (where: `job`
+`<launch-dir>/nodes/<step>/events.jsonl`: `step.started` (where: `job`
 with its job, or `login` with its process), `step.stage_started` and
 `step.stage_ended` for each stage (`wait_for_lease`, `create_environment`,
 `install_requirements`, `check_requirements`, `preflight`, `prepare_data`,
@@ -1199,20 +1202,20 @@ be written never fails the step.
 The bridge reads them on the host. `GET /api/v1/missions/<mission>/steps/<step>/events`
 streams a step's events as they are written (404 for a node that is not a
 setup step). `GET /api/v1/missions/<mission>?setup_stages=true` adds two
-fields to the mission's status: `setup_stages`, each step's applicable stages
+fields to the launch's status: `setup_stages`, each step's applicable stages
 in order with their state (`pending`, `running`, `done`, `failed`, `stopped`,
 `blocked`, or `unknown` when nothing confirms it), from its latest
 execution; and `setup_releases`, what each login-node step did with the jobs
 held for it (`release` or `cancel`, and for each job whether its scheduler
 did it and what it said). A reused step lists only the stages it ran. The
-mission page shows both under each setup step.
+launch page shows both under each setup step.
 
-Launch, resume and cancel change a mission one at a
-time: while one runs, another is refused with who is running it (`mission
+Launch, resume and cancel change a launch one at a
+time: while one runs, another is refused with who is running it (`launch
 ... is being changed by resume (cli, pid ...)`); try again once it has
 finished. What `resume`, `cancel` and `fetch` show before asking is what
 they do: once answered, each looks again (`resume` and `cancel` while
-holding the mission), and when it would now do something else (another
+holding the launch), and when it would now do something else (another
 resume ran, a job ended, a checkpoint appeared) it does nothing and says
 what changed (`... changed since this was prepared (no longer: ...; now
 also: ...)`); run it again to see what it would do now.
@@ -1238,14 +1241,14 @@ $ naavik failures arch-20261118T090000Z-9e04101571a2
   long/full/000  failed (exit 137)
 ```
 
-Groups a mission's failed experiments by how they failed: the last line of
+Groups a launch's failed experiments by how they failed: the last line of
 the exception each one's record holds, with numbers, paths and hex ids
 masked (`<n>`, `<path>`, `<hex>`), so the same failure with different
 values is one group. One without a recorded error (killed from outside,
 such as by the kernel when out of memory, or a job that ended without a
 record) is grouped by its state. It reads what `status` reads, so it
 connects once and reads no log; `--json` gives each experiment's whole
-error. In the control room, a mission's page groups its failures when you
+error. In the control room, a launch's page groups its failures when you
 click **Group its failures**: each group's signature and count, its
 experiments (each linking to its page and log), and an example error.
 
@@ -1261,21 +1264,21 @@ arch-20261118T090000Z-9e04101571a2: 14.20 GPU-hours, from the runs of 5 of 6 exp
 1 experiments have no run here; `naavik runs sync` brings those an earlier naavik recorded on a host
 ```
 
-A mission's GPU time, from the run records of its experiments' runs, read
+A launch's GPU time, from the run records of its experiments' runs, read
 on its host: every attempt, each its run, the distinct GPUs its
 workers used (two ranks on one GPU count once; a run on CPUs counts none)
 times its hours, from its start to its end. A run still going counts to now
 and one that ended without its end recorded counts to its last event, each
-marked `so far`. It says how many of the mission's experiments have a
+marked `so far`. It says how many of the launch's experiments have a
 run, so one that could not be read is never counted as none. Runs an earlier
 naavik recorded are in the host's own registry and arrive with `naavik runs sync`. `--json` gives each run.
-In the control room, a mission's page has a **Usage** section: its GPU
+In the control room, a launch's page has a **Usage** section: its GPU
 time by run (each linking to the run), which experiments have none, and its disk
 use when you click **Measure its disk use** (read on its host, so only when
 asked).
 
-**Notify me**, on a mission's page, has this browser tell you of each
-change of the mission's status while a tab of the control room is open, on
+**Notify me**, on a launch's page, has this browser tell you of each
+change of the launch's status while a tab of the control room is open, on
 whatever page it shows. It is kept in the browser, not by the bridge, and
 asks the browser's permission the first time; a browser that blocks the
 control room's notifications leaves it off.
@@ -1290,9 +1293,9 @@ arch-20261118T090000Z-9e04101571a2: 41.2 GiB in /scratch/me/hpc-runs/arch-202611
     ...
 ```
 
-How much disk a mission takes on its host: its directory (its experiments,
+How much disk a launch takes on its host: its directory (its experiments,
 setup and logs) and each experiment's, the largest first, read there with
-one read-only `du -sk`. A mission whose directory is gone (cleaned) says so
+one read-only `du -sk`. A launch whose directory is gone (cleaned) says so
 and exits 1. `--json` gives the sizes in KiB.
 
 ### Stars, tags and notes: `annotate`
@@ -1304,13 +1307,13 @@ naavik annotate arch-20261118T090000Z-9e04101571a2 --note "lr too high after 2k"
 naavik annotations --starred          # or --tag diverged; --json
 ```
 
-A mission, one of its experiments, or a run (by its run id) can be
+A launch, one of its experiments, or a run (by its run id) can be
 starred, tagged, and given a note; `--unstar`, `--untag TAG` and
 `--clear-note` take them back, and a new note replaces the old one. They are
 kept on this machine (`$XDG_STATE_HOME/naavik/annotations/`), apart from
 what they are about: a record stays as it was written. The command line and
 the control room write them alike: in the control room, a star and the tags
-show beside each mission, experiment and run where they are listed; the
+show beside each launch, experiment and run where they are listed; the
 page of each one stars it, adds and removes its tags, and saves or clears
 its note; and **Starred & tagged** lists everything annotated, only the
 starred or one tag's when asked.
@@ -1318,8 +1321,8 @@ starred or one tag's when asked.
 ### Cancelling: `cancel`
 
 ```bash
-naavik cancel <mission-id>                     # every job still queued or running
-naavik cancel <mission-id> --experiment probes/frozen/003 --experiment probes/frozen/004
+naavik cancel <launch-id>                     # every job still queued or running
+naavik cancel <launch-id> --experiment probes/frozen/003 --experiment probes/frozen/004
 ```
 
 `cancel` lists what it will stop and asks (`--yes` skips the question; it is
@@ -1334,7 +1337,7 @@ cancelled: `status` shows an experiment cancelled with `--experiment` as
 ## 8. Results
 
 ```
-<missions_directory>/<mission-id>/
+<missions_directory>/<launch-id>/
   groups/<job>/tasks.tsv          # array index -> experiment, varied values, config
   tasks/<job>/<recipe>/<NNN>/
     config.yaml  variant.json  record.json
@@ -1343,16 +1346,16 @@ cancelled: `status` shows an experiment cancelled with `--experiment` as
 ```
 
 (The directory layout keeps its earlier names, `groups/` and `tasks/`, so
-missions launched before the renames read the same.)
+launches made before the renames read the same.)
 
 `record.json` ties each result to its commit, config, environment, and exit
 status. To work with results on your machine, `fetch` them (section 11). In
 configs that run on a cluster set the `tensorboard` component's `serve:
-false`, then view a whole mission at once:
+false`, then view a whole launch at once:
 
 ```bash
 ssh -L 6006:localhost:6006 bigred200
-tensorboard --logdir <mission dir>/tasks --port 6006
+tensorboard --logdir <launch dir>/tasks --port 6006
 ```
 
 ## 9. Interrupts and time limits
@@ -1373,7 +1376,7 @@ without a record`, e.g. out of memory or time) can continue from its latest
 checkpoint:
 
 ```bash
-naavik resume <mission-id> --walltime 2-00:00:00
+naavik resume <launch-id> --walltime 2-00:00:00
 ```
 
 ```
@@ -1386,7 +1389,7 @@ Resume? [y/N]
 
 What it does:
 
-1. Picks the mission's experiments that are `interrupted` or `ended without
+1. Picks the launch's experiments that are `interrupted` or `ended without
    a record`. Failed ones are left out (resuming repeats their error); add
    `--include-failed` after fixing the cause, or name experiments with
    `--experiment <name>` (repeatable; a `cancelled` one too). A finished
@@ -1405,16 +1408,16 @@ What it does:
    length given in `epochs`. A checkpoint written before manifests recorded
    it falls back to the config's `max_iterations`, or to `?` when the config
    gives `epochs`.
-3. Checks the host can still run them: the mission's source checkout and
-   environment are there, and its framework supports resuming (missions
-   whose environment predates `resume` are refused: launch a new mission).
-   It refuses while any job of the mission is still queued or running.
+3. Checks the host can still run them: the launch's source checkout and
+   environment are there, and its framework supports resuming (launches
+   whose environment predates `resume` are refused: launch the mission again).
+   It refuses while any job of the launch is still queued or running.
 4. Submits one scheduler job per job (on Slurm, a job array) with exactly
-   those experiments, as **attempt 2** (then 3, ...), in the same mission
+   those experiments, as **attempt 2** (then 3, ...), in the same launch
    directory, with the same environment, experiment wrapper (early-stop
    signal, logs), and scheduler settings. The scheduler settings (on Slurm:
    account, QoS, partitions, and `sbatch_options`) come from the
-   mission's own plan, so editing or switching hosts afterwards does not
+   launch's own plan, so editing or switching hosts afterwards does not
    change them, and no hosts file is needed to resume. A submission that
    fails part-way cancels only that attempt's jobs, and its experiments stay
    resumable. Each experiment runs the engine with `--resume-session
@@ -1427,9 +1430,9 @@ stay as they were (a resumed session continues unchanged). `--dry-run`
 shows the summary and the job scripts without submitting; `--yes` skips the
 question (required when not interactive).
 
-Afterwards `status` and `missions --experiments` follow each experiment's
+Afterwards `status` and `launches --experiments` follow each experiment's
 latest attempt (`running  job 150_0 (attempt 2)`, then `done ... (attempt
-2)`), and `missions` shows `submitted (attempt 2)`. The experiment's
+2)`), and `launches` shows `submitted (attempt 2)`. The experiment's
 `record.json` describes the latest attempt (`attempt`, `resumed_from`) and
 keeps the earlier ones under `previous_attempts`; the receipt lists every
 attempt (`attempts`), with its jobs, experiments, checkpoints, and
@@ -1442,7 +1445,7 @@ checkpoint.
 ### Extending finished experiments: `extend`
 
 ```bash
-naavik extend <mission-id> --override session_config.max_iterations=5000 \
+naavik extend <launch-id> --override session_config.max_iterations=5000 \
   --override optimizer.optimizer.kwargs.lr=0.0001
 ```
 
@@ -1456,7 +1459,7 @@ Extend? [y/N]
 
 Continues finished (`done`) experiments, each from its latest checkpoint
 (or `--checkpoint NAME=PATH`), with changed settings, as a new attempt in
-the same mission directory and environment: every finished one, or those
+the same launch directory and environment: every finished one, or those
 named with `--experiment`. The overrides are the engine's extension
 overrides ([Extend](05-checkpoints-and-resume.md#extend)): its rules decide
 what may change. One they refuse fails the experiment when it starts, its
@@ -1466,23 +1469,23 @@ submitted: each override reads as `PATH=VALUE`, a new
 without a new run length (`max_iterations` or `epochs`) an experiment at
 its end is refused, since it would run nothing. `--walltime`, `--cpus`,
 `--memory` and `--max-parallel` are resume's. The attempt records its
-overrides (in the receipt, the mission's events, and each experiment's
-record as `extended_with`). A mission launched with a naavik older than
+overrides (in the receipt, the launch's events, and each experiment's
+record as `extended_with`). A launch made with a naavik older than
 `extend` is refused, saying so (its own framework runs it): launch it again
 to extend it.
 
-In the control room, a mission's **Extend…** takes the overrides (one
+In the control room, a launch's **Extend…** takes the overrides (one
 PATH=VALUE a line) and which finished experiments, shows what it would
 extend, and submits it once confirmed.
 
 ## 11. Getting results back
 
-Every experiment also has a [run record](13-run-registry.md) in its mission's
+Every experiment also has a [run record](13-run-registry.md) in its launch's
 `run_records/` (its `record.json` names it as `run_id`): `naavik runs list
---mission <mission-id>` reads them on the host, and `fetch` copies them.
+--mission <launch-id>` reads them on the host, and `fetch` copies them.
 
 ```bash
-naavik fetch <mission-id>            # into ./hpc-results/<mission-id>/
+naavik fetch <launch-id>            # into ./hpc-results/<launch-id>/
 ```
 
 ```
@@ -1499,26 +1502,26 @@ For each selected experiment, `fetch` downloads its `record.json`,
 `config.yaml`, and `variant.json`; its run directory without checkpoints
 (TensorBoard events, dumped configs, component outputs); its **latest
 complete checkpoint** (the newest with a `manifest.json`, across resumed
-attempts); and the job log of every attempt. The mission's `plan.json`,
+attempts); and the job log of every attempt. The launch's `plan.json`,
 `receipt.json`, and experiment tables come too. Files keep their paths
-relative to the mission directory, under `<dest>/<mission-id>/`.
+relative to the launch directory, under `<dest>/<launch-id>/`.
 
 | Option | Effect |
 |---|---|
-| `--dest DIR` | download into `DIR/<mission-id>/` (default `./hpc-results`) |
+| `--dest DIR` | download into `DIR/<launch-id>/` (default `./hpc-results`) |
 | `--state done` (default) / `finished` / `all` | successful experiments only; any experiment that ended (interrupted and failed ones too, for debugging); also experiments still queued or running (their files may be mid-write) |
 | `--experiment NAME` | these experiments, whatever their state (repeatable) |
 | `--checkpoints latest` (default) / `all` / `none` | which checkpoints of each experiment |
 | `--no-logs` | skip the job logs |
-| `--include GLOB` | also files matching a shell glob relative to the mission directory (e.g. an explicit `checkpoints_dir` inside it) |
+| `--include GLOB` | also files matching a shell glob relative to the launch directory (e.g. an explicit `checkpoints_dir` inside it) |
 | `--dry-run` | show the experiments, checkpoints, and sizes; download nothing |
 | `--yes` | do not ask; `fetch` asks only before downloading more than 1 GiB |
 
-It runs one `rsync` for the whole mission, resumable: running `fetch` again
+It runs one `rsync` for the whole launch, resumable: running `fetch` again
 (say, after more experiments finished, or after an interruption) copies only
 new or changed files. Each fetched checkpoint is verified against its
 manifest (the SHA-256 of every component file); a mismatch is reported and
-`fetch` exits non-zero. `fetched.json` in the mission's local directory
+`fetch` exits non-zero. `fetched.json` in the launch's local directory
 records what was fetched, from which host, and each checkpoint's iteration
 and verification. Nothing on the host changes.
 
@@ -1526,7 +1529,7 @@ Fetched checkpoints load locally like any other
 (`Checkpointer.load_checkpoint(path)`, `load_component`, analysis
 sessions), with your project's components importable. Paths stored inside
 the files (configs' `sessions_dir`, records' `run_directories`) still name
-the host; `fetched.json` maps the mission to its local directory. Resuming a
+the host; `fetched.json` maps the launch to its local directory. Resuming a
 fetched checkpoint locally with `--resume-session` is not supported: the
 checkpoint's session would write to its session directory on the host.
 
@@ -1534,7 +1537,7 @@ To compare the fetched experiments, their varied values and TensorBoard
 scalars, with runs that differ only in their seed grouped into mean ± std:
 
 ```bash
-naavik summarize --mission <mission-id> --metric train/loss:min
+naavik summarize --mission <launch-id> --metric train/loss:min
 ```
 
 See [Comparing sessions](12-comparing-sessions.md).
@@ -1543,8 +1546,8 @@ See [Comparing sessions](12-comparing-sessions.md).
 
 Single-node experiments only; schedulers: Slurm and `builtin`; `builtin`
 never limits CPUs or memory, and schedules GPUs simply (in order, without
-priorities or fairness between missions); resuming cannot change the config or the
-number of GPUs, and missions launched before `resume` existed cannot be
+priorities or fairness between launches); resuming cannot change the config or the
+number of GPUs, and launches made before `resume` existed cannot be
 resumed; components that bind fixed ports (other than `tensorboard` with
 `serve: false`) fail when experiments share a node; explicitly configured
 component output directories are not redirected per experiment.

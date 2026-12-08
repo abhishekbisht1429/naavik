@@ -158,7 +158,7 @@ test("its record tab lists its runs, says where they disagree with the mission, 
   const table = await screen.findByRole("table", { name: "Run records" });
   expect(within(table).queryByText("r0")).toBeNull();                      // another experiment's
   expect(within(table).getByRole("link", { name: "r2" }).getAttribute("href")).toBe("/launches/m/runs/r2");
-  expect(screen.getByText("the mission says it is done; the run record r2 says failed")).toBeTruthy();
+  expect(screen.getByText("the launch says it is done; the run record r2 says failed")).toBeTruthy();
   expect(screen.getByText("one could not be read")).toBeTruthy();
   for (const id of ["r1", "r2"]) fireEvent.click(screen.getByLabelText(`compare ${id}`));
   fireEvent.click(screen.getByRole("link", { name: "Compare" }));
@@ -172,7 +172,7 @@ test("a run of a mission links back to its experiment", async () => {
   expect((await screen.findByRole("link", { name: `← m ${NAME}` })).getAttribute("href")).toBe(`/launches/m/experiments/${NAME}`);
 });
 
-test("an experiment with checkpoints links to analysing it in its mission's checkpoint grid", async () => {
+test("an experiment with checkpoints links to analysing it in its launch's checkpoint grid", async () => {
   const checkpoints = [2, 4].map((iteration) => ({ path: `/runs/iteration_${iteration}`, iteration, total_iterations: 4 }));
   show({ ...DETAIL, checkpoints });
   fireEvent.click(await screen.findByRole("tab", { name: /Checkpoints and attempts/ }));

@@ -54,7 +54,7 @@ pip install "naavik[vision]"
 
 The configuration, `dino.yaml`, needs no package of your own. Its
 small-scale check (section 7) runs with `naavik run`, needing nothing else.
-The 100-epoch run is launched as a mission, to follow and resume it: for
+The 100-epoch run is launched on a host (`naavik launch`), to follow and resume it: for
 that, put `dino.yaml` in a Git repository with a first commit and set up
 naavik for the machine that trains it, once (name the repository root as the
 python path):
@@ -71,7 +71,7 @@ with a package of your own, import
 ```yaml
 session_config:
   rng_seed: 0
-  sessions_dir: ./sessions/dino     # a mission gives each experiment its own instead
+  sessions_dir: ./sessions/dino     # a launch gives each experiment its own instead
   max_iterations: 125100      # 100 epochs of 1251 steps at batch 1024
   device: cuda
   components_package: naavik.components.builtin.datasets
@@ -367,7 +367,7 @@ starts. A mapping such as `dino_metrics` becomes one plot per entry
 (`dino/teacher_temp`, ...); `optimizer: true` adds the learning rate of each
 parameter group, the gradient norm, the loss and the steps taken. Only rank 0
 writes. The events are in `<session_dir>/Tensorboard_tensorboard/`; with
-`serve: false`, view them with `tensorboard --logdir <session directory>` (under the mission
+`serve: false`, view them with `tensorboard --logdir <session directory>` (under the launch
 directory, `tasks/run/dino/000/sessions/`).
 
 What to look at:
@@ -386,7 +386,7 @@ What to look at:
 naavik launch --session dino.yaml --gpus 8
 ```
 
-This is a mission of one experiment. `--gpus 8` gives it the eight GPUs its
+This is a launch of one experiment. `--gpus 8` gives it the eight GPUs its
 `nccl` world size needs (on a host of the builtin scheduler, the runner
 takes eight free ones of the pool). naavik gives the experiment its own
 session directory, so `session_config.sessions_dir` is set for you; `naavik
@@ -433,10 +433,10 @@ stopped before its end (its time limit, a cancel, a crash) continues from
 its latest checkpoint with:
 
 ```bash
-naavik resume <mission-id>
+naavik resume <launch-id>
 ```
 
-`naavik launch --session` printed the mission id; `naavik missions` lists it
+`naavik launch --session` printed the launch ID; `naavik launches` lists it
 again. A session run with `naavik run` continues with `naavik run
 --resume-session <session dir>` instead.
 
@@ -451,13 +451,13 @@ hold their final values past it, rather than stretching or restarting.
 DINO is judged by how well a linear classifier on the frozen teacher's
 class token does. Import the teacher's ViT from the run, freeze it, and
 train one linear layer. The checkpoints are in the session directory under
-the mission directory; `naavik runs show <run-id>` (the run id printed when
+the launch directory; `naavik runs show <run-id>` (the run id printed when
 it started) lists them:
 
 ```yaml
 import_components:
   patch_transformer#teacher:
-    checkpoint: <mission-dir>/tasks/run/dino/000/sessions/session_<time>/checkpoints/<time>
+    checkpoint: <launch-dir>/tasks/run/dino/000/sessions/session_<time>/checkpoints/<time>
 role_bindings:
   model: backbone_with_head
   dataset: imagenet
@@ -509,7 +509,7 @@ teacher temperature warms up per step rather than per epoch. See
 ```yaml
 session_config:
   rng_seed: 0
-  sessions_dir: ./sessions/dino     # a mission gives each experiment its own instead
+  sessions_dir: ./sessions/dino     # a launch gives each experiment its own instead
   max_iterations: 125100
   device: cuda
   components_package: naavik.components.builtin.datasets

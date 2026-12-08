@@ -255,7 +255,7 @@ includes:
 The run records one complete config: its `config.yaml` has every included
 setting and no `includes`. Next to it, `config_sources.yaml` lists the
 files it was built from, each with its SHA-256 and the file that included
-it. For a mission the includes are read from the mission's commit and must
+it. For a launch the includes are read from the launch's commit and must
 stay inside the repository; see [Running missions](08-missions.md).
 
 A Python program can load a file the same way:
@@ -299,7 +299,7 @@ A value may name a directory that each host has in its own place. A launch
 (`naavik launch`, `naavik validate`) fills it from the
 [`paths`](../reference/hosts-file.md#paths) of the chosen host, after
 overrides and varied values, so every experiment gets a config with plain
-paths. A host that does not define the name refuses the mission. The named
+paths. A host that does not define the name refuses the launch. The named
 directory must exist on the host (checked before anything runs); what is
 below it need not. It is for what experiments read: `session_config.sessions_dir`
 and `includes` cannot have one.
@@ -334,10 +334,10 @@ directory (`<sessions_dir>/session_<time>/`); resume that session with
 `naavik run --resume-session <session dir>`
 ([Resume](05-checkpoints-and-resume.md#resume)).
 
-To run it as a mission instead (on another host, followed with `naavik
+To launch it instead (on another host, followed with `naavik
 status`, resumed with `naavik resume`), use `naavik launch --session
 my_project/config.yaml` ([Running missions](08-missions.md#one-session-file-followed-naavik-launch---session)).
-A mission gives each experiment its own session directory, so there
+A launch gives each experiment its own session directory, so there
 `session_config.sessions_dir` is set by naavik and an override of it is
 refused.
 

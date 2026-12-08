@@ -267,7 +267,7 @@ file (the environment exists), and with `--code-from working_tree` no commit; se
 git add -A && git commit -m "Set up missions"
 naavik validate missions/sweep.yaml
 naavik launch missions/sweep.yaml
-naavik status <mission-id>
+naavik status <launch-id>
 ```
 
 `validate` checks that the framework is pinned exactly once and everything
@@ -334,5 +334,5 @@ When `pyproject.toml` changes (or, with `framework_from: installed`, to move
 to a new framework commit: push it, put its SHA in `pyproject.toml`, and
 reinstall the CLI at that SHA), run the same `uv pip compile` command again
 (add `--upgrade` to take newer versions within your ranges) and commit the
-file. The next mission builds a new environment once; earlier missions keep
+file. The next launch builds a new environment once; earlier launches keep
 theirs.
