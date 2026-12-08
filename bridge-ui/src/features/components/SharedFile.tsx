@@ -46,8 +46,8 @@ export interface ListedComponent {
     | { to: "/sessions/$"; params: { _splat: string }; search: { focus: string } };
 }
 
-/** A file's components, LISTED_COMPONENTS at a time: a row each (its category's colour, its name,
- * its component class), opening it. */
+/** A file's components, LISTED_COMPONENTS at a time: a row each (a dot of its category's colour, its
+ * name, its component class, its category in words), opening it. */
 export function ComponentList({ items }: { items: ListedComponent[] }) {
   return (
     <LimitedList items={items} limit={LISTED_COMPONENTS} label="Its components" maw={LIST_WIDTH}>
@@ -60,8 +60,10 @@ export function ComponentList({ items }: { items: ListedComponent[] }) {
               background: `var(--mantine-color-${item.category ? CATEGORY_COLOURS[item.category] : "gray"}-5)` }} aria-hidden />
             <Text size="sm" ff="monospace" fw={500} truncate style={{ minWidth: 0 }}>{item.instance}</Text>
             {item.component !== item.instance && (
-              <Text size="xs" ff="monospace" truncate style={{ minWidth: 0 }}
-                c={item.category ? `${CATEGORY_COLOURS[item.category]}.3` : "dimmed"}>{item.component}</Text>
+              <Text size="xs" ff="monospace" c="dimmed" truncate style={{ minWidth: 0 }}>{item.component}</Text>
+            )}
+            {item.category && (
+              <Text size="xs" fw={600} ml="auto" style={{ flexShrink: 0 }} c={`${CATEGORY_COLOURS[item.category]}.4`}>{item.category}</Text>
             )}
           </Group>
         </AnchorLink>

@@ -455,3 +455,17 @@
 .component-row:hover {
   background: var(--mantine-color-default-hover);
 }
+
+/* A row naming where a file is shared (`--level`: its accent): a solid pipe and a faint panel of it. */
+.level-row {
+  --level: var(--neon, var(--mantine-primary-color-filled));
+  display: block;
+  padding: 4px 8px;
+  margin-bottom: 4px;
+  border-left: 3px solid var(--level);
+  border-radius: 0 var(--mantine-radius-sm) var(--mantine-radius-sm) 0;
+  background: color-mix(in srgb, var(--level) 9%, transparent);
+}
+.level-row[data-level="global"] { --level: var(--neon-contrast, var(--mantine-color-orange-6)); }
+.level-row:hover { background: color-mix(in srgb, var(--level) 18%, transparent); }
+.level-row .level-word { color: var(--level); }

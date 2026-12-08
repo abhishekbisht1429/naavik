@@ -218,8 +218,8 @@ test("a session's card shows the shared files it includes and the missions runni
   const uses = within(card).getByLabelText("Shared files it includes");
   expect(within(card).queryByLabelText("Its components")).toBeNull();
   expect(asked.some((url) => url.pathname === `/api/v1/configs/${small}`)).toBe(false);
-  const level = (name: string) => within(within(uses).getByRole("link", { name: new RegExp(`^${name}`) })).getByText(/^(campaign|global)$/).textContent;
-  expect(level("optim")).toBe("campaign");
+  const level = (name: string) => within(within(uses).getByRole("link", { name: new RegExp(`^${name}`) })).getByText(/^(this campaign|global)$/).textContent;
+  expect(level("optim")).toBe("this campaign");
   expect(level("data")).toBe("global");
   fireEvent.click(within(card).getByRole("button", { name: "Show missions (1)" }));
   fireEvent.click(within(within(card).getByLabelText("Missions running it")).getByRole("link", { name: "configs/missions/sweep.yaml" }));

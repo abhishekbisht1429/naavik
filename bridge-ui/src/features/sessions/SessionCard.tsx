@@ -2,7 +2,7 @@
  * problem, the shared files it includes (each opening its canvas), and, asked for, the missions that
  * run it. Its edge says its type. */
 
-import { Badge, Box, Button, Group, Stack, Text, Tooltip } from "@mantine/core";
+import { Badge, Button, Group, Stack, Text, Tooltip } from "@mantine/core";
 import { type ReactNode, useState } from "react";
 
 import { ago } from "../../ui/format";
@@ -28,8 +28,8 @@ function levelOf(path: string, campaign: Campaign): "campaign" | "global" | null
   return null;
 }
 
-/** Each level's colour, the same wherever a level is shown. */
-const LEVEL_COLOURS = { campaign: "blue", global: "orange" } as const;
+/** Each level in words: a file of this campaign's shared components, or a global one. */
+const LEVEL_WORDS = { campaign: "this campaign", global: "global" } as const;
 
 /** How many included files show before "Show more". */
 const LISTED_INCLUDES = 3;
@@ -87,14 +87,12 @@ export function SessionCard({ session, references, campaign, pin }: {
             <LimitedList items={includes} limit={LISTED_INCLUDES} label="Shared files it includes" maw={LIST_WIDTH}>
               {(path) => {
                 const level = levelOf(path, campaign);
-                const colour = level ? LEVEL_COLOURS[level] : "gray";
                 return (
                   <AnchorLink key={path} to="/component-files/$" params={{ _splat: path }} underline="never" title={path}
-                    c="var(--mantine-color-text)" className="component-row">
+                    c="var(--mantine-color-text)" className="level-row" data-level={level ?? undefined}>
                     <Group gap={10} wrap="nowrap">
-                      <Box w={3} h={14} style={{ flexShrink: 0, borderRadius: 2, background: `var(--mantine-color-${colour}-5)` }} aria-hidden />
                       <Text size="sm" ff="monospace" fw={500} truncate style={{ minWidth: 0 }}>{fileName(path)}</Text>
-                      {level && <Text size="xs" c={`${colour}.4`} ml="auto" style={{ flexShrink: 0 }}>{level}</Text>}
+                      {level && <Text size="xs" fw={600} className="level-word" ml="auto" style={{ flexShrink: 0 }}>{LEVEL_WORDS[level]}</Text>}
                     </Group>
                   </AnchorLink>
                 );

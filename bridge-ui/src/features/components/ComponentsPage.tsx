@@ -304,7 +304,7 @@ export function ComponentsPage() {
           <CatalogList components={components} />
         </Tabs.Panel>
       </Tabs>
-      <Modal opened={creating} onClose={() => setCreating(false)} title="New shared component" size="80%">
+      <Modal opened={creating} onClose={() => setCreating(false)} title="New shared component" size="90%">
         <NewComponent catalog={components} onClose={() => setCreating(false)} />
       </Modal>
     </Stack>
