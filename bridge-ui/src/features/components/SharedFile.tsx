@@ -103,8 +103,8 @@ export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
   if (needle && !matches(path) && !components.some((item) => matches(item.instance) || matches(item.component) || matches(item.category)))
     return null;
   return (
-    <Paper withBorder p="sm" radius="md" aria-label={`Shared file ${path}`} style={{ minWidth: 0 }}>
-      <Stack gap={8}>
+    <Paper withBorder p="sm" radius="md" aria-label={`Shared file ${path}`} style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
+      <Stack gap={8} style={{ flex: 1 }}>
         <Group gap={6} wrap="nowrap" align="flex-start">
           {pin}
           <Stack gap={0} style={{ minWidth: 0 }}>
@@ -116,7 +116,8 @@ export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
         {view.isLoading && <Text size="xs" c="dimmed">Loading</Text>}
         {view.data && components.length === 0 && <Text size="xs" c="dimmed">Defines no component</Text>}
         {components.length > 0 && <ComponentList items={components} />}
-        <Group justify="space-between" gap={4} wrap="nowrap" style={{ borderTop: "1px solid var(--mantine-color-default-border)" }} pt={6}>
+        <Group justify="space-between" gap={4} wrap="nowrap" mt="auto" pt={6}
+          style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
           {users.length === 0
             ? <Text size="xs" c="dimmed">Unused</Text>
             : (

@@ -47,8 +47,8 @@ export function SessionCard({ session, references, campaign, catalog, pin }: {
     link: { to: "/sessions/$", params: { _splat: session.path }, search: { focus: item.instance } },
   }));
   return (
-    <Paper withBorder p="sm" radius="md" aria-label={`Session ${session.path}`} style={{ minWidth: 0 }}>
-      <Stack gap={8}>
+    <Paper withBorder p="sm" radius="md" aria-label={`Session ${session.path}`} style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
+      <Stack gap={8} style={{ flex: 1 }}>
         <Group gap={6} wrap="nowrap" align="flex-start" justify="space-between">
           <Group gap={6} wrap="nowrap" align="flex-start" style={{ minWidth: 0 }}>
             {pin}
@@ -87,7 +87,8 @@ export function SessionCard({ session, references, campaign, catalog, pin }: {
             })}
           </Group>
         )}
-        <Group justify="space-between" gap={4} wrap="nowrap" style={{ borderTop: "1px solid var(--mantine-color-default-border)" }} pt={6}>
+        <Group justify="space-between" gap={4} wrap="nowrap" mt="auto" pt={6}
+          style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}>
           {runBy.length === 0
             ? <Text size="xs" c="dimmed">No mission runs it</Text>
             : (

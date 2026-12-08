@@ -5,14 +5,13 @@
  * Changes are made to one component at a time: saved or discarded before another is changed. */
 
 import { ActionIcon, Alert, Badge, Box, Button, Center, Group, Loader, NativeSelect, NavLink, Paper, Stack, Text, Title, Tooltip } from "@mantine/core";
-import { IconLayoutSidebarRightExpand } from "@tabler/icons-react";
+import { IconLayoutSidebarRightCollapse, IconLayoutSidebarRightExpand } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Navigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
 import { useDomain, useDomainChange, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { ActionGlyph } from "../../ui/actionIcons";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink, BackLink } from "../../ui/links";
@@ -116,6 +115,8 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
     pinsOf: new Map(components.map((component) => [component.instance, (wiring.pins.get(component.instance) ?? []).map((input) => input.name)])),
   });
 
+  // Every box is the file's own: no "this session" badge (that tells a session's own from what it includes).
+  const boxes = layout.nodes.map((node) => node.kind === "panel" || node.group !== "own" ? node : { ...node, group: undefined });
   // Only the component being changed takes more changes until they are saved or discarded.
   const mayChange = (instance: string) => editable && (editing === null || editing === instance);
   const begin = (instance: string) => {
@@ -201,7 +202,7 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
       {refreshFailed && <Alert color="orange" title="The component was saved">
         <Button size="xs" variant="light" loading={reloading} onClick={() => void refresh()}>Reload component</Button>
       </Alert>}
-      <Group align="stretch" gap="sm" wrap="nowrap">
+      <Group align="stretch" gap="sm" wrap="nowrap" mih={420} h="calc(100vh - 250px)">
         <Paper withBorder p={4} w={210} style={{ flexShrink: 0, overflowY: "auto" }} aria-label="Components in this file">
           {components.length === 0 && <Text size="sm" c="dimmed" p="xs">This file has no component declarations.</Text>}
           {components.map((component) => {
@@ -216,9 +217,9 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
             );
           })}
         </Paper>
-        <Box style={{ flex: 1, minWidth: 0 }}>
+        <Box style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
           <SessionCanvas ariaLabel="Component canvas" session={`component-file:${view.path}`}
-            nodes={layout.nodes} edges={layout.edges} zoomTo={zoom} chosen={chosen}
+            nodes={boxes} edges={layout.edges} zoomTo={zoom} chosen={chosen}
             onOpen={(node) => { if (own.has(node.id)) choose(node.id); }}
             wiring={{
               wiring,
@@ -239,15 +240,13 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
             aria-label={item ? `Form of ${item.instance}` : "Form"}>
             <Stack gap="xs">
               <Group justify="space-between" wrap="nowrap" align="flex-start">
-                {item ? (
-                  <Stack gap={0} style={{ minWidth: 0 }}>
-                    <Text fw={600} ff="monospace" truncate>{item.instance}</Text>
-                    {item.component !== item.instance && <Text size="xs" c="dimmed" ff="monospace" truncate>{item.component}</Text>}
-                  </Stack>
-                ) : <Text fw={600}>Form</Text>}
+                <Stack gap={0} style={{ minWidth: 0 }}>
+                  <Text size="xs" fw={700} c="dimmed" tt="uppercase">Form</Text>
+                  {item && <Text size="xs" c="dimmed" ff="monospace" truncate>class {item.component}</Text>}
+                </Stack>
                 <Tooltip label="Hide the form">
                   <ActionIcon variant="subtle" size="sm" aria-label="Hide the form" onClick={() => setFormShown(false)}>
-                    <ActionGlyph action="cancel" size={14} />
+                    <IconLayoutSidebarRightCollapse size={16} />
                   </ActionIcon>
                 </Tooltip>
               </Group>

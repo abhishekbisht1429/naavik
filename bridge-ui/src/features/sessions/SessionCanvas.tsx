@@ -932,6 +932,8 @@ function following(nodes: CanvasNode[], shown: Node<Data>[]) {
   return { byId, at, follow };
 }
 
+/** How far zooming in on one node goes (beyond what a whole small drawing is shown at). */
+const NODE_ZOOM = 1.8;
 /** A zoom asked for follows the canvas resized this soon after (a panel beside it opening). */
 const ZOOM_FOLLOWS_RESIZE_MS = 1000;
 /** The chosen node: a steady ring in the primary colour, with a glow (a pointed-at one is LIT). */
@@ -1077,7 +1079,7 @@ export default function SessionCanvas({
   const lastZoom = useRef<{ node: string | null; at: number } | null>(zoomTo ? { ...zoomTo, at: Date.now() } : null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const zoomed = useCallback((node: string | null) => {
-    requestAnimationFrame(() => void flowRef.current?.fitView(node ? { nodes: [{ id: node }], duration: 200, maxZoom: 1.2 } : { duration: 200 }));
+    requestAnimationFrame(() => void flowRef.current?.fitView(node ? { nodes: [{ id: node }], duration: 200, maxZoom: NODE_ZOOM } : { duration: 200 }));
   }, []);
   useEffect(() => {
     if (!flow || !zoomTo || zoomTo === firstZoom.current) return;
@@ -1260,7 +1262,7 @@ export default function SessionCanvas({
           deleteKeyCode={onRemove ? ["Delete", "Backspace"] : null}
           onNodesDelete={(deleted) => onRemove?.(deleted.map((node) => node.id))}
           fitView
-          fitViewOptions={firstZoom.current?.node ? { nodes: [{ id: firstZoom.current.node }], maxZoom: 1.2 } : undefined}
+          fitViewOptions={firstZoom.current?.node ? { nodes: [{ id: firstZoom.current.node }], maxZoom: NODE_ZOOM } : undefined}
           minZoom={0.1}
           proOptions={{ hideAttribution: true }}
         >

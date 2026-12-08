@@ -119,7 +119,8 @@ export function SessionList({ files, references, campaign }: { files: ConfigFile
   const [filter, setFilter] = useState("");
   const [creating, setCreating] = useState(false);
   const counts = countsByType(files);
-  const shownTypes = types.data ?? ["training"];
+  // Training first: most sessions are.
+  const shownTypes = [...(types.data ?? ["training"])].sort((a, b) => Number(b === "training") - Number(a === "training"));
   // A week of sessions unless asked for older ones; a name typed searches them all.
   const { shown, older, showOlder } = useRecent(files, (file) => file.modified, (file) => pins.isPinned(file.path));
   const matching = filter ? files : shown;
