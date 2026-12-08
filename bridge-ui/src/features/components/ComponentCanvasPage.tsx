@@ -152,7 +152,7 @@ function SharedComponentCanvas({ view: latestView, item: selectedItem, component
           })}>Save component</Button>
         </Group>
       </Group>
-      {project.error && <ErrorPanel error={project.error} title="The catalog cannot be read" />}
+      {project.error && <ErrorPanel error={project.error} title="Could not read the component catalog" />}
       {preview.error && <ErrorPanel error={preview.error} />}
       {plan.error && <ErrorPanel error={plan.error} />}
       {save.error && <ErrorPanel error={save.error} />}

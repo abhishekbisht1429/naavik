@@ -63,7 +63,7 @@ export function Shell() {
     return (
       <Stack p="md">
         <TopBar />
-        <ErrorPanel error={meta.error} title="The bridge cannot be read" />
+        <ErrorPanel error={meta.error} title="Could not reach the bridge" />
       </Stack>
     );
   }

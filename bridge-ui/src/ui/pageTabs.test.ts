@@ -68,8 +68,8 @@ describe("page tabs", () => {
 describe("a link followed", () => {
   const kindOf = (href: string) => href.split("/")[1]!.split(/[?#]/)[0];
   const at = (...hrefs: string[]) => ({ tabs: hrefs.map((href, index) => ({ id: `tab-${index + 1}`, href })), active: "tab-1" });
-  const after = (state: ReturnType<typeof at>, href: string, unsaved = false) => {
-    const next = followed(state, href, { kindOf, unsaved });
+  const after = (state: ReturnType<typeof at>, href: string, unsaved = false, inPage = false) => {
+    const next = followed(state, href, { kindOf, unsaved, inPage });
     return { hrefs: next.tabs.map((tab) => tab.href), shows: next.tabs.find((tab) => tab.id === next.active)!.href };
   };
 
@@ -82,7 +82,12 @@ describe("a link followed", () => {
     expect(after(at("/launches/a"), "/launches/b", true)).toEqual({ hrefs: ["/launches/a", "/launches/b"], shows: "/launches/b" });
   });
 
-  it("to a page already open shows its tab", () => {
+  it("in the page showing stays in its tab, whatever the kind, unless it has unsaved changes", () => {
+    expect(after(at("/campaigns/x", "/runs"), "/missions/m", false, true)).toEqual({ hrefs: ["/missions/m", "/runs"], shows: "/missions/m" });
+    expect(after(at("/campaigns/x"), "/missions/m", true, true)).toEqual({ hrefs: ["/campaigns/x", "/missions/m"], shows: "/missions/m" });
+  });
+
+  it("from outside the page to a page already open shows its tab", () => {
     expect(after(at("/sessions/a", "/campaigns/x"), "/campaigns/x")).toEqual({ hrefs: ["/sessions/a", "/campaigns/x"], shows: "/campaigns/x" });
   });
 

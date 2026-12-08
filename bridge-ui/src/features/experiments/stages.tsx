@@ -61,14 +61,14 @@ export function Output({ mission, name, attempts, setup = false }: {
           />
         )}
         <Switch
-          label="From its start (else its last 256 KiB)"
+          label="From the start (default: last 256 KiB)"
           checked={whole}
           onChange={(event) => setWhole(event.currentTarget.checked)}
         />
         {setup && <Switch label="Terminal view" checked={raw} onChange={(event) => setRaw(event.currentTarget.checked)} />}
       </Group>
       {output.error ? (
-        <ErrorPanel error={output.error} title="Its output could not be read" />
+        <ErrorPanel error={output.error} title="Could not read output" />
       ) : setup && !raw ? (
         <SetupLog key={output.epoch} groups={groups} />
       ) : (

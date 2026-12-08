@@ -140,7 +140,7 @@ test("New session writes one in the campaign, and opens it", async () => {
   expect(create.hasAttribute("disabled")).toBe(true);
   fireEvent.change(await within(dialog).findByLabelText("Iterations"), { target: { value: "50" } });
   fireEvent.click(create);
-  expect(await within(dialog).findByText("The session was not written")).toBeTruthy();
+  expect(await within(dialog).findByText("Session not created")).toBeTruthy();
   fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "vit/tiny" } });
   fireEvent.click(create);
   await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/configs/sessions/vit/tiny.yaml"));

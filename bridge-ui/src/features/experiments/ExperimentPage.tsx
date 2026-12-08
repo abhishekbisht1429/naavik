@@ -11,7 +11,7 @@ import { streamUrl } from "../../api/stream";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { valueText } from "../../ui/format";
-import { AnchorLink, ButtonLink } from "../../ui/links";
+import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { StateBadge, stateLabel } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";
@@ -104,13 +104,11 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
         const said = endedUnstarted ? null : (row.waiting ?? row.detail);
         const facts = [row.attempt != null && `attempt ${row.attempt}`, row.values, said].filter(Boolean);
         const noRun = row.blocked_by
-          ? `It never started: ${row.blocked_by} did not complete.`
+          ? `Never started: ${row.blocked_by} did not complete.`
           : data.attempts.length === 0 ? "No run log yet." : null;
         return (
           <Stack>
-            <AnchorLink to="/launches/$launch" params={{ launch: mission }} size="sm" ff="monospace">
-              ← {mission}
-            </AnchorLink>
+            <BackLink to="/launches/$launch" params={{ launch: mission }}>Back to launch {mission}</BackLink>
             <Stack gap={4} align="flex-start">
               <Group gap="sm">
                 <Title order={3} ff="monospace">
@@ -220,7 +218,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                   {data.checkpoints.length > 0 && (
                     <Group>
                       <ButtonLink to="/launches/$launch" params={{ launch: mission }} search={{ analyseExperiment: experiment }} size="xs"
-                        title="Pick its checkpoints in the launch's checkpoint grid, where the analyses' results show">
+                        title="Pick checkpoints in the launch's checkpoint grid">
                         Analyze
                       </ButtonLink>
                     </Group>
@@ -231,9 +229,9 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
               <Tabs.Panel value="record" pt="sm">
                 <Stack>
                   <ExperimentRuns mission={mission} experiment={{ name: row.name, state: row.state, attempt: row.attempt ?? null, active: isActive(row) }} />
-                  <RecordSection title="Run" record={data.record} empty="no record yet: its run has not finished" />
+                  <RecordSection title="Run" record={data.record} empty="No record yet: the run has not finished" />
                   {data.steps.map((item) => (
-                    <RecordSection key={item.step.name} title={stageLabel(item.step.name)} record={item.record} empty="it wrote no record" />
+                    <RecordSection key={item.step.name} title={stageLabel(item.step.name)} record={item.record} empty="No record written" />
                   ))}
                 </Stack>
               </Tabs.Panel>
@@ -246,7 +244,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                   </Text>{" "}
                   on {data.host.name}, as the launcher compiled it for this experiment
                 </Text>
-                <TextBlock value={data.config_text ?? data.config} empty="its session config is not on its host yet" maxHeight={900} />
+                <TextBlock value={data.config_text ?? data.config} empty="Session config not on the host yet" maxHeight={900} />
               </Stack>
             </Drawer>
           </Stack>

@@ -88,7 +88,7 @@ test("reopening an experiment from its mission shows each Run log line once", as
   const rows = page.locator(".xterm-rows");
   await expect(rows).toContainText("hello from the experiment");
 
-  await page.getByRole("link", { name: `← ${mission}` }).click();
+  await page.getByRole("link", { name: `Back to launch ${mission}` }).click();
   await page.getByRole("link", { name: experiment }).click();
   await page.getByRole("tab", { name: "Logs" }).click();
   await expect(rows).toContainText("hello from the experiment");
@@ -146,6 +146,6 @@ test("a page of the UI can be reloaded, the token kept for this tab", async ({ p
 
 test("without the token the page says the bridge refused it", async ({ page }) => {
   await page.goto(new URL("/launches", address).toString());
-  await expect(page.getByText("The bridge cannot be read")).toBeVisible();
+  await expect(page.getByText("Could not reach the bridge")).toBeVisible();
   await expect(page.getByText(/missing or wrong token/)).toBeVisible();
 });

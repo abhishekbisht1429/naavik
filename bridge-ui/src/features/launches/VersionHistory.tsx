@@ -82,7 +82,7 @@ function VersionList({ history }: { history: VersionEntry[] }) {
         Each version of the mission file a launch ran. An edit never launched is not listed; the file as it is now is
         on the mission page.
       </Text>
-      <DataTable rows={history} columns={columns} rowKey={(entry) => entry.version} label="Versions" empty="No launch has run it yet" />
+      <DataTable rows={history} columns={columns} rowKey={(entry) => entry.version} label="Versions" empty="Not launched yet" />
       {comparison && <FileComparison comparison={comparison} />}
     </Stack>
   );

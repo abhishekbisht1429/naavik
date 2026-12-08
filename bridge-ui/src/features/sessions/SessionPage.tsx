@@ -17,6 +17,7 @@ import type { Model } from "../../api/models";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ActionIconLink } from "../../ui/links";
+import { campaignOf } from "../campaigns/campaigns";
 import { useGeneratedMissionFiles } from "../missions/launchedFiles";
 import { Loading } from "../../ui/Loading";
 import { placeOf } from "../configs/AddComponent";
@@ -873,9 +874,23 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
 
   // Launched by itself from here: its generated mission file, with its launches.
   const generated = useGeneratedMissionFiles();
-  // One thin bar: which session, launching it, and (icons, named on hover) where else it opens.
+  // One thin bar: back to its campaign, which session, launching it, and (icons, named on hover)
+  // where else it opens.
+  const campaign = campaignOf(campaigns.data ?? [], view.path);
+  const back = campaign ? `Back to campaign ${campaign.name}` : "Back to campaigns";
   const bar = (
     <>
+      <Tooltip label={back}>
+        {campaign ? (
+          <ActionIconLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} variant="subtle" size="sm" aria-label={back}>
+            <ActionGlyph action="back" size={16} />
+          </ActionIconLink>
+        ) : (
+          <ActionIconLink to="/campaigns" variant="subtle" size="sm" aria-label={back}>
+            <ActionGlyph action="back" size={16} />
+          </ActionIconLink>
+        )}
+      </Tooltip>
       <Tooltip label={view.path.replace(/^.*\//, "")} openDelay={300}>
         <Title order={5} style={{ width: 190, flexShrink: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {view.path.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}

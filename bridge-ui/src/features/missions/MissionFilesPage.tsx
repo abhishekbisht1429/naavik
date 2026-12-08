@@ -478,7 +478,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
               {plural(preview.data?.experiments.length ?? 0, "experiment")}
             </Badge>
           </Title>
-          {preview.error && <ErrorPanel error={preview.error} title="It cannot be previewed" />}
+          {preview.error && <ErrorPanel error={preview.error} title="Preview failed" />}
           <Problems problems={unplaced} />
           <DataTable rows={preview.data?.experiments ?? []} columns={experimentColumns()} rowKey={(row) => row.name} label="Experiments" empty="No experiments to preview" />
         </Stack>
@@ -541,7 +541,7 @@ function NewAnalysisPage({ from, mission, picks, host }: { from: string; mission
   const draft = useDomainPost("/api/v1/mission-draft/analysis", picks ? { session_file: from, mission, picks } : null);
   if (!picks) {
     return (
-      <Alert color="red" title="The picked checkpoints cannot be read">
+      <Alert color="red" title="Could not read the picked checkpoints">
         Pick them again on the mission's page.
       </Alert>
     );

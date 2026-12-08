@@ -136,12 +136,12 @@ export function AnalysisResults({ mission, children }: { mission: string; childr
   );
   const toFetch = missionsToFetch(summary.error, newestFirst);
   let panel: ReactNode;
-  if (analyses.isPending) panel = <Text size="xs" c="dimmed">looking for its analyses...</Text>;
+  if (analyses.isPending) panel = <Text size="xs" c="dimmed">Loading…</Text>;
   else if (analyses.error) panel = <Text size="xs" c="red">its analyses could not be listed: {analyses.error.message}</Text>;
-  else if (newestFirst.length === 0) panel = <Stack gap={2}><Text size="sm">No analysis launch analyses its checkpoints yet.</Text>{before}</Stack>;
+  else if (newestFirst.length === 0) panel = <Stack gap={2}><Text size="sm">No analyses of these checkpoints yet.</Text>{before}</Stack>;
   else if (toFetch.length > 0) panel = <NotFetched missions={toFetch} />;
   else if (summary.error) panel = <Text size="xs" c="red">its analyses could not be compared: {summary.error.message}</Text>;
-  else if (!summary.data || !placed) panel = <Text size="xs" c="dimmed">reading its analyses...</Text>;
+  else if (!summary.data || !placed) panel = <Text size="xs" c="dimmed">Loading…</Text>;
   else {
     panel = (
       <Stack gap={4}>
@@ -151,7 +151,7 @@ export function AnalysisResults({ mission, children }: { mission: string; childr
         </Text>
         {shown && <Controls summary={summary.data} placed={placed} choice={shown} onChoice={setChoice} />}
         {summary.data.metrics.length === 0 && (
-          <Text size="xs" c="dimmed">its analyses recorded no metric to show</Text>
+          <Text size="xs" c="dimmed">No analysis metrics recorded</Text>
         )}
         {placed.notes.length > 0 && (
           <Text size="xs" c="dimmed" aria-label="Results not placed">{placed.notes.join("; ")}</Text>

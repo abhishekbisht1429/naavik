@@ -72,7 +72,7 @@ function LaunchEvents({ mission, launching }: { mission: string; launching: bool
   const open = asked ?? launching;
   const lines = launch.state.filter((event) => event.type === "mission.launch_progress" || event.type === "mission.submitted");
   const ended = launch.state.find((event) => event.type === "mission.launch_ended");
-  if (launch.error) return <ErrorPanel error={launch.error} title="Its launch could not be read" />;
+  if (launch.error) return <ErrorPanel error={launch.error} title="Could not read the launch" />;
   if (lines.length === 0 && !ended) {
     return <Text size="sm" c="dimmed">{launching ? "Waiting for launch output" : "No launch log recorded"}</Text>;
   }

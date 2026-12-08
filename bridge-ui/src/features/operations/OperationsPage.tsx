@@ -7,7 +7,7 @@ import { type Operation, usePaged } from "../../api/hooks";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago, at } from "../../ui/format";
-import { AnchorLink } from "../../ui/links";
+import { AnchorLink, BackLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
 import { followedAt } from "./describe";
 import {
@@ -96,6 +96,7 @@ export function OperationsPage() {
 export function OperationPage({ operation }: { operation: string }) {
   return (
     <Stack>
+      <BackLink to="/operations">Back to action history</BackLink>
       <Title order={3} ff="monospace">
         {operation}
       </Title>

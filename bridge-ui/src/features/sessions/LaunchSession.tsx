@@ -90,15 +90,15 @@ function Choices({ repository, session, edit, onLaunch, onClose }: {
   const projects = (set: boolean) => (set ? "the project file's earlier quick_run_defaults" : "naavik sets none");
   return (
     <Stack gap="sm">
-      {hosts.error && <ErrorPanel error={hosts.error} title="The hosts cannot be read" />}
-      {found.error && <ErrorPanel error={found.error} title="What it would run with cannot be read" />}
+      {hosts.error && <ErrorPanel error={hosts.error} title="Could not read hosts" />}
+      {found.error && <ErrorPanel error={found.error} title="Could not read launch defaults" />}
       {gone && (
         <Alert color="yellow" p="xs">The remembered host {gone} is no longer in the hosts file; the default host is used unless you pick one.</Alert>
       )}
       {defaults?.refused && (
         <Alert color="yellow" title="This host needs a mission file">
           <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>{defaults.refused}</Text>
-          <Text size="sm">New mission from it, beside Launch, makes one.</Text>
+          <Text size="sm">Use New mission from it to create one.</Text>
         </Alert>
       )}
       <Select label="Host" placeholder={defaults?.host ?? pending} clearable searchable

@@ -11,7 +11,7 @@ export function LaunchRunEvents({ mission }: { mission: string }) {
   const url = streamUrl("/api/v1/missions/{mission}/events", { path: { mission }, query: { types: RUN_EVENT_TYPES } });
   const events = useStream(url, foldTimeline, []);
   if (events.error && events.error.code !== "not_found") {
-    return <ErrorPanel error={events.error} title="Run events could not be read" />;
+    return <ErrorPanel error={events.error} title="Could not read run events" />;
   }
   if (!events.state.length) return null;
   return (

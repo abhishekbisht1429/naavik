@@ -10,7 +10,7 @@ import { useDomain, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { AnchorLink, ButtonLink } from "../../ui/links";
+import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { PinFile, pinnedFirst, usePinnedFiles } from "./pinnedFiles";
 import { AddComponent } from "./AddComponent";
@@ -63,6 +63,7 @@ function Editor({
   const onReset = (address: string) => setOverrides((items) => withoutOverride(items, address));
   return (
     <Stack>
+      <BackLink to="/sessions/$" params={{ _splat: view.path }}>Back to session</BackLink>
       <Group justify="space-between">
         <Group gap="xs">
           <Title order={3} ff="monospace">

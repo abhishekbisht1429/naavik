@@ -14,9 +14,9 @@ import { REFRESH_MS } from "./LaunchesPage";
 
 type Mission = Model<"Mission">;
 
-const UNKNOWN = "State not known";
+const UNKNOWN = "Unknown state";
 /** Launches never observed, while their hosts are being asked. */
-const ASKING = "Asking their hosts";
+const ASKING = "Loading";
 const ACTIVE = "Running or queued";
 const CAMPAIGN_GROUPS = [[true, ACTIVE], [null, UNKNOWN], [false, "Not running"]] as const;
 const STATE_ORDER = ["Running", "Launching", "Queued", ACTIVE, "Failed", "Completed", ASKING];
@@ -122,8 +122,8 @@ function GroupTitle({ group }: { group: LaunchGroupOf }) {
 export function ObservationProblem({ problem }: { problem: LaunchObservation["problem"] }) {
   if (problem === null) return null;
   return typeof problem === "string"
-    ? <Text size="sm" c="orange">The states cannot be asked for now: {problem}</Text>
-    : <ErrorPanel error={problem} title="The states cannot be asked for" />;
+    ? <Text size="sm" c="orange">Could not load launch states: {problem}</Text>
+    : <ErrorPanel error={problem} title="Could not load launch states" />;
 }
 
 /** A launch's state as last observed: said with how long ago while its host is asked again
@@ -136,11 +136,11 @@ export function LaunchState({ launch, waiting }: { launch: Mission; waiting: boo
     return (
       <Group gap={6} wrap="nowrap">
         <StateBadge state={state} />
-        {refreshing && <Loader size={10} aria-label="Asking its host" />}
-        {(refreshing || problem) && observedAt && <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>seen {ago(observedAt)}</Text>}
+        {refreshing && <Loader size={10} aria-label="Loading state" />}
+        {(refreshing || problem) && observedAt && <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>updated {ago(observedAt)}</Text>}
         {problem && (
-          <Tooltip label={`As observed ${at(observedAt)}; now: ${problem}`} multiline maw={360}>
-            <IconAlertTriangle size={14} color="var(--mantine-color-orange-text)" aria-label="Not known now" />
+          <Tooltip label={`Last updated ${at(observedAt)}. ${problem}`} multiline maw={360}>
+            <IconAlertTriangle size={14} color="var(--mantine-color-orange-text)" aria-label="State unavailable" />
           </Tooltip>
         )}
       </Group>
@@ -151,7 +151,7 @@ export function LaunchState({ launch, waiting }: { launch: Mission; waiting: boo
     return (
       <Group gap={6} wrap="nowrap">
         <Loader size={10} />
-        <Text size="sm" c="dimmed">asking its host…</Text>
+        <Text size="sm" c="dimmed">Loading…</Text>
       </Group>
     );
   }
@@ -334,11 +334,11 @@ export function Launches({ campaign }: { campaign?: string }) {
   return (
     <Stack gap="lg" aria-label={global ? "Global launches" : "Launched from this campaign"}>
       <ObservationProblem problem={observation.problem} />
-      {missions.isPending && <Text size="sm" c="dimmed">reading the launches…</Text>}
+      {missions.isPending && <Text size="sm" c="dimmed">Loading…</Text>}
       {!missions.isPending && asking && (
-        <Group gap="xs" aria-label="Asking the hosts">
+        <Group gap="xs" aria-label="Loading launch states">
           <Loader size="xs" />
-          <Text size="sm" c="dimmed">Asking the hosts how their launches stand now; each is shown as last observed meanwhile.</Text>
+          <Text size="sm" c="dimmed">Loading…</Text>
         </Group>
       )}
       {!missions.isPending && rows.length === 0 && (

@@ -269,7 +269,7 @@ export function ComponentsPage() {
           </Button>
         </Group>
       </Group>
-      {error && <ErrorPanel error={error} title="The catalog cannot be read" />}
+      {error && <ErrorPanel error={error} title="Could not read the component catalog" />}
       <Tabs defaultValue="configured" keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="configured">Configured</Tabs.Tab>

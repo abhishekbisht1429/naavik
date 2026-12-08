@@ -128,18 +128,18 @@ test("those running are apart from those that are not, each with its state, expe
   expand(ended, "b");
   expect(ended.getByRole("link", { name: "b" })).toBeTruthy();
   expect(ended.getByText("failed")).toBeTruthy();
-  const unknown = await section("State not known");
+  const unknown = await section("Unknown state");
   expand(unknown, "c");
   expect(unknown.getByText("not known")).toBeTruthy();
 });
 
 test("the launches show before their hosts answer: those never observed as being asked", async () => {
   await openLaunches();
-  expect(await screen.findByLabelText("Asking the hosts")).toBeTruthy();
-  const asking = await section("Asking their hosts");
+  expect(await screen.findByLabelText("Loading launch states")).toBeTruthy();
+  const asking = await section("Loading");
   for (const id of IDS) expand(asking, id);
-  expect(asking.getAllByText("asking its host…")).toHaveLength(3);
-  expect(screen.queryByRole("region", { name: "State not known" })).toBeNull();
+  expect(asking.getAllByText("Loading…")).toHaveLength(3);
+  expect(screen.queryByRole("region", { name: "Unknown state" })).toBeNull();
 });
 
 test("a launch shows its last observed state at once, with how long ago, until its host answers", async () => {
@@ -148,13 +148,13 @@ test("a launch shows its last observed state at once, with how long ago, until i
 
   const running = await section("Running or queued");
   expect(running.getByText("running")).toBeTruthy();
-  expect(running.getByText("seen 5 minutes ago")).toBeTruthy();
-  expect(running.getByLabelText("Asking its host")).toBeTruthy();
+  expect(running.getByText("updated 5 minutes ago")).toBeTruthy();
+  expect(running.getByLabelText("Loading state")).toBeTruthy();
 
   opened.answer([{ ...observed, observed_at: new Date().toISOString() }]);
-  await waitFor(() => expect(screen.queryByLabelText("Asking the hosts")).toBeNull());
-  expect(running.queryByText(/^seen /)).toBeNull();
-  expect(running.queryByLabelText("Asking its host")).toBeNull();
+  await waitFor(() => expect(screen.queryByLabelText("Loading launch states")).toBeNull());
+  expect(running.queryByText(/^updated /)).toBeNull();
+  expect(running.queryByLabelText("Loading state")).toBeNull();
 });
 
 test("a launch whose state is final is not shown as being asked", async () => {
@@ -164,9 +164,9 @@ test("a launch whose state is final is not shown as being asked", async () => {
   const notRunning = await section("Not running");
   expand(notRunning, "b");
   expect(notRunning.getByText("failed")).toBeTruthy();
-  expect(notRunning.queryByLabelText("Asking its host")).toBeNull();
-  expect(notRunning.queryByText(/^seen /)).toBeNull();
-  expect(screen.queryByLabelText("Asking the hosts")).toBeNull();
+  expect(notRunning.queryByLabelText("Loading state")).toBeNull();
+  expect(notRunning.queryByText(/^updated /)).toBeNull();
+  expect(screen.queryByLabelText("Loading launch states")).toBeNull();
 });
 
 test("a launch whose host cannot be read now keeps its last observed state, said as such", async () => {
@@ -175,9 +175,9 @@ test("a launch whose host cannot be read now keeps its last observed state, said
   await openLaunches({ listed: [observed], hosts: "answered" });
 
   const running = await section("Running or queued");
-  expect(await running.findByLabelText("Not known now")).toBeTruthy();
+  expect(await running.findByLabelText("State unavailable")).toBeTruthy();
   expect(running.getByText("running")).toBeTruthy();
-  expect(running.getByText("seen 1 hour ago")).toBeTruthy();
+  expect(running.getByText("updated 1 hour ago")).toBeTruthy();
 });
 
 test("a round of asking that failed is said, and the launches stay as last observed until the next answers", async () => {
@@ -186,17 +186,17 @@ test("a round of asking that failed is said, and the launches stay as last obser
   const running = await section("Running or queued");
 
   opened.fail("OSError: the receipts cannot be read");
-  expect(await screen.findByText(/The states cannot be asked for now: OSError: the receipts cannot be read/)).toBeTruthy();
+  expect(await screen.findByText(/Could not load launch states: OSError: the receipts cannot be read/)).toBeTruthy();
   expect(running.getByText("running")).toBeTruthy();
 
   opened.answer([observed]);
-  await waitFor(() => expect(screen.queryByText(/The states cannot be asked for now/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(/Could not load launch states/)).toBeNull());
 });
 
 test("states that cannot be asked for leave the launches", async () => {
   await openLaunches({ hosts: () => json({ code: "failed", message: "no hosts file", problems: [] }, 400) });
   expect(await screen.findByText("no hosts file")).toBeTruthy();
-  const unknown = await section("State not known");
+  const unknown = await section("Unknown state");
   expand(unknown, "a");
   expect(unknown.getByRole("link", { name: "a" })).toBeTruthy();
 });
@@ -248,12 +248,12 @@ test("the right panel groups launches by state first and then by mission", async
 
   const panel = within(await screen.findByRole("region", { name: "Launches" }));
   const running = within(await panel.findByRole("region", { name: "Running (2)" }));
-  for (const name of ["Failed (1)", "Completed (1)", "State not known (1)"]) {
+  for (const name of ["Failed (1)", "Completed (1)", "Unknown state (1)"]) {
     fireEvent.click(await panel.findByRole("button", { name, expanded: false }));
   }
   const failures = within(panel.getByRole("region", { name: "Failed (1)" }));
   const finished = within(panel.getByRole("region", { name: "Completed (1)" }));
-  const unknown = within(panel.getByRole("region", { name: "State not known (1)" }));
+  const unknown = within(panel.getByRole("region", { name: "Unknown state (1)" }));
   expect(unknown.getByRole("button", { name: /^other \(1\)/ })).toBeTruthy();
   fireEvent.click(running.getByRole("button", { name: /^demo \(2\)/ }));
   fireEvent.click(failures.getByRole("button", { name: /^demo \(1\)/ }));

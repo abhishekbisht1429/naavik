@@ -159,10 +159,15 @@ test("a mission's launches say the version of its file each ran, and whether tha
   expect(within(table).getByRole("link", { name: "sweep-new" }).getAttribute("href")).toBe("/launches/sweep-new");
 });
 
+test("a mission page goes back to its campaign", async () => {
+  renderAt(`/missions/${PATH}`, missionAnswers([]));
+  expect((await screen.findByRole("link", { name: "Back to campaign vit" })).getAttribute("href")).toBe("/campaigns/vit");
+});
+
 test("a mission never launched says so", async () => {
   renderAt(`/missions/${PATH}`, missionAnswers([]));
 
-  expect(await screen.findByText("not launched yet")).toBeTruthy();
+  expect(await screen.findByText("Not launched yet")).toBeTruthy();
 });
 
 test("two launches' files are compared, the older first", async () => {

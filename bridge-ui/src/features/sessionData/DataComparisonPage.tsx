@@ -107,7 +107,7 @@ function PairView({ a, b, pair }: { a: ExperimentRef; b: ExperimentRef; pair: [D
     return why ? [`${"AB"[index]}: ${why}`] : [];
   });
   if (failed.length > 0) return <Stack gap={2}>{failed.map((why) => <Text key={why} size="sm" c="red">{why}</Text>)}</Stack>;
-  if (!readA.value || !readB.value) return <Text size="sm" c="dimmed">reading both files…</Text>;
+  if (!readA.value || !readB.value) return <Text size="sm" c="dimmed">Loading…</Text>;
   return <ValuesCompared a={readA.value} b={readB.value} file={pair[0]} />;
 }
 

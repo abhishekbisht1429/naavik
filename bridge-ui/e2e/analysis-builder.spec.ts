@@ -22,7 +22,6 @@ test("a trained mission's checkpoint is picked and an analysis over it is drafte
   await page.goto(new URL("/launches", address).toString());
   await page.getByRole("link", { name: mission }).click();
   await page.getByRole("button", { name: "Checkpoints", exact: true }).click();
-  await page.getByRole("button", { name: "List checkpoints" }).click();
   const checkpoints = page.getByRole("table", { name: "Checkpoints" });
   await expect(checkpoints).toContainText("cpu/seeds/001", { timeout: 60_000 });
   await expect(checkpoints).toContainText("session_config.rng_seed=2");

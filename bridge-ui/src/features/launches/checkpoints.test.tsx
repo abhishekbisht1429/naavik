@@ -103,7 +103,7 @@ test("an analysis of picked checkpoints opens in the builder, each experiment na
 test("picked checkpoints that cannot be read are said, not guessed", async () => {
   for (const picks of ["nope", encodeURIComponent('{"cpu/seeds/000":[1.5]}'), encodeURIComponent("{}")]) {
     const bridge = renderAt(`/mission-files/new?from=${ANALYSIS}&analyse=${SOURCE}&picks=${picks}`, () => undefined);
-    expect(await screen.findByText("The picked checkpoints cannot be read")).toBeTruthy();
+    expect(await screen.findByText("Could not read the picked checkpoints")).toBeTruthy();
     expect(bridge.sent.some((item) => item.url.pathname === "/api/v1/mission-draft/analysis")).toBe(false);
     cleanup();
   }
@@ -185,7 +185,6 @@ async function listedGrid(analyses: (url: URL) => Response | undefined = (url) =
     return undefined;
   });
   fireEvent.click(await screen.findByRole("button", { name: "Checkpoints" }));
-  fireEvent.click(await screen.findByRole("button", { name: "List checkpoints" }));
   return { router, grid: await screen.findByRole("table", { name: "Checkpoints" }) };
 }
 
@@ -202,7 +201,7 @@ function renderWithRouter(path: string, answer: (url: URL, sent: Sent) => Respon
       </QueryClientProvider>
     </MantineProvider>,
   );
-  return { router };
+  return { router, asked: bridge.asked };
 }
 
 const box = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
@@ -310,7 +309,7 @@ test("the missions analysing a mission put their results in its checkpoint grid,
 
 test("a mission no analysis has used yet says so, and that older analyses are not found here", async () => {
   await listedGrid();
-  expect(await screen.findByText("No analysis launch analyses its checkpoints yet.")).toBeTruthy();
+  expect(await screen.findByText("No analyses of these checkpoints yet.")).toBeTruthy();
   expect(screen.getByText(/receipts were written before receipts named what they analyse/)).toBeTruthy();
 });
 
@@ -426,7 +425,7 @@ test("a mission no analysis analyses is not looked up on its host", async () => 
     asked.push(url);
     return json(NO_ANALYSES);
   });
-  await screen.findByText("No analysis launch analyses its checkpoints yet.");
+  await screen.findByText("No analyses of these checkpoints yet.");
   expect(asked.length).toBeGreaterThan(0);
   expect(asked.some((url) => url.searchParams.get("active") === "true")).toBe(false);
 });
@@ -462,9 +461,26 @@ function gridFor(path: string) {
   });
 }
 
+test("the checkpoints are read from the host only once their section opens, and again on Refresh", async () => {
+  const { asked } = gridFor(`/launches/${SOURCE}`);
+  const readings = () => asked.filter((url) => url.pathname === `/api/v1/missions/${SOURCE}/checkpoints`).length;
+  const section = await screen.findByRole("button", { name: "Checkpoints" });
+  expect(readings()).toBe(0);
+
+  fireEvent.click(section);
+  await screen.findByRole("table", { name: "Checkpoints" });
+  expect(readings()).toBe(1);
+
+  fireEvent.click(section);
+  fireEvent.click(section);
+  expect(readings()).toBe(1);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(readings()).toBe(2));
+});
+
 test("opened to analyse one experiment, the grid is listed at once with its newest checkpoint picked", async () => {
   gridFor(`/launches/${SOURCE}?analyseExperiment=lr1/s1`);
-  await screen.findByRole("table", { name: "Checkpoints" });                   // no List checkpoints click
+  await screen.findByRole("table", { name: "Checkpoints" });                   // listed as the section opens
   fireEvent.click(screen.getByRole("combobox", { name: "Analyse with the session file" }));
   fireEvent.click(await screen.findByRole("option", { name: ANALYSIS, hidden: true }));
   const analyse = await screen.findByRole("link", { name: "Analyse picked (1)" });

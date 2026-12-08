@@ -198,8 +198,8 @@ test("an experiment whose session has not started waits for it", async () => {
         ? json({ code: "not_found", message: "probes/frozen/001 has not started a session on cluster yet", problems: [] }, 404)
         : undefined,
   );
-  expect(await screen.findByText("Waiting for its session to start")).toBeTruthy();
-  expect(screen.getByText(/has not started a session on cluster yet\. Asked again every 10 s\./)).toBeTruthy();
+  expect(await screen.findByText("Waiting for the session to start")).toBeTruthy();
+  expect(screen.getByText(/has not started a session on cluster yet\. Retrying every 10 s\./)).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
   expect(await screen.findByText("No run log yet.")).toBeTruthy();
 });
@@ -223,9 +223,9 @@ test("an experiment that ended before its session started explains why and links
       ? json({ code: "not_found", message: "not there", problems: [] }, 404)
       : undefined;
   });
-  expect(await screen.findByText("It ended before its session started")).toBeTruthy();
+  expect(await screen.findByText("Ended before the session started")).toBeTruthy();
   expect(screen.getByText(/^not started: setup failed \(conda create exited 1\)/)).toBeTruthy();
-  expect(screen.queryByText("Waiting for its session to start")).toBeNull();
+  expect(screen.queryByText("Waiting for the session to start")).toBeNull();
   expect(screen.getByRole("tab", { name: "Logs", selected: true })).toBeTruthy();
   expect(screen.getByRole("link", { name: "View setup log" }).getAttribute("href")).toBe("/launches/sweep-1?setup=setup");
   expect(asked.some((path) => path.endsWith("/output"))).toBe(false);
@@ -430,4 +430,7 @@ test.each([
   expect(link?.getAttribute("href") ?? null).toBe(words === "of mission" ? `/missions/${file}` : null);
   // A generated one says so.
   expect(screen.queryByText("generated") !== null).toBe(file.includes("/sessions/"));
+  // Back to its mission page, or to every launch when its file is gone.
+  const back = await screen.findByRole("link", { name: /^Back to / });
+  await waitFor(() => expect(back.getAttribute("href")).toBe(words === "of mission" ? `/missions/${file}` : "/launches"));
 });

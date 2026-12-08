@@ -73,7 +73,7 @@ export function ExperimentRuns({
               columns={columns(mission, picked, (run) => setPicked((current) => pick(current, run)))}
               rowKey={(run) => run.run_id}
               label="Run records"
-              empty="no run recorded"
+              empty="No runs recorded"
             />
             {mine.length > 1 && (
               <Group>

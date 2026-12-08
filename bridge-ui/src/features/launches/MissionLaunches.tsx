@@ -42,10 +42,10 @@ function RanFile({ file, launch }: { file: Model<"MissionFileContent">; launch: 
       {file.generated_mission_file !== null && file.generated_mission_file !== undefined ? (
         <Code block aria-label={`The file ${launch} ran`}>{file.generated_mission_file}</Code>
       ) : (
-        <Text size="sm" c="dimmed">This launch did not keep the mission file it generated (it is older than that); the session file it was generated from is below.</Text>
+        <Text size="sm" c="dimmed">This launch is older than saved generated mission files; its source session file is below.</Text>
       )}
       <details open={file.generated_mission_file === null || file.generated_mission_file === undefined}>
-        <summary>The session file it was generated from, as it was then: <Code>{file.generated_from}</Code></summary>
+        <summary>Source session file, as launched: <Code>{file.generated_from}</Code></summary>
         {unread || <Code block aria-label={`The session file ${launch} generated it from`}>{file.text}</Code>}
       </details>
     </Stack>
@@ -131,8 +131,8 @@ export function MissionLaunches({ file, currentVersion }: { file: string; curren
   return (
     <Stack gap="sm">
       <ObservationProblem problem={observation.problem} />
-      {launches.isPending ? <Text size="sm" c="dimmed">reading its launches…</Text> : rows.length === 0 ? (
-        <Text size="sm" c="dimmed">not launched yet</Text>
+      {launches.isPending ? <Text size="sm" c="dimmed">Loading…</Text> : rows.length === 0 ? (
+        <Text size="sm" c="dimmed">Not launched yet</Text>
       ) : (
         <DataTable rows={rows} columns={columns} rowKey={(launch) => launch.mission} label="Launches" />
       )}
@@ -146,7 +146,7 @@ export function MissionLaunches({ file, currentVersion }: { file: string; curren
       )}
       {rows.length > 0 && (
         <Group gap="xs" aria-label="Compare files">
-          {picked.length === 0 && <Text size="sm" c="dimmed">Pick a launch to see its file or compare it with the file now; two to compare theirs.</Text>}
+          {picked.length === 0 && <Text size="sm" c="dimmed">Pick one launch to view or compare its file, or two to compare them.</Text>}
           {picked.length === 1 && (
             <>
               <Button size="xs" variant="light" onClick={() => setComparison({ left: picked[0]!, right: null })}>Compare with the file now</Button>

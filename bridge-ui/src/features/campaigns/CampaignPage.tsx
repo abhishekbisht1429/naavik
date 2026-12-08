@@ -9,7 +9,7 @@ import { useState } from "react";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { AnchorLink, NavLinkLink } from "../../ui/links";
+import { NavLinkLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { LoadOlder, useRecent } from "../../ui/recent";
 import { useFileTimes } from "../configs/fileTimes";
@@ -138,16 +138,11 @@ export function CampaignPage({ name }: { name: string }) {
     <Loading query={campaign}>
       {(data) => (
         <Stack>
-          <Group justify="space-between" align="baseline">
-            <Group gap="sm" align="baseline">
-              <Title order={3}>{data.name}</Title>
-              <Text size="sm" c="dimmed" ff="monospace">
-                {data.folder}
-              </Text>
-            </Group>
-            <AnchorLink to="/campaigns" size="sm">
-              all campaigns
-            </AnchorLink>
+          <Group gap="sm" align="baseline">
+            <Title order={3}>{data.name}</Title>
+            <Text size="sm" c="dimmed" ff="monospace">
+              {data.folder}
+            </Text>
           </Group>
           {data.problem ? (
             <Text c="red" size="sm">

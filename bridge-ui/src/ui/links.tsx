@@ -15,6 +15,8 @@ import {
 import { createLink, type LinkComponent } from "@tanstack/react-router";
 import type { AnchorHTMLAttributes, Ref } from "react";
 
+import { ActionGlyph } from "./actionIcons";
+
 type Native = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "color" | "style">;
 
 function MantineAnchor(props: AnchorProps & Native & { ref?: Ref<HTMLAnchorElement> }) {
@@ -40,3 +42,8 @@ export const ButtonLink: LinkComponent<typeof MantineButton> = (props) => <Linke
 export const NavLinkLink: LinkComponent<typeof MantineNavLink> = (props) => <LinkedNavLink {...props} />;
 /** An icon as a link: give it an `aria-label`, also shown on hover. */
 export const ActionIconLink: LinkComponent<typeof MantineActionIcon> = (props) => <LinkedActionIcon {...props} />;
+/** A link up to the page this one belongs to (a mission's campaign, an experiment's launch, ...),
+ * above the page's title: give it what it goes back to ("Back to campaign vit"). */
+export const BackLink: LinkComponent<typeof MantineButton> = (props) => (
+  <LinkedButton variant="subtle" size="compact-xs" w="fit-content" leftSection={<ActionGlyph action="back" />} {...props} />
+);

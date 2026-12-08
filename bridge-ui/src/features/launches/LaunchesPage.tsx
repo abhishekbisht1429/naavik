@@ -89,7 +89,7 @@ export function LaunchesPage({ filters, onFilters }: { filters: LaunchFilters; o
         />
       </Group>
       {first && first.unreachable_hosts.length > 0 && (
-        <Alert color="yellow" title="Some hosts could not be read">
+        <Alert color="yellow" title="Could not read some hosts">
           {first.unreachable_hosts.map((host) => (
             <Text key={host.name} size="sm">
               <b>{host.name}</b>: {host.reason}

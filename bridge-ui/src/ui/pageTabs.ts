@@ -60,19 +60,23 @@ function tabAt(state: PageTabState, href: string): PageTab | undefined {
 
 /** A link to `href` followed from the active tab: whether its page shows in
  * that tab, or in one of its own (so that what the tab holds stays). In
- * that tab when only the search or hash differs, or the page is of the same
- * kind and the tab has no unsaved changes; a page already open shows in its
- * tab. `kindOf` says a page's kind of view. */
+ * that tab when only the search or hash differs, or, the tab having no
+ * unsaved changes, the link is in its page (`inPage`, as a browser follows
+ * one) or its page is of the same kind. A link from outside the page (the
+ * top bar, a tool window) to a page already open shows its tab. `kindOf`
+ * says a page's kind of view. */
 export function followed(
   state: PageTabState,
   href: string,
   {
     kindOf,
     unsaved,
-  }: { kindOf: (href: string) => string | undefined; unsaved: boolean },
+    inPage = false,
+  }: { kindOf: (href: string) => string | undefined; unsaved: boolean; inPage?: boolean },
 ): PageTabState {
   const from = activeTab(state);
   if (pathOf(from.href) === pathOf(href)) return navigated(state, from.id, href);
+  if (inPage && !unsaved) return navigated(state, from.id, href);
   const open = tabAt(state, href);
   if (open) return activated(state, open.id);
   return !unsaved && kindOf(from.href) === kindOf(href)

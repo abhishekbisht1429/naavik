@@ -72,7 +72,7 @@ function GpuHours({ mission }: { mission: string }) {
                 Runs an earlier naavik recorded are in the host's own registry until <code>naavik runs sync</code> brings them; until then they are not counted.
               </Alert>
             )}
-            <DataTable rows={data.runs} columns={runColumns(mission)} rowKey={(row) => row.run_id} label="GPU time" empty="no run of it recorded here" />
+            <DataTable rows={data.runs} columns={runColumns(mission)} rowKey={(row) => row.run_id} label="GPU time" empty="No runs recorded here" />
           </Stack>
         );
       }}

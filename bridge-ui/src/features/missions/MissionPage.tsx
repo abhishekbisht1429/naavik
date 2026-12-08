@@ -10,7 +10,7 @@ import { useDomain, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { DataTable } from "../../ui/DataTable";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { AnchorLink, ButtonLink } from "../../ui/links";
+import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { campaignOf } from "../campaigns/campaigns";
 import { MissionLaunches } from "../launches/MissionLaunches";
@@ -90,7 +90,7 @@ function MissionSummary({ mission }: { mission: Mission }) {
       <Stack gap="xs" aria-label="Jobs">
         <Heading order={5} title="Jobs" note="The jobs under this mission."
           more="A job is experiments that share their resources and run as one scheduler job; each of its recipes says which experiments to make." />
-        {jobs.length === 0 ? <Text size="sm" c="dimmed">It has no jobs yet, so a launch makes nothing.</Text> : (
+        {jobs.length === 0 ? <Text size="sm" c="dimmed">No jobs yet: launching does nothing.</Text> : (
           <Text size="sm" aria-label="Experiments in all">
             {total === null ? `Experiments in ${plural(jobs.length, "job")}: how many depends on the checkpoints analysed.`
               : `${plural(total, "experiment")} in ${plural(jobs.length, "job")}.`}
@@ -194,7 +194,7 @@ function LaunchIt({ path, mission }: { path: string; mission: Mission }) {
       {jobs.length > 1 && (
         <Text size="sm" aria-label="What Launch makes">
           {groupsText(groups)}
-          {split && <Text span size="sm" c="dimmed"> Each is a launch of its own, previewed and launched by itself.</Text>}
+          {split && <Text span size="sm" c="dimmed"> Each is launched separately.</Text>}
         </Text>
       )}
       {split && <Group gap="xs">{previewButton}</Group>}
@@ -228,7 +228,7 @@ function HostLaunch({ path, mission, group, split, asked, codeFrom, previewButto
     <OperationAction kind="launch" variant="filled" size="xs"
       label={split ? `Launch ${group.jobs.join(", ")} on ${where}` : "Launch"}
       request={{ mission_file: path, host: group.host, ...(split ? { jobs: group.jobs } : {}), ...(codeFrom ? { code_from: codeFrom } : {}) }}
-      disabled={!ready} disabledReason={asked ? (preview.isFetching ? "Previewing it" : "Its preview has problems") : "Preview it first"} />
+      disabled={!ready} disabledReason={asked ? (preview.isFetching ? "Previewing…" : "Preview has problems") : "Preview first"} />
   );
   return (
     <Stack gap="xs" aria-label={split ? `Launch on ${where}` : undefined}>
@@ -243,7 +243,7 @@ function HostLaunch({ path, mission, group, split, asked, codeFrom, previewButto
         <Group gap="xs">{previewButton}{launch}</Group>
       )}
       {asked && preview.isFetching && !preview.data && <Text size="sm" c="dimmed">Previewing…</Text>}
-      {asked && preview.error && <ErrorPanel error={preview.error} title="It cannot be previewed" />}
+      {asked && preview.error && <ErrorPanel error={preview.error} title="Preview failed" />}
       {asked && preview.data && !preview.isPlaceholderData && (
         <Stack gap="xs" aria-label={split ? `Launch preview on ${where}` : "Launch preview"}>
           <Text size="sm">
@@ -267,12 +267,12 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
   const generatedFrom = file.generated_from ?? null;
   return (
     <Stack>
-      <Group justify="space-between" align="baseline">
-        <Group gap="sm" align="baseline">
-          <Title order={3}>Mission · <Code fz="inherit">{name}</Code></Title>
-          {generatedFrom && <GeneratedBadge />}
-        </Group>
-        <AnchorLink to="/missions" size="sm">All missions</AnchorLink>
+      {campaign
+        ? <BackLink to="/campaigns/$campaign" params={{ campaign: campaign.name }}>Back to campaign {campaign.name}</BackLink>
+        : <BackLink to="/missions">Back to missions</BackLink>}
+      <Group gap="sm" align="baseline">
+        <Title order={3}>Mission · <Code fz="inherit">{name}</Code></Title>
+        {generatedFrom && <GeneratedBadge />}
       </Group>
       <Text size="sm" c="dimmed">
         <Code>{file.path}</Code>
@@ -335,7 +335,7 @@ function LaunchGenerated({ session }: { session: string }) {
       {(data) => (
         <Group gap="sm">
           <LaunchSession edit={{ base_file: data.path, sources: data.sources.map(({ path, sha256 }) => ({ path, sha256 })), overrides: [] }} />
-          <Text size="sm" c="dimmed">asks the host, GPUs, time limit and code, then shows what it would do</Text>
+          <Text size="sm" c="dimmed">choose host, GPUs, time limit and code, then preview</Text>
         </Group>
       )}
     </Loading>

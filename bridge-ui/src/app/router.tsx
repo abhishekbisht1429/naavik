@@ -231,7 +231,7 @@ const dataComparison = createRoute({
   component: function DataComparison() {
     const { a, b } = dataComparison.useSearch();
     return (
-      <Suspense fallback={<Text size="sm" c="dimmed">loading the charts…</Text>}>
+      <Suspense fallback={<Text size="sm" c="dimmed">Loading…</Text>}>
         <DataComparisonPage a={a} b={b} />
       </Suspense>
     );

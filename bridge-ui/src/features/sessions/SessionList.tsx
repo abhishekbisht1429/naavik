@@ -81,7 +81,7 @@ export function NewSession({ campaign, types, sessionType, onClose }: {
         <TextInput label="Sessions directory" value={sessionsDir} onChange={(event) => setSessionsDir(event.currentTarget.value)} />
         <NumberInput label="Random seed" value={seed} onChange={setSeed} allowDecimal={false} />
       </Group>
-      {described.error && <ErrorPanel error={described.error} title="What a session_config holds cannot be read" />}
+      {described.error && <ErrorPanel error={described.error} title="Could not read session_config fields" />}
       {unit !== null && (
         <Input.Wrapper label="Length" description="how long it runs: exactly one of these" required>
           <Group gap="sm" mt={4} wrap="nowrap" align="flex-end">
@@ -92,7 +92,7 @@ export function NewSession({ campaign, types, sessionType, onClose }: {
           </Group>
         </Input.Wrapper>
       )}
-      {create.error && <ErrorPanel error={create.error} title="The session was not written" />}
+      {create.error && <ErrorPanel error={create.error} title="Session not created" />}
       <Group justify="flex-end">
         <Button variant="default" onClick={onClose}>
           Cancel

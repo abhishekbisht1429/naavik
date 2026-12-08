@@ -197,7 +197,7 @@ export function HostPage({ host }: { host: string }) {
               {data.scheduler} scheduler{data.gpus !== null ? `; experiments may use ${poolText(data)}` : ""}
             </Text>
             {data.gpu_problem && (
-              <Alert color="yellow" title="Its GPUs cannot be read">
+              <Alert color="yellow" title="Could not read GPUs">
                 {data.gpu_problem}
               </Alert>
             )}

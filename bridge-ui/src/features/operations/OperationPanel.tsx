@@ -209,7 +209,7 @@ function Question({ operation, asked }: { operation: string; asked: Asked }) {
             </Button>
           ))}
         </Group>
-        {answer.error && <ErrorPanel error={answer.error} title="The answer was not taken" />}
+        {answer.error && <ErrorPanel error={answer.error} title="Answer not accepted" />}
       </Stack>
     </Alert>
   );
@@ -258,7 +258,7 @@ export function OperationLive({ operation, title, showLog = true }: {
           </Button>
         </Group>
       )}
-      {cancel.error && <ErrorPanel error={cancel.error} title="It could not be cancelled" />}
+      {cancel.error && <ErrorPanel error={cancel.error} title="Could not cancel" />}
     </Stack>
   );
 }
@@ -343,7 +343,7 @@ export function OperationPanel({ operation, onSucceeded }: {
           <Title order={5}>{isLaunch ? "Launch plan" : "Operation plan"}</Title>
           <OperationPlan summary={data.summary} />
           {onMissionPage ? (
-            <Text size="sm" c="dimmed">Its launch log, how far its uploads are and Cancel are on its launch’s page.</Text>
+            <Text size="sm" c="dimmed">Launch log, upload progress and Cancel are on the launch page.</Text>
           ) : (
             <>
               <Title order={5}>{logTitle}</Title>

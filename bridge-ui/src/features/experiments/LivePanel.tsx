@@ -8,6 +8,13 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { valueText } from "../../ui/format";
 import { type Live, progressTone } from "./live";
 
+/** A finished run's title, by the run registry's status. */
+const RUN_FINISHED: Record<string, string> = {
+  ok: "Run finished successfully",
+  failed: "Run failed",
+  interrupted: "Run interrupted",
+};
+
 function Figure({ label, value }: { label: string; value: string }) {
   return (
     <Paper withBorder p="xs">
@@ -38,27 +45,27 @@ export function LivePanel({
   if (live.error?.code === "not_found" && succeeded) {
     return (
       <Text size="sm" c="dimmed">
-        its session recorded no events
+        No session events recorded
       </Text>
     );
   }
   if (live.error?.code === "not_found" && ended !== null) {
     return (
-      <Alert color="red" title="It ended before its session started">
+      <Alert color="red" title="Ended before the session started">
         <Text size="sm">{ended}</Text>
       </Alert>
     );
   }
   if (live.error?.code === "not_found") {
     return (
-      <Alert color="gray" title="Waiting for its session to start" icon={<Loader size="xs" />}>
+      <Alert color="gray" title="Waiting for the session to start" icon={<Loader size="xs" />}>
         <Text size="sm">
-          {live.error.message}. Asked again every {retrySeconds} s.
+          {live.error.message}. Retrying every {retrySeconds} s.
         </Text>
       </Alert>
     );
   }
-  if (live.error) return <ErrorPanel error={live.error} title="Its session's events could not be read" />;
+  if (live.error) return <ErrorPanel error={live.error} title="Could not read session events" />;
   const { progress, maxIterations, metrics, stopping, finished } = live.state;
   const latest = metrics.at(-1);
   const share = progress && maxIterations ? Math.min(100, (100 * progress.iteration) / maxIterations) : null;
@@ -70,11 +77,11 @@ export function LivePanel({
         </Text>
       )}
       {finished && (
-        <Alert color={finished.status === "ok" ? "green" : "red"} title={`Its run finished: ${finished.status}`}>
+        <Alert color={finished.status === "ok" ? "green" : "red"} title={RUN_FINISHED[finished.status] ?? `Run ended: ${finished.status}`}>
           {finished.error}
         </Alert>
       )}
-      {stopping && <Alert color="orange" title={`Its run is stopping: ${stopping.replace(/_/g, " ")}`} />}
+      {stopping && <Alert color="orange" title={`Run stopping: ${stopping.replace(/_/g, " ")}`} />}
       <Group gap="xs">
         <Text size="sm">
           {progress

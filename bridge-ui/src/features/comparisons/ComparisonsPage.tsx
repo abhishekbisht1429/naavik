@@ -90,7 +90,7 @@ function Experiments({ mission, search, onSearch }: { mission: string } & Search
     <MultiSelect
       label={`Experiments of ${mission}`}
       placeholder={mine.length ? undefined : "all of them"}
-      error={status.error ? `its experiments could not be read: ${status.error.message}` : undefined}
+      error={status.error ? `Could not read experiments: ${status.error.message}` : undefined}
       data={names}
       value={mine}
       onChange={(picked) =>

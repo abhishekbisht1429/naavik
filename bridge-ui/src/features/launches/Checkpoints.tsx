@@ -1,5 +1,5 @@
-/** A mission's checkpoints, read where it ran when asked (`naavik
- * checkpoints`), as a grid: a row per training iteration, a column per
+/** A mission's checkpoints, read where it ran once they are first shown
+ * (`naavik checkpoints`), as a grid: a row per training iteration, a column per
  * experiment (with what it varied), grouped by one varied setting when the
  * sweep varies several. Checkpoints are picked one by one, or a whole row,
  * column or group at once, and **Analyse picked** opens the sweep builder
@@ -8,7 +8,7 @@
  * analysing it so far put their results in the grid (`AnalysisResults`). */
 
 import { Button, Checkbox, Code, Group, Select, Stack, Switch, Table, Text } from "@mantine/core";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
 import { ago } from "../../ui/format";
@@ -239,22 +239,28 @@ function Listing({ listed, host, analyseExperiment }: { listed: Listed; host: st
 
 /** `host`: the hosts file's host the mission was launched with, for the
  * analysis to run on first. */
-/** `analyseExperiment`: listed at once, with that experiment's newest checkpoint picked. */
-export function LaunchCheckpoints({ mission, host, analyseExperiment }: {
-  mission: string; host: string | null; analyseExperiment?: string;
+/** `shown`: whether they are in view. Listing them reads the host, so it waits until they first are,
+ * and keeps what it read after they are hidden. `analyseExperiment`: that experiment's newest
+ * checkpoint picked. */
+export function LaunchCheckpoints({ mission, host, shown, analyseExperiment }: {
+  mission: string; host: string | null; shown: boolean; analyseExperiment?: string;
 }) {
-  const [asked, setAsked] = useState(analyseExperiment !== undefined);
+  const [asked, setAsked] = useState(shown);
+  useEffect(() => {
+    if (shown) setAsked(true);
+  }, [shown]);
   const [fetchedCopy, setFetchedCopy] = useState(false);
   const listed = useDomain(
     "/api/v1/missions/{mission}/checkpoints",
     { params: { path: { mission }, query: { fetched_copy: fetchedCopy } } },
-    { enabled: asked, refetchOnWindowFocus: false },
+    // Read again only on Refresh: not as the section is opened again, nor as the window is focused.
+    { enabled: asked, refetchOnMount: false, refetchOnWindowFocus: false },
   );
   return (
     <Stack gap="xs">
       <Group>
-        <Button size="xs" variant="light" onClick={() => (asked ? void listed.refetch() : setAsked(true))} loading={listed.isFetching}>
-          {asked ? "List again" : "List checkpoints"}
+        <Button size="xs" variant="light" onClick={() => void listed.refetch()} loading={listed.isFetching} disabled={!asked}>
+          Refresh
         </Button>
         <Switch
           size="xs"

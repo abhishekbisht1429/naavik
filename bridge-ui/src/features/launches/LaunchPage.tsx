@@ -14,7 +14,7 @@ import { DataTable, columnsOf } from "../../ui/DataTable";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { Loading } from "../../ui/Loading";
 import { ago } from "../../ui/format";
-import { AnchorLink, ButtonLink } from "../../ui/links";
+import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { comparisonSearch } from "../comparisons/search";
 import { AnnotationBar, StarToggle, TagBadges } from "../annotations/Annotations";
 import { LaunchChain } from "./Chain";
@@ -86,13 +86,21 @@ function ExperimentDetail({ detail }: { detail: string }) {
 
 /** The mission a launch is of: its mission file, linked; a session file launched by itself, or a file no
  * longer in the repository, named only. */
-function LaunchedFrom({ file, version }: { file: string | null; version: string | null }) {
+/** The mission file a launch was made from, as the repository has it now: whether it is still a
+ * mission file (or a session file launched by itself: `generated`) or is gone. */
+function useLaunchedFile(file: string | null) {
   const missionFiles = useDomain("/api/v1/mission-files", {}, { enabled: file !== null });
+  const generated = file !== null && (missionFiles.data?.generated_mission_files.includes(file) ?? false);
+  const there = file !== null && (generated || (missionFiles.data?.items.includes(file) ?? false));
+  return { there, generated };
+}
+
+function LaunchedFrom({ file, version }: { file: string | null; version: string | null }) {
+  const { there, generated } = useLaunchedFile(file);
   if (file === null) return null;
   // The version of the file it ran: the ID Git gives its content, shortened as Git shortens it.
   const ran = version && <Text span size="sm" c="dimmed"> · mission file version <Code fz="sm" title={version}>{version.slice(0, 7)}</Code></Text>;
-  const generated = missionFiles.data?.generated_mission_files.includes(file) ?? false;
-  if (missionFiles.data?.items.includes(file) || generated) {
+  if (there) {
     return (
       <Group gap={6}>
         <Text size="sm">
@@ -103,6 +111,14 @@ function LaunchedFrom({ file, version }: { file: string | null; version: string 
     );
   }
   return <Text size="sm" c="dimmed">launched from <Code fz="sm">{file}</Code>{ran}</Text>;
+}
+
+/** Back to the mission file a launch was made from, or (none recorded, or gone) to every launch. */
+function LaunchBack({ file }: { file: string | null }) {
+  const { there } = useLaunchedFile(file);
+  return file && there
+    ? <BackLink to="/missions/$" params={{ _splat: file }}>Back to mission {file.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}</BackLink>
+    : <BackLink to="/launches">Back to launches</BackLink>;
 }
 
 function MissionSection({ title, children }: { title: string; children: ReactNode }) {
@@ -209,6 +225,11 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
 }) {
   const content = useRef<HTMLDivElement>(null);
   const [annotations, setAnnotations] = useState(false);
+  // The sections open: an experiment to analyse opens Checkpoints.
+  const [sections, setSections] = useState<string[]>(analyseExperiment ? ["Checkpoints"] : []);
+  useEffect(() => {
+    if (analyseExperiment) setSections((open) => (open.includes("Checkpoints") ? open : [...open, "Checkpoints"]));
+  }, [analyseExperiment]);
   const phases = launchPhases(data);
   const active = launching(data.mission) || [...data.steps, ...data.experiments].some(isActive);
   const goTo = (phase: Phase) => {
@@ -235,6 +256,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   return (
     <Stack ref={content}>
       <Stack gap="xs">
+        <LaunchBack file={data.mission.launched_file ?? null} />
         <Group gap="sm" align="baseline">
           <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {data.mission.mission}</Title>
           <StateBadge state={data.mission.state ?? data.mission.status} />
@@ -298,10 +320,11 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
         <LaunchRunEvents mission={mission} />
         {data.experiments.some(hasExperimentError) && <LaunchFailures mission={mission} />}
       </MissionPhase>
-      <Accordion multiple variant="separated" transitionDuration={0} defaultValue={analyseExperiment ? ["Checkpoints"] : []}>
+      <Accordion multiple variant="separated" transitionDuration={0} value={sections} onChange={setSections}>
         <MissionSection title="Usage"><LaunchUsage mission={mission} /></MissionSection>
         <MissionSection title="Checkpoints">
-          <LaunchCheckpoints mission={mission} host={data.mission.launched_with_host} analyseExperiment={analyseExperiment} />
+          <LaunchCheckpoints mission={mission} host={data.mission.launched_with_host} shown={sections.includes("Checkpoints")}
+            analyseExperiment={analyseExperiment} />
         </MissionSection>
         <MissionSection title="Action history"><OperationsTable mission={mission} /></MissionSection>
         <LaunchChain mission={mission} />
@@ -343,13 +366,14 @@ export function LaunchPage({ mission, openSetup, analyseExperiment }: { mission:
   }
   return (
     <Stack>
+      <LaunchBack file={null} />
       <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {mission}</Title>
       {status.error
-        ? <ErrorPanel error={status.error} title="Its status on the host could not be read" />
+        ? <ErrorPanel error={status.error} title="Could not read status from the host" />
         : (
           <Group gap="xs">
             <Loader size="xs" />
-            <Text size="sm" c="dimmed">reading its status on the host…</Text>
+            <Text size="sm" c="dimmed">Loading status…</Text>
           </Group>
         )}
       <MissionPhase phase="launch" status={READING_THE_HOST}>
