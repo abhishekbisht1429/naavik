@@ -23,10 +23,27 @@ export const NO_CHOICES: KeptLaunchChoices = { host: null, gpus: null, walltime:
 const keyOf = (repository: string) => `naavik.launchChoices.v1:${repository}`;
 const missionKey = (repository: string, mission: string) => `naavik.missionLaunchChoices.v1:${JSON.stringify([repository, mission])}`;
 
-export type MissionLaunchChoices = Pick<LaunchChoices, "host" | "code_from">;
+export type MissionLaunchChoices = Pick<LaunchChoices, "host" | "code_from"> & {
+  /** A host per job that does not run on `host` (job -> host); none: every job on `host`. */
+  job_hosts?: Record<string, string>;
+};
 
 export function readMissionChoices(repository: string, mission: string): MissionLaunchChoices | null {
-  return readStoredChoices(missionKey(repository, mission), localStorage);
+  const key = missionKey(repository, mission);
+  const kept = readStoredChoices(key, localStorage);
+  if (!kept) return null;
+  return { host: kept.host, code_from: kept.code_from, job_hosts: storedJobHosts(key) };
+}
+
+/** The job hosts kept under `key`: each a job and a host name; any other dropped. */
+function storedJobHosts(key: string): Record<string, string> {
+  try {
+    const found = (JSON.parse(localStorage.getItem(key) ?? "null") as { job_hosts?: unknown } | null)?.job_hosts;
+    if (!found || typeof found !== "object") return {};
+    return Object.fromEntries(Object.entries(found).filter(([, host]) => typeof host === "string" && host !== ""));
+  } catch {
+    return {};
+  }
 }
 
 export function keepMissionChoices(repository: string, mission: string, choices: MissionLaunchChoices | null): void {

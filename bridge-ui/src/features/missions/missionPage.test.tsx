@@ -50,12 +50,14 @@ const LAUNCHES = [
 
 type Answer = (url: URL, sent: Sent) => Response | undefined;
 
-/** The mission page's own requests answered; `more` answers the rest. */
-function missionAnswers(launches: Model<"Mission">[], more: Answer = () => undefined): Answer {
+const HOST = (name: string) => ({ name, transport: "ssh", scheduler: "slurm", problem: null });
+
+/** The mission page's own requests answered (its file `file`, the hosts `hosts`); `more` answers the rest. */
+function missionAnswers(launches: Model<"Mission">[], more: Answer = () => undefined, file = FILE, hosts = ["cluster"]): Answer {
   return (url, sent) => {
-    if (url.pathname === `/api/v1/mission-files/${PATH}`) return json(FILE);
+    if (url.pathname === `/api/v1/mission-files/${PATH}`) return json(file);
     if (url.pathname === "/api/v1/campaigns") return json(CAMPAIGNS);
-    if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [{ name: "cluster", transport: "ssh", scheduler: "slurm", problem: null }] });
+    if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: hosts.map(HOST) });
     if (url.pathname === "/api/v1/missions" && url.searchParams.get("launched_file") === PATH) {
       return json({ items: launches, next_cursor: null, unreachable_hosts: [] });
     }
@@ -158,7 +160,7 @@ test("one launch's file is compared with the file now, or shown as it ran it", a
 
   fireEvent.click(await screen.findByRole("checkbox", { name: "Pick sweep-new" }));
   fireEvent.click(screen.getByRole("button", { name: "Compare with the file now" }));
-  expect(await screen.findByText("sweep-new and the file now are the same version of the file.")).toBeTruthy();
+  expect(await screen.findByText("sweep-new and the file now are the same mission file version.")).toBeTruthy();
   const asked = bridge.asked.find((url) => url.pathname.endsWith("/mission-file/difference"))!;
   expect(asked.searchParams.has("compared_with")).toBe(false);
 
@@ -194,6 +196,72 @@ test("a mission is launched from its page once a preview has no problem", async 
   expect(launchButton().disabled).toBe(true);           // a preview is of the choices it was asked with
   fireEvent.click(launchIt.getByRole("button", { name: "Preview launch" }));
   await waitFor(() => expect(launchButton().disabled).toBe(false));
+});
+
+/** Pick `option` in the select `select`, among its own options (each select's stay in the page). */
+async function choose(select: HTMLElement, option: string): Promise<void> {
+  fireEvent.click(select);
+  await waitFor(() => expect(select.getAttribute("aria-controls")).toBeTruthy());
+  const list = document.getElementById(select.getAttribute("aria-controls")!)!;
+  fireEvent.click(await within(list).findByRole("option", { name: option, hidden: true }));
+}
+
+test("a job given another host is launched there, by itself, the other jobs together on the launch host", async () => {
+  const twoJobs = { ...MISSION, after: [], jobs: { train: { recipes: [{ name: "lr" }] }, eval: { recipes: [{ name: "probe" }] } } };
+  const bridge = renderAt(`/missions/${PATH}`, missionAnswers([], (url) => {
+    if (url.pathname === "/api/v1/mission-files/preview") {
+      return json({ warnings: [], experiments: [], problems: [], code_from: "commit", snapshot: null, data_migration: null });
+    }
+    return undefined;
+  }, { ...FILE, mission: twoJobs }, ["cluster", "workstation"]));
+
+  const launchIt = within(await screen.findByRole("region", { name: "Launch it" }));
+  const plan = () => launchIt.getByLabelText("What Launch makes").textContent;
+  expect(plan()).toContain("One launch on the default host.");
+  await choose(launchIt.getByRole("combobox", { name: "Launch host" }), "cluster");
+  await waitFor(() => expect(plan()).toContain("One launch on cluster."));
+  expect(launchIt.getByText("Hosts per job (all on cluster)")).toBeTruthy();
+
+  await choose(launchIt.getByRole("combobox", { name: "Host for job eval" }), "workstation");
+  await waitFor(() => expect(plan()).toContain("2 launches: train on cluster; eval on workstation."));
+  expect(launchIt.getByText("Hosts per job (split across 2 hosts)")).toBeTruthy();
+  const onCluster = () => launchIt.getByRole("button", { name: "Launch train on cluster" }) as HTMLButtonElement;
+  const onWorkstation = () => launchIt.getByRole("button", { name: "Launch eval on workstation" }) as HTMLButtonElement;
+  expect(onCluster().disabled).toBe(true);
+  expect(launchIt.queryByRole("button", { name: "Launch" })).toBeNull();
+
+  // Each host's jobs are previewed and launched by themselves.
+  fireEvent.click(launchIt.getByRole("button", { name: "Preview launch" }));
+  await waitFor(() => expect(onCluster().disabled).toBe(false));
+  await waitFor(() => expect(onWorkstation().disabled).toBe(false));
+  const previewed = bridge.sent.filter((item) => item.url.pathname === "/api/v1/mission-files/preview")
+    .map((item) => item.body as { host: string; jobs?: string[] });
+  expect(previewed.map(({ host, jobs }) => [host, jobs])).toEqual(expect.arrayContaining([["cluster", ["train"]], ["workstation", ["eval"]]]));
+  fireEvent.click(onWorkstation());
+  await waitFor(() => expect(bridge.sent.find((item) => item.url.pathname === "/api/v1/operations/launch/prepare")?.body)
+    .toEqual({ mission_file: PATH, host: "workstation", jobs: ["eval"] }));
+
+  // Given back the launch host, it is launched with the others again.
+  await choose(launchIt.getByRole("combobox", { name: "Host for job eval" }), "workstation");
+  await waitFor(() => expect(plan()).toContain("One launch on cluster."));
+});
+
+test("remembered choices keep each job's host for the next visit", async () => {
+  localStorage.clear();
+  const twoJobs = { ...MISSION, after: [], jobs: { train: { recipes: [{ name: "lr" }] }, eval: { recipes: [{ name: "probe" }] } } };
+  const answers = missionAnswers([], () => undefined, { ...FILE, mission: twoJobs }, ["cluster", "workstation"]);
+  renderAt(`/missions/${PATH}`, answers);
+  let launchIt = within(await screen.findByRole("region", { name: "Launch it" }));
+  fireEvent.click(launchIt.getByLabelText("Remember these choices"));
+  await choose(launchIt.getByRole("combobox", { name: "Host for job eval" }), "workstation");
+  await waitFor(() => expect(launchIt.getByLabelText("What Launch makes").textContent).toContain("eval on workstation"));
+  cleanup();
+
+  renderAt(`/missions/${PATH}`, answers);
+  launchIt = within(await screen.findByRole("region", { name: "Launch it" }));
+  await waitFor(() => expect(launchIt.getByLabelText("What Launch makes").textContent)
+    .toContain("2 launches: train on the default host; eval on workstation."));
+  localStorage.clear();
 });
 
 test("the missions list says each file's launches in short, and the other files launched from", async () => {

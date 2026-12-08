@@ -57,7 +57,7 @@ function FileComparison({ comparison }: { comparison: Comparison }) {
     <Loading query={compared}>
       {(result) => {
         const sides = `${result.left.launch} and ${result.right.launch ?? "the file now"}`;
-        if (result.same) return <Text size="sm">{sides} are the same version of the file.</Text>;
+        if (result.same) return <Text size="sm">{sides} are the same mission file version.</Text>;
         const problems = [result.left.problem, result.right.problem].filter(Boolean);
         if (!result.difference) {
           return <Text size="sm" c="dimmed">{sides} cannot be compared: {problems.join("; ") || "their texts are not known"}</Text>;
@@ -105,7 +105,7 @@ export function MissionLaunches({ file, currentVersion }: { file: string; curren
       ),
     }),
     column.display({
-      id: "version", header: "File version",
+      id: "version", header: "Mission file version",
       cell: (cell) => <VersionCell label={labels.get(cell.row.original.mission)} version={cell.row.original.mission_file_version ?? null} />,
     }),
     column.display({ id: "state", header: "State",

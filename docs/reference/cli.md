@@ -417,7 +417,7 @@ missions (`/missions`: every mission file, each with how many launches it
 has and its newest; the session files launched by themselves and the files
 launched from that are no longer in the repository), a mission
 (`/missions/PATH`: what its file runs, Preview launch and Launch with a host
-and the code to run, its launches each with the version of the file it ran,
+(and a host per job, each host's jobs one launch) and the code to run, its launches each with the version of the file it ran,
 v1, v2, … and whether that is the file now, one launch's file shown or
 compared with the file now, two launches' files compared; its YAML) and the
 sweep builder (**Edit mission**, `/missions/PATH?edit=true`, or a new one

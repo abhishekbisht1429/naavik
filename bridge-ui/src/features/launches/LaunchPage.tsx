@@ -88,7 +88,7 @@ function LaunchedFrom({ file, version }: { file: string | null; version: string 
   const missionFiles = useDomain("/api/v1/mission-files", {}, { enabled: file !== null });
   if (file === null) return null;
   // The version of the file it ran: the ID Git gives its content, shortened as Git shortens it.
-  const ran = version && <Text span size="sm" c="dimmed"> · file version <Code fz="sm" title={version}>{version.slice(0, 7)}</Code></Text>;
+  const ran = version && <Text span size="sm" c="dimmed"> · mission file version <Code fz="sm" title={version}>{version.slice(0, 7)}</Code></Text>;
   if (missionFiles.data?.items.includes(file)) {
     return (
       <Text size="sm">

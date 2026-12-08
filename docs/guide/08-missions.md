@@ -335,6 +335,15 @@ ran (v1, v2, … in the order each was first launched, marked **current
 file** or **edited since**), where one picked shows the file it ran or
 compares it with the file now, and two picked compare their files; and its
 YAML. **Edit mission** opens the builder above (`/missions/PATH?edit=true`).
+
+**A host per job.** Every job runs on the launch host unless **Hosts per
+job** (on a mission of several jobs) gives it another. The jobs on one host
+are launched together, and each host's as a launch of its own, as `naavik
+launch FILE --host H --job J ...` launches them: the page says what Launch
+makes (*2 launches: train on cluster; eval on workstation.*), and each is
+previewed and launched by itself (**Launch train on cluster**), so one can
+start while another fails. A job cannot wait (`after`) for a job on another
+host. **Remember these choices** keeps each job's host too.
 A launch's page (`/launches/LAUNCH`) says the mission it is of and the
 version of its file it ran.
 
