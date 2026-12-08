@@ -1,9 +1,9 @@
 /** A session file as a card, in rows: its name (opening its canvas) with when it was edited, its
  * problem, the shared files it includes components from (each opening its canvas), and, asked for,
- * the missions that run it. Its edge says its type. */
+ * the missions that run it. */
 
 import { Badge, Box, Button, Group, Stack, Text, Tooltip } from "@mantine/core";
-import { IconFlag } from "@tabler/icons-react";
+import { IconTargetArrow } from "@tabler/icons-react";
 import { type ReactNode, useState } from "react";
 
 import { ago } from "../../ui/format";
@@ -50,7 +50,7 @@ export function SessionCard({ session, references, campaign, pin }: {
   const [missions, setMissions] = useState(false);
   const { includes, runBy } = sessionReferences(references, session.path);
   return (
-    <ListCard label={`Session ${session.path}`} tone={session.session_type === "analysis" ? "violet" : "primary"}
+    <ListCard label={`Session ${session.path}`} tone="first-accent"
       head={(
         <Group gap={6} wrap="nowrap" align="flex-start">
           {pin}
@@ -86,7 +86,7 @@ export function SessionCard({ session, references, campaign, pin }: {
               <AnchorLink key={path} to="/missions/$" params={{ _splat: path }} underline="never" aria-label={path} title={path}
                 c="var(--mantine-color-text)" className="component-row">
                 <Group gap={8} wrap="nowrap">
-                  <IconFlag size={14} style={{ flexShrink: 0, color: "var(--neon, var(--mantine-primary-color-filled))" }} aria-hidden />
+                  <IconTargetArrow size={14} style={{ flexShrink: 0, color: "var(--neon, var(--mantine-primary-color-filled))" }} aria-hidden />
                   <Text size="sm" fw={500} truncate style={{ minWidth: 0 }}>{fileName(path)}</Text>
                   <Text size="xs" c="dimmed" ff="monospace" truncate ml="auto" style={{ minWidth: 0 }}>{folderOf(path)}</Text>
                 </Group>

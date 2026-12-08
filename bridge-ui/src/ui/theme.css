@@ -456,11 +456,24 @@
   background: var(--mantine-color-default-hover);
 }
 
-/* A row naming where a file is shared (`--level`: its accent, for its bullet and its tag). */
-.level-row {
-  --level: var(--neon, var(--mantine-primary-color-filled));
+/* Where a file is shared, by colour (its bullet and its tag): apart from both of the theme's
+   accents, so they stand out on its cards; in neon, the first accent turned round the colour wheel. */
+:root {
+  --level-campaign: var(--mantine-color-pink-6);
+  --level-global: var(--mantine-color-lime-7);
 }
-.level-row[data-level="global"] { --level: var(--neon-contrast, var(--mantine-color-orange-6)); }
+:root[data-mantine-color-scheme="dark"] {
+  --level-campaign: var(--mantine-color-pink-4);
+  --level-global: var(--mantine-color-lime-4);
+}
+@supports (color: hsl(from red h s l)) {
+  :root[data-mantine-color-scheme="dark"][data-neon] {
+    --level-campaign: hsl(from var(--neon) calc(h + 130) 90% 68%);
+    --level-global: hsl(from var(--neon) calc(h - 75) 80% 62%);
+  }
+}
+.level-row { --level: var(--level-campaign); }
+.level-row[data-level="global"] { --level: var(--level-global); }
 
 /* Each component category's colour, as the canvas draws its cards' edges and as a tag names it. */
 :root {
@@ -473,5 +486,7 @@
   --edge-hook: #a66bff;
   --edge-resource: #3dff9e;
 }
-/* A theme's second accent as a part's tone (a shared component file's card). */
-[data-tone="accent"] { --tone: var(--neon-contrast, var(--tone-highlight)); }
+/* A theme's accents as a part's tone: the first (a session's card), the second (a shared
+   component file's card). */
+[data-tone="first-accent"] { --tone: var(--neon, var(--tone-primary)); }
+[data-tone="second-accent"] { --tone: var(--neon-contrast, var(--tone-highlight)); }

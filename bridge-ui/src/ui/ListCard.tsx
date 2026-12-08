@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 export function ListCard({ label, tone, head, meta, children, actions, below }: {
   /** Its accessible name. */
   label: string;
-  tone?: "primary" | "highlight" | "violet" | "accent";
+  tone?: "primary" | "highlight" | "violet" | "first-accent" | "second-accent";
   head: ReactNode;
   /** Beside its head, on the right: when it changed, say. */
   meta?: ReactNode;

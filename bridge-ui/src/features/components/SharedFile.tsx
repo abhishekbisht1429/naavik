@@ -104,7 +104,7 @@ export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
   if (needle && !matches(path) && !components.some((item) => matches(item.instance) || matches(item.component) || matches(item.category)))
     return null;
   return (
-    <ListCard label={`Shared file ${path}`} tone="accent"
+    <ListCard label={`Shared file ${path}`} tone="second-accent"
       head={(
         <Group gap={6} wrap="nowrap" align="flex-start">
           {pin}
