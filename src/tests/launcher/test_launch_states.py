@@ -180,3 +180,31 @@ def test_is_final_needs_rows_of_the_receipts_jobs_with_nothing_queued():
     assert not launch_states.is_final(observation([done], ("group-g=8",)), receipt)
     assert not launch_states.is_final(observation(None), receipt)
     assert not launch_states.is_final(None, receipt)
+
+
+def test_finding_the_same_again_is_confirmed_at_most_every_so_often(tmp_path, monkeypatch):
+    receipt = launched(tmp_path)
+    listing.add_live_state(views(receipt), Hosts(QUEUED))
+    first = launch_states.last_observation(receipt).observed_at
+
+    listing.add_live_state(views(receipt), Hosts(QUEUED))
+    assert observations(receipt) == ["launch.state_observed"], "not yet due: nothing written"
+
+    monkeypatch.setattr(launch_states, "CONFIRM_EVERY", 0.0)
+    listing.add_live_state(views(receipt), Hosts(QUEUED))
+    assert observations(receipt) == ["launch.state_observed", "launch.state_confirmed"]
+    (shown,) = views(receipt)
+    listing.fill_last_observations([shown])
+    assert shown.observed_at >= first and shown.now.startswith("running")
+
+
+def test_a_view_says_whether_its_state_is_final(tmp_path):
+    running, ended = launched(tmp_path, "running"), launched(tmp_path, "ended")
+    asked = views(running) + views(ended)
+    listing.add_live_state(asked[:1], Hosts(QUEUED))
+    listing.add_live_state(asked[1:], Hosts())
+    assert [view.state_is_final for view in asked] == [False, True]
+
+    shown = views(running) + views(ended)
+    listing.fill_last_observations(shown)
+    assert [view.state_is_final for view in shown] == [False, True]

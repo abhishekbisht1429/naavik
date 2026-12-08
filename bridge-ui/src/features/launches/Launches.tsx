@@ -9,11 +9,8 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago, at } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { StateBadge, stateLabel } from "../../ui/StateBadge";
+import { type LaunchObservation, useLaunchObservation } from "./launchStates";
 import { REFRESH_MS } from "./LaunchesPage";
-
-/** How often the launches' states are asked of their hosts: when one is
- * queued or running, and otherwise. */
-const IDLE_REFRESH_MS = 60_000;
 
 type Mission = Model<"Mission">;
 
@@ -24,19 +21,19 @@ const ACTIVE = "Running or queued";
 const CAMPAIGN_GROUPS = [[true, ACTIVE], [null, UNKNOWN], [false, "Not running"]] as const;
 const STATE_ORDER = ["Running", "Launching", "Queued", ACTIVE, "Failed", "Completed", ASKING];
 
-function globalState(launch: Mission, live: Mission | undefined, asking: boolean): string {
-  const state = live?.state ?? launch.state;
-  if (!state) return (live?.active ?? launch.active) ? ACTIVE : asking && !live ? ASKING : UNKNOWN;
+function globalState(launch: Mission, waiting: boolean): string {
+  const state = launch.state;
+  if (!state) return launch.active ? ACTIVE : waiting ? ASKING : UNKNOWN;
   if (["succeeded", "done", "completed"].includes(state)) return "Completed";
   if (state === "submit_failed" || state.startsWith("failed")) return "Failed";
   const label = stateLabel(state);
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-function byState(launches: Mission[], live: Map<string, Mission>, asking: boolean) {
+function byState(launches: Mission[], waiting: (launch: Mission) => boolean) {
   const groups = new Map<string, Mission[]>();
   for (const launch of launches) {
-    const state = globalState(launch, live.get(launch.mission), asking);
+    const state = globalState(launch, waiting(launch));
     const group = groups.get(state);
     if (group) group.push(launch);
     else groups.set(state, [launch]);
@@ -120,13 +117,21 @@ function GroupTitle({ group }: { group: LaunchGroupOf }) {
   );
 }
 
-/** A launch's state: from its host now (`live`), else as last observed (`launch`, said with how long
- * ago while its host is asked, or when its host could not be read); or why it is not known. */
-export function LaunchState({ launch, live, asking }: { launch: Mission; live: Mission | undefined; asking: boolean }) {
-  const state = live?.state ?? launch.state;
-  const observedAt = (live?.state ? live : launch).observed_at ?? null;
-  const problem = live ? live.problem : launch.problem;
-  const refreshing = asking && !live;
+/** Why the launches' states cannot be asked for now (the observer's stream refused, or its last
+ * round failed); nothing when they can. */
+export function ObservationProblem({ problem }: { problem: LaunchObservation["problem"] }) {
+  if (problem === null) return null;
+  return typeof problem === "string"
+    ? <Text size="sm" c="orange">The states cannot be asked for now: {problem}</Text>
+    : <ErrorPanel error={problem} title="The states cannot be asked for" />;
+}
+
+/** A launch's state as last observed: said with how long ago while its host is asked again
+ * (`waiting`), or when its host could not be read; or why it is not known. */
+export function LaunchState({ launch, waiting }: { launch: Mission; waiting: boolean }) {
+  const { state, problem } = launch;
+  const observedAt = launch.observed_at ?? null;
+  const refreshing = waiting;
   if (state) {
     return (
       <Group gap={6} wrap="nowrap">
@@ -141,8 +146,8 @@ export function LaunchState({ launch, live, asking }: { launch: Mission; live: M
       </Group>
     );
   }
-  const why = live?.problem ?? null;
-  if (!why && asking) {
+  const why = problem;
+  if (!why && waiting) {
     return (
       <Group gap={6} wrap="nowrap">
         <Loader size={10} />
@@ -176,23 +181,23 @@ export function LaunchLink({ mission }: { mission: string }) {
   );
 }
 
-type LaunchRows = { launches: Mission[]; live: Map<string, Mission>; asking: boolean };
+type LaunchRows = { launches: Mission[]; waiting: (launch: Mission) => boolean };
 type LaunchGroup = LaunchRows & { title: string };
 
-function CompactLaunches({ launches, live, asking }: LaunchRows) {
+function CompactLaunches({ launches, waiting }: LaunchRows) {
   return (
     <Stack gap={4}>
       {launches.map((launch) => {
         const details = [
           ago(launch.created) || "time not known",
           launch.launched_with_host ?? launch.host?.name,
-          statesText(live.get(launch.mission)?.experiment_states, launch.experiment_count),
+          statesText(launch.experiment_states, launch.experiment_count),
         ].filter(Boolean);
         return (
           <Paper key={launch.mission} withBorder p="xs">
             <Stack gap={3}>
               <LaunchLink mission={launch.mission} />
-              <LaunchState launch={launch} live={live.get(launch.mission)} asking={asking} />
+              <LaunchState launch={launch} waiting={waiting(launch)} />
               <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>{details.join(" · ")}</Text>
             </Stack>
           </Paper>
@@ -202,8 +207,8 @@ function CompactLaunches({ launches, live, asking }: LaunchRows) {
   );
 }
 
-function GlobalLaunches({ launches, live, asking }: LaunchRows) {
-  const groups = byState(launches, live, asking).map(([state, rows]) => ({ state, rows, value: encodeURIComponent(state) }));
+function GlobalLaunches({ launches, waiting }: LaunchRows) {
+  const groups = byState(launches, waiting).map(([state, rows]) => ({ state, rows, value: encodeURIComponent(state) }));
   const [opened, onChange] = useExpanded(groups.map(({ value }) => value), (value) => value === "Running");
   return (
     <Accordion multiple value={opened} onChange={onChange} order={5} transitionDuration={0}>
@@ -217,7 +222,7 @@ function GlobalLaunches({ launches, live, asking }: LaunchRows) {
               {groupedBy(rows, launchedFrom).map((group) => (
                 <Accordion.Item key={group.value} value={group.value}>
                   <Accordion.Control><GroupTitle group={group} /></Accordion.Control>
-                  <Accordion.Panel><CompactLaunches launches={group.launches} live={live} asking={asking} /></Accordion.Panel>
+                  <Accordion.Panel><CompactLaunches launches={group.launches} waiting={waiting} /></Accordion.Panel>
                 </Accordion.Item>
               ))}
             </Accordion>
@@ -229,7 +234,7 @@ function GlobalLaunches({ launches, live, asking }: LaunchRows) {
 }
 
 /** A campaign's launches in one state, grouped as `label` says: those running open. */
-function CampaignLaunches({ title, launches, live, asking, label }: LaunchGroup & { label: (row: Mission) => GroupLabel }) {
+function CampaignLaunches({ title, launches, waiting, label }: LaunchGroup & { label: (row: Mission) => GroupLabel }) {
   const groups = groupedBy(launches, label);
   const [opened, onChange] = useExpanded(groups.map(({ value }) => value), () => title === ACTIVE);
   return (
@@ -240,7 +245,7 @@ function CampaignLaunches({ title, launches, live, asking, label }: LaunchGroup 
           <Accordion.Item key={group.value} value={group.value}>
             <Accordion.Control><GroupTitle group={group} /></Accordion.Control>
             <Accordion.Panel>
-              <LaunchTable title={group.name} launches={group.launches} live={live} asking={asking} />
+              <LaunchTable title={group.name} launches={group.launches} waiting={waiting} />
             </Accordion.Panel>
           </Accordion.Item>
         ))}
@@ -249,7 +254,7 @@ function CampaignLaunches({ title, launches, live, asking, label }: LaunchGroup 
   );
 }
 
-function LaunchTable({ title, launches, live, asking }: LaunchGroup) {
+function LaunchTable({ title, launches, waiting }: LaunchGroup) {
   const column = columnsOf<Mission>();
   const columns = [
     column.accessor("created", {
@@ -262,8 +267,8 @@ function LaunchTable({ title, launches, live, asking }: LaunchGroup) {
       ),
     }),
     column.display({ id: "state", header: "State",
-      cell: (cell) => <LaunchState launch={cell.row.original} live={live.get(cell.row.original.mission)} asking={asking} /> }),
-    column.accessor((launch) => statesText(live.get(launch.mission)?.experiment_states, launch.experiment_count), { id: "experiments", header: "Experiments" }),
+      cell: (cell) => <LaunchState launch={cell.row.original} waiting={waiting(cell.row.original)} /> }),
+    column.accessor((launch) => statesText(launch.experiment_states, launch.experiment_count), { id: "experiments", header: "Experiments" }),
     column.accessor((launch) => launch.launched_with_host ?? launch.host?.name ?? "", { id: "host", header: "Host" }),
     column.accessor("mission", {
       header: "Launch",
@@ -309,9 +314,7 @@ export function Launches({ campaign }: { campaign?: string }) {
   const query = campaign === undefined ? {} : { campaign };
   const missions = usePaged("/api/v1/missions", { params: { query: sessionPath ? { ...query, session_path: sessionPath } : query } },
     { refetchInterval: REFRESH_MS });
-  const states = usePaged("/api/v1/missions", { params: { query: { ...query, live: true } } }, {
-    refetchInterval: (items) => (items.some((item) => item.active) ? REFRESH_MS : IDLE_REFRESH_MS),
-  });
+  const observation = useLaunchObservation(() => missions.refetch());
   const grouper = campaign !== undefined && (
     <LaunchGrouping campaign={campaign} grouping={grouping} onChange={setGrouping} />
   );
@@ -324,16 +327,15 @@ export function Launches({ campaign }: { campaign?: string }) {
     );
   }
   const rows = [...new Map(missions.items.map((row) => [row.mission, row])).values()];
-  const live = new Map(states.items.map((item) => [item.mission, item]));
-  const asking = states.isFetching;
-  // No answer from the hosts yet: what is shown is each launch as last observed.
-  const firstAsking = states.isPending && !states.error;
+  const { waiting } = observation;
+  // Some host still to answer: what is shown of its launches is as last observed.
+  const asking = rows.some(waiting);
   const global = campaign === undefined;
   return (
     <Stack gap="lg" aria-label={global ? "Global launches" : "Launched from this campaign"}>
-      {states.error && <ErrorPanel error={states.error} title="The states cannot be read" />}
+      <ObservationProblem problem={observation.problem} />
       {missions.isPending && <Text size="sm" c="dimmed">reading the launches…</Text>}
-      {!missions.isPending && rows.length > 0 && firstAsking && (
+      {!missions.isPending && asking && (
         <Group gap="xs" aria-label="Asking the hosts">
           <Loader size="xs" />
           <Text size="sm" c="dimmed">Asking the hosts how their launches stand now; each is shown as last observed meanwhile.</Text>
@@ -345,11 +347,11 @@ export function Launches({ campaign }: { campaign?: string }) {
         </Text>
       )}
       {grouper}
-      {global ? <GlobalLaunches launches={rows} live={live} asking={asking} /> : CAMPAIGN_GROUPS.map(([active, named]) => {
-        const launches = rows.filter((row) => (live.get(row.mission)?.active ?? row.active ?? null) === active);
-        const title = active === null && firstAsking ? ASKING : named;
+      {global ? <GlobalLaunches launches={rows} waiting={waiting} /> : CAMPAIGN_GROUPS.map(([active, named]) => {
+        const launches = rows.filter((row) => (row.active ?? null) === active);
+        const title = active === null && launches.some(waiting) ? ASKING : named;
         return launches.length ? (
-          <CampaignLaunches key={named} title={title} launches={launches} live={live} asking={asking}
+          <CampaignLaunches key={named} title={title} launches={launches} waiting={waiting}
             label={sessionPath ? sessionValueOf : launchedFrom} />
         ) : null;
       })}
@@ -357,7 +359,6 @@ export function Launches({ campaign }: { campaign?: string }) {
         <Button variant="light" size="xs" w="fit-content" loading={missions.isFetchingNextPage}
           onClick={() => {
             void missions.more();
-            if (states.hasNextPage) void states.more();
           }}>
           More
         </Button>

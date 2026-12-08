@@ -156,6 +156,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/launch-states/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Launch State Events
+         * @description Which host was just asked about which of its launches
+         *     (`launch.states_observed`; `launch.observing_failed` for a round that
+         *     failed), as the bridge asks every host about its launches whose state is
+         *     not final, while this stream is read: `GET /missions` then says what
+         *     they said, each launch as last observed.
+         */
+        get: operations["launch_state_events_api_v1_launch_states_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/missions/{mission}/events": {
         parameters: {
             query?: never;
@@ -3685,6 +3709,11 @@ export interface components {
             problem: string | null;
             /** Observed At */
             observed_at: string | null;
+            /**
+             * State Is Final
+             * @default false
+             */
+            state_is_final: boolean;
             /** Launch Notice */
             launch_notice: string | null;
             /** Attempts */
@@ -5638,6 +5667,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MissionStatus"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    launch_state_events_api_v1_launch_states_events_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                types?: string | null;
+                follow?: boolean;
+            };
+            header?: {
+                "Last-Event-ID"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description server-sent events: `events` messages (`{events, reset}`); not following, `end` once caught up */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
                 };
             };
             /** @description an error, in the one shape */

@@ -127,7 +127,11 @@ machine (what was launched, where, and the job references). The code a
 launch runs is one exact commit, or a **snapshot** of your working tree
 kept as a Git ref. Its receipt records the **mission file version** it ran:
 the Git ID of the file's content at that commit, so launches of an edited
-file can be told apart and their files compared.
+file can be told apart and their files compared. A launch's **observed
+state** is what its host last said about its experiments, and when, kept
+beside its receipt; it is **final** once every experiment has ended and none
+is queued, and is then not asked about again (until a resume or an extension
+adds jobs).
 
 **Host** and **scheduler.** A **host** is a machine you run on, described in
 your **hosts file**: how it is reached (**connection**: `local` or SSH) and

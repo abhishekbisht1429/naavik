@@ -7,7 +7,7 @@ import { afterEach, expect, test } from "vitest";
 import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { fakeBridge, json, type Sent } from "../../api/testing";
+import { fakeBridge, json, liveEventStream, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
 
 afterEach(cleanup);
@@ -37,7 +37,7 @@ function launch(id: string, created: string, version: string | null, overrides: 
     mission: id, created, host: { transport: "ssh", name: "cluster" }, launched_with_host: "cluster",
     batch_dir: `/scratch/${id}`, description: null, experiment_count: 2, status: "submitted", error: null,
     origin: "local", submitted_from: null, state: null, active: null, experiment_states: null, now: null,
-    problem: null, observed_at: null, launch_notice: null, attempts: [], campaign: "vit", launched_file: PATH,
+    problem: null, observed_at: null, state_is_final: false, launch_notice: null, attempts: [], campaign: "vit", launched_file: PATH,
     mission_file_version: version, session_values: null, source_missions: [], ...overrides,
   };
 }
@@ -56,6 +56,8 @@ const HOST = (name: string) => ({ name, transport: "ssh", scheduler: "slurm", pr
 function missionAnswers(launches: Model<"Mission">[], more: Answer = () => undefined, file = FILE, hosts = ["cluster"]): Answer {
   return (url, sent) => {
     if (url.pathname === `/api/v1/mission-files/${PATH}`) return json(file);
+    // The bridge's observer of launch states: open, no host answers here.
+    if (url.pathname === "/api/v1/launch-states/events") return liveEventStream().response;
     if (url.pathname === "/api/v1/campaigns") return json(CAMPAIGNS);
     if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: hosts.map(HOST) });
     if (url.pathname === "/api/v1/missions" && url.searchParams.get("launched_file") === PATH) {
@@ -349,6 +351,7 @@ const GENERATED: Model<"MissionFileView"> = {
 function generatedAnswers(launches: Model<"Mission">[], more: Answer = () => undefined): Answer {
   return (url, sent) => {
     if (url.pathname === `/api/v1/mission-files/${SESSION_FILE}`) return json(GENERATED);
+    if (url.pathname === "/api/v1/launch-states/events") return liveEventStream().response;
     if (url.pathname === "/api/v1/campaigns") return json(CAMPAIGNS);
     if (url.pathname === `/api/v1/configs/${SESSION_FILE}`) return json({ path: SESSION_FILE, sources: [{ path: SESSION_FILE, sha256: "s" }] });
     if (url.pathname === "/api/v1/missions" && url.searchParams.get("launched_file") === SESSION_FILE) {

@@ -154,7 +154,6 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
     each one's different values at that place of its experiments' sessions
     (`BatchView.session_values`; a path as `overrides` writes one)."""
     from naavik.launcher.ports.targets import target_of_profile
-    from naavik.launcher.scheduler import get_scheduler
     from naavik.launcher.services import batches as listing
     from naavik.launcher.services.receipt import default_receipts_dir
 
@@ -186,11 +185,7 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
         unreachable_hosts = _add_every_host(selection, views, report)
         views = listing.sort_views(views)
 
-    def connect(target, scheduler: str):
-        require_tools(*target.tools(transfer=False))
-        executor = target_ports(target, report).executor
-        bundle = get_scheduler(scheduler)
-        return executor, (lambda: bundle.user_job_states(executor)) if bundle.user_job_states else None
+    connect = _host_connection(report)
 
     if remote:
         if profile is None:
@@ -230,6 +225,39 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
             require_tools(*target_of_profile(selected).tools(transfer=False))
             target_ports(target_of_profile(selected), report).executor.run(["true"])  # raises TransportError
     return MissionList(views, unreachable_hosts, receipts)
+
+
+def _host_connection(report: Reporter):
+    """`connect(target, scheduler)` for `batches.add_live_state`: the
+    target's executor (its connections shared, `ports.ssh`) and a function
+    returning all of the user's job states there (None when its scheduler
+    has none)."""
+    from naavik.launcher.scheduler import get_scheduler
+
+    def connect(target, scheduler: str):
+        require_tools(*target.tools(transfer=False))
+        executor = target_ports(target, report).executor
+        bundle = get_scheduler(scheduler)
+        return executor, (lambda: bundle.user_job_states(executor)) if bundle.user_job_states else None
+
+    return connect
+
+
+def launch_state_observer(*, receipts_dir: Path | None, selection: HostSelection, report: Reporter):
+    """A `services.launch_state_observer.LaunchStateObserver` of the
+    launches made from here (their receipts), asking their hosts as a live
+    listing does (a receipt that does not record its host: the selected one)."""
+    from naavik.launcher.ports.targets import target_of_profile
+    from naavik.launcher.services import batches
+    from naavik.launcher.services.launch_state_observer import LaunchStateObserver
+    from naavik.launcher.services.receipt import default_receipts_dir
+
+    def fallback():
+        selected = load_host(selection, report)
+        return target_of_profile(selected), selected.scheduler
+
+    return LaunchStateObserver(lambda: batches.load_receipts(str(receipts_dir or default_receipts_dir())),
+                               _host_connection(report), fallback)
 
 
 def _add_every_host(selection: HostSelection, views: list, report: Reporter) -> list:

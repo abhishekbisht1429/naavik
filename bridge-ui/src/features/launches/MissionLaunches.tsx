@@ -11,14 +11,13 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago, at } from "../../ui/format";
 import { Loading } from "../../ui/Loading";
 import { UnifiedDiff } from "../../ui/UnifiedDiff";
-import { LaunchLink, LaunchState, statesText } from "./Launches";
+import { LaunchLink, LaunchState, ObservationProblem, statesText } from "./Launches";
+import { useLaunchObservation } from "./launchStates";
 import { REFRESH_MS } from "./LaunchesPage";
 import { versionLabels, type VersionLabel } from "./versions";
 
 type Launch = Model<"Mission">;
 
-/** How often the launches' states are asked of their hosts while none is queued or running. */
-const IDLE_REFRESH_MS = 60_000;
 
 function VersionCell({ label, version }: { label: VersionLabel | undefined; version: string | null }) {
   if (!label) return null;
@@ -88,14 +87,11 @@ export function FileComparison({ comparison }: { comparison: Comparison }) {
 
 export function MissionLaunches({ file, currentVersion }: { file: string; currentVersion: string | null }) {
   const launches = usePaged("/api/v1/missions", { params: { query: { launched_file: file } } }, { refetchInterval: REFRESH_MS });
-  const states = usePaged("/api/v1/missions", { params: { query: { launched_file: file, live: true } } }, {
-    refetchInterval: (items) => (items.some((item) => item.active) ? REFRESH_MS : IDLE_REFRESH_MS),
-  });
+  const observation = useLaunchObservation(() => launches.refetch());
   const [picked, setPicked] = useState<string[]>([]);
   const [comparison, setComparison] = useState<Comparison | null>(null);
   if (launches.error) return <ErrorPanel error={launches.error} />;
   const rows = [...new Map(launches.items.map((row) => [row.mission, row])).values()];
-  const live = new Map(states.items.map((item) => [item.mission, item]));
   const labels = versionLabels(rows, currentVersion);
   const pick = (mission: string, chosen: boolean) => {
     setComparison(null);
@@ -127,14 +123,14 @@ export function MissionLaunches({ file, currentVersion }: { file: string; curren
       cell: (cell) => <VersionCell label={labels.get(cell.row.original.mission)} version={cell.row.original.mission_file_version ?? null} />,
     }),
     column.display({ id: "state", header: "State",
-      cell: (cell) => <LaunchState launch={cell.row.original} live={live.get(cell.row.original.mission)} asking={states.isFetching} /> }),
-    column.accessor((launch) => statesText(live.get(launch.mission)?.experiment_states, launch.experiment_count), { id: "experiments", header: "Experiments" }),
+      cell: (cell) => <LaunchState launch={cell.row.original} waiting={observation.waiting(cell.row.original)} /> }),
+    column.accessor((launch) => statesText(launch.experiment_states, launch.experiment_count), { id: "experiments", header: "Experiments" }),
     column.accessor((launch) => launch.launched_with_host ?? launch.host?.name ?? "", { id: "host", header: "Host" }),
     column.accessor("mission", { header: "Launch", cell: (cell) => <LaunchLink mission={cell.getValue()} /> }),
   ];
   return (
     <Stack gap="sm">
-      {states.error && <ErrorPanel error={states.error} title="The states cannot be read" />}
+      <ObservationProblem problem={observation.problem} />
       {launches.isPending ? <Text size="sm" c="dimmed">reading its launches…</Text> : rows.length === 0 ? (
         <Text size="sm" c="dimmed">not launched yet</Text>
       ) : (
@@ -144,7 +140,6 @@ export function MissionLaunches({ file, currentVersion }: { file: string; curren
         <Button variant="light" size="xs" w="fit-content" loading={launches.isFetchingNextPage}
           onClick={() => {
             void launches.more();
-            if (states.hasNextPage) void states.more();
           }}>
           More
         </Button>

@@ -459,6 +459,94 @@
         }
       }
     },
+    "/api/v1/launch-states/events": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Launch State Events",
+        "description": "Which host was just asked about which of its launches\n(`launch.states_observed`; `launch.observing_failed` for a round that\nfailed), as the bridge asks every host about its launches whose state is\nnot final, while this stream is read: `GET /missions` then says what\nthey said, each launch as last observed.",
+        "operationId": "launch_state_events_api_v1_launch_states_events_get",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Types"
+            }
+          },
+          {
+            "name": "follow",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Follow"
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "server-sent events: `events` messages (`{events, reset}`); not following, `end` once caught up",
+            "content": {
+              "text/event-stream": {}
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/missions/{mission}/events": {
       "get": {
         "tags": [
@@ -9967,6 +10055,11 @@
             ],
             "title": "Observed At"
           },
+          "state_is_final": {
+            "type": "boolean",
+            "title": "State Is Final",
+            "default": false
+          },
           "launch_notice": {
             "anyOf": [
               {
@@ -10058,6 +10151,7 @@
           "experiment_states",
           "problem",
           "observed_at",
+          "state_is_final",
           "launch_notice",
           "attempts",
           "launched_file",

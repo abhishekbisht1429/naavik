@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from naavik import events
@@ -27,6 +28,10 @@ from naavik.launcher.services.status import Row, has_active_jobs
 
 STATES_FILE = "launch-states.jsonl"
 _STATES_LOCK = "launch-states.lock"
+#: How often (seconds) an asking that found what was observed already says
+#: so (`LaunchStateConfirmed`), so that when it was last seen stays true.
+CONFIRM_EVERY = 600.0
+_OBSERVED, _NOT_OBSERVED, _CONFIRMED = "launch.state_observed", "launch.state_not_observed", "launch.state_confirmed"
 
 
 @events.event_type("launch.state_observed")
@@ -52,13 +57,24 @@ class LaunchStateNotObserved:
     jobs: tuple[str, ...] = ()
 
 
+@events.event_type("launch.state_confirmed")
+@dataclass(frozen=True)
+class LaunchStateConfirmed:
+    """The launch's host was asked again, and said what it said last
+    (written at most every `CONFIRM_EVERY`)."""
+
+    #: The receipt's jobs it was asked about (`receipt_jobs`).
+    jobs: tuple[str, ...] = ()
+
+
 @dataclass(frozen=True)
 class Observation:
     """A launch's last observation: the rows its host last gave (None: it
     never gave any), and why the last asking found none, when it did not."""
 
     rows: list[Row] | None
-    #: When the rows were observed (UTC, ISO); None when there are none.
+    #: When the rows were last seen (UTC, ISO): observed, or confirmed since;
+    #: None when there are none.
     observed_at: str | None
     #: The receipt's jobs the rows are of.
     jobs: tuple[str, ...]
@@ -85,13 +101,14 @@ def last_observation(receipt_path: str | os.PathLike) -> Observation | None:
     if not (mission_files_dir(receipt_path) / STATES_FILE).exists():
         return None
     latest = _latest(launch_state_store(receipt_path))
-    observed, missed = latest.get("launch.state_observed"), latest.get("launch.state_not_observed")
+    observed, missed, confirmed = latest.get(_OBSERVED), latest.get(_NOT_OBSERVED), latest.get(_CONFIRMED)
     if observed is None and missed is None:
         return None
     newer_miss = missed is not None and (observed is None or missed.key > observed.key)
+    seen = confirmed if observed is not None and confirmed is not None and confirmed.key > observed.key else observed
     return Observation(
         rows=None if observed is None else [Row(**row) for row in observed.data["rows"]],
-        observed_at=None if observed is None else observed.time,
+        observed_at=None if seen is None else seen.time,
         jobs=tuple((observed or missed).data.get("jobs") or ()),
         problem=missed.data["problem"] if newer_miss else None,
         unreachable=missed.data.get("unreachable") if newer_miss else None)
@@ -102,16 +119,21 @@ def is_final(observation: Observation | None, receipt: dict) -> bool:
     of the receipt's jobs now, every experiment ended (each row from its
     record, not its queue) and none of its jobs is queued or running."""
     return (observation is not None and observation.rows is not None
-            and observation.jobs == receipt_jobs(receipt)
-            and not has_active_jobs(observation.rows)
-            and not any(row.live or row.in_queue for row in observation.rows))
+            and observation.jobs == receipt_jobs(receipt) and rows_are_final(observation.rows))
+
+
+def rows_are_final(rows: list[Row]) -> bool:
+    """Every experiment ended (each row from its record, not its queue) and
+    none of the jobs is queued or running."""
+    return not has_active_jobs(rows) and not any(row.live or row.in_queue for row in rows)
 
 
 def record_observation(receipt_path: str | os.PathLike, receipt: dict, *, rows: list[Row] | None,
                        problem: str | None = None, unreachable: str | None = None) -> None:
     """Keep what asking the launch's host found: its `rows`, or (None) the
     `problem` that kept it from them. Written only when it differs from the
-    launch's last observation."""
+    launch's last observation; rows found again are confirmed
+    (`LaunchStateConfirmed`) at most every `CONFIRM_EVERY`."""
     jobs = receipt_jobs(receipt)
     if rows is not None:
         data = LaunchStateObserved(tuple(_row_json(row) for row in rows), jobs)
@@ -122,8 +144,11 @@ def record_observation(receipt_path: str | os.PathLike, receipt: dict, *, rows: 
     lock.acquire({"operation": "observe"}, wait=True)
     try:
         store = events.FileStore(folder / STATES_FILE)
-        if _unchanged(store, data):
-            return
+        latest = _latest(store) if store.path and Path(store.path).exists() else {}
+        if _unchanged(latest, data):
+            if not isinstance(data, LaunchStateObserved) or not _confirmation_due(latest):
+                return
+            data = LaunchStateConfirmed(jobs)
         writer = events.EventWriter(store)
         try:
             writer.emit(data)
@@ -150,14 +175,21 @@ def _row_json(row: Row) -> dict:
     return dict(row.__dict__)
 
 
-def _unchanged(store: events.FileStore, data) -> bool:
-    """Whether the store's newest observation says what `data` does."""
-    if not store.path or not Path(store.path).exists():
-        return False
-    latest = _latest(store)
-    newest = max((event for event in latest.values()), key=lambda event: event.key, default=None)
+def _unchanged(latest: dict[str, events.Event], data) -> bool:
+    """Whether the newest observation of `latest` says what `data` does."""
+    newest = max((event for name, event in latest.items() if name != _CONFIRMED),
+                 key=lambda event: event.key, default=None)
     return (newest is not None and newest.type == events.type_info(data).name
             and events.decode(newest) == _decoded(data))
+
+
+def _confirmation_due(latest: dict[str, events.Event]) -> bool:
+    """Whether the rows were last seen (observed or confirmed) `CONFIRM_EVERY` ago or more."""
+    seen = max((latest[name] for name in (_OBSERVED, _CONFIRMED) if name in latest),
+               key=lambda event: event.key, default=None)
+    if seen is None:
+        return True
+    return (datetime.now(timezone.utc) - datetime.fromisoformat(seen.time)).total_seconds() >= CONFIRM_EVERY
 
 
 def _decoded(data):
@@ -169,7 +201,7 @@ def _decoded(data):
 def _latest(store: events.FileStore) -> dict[str, events.Event]:
     """The store's last event of each observation type, from its summary
     (no replay) or, without one, read through."""
-    names = ("launch.state_observed", "launch.state_not_observed")
+    names = (_OBSERVED, _NOT_OBSERVED, _CONFIRMED)
     summary = store.summary()
     if summary is not None and summary.get("latest") is not None:
         return {name: events.Event.from_json(raw) for name, raw in summary["latest"].items() if name in names}

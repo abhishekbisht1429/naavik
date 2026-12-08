@@ -288,7 +288,17 @@ regular ones, and the **generated** ones (marked so: a session file
 launched by itself from here, named by its path); the files launches were
 made from that are no longer in the repository; and, under **New from a
 session file**, its session files. The **Launches** window (on the right
-edge) and page (`/launches`) list every launch. **New mission** asks for the session to start from, by
+edge) and page (`/launches`) list every launch. Each launch shows at once as
+last observed (see `--live` below); while a launches view is open (these,
+a campaign's **Launches** tab, a mission's launches), the bridge asks every
+host at once about its launches that are not final, every 10 seconds (a host
+that cannot be read: after 1, 2, 5, then every 10 minutes), and each launch is
+shown afresh as its host answers; until then it says how long ago it was
+seen, with a spinner. The bridge stops asking 30 seconds after the last view
+closes. `GET /api/v1/launch-states/events` says each time a host was asked
+about which launches (`launch.states_observed`, `launch.observing_failed`);
+`GET /api/v1/missions` then gives each as last observed (`observed_at`,
+`state_is_final`), asking no host. **New mission** asks for the session to start from, by
 name; so does a session's **New mission from it**. A new mission file begins as
 one job that says no resources yet (0 GPUs, no limits), one recipe running the session as it is.
 Then, as forms:
@@ -1026,6 +1036,18 @@ directory ... not found ...)` when the launch directory or an experiment
 table is gone (deleted, purged from scratch, or the receipt points at
 another host; it adds when the launch's jobs are still in the queue), or
 `? (...receipt...)` for a damaged receipt. Other launches are unaffected.
+
+The hosts are asked at once, so the slowest one sets how long `--live` takes,
+not their sum. What each said is kept beside the launch (`launch-states.jsonl`
+in its folder of mission files, written only when it changed and, when it did
+not, at most every ten minutes to say it was seen again): that is the launch's
+**observed state**. A launch whose observed state is **final** (every
+experiment has ended, none is queued, for every job the receipt has) is not
+asked about again, and is shown as last observed; a `resume` or `extend`
+adds jobs, so the launch is asked about again. A host that cannot be read
+leaves the last observed state shown, with when it was observed and why it
+is not known now: `running: 2 running (as observed at 2026-10-15 09:40; now
+cannot read bigred200: ...)`.
 
 ### Every experiment: `--experiments`
 

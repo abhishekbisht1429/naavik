@@ -3,6 +3,7 @@ status`): `launcher.actions.listing` and `launcher.actions.experiments`."""
 
 from __future__ import annotations
 
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -68,6 +69,9 @@ class Mission(FromDomain):
     #: When its state was observed (`services.launch_states`): just now for
     #: one asked of its host, else its last observation; None when never.
     observed_at: datetime | None = None
+    #: Its state is final (every experiment ended, nothing queued, since its
+    #: last resume): its host is not asked about it again.
+    state_is_final: bool = False
     #: Where a launch that was (or may have been) interrupted was, and what
     #: to do (`status.launch_notice`).
     launch_notice: str | None
@@ -329,6 +333,35 @@ def mission_status(mission: str, setup_stages: bool = False, reading: Reading = 
 #: `.../events` and `.../output` are never read as part of its name (an
 #: experiment's name ends with its number).
 EXPERIMENT = "/missions/{mission}/experiments/{experiment:path}"
+
+
+def bridge_launch_state_observer(request: Request):
+    """The bridge's observer of its launches' states (`actions.listing.launch_state_observer`;
+    a route's dependency): made when first asked for, and kept while the bridge runs."""
+    from naavik.launcher.actions.hosts import HostSelection
+    from naavik.launcher.actions.listing import launch_state_observer
+    from naavik.launcher.actions.reporting import OperationReporter
+
+    state = request.app.state
+    with _observer_made:
+        if getattr(state, "launch_state_observer", None) is None:
+            # Its own reporter: it outlives the request that made it.
+            state.launch_state_observer = launch_state_observer(
+                receipts_dir=None, selection=HostSelection(), report=OperationReporter())
+    return state.launch_state_observer
+
+
+_observer_made = threading.Lock()
+
+
+@domain_stream(router, "/launch-states/events", snapshot=False)
+def launch_state_events(observer=Depends(bridge_launch_state_observer)):
+    """Which host was just asked about which of its launches
+    (`launch.states_observed`; `launch.observing_failed` for a round that
+    failed), as the bridge asks every host about its launches whose state is
+    not final, while this stream is read: `GET /missions` then says what
+    they said, each launch as last observed."""
+    return StreamFrom(observer.store, observer.stream_start())
 
 
 @domain_stream(router, "/missions/{mission}/events")

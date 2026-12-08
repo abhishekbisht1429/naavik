@@ -78,6 +78,8 @@ class BatchView:
     #: When its `rows` were observed (UTC, ISO): now, or its last observation's
     #: time when they come from it (`launch_states`); None without rows.
     observed_at: str | None = None
+    #: Its state is final (`launch_states.is_final`): its host is not asked again.
+    state_is_final: bool = False
 
     def __post_init__(self) -> None:
         if self.receipt.get("status") != SUBMITTING:
@@ -121,6 +123,7 @@ class BatchView:
         if observation.rows is not None:
             self.rows, self.observed_at = observation.rows, observation.observed_at
             self.now = summarize(self.receipt, self.rows, self.launch)
+            self.state_is_final = launch_states.is_final(observation, self.receipt)
         if self.problem is None and observation.problem is not None:
             self.problem, self.unreachable = observation.problem, observation.unreachable
 
@@ -404,13 +407,29 @@ def select(views: list[BatchView], *, since: timedelta | None = None, name: str 
 def add_live_state(views: list[BatchView], connect, fallback=None) -> None:
     """Fill `now` and `rows` of every view, or `problem` when its state cannot
     be known, asking each host (`observe_host`, every host at once) about its
-    launches whose state is not final; a final one's comes from its last
-    observation (`launch_states`), and each observation made is kept.
-    `connect(target, scheduler)` returns (executor, function returning all of
-    the user's job states), for a `Target`. Receipts that do not record their
-    target (written before receipts did) use `fallback()`, called at most once
-    and only if such a receipt is listed; it returns (target, scheduler) or
-    raises with the reason it cannot."""
+    launches whose state is not final (`hosts_to_ask`); each observation made
+    is kept. `connect(target, scheduler)` returns (executor, function
+    returning all of the user's job states), for a `Target`."""
+    by_host = hosts_to_ask(views, fallback)
+    if len(by_host) <= 1:
+        for (host, scheduler), members in by_host.items():
+            observe_host(host, scheduler, members, connect)
+        return
+    # One host's slowness (a login, a timeout) does not delay another's launches.
+    with ThreadPoolExecutor(max_workers=len(by_host), thread_name_prefix="observe-host") as pool:
+        for done in [pool.submit(observe_host, host, scheduler, members, connect)
+                     for (host, scheduler), members in by_host.items()]:
+            done.result()
+
+
+def hosts_to_ask(views: list[BatchView], fallback=None) -> dict[tuple, list[BatchView]]:
+    """The launches of `views` to ask their hosts about, by (host, scheduler):
+    those whose state is not final. A final one is shown as last observed
+    (`launch_states`); an unreadable receipt, or one that does not record its
+    host (written before receipts did) when there is no `fallback()` host,
+    gets its `problem`. `fallback()`, called at most once and only if such a
+    receipt is listed, returns (target, scheduler) or raises with the reason
+    it cannot."""
     resolved: dict = {}
 
     def fallback_cluster():
@@ -422,7 +441,7 @@ def add_live_state(views: list[BatchView], connect, fallback=None) -> None:
                 resolved["value"], resolved["error"] = None, str(error)
         return resolved["value"], resolved["error"]
 
-    by_cluster: dict[tuple, list[BatchView]] = {}
+    by_host: dict[tuple, list[BatchView]] = {}
     for view in views:
         if view.receipt.get("status") == "unreadable receipt":
             view.problem = view.receipt.get("error")
@@ -434,30 +453,23 @@ def add_live_state(views: list[BatchView], connect, fallback=None) -> None:
                 continue
         target = target_of_receipt(view.receipt)
         if target is not None:
-            cluster = (target, view.receipt.get("scheduler") or LEGACY_SCHEDULER)
+            host = (target, view.receipt.get("scheduler") or LEGACY_SCHEDULER)
         else:
-            cluster, error = fallback_cluster()
-            if cluster is None:
+            host, error = fallback_cluster()
+            if host is None:
                 view.problem = ("this receipt predates receipts recording their cluster, so the "
                                 f"host is needed ({error}); pass --host")
                 continue
-        by_cluster.setdefault(cluster, []).append(view)
-    if len(by_cluster) <= 1:
-        for (host, scheduler), members in by_cluster.items():
-            observe_host(host, scheduler, members, connect)
-        return
-    # One host's slowness (a login, a timeout) does not delay another's launches.
-    with ThreadPoolExecutor(max_workers=len(by_cluster), thread_name_prefix="observe-host") as pool:
-        for done in [pool.submit(observe_host, host, scheduler, members, connect)
-                     for (host, scheduler), members in by_cluster.items()]:
-            done.result()
+        by_host.setdefault(host, []).append(view)
+    return by_host
 
 
-def observe_host(host: Target, scheduler: str, views: list[BatchView], connect) -> None:
+def observe_host(host: Target, scheduler: str, views: list[BatchView], connect) -> bool:
     """Ask `host` how its launches `views` stand: one scheduler query for all
     of the user's jobs, one command reading every launch's records; fill each
     view's `rows` and `now`, or its `problem`, and keep what was found
-    (`launch_states.record_observation`) for those with a receipt here."""
+    (`launch_states.record_observation`) for those with a receipt here.
+    Whether the host could be read."""
     try:
         executor, job_states = connect(host, scheduler)
         live = job_states() if job_states else {}
@@ -476,7 +488,7 @@ def observe_host(host: Target, scheduler: str, views: list[BatchView], connect) 
                 observation = launch_states.last_observation(view.receipt_path)
                 if observation is not None:
                     view.show(observation)
-        return
+        return False
     for view in views:
         receipt = view.receipt
         try:
@@ -491,11 +503,13 @@ def observe_host(host: Target, scheduler: str, views: list[BatchView], connect) 
             else:
                 view.rows = task_rows(receipt, found, live)
                 view.now = summarize(receipt, view.rows, view.launch)
+                view.state_is_final = launch_states.rows_are_final(view.rows)
         except Exception as error:  # one bad batch does not hide the others
             view.rows, view.now = None, None
             view.problem = f"cannot summarize: {type(error).__name__}: {error}"
         view.observed_at = datetime.now(timezone.utc).isoformat()
         _keep(view)
+    return True
 
 
 def _keep(view: BatchView) -> None:
