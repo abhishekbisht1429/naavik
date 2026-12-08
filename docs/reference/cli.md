@@ -313,12 +313,12 @@ files; **New mission** from one of its sessions, saved in its `missions/`),
 **Sessions** (by type and folder, filtered by name; **New session**, its
 length in iterations or epochs as the bridge describes a `session_config`),
 **Shared components** (two tabs: **This campaign** and **Global
-components**, each with **New shared component** at its level; a filter by
-name, registered component or category; a card per file: its name, which
-opens the file's canvas, a chip per component, which opens the canvas zoomed
-in on it, **Show usage**: the sessions and missions using it, and **Share
-globally** or **Bring into campaign NAME**: the move planned first, with
-the files to move with it) and
+components**; a filter by name, component class or category, and **New
+shared component**, made in this campaign or globally; a card per file:
+its name, which opens the file's canvas, its components (five, the rest on
+**Show more**), each opening the canvas zoomed in on it, **Show usage**:
+the sessions and missions using it, and **Share globally** or **Bring into
+campaign NAME**: the move planned first, with the files to move with it) and
 **Launches** (its launches). The open tab is in the address
 (`?tab=sessions`), so going back returns to it; a session's back link opens
 its campaign's **Sessions**. A list of config files shows those changed in the last
@@ -331,7 +331,7 @@ shows the windows that can show something now (an icon each, named on
 hover, also **Alt+1..9**; **Esc** or the button again closes it; its menu moves it to
 another edge). On the left **Campaigns** (each campaign, opening its page;
 **New campaign**) and **Components** (the components shared by every
-campaign; **New component**); on the right, the full
+campaign; **New shared component**); on the right, the full
 height, **Changes** (a session edit's review: it opens by itself),
 and **Operations**; at the foot of the left strip
 **Hosts** (each opening its page). Where each is, and which are open,
@@ -342,18 +342,21 @@ Dark or **Neon** (a dark theme in neon colours; the default), kept in this brows
 **Components** (`/components`) has **Configured**: the shared components
 of the repository or of a campaign, or a campaign's session with each of
 its components' level (this session, shared in the campaign, shared across
-campaigns, included, a framework default) and file; and **Catalog**: every
-registered component by category, the project's apart from the
-framework's (its `origin`). The project's components are read with the
-**Project components package** given there (a session's
-`components_package`, kept in this browser). **New component** picks a
-registered component, fills its values as a form, and saves it as a shared
-component file of the repository or a campaign.
+campaigns, included, a framework default) and file; and **Component
+classes**: every component class (a registered component, as the CLI
+calls it) by category, the project's apart from the framework's (its
+`origin`). The project's classes are read with the **Project components
+package** given there (a session's `components_package`, kept in this
+browser). **New shared component** shows the component classes as cards
+(by category, searched); one chosen (**Next**, or a double click), it
+fills its values as a form and saves it as a shared component file,
+globally or in a campaign.
 
 A shared component file opens as its canvas (`/component-files/PATH`):
 every component it defines and the wiring between them, all in view, the
 file's components listed on the left, and the one chosen (in the list or
-the canvas) with its form on the right (**Hide the form**). A component's
+the canvas, where it is outlined) with its form on the right (**Hide the
+form**; the form's place is kept until then). A component's
 address (`/components/INSTANCE/PATH`) is the same canvas zoomed in on it.
 Changes go to one component at a time; **Save component** first shows the
 sessions it affects. **Edit as YAML** opens the file's text.

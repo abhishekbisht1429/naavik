@@ -10,9 +10,9 @@
  * configuration editor), only new components are offered. */
 
 import { Badge, Button, Checkbox, Group, Modal, NavLink, Paper, Radio, ScrollArea, SimpleGrid, Stack, Tabs, Text, TextInput, UnstyledButton } from "@mantine/core";
-import { CATEGORY_COLOURS } from "../../ui/theme";
+import { CATEGORIES, CATEGORY_COLOURS } from "../../ui/theme";
 import { type Origin, useOriginNames } from "../components/origins";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain } from "../../api/hooks";
@@ -22,11 +22,6 @@ import type { SessionComponent } from "../configs/session";
 import { SharedFile } from "../components/SharedFile";
 import { type Category, categoryOf } from "./wiring";
 
-const CATEGORIES: [Category, string, string][] = [
-  ["step", "Steps", CATEGORY_COLOURS.step],
-  ["hook", "Hooks", CATEGORY_COLOURS.hook],
-  ["resource", "Resources", CATEGORY_COLOURS.resource],
-];
 const COLOUR: Record<Category, string> = CATEGORY_COLOURS;
 
 /** Where a choice comes from: a new component, or a shared file of the campaign or the repository. */
@@ -46,15 +41,21 @@ function useSharedComponents(path: string | null) {
   return view.data?.components ?? [];
 }
 
-function ComponentCard({ component, chosen, onChoose, onInsert }: {
+/** A component class as a card: its name and what it does; chosen on a click, taken on a double click. */
+export function ComponentCard({ component, chosen, onChoose, onInsert, badge }: {
   component: CatalogComponent; chosen: boolean; onChoose: () => void; onInsert: () => void;
+  /** Beside its name (where it comes from, say). */
+  badge?: ReactNode;
 }) {
   const category = categoryOf(component.kind) ?? "resource";
   return (
     <UnstyledButton onClick={onChoose} onDoubleClick={onInsert} aria-label={component.name} aria-pressed={chosen}>
       <Paper withBorder p="xs" h="100%" style={{ borderColor: chosen ? `var(--neon-contrast, var(--mantine-color-${COLOUR[category]}-5))` : undefined,
         borderWidth: chosen ? 2 : 1 }}>
-        <Text size="sm" ff="monospace" fw={600} style={{ overflowWrap: "anywhere" }}>{component.name}</Text>
+        <Group gap={6} justify="space-between" wrap="nowrap" align="flex-start">
+          <Text size="sm" ff="monospace" fw={600} style={{ overflowWrap: "anywhere" }}>{component.name}</Text>
+          {badge}
+        </Group>
         <Text size="xs" c="dimmed" lineClamp={3} mt={4}>{component.summary ?? ""}</Text>
       </Paper>
     </UnstyledButton>

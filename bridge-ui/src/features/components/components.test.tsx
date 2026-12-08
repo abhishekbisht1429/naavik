@@ -63,6 +63,13 @@ function repository(url: URL, sent: Sent): Response | undefined {
   return undefined;
 }
 
+/** In the New shared component dialog: the component class `name`'s card, then Next. */
+async function chooseClass(dialog: HTMLElement, name: string) {
+  fireEvent.click(await within(within(dialog).getByLabelText("Component classes")).findByRole("button", { name }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
+  expect(await within(dialog).findByLabelText("Component class")).toBeTruthy();
+}
+
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
@@ -80,12 +87,12 @@ describe("a component's form", () => {
   });
 });
 
-test("the components page lists the catalog by category and origin, and a session's components by level", async () => {
+test("the components page lists the component classes by category and origin, and a session's components by level", async () => {
   renderAt("/components", repository);
   expect(await screen.findByLabelText("Shared file shared-components/timer.yaml")).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("tab", { name: "Catalog" }));
-  const catalog = await screen.findByLabelText("Registered components");
+  fireEvent.click(screen.getByRole("tab", { name: "Component classes" }));
+  const catalog = await screen.findByRole("tabpanel", { name: "Component classes" });
   expect(await within(catalog).findByText("timer")).toBeTruthy();
   expect(within(within(catalog).getByLabelText("Hooks: Naavik components")).getByText("timer")).toBeTruthy();
   expect(within(within(catalog).getByLabelText("Resources: repo components")).getByText("my_data")).toBeTruthy();
@@ -103,12 +110,11 @@ test("the components page lists the catalog by category and origin, and a sessio
   expect(level("optimizer")).toBe("shared in campaign");
 });
 
-test("New component fills a registered component's form and saves it as a shared file", async () => {
+test("New shared component fills a component class's form and saves it as a shared file", async () => {
   const { sent } = renderAt("/components", repository);
-  fireEvent.click(await screen.findByRole("button", { name: "New component" }));
-  const dialog = await screen.findByRole("dialog", { name: "New component" });
-  fireEvent.click(within(dialog).getByLabelText("Component"));
-  fireEvent.click(await screen.findByRole("option", { name: "timer", hidden: true }));
+  fireEvent.click(await screen.findByRole("button", { name: "New shared component" }));
+  const dialog = await screen.findByRole("dialog", { name: "New shared component" });
+  await chooseClass(dialog, "timer");
   const save = within(dialog).getByRole("button", { name: "Save" });
   expect(await within(dialog).findByText("call_every is required")).toBeTruthy();
   expect(save.hasAttribute("disabled")).toBe(true);
@@ -127,8 +133,7 @@ test("a campaign's shared components tab makes a new one at the level it shows",
   const shared = await screen.findByLabelText("Shared components");
   fireEvent.click(within(shared).getAllByRole("button", { name: "New shared component" })[0]!);
   const dialog = await screen.findByRole("dialog", { name: "New shared component" });
-  fireEvent.click(within(dialog).getByLabelText("Component"));
-  fireEvent.click(await screen.findByRole("option", { name: "timer", hidden: true }));
+  await chooseClass(dialog, "timer");
   fireEvent.change(await within(dialog).findByLabelText("call_every *"), { target: { value: "5" } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/shared-components")?.body)
@@ -143,11 +148,28 @@ test("New shared component in a campaign is made at the level whose tab is open,
   fireEvent.click(within(shared).getByRole("tab", { name: /^Global components/ }));
   fireEvent.click(within(shared).getByRole("button", { name: "New shared component" }));
   const dialog = await screen.findByRole("dialog", { name: "New shared component" });
-  fireEvent.click(within(dialog).getByLabelText("Component"));
-  fireEvent.click(await screen.findByRole("option", { name: "timer", hidden: true }));
+  await chooseClass(dialog, "timer");
   fireEvent.change(await within(dialog).findByLabelText("call_every *"), { target: { value: "5" } });
   expect((within(dialog).getByRole("radio", { name: "Global" }) as HTMLInputElement).checked).toBe(true);
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/shared-components")?.body)
     .toMatchObject({ entry: "timer", campaign: null }));
+});
+
+test("New shared component shows the component classes as cards, by category and searched, and goes back to them", async () => {
+  renderAt("/components", repository);
+  fireEvent.click(await screen.findByRole("button", { name: "New shared component" }));
+  const dialog = await screen.findByRole("dialog", { name: "New shared component" });
+  const classes = within(dialog).getByLabelText("Component classes");
+  expect(await within(classes).findByRole("button", { name: "timer" })).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "Next" }).hasAttribute("disabled")).toBe(true);
+  fireEvent.click(within(dialog).getByRole("tab", { name: /^Resources/ }));
+  expect(within(classes).queryByRole("button", { name: "timer" })).toBeNull();
+  expect(within(classes).getByRole("button", { name: "my_data" })).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("tab", { name: /^All/ }));
+  fireEvent.change(within(dialog).getByLabelText("Search component classes"), { target: { value: "tim" } });
+  expect(within(classes).queryByRole("button", { name: "my_data" })).toBeNull();
+  await chooseClass(dialog, "timer");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Component classes" }));
+  expect(within(dialog).getByLabelText("Component classes")).toBeTruthy();
 });

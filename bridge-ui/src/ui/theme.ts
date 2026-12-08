@@ -15,6 +15,11 @@ export const THEME = createTheme({
 });
 
 export const CATEGORY_COLOURS = { step: "indigo", hook: "violet", resource: "teal" } as const;
+/** Each category of component class as a heading names it, in the order they are shown. */
+export const CATEGORY_TITLES = { step: "Steps", hook: "Hooks", resource: "Resources" } as const;
+/** The categories in order, each with its title and colour. */
+export const CATEGORIES = (Object.keys(CATEGORY_TITLES) as (keyof typeof CATEGORY_TITLES)[])
+  .map((category) => [category, CATEGORY_TITLES[category], CATEGORY_COLOURS[category]] as [keyof typeof CATEGORY_TITLES, string, string]);
 
 /** The border of what needs fixing: bright, thick and dashed, as no other is. */
 export const FAULT_BORDER = "3px dashed var(--mantine-color-red-5)";

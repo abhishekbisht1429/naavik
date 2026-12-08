@@ -83,14 +83,14 @@ function ComponentsWindow() {
   return (
     <Stack gap="xs">
       <Group gap="xs">
-        <Button size="compact-xs" variant="light" leftSection={<ActionGlyph action="insert" />} onClick={() => setCreating(true)}>New component</Button>
+        <Button size="compact-xs" variant="light" leftSection={<ActionGlyph action="insert" />} onClick={() => setCreating(true)}>New shared component</Button>
         <AnchorLink to="/components" size="xs">All components, by campaign and session</AnchorLink>
       </Group>
       <Text size="xs" fw={700} c="dimmed" tt="uppercase">Global components</Text>
       {outside.error && <ErrorPanel error={outside.error} />}
       {outside.data && shared.length === 0 && <Text size="sm" c="dimmed">none yet</Text>}
       <SharedComponents paths={shared} users={(path) => usedBy(graph.data?.files ?? [], graph.data?.references ?? [], path)} />
-      <Modal opened={creating} onClose={() => setCreating(false)} title="New component" size="xl">
+      <Modal opened={creating} onClose={() => setCreating(false)} title="New shared component" size="80%">
         <NewComponent catalog={components} onClose={() => setCreating(false)} />
       </Modal>
     </Stack>

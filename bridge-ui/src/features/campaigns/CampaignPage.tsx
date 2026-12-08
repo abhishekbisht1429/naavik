@@ -164,7 +164,7 @@ function Shared({ campaign }: { campaign: Campaign }) {
           </Tabs.Panel>
         ))}
       </Tabs>
-      <Modal opened={creating} onClose={() => setCreating(false)} title="New shared component" size="xl">
+      <Modal opened={creating} onClose={() => setCreating(false)} title="New shared component" size="80%">
         {creating && <NewComponent catalog={components} campaign={campaign.name}
           level={open === "global" ? GLOBAL : campaign.name} onClose={() => setCreating(false)} />}
       </Modal>
