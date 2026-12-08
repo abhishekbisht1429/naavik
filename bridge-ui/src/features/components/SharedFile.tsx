@@ -1,16 +1,16 @@
-/** A shared component file as a card: its name (opening the file's canvas), one chip per component
- * it defines (its name, its registered component, coloured by category; opening the file's canvas at
- * that component), and, asked for, the sessions and missions that use it. */
+/** A shared component file as a card: its name (opening the file's canvas), the components it
+ * defines (each opening the file's canvas at it), what can be done with it, and, asked for, the
+ * sessions and missions that use it. */
 
-import { Button, Group, Paper, Stack, Text } from "@mantine/core";
+import { Box, Button, Group, Paper, Stack, Text } from "@mantine/core";
 import { type ReactNode, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
-import { AnchorLink, ButtonLink } from "../../ui/links";
+import { AnchorLink } from "../../ui/links";
 import { CATEGORY_COLOURS } from "../../ui/theme";
 import type { CatalogComponent } from "../configs/catalog";
 import { originFiles } from "../sessions/canvas";
-import { categoryOf } from "../sessions/wiring";
+import { type Category, categoryOf } from "../sessions/wiring";
 
 export interface FileUser {
   path: string;
@@ -31,25 +31,71 @@ export function fileName(path: string): string {
   return path.replace(/^.*\//, "").replace(/\.ya?ml$/, "");
 }
 
-export function SharedFile({ path, users, catalog, filter = "", action }: {
+/** How many of a file's components a card lists before "Show more". */
+export const LISTED_COMPONENTS = 5;
+
+/** One component of a file, as a card lists it: its instance, its class, its category. */
+export interface ListedComponent {
+  instance: string;
+  component: string;
+  category: Category | undefined;
+  /** Where it opens: a shared file's canvas at it, or a session's canvas at it. */
+  link: { to: "/components/$instance/$"; params: { instance: string; _splat: string } }
+    | { to: "/sessions/$"; params: { _splat: string }; search: { focus: string } };
+}
+
+/** A file's components, LISTED_COMPONENTS at a time: a row each (its category's colour, its name,
+ * its component class), opening it. */
+export function ComponentList({ items }: { items: ListedComponent[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, LISTED_COMPONENTS);
+  return (
+    <Stack gap={0} aria-label="Its components">
+      {shown.map((item) => (
+        <AnchorLink key={item.instance} {...(item.link as { to: "/sessions/$"; params: { _splat: string } })}
+          underline="never" c="var(--mantine-color-text)" className="component-row"
+          title={`${item.instance}: ${item.component}${item.category ? ` (${item.category})` : ""}`}>
+          <Group gap={8} wrap="nowrap">
+            <Box w={8} h={8} style={{ flexShrink: 0, borderRadius: 4,
+              background: `var(--mantine-color-${item.category ? CATEGORY_COLOURS[item.category] : "gray"}-6)` }}
+              aria-hidden />
+            <Text size="sm" ff="monospace" fw={500} truncate style={{ minWidth: 0 }}>{item.instance}</Text>
+            {item.component !== item.instance && (
+              <Text size="xs" c="dimmed" ff="monospace" truncate ml="auto" style={{ minWidth: 0 }}>{item.component}</Text>
+            )}
+          </Group>
+        </AnchorLink>
+      ))}
+      {items.length > LISTED_COMPONENTS && (
+        <Button size="compact-xs" variant="subtle" w="fit-content" mt={2} aria-expanded={all} onClick={() => setAll((open) => !open)}>
+          {all ? "Hide" : `Show more (${items.length - LISTED_COMPONENTS})`}
+        </Button>
+      )}
+    </Stack>
+  );
+}
+
+export function SharedFile({ path, users, catalog, filter = "", action, pin }: {
   path: string;
   users: FileUser[];
-  /** The registered components (to say each one's category), when known. */
+  /** The component classes (to say each one's category), when known. */
   catalog?: Map<string, CatalogComponent>;
   /** Shown only when the path or one of its components holds it (any case). */
   filter?: string;
-  /** What can be done with the file, at the card's top right. */
+  /** What can be done with the file, in the card's foot. */
   action?: ReactNode;
+  /** Its pin, before its name. */
+  pin?: ReactNode;
 }) {
   const view = useDomain("/api/v1/configs/{path}", { params: { path: { path } } }, { staleTime: 30_000 });
   const [usage, setUsage] = useState(false);
-  const components = (view.data?.components ?? []).map((item) => {
+  const components = (view.data?.components ?? []).map((item): ListedComponent => {
     const files = originFiles(view.data!.session, item.path);
+    // The file that defines it (an included file's component is defined there).
+    const file = files.has(path) ? path : [...files][0] ?? path;
     return {
-      ...item,
-      category: categoryOf(catalog?.get(item.component)?.kind),
-      // The file that defines it (an included file's component is defined there).
-      file: files.has(path) ? path : [...files][0] ?? path,
+      instance: item.instance, component: item.component, category: categoryOf(catalog?.get(item.component)?.kind),
+      link: { to: "/components/$instance/$", params: { instance: item.instance, _splat: file } },
     };
   });
   const needle = filter.trim().toLowerCase();
@@ -57,37 +103,29 @@ export function SharedFile({ path, users, catalog, filter = "", action }: {
   if (needle && !matches(path) && !components.some((item) => matches(item.instance) || matches(item.component) || matches(item.category)))
     return null;
   return (
-    <Paper withBorder p="sm" radius="md" aria-label={`Shared file ${path}`}>
+    <Paper withBorder p="sm" radius="md" aria-label={`Shared file ${path}`} style={{ minWidth: 0 }}>
       <Stack gap={8}>
-        <Group justify="space-between" align="flex-start" wrap="nowrap">
+        <Group gap={6} wrap="nowrap" align="flex-start">
+          {pin}
           <Stack gap={0} style={{ minWidth: 0 }}>
-            <AnchorLink to="/component-files/$" params={{ _splat: path }} fw={600}>{fileName(path)}</AnchorLink>
-            <Text size="xs" c="dimmed" ff="monospace" truncate>{path}</Text>
+            <AnchorLink to="/component-files/$" params={{ _splat: path }} fw={600} truncate>{fileName(path)}</AnchorLink>
+            <Text size="xs" c="dimmed" ff="monospace" truncate title={path}>{path}</Text>
           </Stack>
-          <Group gap={4} wrap="nowrap" style={{ flexShrink: 0 }}>
-            {action}
-            {users.length === 0
-              ? <Text size="xs" c="dimmed">Unused</Text>
-              : (
-                <Button size="compact-xs" variant="subtle" aria-expanded={usage} onClick={() => setUsage((shown) => !shown)}>
-                  {usage ? "Hide usage" : `Show usage (${users.length})`}
-                </Button>
-              )}
-          </Group>
         </Group>
-        {view.error && <Text size="xs" c="red">Cannot read it: {String((view.error as { message?: string }).message ?? view.error)}</Text>}
+        {view.error && <Text size="xs" c="red">Could not read it: {String((view.error as { message?: string }).message ?? view.error)}</Text>}
+        {view.isLoading && <Text size="xs" c="dimmed">Loading</Text>}
         {view.data && components.length === 0 && <Text size="xs" c="dimmed">Defines no component</Text>}
-        {components.length > 0 && (
-          <Group gap={6} aria-label="Its components">
-            {components.map((item) => (
-              <ButtonLink key={item.instance} to="/components/$instance/$" params={{ instance: item.instance, _splat: item.file }}
-                size="compact-sm" radius="xl" variant="light" color={item.category ? CATEGORY_COLOURS[item.category] : "gray"}
-                ff="monospace" fw={500}>
-                {item.component !== item.instance ? `${item.instance} · ${item.component}` : item.instance}
-              </ButtonLink>
-            ))}
-          </Group>
-        )}
+        {components.length > 0 && <ComponentList items={components} />}
+        <Group justify="space-between" gap={4} wrap="nowrap" style={{ borderTop: "1px solid var(--mantine-color-default-border)" }} pt={6}>
+          {users.length === 0
+            ? <Text size="xs" c="dimmed">Unused</Text>
+            : (
+              <Button size="compact-xs" variant="subtle" aria-expanded={usage} onClick={() => setUsage((shown) => !shown)}>
+                {usage ? "Hide usage" : `Show usage (${users.length})`}
+              </Button>
+            )}
+          {action}
+        </Group>
         {usage && (
           <Stack gap={0} aria-label="Its usage">
             {users.map((user) => <UserLink key={user.path} user={user} />)}

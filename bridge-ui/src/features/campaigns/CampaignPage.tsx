@@ -125,7 +125,8 @@ function Shared({ campaign }: { campaign: Campaign }) {
   const [componentsPackage] = useComponentsPackage();
   const { components } = useProjectCatalog(componentsPackage);
   const [filter, setFilter] = useState("");
-  const [creating, setCreating] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [open, setOpen] = useState("campaign");
   const files = graph.data?.files ?? [];
   const references = graph.data?.references ?? [];
   const levels = [
@@ -138,10 +139,15 @@ function Shared({ campaign }: { campaign: Campaign }) {
   ];
   return (
     <Stack gap="sm" aria-label="Shared components">
-      <TextInput size="xs" maw={360} aria-label="Filter shared components" placeholder="Filter by name, component or category"
-        value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />
-      <Tabs orientation="vertical" defaultValue="campaign" variant="pills">
-        <Tabs.List miw={170}>
+      <Group gap="xs" wrap="nowrap">
+        <TextInput size="xs" style={{ flex: 1 }} maw={420} aria-label="Filter shared components"
+          placeholder="Filter by name, component class or category" value={filter} onChange={(event) => setFilter(event.currentTarget.value)} />
+        <Button size="xs" variant="light" ml="auto" leftSection={<ActionGlyph action="insert" />} onClick={() => setCreating(true)}>
+          New shared component
+        </Button>
+      </Group>
+      <Tabs orientation="vertical" value={open} onChange={(value) => value && setOpen(value)} variant="pills">
+        <Tabs.List miw={170} style={{ flexShrink: 0 }}>
           {levels.map((level) => (
             <Tabs.Tab key={level.tab} value={level.tab} rightSection={<Badge size="xs" variant="default">{level.paths.length}</Badge>}>
               {level.title}
@@ -149,12 +155,8 @@ function Shared({ campaign }: { campaign: Campaign }) {
           ))}
         </Tabs.List>
         {levels.map((level) => (
-          <Tabs.Panel key={level.tab} value={level.tab} pl="md">
+          <Tabs.Panel key={level.tab} value={level.tab} pl="md" style={{ flex: 1, minWidth: 0 }}>
             <Stack gap="xs">
-              <Button size="xs" variant="light" w="fit-content" leftSection={<ActionGlyph action="insert" />}
-                onClick={() => setCreating(level.level)}>
-                New shared component
-              </Button>
               {level.paths.length === 0 && <Text size="sm" c="dimmed">{level.empty}</Text>}
               <SharedComponents paths={level.paths} filter={filter} moveTo={level.moveTo}
                 users={(path) => usedBy(files, references, path)} />
@@ -162,8 +164,9 @@ function Shared({ campaign }: { campaign: Campaign }) {
           </Tabs.Panel>
         ))}
       </Tabs>
-      <Modal opened={creating !== null} onClose={() => setCreating(null)} title="New shared component" size="xl">
-        {creating !== null && <NewComponent catalog={components} level={creating} onClose={() => setCreating(null)} />}
+      <Modal opened={creating} onClose={() => setCreating(false)} title="New shared component" size="xl">
+        {creating && <NewComponent catalog={components} campaign={campaign.name}
+          level={open === "global" ? GLOBAL : campaign.name} onClose={() => setCreating(false)} />}
       </Modal>
     </Stack>
   );

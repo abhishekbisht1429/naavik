@@ -166,10 +166,15 @@ test("a shared YAML file opens as one canvas of its components, each chosen from
   const list = screen.getByLabelText("Components in this file");
   expect(within(list).getAllByText("checkpointer").length).toBeGreaterThan(0);
   expect(within(list).getByText("checkpointer#extra")).toBeTruthy();
-  // Zoomed out, nothing chosen: no form yet.
+  // Zoomed out, nothing chosen: the form's place says how to fill it.
   expect(screen.queryByLabelText(/^Form of /)).toBeNull();
+  expect(within(screen.getByLabelText("Form")).getByText(/Choose a component/)).toBeTruthy();
   fireEvent.click(within(list).getByText("checkpointer#extra"));
   expect((await screen.findByLabelText("checkpointer#extra.checkpoint_every") as HTMLInputElement).value).toBe("40");
+  // The chosen one is marked on the canvas too.
+  const canvas = screen.getByRole("figure", { name: "Component canvas" });
+  await waitFor(() => expect(within(canvas).getByRole("button", { name: "Open checkpointer#extra" }).getAttribute("aria-current")).toBe("true"));
+  expect(within(canvas).getByRole("button", { name: "Open checkpointer" }).getAttribute("aria-current")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Hide the form" }));
   expect(screen.queryByLabelText("Form of checkpointer#extra")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Show the form" }));

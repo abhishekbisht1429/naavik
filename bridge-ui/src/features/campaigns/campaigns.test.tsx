@@ -176,7 +176,9 @@ test("a campaign's page has its missions, shared components with what uses them,
   const file = await within(shared).findByLabelText("Shared file campaigns/vit/shared-components/optimizer.yaml");
   expect(within(file).getByRole("link", { name: "optimizer" }).getAttribute("href"))
     .toBe("/component-files/campaigns/vit/shared-components/optimizer.yaml");
-  expect((await within(file).findByRole("link", { name: "optimizer · adam" })).getAttribute("href"))
+  const listed = await within(file).findByLabelText("Its components");
+  expect(within(listed).getByText("adam")).toBeTruthy();
+  expect(within(listed).getByRole("link", { name: /^optimizer/ }).getAttribute("href"))
     .toBe("/components/optimizer/campaigns/vit/shared-components/optimizer.yaml");
   expect(within(file).queryByText("lr: 0.1")).toBeNull();
   expect(within(file).queryByRole("link", { name: "campaigns/vit/sessions/small.yaml" })).toBeNull();
@@ -266,4 +268,22 @@ test("a campaign's shared file is shared globally once its plan is reviewed, wit
   fireEvent.click(screen.getByRole("tab", { name: /^Global components/ }));
   const global = await screen.findByLabelText("Shared file shared-components/data.yaml");
   expect(within(global).getByRole("button", { name: "Bring into campaign vit" })).toBeTruthy();
+});
+
+test("a shared file card lists five of its components, the rest on Show more", async () => {
+  const path = "campaigns/vit/shared-components/optimizer.yaml";
+  const names = ["a", "b", "c", "d", "e", "f", "g"];
+  const answer = repository();
+  renderAt("/campaigns/vit?tab=shared", (url, request) => url.pathname === `/api/v1/configs/${path}`
+    ? json({ path, sha256: "o", text: "", sources: [], problems: [],
+      session: { kind: "mapping", entries: names.map((key) => ({ key, node: { kind: "mapping", entries: [] } })) },
+      components: names.map((name) => ({ instance: name, component: "adam", path: [name] })) })
+    : answer(url, request));
+  const card = await screen.findByLabelText(`Shared file ${path}`);
+  const listed = await within(card).findByLabelText("Its components");
+  expect(within(listed).getAllByRole("link")).toHaveLength(5);
+  fireEvent.click(within(listed).getByRole("button", { name: "Show more (2)" }));
+  expect(within(listed).getAllByRole("link")).toHaveLength(7);
+  fireEvent.click(within(listed).getByRole("button", { name: "Hide" }));
+  expect(within(listed).getAllByRole("link")).toHaveLength(5);
 });

@@ -91,8 +91,8 @@ export function NewCampaign({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Shared components, a week at a time, each with what it defines and what uses it. */
-/** `filter`: only the files whose path, or one of whose components (name, registered component,
+/** Shared components, a week at a time, as cards side by side, each with what it defines and what
+ * uses it. `filter`: only the files whose path, or one of whose components (name, component class,
  * category), holds it. `moveTo`: where each file can move (with the others of `paths`, if picked). */
 export function SharedComponents({ paths, users, filter = "", moveTo }: {
   paths: string[]; users: (path: string) => string[]; filter?: string; moveTo?: SharedFileDestination;
@@ -106,14 +106,13 @@ export function SharedComponents({ paths, users, filter = "", moveTo }: {
   const { shown, older, showOlder } = useRecent(paths, times, pins.isPinned);
   return (
     <>
-      {shown.map((path) => (
-        <Stack key={path} gap={2}>
-          <PinFile path={path} pins={pins} />
-          <SharedFile path={path} catalog={components} filter={filter}
+      <div style={{ display: "grid", gap: "var(--mantine-spacing-sm)", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 340px), 1fr))" }}>
+        {shown.map((path) => (
+          <SharedFile key={path} path={path} catalog={components} filter={filter} pin={<PinFile path={path} pins={pins} />}
             action={moveTo && <MoveSharedFile path={path} to={moveTo} alongside={paths.filter((other) => other !== path)} />}
             users={users(path).map((user) => ({ path: user, kind: kinds.get(user) ?? "other" }))} />
-        </Stack>
-      ))}
+        ))}
+      </div>
       {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
       <LoadOlder older={older} onClick={showOlder} />
     </>

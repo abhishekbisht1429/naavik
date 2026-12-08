@@ -5,6 +5,7 @@
  * Changes are made to one component at a time: saved or discarded before another is changed. */
 
 import { ActionIcon, Alert, Badge, Box, Button, Center, Group, Loader, NativeSelect, NavLink, Paper, Stack, Text, Title, Tooltip } from "@mantine/core";
+import { IconLayoutSidebarRightExpand } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Navigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
@@ -217,7 +218,7 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
         </Paper>
         <Box style={{ flex: 1, minWidth: 0 }}>
           <SessionCanvas ariaLabel="Component canvas" session={`component-file:${view.path}`}
-            nodes={layout.nodes} edges={layout.edges} zoomTo={zoom}
+            nodes={layout.nodes} edges={layout.edges} zoomTo={zoom} chosen={chosen}
             onOpen={(node) => { if (own.has(node.id)) choose(node.id); }}
             wiring={{
               wiring,
@@ -233,34 +234,47 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
             }}
           />
         </Box>
-        {item && (formShown ? (
-          <Paper withBorder p="sm" w={380} style={{ flexShrink: 0 }} aria-label={`Form of ${item.instance}`}>
+        {formShown ? (
+          <Paper withBorder p="sm" w={380} style={{ flexShrink: 0, overflowY: "auto" }}
+            aria-label={item ? `Form of ${item.instance}` : "Form"}>
             <Stack gap="xs">
-              <Group justify="space-between" wrap="nowrap">
-                <Text fw={600} ff="monospace" truncate>{item.instance}</Text>
+              <Group justify="space-between" wrap="nowrap" align="flex-start">
+                {item ? (
+                  <Stack gap={0} style={{ minWidth: 0 }}>
+                    <Text fw={600} ff="monospace" truncate>{item.instance}</Text>
+                    {item.component !== item.instance && <Text size="xs" c="dimmed" ff="monospace" truncate>{item.component}</Text>}
+                  </Stack>
+                ) : <Text fw={600}>Form</Text>}
                 <Tooltip label="Hide the form">
                   <ActionIcon variant="subtle" size="sm" aria-label="Hide the form" onClick={() => setFormShown(false)}>
                     <ActionGlyph action="cancel" size={14} />
                   </ActionIcon>
                 </Tooltip>
               </Group>
-              {editing !== null && editing !== item.instance && overrides.length > 0 && (
+              {!item && (
+                <Text size="sm" c="dimmed">Choose a component in the list or on the canvas to see its values here.</Text>
+              )}
+              {item && editing !== null && editing !== item.instance && overrides.length > 0 && (
                 <Text size="xs" c="orange">Save or discard the changes to {editing} first.</Text>
               )}
-              <fieldset disabled={!mayChange(item.instance)} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-                <Form session={current.session} base={view.session} baseFile={view.path}
-                  components={current.components} catalog={catalog} problems={[...current.problems, ...(plan.data?.problems ?? [])]}
-                  overrides={overrides} selected={selected ?? item.path} root={item.path} showDependencyWiring={false}
-                  onSelect={setSelected} onOverride={change}
-                  onReset={(address) => { if (mayChange(item.instance)) setOverrides((all) => withoutOverride(all, address)); }} />
-              </fieldset>
+              {item && (
+                <fieldset disabled={!mayChange(item.instance)} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+                  <Form session={current.session} base={view.session} baseFile={view.path}
+                    components={current.components} catalog={catalog} problems={[...current.problems, ...(plan.data?.problems ?? [])]}
+                    overrides={overrides} selected={selected ?? item.path} root={item.path} showDependencyWiring={false}
+                    onSelect={setSelected} onOverride={change}
+                    onReset={(address) => { if (mayChange(item.instance)) setOverrides((all) => withoutOverride(all, address)); }} />
+                </fieldset>
+              )}
             </Stack>
           </Paper>
         ) : (
-          <Button size="xs" variant="light" style={{ flexShrink: 0, alignSelf: "flex-start" }} onClick={() => setFormShown(true)}>
-            Show the form
-          </Button>
-        ))}
+          <Tooltip label="Show the form" position="left">
+            <ActionIcon variant="light" size="lg" style={{ flexShrink: 0 }} aria-label="Show the form" onClick={() => setFormShown(true)}>
+              <IconLayoutSidebarRightExpand size={18} />
+            </ActionIcon>
+          </Tooltip>
+        )}
       </Group>
       {plan.data && overrides.length > 0 && (
         <Paper withBorder p="sm" aria-label="Affected sessions">

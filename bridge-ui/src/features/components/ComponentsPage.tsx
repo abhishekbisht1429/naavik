@@ -4,7 +4,7 @@
  * with its level and the file it is in), and New component: a registered
  * component's values, filled in a form, saved as a shared component file. */
 
-import { Badge, Button, Divider, Group, Modal, Select, Stack, Switch, Table, Tabs, Text, TextInput, Title } from "@mantine/core";
+import { Badge, Button, Divider, Group, Modal, SegmentedControl, Select, Stack, Switch, Table, Tabs, Text, TextInput, Title } from "@mantine/core";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { CATEGORY_COLOURS } from "../../ui/theme";
 import { useQueryClient } from "@tanstack/react-query";
@@ -183,10 +183,11 @@ function FieldInput({ field, value, onChange }: { field: SchemaField; value: str
   );
 }
 
-/** A new shared component: a registered component, its values, where it is shared (`level`: a
- * campaign's name, or `GLOBAL`, preset when given), and its file's name. */
-export function NewComponent({ catalog, onClose, level: preset = REPOSITORY }: {
-  catalog: Map<string, CatalogComponent>; onClose: () => void; level?: string;
+/** A new shared component: a component class, its values, where it is shared (`level`: a
+ * campaign's name, or `GLOBAL`, preset when given), and its file's name. Made from a campaign
+ * (`campaign`), it is shared in that campaign or globally; else in any campaign or globally. */
+export function NewComponent({ catalog, onClose, level: preset = REPOSITORY, campaign }: {
+  catalog: Map<string, CatalogComponent>; onClose: () => void; level?: string; campaign?: string;
 }) {
   const campaigns = useDomain("/api/v1/campaigns", {});
   const save = useDomainChange("/api/v1/shared-components");
@@ -219,10 +220,18 @@ export function NewComponent({ catalog, onClose, level: preset = REPOSITORY }: {
           {component.summary && <Text size="sm" c="dimmed">{component.summary}</Text>}
           <Group grow align="start">
             <TextInput label="Name" description="its entry: the component's name, or name#instance" value={entry} onChange={(event) => setEntry(event.currentTarget.value)} />
-            <Select label="Shared" allowDeselect={false} value={level}
-              data={[{ value: REPOSITORY, label: "global (every campaign)" },
-                ...(campaigns.data ?? []).map((item) => ({ value: item.name, label: `in campaign ${item.name}` }))]}
-              onChange={(next) => setLevel(next ?? REPOSITORY)} />
+            {campaign ? (
+              <Stack gap={4}>
+                <Text size="sm" fw={500} id="new-component-shared">Shared</Text>
+                <SegmentedControl aria-labelledby="new-component-shared" value={level} onChange={setLevel}
+                  data={[{ value: campaign, label: "This campaign" }, { value: REPOSITORY, label: "Global" }]} />
+              </Stack>
+            ) : (
+              <Select label="Shared" allowDeselect={false} value={level}
+                data={[{ value: REPOSITORY, label: "global (every campaign)" },
+                  ...(campaigns.data ?? []).map((item) => ({ value: item.name, label: `in campaign ${item.name}` }))]}
+                onChange={(next) => setLevel(next ?? REPOSITORY)} />
+            )}
             <TextInput label="File" description="in shared-components/ (default: its name)" placeholder={`${entry.replace("#", "-")}.yaml`}
               value={fragment} onChange={(event) => setFragment(event.currentTarget.value)} />
           </Group>
