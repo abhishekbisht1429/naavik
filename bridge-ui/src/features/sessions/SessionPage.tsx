@@ -17,6 +17,7 @@ import type { Model } from "../../api/models";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ActionIconLink } from "../../ui/links";
+import { useGeneratedMissionFiles } from "../missions/launchedFiles";
 import { Loading } from "../../ui/Loading";
 import { placeOf } from "../configs/AddComponent";
 import { freeInstanceName } from "../configs/InstanceName";
@@ -870,6 +871,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   // An edit not saved yet: leaving the page, or closing its tab, asks first.
   const leaving = useUnsavedChanges(pending > 0);
 
+  // Launched by itself from here: its generated mission file, with its launches.
+  const generated = useGeneratedMissionFiles();
   // One thin bar: which session, launching it, and (icons, named on hover) where else it opens.
   const bar = (
     <>
@@ -928,6 +931,13 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
           <IconForms size={16} />
         </ActionIconLink>
       </Tooltip>
+      {generated.has(view.path) && (
+        <Tooltip label="Its generated mission and launches">
+          <ActionIconLink to="/missions/$" params={{ _splat: view.path }} variant="subtle" size="sm" aria-label="Its generated mission and launches">
+            <ActionGlyph action="history" size={16} />
+          </ActionIconLink>
+        </Tooltip>
+      )}
     </>
   );
 

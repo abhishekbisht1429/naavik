@@ -692,6 +692,22 @@ test("one bar says which session it is and launches it; the legend shows when as
   );
 }, 15_000);
 
+test("a session launched by itself links its generated mission and launches from its bar", async () => {
+  const answer = bridge();
+  let generated: string[] = [];
+  renderAt(`/sessions/${FILE}`, (url, sent) => url.pathname === "/api/v1/mission-files"
+    ? json({ items: [], generated_mission_files: generated }) : answer(url, sent));
+  const bar = await screen.findByLabelText("Session bar");
+  expect(within(bar).queryByRole("link", { name: "Its generated mission and launches" })).toBeNull();
+  cleanup();
+
+  generated = [FILE];
+  renderAt(`/sessions/${FILE}`, (url, sent) => url.pathname === "/api/v1/mission-files"
+    ? json({ items: [], generated_mission_files: generated }) : answer(url, sent));
+  const link = await within(await screen.findByLabelText("Session bar")).findByRole("link", { name: "Its generated mission and launches" });
+  expect(link.getAttribute("href")).toBe(`/missions/${FILE}`);
+}, 15_000);
+
 test("a component the session does not write is edited as any other: its first value writes it from its defaults", async () => {
   const answer = bridge(() => json({ ...GRAPH, nodes: GRAPH.nodes.map((item) =>
     item.name === "logger" ? { ...item, default_config: { call_every: 10 } } : item) }));

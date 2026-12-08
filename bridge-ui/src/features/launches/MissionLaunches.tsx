@@ -33,6 +33,26 @@ function VersionCell({ label, version }: { label: VersionLabel | undefined; vers
   );
 }
 
+/** The mission file a launch ran. A generated one: the text the launch generated, and the session file it
+ * was generated from as it was then (a launch from before generated texts were kept has only the latter). */
+function RanFile({ file, launch }: { file: Model<"MissionFileContent">; launch: string }) {
+  const unread = file.text === null && <Text size="sm" c="dimmed">The file it ran cannot be read: {file.problem}</Text>;
+  if (!file.generated_from) return unread || <Code block aria-label={`The file ${launch} ran`}>{file.text}</Code>;
+  return (
+    <Stack gap="xs">
+      {file.generated_mission_file !== null && file.generated_mission_file !== undefined ? (
+        <Code block aria-label={`The file ${launch} ran`}>{file.generated_mission_file}</Code>
+      ) : (
+        <Text size="sm" c="dimmed">This launch did not keep the mission file it generated (it is older than that); the session file it was generated from is below.</Text>
+      )}
+      <details open={file.generated_mission_file === null || file.generated_mission_file === undefined}>
+        <summary>The session file it was generated from, as it was then: <Code>{file.generated_from}</Code></summary>
+        {unread || <Code block aria-label={`The session file ${launch} generated it from`}>{file.text}</Code>}
+      </details>
+    </Stack>
+  );
+}
+
 /** The comparison asked: two launches' files (the older first), or one launch's and the file now. */
 export type Comparison = { left: string; right: string | null } | { shown: string };
 
@@ -47,9 +67,7 @@ export function FileComparison({ comparison }: { comparison: Comparison }) {
   if (shownLaunch !== null) {
     return (
       <Loading query={shown}>
-        {(file) => file.text === null
-          ? <Text size="sm" c="dimmed">The file it ran cannot be read: {file.problem}</Text>
-          : <Code block aria-label={`The file ${shownLaunch} ran`}>{file.text}</Code>}
+        {(file) => <RanFile file={file} launch={shownLaunch} />}
       </Loading>
     );
   }

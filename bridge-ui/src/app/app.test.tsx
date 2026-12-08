@@ -398,14 +398,16 @@ test.each([
   ["/mission-files/new?from=campaigns%2Fc%2Fsessions%2Fs.yaml", "/missions/new", { from: "campaigns/c/sessions/s.yaml" }],
   ["/mission-files/campaigns/c/missions/m.yaml", "/missions/campaigns/c/missions/m.yaml", {}],
 ])("the mission files' earlier address %s is %s", async (from, to, search) => {
-  const { router } = renderAt(from, (url) => (url.pathname === "/api/v1/mission-files" ? json({ items: [] }) : undefined));
+  const { router } = renderAt(from, (url) => (url.pathname === "/api/v1/mission-files" ? json({ items: [], generated_mission_files: [] }) : undefined));
   await waitFor(() => expect(router.state.location.pathname).toBe(to));
   expect(router.state.location.search).toEqual(search);
 });
 
 test.each([
   ["campaigns/c/missions/m.yaml", "of mission"],
-  ["campaigns/c/sessions/s.yaml", "launched from"],
+  // A session file launched by itself: its generated mission file.
+  ["campaigns/c/sessions/s.yaml", "of mission"],
+  ["campaigns/c/missions/gone.yaml", "launched from"],
 ])("a launch says the mission it is of (%s)", async (file, words) => {
   renderAt("/launches/sweep-1", (url) => {
     if (url.pathname === "/api/v1/missions/sweep-1") {
@@ -414,7 +416,9 @@ test.each([
         problem: null, warnings: [], experiments: [], steps: [],
       });
     }
-    if (url.pathname === "/api/v1/mission-files") return json({ items: ["campaigns/c/missions/m.yaml"] });
+    if (url.pathname === "/api/v1/mission-files") {
+      return json({ items: ["campaigns/c/missions/m.yaml"], generated_mission_files: ["campaigns/c/sessions/s.yaml"] });
+    }
     if (url.pathname === "/api/v1/missions/sweep-1/events") return eventStream();
     return undefined;
   });
@@ -422,4 +426,6 @@ test.each([
   const line = await screen.findByText(words, { exact: false });
   const link = within(line).queryByRole("link", { name: file });
   expect(link?.getAttribute("href") ?? null).toBe(words === "of mission" ? `/missions/${file}` : null);
+  // A generated one says so.
+  expect(screen.queryByText("generated") !== null).toBe(file.includes("/sessions/"));
 });

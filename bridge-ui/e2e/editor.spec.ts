@@ -77,6 +77,18 @@ test("a session file is edited, checked, launched and its mission followed", asy
   const drawer = page.getByRole("dialog", { name: again });
   await expect(drawer.getByText("succeeded", { exact: true })).toBeVisible({ timeout: 45_000 });
   await expect(drawer.getByRole("alert").filter({ hasText: "It did" })).toContainText(/attempt 2: 1 experiments resubmitted/);
+  await page.keyboard.press("Escape");
+
+  // Launched by itself, the session file is launched as its generated mission file: the launch names
+  // it, and its page says what it is generated from and lists the launch.
+  const ofMission = page.getByText("of mission", { exact: false });
+  await expect(ofMission).toBeVisible();
+  await ofMission.getByRole("link", { name: sessionFile, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/missions/${sessionFile.replace(/[.]/g, "\\.")}$`));
+  await expect(page.getByLabel("Generated from")).toContainText(sessionFile);
+  // (The launch page, kept open in its tab, has the badge too, hidden.)
+  await expect(page.getByText("generated", { exact: true }).locator("visible=true")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: mission!, exact: true })).toBeVisible({ timeout: 30_000 });
 });
 
 test("session launch validates engine parameters and sends explicit overrides for preparation", async ({ page }) => {

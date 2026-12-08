@@ -16,8 +16,11 @@ function useLaunchesOf(file: string) {
   return usePaged("/api/v1/missions", { params: { query: { launched_file: file } } });
 }
 
-/** The file's version now ("v3", or not launched yet), and Version history beside it. */
-export function VersionTag({ file, currentVersion }: { file: string; currentVersion: string | null }) {
+/** The file's version now ("v3", or not launched yet), and Version history beside it. `versionOf`: whose
+ * version it is (a generated mission file's is its session file's). */
+export function VersionTag({ file, currentVersion, versionOf }: {
+  file: string; currentVersion: string | null; versionOf: "mission file" | "session file";
+}) {
   const launches = useLaunchesOf(file);
   const [open, setOpen] = useState(false);
   const text = currentVersionText(launches.items, currentVersion);
@@ -25,7 +28,7 @@ export function VersionTag({ file, currentVersion }: { file: string; currentVers
   return (
     <Group gap="xs" aria-label="Mission file version">
       {text !== null && (
-        <Tooltip label="The version of the mission file as it is now: v1, v2, … in the order each was first launched">
+        <Tooltip label={`The version of the ${versionOf} as it is now: v1, v2, … in the order each was first launched`}>
           <Badge variant="light" color={text.startsWith("v") ? "green" : "yellow"} tt="none">
             {text.startsWith("v") ? `${text} · current file` : text}
           </Badge>

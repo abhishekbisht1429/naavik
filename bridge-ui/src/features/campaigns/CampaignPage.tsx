@@ -15,7 +15,7 @@ import { LoadOlder, useRecent } from "../../ui/recent";
 import { useFileTimes } from "../configs/fileTimes";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { Launches } from "../launches/Launches";
-import { LaunchesInShort, useLaunchedFiles } from "../missions/launchedFiles";
+import { GeneratedBadge, LaunchesInShort, useGeneratedMissionFiles, useLaunchedFiles } from "../missions/launchedFiles";
 import { nameOf } from "../sessions/sessions";
 import { SessionList } from "../sessions/SessionList";
 import { type Campaign, usedBy } from "./campaigns";
@@ -54,12 +54,18 @@ function NewMission({ campaign, onClose }: { campaign: Campaign; onClose: () => 
   );
 }
 
-function Missions({ campaign }: { campaign: Campaign }) {
+/** A campaign's mission files: its regular ones, then those generated from its session files. */
+function missionFilesOf(campaign: Campaign, generated: Set<string>): string[] {
+  return [...campaign.missions, ...campaign.sessions.filter((path) => generated.has(path))];
+}
+
+function Missions({ campaign, generated }: { campaign: Campaign; generated: Set<string> }) {
   const launched = useLaunchedFiles();
   const [creating, setCreating] = useState(false);
   const times = useFileTimes();
   const pins = usePinnedFiles();
-  const { shown, older, showOlder } = useRecent(campaign.missions, times, pins.isPinned);
+  const files = missionFilesOf(campaign, generated);
+  const { shown, older, showOlder } = useRecent(files, times, pins.isPinned);
   return (
     <Stack gap="sm">
       <Group>
@@ -73,7 +79,7 @@ function Missions({ campaign }: { campaign: Campaign }) {
         )}
       </Group>
       <Stack gap={4} aria-label="Mission files">
-        {campaign.missions.length === 0 && (
+        {files.length === 0 && (
           <Text size="sm" c="dimmed">
             no mission files yet
           </Text>
@@ -82,7 +88,7 @@ function Missions({ campaign }: { campaign: Campaign }) {
           <Group key={path} gap={4} wrap="nowrap">
             <PinFile path={path} pins={pins} />
             <NavLinkLink to="/missions/$" params={{ _splat: path }}
-              label={<Text size="sm" fw={600}>{nameOf(path)}</Text>}
+              label={<Group gap={6} wrap="nowrap"><Text size="sm" fw={600}>{nameOf(path)}</Text>{generated.has(path) && <GeneratedBadge />}</Group>}
               description={
                 <>
                   <Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: "anywhere" }}>{path}</Text>
@@ -126,6 +132,7 @@ function Shared({ campaign }: { campaign: Campaign }) {
 
 export function CampaignPage({ name }: { name: string }) {
   const campaign = useDomain("/api/v1/campaigns/{name}", { params: { path: { name } } });
+  const generated = useGeneratedMissionFiles();
   const [tab, setTab] = useState("missions");
   return (
     <Loading query={campaign}>
@@ -152,7 +159,7 @@ export function CampaignPage({ name }: { name: string }) {
           <Tabs value={tab} onChange={(value) => value && setTab(value)} keepMounted={false}>
             <Tabs.List>
               <Tabs.Tab value="missions">
-                Missions <Badge size="xs" variant="default">{data.missions.length}</Badge>
+                Missions <Badge size="xs" variant="default">{missionFilesOf(data, generated).length}</Badge>
               </Tabs.Tab>
               <Tabs.Tab value="sessions">
                 Sessions <Badge size="xs" variant="default">{data.sessions.length}</Badge>
@@ -163,7 +170,7 @@ export function CampaignPage({ name }: { name: string }) {
               <Tabs.Tab value="launches">Launches</Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="missions" pt="sm">
-              <Missions campaign={data} />
+              <Missions campaign={data} generated={generated} />
             </Tabs.Panel>
             <Tabs.Panel value="sessions" pt="sm">
               <Sessions campaign={data} />

@@ -7,6 +7,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { ActionGlyph, actionIcons } from "../../ui/actionIcons";
 import type { Tone } from "../../ui/theme";
+import { GeneratedBadge } from "../missions/launchedFiles";
 import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { DataTable, columnsOf } from "../../ui/DataTable";
@@ -90,11 +91,15 @@ function LaunchedFrom({ file, version }: { file: string | null; version: string 
   if (file === null) return null;
   // The version of the file it ran: the ID Git gives its content, shortened as Git shortens it.
   const ran = version && <Text span size="sm" c="dimmed"> · mission file version <Code fz="sm" title={version}>{version.slice(0, 7)}</Code></Text>;
-  if (missionFiles.data?.items.includes(file)) {
+  const generated = missionFiles.data?.generated_mission_files.includes(file) ?? false;
+  if (missionFiles.data?.items.includes(file) || generated) {
     return (
-      <Text size="sm">
-        of mission <AnchorLink to="/missions/$" params={{ _splat: file }} ff="monospace" size="sm">{file}</AnchorLink>{ran}
-      </Text>
+      <Group gap={6}>
+        <Text size="sm">
+          of mission <AnchorLink to="/missions/$" params={{ _splat: file }} ff="monospace" size="sm">{file}</AnchorLink>{ran}
+        </Text>
+        {generated && <GeneratedBadge />}
+      </Group>
     );
   }
   return <Text size="sm" c="dimmed">launched from <Code fz="sm">{file}</Code>{ran}</Text>;

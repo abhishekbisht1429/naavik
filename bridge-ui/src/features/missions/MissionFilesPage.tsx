@@ -23,7 +23,7 @@ import { newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
 import { plural } from "./describe";
 import { HostChoice, useLaunchChoices } from "./LaunchChoices";
-import { type LaunchedFile, LaunchesInShort, useLaunchedFiles } from "./launchedFiles";
+import { GeneratedBadge, LaunchesInShort, useLaunchedFiles } from "./launchedFiles";
 import { AdvancedFields, JobFields, MissionFields, RecipeSessions, ResourceFields, SavedCodeSettings } from "./MissionParts";
 import {
   addressKey,
@@ -592,8 +592,31 @@ export function MissionFilePage({ path }: { path: string }) {
   const file = useDomain("/api/v1/mission-files/{path}", { params: { path: { path } } }, { refetchOnWindowFocus: false });
   return (
     <Loading query={file}>
-      {(data) => <Builder key={path} initial={data.mission} path={data.path} sha256={data.sha256} />}
+      {(data) => data.generated_from
+        ? <GeneratedNotEdited session={data.generated_from} />
+        : <Builder key={path} initial={data.mission} path={data.path} sha256={data.sha256} />}
     </Loading>
+  );
+}
+
+/** A generated mission file is not edited: naavik generates it from its session file at each launch. */
+function GeneratedNotEdited({ session }: { session: string }) {
+  return (
+    <Alert color="violet" title="A generated mission file is not edited" aria-label="Generated mission file">
+      <Stack gap="xs">
+        <Text size="sm">
+          naavik generates it from the session file <Code>{session}</Code> each time it is launched by itself. Edit
+          the session file, or save it as a mission file of its own to add recipes, overrides and the values to vary.
+        </Text>
+        <Group gap="xs">
+          <ButtonLink to="/configs/$" params={{ _splat: session }} size="xs" variant="light">Edit session file</ButtonLink>
+          <ButtonLink to="/missions/new" search={{ from: session }} size="xs">Save as a mission file</ButtonLink>
+          <ButtonLink to="/missions/$" params={{ _splat: session }} size="xs" variant="subtle" leftSection={<ActionGlyph action="back" />}>
+            Back to its mission page
+          </ButtonLink>
+        </Group>
+      </Stack>
+    </Alert>
   );
 }
 
@@ -611,30 +634,24 @@ function RecentPaths({ paths, label, link }: { paths: string[]; label: string; l
   );
 }
 
-/** Files launched from that are not the repository's mission files: session files launched by
- * themselves, and files no longer in the repository; each with its launches in short. */
-function OtherLaunchedFiles({ missionFiles, sessionFiles }: { missionFiles: string[]; sessionFiles: string[] }) {
+/** Files launched from that are no longer the repository's mission files (regular or generated):
+ * each with its launches in short. */
+function GoneLaunchedFiles({ missionFiles }: { missionFiles: string[] }) {
   const launched = useLaunchedFiles();
   const known = new Set(missionFiles);
-  const sessions = new Set(sessionFiles);
-  const others = launched.items.filter((item) => !known.has(item.path));
-  if (others.length === 0) return null;
-  const group = (title: string, items: LaunchedFile[]) => items.length > 0 && (
+  const gone = launched.items.filter((item) => !known.has(item.path));
+  if (gone.length === 0) return null;
+  const title = "Launched from files no longer in the repository";
+  return (
     <Stack gap={4} aria-label={title}>
       <Title order={5}>{title}</Title>
-      {items.map((item) => (
+      {gone.map((item) => (
         <Group key={item.path} gap="xs" wrap="nowrap">
           <Code fz="sm">{item.path}</Code>
           <LaunchesInShort launched={item} />
         </Group>
       ))}
     </Stack>
-  );
-  return (
-    <>
-      {group("Session files launched by themselves", others.filter((item) => sessions.has(item.path)))}
-      {group("Launched from files no longer in the repository", others.filter((item) => !sessions.has(item.path)))}
-    </>
   );
 }
 
@@ -650,26 +667,28 @@ export function MissionFilesPage() {
         one from a session file and add recipes, overrides and the values to vary.
       </Text>
       <Loading query={files}>
-        {(data) => (
-          data.items.length === 0 ? (
+        {(data) => {
+          // Regular and generated mission files, one list: a generated one is named by its session file.
+          const generated = new Set(data.generated_mission_files);
+          const all = [...data.items, ...data.generated_mission_files];
+          return all.length === 0 ? (
             <Text size="sm" c="dimmed" aria-label="Missions">
               No mission files in the repository
             </Text>
           ) : (
-            <RecentPaths paths={data.items} label="Missions" link={(path) => (
+            <RecentPaths paths={all} label="Missions" link={(path) => (
               <Group key={path} gap="xs" wrap="nowrap">
                 <AnchorLink to="/missions/$" params={{ _splat: path }} ff="monospace" size="sm">
                   {path}
                 </AnchorLink>
+                {generated.has(path) && <GeneratedBadge />}
                 <LaunchesInShort launched={launched.byPath.get(path)} />
               </Group>
             )} />
-          )
-        )}
+          );
+        }}
       </Loading>
-      {files.data && sessions.data && (
-        <OtherLaunchedFiles missionFiles={files.data.items} sessionFiles={sessions.data.map((file) => file.path)} />
-      )}
+      {files.data && <GoneLaunchedFiles missionFiles={[...files.data.items, ...files.data.generated_mission_files]} />}
       <Title order={5}>New from a session file</Title>
       <Loading query={sessions}>
         {(data) => (

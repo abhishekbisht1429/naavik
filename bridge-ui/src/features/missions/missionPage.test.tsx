@@ -304,9 +304,11 @@ test("remembered choices keep each job's host for the next visit", async () => {
   localStorage.clear();
 });
 
-test("the missions list says each file's launches in short, and the other files launched from", async () => {
+test("the missions list has the regular and generated mission files, each with its launches in short", async () => {
   renderAt("/missions", (url) => {
-    if (url.pathname === "/api/v1/mission-files") return json({ items: [PATH, "campaigns/vit/missions/new.yaml"] });
+    if (url.pathname === "/api/v1/mission-files") {
+      return json({ items: [PATH, "campaigns/vit/missions/new.yaml"], generated_mission_files: ["campaigns/vit/sessions/small.yaml"] });
+    }
     if (url.pathname === "/api/v1/configs") return json([{ path: "campaigns/vit/sessions/small.yaml", kind: "session" }]);
     if (url.pathname === "/api/v1/launched-files") {
       return json({
@@ -325,9 +327,76 @@ test("the missions list says each file's launches in short, and the other files 
   expect(await line(PATH).findByText("3 launches", { exact: false })).toBeTruthy();
   expect(line(PATH).getByRole("link", { name: /ago|sweep-new/ }).getAttribute("href")).toBe("/launches/sweep-new");
   expect(line("campaigns/vit/missions/new.yaml").getByText("not launched yet")).toBeTruthy();
-  const sessions = within(await screen.findByLabelText("Session files launched by themselves"));
-  expect(sessions.getByText("campaigns/vit/sessions/small.yaml")).toBeTruthy();
+  expect(line("campaigns/vit/missions/new.yaml").queryByText("generated")).toBeNull();
+  // A session file launched by itself: its generated mission file, in the same list.
+  const generated = line("campaigns/vit/sessions/small.yaml");
+  expect(generated.getByText("generated")).toBeTruthy();
+  expect(generated.getByText("1 launch", { exact: false })).toBeTruthy();
+  expect(within(missions).getByRole("link", { name: "campaigns/vit/sessions/small.yaml" }).getAttribute("href"))
+    .toBe("/missions/campaigns/vit/sessions/small.yaml");
   const gone = within(screen.getByLabelText("Launched from files no longer in the repository"));
   expect(gone.getByText("missions/removed.yaml")).toBeTruthy();
   expect(gone.getByText("2 launches", { exact: false })).toBeTruthy();
+});
+
+const SESSION_FILE = "campaigns/vit/sessions/small.yaml";
+const GENERATED: Model<"MissionFileView"> = {
+  path: SESSION_FILE, sha256: "g", text: "name: small\njobs: {}\n", mission: { name: "small", jobs: {} }, version: "v-session",
+  generated_from: SESSION_FILE,
+};
+
+/** A generated mission file's page: its file `GENERATED`, launched as `launches`; `more` answers the rest. */
+function generatedAnswers(launches: Model<"Mission">[], more: Answer = () => undefined): Answer {
+  return (url, sent) => {
+    if (url.pathname === `/api/v1/mission-files/${SESSION_FILE}`) return json(GENERATED);
+    if (url.pathname === "/api/v1/campaigns") return json(CAMPAIGNS);
+    if (url.pathname === `/api/v1/configs/${SESSION_FILE}`) return json({ path: SESSION_FILE, sources: [{ path: SESSION_FILE, sha256: "s" }] });
+    if (url.pathname === "/api/v1/missions" && url.searchParams.get("launched_file") === SESSION_FILE) {
+      return json({ items: launches, next_cursor: null, unreachable_hosts: [] });
+    }
+    return more(url, sent);
+  };
+}
+
+test("a generated mission file's page says its session file, edits that and launches it by itself", async () => {
+  renderAt(`/missions/${SESSION_FILE}`, generatedAnswers([launch("small-1", "2026-12-03T09:00:00Z", "v-session", { launched_file: SESSION_FILE })]));
+
+  expect(await screen.findByText("generated")).toBeTruthy();
+  const from = screen.getByLabelText("Generated from");
+  expect(within(from).getByRole("link", { name: SESSION_FILE })).toBeTruthy();
+  const summary = within(screen.getByRole("region", { name: "Mission summary" }));
+  expect(summary.getByRole("link", { name: "Edit session file" }).getAttribute("href")).toBe(`/configs/${SESSION_FILE}`);
+  expect(summary.getByRole("link", { name: "Save as a mission file" }).getAttribute("href"))
+    .toBe(`/missions/new?from=${encodeURIComponent(SESSION_FILE)}`);
+  expect(summary.queryByRole("link", { name: "Edit mission" })).toBeNull();
+  expect(summary.getByText("Generated mission YAML")).toBeTruthy();
+  // New launch: the session file launched by itself, asked its choices.
+  const launchIt = within(screen.getByRole("region", { name: "New launch" }));
+  expect(await launchIt.findByRole("button", { name: "Launch" })).toBeTruthy();
+  expect(launchIt.queryByLabelText("What Launch makes")).toBeNull();
+  expect(await screen.findByRole("link", { name: "small-1" })).toBeTruthy();
+});
+
+test("a generated mission file is not opened in the builder: its page says to edit the session file", async () => {
+  renderAt(`/missions/${SESSION_FILE}?edit=true`, generatedAnswers([]));
+
+  const notice = within(await screen.findByLabelText("Generated mission file"));
+  expect(notice.getByText(SESSION_FILE)).toBeTruthy();
+  expect(notice.getByRole("link", { name: "Edit session file" }).getAttribute("href")).toBe(`/configs/${SESSION_FILE}`);
+  expect(notice.getByRole("link", { name: /Back to its mission page/ }).getAttribute("href")).toBe(`/missions/${SESSION_FILE}`);
+});
+
+test("the file a generated mission's launch ran is the mission file it generated, then its session file as it was", async () => {
+  renderAt(`/missions/${SESSION_FILE}`, generatedAnswers([launch("small-1", "2026-12-03T09:00:00Z", "v-session", { launched_file: SESSION_FILE })], (url) => {
+    if (url.pathname === "/api/v1/missions/small-1/mission-file") {
+      return json({ launch: "small-1", path: SESSION_FILE, commit: "c1", version: "v-session", text: "sessions: []\n", problem: null,
+        generated_from: SESSION_FILE, generated_mission_file: "name: small\njobs:\n  run: {}\n" });
+    }
+    return undefined;
+  }));
+
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Pick small-1" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show the file it ran" }));
+  expect((await screen.findByLabelText("The file small-1 ran")).textContent).toContain("run: {}");
+  expect(screen.getByLabelText("The session file small-1 generated it from").textContent).toContain("sessions: []");
 });

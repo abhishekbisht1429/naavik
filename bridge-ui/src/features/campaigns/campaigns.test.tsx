@@ -191,3 +191,22 @@ test("a campaign's page has its missions, shared components with what uses them,
   await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
   expect(router.state.location.search).toEqual({ from: "campaigns/vit/sessions/small.yaml" });
 });
+
+test("a campaign's missions are its mission files and those generated from its session files", async () => {
+  const answer = repository();
+  renderAt("/campaigns/vit", (url, sent) => {
+    if (url.pathname === "/api/v1/mission-files") {
+      // One generated from this campaign's session file; one from a file of no campaign.
+      return json({ items: ["campaigns/vit/missions/sweep.yaml"], generated_mission_files: ["campaigns/vit/sessions/small.yaml", "configs/old.yaml"] });
+    }
+    return answer(url, sent);
+  });
+
+  const missions = within(await screen.findByLabelText("Mission files"));
+  const generated = await missions.findByRole("link", { name: /small/ });
+  expect(generated.getAttribute("href")).toBe("/missions/campaigns/vit/sessions/small.yaml");
+  expect(within(generated).getByText("generated")).toBeTruthy();
+  expect(within(missions.getByRole("link", { name: /sweep/ })).queryByText("generated")).toBeNull();
+  expect(missions.queryByRole("link", { name: /old/ })).toBeNull();
+  expect(screen.getByRole("tab", { name: /^Missions/ }).textContent).toContain("2");
+});
