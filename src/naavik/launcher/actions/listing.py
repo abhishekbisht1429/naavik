@@ -65,6 +65,7 @@ def mission_status(mission: str, *, receipts_dir: Path | None, selection: HostSe
                    report: Reporter, setup_stages: bool = False) -> MissionStatus:
     """A mission's experiments and steps, with recorded stage progress when asked."""
     from naavik.launcher.scheduler import get_scheduler
+    from naavik.launcher.services.launch_states import keep_observation
     from naavik.launcher.services.status import fetch_batches, missing_files, task_rows
 
     path, receipt, launch = load_launch(mission, receipts_dir)
@@ -76,8 +77,10 @@ def mission_status(mission: str, *, receipts_dir: Path | None, selection: HostSe
     live = queued_states(get_scheduler(scheduler), executor, receipt)
     files = fetch_batches(executor, [receipt["batch_dir"]]).get(receipt["batch_dir"])
     if problem := missing_files(receipt, files):
+        keep_observation(path, receipt, rows=None, problem=f"{problem} on {host}")
         return MissionStatus(receipt, host, None, f"{problem} on {host}", launch, path)
     status = MissionStatus(receipt, host, task_rows(receipt, files, live), launch=launch, receipt_path=path)
+    keep_observation(path, receipt, rows=status.rows)
     if setup_stages:
         from naavik.launcher.services.step_progress import read_step_progress, step_event_store, step_stages
 
@@ -133,7 +136,7 @@ def launched_files(*, receipts_dir: Path | None, repository: Path | None = None)
 
 def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report: Reporter,
                   since: str | None = None, name: str | None = None, limit: int | None = None,
-                  live: bool = False, active: bool = False, remote: bool = False,
+                  live: bool = False, observed: bool = False, active: bool = False, remote: bool = False,
                   all_hosts: bool = False, campaign: str | None = None,
                   analysing: str | None = None, session_path: str | None = None,
                   launched_file: str | None = None, repository: Path | None = None) -> MissionList:
@@ -144,7 +147,9 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
     analyse that mission's checkpoints (`BatchView.source_missions`).
     `launched_file`: only those launched from that file (a path from the
     repository's root; `BatchView.launched_file`); `repository`: only those
-    launched from that repository (give it with `launched_file`). `live` adds each one's state from its host and queue;
+    launched from that repository (give it with `launched_file`). `live` adds each one's state from its host and queue
+    (a final one's from its last observation, `services.launch_states`); `observed`, without `live`,
+    each one's state as last observed, asking no host (`BatchView.observed_at` says when);
     `active` keeps those with jobs still queued or running. `session_path`:
     each one's different values at that place of its experiments' sessions
     (`BatchView.session_values`; a path as `overrides` writes one)."""
@@ -212,6 +217,8 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
         listing.add_live_state(views, connect, fallback)
         if active:
             views = listing.select(views, active=True, limit=limit)
+    elif observed:
+        listing.fill_last_observations(views)
     if live and not views:
         # Nothing to look up, but a live listing should still say whether the
         # host can be reached (e.g. after a launch failed before its receipt).
