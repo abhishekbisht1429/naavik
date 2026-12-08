@@ -6,7 +6,7 @@
  * committed (the bridge never commits), or as a snapshot of the working
  * tree (`code_from: working_tree`, as `naavik launch --code-from` does). */
 
-import { ActionIcon, Alert, Badge, Button, Code, Group, MultiSelect, Paper, Select, Stack, Switch, Text, TextInput, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Button, Code, Divider, Group, MultiSelect, Paper, Select, Stack, Switch, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { useMemo, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
@@ -225,7 +225,7 @@ function JobForm({ name, mission, slurm, places, problems, change }: {
 }) {
   const job = jobsOf(mission).find(([found]) => found === name)?.[1] ?? {};
   return (
-    <Paper withBorder p="sm" aria-label={`Job ${name}`}>
+    <Paper withBorder p="sm" aria-label={`Job ${name}`} data-tone="violet">
       <Stack gap="sm">
         <JobFields name={name} change={change} />
         {recipesOf(job).map((recipe, index, recipes) => (
@@ -270,6 +270,7 @@ function JobForm({ name, mission, slurm, places, problems, change }: {
           </Button>
         </Group>
         {/* What it runs first, then what each experiment of it gets. */}
+        <Divider variant="dashed" />
         <ResourceFields name={name} job={job} slurm={slurm} change={change} />
         <Problems problems={problemsAt(problems, ["jobs", name, "per_experiment"], true)} />
       </Stack>
@@ -445,38 +446,43 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
           {" "}with the host and the code it runs.
         </Text>
       )}
-      <Stack gap="xs">
-        <Title order={4}>Preview</Title>
-        <Text size="sm" c="dimmed">
-          Checked as a launch on this host would check it, with your files as they are (what is not committed included).
-        </Text>
-        <HostChoice choices={choices} label="Preview host" />
-        <details onToggle={(event) => setShowMigration(event.currentTarget.open)}>
-          <summary>Preview dataset migration</summary>
-          {showMigration && settled.preview_data_migration && (
-            <Loading query={preview}>
-              {(data) => data.data_migration ? <DataMigration migration={data.data_migration} />
-                : <Text size="sm">{data.experiments.length
-                    ? "This mission has no legacy data rules to migrate on the selected host."
-                    : "Resolve the preview problems to see the migration."}</Text>}
-            </Loading>
-          )}
-        </details>
-        {suggestedHost !== null && hosts.data && !suggestionListed && !choices.hostPicked && (
-          <Text size="xs" c="yellow.8">
-            Its checkpoints were written on host <Code>{suggestedHost}</Code>, which the hosts file no longer lists.
-          </Text>
-        )}
-      </Stack>
-      <Title order={5}>
-        Experiments preview{" "}
-        <Badge variant="light" tt="none">
-          {plural(preview.data?.experiments.length ?? 0, "experiment")}
-        </Badge>
-      </Title>
-      {preview.error && <ErrorPanel error={preview.error} title="It cannot be previewed" />}
-      <Problems problems={unplaced} />
-      <DataTable rows={preview.data?.experiments ?? []} columns={experimentColumns()} rowKey={(row) => row.name} label="Experiments" empty="No experiments to preview" />
+      {/* What the mission makes, apart from the form that says it. */}
+      <Paper component="section" withBorder p="md" radius="md" aria-label="Preview" data-tone="primary">
+        <Stack gap="sm">
+          <Stack gap="xs">
+            <Title order={4} data-toned>Preview</Title>
+            <Text size="sm" c="dimmed">
+              Checked as a launch on this host would check it, with your files as they are (what is not committed included).
+            </Text>
+            <HostChoice choices={choices} label="Preview host" />
+            <details onToggle={(event) => setShowMigration(event.currentTarget.open)}>
+              <summary>Preview dataset migration</summary>
+              {showMigration && settled.preview_data_migration && (
+                <Loading query={preview}>
+                  {(data) => data.data_migration ? <DataMigration migration={data.data_migration} />
+                    : <Text size="sm">{data.experiments.length
+                        ? "This mission has no legacy data rules to migrate on the selected host."
+                        : "Resolve the preview problems to see the migration."}</Text>}
+                </Loading>
+              )}
+            </details>
+            {suggestedHost !== null && hosts.data && !suggestionListed && !choices.hostPicked && (
+              <Text size="xs" c="yellow.8">
+                Its checkpoints were written on host <Code>{suggestedHost}</Code>, which the hosts file no longer lists.
+              </Text>
+            )}
+          </Stack>
+          <Title order={5}>
+            Experiments preview{" "}
+            <Badge variant="light" tt="none">
+              {plural(preview.data?.experiments.length ?? 0, "experiment")}
+            </Badge>
+          </Title>
+          {preview.error && <ErrorPanel error={preview.error} title="It cannot be previewed" />}
+          <Problems problems={unplaced} />
+          <DataTable rows={preview.data?.experiments ?? []} columns={experimentColumns()} rowKey={(row) => row.name} label="Experiments" empty="No experiments to preview" />
+        </Stack>
+      </Paper>
     </Stack>
   );
 }

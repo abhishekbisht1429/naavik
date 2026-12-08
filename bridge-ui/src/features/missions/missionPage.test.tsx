@@ -120,7 +120,8 @@ test("a mission's page is its summary, then, apart, a new launch and its launche
   expect(parts.getByText("The jobs under this mission.")).toBeTruthy();
   expect(parts.getByLabelText("About Jobs")).toBeTruthy();
   expect(within(parts.getByLabelText("Job train")).getByRole("heading", { name: "train" })).toBeTruthy();
-  expect(screen.getByText("All launches of this mission, newest first.")).toBeTruthy();
+  // A panel says what it is on its ⓘ.
+  for (const panel of ["Mission summary", "New launch", "Launches"]) expect(screen.getByLabelText(`About ${panel}`)).toBeTruthy();
 });
 
 test("a mission's summary tags the file's version now, and lists the versions its launches ran", async () => {

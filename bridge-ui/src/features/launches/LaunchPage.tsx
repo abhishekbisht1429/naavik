@@ -1,11 +1,12 @@
 /** One launch: where it went and how it stands, its experiments and setup
  * steps (refreshed while any is queued or running), and its own events. */
 
-import { Accordion, Alert, Box, Button, Code, Group, Loader, Modal, Stack, Text, Title } from "@mantine/core";
+import { Accordion, Alert, Box, Button, Code, Group, Loader, Modal, Paper, Stack, Text, Title } from "@mantine/core";
 import { IconCheck, IconCircle, IconClock, IconMinus, IconX } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { ActionGlyph, actionIcons } from "../../ui/actionIcons";
+import type { Tone } from "../../ui/theme";
 import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { DataTable, columnsOf } from "../../ui/DataTable";
@@ -182,16 +183,19 @@ function MissionPhase({ phase, status, children }: { phase: Phase; status: Phase
   const heading = useId();
   const [Icon, color] = statusStyles[status.tone];
   return (
-    <Stack component="section" data-mission-phase={phase} aria-labelledby={heading} tabIndex={-1} gap="xs">
-      <Group gap="sm">
-        <Title id={heading} order={4}>{phaseTitles[phase]}</Title>
-        <Group gap={4} style={{ color: `var(--mantine-color-${color}-text)` }}>
-          <Icon size={16} aria-hidden className={status.tone === "running" ? "mission-phase-pulse" : undefined} />
-          <Text size="sm" fw={600}>{status.label}</Text>
+    <Paper component="section" withBorder p="md" radius="md" data-tone={color satisfies Tone}
+      data-mission-phase={phase} aria-labelledby={heading} tabIndex={-1}>
+      <Stack gap="xs">
+        <Group gap="sm">
+          <Title id={heading} order={4} data-toned>{phaseTitles[phase]}</Title>
+          <Group gap={4} style={{ color: `var(--mantine-color-${color}-text)` }}>
+            <Icon size={16} aria-hidden className={status.tone === "running" ? "mission-phase-pulse" : undefined} />
+            <Text size="sm" fw={600}>{status.label}</Text>
+          </Group>
         </Group>
-      </Group>
-      {children}
-    </Stack>
+        {children}
+      </Stack>
+    </Paper>
   );
 }
 

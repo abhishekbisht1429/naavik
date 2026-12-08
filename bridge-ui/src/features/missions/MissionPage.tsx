@@ -15,6 +15,7 @@ import { Loading } from "../../ui/Loading";
 import { campaignOf } from "../campaigns/campaigns";
 import { MissionLaunches } from "../launches/MissionLaunches";
 import { VersionTag } from "../launches/VersionHistory";
+import type { Tone } from "../../ui/theme";
 import { OperationAction } from "../operations/OperationAction";
 import {
   addressLabel, addressOfRow, afterOf, baseFileOf, jobsOf, type Mission, type Recipe, recipeSessionsOf, recipesOf, rowsOf, valuesText,
@@ -29,14 +30,14 @@ function nameOf(path: string): string {
 }
 
 /** A heading with what it is about: `note` shown under it, `more` on its ⓘ. */
-function Heading({ order, title, note, more, children }: {
-  order: 3 | 4 | 5 | 6; title: string; note?: string; more?: string; children?: React.ReactNode;
+function Heading({ order, title, note, more, toned = false, children }: {
+  order: 3 | 4 | 5 | 6; title: string; note?: string; more?: string; toned?: boolean; children?: React.ReactNode;
 }) {
   return (
     <Stack gap={0}>
       <Group justify="space-between" align="center" gap="xs">
         <Group gap={6} align="center">
-          <Title order={order}>{title}</Title>
+          <Title order={order} data-toned={toned || undefined}>{title}</Title>
           {more && (
             <Tooltip label={more} multiline w={320}>
               <IconInfoCircle size={16} aria-label={`About ${title}`} style={{ opacity: 0.7 }} />
@@ -50,14 +51,15 @@ function Heading({ order, title, note, more, children }: {
   );
 }
 
-/** A part of the page, bordered: its heading (and `actions` beside it), then its content. */
-function Panel({ title, note, more, actions, children }: {
-  title: string; note?: string; more?: string; actions?: React.ReactNode; children: React.ReactNode;
+/** A part of the page, bordered in its `tone`: its heading, what it is on its ⓘ (`more`), and `actions`
+ * beside it; then its content. */
+function Panel({ title, tone, more, actions, children }: {
+  title: string; tone: Tone; more: string; actions?: React.ReactNode; children: React.ReactNode;
 }) {
   return (
-    <Paper component="section" withBorder p="md" radius="md" aria-label={title}>
+    <Paper component="section" withBorder p="md" radius="md" aria-label={title} data-tone={tone}>
       <Stack gap="sm">
-        <Heading order={3} title={title} note={note} more={more}>{actions}</Heading>
+        <Heading order={3} title={title} more={more} toned>{actions}</Heading>
         {children}
       </Stack>
     </Paper>
@@ -97,7 +99,7 @@ function MissionSummary({ mission }: { mission: Mission }) {
           const recipes = recipesOf(job);
           const count = totalExperiments([job]);
           return (
-            <Paper key={name} withBorder p="sm" aria-label={`Job ${name}`}>
+            <Paper key={name} withBorder p="sm" aria-label={`Job ${name}`} data-tone="violet">
               <Stack gap={6}>
                 <Group gap="xs" align="baseline">
                   <Title order={6} ff="monospace">{name}</Title>
@@ -243,7 +245,7 @@ function HostLaunch({ path, mission, group, split, asked, codeFrom, previewButto
       {asked && preview.data && !preview.isPlaceholderData && (
         <Stack gap="xs" aria-label={split ? `Launch preview on ${where}` : "Launch preview"}>
           <Text size="sm">
-            It would launch <Badge variant="light" tt="none">{preview.data.experiments.length} experiments</Badge>
+            It would launch <Badge variant="light" tt="none">{plural(preview.data.experiments.length, "experiment")}</Badge>
             {preview.data.snapshot ? <> · the working tree as {preview.data.snapshot}</> : null}
           </Text>
           <Problems problems={problems} />
@@ -271,7 +273,7 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
         {campaign && <> · campaign <AnchorLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} size="sm">{campaign.name}</AnchorLink></>}
       </Text>
       {note && <Text size="sm">{note}</Text>}
-      <Panel title="Mission summary" note="What the mission file says to run, read from the file as it is now."
+      <Panel title="Mission summary" tone="primary" more="What the mission file says to run, read from the file as it is now."
         actions={
           <Group gap="xs">
             <VersionTag file={file.path} currentVersion={file.version ?? null} />
@@ -284,12 +286,12 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
           <Code block>{file.text}</Code>
         </details>
       </Panel>
-      <Divider size="sm" my="xs" label="Launching it" labelPosition="center" />
-      <Panel title="New launch" note="Launch the mission file as it is committed (or your working tree), on a host you pick.">
+      <Divider size="md" my="sm" label="Launching it" labelPosition="center" data-tone="highlight" />
+      <Panel title="New launch" tone="highlight" more="Launch the mission file as it is committed (or your working tree), on a host you pick.">
         <LaunchIt path={file.path} mission={file.mission} />
       </Panel>
-      <Panel title="Launches" note="All launches of this mission, newest first."
-        more="Each launch ran the mission file as it was then: its version (v1, v2, …) says which, and two can be compared.">
+      <Panel title="Launches" tone="highlight"
+        more="All launches of this mission, newest first. Each ran the mission file as it was then: its version (v1, v2, …) says which, and two can be compared.">
         <MissionLaunches file={file.path} currentVersion={file.version ?? null} />
       </Panel>
     </Stack>

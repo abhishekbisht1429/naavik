@@ -18,3 +18,8 @@ export const CATEGORY_COLOURS = { step: "indigo", hook: "violet", resource: "tea
 
 /** The border of what needs fixing: bright, thick and dashed, as no other is. */
 export const FAULT_BORDER = "3px dashed var(--mantine-color-red-5)";
+
+/** A part's tone (`data-tone`, theme.css): what a thing is (primary), the main thing to do (highlight), a
+ * part it is made of (violet); or how it went, in a status's colour (green done, red failed, orange stopped,
+ * yellow running, gray not yet). */
+export type Tone = "primary" | "highlight" | "violet" | "green" | "red" | "orange" | "yellow" | "gray";

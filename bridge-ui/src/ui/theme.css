@@ -20,6 +20,49 @@
   border: 1px solid color-mix(in srgb, var(--alert-hue) 75%, transparent);
 }
 
+/* A part's tone (`data-tone` on a bordered Paper or a Divider), in every scheme:
+   primary: what a thing is; highlight: the main thing to do; violet: the parts it is
+   made of; or a status's colour, how it went. A title with `data-toned` takes it. */
+:root {
+  --tone-primary: var(--mantine-primary-color-filled);
+  --tone-highlight: var(--mantine-color-orange-6);
+  --tone-violet: var(--mantine-color-violet-6);
+}
+:root[data-mantine-color-scheme="dark"] {
+  --tone-highlight: var(--mantine-color-yellow-5);
+  --tone-violet: var(--mantine-color-violet-4);
+}
+[data-tone="primary"] { --tone: var(--tone-primary); }
+[data-tone="highlight"] { --tone: var(--tone-highlight); }
+[data-tone="violet"] { --tone: var(--tone-violet); }
+[data-tone="green"] { --tone: var(--mantine-color-green-light-color); }
+[data-tone="red"] { --tone: var(--mantine-color-red-light-color); }
+[data-tone="orange"] { --tone: var(--mantine-color-orange-light-color); }
+[data-tone="yellow"] { --tone: var(--mantine-color-yellow-light-color); }
+[data-tone="gray"] { --tone: var(--mantine-color-gray-5); }
+:root[data-mantine-color-scheme="dark"] [data-tone="gray"] { --tone: var(--mantine-color-gray-light-color); }
+.mantine-Paper-root[data-tone] {
+  border-color: color-mix(in srgb, var(--tone) 40%, transparent);
+  border-left: 3px solid var(--tone);
+  background-image: linear-gradient(100deg, color-mix(in srgb, var(--tone) 7%, transparent), transparent 45%);
+}
+.mantine-Divider-root[data-tone] {
+  --divider-color: var(--tone);
+  & .mantine-Divider-label {
+    color: var(--tone);
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+}
+/* Darker on a light page, to read as well as the text around it. */
+.mantine-Title-root[data-toned] {
+  color: color-mix(in srgb, var(--tone) 78%, black);
+}
+:root[data-mantine-color-scheme="dark"] .mantine-Title-root[data-toned] {
+  color: var(--tone);
+}
+
 @property --neon {
   syntax: "<color>";
   inherits: true;
@@ -41,6 +84,9 @@
   --neon-line: color-mix(in srgb, var(--neon) 45%, transparent);
   --neon-glow: color-mix(in srgb, var(--neon) 40%, transparent);
   --neon-grid: color-mix(in srgb, var(--neon) 6%, transparent);
+  --tone-primary: var(--neon);
+  --tone-highlight: var(--ui-highlight);
+  --tone-violet: #a66bff;
   --neon-tints: radial-gradient(1200px 600px at 85% -10%, rgba(166, 107, 255, 0.13), transparent), radial-gradient(1000px 600px at 0% 110%, color-mix(in srgb, var(--neon) 9%, transparent), transparent), #07080f;
   --mantine-radius-default: 2px;
   --mantine-radius-xs: 1px;
@@ -344,6 +390,19 @@
   & .mantine-Paper-root[data-with-border] {
     border-color: var(--neon-line);
     border-left: 3px solid var(--neon);
+  }
+  /* Toned parts keep their tone over the neon line every bordered part has. */
+  & .mantine-Paper-root[data-with-border][data-tone] {
+    border-color: color-mix(in srgb, var(--tone) 45%, transparent);
+    border-left: 3px solid var(--tone);
+    box-shadow: inset 3px 0 12px -6px var(--tone);
+  }
+  & .mantine-Title-root[data-toned] {
+    color: var(--tone);
+    text-shadow: 0 0 10px color-mix(in srgb, var(--tone) 40%, transparent);
+  }
+  & .mantine-Divider-root[data-tone] {
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--tone) 60%, transparent));
   }
   & .mantine-Paper-root[data-current-campaign] {
     border-color: var(--ui-highlight-line);
