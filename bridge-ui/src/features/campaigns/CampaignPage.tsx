@@ -113,7 +113,8 @@ function Sessions({ campaign }: { campaign: Campaign }) {
   const graph = useDomain("/api/v1/config-graph", {});
   if (graph.error) return <ErrorPanel error={graph.error} />;
   const own = new Set(campaign.sessions);
-  return <SessionList files={(graph.data?.files ?? []).filter((file) => own.has(file.path))} campaign={campaign} />;
+  return <SessionList files={(graph.data?.files ?? []).filter((file) => own.has(file.path))}
+    references={graph.data?.references ?? []} campaign={campaign} />;
 }
 
 /** The shared components its sessions may include, by level (vertical tabs): this campaign's, and

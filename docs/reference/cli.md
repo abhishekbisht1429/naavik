@@ -310,8 +310,13 @@ which every campaign may include), and the files in no campaign, picked and move
 (**Plan the move** shows every move and rewritten name; **Move** writes
 them). A campaign's page (`/campaigns/NAME`) has **Missions** (its mission
 files; **New mission** from one of its sessions, saved in its `missions/`),
-**Sessions** (by type and folder, filtered by name; **New session**, its
-length in iterations or epochs as the bridge describes a `session_config`),
+**Sessions** (a tab per type, filtered by name; **New session**, its
+length in iterations or epochs as the bridge describes a `session_config`;
+a card per session, by folder, pinned ones first: its name, which opens its
+canvas, when it was edited, its components (five, the rest on **Show
+more**), each opening the canvas at it, the shared files it includes (in
+the campaign or global), **Show missions**: those running it, and **New
+mission**),
 **Shared components** (two tabs: **This campaign** and **Global
 components**; a filter by name, component class or category, and **New
 shared component**, made in this campaign or globally; a card per file:

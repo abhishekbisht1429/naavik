@@ -113,13 +113,13 @@ test("a campaign's Sessions lists each type's sessions, opens one, or starts a m
   const window = await openSessions();
   const list = await within(window).findByLabelText("Sessions");
   expect(within(list).getByRole("link", { name: "small" })).toBeTruthy();
-  expect(within(window).getByRole("tab", { name: "Training (3)" })).toBeTruthy();
+  expect(within(window).getByRole("tab", { name: /^Training\s*3$/ })).toBeTruthy();
   expect(within(list).getByText("problem")).toBeTruthy();       // the unreadable one, under every type
-  fireEvent.click(within(window).getByRole("tab", { name: "Analysis (1)" }));
+  fireEvent.click(within(window).getByRole("tab", { name: /^Analysis\s*1$/ }));
   expect(within(list).getByRole("link", { name: "probe" })).toBeTruthy();
   expect(within(list).queryByRole("link", { name: "small" })).toBeNull();
   fireEvent.change(within(window).getByLabelText("Filter sessions"), { target: { value: "nothing" } });
-  expect(within(list).getByText("no session matches")).toBeTruthy();
+  expect(within(list).getByText("No session matches")).toBeTruthy();
   fireEvent.change(within(window).getByLabelText("Filter sessions"), { target: { value: "" } });
   fireEvent.click(within(list).getByRole("link", { name: "New mission from configs/probe.yaml" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
@@ -197,4 +197,30 @@ test("a campaign's sessions are a week's at first; Load older shows the rest, an
   fireEvent.click(within(list).getByRole("button", { name: "Load older (1)" }));
   expect(within(list).getByRole("link", { name: "old" })).toBeTruthy();
   expect(within(list).queryByRole("button", { name: /Load older/ })).toBeNull();
+});
+
+test("a session's card lists its components, the shared files it includes, and the missions running it", async () => {
+  const small = "configs/vit/small.yaml";
+  const answer = repository(FILES);
+  const { router } = renderAt("/campaigns/vit", (url, sent) => {
+    if (url.pathname === "/api/v1/config-graph") return json({ files: FILES, problems: [], references: [
+      { source: small, target: "configs/shared-components/optim.yaml", relation: "includes", at: ["includes", 0] },
+      { source: small, target: "shared-components/data.yaml", relation: "includes", at: ["includes", 1] },
+      { source: "configs/missions/sweep.yaml", target: small, relation: "runs", at: null },
+    ] });
+    if (url.pathname === `/api/v1/configs/${small}`)
+      return json({ path: small, sha256: "s", text: "", sources: [], problems: [], session: { kind: "mapping", entries: [] },
+        components: [{ instance: "optimizer", component: "adam", path: ["optimizer"] }] });
+    return answer(url, sent);
+  });
+  const window = await openSessions();
+  const card = await within(window).findByLabelText(`Session ${small}`);
+  const listed = await within(card).findByLabelText("Its components");
+  expect(within(listed).getByRole("link", { name: /^optimizer/ }).getAttribute("href")).toBe(`/sessions/${small}?focus=optimizer`);
+  const uses = within(card).getByLabelText("Shared files it includes");
+  expect(within(uses).getByText("optim · campaign")).toBeTruthy();
+  expect(within(uses).getByText("data · global")).toBeTruthy();
+  fireEvent.click(within(card).getByRole("button", { name: "Show missions (1)" }));
+  fireEvent.click(within(within(card).getByLabelText("Missions running it")).getByRole("link", { name: "configs/missions/sweep.yaml" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/missions/configs/missions/sweep.yaml"));
 });
