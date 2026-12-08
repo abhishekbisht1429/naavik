@@ -3,7 +3,7 @@ import { IconActivity } from "@tabler/icons-react";
 import { useId } from "react";
 
 import { actionIcons } from "../../ui/actionIcons";
-import { PHASES, phaseTitles, type Phase, type PhaseStatus } from "./phases";
+import { lineTones, PHASES, phaseTitles, type Phase, type PhaseStatus } from "./phases";
 import "./LaunchTimeline.css";
 
 const phaseIcons = { launch: actionIcons.launch, setup: actionIcons.settings, run: IconActivity };
@@ -13,6 +13,7 @@ export function LaunchTimeline({ phases, goTo }: {
   goTo: (phase: Phase) => void;
 }) {
   const heading = useId();
+  const lines = lineTones(phases);
   return (
     <Stack component="section" aria-labelledby={heading} gap="xs">
       <Title id={heading} order={4}>Events</Title>
@@ -22,7 +23,8 @@ export function LaunchTimeline({ phases, goTo }: {
           const title = phaseTitles[phase];
           const Icon = phaseIcons[phase];
           return (
-            <li key={phase} className="mission-timeline-phase mission-stage-status" data-tone={status.tone}>
+            <li key={phase} className="mission-timeline-phase mission-stage-status" data-tone={status.tone}
+              data-line-tone={lines[phase]}>
               <UnstyledButton type="button" className="mission-timeline-link" onClick={() => goTo(phase)}
                 aria-label={`Go to ${title}, ${status.label}`}>
                 <span className="mission-timeline-ring"><Icon size={17} stroke={2} aria-hidden /></span>

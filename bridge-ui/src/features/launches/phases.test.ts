@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Model } from "../../api/models";
-import { launchPhases } from "./phases";
+import { launchPhases, lineTones } from "./phases";
 
 function step(state: string, more: Partial<Model<"ExperimentState">> = {}): Model<"ExperimentState"> {
   return {
@@ -33,4 +33,14 @@ describe("the setup phase", () => {
     expect(launchPhases(status([step("held", { live: true, in_queue: true })])).setup.tone).toBe("pending");
     expect(launchPhases(status([step("running", { live: true, in_queue: true })])).setup.tone).toBe("running");
   });
+});
+
+it("the flow goes on through a phase not required: its line has the colour that reached it", () => {
+  const done = { tone: "done", label: "Completed" } as const;
+  const skipped = { tone: "neutral", label: "Not required", skipped: true } as const;
+  const stopped = { tone: "stopped", label: "Stopped" } as const;
+  expect(lineTones({ launch: done, setup: skipped, run: stopped })).toEqual({ launch: "done", setup: "done", run: "stopped" });
+  // Not skipped: a phase's own colour, the flow not reaching on.
+  const blocked = { tone: "neutral", label: "Blocked" } as const;
+  expect(lineTones({ launch: done, setup: blocked, run: stopped }).setup).toBe("neutral");
 });

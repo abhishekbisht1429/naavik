@@ -26,7 +26,7 @@ export function ExtendForm({ mission, experiments }: { mission: string; experime
   const overrides = overrideLines(text);
   return (
     <>
-      <Button variant="light" leftSection={<ActionGlyph action="extend" />} onClick={() => setOpened(true)}>
+      <Button size="xs" variant="light" leftSection={<ActionGlyph action="extend" />} onClick={() => setOpened(true)}>
         Extend…
       </Button>
       <Modal opened={opened} onClose={() => setOpened(false)} title="Extend finished experiments" size="lg">

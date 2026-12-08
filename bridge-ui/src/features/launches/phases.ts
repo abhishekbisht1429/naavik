@@ -7,7 +7,22 @@ export const PHASES = ["launch", "setup", "run"] as const;
 export type Phase = (typeof PHASES)[number];
 export const phaseTitles: Record<Phase, string> = { launch: "Launch", setup: "Setup", run: "Experiment Run" };
 
-export type PhaseStatus = { tone: "done" | "failed" | "stopped" | "pending" | "running" | "neutral"; label: string };
+export type PhaseTone = "done" | "failed" | "stopped" | "pending" | "running" | "neutral";
+/** `skipped`: the launch went past it with nothing for it to do (setup not required). */
+export type PhaseStatus = { tone: PhaseTone; label: string; skipped?: true };
+
+/** The tone of the line from each phase to the next: the phase's, or past a skipped one the line's
+ * that reached it (the flow goes on through it). */
+export function lineTones(phases: Record<Phase, PhaseStatus>): Record<Phase, PhaseTone> {
+  const tones = {} as Record<Phase, PhaseTone>;
+  let reaching: PhaseTone | null = null;
+  for (const phase of PHASES) {
+    const status = phases[phase];
+    tones[phase] = status.skipped && reaching !== null ? reaching : status.tone;
+    reaching = tones[phase];
+  }
+  return tones;
+}
 
 const completed: PhaseStatus = { tone: "done", label: "Completed" };
 const failed: PhaseStatus = { tone: "failed", label: "Failed" };
@@ -53,7 +68,7 @@ export function launchPhases(data: Model<"MissionStatus">) {
     }
     if (rows.some((row) => STOPPED.has(row.state))) return { tone: "stopped", label: "Stopped" };
     if (data.problem) return unknown;
-    if (setup && !rows.length && launch === completed) return { tone: "neutral", label: "Not required" };
+    if (setup && !rows.length && launch === completed) return { tone: "neutral", label: "Not required", skipped: true };
     if (rows.some((row) => row.state === "not submitted yet")) {
       return launch.tone === "failed" || launch.tone === "stopped" ? { tone: "neutral", label: "Not submitted" } : pending;
     }

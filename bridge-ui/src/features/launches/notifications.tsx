@@ -7,6 +7,7 @@
 import { Button, Tooltip } from "@mantine/core";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
+import { ActionGlyph } from "../../ui/actionIcons";
 import { useMissionStatus } from "./status";
 
 const KEY = "naavik.notify-missions";
@@ -76,7 +77,7 @@ export function NotifyToggle({ mission }: { mission: string }) {
             : "Be told here when its status changes"
       }
     >
-      <Button size="sm" variant={on ? "filled" : "light"} aria-pressed={on} disabled={blocked && !on} onClick={() => void toggle()}>
+      <Button size="xs" variant={on ? "filled" : "light"} leftSection={<ActionGlyph action="notify" />} aria-pressed={on} disabled={blocked && !on} onClick={() => void toggle()}>
         {on ? "Notifying" : "Notify me"}
       </Button>
     </Tooltip>
