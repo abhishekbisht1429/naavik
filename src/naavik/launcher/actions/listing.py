@@ -118,6 +118,17 @@ def differing_session_paths(*, receipts_dir: Path | None, campaign: str | None =
     return listing.differing_session_paths(listing.select(views, campaign=campaign))
 
 
+def launched_files(*, receipts_dir: Path | None) -> list:
+    """Every file the launches made from here were launched from, with how
+    many and the newest (`services.batches.LaunchedFileSummary`), the one
+    launched from last first; from the receipts here, nothing is asked of a
+    host."""
+    from naavik.launcher.services import batches as listing
+    from naavik.launcher.services.receipt import default_receipts_dir
+
+    return listing.launched_files(listing.load_receipts(str(receipts_dir or default_receipts_dir())))
+
+
 def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report: Reporter,
                   since: str | None = None, name: str | None = None, limit: int | None = None,
                   live: bool = False, active: bool = False, remote: bool = False,

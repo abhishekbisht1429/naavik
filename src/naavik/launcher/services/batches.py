@@ -302,6 +302,28 @@ def sort_views(views: list[BatchView]) -> list[BatchView]:
     return sorted(views, key=lambda view: view.created or oldest, reverse=True)
 
 
+@dataclass(frozen=True)
+class LaunchedFileSummary:
+    """A file launches were made from (a mission file, or a session file
+    launched by itself), and its launches in short."""
+
+    #: From the repository's root (`BatchView.launched_file`).
+    path: str
+    launch_count: int
+    #: The newest launch made from it.
+    newest: BatchView
+
+
+def launched_files(views: list[BatchView]) -> list[LaunchedFileSummary]:
+    """Every file `views` were launched from, the one launched from last
+    first; launches whose receipt records no file are left out."""
+    by_file: dict[str, list[BatchView]] = {}
+    for view in sort_views(views):
+        if view.launched_file is not None:
+            by_file.setdefault(view.launched_file, []).append(view)
+    return [LaunchedFileSummary(path, len(launches), launches[0]) for path, launches in by_file.items()]
+
+
 def remote_receipts(executor, batches_root: str) -> list[dict]:
     """The receipts mirrored in each batch directory under `batches_root`."""
     script = ('for f in "$1"/*/receipt.json; do [ -f "$f" ] && { tr -d "\\n" < "$f"; echo; }; '

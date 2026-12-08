@@ -175,3 +175,32 @@ def test_a_launch_whose_repository_is_gone_is_compared_with_nothing_and_says_why
     assert answer["same"] is False and answer["difference"] == ""
     assert "repository cannot be read" in answer["left"]["problem"]
     assert "repository cannot be read" in answer["right"]["problem"]
+
+
+def test_each_launched_file_is_listed_with_its_launches_in_short(api, bridge_repository, receipts):
+    from naavik.launcher.actions.missions import SESSION_LAUNCH_LABEL
+
+    write_receipt(receipts, "sweep-old", bridge_repository, created="2026-12-01T09:00:00+00:00")
+    write_receipt(receipts, "session", bridge_repository, created="2026-12-02T09:00:00+00:00",
+                  manifest=SESSION_LAUNCH_LABEL + "campaigns/vit/sessions/small.yaml")
+    write_receipt(receipts, "sweep-new", bridge_repository, created="2026-12-03T09:00:00+00:00")
+    write_receipt(receipts, "before", bridge_repository, created="2026-12-04T09:00:00+00:00", manifest=None)
+
+    items = api.get("/api/v1/launched-files").json()["items"]
+
+    assert [(item["path"], item["launch_count"], item["newest"]["mission"]) for item in items] == [
+        (MISSION, 2, "sweep-new"),
+        ("campaigns/vit/sessions/small.yaml", 1, "session"),
+    ]
+
+
+def test_a_mission_file_has_the_version_a_launch_of_it_now_would_record(api, bridge_repository, receipts):
+    first = commit(bridge_repository, MISSION, FIRST)
+    write_receipt(receipts, "on-first", bridge_repository, sha=first)
+
+    unchanged = api.get(f"/api/v1/mission-files/{MISSION}").json()["version"]
+    (bridge_repository / MISSION).write_text(EDITED)
+    edited = api.get(f"/api/v1/mission-files/{MISSION}").json()["version"]
+
+    assert unchanged == listed(api)["on-first"]["mission_file_version"]
+    assert edited == git(bridge_repository, "hash-object", MISSION) != unchanged

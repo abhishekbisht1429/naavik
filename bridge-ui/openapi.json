@@ -222,6 +222,38 @@
         }
       }
     },
+    "/api/v1/launched-files": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Launched Files",
+        "description": "Every file the launches made from here were launched from, the one\nlaunched from last first; from the receipts here (nothing live).",
+        "operationId": "launched_files_api_v1_launched_files_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaunchedFileList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/missions/session-paths": {
       "get": {
         "tags": [
@@ -9450,6 +9482,45 @@
         "title": "LaunchUpload",
         "description": "A copy from this machine to the host."
       },
+      "LaunchedFileList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LaunchedFileSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "LaunchedFileList"
+      },
+      "LaunchedFileSummary": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "launch_count": {
+            "type": "integer",
+            "title": "Launch Count"
+          },
+          "newest": {
+            "$ref": "#/components/schemas/Mission"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "launch_count",
+          "newest"
+        ],
+        "title": "LaunchedFileSummary",
+        "description": "A file launches were made from (a mission file, or a session file\nlaunched by itself) and its launches in short\n(`services.batches.LaunchedFileSummary`)."
+      },
       "LayoutView": {
         "properties": {
           "sessions": {
@@ -10338,6 +10409,17 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Mission"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "type": "object",
@@ -10345,7 +10427,8 @@
           "path",
           "sha256",
           "text",
-          "mission"
+          "mission",
+          "version"
         ],
         "title": "MissionFileView",
         "description": "A mission file: its text as written, its content's hash (what a save\nover it expects) and the mapping its YAML says (what a draft edits)."

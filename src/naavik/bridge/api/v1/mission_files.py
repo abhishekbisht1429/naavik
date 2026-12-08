@@ -47,6 +47,9 @@ class MissionFileView(ApiModel):
     sha256: str
     text: str
     mission: dict[str, Any]
+    #: The version a launch of it now would record (the ID Git gives its
+    #: content; `Mission.mission_file_version`); None when it cannot be known.
+    version: str | None = None
 
 
 @domain_route(router, "/mission-draft/{path:path}", dict[str, Any])
@@ -107,8 +110,11 @@ def mission_file(path: str, request: Request):
     file = _existing(writable_path(path, root), path)
     data = ConfinedFiles([root]).read(str(file)) or b""
     mission = read_yaml(data)
+    from naavik.launcher.services.mission_file_versions import content_version
+
     return MissionFileView(path=_shown(str(file), root), sha256=hashlib.sha256(data).hexdigest(),
-                           text=data.decode("utf-8"), mission=mission if isinstance(mission, dict) else {})
+                           text=data.decode("utf-8"), mission=mission if isinstance(mission, dict) else {},
+                           version=content_version(str(root), data))
 
 
 class Draft(ApiModel):

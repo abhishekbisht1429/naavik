@@ -212,6 +212,31 @@ def list_missions(since: str | None = None, name: str | None = None, live: bool 
             "unreachable_hosts": found.unreachable_hosts}
 
 
+class LaunchedFileSummary(FromDomain):
+    """A file launches were made from (a mission file, or a session file
+    launched by itself) and its launches in short
+    (`services.batches.LaunchedFileSummary`)."""
+
+    #: From the repository's root.
+    path: str
+    launch_count: int
+    #: The newest launch made from it.
+    newest: Mission
+
+
+class LaunchedFileList(FromDomain):
+    items: list[LaunchedFileSummary]
+
+
+@domain_route(router, "/launched-files", LaunchedFileList)
+def launched_files():
+    """Every file the launches made from here were launched from, the one
+    launched from last first; from the receipts here (nothing live)."""
+    from naavik.launcher.actions.listing import launched_files as summarised
+
+    return {"items": summarised(receipts_dir=None)}
+
+
 @domain_route(router, "/missions/session-paths", SessionPaths)
 def session_paths(campaign: str | None = None):
     """The places of a session whose value differs between the experiments

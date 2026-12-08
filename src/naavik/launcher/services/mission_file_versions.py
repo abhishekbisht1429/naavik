@@ -164,6 +164,15 @@ def current_file(repository, path: str) -> MissionFileContent:
                               text=data.decode(errors="replace"))
 
 
+def content_version(repository_root: str, data: bytes) -> str | None:
+    """The version a launch of a file whose content is `data` would record,
+    in the repository at `repository_root`; None when it cannot be read."""
+    try:
+        return _repository(repository_root).content_id(data)
+    except (HpcError, OSError):
+        return None
+
+
 def current_file_of(receipt: Mapping) -> MissionFileContent:
     """The file a launch was made from, as it is now in its repository's
     working tree; `problem` says why when it cannot be read."""
@@ -195,5 +204,5 @@ def difference(left: MissionFileContent, right: MissionFileContent) -> FileDiffe
     return FileDifference(left=left, right=right, same=False, difference="".join(lines))
 
 
-__all__ = ["FileDifference", "MISSION_FILE_VERSION", "MissionFileContent", "current_file", "current_file_of",
+__all__ = ["FileDifference", "MISSION_FILE_VERSION", "MissionFileContent", "content_version", "current_file", "current_file_of",
            "difference", "launched_file", "recorded_version", "version_of", "version_with_problem"]

@@ -47,6 +47,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/launched-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Launched Files
+         * @description Every file the launches made from here were launched from, the one
+         *     launched from last first; from the receipts here (nothing live).
+         */
+        get: operations["launched_files_api_v1_launched_files_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/missions/session-paths": {
         parameters: {
             query?: never;
@@ -3512,6 +3533,24 @@ export interface components {
             /** Bytes */
             bytes: number | null;
         };
+        /** LaunchedFileList */
+        LaunchedFileList: {
+            /** Items */
+            items: components["schemas"]["LaunchedFileSummary"][];
+        };
+        /**
+         * LaunchedFileSummary
+         * @description A file launches were made from (a mission file, or a session file
+         *     launched by itself) and its launches in short
+         *     (`services.batches.LaunchedFileSummary`).
+         */
+        LaunchedFileSummary: {
+            /** Path */
+            path: string;
+            /** Launch Count */
+            launch_count: number;
+            newest: components["schemas"]["Mission"];
+        };
         /**
          * LayoutView
          * @description Where new files of the project go (folders from the repository's
@@ -3796,6 +3835,8 @@ export interface components {
             mission: {
                 [key: string]: unknown;
             };
+            /** Version */
+            version: string | null;
         };
         /**
          * MissionGpuHoursView
@@ -5419,6 +5460,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MissionList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    launched_files_api_v1_launched_files_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaunchedFileList"];
                 };
             };
             /** @description an error, in the one shape */
