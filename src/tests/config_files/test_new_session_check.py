@@ -89,3 +89,59 @@ def test_a_length_given_twice_or_an_unknown_field_is_said(root):
     assert "session_config.colour" in plan.field_problems
     assert "exactly one of max_iterations, epochs" in plan.field_problems["session_config.epochs"][0]
     assert plan.field_problems["session_config.max_iterations"] == plan.field_problems["session_config.epochs"]
+
+
+def _package(root, folder):
+    (root / folder).mkdir(parents=True)
+    (root / folder / "__init__.py").write_text("")
+    (root / folder / "losses.py").write_text("")
+
+
+@pytest.mark.parametrize("written, named", [
+    ("src/my_project/components", "my_project.components"),
+    ("src/my_project/components/", "my_project.components"),
+    ("src/my_project/components/losses.py", "my_project.components.losses"),
+    ("src/my_project/components/__init__.py", "my_project.components"),
+    ("my_project.components", "my_project.components"),
+])
+def test_a_components_package_written_as_a_path_is_written_as_its_dotted_name(root, written, named):
+    (root / "naavik-project.yaml").write_text("code:\n  python_paths: [src]\n")
+    _package(root, "src/my_project/components")
+    asked = []
+
+    def check(session_type, package):
+        asked.append(package)
+
+    settings = {**SETTINGS, "components_package": written}
+    plan = plan_new_session(root, "small", settings, check_package=check)
+
+    assert plan.saveable and asked == [named]
+    assert plan.session_config["components_package"] == named
+    saved = new_session_file(root, "small", settings, check_package=check)
+    assert f"components_package: {named}\n" in Path(saved.path).read_text()
+
+
+def test_without_python_paths_a_path_is_named_from_the_repository_root(root):
+    _package(root, "tools/components")
+
+    plan = plan_new_session(root, "small", {**SETTINGS, "components_package": "tools/components"})
+
+    assert plan.session_config["components_package"] == "tools.components"
+
+
+@pytest.mark.parametrize("written, said", [
+    ("src/missing", "neither a dotted module name nor a folder or .py file"),
+    ("src/", "is not a module inside the repository (code.python_paths: src)"),
+    ("src/my-project", "is a folder without __init__.py"),
+    ("src/my-project/losses.py", "is not importable as a module"),
+])
+def test_a_path_that_names_no_module_is_refused_on_its_field(root, written, said):
+    (root / "naavik-project.yaml").write_text("code:\n  python_paths: [src]\n")
+    (root / "src/my-project").mkdir(parents=True)
+    (root / "src/my-project/losses.py").write_text("")
+
+    plan = plan_new_session(root, "small", {**SETTINGS, "components_package": written},
+                            check_package=_no_such_package)
+
+    [message] = plan.field_problems["session_config.components_package"]
+    assert said in message

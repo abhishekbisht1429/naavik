@@ -94,6 +94,9 @@ export function NewSession({ campaign, types, sessionType, onClose }: {
     create.reset();
   };
   const packageChecking = checking && Boolean(componentsPackage.trim());
+  // A folder or file path is written as the dotted name the project's code imports it by.
+  const written = current ? checked.data?.components_package : undefined;
+  const savedAs = written && written !== componentsPackage.trim() ? written : null;
   return (
     <Stack>
       <Select label="Session type" data={types.map((value) => ({ value, label: typeLabel(value) }))} value={kind}
@@ -107,7 +110,9 @@ export function NewSession({ campaign, types, sessionType, onClose }: {
         error={problems.on("name") ?? problems.on("campaign")}
         data-autofocus
       />
-      <TextInput label="Components package" placeholder="my_project.components" value={componentsPackage}
+      <TextInput label="Components package" placeholder="my_project.components, or its folder: src/my_project/components"
+        value={componentsPackage}
+        description={savedAs ? `saved as ${savedAs}` : undefined}
         onChange={(event) => edited(setComponentsPackage)(event.currentTarget.value)}
         error={problems.on("session_config.components_package")}
         rightSection={packageChecking ? <Loader size="xs" aria-label="checking the components package" /> : null} />

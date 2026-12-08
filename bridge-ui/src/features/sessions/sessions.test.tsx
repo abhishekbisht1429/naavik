@@ -95,7 +95,11 @@ function repository(files: ConfigFile[]) {
       if (body.session_config.components_package === "missing.pkg")
         fieldProblems["session_config.components_package"] = ["cannot import the components package missing.pkg: No module named 'missing'"];
       const saveable = Object.keys(fieldProblems).length === 0;
-      return json({ path: saveable ? `configs/sessions/${body.name}.yaml` : null, field_problems: fieldProblems, problems: [], saveable });
+      // As the framework names a folder under code.python_paths (src): its dotted name.
+      const typed = body.session_config.components_package;
+      const named = typed.startsWith("src/") ? typed.slice(4).replace(/\/$/, "").replaceAll("/", ".") : typed;
+      return json({ path: saveable ? `configs/sessions/${body.name}.yaml` : null, field_problems: fieldProblems, problems: [], saveable,
+        components_package: named });
     }
     if (url.pathname === "/api/v1/sessions/new" && sent.method === "POST") {
       const body = sent.body as { name: string; session_type: string };
@@ -178,6 +182,22 @@ test("New session with a components package the project cannot import says so on
   expect(field.getAttribute("aria-invalid")).toBe("true");
   expect(within(dialog).getByRole("button", { name: "Create" }).hasAttribute("disabled")).toBe(true);
   expect(sent.some((item) => item.url.pathname === "/api/v1/sessions/new")).toBe(false);
+});
+
+test("New session takes the components package as its folder, saying the dotted name it is saved as", async () => {
+  renderAt("/campaigns/vit", repository(FILES));
+  const window = await openSessions();
+  fireEvent.click(within(window).getByRole("button", { name: "New session" }));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "vit/tiny" } });
+  fireEvent.change(within(dialog).getByLabelText("Components package"), { target: { value: "project.components" } });
+  fireEvent.change(await within(dialog).findByLabelText("Iterations"), { target: { value: "50" } });
+  const create = within(dialog).getByRole("button", { name: "Create" });
+  await waitFor(() => expect(create.hasAttribute("disabled")).toBe(false));
+  // A dotted name is saved as typed: nothing more said.
+  expect(within(dialog).queryByText(/saved as/)).toBeNull();
+  fireEvent.change(within(dialog).getByLabelText("Components package"), { target: { value: "src/project/components/" } });
+  expect(await within(dialog).findByText("saved as project.components")).toBeTruthy();
 });
 
 test("New session runs for a number of epochs instead, when asked", async () => {

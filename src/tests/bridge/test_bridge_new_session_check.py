@@ -22,7 +22,7 @@ def test_a_valid_new_session_is_saveable_and_nothing_is_written(api, bridge_repo
 
     assert checked.status_code == 200, checked.text
     assert checked.json() == {"path": "campaigns/scratch/sessions/vit/small.yaml", "field_problems": {},
-                              "problems": [], "saveable": True}
+                              "problems": [], "saveable": True, "components_package": "naavik.components.builtin"}
     assert not (bridge_repository / "campaigns").exists()
 
 

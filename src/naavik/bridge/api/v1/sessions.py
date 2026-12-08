@@ -589,6 +589,8 @@ class NewSessionPlanView(ApiModel):
     field_problems: dict[str, list[str]]
     problems: list[str]
     saveable: bool
+    #: The components package the file would name: a folder or file path given is its dotted name.
+    components_package: str | None = None
 
 
 def _package_check(root):
@@ -620,7 +622,13 @@ def check_new_session(body: NewSession, request: Request) -> Any:
     return NewSessionPlanView(
         path=None if plan.path is None else _shown(str(plan.path), root),
         field_problems={field: list(messages) for field, messages in plan.field_problems.items()},
-        problems=list(plan.problems), saveable=plan.saveable)
+        problems=list(plan.problems), saveable=plan.saveable,
+        components_package=_written_package(plan.session_config))
+
+
+def _written_package(session_config) -> str | None:
+    package = session_config.get("components_package") if session_config is not None else None
+    return package if isinstance(package, str) else None
 
 
 @router.post("/sessions/new", response_model=Saved, status_code=201)

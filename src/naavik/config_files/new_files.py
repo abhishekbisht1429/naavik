@@ -58,6 +58,41 @@ def project_python_paths(root: str | os.PathLike) -> tuple[Path, ...]:
     return tuple(repository / path for path in inside)
 
 
+def components_package_for(root: str | os.PathLike, written: str) -> str:
+    """The `components_package` `written` names: a dotted name as given; a
+    folder or `.py` file (written with a `/`, or ending in `.py`; relative to
+    the repository) as the dotted name it is imported by, under the first of
+    the project's `code.python_paths` (`project_python_paths`) holding it,
+    else under the repository root (a components process runs there).
+    ValueError, saying why, for a path that does not exist, lies outside
+    the repository, is a folder without `__init__.py`, or is not a module
+    name there (a part that is not an identifier)."""
+    text = written.strip()
+    if "/" not in text and os.sep not in text and not text.endswith(".py"):
+        return text
+    repository, _ = _project(root)
+    path = Path(text) if Path(text).is_absolute() else repository / text
+    path = Path(os.path.normpath(path))
+    if not path.exists():
+        raise ValueError(f"{written!r} is neither a dotted module name nor a folder or .py file in the repository")
+    bases = [*project_python_paths(root), repository]
+    base = next((base for base in bases if path == base or base in path.parents), None)
+    if base is None or path == base:
+        listed = ", ".join(str(base.relative_to(repository)) for base in bases[:-1]) or "none"
+        raise ValueError(f"{written!r} is not a module inside the repository (code.python_paths: {listed})")
+    if path.is_dir() and not (path / "__init__.py").is_file():
+        raise ValueError(f"{written!r} is a folder without __init__.py, so not a package its components are "
+                         f"registered from; add an __init__.py to it")
+    parts = list(path.relative_to(base).with_suffix("").parts if path.suffix == ".py" else
+                 path.relative_to(base).parts)
+    if parts[-1] == "__init__":
+        parts.pop()
+    if not parts or not all(part.isidentifier() for part in parts):
+        raise ValueError(f"{written!r} is not importable as a module: "
+                         f"{'.'.join(parts) or '(the folder itself)'} is not a dotted name of identifiers")
+    return ".".join(parts)
+
+
 def new_campaign(root: str | os.PathLike, name: str, description: str = "", *,
                  may_write: Callable[[str], None] | None = None) -> ConfigSource:
     """Make the campaign `name`: its folder in `layout.campaigns`, with its
@@ -162,6 +197,9 @@ class NewSessionPlan:
     path: Path | None
     field_problems: Mapping[str, tuple[str, ...]]
     problems: tuple[str, ...] = ()
+    #: The `session_config` the file would hold: as given, with a components
+    #: package written as a path given as its dotted name (`components_package_for`).
+    session_config: Mapping | None = None
 
     @property
     def saveable(self) -> bool:
@@ -176,8 +214,10 @@ def plan_new_session(root: str | os.PathLike, name: str, session_config: Mapping
     on each field. `check_package(session_type, components_package)` says
     why the project's code cannot import the components package (None: it
     can); asked only once every field typed in is valid."""
+    import yaml
+
     from naavik.config_files.campaigns import DEFAULT_CAMPAIGN, SESSIONS_FOLDER
-    from naavik.launcher.errors import PlanError
+    from naavik.launcher.errors import HpcError, PlanError
     from naavik.launcher.ports.repository import GitRepository
     from naavik.session.config import TRAINING_SESSION_TYPE, normalize_session_type, session_config_problems
     from naavik.session.registry import registered_session_types
@@ -218,11 +258,18 @@ def plan_new_session(root: str | os.PathLike, name: str, session_config: Mapping
         except PlanError as error:
             refused("name", said(error))
 
-    package = session_config.get("components_package") if isinstance(session_config, Mapping) else None
+    written = dict(session_config) if isinstance(session_config, Mapping) else None
+    package = written.get("components_package") if written is not None else None
+    if isinstance(package, str) and package.strip() and "session_config.components_package" not in fields:
+        try:
+            package = written["components_package"] = components_package_for(repository, package)
+        except (ValueError, OSError, yaml.YAMLError, HpcError) as error:   # HpcError: the project file
+            refused("session_config.components_package", str(error))
     if check_package is not None and not fields and not problems and kind is not None:
         if (problem := check_package(kind, package)) is not None:
             refused("session_config.components_package", problem)
-    return NewSessionPlan(target, {field: tuple(messages) for field, messages in fields.items()}, tuple(problems))
+    return NewSessionPlan(target, {field: tuple(messages) for field, messages in fields.items()}, tuple(problems),
+                          written)
 
 
 def new_session_file(root: str | os.PathLike, name: str, session_config: Mapping, *,
@@ -237,7 +284,9 @@ def new_session_file(root: str | os.PathLike, name: str, session_config: Mapping
     whatever `plan_new_session` finds: a name leaving the folder, a
     campaign that does not exist, an unregistered session type, a
     `session_config` the session would refuse, an existing file, or a
-    components package `check_package` says cannot be imported.
+    components package `check_package` says cannot be imported. A
+    components package written as a folder or file path is written as its
+    dotted name (`components_package_for`).
     `may_write(file)` raises for a file the caller may not write (asked for
     every file before any is written). Returns the session file written,
     with its content's hash."""
@@ -257,7 +306,7 @@ def new_session_file(root: str | os.PathLike, name: str, session_config: Mapping
     repository = Path(GitRepository(root).root)
     target, first = _in_campaign(repository, campaign or DEFAULT_CAMPAIGN, SESSIONS_FOLDER, name, "session")
     content = ({} if kind == TRAINING_SESSION_TYPE else {"session_type": kind}) | {
-        "session_config": dict(session_config)}
+        "session_config": dict(plan.session_config)}
     return _write_new({**first, target: content}, may_write)[-1]
 
 
