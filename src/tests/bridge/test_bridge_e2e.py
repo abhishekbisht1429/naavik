@@ -339,3 +339,13 @@ def test_a_dependency_that_needs_a_config_is_a_red_pin_in_the_canvas(bridge_repo
         "components_package: naavik.components.builtin}\n"
         "load_batch: {}\n")
     run_flows(bridge_repository, "pin-needs-config.spec.ts")
+
+
+def test_the_canvas_status_lists_what_is_wrong_and_an_auto_saved_edit_flashes_nothing(bridge_repository):
+    (bridge_repository / "naavik-project.yaml").write_text("code: {}\n")
+    (bridge_repository / "loader.yaml").write_text(
+        "session_config: {rng_seed: 0, sessions_dir: runs, max_iterations: 2, device: cpu, "
+        "components_package: naavik.components.builtin}\n"
+        "load_batch: {}\n")
+    run_flows(bridge_repository, "canvas-status.spec.ts")
+    assert "max_iterations: 3" in (bridge_repository / "loader.yaml").read_text()

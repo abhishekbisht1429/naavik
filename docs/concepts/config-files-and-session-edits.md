@@ -405,10 +405,19 @@ apply yet, a value still to be filled in, say):
   (`session_config`, a session-wide binding, a name nothing is registered
   under) makes the session settings red. Only what no change could ever
   make right is refused (a hook bound to a resource's role, say).
+- One icon at the canvas's top right, beside **Legend**, says how the session
+  stands: a green tick when nothing is wrong, a warning sign when there are
+  only warnings (a checkpoint import whose checkpoint is not there yet), an
+  error sign when anything stops the launch (every red component, the session
+  settings', and the edit's own: one that cannot be drawn yet, drawn as it last
+  could be, or that its check refuses). Clicked, it folds open the list of
+  them, each component's name opening its card; the way to move session
+  settings out of a shared file is there too. While a change is still being
+  checked or saved, the icon keeps what it last knew.
 - An edit is saved as it is, red components and all, to be finished later
   (the review says the session does not build yet); opened again, it is
   drawn the same way. **Launch** and **New mission** wait until nothing is
-  red, naming what to fix.
+  red: clicked before, they open the list of what to fix.
 - A component never leaves its panel. One inserted from a pin (**Insert a new
   ...** in the pin's dialog: Insert, opened on the pin's category; inserting
   wires the pin) is drawn as near above what it was added for as its panel
@@ -457,7 +466,10 @@ apply yet, a value still to be filled in, say):
 
 The **Changes** window lists
 the edit, each affected session's check, and saves it, every file at once or
-none (by itself with auto-save on; **Save** with it off); **Show source** shows
+none (by itself with auto-save on; **Save** with it off). With auto-save on it
+stays closed while the edit saves (the header's **Changes** button opens it),
+and opens by itself only when a save fails; with it off it opens with the
+first change. **Show source** shows
 the files it would write. Every save is recorded in the
 [config history](config-history.md). See
 [`naavik bridge`](../reference/cli.md#naavik-bridge).

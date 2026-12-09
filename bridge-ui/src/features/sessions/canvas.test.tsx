@@ -928,6 +928,81 @@ test("a saved session that cannot be read again keeps the edit drawn until it is
   expect(posted(sent, "/api/v1/session-edits")).toHaveLength(1);
 }, 15_000);
 
+describe("the canvas's status", () => {
+  const status = (said: string) => screen.findByRole("button", { name: `Errors and warnings: ${said}` }, { timeout: 4000 });
+  const list = () => screen.findByRole("region", { name: "Errors and warnings" });
+  const faultyGraph = () => json({ ...GRAPH, nodes: GRAPH.nodes.map((item) =>
+    item.name === "optimizer" ? { ...item, config_problem: "optimizer.lr must be a float" } : item) });
+
+  test("a session with nothing wrong shows a green tick, its list folded until clicked", async () => {
+    renderAt(`/sessions/${FILE}`, bridge());
+    const icon = await status("no errors or warnings");
+    expect(screen.queryByRole("region", { name: "Errors and warnings" })).toBeNull();
+    fireEvent.click(icon);
+    expect(within(await list()).getByText("Nothing to fix")).toBeTruthy();
+    fireEvent.click(icon);
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Errors and warnings" })).toBeNull());
+  }, 15_000);
+
+  test("an error shows the error sign; its list names the component, which opens its card", async () => {
+    renderAt(`/sessions/${FILE}`, bridge(faultyGraph));
+    fireEvent.click(await status("1 error"));
+    const optimizer = within(await list()).getByRole("group", { name: "optimizer: errors" });
+    expect(within(optimizer).getByText("optimizer.lr must be a float")).toBeTruthy();
+    fireEvent.click(within(optimizer).getByRole("button", { name: "optimizer" }));
+    expect(within(await screen.findByRole("dialog")).getByLabelText("optimizer.lr")).toBeTruthy();
+  }, 15_000);
+
+  test("a checkpoint import whose checkpoint is not there yet is only a warning", async () => {
+    const problem = "import_components.model[0]: no checkpoint named first yet";
+    renderAt(`/sessions/${FILE}`, bridge(() => json({ ...GRAPH, import_previews: [
+      { entry: "import_components.model[0]", path: ["import_components", "model", 0], checkpoint: "first", problem }] })));
+    fireEvent.click(await status("1 warning"));
+    const imported = within(await list()).getByRole("group", { name: "import_components.model[0]: warnings" });
+    expect(within(imported).getByText(problem)).toBeTruthy();
+  }, 15_000);
+
+  test("an edit that cannot be drawn is an error of the edit, with its full text kept", async () => {
+    const base = bridge();
+    renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/session-edits/execution-graph"
+      ? json({ code: "invalid", message: "The session cannot be planned. Step train reads nothing.", problems: [] }, 422)
+      : base(url, request));
+    await status("no errors or warnings");
+    await changeLr();
+    fireEvent.click(await status("1 error"));
+    const edit = within(await list()).getByRole("group", { name: "this edit: errors" });
+    expect(within(edit).getByText("The canvas shows the last drawing it could make: The session cannot be planned")).toBeTruthy();
+    expect(within(edit).getByText("The session cannot be planned. Step train reads nothing.")).toBeTruthy();
+  }, 15_000);
+
+  test("while an edit is still being checked, the status keeps what it last knew", async () => {
+    const base = bridge(faultyGraph);
+    const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/configs/resolve"
+      ? new Promise<Response>(() => {})
+      : url.pathname === "/api/v1/session-edits/execution-graph" ? faultyGraph() : base(url, request));
+    await status("1 error");
+    await changeLr();
+    await waitFor(() => expect(posted(sent, "/api/v1/configs/resolve").length).toBeGreaterThan(0), { timeout: 4000 });
+    await tick();
+    expect(screen.getByRole("button", { name: "Errors and warnings: 1 error" })).toBeTruthy();
+  }, 15_000);
+
+  test("with auto-save on, an edit saves without opening the Changes panel; its button opens it", async () => {
+    localStorage.setItem(AUTO_SAVE_KEY, "true");
+    let answerSave: (() => void) | undefined;
+    const base = bridge();
+    const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/session-edits" && request.method === "POST"
+      ? new Promise<Response>((resolve) => { answerSave = () => resolve(base(url, request)!); }) : base(url, request));
+    await changeLr();
+    await waitFor(() => expect(posted(sent, "/api/v1/session-edits")).toHaveLength(1), { timeout: 4000 });
+    expect(screen.queryByRole("region", { name: "Changes" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Changes · 1" }));
+    expect(within(await screen.findByRole("region", { name: "Changes" })).getByText("optimizer.lr")).toBeTruthy();
+    answerSave!();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Changes" })).toBeNull());
+  }, 15_000);
+});
+
 /** The canvas's bridge, its first `failures` saves refused with `code`. */
 function refusingSaves(code: string, status: number, failures = 1) {
   const base = bridge();
@@ -1152,9 +1227,9 @@ test("components are inserted, wired by their pins and removed; a role shows wha
   expect((await screen.findAllByText("needs fixing", {}, { timeout: 4000 })).length).toBe(2);
   expect(await canvasNode("adam")).toBeTruthy();
   expect(screen.queryByText("not placed")).toBeNull();
-  // Launching waits: it says what to fix first.
+  // Launching waits: it opens the list of what to fix first.
   fireEvent.click(screen.getByRole("button", { name: "Launch" }));
-  const fix = await screen.findByLabelText("Fix the components marked red first");
+  const fix = await screen.findByRole("region", { name: "Errors and warnings" });
   expect(within(fix).getByRole("button", { name: "adam" })).toBeTruthy();
   // What is no one component's is the session settings'.
   expect(within(fix).getByRole("button", { name: "session settings" })).toBeTruthy();
@@ -1600,6 +1675,8 @@ test("session settings a shared file sets stop the launch until moved into the s
   const { sent } = renderAt(`/sessions/${FILE}`, (url, body) =>
     url.pathname === `/api/v1/configs/${FILE}` ? json({ ...VIEW, launch_problems: [sharedSettings] }) : answer(url, body));
 
+  // An error of the session settings: the way to fix it is in the canvas's list of errors.
+  fireEvent.click(await screen.findByRole("button", { name: "Errors and warnings: 1 error" }, { timeout: 4000 }));
   const notice = await screen.findByLabelText("Session settings in a shared file");
   expect(within(notice).getByText(SHARED)).toBeTruthy();
   fireEvent.click(within(notice).getByRole("button", { name: "Move session settings into the sessions" }));

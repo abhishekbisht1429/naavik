@@ -38,6 +38,7 @@ import { type CSSProperties,
   createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
+import { IssueList, IssueStatusIcon, type IssueStatusProps } from "./IssueStatus";
 import { keyTip, linkTip, needsTip, outputTip, type PinTip, reachOf } from "./pinTips";
 import { rerouteMoved, type RoutedWire, stretched } from "./orthogonal";
 import type { Point } from "./routes";
@@ -957,6 +958,7 @@ export default function SessionCanvas({
   onLayoutAction,
   zoomTo,
   chosen = null,
+  issues,
   ariaLabel = "Session canvas",
 }: {
   /** The session file: where its nodes were moved to is kept by it. */
@@ -984,6 +986,8 @@ export default function SessionCanvas({
   zoomTo?: { node: string | null };
   /** The node the page has chosen (its form open beside the canvas, say): outlined. */
   chosen?: string | null;
+  /** Its errors and warnings: an icon at the top right, and their list under it. */
+  issues?: IssueStatusProps;
 }) {
   const neon = useShownScheme() === "neon";
   const [legend, setLegend] = useState(false);
@@ -1282,14 +1286,18 @@ export default function SessionCanvas({
             </Group>
           </Panel>}
           <Panel position="top-right">
-            <Tooltip label="Legend" events={{ hover: true, focus: true, touch: false }}>
-              <ActionIcon variant="default" aria-label={legend ? "Hide legend" : "Legend"} aria-expanded={legend}
-                onClick={() => setLegend((open) => !open)}>
-                <IconListDetails size={17} aria-hidden />
-              </ActionIcon>
-            </Tooltip>
+            <Stack gap={4} align="flex-end">
+            <Group gap={4} wrap="nowrap">
+              <Tooltip label="Legend" events={{ hover: true, focus: true, touch: false }}>
+                <ActionIcon variant="default" aria-label={legend ? "Hide legend" : "Legend"} aria-expanded={legend}
+                  onClick={() => setLegend((open) => !open)}>
+                  <IconListDetails size={17} aria-hidden />
+                </ActionIcon>
+              </Tooltip>
+              {issues && <IssueStatusIcon {...issues} />}
+            </Group>
             {legend && (
-              <Paper withBorder p={6} w={250} mt={4} role="region" aria-label="Legend">
+              <Paper withBorder p={6} w={250} role="region" aria-label="Legend">
               <Stack gap={2}>
                 {LEGEND.map(([kind, label]) => (
                   <Group key={kind} gap={6} wrap="nowrap">
@@ -1322,6 +1330,8 @@ export default function SessionCanvas({
               </Stack>
             </Paper>
             )}
+            {issues && <IssueList {...issues} />}
+            </Stack>
           </Panel>
         </ReactFlow>
         </WiringContext.Provider>
