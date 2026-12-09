@@ -237,6 +237,17 @@ class GitRepository:
         self._must(["update-ref", ref, sha], "git update-ref")
         return ref
 
+    def object_format(self) -> str:
+        """The hash this repository names its objects by: `sha1` (git's
+        default) or `sha256`, as its own config records it. A repository
+        made elsewhere from its commits must use the same one."""
+        result = self._run(["config", "--local", "--get", "extensions.objectFormat"])
+        if result.returncode == 1:      # not set: git's default
+            return "sha1"
+        if result.returncode != 0:
+            raise HpcError(f"git config failed: {result.stderr.decode().strip()}")
+        return result.stdout.decode().strip().lower()
+
     @staticmethod
     def bundle_ref(sha: str) -> str:
         return f"refs/hpc/stage-{sha}"

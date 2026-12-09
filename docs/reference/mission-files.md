@@ -101,7 +101,7 @@ code_to_run: {working_tree: {untracked_limit: 50M}}
 | Key | Default | Meaning |
 |---|---|---|
 | `commit.ref` | `HEAD` | The commit to run (branch, tag, or SHA), resolved on your machine. The mission file must be identical at `HEAD` and at this commit. The working tree must be clean (uncommitted or untracked files are an error). |
-| `commit.transfer` | `git_bundle` | `git_bundle`: a Git bundle of the commit is copied to the host (no Git credentials needed there). `{git_clone: {url}}`: the host clones `url` itself. |
+| `commit.transfer` | `git_bundle` | `git_bundle`: a Git bundle of the commit is copied to the host (no Git credentials needed there); a repository that names its commits by SHA-256 needs Git 2.29 or later on the host. `{git_clone: {url}}`: the host clones `url` itself. |
 | `working_tree.untracked_limit` | `50M` | The working tree as it is runs, made into a commit on HEAD; see [Uncommitted work](../guide/08-missions.md#uncommitted-work-code_to_run-working_tree). Above this many bytes of untracked files the launch is refused, naming the largest. |
 
 What runs is `--code-from`, else what the mission file says, else what the

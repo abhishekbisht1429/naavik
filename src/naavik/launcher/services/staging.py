@@ -33,6 +33,19 @@ class SourceStager:
         if result.status != 0:
             raise HpcError(f"{what} failed on the cluster: {result.stderr.strip()}")
 
+    def _init(self, target: str) -> None:
+        """An empty repository naming its objects as the source does: a
+        SHA-256 bundle fetched into a SHA-1 repository fails as a corrupt
+        pack. git's default needs no option, so an older git on the cluster
+        still stages a SHA-1 repository."""
+        object_format = self.repository.object_format()
+        if object_format == "sha1":
+            self._git(["init", "--quiet", target], "git init")
+            return
+        self._git(["init", "--quiet", f"--object-format={object_format}", target],
+                  f"git init --object-format={object_format} (this repository names its commits by "
+                  f"{object_format}; git 2.29 or later on the cluster can stage it)")
+
     def stage(self, sha: str, target: str) -> None:
         if self.strategy == "bundle":
             remote_bundle = f"{target}.bundle"
@@ -43,7 +56,7 @@ class SourceStager:
             # A clone only fetches branches and tags; fetch the bundle's one
             # temporary ref explicitly.
             origin = remote_bundle
-            self._git(["init", "--quiet", target], "git init")
+            self._init(target)
             self._git(["-C", target, "fetch", "--quiet", origin,
                        self.repository.bundle_ref(sha)], "git fetch")
         else:
