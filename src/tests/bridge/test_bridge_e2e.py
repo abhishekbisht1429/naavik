@@ -349,3 +349,15 @@ def test_the_canvas_status_lists_what_is_wrong_and_an_auto_saved_edit_flashes_no
         "load_batch: {}\n")
     run_flows(bridge_repository, "canvas-status.spec.ts")
     assert "max_iterations: 3" in (bridge_repository / "loader.yaml").read_text()
+
+
+def test_a_components_lists_are_filled_in_as_fields_on_the_canvas_and_for_a_new_shared_one(bridge_repository):
+    (bridge_repository / "naavik-project.yaml").write_text("code: {}\n")
+    (bridge_repository / "optim.yaml").write_text(
+        "session_config: {rng_seed: 0, sessions_dir: runs, max_iterations: 2, device: cpu, "
+        "components_package: naavik.components.builtin}\n"
+        "optimizer: {optimizer: {name: AdamW}}\n")
+    run_flows(bridge_repository, "form-collections.spec.ts")
+    assert "LinearLR" in (bridge_repository / "optim.yaml").read_text()
+    shared = (bridge_repository / "shared-components" / "optimizer.yaml").read_text()
+    assert "AdamW" in shared and "LinearLR" in shared

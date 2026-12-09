@@ -51,12 +51,15 @@ test("a quoted Forward list can be repaired in the form and reopened with its ne
   const change = written();
   expect(change).toEqual({ path: "forward.args", value: ["image_batch", ["left", "right"]] });
   reopen({ args: change.value });
-  expect(parse((screen.getByRole("textbox", { name: "forward.args" }) as HTMLTextAreaElement).value)).toEqual(change.value);
+  // Reopened as its items, in order: a text, then a list of two.
+  const item = (name: string) => (screen.getByRole("textbox", { name }) as HTMLInputElement).value;
+  expect([item("forward.args.0"), item("forward.args.1.0"), item("forward.args.1.1")]).toEqual(["image_batch", "left", "right"]);
   expect(screen.queryByRole("button", { name: "Use as list" })).toBeNull();
 });
 
 test("a required list without a default can be entered in block YAML", () => {
   const { written } = show({});
+  fireEvent.click(screen.getByRole("button", { name: "Edit forward.args as YAML" }));
   const args = screen.getByRole("textbox", { name: "forward.args" });
   fireEvent.change(args, { target: { value: "- image_batch\n- [left, right]" } });
   fireEvent.blur(args);
@@ -65,12 +68,16 @@ test("a required list without a default can be entered in block YAML", () => {
 
 test("a field currently holding text can switch to its list or mapping alternatives", () => {
   const { written, reopen } = show({ outputs: "scores" });
-  const outputs = screen.getByRole("textbox", { name: "forward.outputs" });
-  fireEvent.change(outputs, { target: { value: "[scores, features]" } });
+  // Switched to a list, the text is its first item.
+  fireEvent.click(screen.getByRole("radio", { name: "list" }));
+  expect(written()).toEqual({ path: "forward.outputs", value: ["scores"] });
+  reopen({ outputs: ["scores"] });
+  fireEvent.change(screen.getByRole("textbox", { name: "New item of forward.outputs" }), { target: { value: "features" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add to forward.outputs" }));
   expect(written()).toEqual({ path: "forward.outputs", value: ["scores", "features"] });
   reopen({ outputs: ["scores", "features"] });
-  fireEvent.change(screen.getByRole("textbox", { name: "forward.outputs" }), { target: { value: "{scores: 0}" } });
-  expect(written()).toEqual({ path: "forward.outputs", value: { scores: 0 } });
+  fireEvent.click(screen.getByRole("radio", { name: "mapping" }));
+  expect(written()).toEqual({ path: "forward.outputs", value: {} });
 });
 
 test("new and existing values in a mapping use its declared list type", () => {

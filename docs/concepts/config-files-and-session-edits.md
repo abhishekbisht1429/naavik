@@ -356,7 +356,13 @@ badge says), where it is **Configured in** (the files its entry is read
 from, at its key, or where its first change will write it) and
 **Implemented in** (the Python file defining its class, relative to the
 repository, or that Python cannot tell, with its dotted name), and each
-field with what it means (its `Description`). A component declaring no
+field with what it means (its `Description`). A list is its items, each a
+field of the items' type (a mapping's fields in a card of its own, numbered,
+named by its key where the list has one), added, moved and removed there, the
+list then written whole; **YAML** edits it as text instead. A value that may be
+of several kinds (text or a list of texts, yes/no or settings, a number or
+settings) has a switch between them and the field of the kind it is; switched,
+what it held is kept where it fits (`a` becomes `[a]`). A component declaring no
 fields (no `config_schema`) takes any key, or its whole entry as YAML. A
 value of a shared component asks whether the change is for this session only
 (the default) or for every session sharing it. A component of this session's
