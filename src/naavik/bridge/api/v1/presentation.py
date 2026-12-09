@@ -137,6 +137,8 @@ class QuantityView(FromDomain):
     dtype: str | None
     columns: list[str] | None
     view: str | None
+    #: What it can be drawn as.
+    views: list[str]
 
 
 @domain_route(router, "/presentation/quantities", list[QuantityView])
@@ -237,8 +239,12 @@ def _experiment_session(mission: str, experiment: str, reading: Reading):
     from naavik.launcher.actions.experiments import experiment_events
     from naavik.presentation import RecordedSession
 
+    from naavik.launcher.actions.experiments import experiment_file
+
     found = experiment_events(mission, experiment, **reading.arguments)
-    return RecordedSession(experiment, found.session_dir, store=found.store, host=str(found.host))
+    return RecordedSession(experiment, found.session_dir, store=found.store, host=str(found.host),
+                           read_file=lambda path: experiment_file(mission, experiment, path,
+                                                                  **reading.arguments).content)
 
 
 @domain_route(router, "/presentation/experiment/curves", list[CurvesUpdateView])
@@ -271,3 +277,150 @@ def presented_experiment_quantities(mission: str = Query(..., description="The l
     from naavik.presentation import quantities
 
     return quantities([_experiment_session(mission, experiment, reading)])
+
+
+class ValueLineView(FromDomain):
+    """Values against an x (`presentation.ValueLine`); None: not finite there."""
+
+    name: str
+    x: list[float]
+    y: list[float | None]
+
+
+class ValueCellsView(FromDomain):
+    """A grid of values, row by row, and the range its colours span (`presentation.ValueCells`)."""
+
+    rows: int
+    columns: int
+    values: list[float | None]
+    low: float
+    high: float
+
+
+class ValueHistogramView(FromDomain):
+    """Counts in equal bins (`presentation.ValueHistogram`)."""
+
+    edges: list[float]
+    counts: list[int]
+    nonfinite: int
+
+
+class ValueImageView(FromDomain):
+    """Pixels: base64 of width × height × 4 bytes (RGBA), row by row (`presentation.ValueImage`)."""
+
+    width: int
+    height: int
+    rgba: str
+    low: float
+    high: float
+
+
+class ValueTableView(FromDomain):
+    """Rows of cells under column names (`presentation.ValueTable`)."""
+
+    columns: list[str]
+    rows: list[list[Any]]
+    total_rows: int
+
+
+class RecordedValueView(FromDomain):
+    """A recorded tensor or table as a view draws it (`presentation.RecordedValue`)."""
+
+    quantity: str
+    kind: str
+    iteration: int
+    iterations: list[int]
+    shape: list[int]
+    dtype: str | None
+    columns: list[str] | None
+    view: str
+    views: list[str]
+    at: list[int]
+    lines: list[ValueLineView]
+    cells: ValueCellsView | None
+    histogram: ValueHistogramView | None
+    image: ValueImageView | None
+    table: ValueTableView | None
+    notes: list[str]
+
+
+class DifferenceView(FromDomain):
+    """How far two tensors are apart (`presentation.Difference`)."""
+
+    elements: int
+    differing: int
+    nonfinite: int
+    greatest: float
+    mean: float
+
+
+class ComparedTableView(FromDomain):
+    """Two tables row by row (`presentation.ComparedTable`)."""
+
+    key_column: str | None
+    #: (name, whether it is numbers in both).
+    columns: list[tuple[str, bool]]
+    #: (key, A's cells, B's cells, A − B per column).
+    rows: list[tuple[str, list[Any], list[Any], list[float | None]]]
+    total_rows: int
+    only_a: list[str]
+    only_b: list[str]
+
+
+class ValuesComparedView(FromDomain):
+    """One quantity of two experiments at an iteration both recorded it (`presentation.ValuesCompared`)."""
+
+    quantity: str
+    iteration: int
+    iterations: list[int]
+    a: RecordedValueView | None
+    b: RecordedValueView | None
+    difference: RecordedValueView | None
+    summary: DifferenceView | None
+    table: ComparedTableView | None
+    notes: list[str]
+
+
+@domain_route(router, "/presentation/experiment/value", RecordedValueView)
+def presented_experiment_value(
+        mission: str = Query(..., description="The launch, by its ID."),
+        experiment: str = Query(..., description="The experiment, by its name."),
+        quantity: str = Query(..., description="The tensor or table recorded, by its name."),
+        iteration: int | None = Query(None, description="The iteration it was recorded at (its latest when left out)."),
+        view: str | None = Query(None, description="What it is drawn as: line, heatmap, image, histogram or table "
+                                                   "(the suggested one when left out)."),
+        at: list[int] = Query([], description="The index of each leading axis the view does not draw."),
+        bins: int = Query(30, description="A histogram's bins."),
+        low: float | None = Query(None, description="With `high`: the range colours, grey levels or bins span."),
+        high: float | None = Query(None),
+        across: str | None = Query(None, description="A table drawn as lines: the column on x (the row number when left out)."),
+        column: list[str] = Query([], description="A table's columns drawn, or the one counted (repeatable)."),
+        reading: Reading = Depends()):
+    """A tensor or table one experiment's latest session recorded, read on
+    its host and given as `view` draws it."""
+    from naavik.presentation import recorded_value
+
+    return recorded_value(_experiment_session(mission, experiment, reading), quantity, iteration=iteration, view=view,
+                          at=at, bins=bins, over=None if low is None or high is None else (low, high),
+                          across=across, columns=column or None)
+
+
+@domain_route(router, "/presentation/experiment/values-compared", ValuesComparedView)
+def presented_experiment_values_compared(
+        mission: str = Query(..., description="A's launch, by its ID."),
+        experiment: str = Query(..., description="A's experiment, by its name."),
+        other_mission: str = Query(..., description="B's launch."),
+        other_experiment: str = Query(..., description="B's experiment."),
+        quantity: str = Query(..., description="The tensor or table both recorded, by its name."),
+        iteration: int | None = Query(None, description="An iteration both recorded it at (the latest when left out)."),
+        view: str | None = Query(None, description="What two tensors are drawn as."),
+        at: list[int] = Query([], description="The index of each leading axis the view does not draw."),
+        bins: int = Query(30, description="A histogram's bins."),
+        reading: Reading = Depends()):
+    """One quantity of two experiments: two tensors on one scale with A − B,
+    two tables matched row by row."""
+    from naavik.presentation import compared_values
+
+    return compared_values(_experiment_session(mission, experiment, reading),
+                           _experiment_session(other_mission, other_experiment, reading), quantity,
+                           iteration=iteration, view=view, at=at, bins=bins)

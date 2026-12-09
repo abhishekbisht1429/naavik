@@ -17,6 +17,7 @@ from naavik.presentation import selecting
 from naavik.presentation.building import sessions_of
 from naavik.presentation.presentations import RecordedSession, Selection
 from naavik.presentation.reading import recorded_scalars, session_key
+from naavik.presentation.values import views_of
 
 #: The levels of provenance, outermost first.
 LEVELS = ("campaign", "mission", "launch", "job", "recipe", "experiment", "session")
@@ -116,6 +117,8 @@ class Quantity:
     dtype: str | None = None
     columns: tuple[str, ...] | None = None
     view: str | None = None
+    #: What it can be drawn as (`recorded_value`'s `view`); a scalar, as curves.
+    views: tuple[str, ...] = ("line",)
 
 
 def quantities(sessions: Selection | Sequence[RecordedSession]) -> list[Quantity]:
@@ -145,7 +148,8 @@ def quantities(sessions: Selection | Sequence[RecordedSession]) -> list[Quantity
     return [Quantity(name=name, kind=kind, sessions=entry["sessions"], recordings=entry["recordings"],
                      first_iteration=int(entry["first"]), last_iteration=int(entry["last"]),
                      shape=entry.get("shape"), dtype=entry.get("dtype"), columns=entry.get("columns"),
-                     view=entry.get("view"))
+                     view=entry.get("view"),
+                     views=("line",) if kind == "scalar" else views_of(kind, entry["shape"]))
             for (name, kind), entry in sorted(found.items())]
 
 

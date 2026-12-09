@@ -142,9 +142,16 @@ field="last", best=None, last_n=None)` returns an `Across` (`lines`:
 tensor's or table's `shape`, `dtype`, `columns`, `view`);
 `provenance(selection)` gives a `SessionsProvenance`: `sessions`
 (`Provenance`: `campaign`, `mission_file`, `launch`, `experiment`, `job`,
-`recipe`) and `tree` (`ProvenanceNode`s). A `RecordedSession(session_id, session_dir, group=None, scalars=None,
-store=None, host=None)` given with a `store` is read from that event store
-(a session on another host). `Curves`, `CurvesUpdate` and
+`recipe`) and `tree` (`ProvenanceNode`s). `recorded_value(session, quantity, *, iteration=None, view=None, at=(),
+bins=30, over=None, across=None, columns=None, budget=Budget())` returns a
+`RecordedValue` (a tensor or table as `view` draws it: `lines`, `cells`,
+`histogram`, `image` or `table`; `views`, `iterations`, `at`, `notes`) and
+`compared_values(a, b, quantity, ...)` a `ValuesCompared` (`a`, `b`,
+`difference`, `summary`: a `Difference`; or `table`: a `ComparedTable`).
+A `RecordedSession(session_id, session_dir, group=None, scalars=None,
+store=None, host=None, read_file=None)` given with a `store` is read from
+that event store (a session on another host), its files through `read_file`.
+`Budget(points=2000, cells=250000, rows=1000)` bounds a presentation. `Curves`, `CurvesUpdate` and
 `Across` go to JSON and back (`as_json`, `from_json`). What cannot be
 presented raises `PresentationError`; launches that ran elsewhere without a
 copy here, `NotFetched` (`missing`: `MissingLaunch`es). The operators the

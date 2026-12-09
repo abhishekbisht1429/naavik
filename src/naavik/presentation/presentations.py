@@ -93,11 +93,18 @@ class Budget:
     is drawn with; a bucket of several iterations draws up to four (its
     first, lowest, highest and last value)."""
 
+
     points: int = DEFAULT_POINTS
+    #: The most cells a grid of values is shown with (a larger one is pooled).
+    cells: int = 250_000
+    #: The most rows of a table.
+    rows: int = 1000
 
     def __post_init__(self) -> None:
-        if isinstance(self.points, bool) or not isinstance(self.points, int) or self.points < 4:
-            raise PresentationError(f"a budget's points is an integer of at least 4; got {self.points!r}")
+        for name, least in (("points", 4), ("cells", 1), ("rows", 1)):
+            given = getattr(self, name)
+            if isinstance(given, bool) or not isinstance(given, int) or given < least:
+                raise PresentationError(f"a budget's {name} is an integer of at least {least}; got {given!r}")
 
 
 @dataclass(frozen=True)
@@ -120,6 +127,9 @@ class RecordedSession:
     #: is), with `host` naming where.
     store: Any = field(default=None, compare=False, repr=False)
     host: str | None = None
+    #: How a file of the session is read, by its path in the session
+    #: directory, when the directory is not here: a function giving its bytes.
+    read_file: Any = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -310,6 +320,175 @@ class Across:
             raise ValueError(f"not an across presentation: {error!r}") from None
 
 
+#: What a recorded tensor or table can be drawn as, in the order offered.
+VIEWS = ("line", "heatmap", "image", "histogram", "table")
+
+
+@dataclass(frozen=True)
+class ValueLine:
+    """Values against an x: `y[i]` at `x[i]` (None: not finite there)."""
+
+    name: str
+    x: tuple[float, ...]
+    y: tuple[float | None, ...]
+
+
+@dataclass(frozen=True)
+class ValueCells:
+    """A grid of values, row by row (None: not finite), and the range its
+    colours span."""
+
+    rows: int
+    columns: int
+    values: tuple[float | None, ...]
+    low: float
+    high: float
+
+
+@dataclass(frozen=True)
+class ValueHistogram:
+    """Counts in equal bins: `counts[i]` values from `edges[i]` to
+    `edges[i + 1]`; `nonfinite`: values left out (not finite, or outside)."""
+
+    edges: tuple[float, ...]
+    counts: tuple[int, ...]
+    nonfinite: int
+
+
+@dataclass(frozen=True)
+class ValueImage:
+    """Pixels: `rgba` is base64 of width × height × 4 bytes, row by row;
+    `low` and `high` are the values drawn as 0 and 255."""
+
+    width: int
+    height: int
+    rgba: str
+    low: float
+    high: float
+
+
+@dataclass(frozen=True)
+class ValueTable:
+    """Rows of cells under column names; `total_rows`: how many there are."""
+
+    columns: tuple[str, ...]
+    rows: tuple[tuple[Any, ...], ...]
+    total_rows: int
+
+
+@dataclass(frozen=True)
+class RecordedValue:
+    """A tensor or table a session recorded at an iteration, as `view`
+    draws it: exactly the part of `lines`, `cells`, `histogram`, `image`,
+    `table` that view needs is given."""
+
+    quantity: str
+    #: "tensor" or "table".
+    kind: str
+    iteration: int
+    #: Every iteration the session recorded it at.
+    iterations: tuple[int, ...]
+    #: A tensor's shape and element type; a table's (rows, columns) and column names.
+    shape: tuple[int, ...]
+    dtype: str | None
+    columns: tuple[str, ...] | None
+    view: str
+    #: What it can be drawn as.
+    views: tuple[str, ...]
+    #: The index of each leading axis the view does not draw.
+    at: tuple[int, ...]
+    lines: tuple[ValueLine, ...] = ()
+    cells: ValueCells | None = None
+    histogram: ValueHistogram | None = None
+    image: ValueImage | None = None
+    table: ValueTable | None = None
+    notes: tuple[str, ...] = ()
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> RecordedValue:
+        try:
+            made = lambda kind, part: None if part is None else kind(**{                      # noqa: E731
+                name: tuple(tuple(row) if isinstance(row, list) else row for row in value) if isinstance(value, list)
+                else value for name, value in part.items()})
+            return cls(**{**raw, "iterations": tuple(raw["iterations"]), "shape": tuple(raw["shape"]),
+                          "columns": None if raw["columns"] is None else tuple(raw["columns"]),
+                          "views": tuple(raw["views"]), "at": tuple(raw["at"]), "notes": tuple(raw["notes"]),
+                          "lines": tuple(made(ValueLine, line) for line in raw["lines"]),
+                          "cells": made(ValueCells, raw["cells"]), "histogram": made(ValueHistogram, raw["histogram"]),
+                          "image": made(ValueImage, raw["image"]), "table": made(ValueTable, raw["table"])})
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not a recorded value: {error!r}") from None
+
+
+@dataclass(frozen=True)
+class Difference:
+    """How far two tensors of one shape are apart, element by element."""
+
+    elements: int
+    #: Elements that differ, and those whose difference is not finite.
+    differing: int
+    nonfinite: int
+    #: The greatest and the mean |A − B| of the finite differences.
+    greatest: float
+    mean: float
+
+
+@dataclass(frozen=True)
+class ComparedTable:
+    """Two tables row by row: rows matched by `key_column` (None: by row
+    number), the columns both have side by side."""
+
+    key_column: str | None
+    #: (name, whether it is numbers in both: then its A − B is given).
+    columns: tuple[tuple[str, bool], ...]
+    #: (key, A's cells, B's cells, A − B per column), None where a side has no such row or no number.
+    rows: tuple[tuple[str, tuple[Any, ...], tuple[Any, ...], tuple[float | None, ...]], ...]
+    total_rows: int
+    only_a: tuple[str, ...]
+    only_b: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ValuesCompared:
+    """One quantity of two sessions at an iteration both recorded it."""
+
+    quantity: str
+    iteration: int
+    #: The iterations both recorded it at.
+    iterations: tuple[int, ...]
+    #: Tensors: A and B drawn on one scale, and A − B (None when their shapes differ).
+    a: RecordedValue | None
+    b: RecordedValue | None
+    difference: RecordedValue | None
+    summary: Difference | None
+    #: Tables.
+    table: ComparedTable | None
+    notes: tuple[str, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> ValuesCompared:
+        try:
+            value = lambda part: None if part is None else RecordedValue.from_json(part)        # noqa: E731
+            table = raw["table"]
+            return cls(
+                quantity=raw["quantity"], iteration=raw["iteration"], iterations=tuple(raw["iterations"]),
+                a=value(raw["a"]), b=value(raw["b"]), difference=value(raw["difference"]),
+                summary=None if raw["summary"] is None else Difference(**raw["summary"]),
+                table=None if table is None else ComparedTable(
+                    table["key_column"], tuple(tuple(column) for column in table["columns"]),
+                    tuple((key, tuple(a), tuple(b), tuple(apart)) for key, a, b, apart in table["rows"]),
+                    table["total_rows"], tuple(table["only_a"]), tuple(table["only_b"])),
+                notes=tuple(raw["notes"]))
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError(f"not compared values: {error!r}") from None
+
+
 def _lines(raw) -> tuple[Line, ...]:
     return tuple(Line(**{**line, "buckets": tuple(LineBucket(**bucket) for bucket in line["buckets"]),
                          "removed": tuple(line["removed"])}) for line in raw)
@@ -320,5 +499,7 @@ def _bands(raw) -> tuple[Band, ...]:
                          "removed": tuple(band["removed"])}) for band in raw)
 
 
-__all__ = ["Across", "AcrossLine", "AcrossPoint", "Band", "BandBucket", "Budget", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "IterationRange", "Line",
+__all__ = ["Across", "AcrossLine", "AcrossPoint", "Band", "BandBucket", "Budget", "ComparedTable", "Difference",
+           "RecordedValue", "VIEWS", "ValueCells", "ValueHistogram", "ValueImage", "ValueLine", "ValueTable",
+           "ValuesCompared", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "IterationRange", "Line",
            "LineBucket", "MissingLaunch", "NotFetched", "PresentationError", "RecordedSession", "Selection"]

@@ -95,7 +95,8 @@ def test_what_the_sessions_recorded_and_where_they_come_from(api, seeds):
     quantities = api.get("/api/v1/presentation/quantities", params={"mission": "sweep-1"})
     assert quantities.status_code == 200, quantities.text
     assert quantities.json() == [{"name": "acc", "kind": "scalar", "sessions": 2, "recordings": 50, "first_iteration": 1,
-                                  "last_iteration": 40, "shape": None, "dtype": None, "columns": None, "view": None}]
+                                  "last_iteration": 40, "shape": None, "dtype": None, "columns": None, "view": None,
+                                  "views": ["line"]}]
     provenance = api.get("/api/v1/presentation/provenance", params={"mission": "sweep-1"}).json()
     assert [(session["launch"], session["experiment"], session["job"], session["recipe"], session["campaign"])
             for session in provenance["sessions"]] == [("sweep-1", "g/e/000", "g", "e", None),
@@ -157,3 +158,34 @@ def test_an_experiments_curves_are_read_on_its_host(on_a_cluster, api):  # noqa:
     assert acc_anew["reset"] and len(acc_anew["curves"]["lines"][0]["buckets"]) == 4       # no cursor given for it
     missing = api.get(url, params={"mission": mission, "experiment": "no/such/000", "quantity": "acc"})
     assert (missing.status_code, missing.json()["code"]) == (404, "not_found")
+
+
+def test_an_experiments_recorded_tensor_is_read_on_its_host_and_compared(on_a_cluster, api):  # noqa: F811
+    import numpy as np
+
+    from naavik.components.builtin.data_recording import SessionDataSaved
+
+    mission = on_a_cluster.name
+    tasks = sorted(path.parent for path in on_a_cluster.glob("tasks/*/*/*/config.yaml"))[:2]
+    names = [task.relative_to(on_a_cluster / "tasks").as_posix() for task in tasks]
+    for task, offset in zip(tasks, (0.0, 1.0)):
+        session_dir = sorted((task / "sessions").glob("session_*"))[-1]
+        (session_dir / "data" / "weights").mkdir(parents=True)
+        np.save(session_dir / "data" / "weights" / "3.npy", np.arange(4.0).reshape(2, 2) + offset)
+        with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:
+            writer.emit(SessionDataSaved(name="weights", iteration=3, path="data/weights/3.npy", kind="tensor",
+                                         shape=(2, 2), dtype="float64"))
+    asked = {"mission": mission, "experiment": names[0], "quantity": "weights"}
+    shown = api.get("/api/v1/presentation/experiment/value", params=asked)
+    assert shown.status_code == 200, shown.text
+    value = shown.json()
+    assert (value["view"], value["iterations"], value["cells"]["values"]) == ("heatmap", [3], [0.0, 1.0, 2.0, 3.0])
+    counted = api.get("/api/v1/presentation/experiment/value",
+                      params={**asked, "view": "histogram", "bins": 2, "low": 0, "high": 2}).json()
+    assert (counted["histogram"]["counts"], counted["histogram"]["nonfinite"]) == ([1, 2], 1)
+    compared = api.get("/api/v1/presentation/experiment/values-compared",
+                       params={**asked, "other_mission": mission, "other_experiment": names[1]}).json()
+    assert compared["summary"] == {"elements": 4, "differing": 4, "nonfinite": 0, "greatest": 1.0, "mean": 1.0}
+    assert compared["difference"]["cells"]["values"] == [-1.0] * 4 and compared["a"]["cells"]["high"] == 4.0
+    refused = api.get("/api/v1/presentation/experiment/value", params={**asked, "quantity": "nothing"})
+    assert (refused.status_code, refused.json()["code"]) == (422, "invalid")

@@ -15,20 +15,26 @@ found, how events are read, how values are combined) is its own.
         selection, "optimizer/last_loss", shown.cursor))
     presentation.across(selection, "acc", "optimizer.optimizer.kwargs.lr", field="best", best="max")
     presentation.provenance(selection)                     # campaign, mission file, launch, experiment
+    presentation.recorded_value(session, "attention/l3", view="heatmap")   # a tensor or table, as drawn
 
 A `Selection` says which sessions: those of launches, of recorded runs, or
 under directories. What cannot be presented raises `PresentationError`.
 """
 
 from naavik.presentation.building import across, apply_update, curves, curves_update
-from naavik.presentation.presentations import (DEFAULT_POINTS, Across, AcrossLine, AcrossPoint, Band, BandBucket,
-                                               Budget, Curves, CurvesUpdate, IterationRange, Line, LineBucket,
-                                               MissingLaunch, NotFetched, PresentationError, RecordedSession,
-                                               Selection)
+from naavik.presentation.presentations import (DEFAULT_POINTS, VIEWS, Across, AcrossLine, AcrossPoint, Band,
+                                               BandBucket, Budget, ComparedTable, Curves, CurvesUpdate, Difference,
+                                               IterationRange, Line, LineBucket, MissingLaunch, NotFetched,
+                                               PresentationError, RecordedSession, RecordedValue, Selection,
+                                               ValueCells, ValueHistogram, ValueImage, ValueLine, ValuesCompared,
+                                               ValueTable)
 from naavik.presentation.space import (Provenance, ProvenanceNode, Quantity, SessionsProvenance, provenance,
                                        quantities)
+from naavik.presentation.values import compared_values, recorded_value
 
-__all__ = ["Across", "AcrossLine", "AcrossPoint", "Band", "BandBucket", "Budget", "Curves", "CurvesUpdate",
-           "DEFAULT_POINTS", "IterationRange", "Line", "LineBucket", "MissingLaunch", "NotFetched",
-           "PresentationError", "Provenance", "ProvenanceNode", "Quantity", "RecordedSession", "Selection",
-           "SessionsProvenance", "across", "apply_update", "curves", "curves_update", "provenance", "quantities"]
+__all__ = ["Across", "AcrossLine", "AcrossPoint", "Band", "BandBucket", "Budget", "ComparedTable", "Curves",
+           "CurvesUpdate", "DEFAULT_POINTS", "Difference", "IterationRange", "Line", "LineBucket", "MissingLaunch",
+           "NotFetched", "PresentationError", "Provenance", "ProvenanceNode", "Quantity", "RecordedSession",
+           "RecordedValue", "Selection", "SessionsProvenance", "VIEWS", "ValueCells", "ValueHistogram", "ValueImage",
+           "ValueLine", "ValueTable", "ValuesCompared", "across", "apply_update", "compared_values", "curves",
+           "curves_update", "provenance", "quantities", "recorded_value"]

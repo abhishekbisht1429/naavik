@@ -7214,6 +7214,355 @@
           }
         }
       }
+    },
+    "/api/v1/presentation/experiment/value": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Value",
+        "description": "A tensor or table one experiment's latest session recorded, read on\nits host and given as `view` draws it.",
+        "operationId": "presented_experiment_value_api_v1_presentation_experiment_value_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The tensor or table recorded, by its name.",
+              "title": "Quantity"
+            },
+            "description": "The tensor or table recorded, by its name."
+          },
+          {
+            "name": "iteration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The iteration it was recorded at (its latest when left out).",
+              "title": "Iteration"
+            },
+            "description": "The iteration it was recorded at (its latest when left out)."
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What it is drawn as: line, heatmap, image, histogram or table (the suggested one when left out).",
+              "title": "View"
+            },
+            "description": "What it is drawn as: line, heatmap, image, histogram or table (the suggested one when left out)."
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "description": "The index of each leading axis the view does not draw.",
+              "default": [],
+              "title": "At"
+            },
+            "description": "The index of each leading axis the view does not draw."
+          },
+          {
+            "name": "bins",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "A histogram's bins.",
+              "default": 30,
+              "title": "Bins"
+            },
+            "description": "A histogram's bins."
+          },
+          {
+            "name": "low",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With `high`: the range colours, grey levels or bins span.",
+              "title": "Low"
+            },
+            "description": "With `high`: the range colours, grey levels or bins span."
+          },
+          {
+            "name": "high",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "High"
+            }
+          },
+          {
+            "name": "across",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A table drawn as lines: the column on x (the row number when left out).",
+              "title": "Across"
+            },
+            "description": "A table drawn as lines: the column on x (the row number when left out)."
+          },
+          {
+            "name": "column",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A table's columns drawn, or the one counted (repeatable).",
+              "default": [],
+              "title": "Column"
+            },
+            "description": "A table's columns drawn, or the one counted (repeatable)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordedValueView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/experiment/values-compared": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Values Compared",
+        "description": "One quantity of two experiments: two tensors on one scale with A − B,\ntwo tables matched row by row.",
+        "operationId": "presented_experiment_values_compared_api_v1_presentation_experiment_values_compared_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "A's launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "A's launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "A's experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "A's experiment, by its name."
+          },
+          {
+            "name": "other_mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "B's launch.",
+              "title": "Other Mission"
+            },
+            "description": "B's launch."
+          },
+          {
+            "name": "other_experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "B's experiment.",
+              "title": "Other Experiment"
+            },
+            "description": "B's experiment."
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The tensor or table both recorded, by its name.",
+              "title": "Quantity"
+            },
+            "description": "The tensor or table both recorded, by its name."
+          },
+          {
+            "name": "iteration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An iteration both recorded it at (the latest when left out).",
+              "title": "Iteration"
+            },
+            "description": "An iteration both recorded it at (the latest when left out)."
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What two tensors are drawn as.",
+              "title": "View"
+            },
+            "description": "What two tensors are drawn as."
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "description": "The index of each leading axis the view does not draw.",
+              "default": [],
+              "title": "At"
+            },
+            "description": "The index of each leading axis the view does not draw."
+          },
+          {
+            "name": "bins",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "A histogram's bins.",
+              "default": 30,
+              "title": "Bins"
+            },
+            "description": "A histogram's bins."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValuesComparedView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8209,6 +8558,102 @@
         "title": "ColumnView",
         "description": "A hyperparameter column (`reporting.Column`)."
       },
+      "ComparedTableView": {
+        "properties": {
+          "key_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Column"
+          },
+          "columns": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "Columns"
+          },
+          "rows": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {},
+                  "type": "array"
+                },
+                {
+                  "items": {},
+                  "type": "array"
+                },
+                {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                }
+              ],
+              "type": "array",
+              "maxItems": 4,
+              "minItems": 4
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "total_rows": {
+            "type": "integer",
+            "title": "Total Rows"
+          },
+          "only_a": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Only A"
+          },
+          "only_b": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Only B"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key_column",
+          "columns",
+          "rows",
+          "total_rows",
+          "only_a",
+          "only_b"
+        ],
+        "title": "ComparedTableView",
+        "description": "Two tables row by row (`presentation.ComparedTable`)."
+      },
       "Component": {
         "properties": {
           "name": {
@@ -9000,6 +9445,40 @@
           "target"
         ],
         "title": "DependencyView"
+      },
+      "DifferenceView": {
+        "properties": {
+          "elements": {
+            "type": "integer",
+            "title": "Elements"
+          },
+          "differing": {
+            "type": "integer",
+            "title": "Differing"
+          },
+          "nonfinite": {
+            "type": "integer",
+            "title": "Nonfinite"
+          },
+          "greatest": {
+            "type": "number",
+            "title": "Greatest"
+          },
+          "mean": {
+            "type": "number",
+            "title": "Mean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "elements",
+          "differing",
+          "nonfinite",
+          "greatest",
+          "mean"
+        ],
+        "title": "DifferenceView",
+        "description": "How far two tensors are apart (`presentation.Difference`)."
       },
       "Draft": {
         "properties": {
@@ -14742,6 +15221,13 @@
               }
             ],
             "title": "View"
+          },
+          "views": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Views"
           }
         },
         "type": "object",
@@ -14755,10 +15241,159 @@
           "shape",
           "dtype",
           "columns",
-          "view"
+          "view",
+          "views"
         ],
         "title": "QuantityView",
         "description": "Something the sessions recorded (`presentation.Quantity`)."
+      },
+      "RecordedValueView": {
+        "properties": {
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "iteration": {
+            "type": "integer",
+            "title": "Iteration"
+          },
+          "iterations": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Iterations"
+          },
+          "shape": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Shape"
+          },
+          "dtype": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dtype"
+          },
+          "columns": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Columns"
+          },
+          "view": {
+            "type": "string",
+            "title": "View"
+          },
+          "views": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Views"
+          },
+          "at": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "At"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ValueLineView"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "cells": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueCellsView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "histogram": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueHistogramView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueImageView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "table": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueTableView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "kind",
+          "iteration",
+          "iterations",
+          "shape",
+          "dtype",
+          "columns",
+          "view",
+          "views",
+          "at",
+          "lines",
+          "cells",
+          "histogram",
+          "image",
+          "table",
+          "notes"
+        ],
+        "title": "RecordedValueView",
+        "description": "A recorded tensor or table as a view draws it (`presentation.RecordedValue`)."
       },
       "ReferenceView": {
         "properties": {
@@ -17432,6 +18067,151 @@
         ],
         "title": "UnreachableHost"
       },
+      "ValueCellsView": {
+        "properties": {
+          "rows": {
+            "type": "integer",
+            "title": "Rows"
+          },
+          "columns": {
+            "type": "integer",
+            "title": "Columns"
+          },
+          "values": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Values"
+          },
+          "low": {
+            "type": "number",
+            "title": "Low"
+          },
+          "high": {
+            "type": "number",
+            "title": "High"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rows",
+          "columns",
+          "values",
+          "low",
+          "high"
+        ],
+        "title": "ValueCellsView",
+        "description": "A grid of values, row by row, and the range its colours span (`presentation.ValueCells`)."
+      },
+      "ValueHistogramView": {
+        "properties": {
+          "edges": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Edges"
+          },
+          "counts": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Counts"
+          },
+          "nonfinite": {
+            "type": "integer",
+            "title": "Nonfinite"
+          }
+        },
+        "type": "object",
+        "required": [
+          "edges",
+          "counts",
+          "nonfinite"
+        ],
+        "title": "ValueHistogramView",
+        "description": "Counts in equal bins (`presentation.ValueHistogram`)."
+      },
+      "ValueImageView": {
+        "properties": {
+          "width": {
+            "type": "integer",
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height"
+          },
+          "rgba": {
+            "type": "string",
+            "title": "Rgba"
+          },
+          "low": {
+            "type": "number",
+            "title": "Low"
+          },
+          "high": {
+            "type": "number",
+            "title": "High"
+          }
+        },
+        "type": "object",
+        "required": [
+          "width",
+          "height",
+          "rgba",
+          "low",
+          "high"
+        ],
+        "title": "ValueImageView",
+        "description": "Pixels: base64 of width × height × 4 bytes (RGBA), row by row (`presentation.ValueImage`)."
+      },
+      "ValueLineView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "x": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "X"
+          },
+          "y": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Y"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "x",
+          "y"
+        ],
+        "title": "ValueLineView",
+        "description": "Values against an x (`presentation.ValueLine`); None: not finite there."
+      },
       "ValueOrigin": {
         "properties": {
           "kind": {
@@ -17469,6 +18249,127 @@
         ],
         "title": "ValueOrigin",
         "description": "Where a value comes from (`edits.Origin`): `base` (set by `file`),\n`override` (the edit's override number `override`), or `framework`."
+      },
+      "ValueTableView": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Columns"
+          },
+          "rows": {
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "total_rows": {
+            "type": "integer",
+            "title": "Total Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "columns",
+          "rows",
+          "total_rows"
+        ],
+        "title": "ValueTableView",
+        "description": "Rows of cells under column names (`presentation.ValueTable`)."
+      },
+      "ValuesComparedView": {
+        "properties": {
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "iteration": {
+            "type": "integer",
+            "title": "Iteration"
+          },
+          "iterations": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Iterations"
+          },
+          "a": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordedValueView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "b": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordedValueView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "difference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordedValueView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DifferenceView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "table": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparedTableView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "iteration",
+          "iterations",
+          "a",
+          "b",
+          "difference",
+          "summary",
+          "table",
+          "notes"
+        ],
+        "title": "ValuesComparedView",
+        "description": "One quantity of two experiments at an iteration both recorded it (`presentation.ValuesCompared`)."
       },
       "VariantEntry": {
         "properties": {

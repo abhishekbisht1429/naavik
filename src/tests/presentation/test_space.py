@@ -40,10 +40,11 @@ def test_quantities_are_what_the_sessions_recorded_by_name(tmp_path):
     assert found == [
         Quantity("acc", "scalar", sessions=2, recordings=3, first_iteration=1, last_iteration=9),
         Quantity("confusion", "tensor", sessions=2, recordings=3, first_iteration=1, last_iteration=9,
-                 shape=(4, 4), dtype="float32", view="heatmap"),         # as its latest file in the first session
+                 shape=(4, 4), dtype="float32", view="heatmap",          # as its latest file in the first session
+                 views=("line", "heatmap", "image", "histogram", "table")),
         Quantity("optimizer/last_loss", "scalar", sessions=1, recordings=2, first_iteration=1, last_iteration=5),
         Quantity("stats", "table", sessions=1, recordings=1, first_iteration=5, last_iteration=5,
-                 shape=(3, 2), columns=("class", "support")),
+                 shape=(3, 2), columns=("class", "support"), views=("line", "histogram", "table")),
     ]
     assert presentation.quantities([]) == [] and presentation.quantities([RecordedSession("none", str(tmp_path))]) == []
 

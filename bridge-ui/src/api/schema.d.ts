@@ -2384,6 +2384,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/experiment/value": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Value
+         * @description A tensor or table one experiment's latest session recorded, read on
+         *     its host and given as `view` draws it.
+         */
+        get: operations["presented_experiment_value_api_v1_presentation_experiment_value_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/experiment/values-compared": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Values Compared
+         * @description One quantity of two experiments: two tensors on one scale with A − B,
+         *     two tables matched row by row.
+         */
+        get: operations["presented_experiment_values_compared_api_v1_presentation_experiment_values_compared_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2790,6 +2832,32 @@ export interface components {
             seed: boolean;
         };
         /**
+         * ComparedTableView
+         * @description Two tables row by row (`presentation.ComparedTable`).
+         */
+        ComparedTableView: {
+            /** Key Column */
+            key_column: string | null;
+            /** Columns */
+            columns: [
+                string,
+                boolean
+            ][];
+            /** Rows */
+            rows: [
+                string,
+                unknown[],
+                unknown[],
+                (number | null)[]
+            ][];
+            /** Total Rows */
+            total_rows: number;
+            /** Only A */
+            only_a: string[];
+            /** Only B */
+            only_b: string[];
+        };
+        /**
          * Component
          * @description A registered component (`catalog.ComponentEntry`).
          */
@@ -3064,6 +3132,22 @@ export interface components {
             category: string;
             /** Target */
             target: string;
+        };
+        /**
+         * DifferenceView
+         * @description How far two tensors are apart (`presentation.Difference`).
+         */
+        DifferenceView: {
+            /** Elements */
+            elements: number;
+            /** Differing */
+            differing: number;
+            /** Nonfinite */
+            nonfinite: number;
+            /** Greatest */
+            greatest: number;
+            /** Mean */
+            mean: number;
         };
         /**
          * Draft
@@ -5127,6 +5211,42 @@ export interface components {
             columns: string[] | null;
             /** View */
             view: string | null;
+            /** Views */
+            views: string[];
+        };
+        /**
+         * RecordedValueView
+         * @description A recorded tensor or table as a view draws it (`presentation.RecordedValue`).
+         */
+        RecordedValueView: {
+            /** Quantity */
+            quantity: string;
+            /** Kind */
+            kind: string;
+            /** Iteration */
+            iteration: number;
+            /** Iterations */
+            iterations: number[];
+            /** Shape */
+            shape: number[];
+            /** Dtype */
+            dtype: string | null;
+            /** Columns */
+            columns: string[] | null;
+            /** View */
+            view: string;
+            /** Views */
+            views: string[];
+            /** At */
+            at: number[];
+            /** Lines */
+            lines: components["schemas"]["ValueLineView"][];
+            cells: components["schemas"]["ValueCellsView"] | null;
+            histogram: components["schemas"]["ValueHistogramView"] | null;
+            image: components["schemas"]["ValueImageView"] | null;
+            table: components["schemas"]["ValueTableView"] | null;
+            /** Notes */
+            notes: string[];
         };
         /**
          * ReferenceView
@@ -6197,6 +6317,62 @@ export interface components {
             reason: string;
         };
         /**
+         * ValueCellsView
+         * @description A grid of values, row by row, and the range its colours span (`presentation.ValueCells`).
+         */
+        ValueCellsView: {
+            /** Rows */
+            rows: number;
+            /** Columns */
+            columns: number;
+            /** Values */
+            values: (number | null)[];
+            /** Low */
+            low: number;
+            /** High */
+            high: number;
+        };
+        /**
+         * ValueHistogramView
+         * @description Counts in equal bins (`presentation.ValueHistogram`).
+         */
+        ValueHistogramView: {
+            /** Edges */
+            edges: number[];
+            /** Counts */
+            counts: number[];
+            /** Nonfinite */
+            nonfinite: number;
+        };
+        /**
+         * ValueImageView
+         * @description Pixels: base64 of width × height × 4 bytes (RGBA), row by row (`presentation.ValueImage`).
+         */
+        ValueImageView: {
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Rgba */
+            rgba: string;
+            /** Low */
+            low: number;
+            /** High */
+            high: number;
+        };
+        /**
+         * ValueLineView
+         * @description Values against an x (`presentation.ValueLine`); None: not finite there.
+         */
+        ValueLineView: {
+            /** Name */
+            name: string;
+            /** X */
+            x: number[];
+            /** Y */
+            y: (number | null)[];
+        };
+        /**
          * ValueOrigin
          * @description Where a value comes from (`edits.Origin`): `base` (set by `file`),
          *     `override` (the edit's override number `override`), or `framework`.
@@ -6208,6 +6384,37 @@ export interface components {
             file: string | null;
             /** Override */
             override: number | null;
+        };
+        /**
+         * ValueTableView
+         * @description Rows of cells under column names (`presentation.ValueTable`).
+         */
+        ValueTableView: {
+            /** Columns */
+            columns: string[];
+            /** Rows */
+            rows: unknown[][];
+            /** Total Rows */
+            total_rows: number;
+        };
+        /**
+         * ValuesComparedView
+         * @description One quantity of two experiments at an iteration both recorded it (`presentation.ValuesCompared`).
+         */
+        ValuesComparedView: {
+            /** Quantity */
+            quantity: string;
+            /** Iteration */
+            iteration: number;
+            /** Iterations */
+            iterations: number[];
+            a: components["schemas"]["RecordedValueView"] | null;
+            b: components["schemas"]["RecordedValueView"] | null;
+            difference: components["schemas"]["RecordedValueView"] | null;
+            summary: components["schemas"]["DifferenceView"] | null;
+            table: components["schemas"]["ComparedTableView"] | null;
+            /** Notes */
+            notes: string[];
         };
         /** VariantEntry */
         VariantEntry: {
@@ -10233,6 +10440,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuantityView"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_value_api_v1_presentation_experiment_value_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+                /** @description The tensor or table recorded, by its name. */
+                quantity: string;
+                /** @description The iteration it was recorded at (its latest when left out). */
+                iteration?: number | null;
+                /** @description What it is drawn as: line, heatmap, image, histogram or table (the suggested one when left out). */
+                view?: string | null;
+                /** @description The index of each leading axis the view does not draw. */
+                at?: number[];
+                /** @description A histogram's bins. */
+                bins?: number;
+                /** @description With `high`: the range colours, grey levels or bins span. */
+                low?: number | null;
+                high?: number | null;
+                /** @description A table drawn as lines: the column on x (the row number when left out). */
+                across?: string | null;
+                /** @description A table's columns drawn, or the one counted (repeatable). */
+                column?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedValueView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_values_compared_api_v1_presentation_experiment_values_compared_get: {
+        parameters: {
+            query: {
+                /** @description A's launch, by its ID. */
+                mission: string;
+                /** @description A's experiment, by its name. */
+                experiment: string;
+                /** @description B's launch. */
+                other_mission: string;
+                /** @description B's experiment. */
+                other_experiment: string;
+                /** @description The tensor or table both recorded, by its name. */
+                quantity: string;
+                /** @description An iteration both recorded it at (the latest when left out). */
+                iteration?: number | null;
+                /** @description What two tensors are drawn as. */
+                view?: string | null;
+                /** @description The index of each leading axis the view does not draw. */
+                at?: number[];
+                /** @description A histogram's bins. */
+                bins?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValuesComparedView"];
                 };
             };
             /** @description an error, in the one shape */

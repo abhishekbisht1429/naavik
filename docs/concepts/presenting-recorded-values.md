@@ -8,12 +8,11 @@ wherever they were recorded, reduces them to what can be shown, and gives
 control room draws them; a notebook or a script can too. A presentation has
 no colours and names no chart library.
 
-Today it presents scalars: **curves** (one quantity of several sessions over
+It presents scalars as **curves** (one quantity of several sessions over
 iterations) and **across** (one value per session against a setting the
-sessions differ in). The comparison table is still `naavik.reporting`'s
-([Comparing sessions](../guide/12-comparing-sessions.md)), and the control
-room's pages still draw from it; tensors and tables are listed, not yet
-presented.
+sessions differ in), and a recorded **tensor or table** as a line, a grid, a
+histogram, an image or rows. The comparison table is still
+`naavik.reporting`'s ([Comparing sessions](../guide/12-comparing-sessions.md)).
 
 ## What is recorded, and where it sits
 
@@ -74,8 +73,8 @@ no copy here).
 its kind (`scalar`, `tensor`, `table`), how many sessions record it, how
 many values or files there are and the iterations they span; a tensor's
 shape and element type, a table's columns, and the chart its config
-suggests. Tensors and tables are listed from the `session.data_saved`
-events of their files; their values are not presented yet.
+suggests, and `views`, what it can be drawn as. Tensors and tables are listed
+from the `session.data_saved` events of their files.
 
 `provenance` places each session: the launch whose directory (or fetched
 copy) holds it, the mission file and campaign that launch's receipt records,
@@ -144,6 +143,43 @@ read. This is how the control room shows a running experiment's curves:
 `GET /api/v1/presentation/experiment/curves?mission&experiment&quantity&cursor`
 (a quantity and its cursor repeatable), and
 `/presentation/experiment/quantities` for what it recorded.
+
+## A recorded tensor or table
+
+```python
+session = presentation.RecordedSession("a", "runs/a/session_20261203_101500")
+shown = presentation.recorded_value(session, "attention/l3", view="heatmap", at=[2])
+compared = presentation.compared_values(session, other, "attention/l3")
+```
+
+`recorded_value` reads the file `data_recorder` wrote at an iteration (its
+latest unless one is named) and gives it as `view` draws it; without a view,
+as its config suggests or its shape does. `RecordedValue` says the view, the
+views it could be drawn as, the iterations it was recorded at, and exactly
+one of:
+
+- `lines` (**line**): a tensor's values by index, a table's columns against
+  the row number or another column (`across`, `columns`);
+- `cells` (**heatmap**): a grid row by row with the range its colours span;
+- `histogram`: counts in `bins` equal bins, and how many values were left
+  out (not finite, or outside `over`);
+- `image`: pixels of a CHW (1, 3 or 4 channels) or HW tensor, `uint8` as it
+  is, any other type scaled between its least and greatest value;
+- `table`: rows of cells.
+
+A tensor of any rank is drawn as a line or grid of a slice: the view draws
+the trailing axes and `at` fixes the leading ones at an index each. A file
+here is read as it is used, so a slice reads only its part. Within the
+budget a long line keeps its extremes, a large grid is pooled (each cell the
+mean of a block) and a long table is cut; `notes` says which.
+
+`compared_values` gives one quantity of two sessions at an iteration both
+recorded it: two tensors on one scale and, when their shapes are equal,
+A − B (its colours centred on 0) with how far apart they are; two tables
+matched row by row, by a column of unique names when both have one.
+
+The bridge serves these for experiments, read on their hosts, at
+`/presentation/experiment/value` and `/presentation/experiment/values-compared`.
 
 ## What changed since
 
