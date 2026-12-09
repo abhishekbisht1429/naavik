@@ -251,6 +251,39 @@ test("the checkpoints picked open the analysis builder with each experiment's it
   });
 });
 
+test("checkpoints are picked by a rule: what it matches is said, and picking replaces the picks", async () => {
+  const { router } = await listedGrid();
+  fireEvent.click(box("Pick lr1/s2 at 2"));
+  fireEvent.click(screen.getByRole("button", { name: "Pick by rule" }));
+  const rule = screen.getByRole("group", { name: "Pick by rule" });
+  expect(within(rule).getByText("give at least one part of the rule")).toBeTruthy();
+  expect(within(rule).getByRole("button", { name: "Pick matching" })).toHaveProperty("disabled", true);
+
+  fireEvent.change(within(rule).getByLabelText("Iteration a multiple of"), { target: { value: "4" } });
+  expect(within(rule).getByLabelText("What the rule matches").textContent).toBe("matches 2 checkpoints in 2 experiments");
+  fireEvent.click(within(rule).getByRole("button", { name: "Pick matching" }));
+  expect([box("Pick lr1/s1 at 4").checked, box("Pick lr2/s1 at 4").checked, box("Pick lr1/s2 at 2").checked]).toEqual([true, true, false]);
+
+  fireEvent.click(screen.getByRole("combobox", { name: "Analyse with the session file" }));
+  fireEvent.click(await screen.findByRole("option", { name: ANALYSIS, hidden: true }));
+  fireEvent.click(await screen.findByRole("link", { name: "Analyse picked (2)" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
+  expect(router.state.location.search).toMatchObject({ picks: { "lr1/s1": [4], "lr2/s1": [4] } });
+});
+
+test("a rule that can match nothing says why, and one that matches nothing picks nothing", async () => {
+  await listedGrid();
+  fireEvent.click(screen.getByRole("button", { name: "Pick by rule" }));
+  const rule = screen.getByRole("group", { name: "Pick by rule" });
+  fireEvent.change(within(rule).getByLabelText("From iteration"), { target: { value: "4" } });
+  fireEvent.change(within(rule).getByLabelText("To iteration"), { target: { value: "2" } });
+  expect(within(rule).getByText("at_least is more than at_most, so nothing can match")).toBeTruthy();
+  fireEvent.change(within(rule).getByLabelText("To iteration"), { target: { value: "" } });
+  fireEvent.change(within(rule).getByLabelText("Iteration a multiple of"), { target: { value: "3" } });
+  expect(within(rule).getByLabelText("What the rule matches").textContent).toBe("matches 0 checkpoints in 0 experiments");
+  expect(within(rule).getByRole("button", { name: "Pick matching" })).toHaveProperty("disabled", true);
+});
+
 function analysisSession(id: string, experiment: string, iteration: number, acc: number, loss: number): Model<"SummaryView">["sessions"][number] {
   const metric = (tag: string, value: number) => ({
     tag, last: value, last_step: 1, best: value, best_step: 1, mean_last_n: null, points: 1, rewritten: 0, nonfinite: 0, duration_s: 1,
