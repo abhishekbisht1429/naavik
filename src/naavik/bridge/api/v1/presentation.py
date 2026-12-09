@@ -1,0 +1,115 @@
+"""What sessions recorded, presented (`naavik.presentation`): the curves of a
+scalar quantity for the sessions `/comparisons/summary` compares, whole or as
+what changed since a cursor."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Query
+
+from naavik.bridge.api.v1.comparisons import Compared
+from naavik.bridge.api.v1.routing import FromDomain, domain_route
+from naavik.presentation.presentations import DEFAULT_POINTS
+
+router = APIRouter(tags=["presentation"])
+
+
+class LineBucketView(FromDomain):
+    """What a session recorded in one bucket of iterations (`presentation.LineBucket`)."""
+
+    #: The bucket's first iteration: what an update replaces it by.
+    start: int
+    count: int
+    #: Values not finite, left out of the rest.
+    nonfinite: int
+    mean: float | None
+    low: float | None
+    low_iteration: int | None
+    high: float | None
+    high_iteration: int | None
+    #: None when that value is not finite.
+    first_value: float | None
+    first_value_iteration: int
+    last_value: float | None
+    last_value_iteration: int
+
+
+class PresentedLineView(FromDomain):
+    """A session's values of the quantity (`presentation.Line`)."""
+
+    session_id: str
+    group: str | None
+    values: int
+    nonfinite: int
+    #: In whole curves every bucket holding a value; in an update the buckets to replace.
+    buckets: list[LineBucketView]
+
+
+class BandBucketView(FromDomain):
+    """A seed group in one bucket, each member counting once (`presentation.BandBucket`)."""
+
+    start: int
+    seeds: int
+    missing: int
+    mean: float
+    #: None with fewer than two members.
+    deviation: float | None
+    lowest_mean: float
+    highest_mean: float
+    low: float
+    high: float
+
+
+class PresentedBandView(FromDomain):
+    """A seed group's values of the quantity (`presentation.Band`)."""
+
+    group: str
+    members: int
+    buckets: list[BandBucketView]
+
+
+class PresentedCurvesView(FromDomain):
+    """A scalar quantity over iterations (`presentation.Curves`)."""
+
+    quantity: str
+    #: How many iterations a bucket spans; 1: every recorded value.
+    bucket_width: int
+    first_iteration: int | None
+    last_iteration: int | None
+    lines: list[PresentedLineView]
+    bands: list[PresentedBandView]
+    notes: list[str]
+    cursor: str
+
+
+class CurvesUpdateView(FromDomain):
+    """What changed in curves since a cursor (`presentation.CurvesUpdate`)."""
+
+    #: True: `curves` holds everything and replaces what is shown.
+    reset: bool
+    curves: PresentedCurvesView | None
+    #: Without a reset: the changed lines and bands, each with only the buckets to replace or add.
+    lines: list[PresentedLineView]
+    bands: list[PresentedBandView]
+    notes: list[str]
+    #: What to ask the next update with.
+    cursor: str
+
+
+@domain_route(router, "/presentation/curves", CurvesUpdateView)
+def presented_curves(
+        quantity: str = Query(..., description="The scalar quantity (its tag) whose curves to give."),
+        first_iteration: int | None = Query(None, description="The first iteration shown (the first recorded when left out)."),
+        last_iteration: int | None = Query(None, description="The last iteration shown (the last recorded when left out)."),
+        max_points: int = Query(DEFAULT_POINTS, description="The most points a line is drawn with; a longer one "
+                                                            "is shown in buckets of iterations, keeping its extremes."),
+        cursor: str | None = Query(None, description="The cursor of the curves shown or of the last update: only "
+                                                     "what changed since is given."),
+        compared: Compared = Depends()):
+    """The curves of `quantity` for the sessions compared as
+    `/comparisons/summary` compares them: each session's line and each seed
+    group's band. Without a cursor, or when the buckets shown no longer mean
+    what they did, a reset holding everything; else the buckets to replace."""
+    from naavik.presentation import Budget, IterationRange, curves_update, recorded_sessions
+
+    return curves_update(recorded_sessions(compared.summary()), quantity, cursor,
+                         iterations=IterationRange(first_iteration, last_iteration), budget=Budget(points=max_points))

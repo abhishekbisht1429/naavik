@@ -42,8 +42,9 @@ class EventStoreMetrics:
     problems: list[str] = field(default_factory=list)
 
 
-def _tagged(data: dict) -> list[tuple[str, float]]:
-    """One event's values, by the tags `tensorboard_summaries` gives them."""
+def tagged_values(data: dict) -> list[tuple[str, float]]:
+    """The values of one `session.metrics` event (its `data`), by the tags
+    `tensorboard_summaries` gives them."""
     pairs = [(f"optimizer/lr/group_{index}", lr) for index, lr in enumerate(data.get("lrs") or ())]
     for key, tag in (("grad_norm", "optimizer/grad_norm"), ("loss", "optimizer/last_loss"),
                      ("completed_steps", "optimizer/completed_steps")):
@@ -72,7 +73,7 @@ class _Folded:
     def add(self, event) -> None:
         try:
             step = int(event.data["iteration"])
-            pairs = _tagged(event.data)
+            pairs = tagged_values(event.data)
             wall_time = datetime.fromisoformat(event.time).timestamp()
         except (KeyError, TypeError, ValueError) as error:
             self.problems.append(f"{SESSION_EVENTS_FILE}: a {METRICS_EVENT} event (seq {event.seq}) "
@@ -161,4 +162,4 @@ def event_store_metrics(session_dir: str) -> EventStoreMetrics | None:
                              problems=list(folded.problems))
 
 
-__all__ = ["EventStoreMetrics", "METRICS_EVENT", "event_store_metrics"]
+__all__ = ["EventStoreMetrics", "METRICS_EVENT", "event_store_metrics", "tagged_values"]

@@ -129,6 +129,9 @@ task you need.
 - [Config history](concepts/config-history.md) — every save recorded as a
   version (in naavik's own store, Git as a tool), auto-save, undo and redo
   that survive reloads, and restoring an earlier version
+- [Presenting what sessions record](concepts/presenting-recorded-values.md) —
+  recorded values as curves for any renderer: lines, seed bands whose
+  members count once, buckets that keep extremes, and updates since a cursor.
 - [Architecture and process model](concepts/architecture.md) — parent and
   worker responsibilities, spawning, supervision, heartbeats.
 - [Session lifecycle](concepts/session-lifecycle.md) — exact phase ordering,

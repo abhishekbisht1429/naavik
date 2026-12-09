@@ -2256,6 +2256,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/curves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Curves
+         * @description The curves of `quantity` for the sessions compared as
+         *     `/comparisons/summary` compares them: each session's line and each seed
+         *     group's band. Without a cursor, or when the buckets shown no longer mean
+         *     what they did, a reset holding everything; else the buckets to replace.
+         */
+        get: operations["presented_curves_api_v1_presentation_curves_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2409,6 +2432,30 @@ export interface components {
             points: number;
             /** Damage */
             damage: string | null;
+        };
+        /**
+         * BandBucketView
+         * @description A seed group in one bucket, each member counting once (`presentation.BandBucket`).
+         */
+        BandBucketView: {
+            /** Start */
+            start: number;
+            /** Seeds */
+            seeds: number;
+            /** Missing */
+            missing: number;
+            /** Mean */
+            mean: number;
+            /** Deviation */
+            deviation: number | null;
+            /** Lowest Mean */
+            lowest_mean: number;
+            /** Highest Mean */
+            highest_mean: number;
+            /** Low */
+            low: number;
+            /** High */
+            high: number;
         };
         /** BandPointView */
         BandPointView: {
@@ -2771,6 +2818,23 @@ export interface components {
             key: string;
             /** Label */
             readonly label: string;
+        };
+        /**
+         * CurvesUpdateView
+         * @description What changed in curves since a cursor (`presentation.CurvesUpdate`).
+         */
+        CurvesUpdateView: {
+            /** Reset */
+            reset: boolean;
+            curves: components["schemas"]["PresentedCurvesView"] | null;
+            /** Lines */
+            lines: components["schemas"]["PresentedLineView"][];
+            /** Bands */
+            bands: components["schemas"]["PresentedBandView"][];
+            /** Notes */
+            notes: string[];
+            /** Cursor */
+            cursor: string;
         };
         /**
          * CurvesView
@@ -3864,6 +3928,36 @@ export interface components {
             /** Missions */
             missions: string;
         };
+        /**
+         * LineBucketView
+         * @description What a session recorded in one bucket of iterations (`presentation.LineBucket`).
+         */
+        LineBucketView: {
+            /** Start */
+            start: number;
+            /** Count */
+            count: number;
+            /** Nonfinite */
+            nonfinite: number;
+            /** Mean */
+            mean: number | null;
+            /** Low */
+            low: number | null;
+            /** Low Iteration */
+            low_iteration: number | null;
+            /** High */
+            high: number | null;
+            /** High Iteration */
+            high_iteration: number | null;
+            /** First Value */
+            first_value: number | null;
+            /** First Value Iteration */
+            first_value_iteration: number;
+            /** Last Value */
+            last_value: number | null;
+            /** Last Value Iteration */
+            last_value_iteration: number;
+        };
         /** ListNode */
         ListNode: {
             origin?: components["schemas"]["ValueOrigin"] | null;
@@ -4721,6 +4815,56 @@ export interface components {
              */
             expires: string;
             summary: components["schemas"]["WorkstationFetchSummary"];
+        };
+        /**
+         * PresentedBandView
+         * @description A seed group's values of the quantity (`presentation.Band`).
+         */
+        PresentedBandView: {
+            /** Group */
+            group: string;
+            /** Members */
+            members: number;
+            /** Buckets */
+            buckets: components["schemas"]["BandBucketView"][];
+        };
+        /**
+         * PresentedCurvesView
+         * @description A scalar quantity over iterations (`presentation.Curves`).
+         */
+        PresentedCurvesView: {
+            /** Quantity */
+            quantity: string;
+            /** Bucket Width */
+            bucket_width: number;
+            /** First Iteration */
+            first_iteration: number | null;
+            /** Last Iteration */
+            last_iteration: number | null;
+            /** Lines */
+            lines: components["schemas"]["PresentedLineView"][];
+            /** Bands */
+            bands: components["schemas"]["PresentedBandView"][];
+            /** Notes */
+            notes: string[];
+            /** Cursor */
+            cursor: string;
+        };
+        /**
+         * PresentedLineView
+         * @description A session's values of the quantity (`presentation.Line`).
+         */
+        PresentedLineView: {
+            /** Session Id */
+            session_id: string;
+            /** Group */
+            group: string | null;
+            /** Values */
+            values: number;
+            /** Nonfinite */
+            nonfinite: number;
+            /** Buckets */
+            buckets: components["schemas"]["LineBucketView"][];
         };
         /**
          * Preview
@@ -9558,6 +9702,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConfigVersionView"] | null;
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_curves_api_v1_presentation_curves_get: {
+        parameters: {
+            query: {
+                /** @description The scalar quantity (its tag) whose curves to give. */
+                quantity: string;
+                /** @description The first iteration shown (the first recorded when left out). */
+                first_iteration?: number | null;
+                /** @description The last iteration shown (the last recorded when left out). */
+                last_iteration?: number | null;
+                /** @description The most points a line is drawn with; a longer one is shown in buckets of iterations, keeping its extremes. */
+                max_points?: number;
+                /** @description The cursor of the curves shown or of the last update: only what changed since is given. */
+                cursor?: string | null;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurvesUpdateView"];
                 };
             };
             /** @description an error, in the one shape */

@@ -1,0 +1,91 @@
+"""The curves of a scalar quantity from the bridge (`naavik.presentation`): whole without a
+cursor, and with one only the buckets that changed."""
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from naavik import events, presentation  # noqa: E402
+from naavik.components.builtin.observability import SessionMetrics  # noqa: E402
+from naavik.launcher.ports.targets import this_machine  # noqa: E402
+from naavik.session.session_events import SESSION_EVENTS_FILE  # noqa: E402
+from tests.reporting.test_summarize_batch import batch, receipt, receipts  # noqa: F401,E402 (fixture)
+
+URL = "/api/v1/presentation/curves"
+
+
+def record(session_dir, values):
+    with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:
+        for iteration, value in values:
+            writer.emit(SessionMetrics(iteration=iteration, values={"acc": value}))
+
+
+@pytest.fixture
+def seeds(tmp_path, receipts):  # noqa: F811
+    """A mission that ran here: two seeds of one setting, each recording `acc` in its events."""
+    batch_dir = batch(tmp_path / "here", "sweep-1")
+    receipt(receipts, "sweep-1", batch_dir, this_machine())
+    first, second = sorted(batch_dir.glob("tasks/g/e/*/sessions/session_*"))
+    record(first, [(iteration, 50.0 if iteration == 2 else 1.0) for iteration in range(1, 41)])
+    record(second, [(iteration, 3.0) for iteration in range(4, 41, 4)])
+    return first, second
+
+
+def test_curves_without_a_cursor_are_whole(api, seeds):
+    response = api.get(URL, params={"mission": "sweep-1", "quantity": "acc"})
+    assert response.status_code == 200, response.text
+    update = response.json()
+    assert update["reset"] and update["lines"] == [] and update["bands"] == []
+    curves = update["curves"]
+    assert (curves["quantity"], curves["bucket_width"], curves["notes"]) == ("acc", 1, [])
+    assert [(line["values"], len(line["buckets"])) for line in curves["lines"]] == [(40, 40), (10, 10)]
+    (band,) = curves["bands"]
+    assert band["members"] == 2 and [bucket["seeds"] for bucket in band["buckets"]][:4] == [1, 1, 1, 2]
+    assert band["buckets"][3] == {"start": 4, "seeds": 2, "missing": 0, "mean": 2.0, "deviation": pytest.approx(2 ** 0.5),
+                                  "lowest_mean": 1.0, "highest_mean": 3.0, "low": 1.0, "high": 3.0}
+    assert update["cursor"] == curves["cursor"]
+
+
+def test_curves_with_a_cursor_are_the_buckets_that_changed(api, seeds):
+    """What the bridge gives is what `presentation` gives: applied, the updates are the whole curves asked anew."""
+    asked = {"mission": "sweep-1", "quantity": "acc", "max_points": 8}
+    shown = presentation.CurvesUpdate.from_json(api.get(URL, params=asked).json()).curves
+    assert shown.bucket_width == 32 and shown.lines[0].buckets[0].high == 50.0
+
+    record(seeds[0], [(41, 9.0)])                                   # an append: the last bucket
+    raw = api.get(URL, params={**asked, "cursor": shown.cursor}).json()
+    assert not raw["reset"] and raw["curves"] is None
+    assert [[bucket["start"] for bucket in line["buckets"]] for line in raw["lines"]] == [[33]]
+    shown = presentation.apply_update(shown, presentation.CurvesUpdate.from_json(raw))
+
+    record(seeds[0], [(2, 1.5)])                                    # a resume replaces the spike: an earlier bucket
+    raw = api.get(URL, params={**asked, "cursor": shown.cursor}).json()
+    assert [[bucket["start"] for bucket in line["buckets"]] for line in raw["lines"]] == [[1]]
+    shown = presentation.apply_update(shown, presentation.CurvesUpdate.from_json(raw))
+    assert shown.lines[0].buckets[0].high == 1.5
+
+    anew = presentation.CurvesUpdate.from_json(api.get(URL, params=asked).json()).curves
+    assert shown == anew
+    stale = api.get(URL, params={**asked, "cursor": "not a cursor"}).json()
+    assert stale["reset"] and presentation.Curves.from_json(stale["curves"]) == anew
+
+
+def test_a_range_and_what_no_session_records_are_served_as_presentation_gives_them(api, seeds):
+    ranged = api.get(URL, params={"mission": "sweep-1", "quantity": "acc", "first_iteration": 3, "last_iteration": 6}).json()
+    assert (ranged["curves"]["first_iteration"], ranged["curves"]["last_iteration"]) == (3, 6)
+    assert [[bucket["start"] for bucket in line["buckets"]] for line in ranged["curves"]["lines"]] == [[3, 4, 5, 6], [4]]
+    absent = api.get(URL, params={"mission": "sweep-1", "quantity": "nothing"}).json()
+    assert absent["curves"]["notes"] == ["nothing is written by no session"]
+    assert [line["buckets"] for line in absent["curves"]["lines"]] == [[], []]
+
+
+@pytest.mark.parametrize("params, message", [
+    ({"quantity": "acc"}, "at least one directory"),
+    ({"mission": "sweep-1", "quantity": "acc", "max_points": 2}, "points is an integer of at least 4"),
+    ({"mission": "sweep-1", "quantity": "acc", "first_iteration": 9, "last_iteration": 2}, "ends at or after its start"),
+])
+def test_what_cannot_be_presented_is_refused_with_why(api, seeds, params, message):
+    response = api.get(URL, params=params)
+    assert (response.status_code, response.json()["code"]) == (422, "invalid")
+    assert message in response.json()["message"]
+    assert api.get(URL, params={"mission": "sweep-1"}).status_code == 422          # no quantity named
