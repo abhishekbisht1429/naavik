@@ -245,8 +245,8 @@ python_packages:
   python_version: "3.12"                 # optional with site; required with uv/conda
 ```
 
-Every line is `name==X.Y.Z` or a direct reference with a full 40-character
-commit SHA (or an archive hash); the only option lines allowed are
+Every line is `name==X.Y.Z` or a direct reference with a full commit SHA
+(40 hex characters, or 64 in a SHA-256 repository; or an archive hash); the only option lines allowed are
 `--index-url`, `--extra-index-url`, `--find-links`, and `--hash` after a
 requirement. Anything else is reported with its line number by `validate`.
 
@@ -266,7 +266,7 @@ makes such a file; by hand:
   depends on the git URL:
 
   ```
-  naavik @ git+https://github.com/abhishekbisht1429/naavik.git@<40-character sha>
+  naavik @ git+https://github.com/abhishekbisht1429/naavik.git@<full sha>
   ```
 
   `git rev-parse dev` prints the full SHA. A private repository needs its

@@ -81,7 +81,8 @@ def load_host(selection: HostSelection, report: Reporter) -> Profile:
 
 
 def require_tools(*names: str) -> None:
-    """Fail before any slow work (hashing, staging) when a tool is missing."""
+    """Fail before any slow work (hashing, staging) when a tool is missing,
+    or is one too old for what naavik asks of it (rsync's options)."""
     missing = [name for name in names if shutil.which(name) is None]
     if missing:
         raise HpcError(
@@ -89,6 +90,14 @@ def require_tools(*names: str) -> None:
             "ssh to reach the cluster and rsync to copy the source and data "
             "(install them, e.g. `apt install openssh-client rsync` or "
             "`conda install -c conda-forge rsync`)"
+        )
+    from naavik.launcher.ports.ssh import rsync_refuses
+
+    if "rsync" in names and (option := rsync_refuses()) is not None:
+        raise HpcError(
+            f"the rsync on this machine's PATH ({shutil.which('rsync')}) does not take {option}, "
+            "which submit's copies use; rsync 3.1 or newer does (macOS's own rsync is older: "
+            "install one, e.g. `brew install rsync` or `conda install -c conda-forge rsync`)"
         )
 
 

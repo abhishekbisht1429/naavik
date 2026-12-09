@@ -789,7 +789,9 @@ would be sent.
 
 ## 6. What `launch` does
 
-1. Checks that `ssh` and `rsync` are installed (for an SSH host), then
+1. Checks that `ssh` and `rsync` are installed (for an SSH host), and that
+   this rsync takes `--protect-args` and `--info=progress2` (rsync 3.1 or newer;
+   macOS's own rsync does not: install one with `brew install rsync`), then
    compiles the mission file (the same checks as `validate`).
 2. Checks the site interpreter's identity, then which environment, copies,
    and prepared data are already ready.

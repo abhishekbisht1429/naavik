@@ -172,6 +172,13 @@ def test_a_git_pin_must_be_the_framework_that_checks(tmp_path, capsys):
     assert "install the pinned framework here" in err
 
 
+def test_a_git_pin_to_a_sha256_repositorys_commit_is_read_as_that_commit(tmp_path, capsys):
+    pin = "training-framework @ git+https://example.org/tf.git@" + "b" * 64 + "\ntorch==2.13.0\n"
+    root = project(tmp_path, session(), requirements=pin)
+    assert validate(root, _managed(tmp_path / "targets.yaml", tmp_path)) == 2
+    assert f"the host runs training-framework at commit {'b' * 12}" in capsys.readouterr().err
+
+
 def test_a_version_pin_accepts_a_checkout_of_that_version_with_a_note(tmp_path, capsys):
     version = __import__("tomllib").loads((SRC.parent / "pyproject.toml").read_text())["project"]["version"]
     root = project(tmp_path, session(), requirements=f"training-framework=={version}\ntorch==2.13.0\n")

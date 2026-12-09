@@ -26,7 +26,8 @@ from naavik.launcher.errors import HpcError
 #: Lines of a failed fetch's output its error carries.
 FAILED_OUTPUT_LINES = 20
 
-_FULL_SHA = re.compile(r"@([0-9a-f]{40})\b")
+#: The full commit a framework pin names: 40 hex digits (SHA-1) or 64 (a SHA-256 repository's).
+_FULL_SHA = re.compile(r"@([0-9a-f]{64}|[0-9a-f]{40})\b")
 #: `NAAVIK_CODE_CHECK=0` (earlier: `TRAINING_FRAMEWORK_CODE_CHECK=0`) skips
 #: the check (for tests of the batch layer, whose configs are placeholders);
 #: a skip is warned about and recorded in the receipt, never silent.
