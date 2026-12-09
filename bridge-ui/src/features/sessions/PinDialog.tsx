@@ -1,18 +1,26 @@
 /** An input pin clicked on the canvas: what it takes, what
- * fills it now and why, and what may fill it -- a component of the session
- * of its category (for this component only, or, unless the dependency is
- * local, for every component through the role of its name), a new one
- * inserted and wired at once, or as the session says again (Unwire). */
+ * fills it now and why, and what may fill it -- first, when nothing does, the
+ * component of its name the session has no entry for (added, it fills the pin
+ * by its name); a component of the session of its category (for this
+ * component only, or, unless the dependency is local, for every component
+ * through the role of its name), a new one inserted and wired at once, or as
+ * the session says again (Unwire). */
 
-import { Button, Group, Modal, Paper, Stack, Table, Text } from "@mantine/core";
+import { Button, Code, Group, Modal, Paper, Stack, Table, Text } from "@mantine/core";
 
 import { ActionGlyph } from "../../ui/actionIcons";
 import { describePin, type Pin, type Wiring } from "./wiring";
 
-export function PinDialog({ consumer, pin, wiring, onWire, onBindRole, onUnwire, onInsert, onClose, fragment = false }: {
+export function PinDialog({ consumer, pin, wiring, named, onAddNamed, onWire, onBindRole, onUnwire, onInsert, onClose,
+  fragment = false }: {
   consumer: string;
   pin: Pin;
   wiring: Wiring;
+  /** The registered component of the pin's name, when the session has no entry for it: `needs`, the
+   * fields its config must give (it is not added by itself). */
+  named?: { component: string; needs: string[] };
+  /** Its entry added (and its card opened to fill it in). */
+  onAddNamed?: () => void;
   /** Wired to `filler` for this component only. */
   onWire: (filler: string) => void;
   /** Filled by `filler` for every component, through the role of the pin's name. */
@@ -38,6 +46,23 @@ export function PinDialog({ consumer, pin, wiring, onWire, onBindRole, onUnwire,
             ? "The consuming session can supply this input." : "Choose a component before launching."}</Text>}
         </Paper>
         <Text size="sm" fw={600}>Who can fill it</Text>
+        {named && onAddNamed && (
+          <Paper withBorder p="sm" aria-label={`Add ${named.component}`}>
+            <Group justify="space-between" wrap="nowrap" gap="sm">
+              <Stack gap={2}>
+                <Text size="sm"><Text span ff="monospace" fw={700}>{named.component}</Text> fills it by its name, once the
+                  session has an entry for it.</Text>
+                <Text size="xs" c="dimmed">
+                  {named.needs.length > 0
+                    ? <>Its config needs {named.needs.map((field, index) => (
+                        <span key={field}>{index > 0 && ", "}<Code>{field}</Code></span>))}: its card opens to set them.</>
+                    : "Its card opens to set it up."}
+                </Text>
+              </Stack>
+              <Button size="compact-sm" onClick={onAddNamed}>Add {named.component}</Button>
+            </Group>
+          </Paper>
+        )}
         {onBindRole && <Text size="xs" c="dimmed">Use here changes only {consumer}. {!pin.local && "Use everywhere fills this dependency wherever it is needed."}</Text>}
         {fitting.length === 0 ? (
           <Text size="sm" c="dimmed">No {pin.category} available in {fragment ? "this file" : "this session"}.</Text>

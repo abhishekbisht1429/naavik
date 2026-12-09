@@ -150,8 +150,8 @@ def test_an_edit_adding_a_step_whose_dependencies_are_not_configured_places_it_a
     graph = response.json()
     nodes = {node["name"]: node for node in graph["nodes"]}
     assert "load_batch" in [call["node"] for call in graph["steps"]]
-    assert "data_manager" in nodes["data_manager"]["config_problem"]
-    assert any("dataset" in why for why in nodes["data_manager"]["unfilled"])
+    assert "data_manager" not in nodes
+    assert any("'data_manager'" in why and "'batch_size'" in why for why in nodes["load_batch"]["unfilled"])
 
 
 def test_a_shared_change_is_planned_where_the_value_is_set(api, repository):

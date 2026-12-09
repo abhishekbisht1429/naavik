@@ -256,10 +256,53 @@ def test_a_step_whose_dependencies_are_not_configured_is_still_placed_when_asked
         plan_execution_graph(config)
     graph = plan_execution_graph(config, keep_invalid_components=True)
     assert [call.node for call in graph.steps] == ["load_batch"]
-    # What it needs is planned unconfigured, saying so; what nothing registered fills is left out.
-    manager = graph.node("data_manager")
-    assert "data_manager" in manager.config_problem and any("dataset" in why for why in manager.unfilled)
-    assert graph.node("load_batch").config_problem is None and graph.node("load_batch").unplaced is None
+    # What it needs and the session would not add (it needs a config) is no node: an unfilled
+    # dependency of load_batch, saying what its config must give.
+    assert "data_manager" not in {node.name for node in graph.nodes}
+    load_batch = graph.node("load_batch")
+    assert any("'data_manager'" in why and "'batch_size'" in why for why in load_batch.unfilled)
+    assert load_batch.config_problem is None and load_batch.unplaced is None
+
+
+def test_a_dependency_that_needs_a_config_is_an_unfilled_pin_of_each_consumer(tmp_path):
+    @dataclass
+    class _Sized:
+        size: int
+
+    @resource("pg_needs_config")
+    class _NeedsConfig(Resource):
+        config_schema = _Sized
+
+        def __init__(self, config):
+            super().__init__(config)
+
+        def setup(self, session):
+            pass
+
+        def teardown(self, session):
+            pass
+
+    @step("pg_first_user")
+    @requires_resource("pg_needs_config")
+    class _First(Step):
+        def run(self, session):
+            pass
+
+    @step("pg_second_user")
+    @requires_resource("pg_needs_config")
+    class _Second(Step):
+        def run(self, session):
+            pass
+
+    config = _config(tmp_path, pg_first_user={}, pg_second_user={})
+    with pytest.raises(RuntimeError, match="'pg_needs_config' is needed by 'pg_first_user'"):
+        plan_execution_graph(config)
+    graph = plan_execution_graph(config, keep_invalid_components=True)
+    assert "pg_needs_config" not in {node.name for node in graph.nodes}
+    for user in ("pg_first_user", "pg_second_user"):
+        (why,) = graph.node(user).unfilled
+        assert why.startswith(f"Component 'pg_needs_config' is needed by '{user}' but has no entry in this session.")
+        assert "its config requires 'size'" in why
 
 
 def test_a_step_nothing_orders_runs_first_when_asked_saying_so(tmp_path):

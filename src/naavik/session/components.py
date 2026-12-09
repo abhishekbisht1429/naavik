@@ -132,9 +132,10 @@ def _check_component_group(
 class PlanningGaps:
     """What a session cannot build yet, noted by a plan that keeps going
     (`plan_from_config(gaps=...)`): `unfilled`, consumer -> {dependency asked
-    -> why no registered component fills it} (left out of the plan);
-    `unconfigured`, instance -> why it cannot be made without a config
-    (planned with an empty one); `bindings`, consumer -> its bindings to no
+    -> why nothing fills it: no registered component does, or the one that
+    would cannot be made without a config} (left out of the plan);
+    `unconfigured`, a root (no consumer) -> why it cannot be made without a
+    config (planned with an empty one); `bindings`, consumer -> its bindings to no
     registered component (left out); `problems`, what is no one component's
     (a configured name nothing is registered under, a session-wide binding
     to none, the session_config)."""
@@ -1707,8 +1708,11 @@ class SessionComponents:
 
         `gaps` given, what a session cannot build yet is planned anyway and
         noted there instead of raised: a dependency no registered component
-        fills is left out (`gaps.unfilled`), one that cannot be made without
-        a config is planned with an empty one (`gaps.unconfigured`).
+        fills, or whose component cannot be made without a config, is left
+        out, an unfilled dependency of its consumer (`gaps.unfilled`): the
+        session would not add it, so nothing stands for it; a root that cannot
+        be made without a config is planned with an empty one
+        (`gaps.unconfigured`).
 
         Reachability over prerequisites and companions alike: a component
         reached twice is simply already planned, so no relation here can
@@ -1730,6 +1734,7 @@ class SessionComponents:
                 name: str,
                 component_class: type[Component],
                 path: tuple[str, ...] = (),
+                constructor_args: tuple | None = None,
         ) -> None:
             if name in self.components or name in plan:
                 return
@@ -1737,14 +1742,15 @@ class SessionComponents:
                 edge for edge in self._resolved_edges(component_class, name, known)
                 if edge.activates
             ]
-            try:
-                constructor_args = self._constructor_args(
-                    name, component_class, component_configs, needed_by=path[-1] if path else None)
-            except RuntimeError as error:       # nothing makes it without a config
-                if gaps is None:
-                    raise
-                gaps.unconfigured[name] = str(error)
-                constructor_args = ({},)
+            if constructor_args is None:
+                try:
+                    constructor_args = self._constructor_args(
+                        name, component_class, component_configs, needed_by=path[-1] if path else None)
+                except RuntimeError as error:       # nothing makes it without a config
+                    if gaps is None:
+                        raise
+                    gaps.unconfigured[name] = str(error)
+                    constructor_args = ({},)
             plan[name] = _PlannedComponent(
                 component_class=component_class,
                 constructor_args=constructor_args,
@@ -1776,8 +1782,17 @@ class SessionComponents:
                         [*path, name, edge.target], forbidden[edge.target],
                         importing,
                     )
+                target_args = None
+                if gaps is not None and edge.target not in self.components and edge.target not in plan:
+                    try:
+                        target_args = self._constructor_args(
+                            edge.target, target_class, component_configs, needed_by=name)
+                    except RuntimeError as error:   # the session would not add it: nothing fills the pin
+                        gaps.unfilled.setdefault(name, {})[edge.asked] = str(error)
+                        edges.remove(edge)
+                        continue
                 known.add(edge.target)
-                visit(edge.target, target_class, (*path, name))
+                visit(edge.target, target_class, (*path, name), target_args)
 
         forbidden = forbidden or {}
         for root in roots:
