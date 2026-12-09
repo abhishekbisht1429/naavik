@@ -126,7 +126,8 @@ shown = presentation.across(selection, "acc", "optimizer.optimizer.kwargs.lr", f
 ```
 
 `Across` takes one value per session (`field`: its `last` value, its `best`
-with `best="min"` or `"max"`, or `mean_last_n` with `last_n`) and places it
+with `best="min"` or `"max"`, `mean_last_n` with `last_n`, or `mean`, the
+mean of all its finite values) and places it
 at the session's value of `x`, a setting the sessions differ in: a
 hyperparameter by its config path, or `source iteration`, the training
 iteration of the checkpoint an analysis session analysed. There is a line

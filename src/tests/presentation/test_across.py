@@ -79,11 +79,28 @@ def test_what_has_no_value_or_no_number_for_x_is_left_out_and_said(sweep):
     assert "no last of acc: other/" in said and "last of acc is not finite, left out: broken/" in said
 
 
+def test_the_mean_of_all_of_a_sessions_values_is_a_value_it_can_be_placed_by(sweep):
+    """For a session whose iterations are samples, not time (an analysis going through its data)."""
+    selection = Selection(directories=(str(sweep),))
+    shown = presentation.across(selection, "acc", LR, field="mean")
+    assert shown.field == "mean" and shown.notes == ()
+    assert [(point.x, point.sessions, point.mean) for point in shown.lines[0].points] == [
+        (0.1, 2, pytest.approx((0.3 + 0.55) / 2)), (0.5, 1, pytest.approx(0.7))]      # a1 0.3 and a2 0.55; b1 0.7
+    assert presentation.Across.from_json(json.loads(json.dumps(shown.as_json()))) == shown
+    # It is of the finite values; a session with none has no mean to place.
+    written(sweep, "partly", 0.5, 3, 0.0, [0.5, math.nan])
+    written(sweep, "blank", 0.5, 4, 0.0, [math.nan, math.inf])
+    again = presentation.across(selection, "acc", LR, field="mean")
+    at_half = again.lines[0].points[1]
+    assert (at_half.sessions, at_half.mean) == (2, pytest.approx(0.6))                 # b1 0.7 and partly 0.5
+    assert "mean of acc is not finite, left out: blank/" in " | ".join(again.notes)
+
+
 def test_what_cannot_be_placed_across_is_refused_with_why(sweep):
     selection = Selection(directories=(str(sweep),))
     for asked, why in ((dict(x="depth"), "'depth' is not a setting the sessions differ in; they differ in: "),
                        (dict(x=LR, field="best"), "which way is best"),
-                       (dict(x=LR, field="median"), "one of last, best, mean_last_n; got 'median'"),
+                       (dict(x=LR, field="median"), "one of last, best, mean_last_n, mean; got 'median'"),
                        (dict(x=LR, field="mean_last_n"), "needs how many: last_n")):
         with pytest.raises(PresentationError, match=why):
             presentation.across(selection, "acc", **asked)

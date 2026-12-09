@@ -222,8 +222,8 @@ def presented_across(
         quantity: str = Query(..., description="The scalar quantity (its tag)."),
         x: str = Query(..., description="The setting on the x axis: a column of the summary (a hyperparameter, "
                                         "or `source iteration` for analyses of checkpoints)."),
-        field: str = Query("last", description="The value of each session: `last`, `best` (with `best`) or "
-                                               "`mean_last_n` (with `last_n`)."),
+        field: str = Query("last", description="The value of each session: `last`, `best` (with `best`), "
+                                               "`mean_last_n` (with `last_n`) or `mean` (of all its values)."),
         best: str | None = Query(None, description="Which way is best, for `field=best`: `min` or `max`."),
         compared: Compared = Depends()):
     """`field` of `quantity` of each session compared, against the setting

@@ -6793,11 +6793,11 @@
             "required": false,
             "schema": {
               "type": "string",
-              "description": "The value of each session: `last`, `best` (with `best`) or `mean_last_n` (with `last_n`).",
+              "description": "The value of each session: `last`, `best` (with `best`), `mean_last_n` (with `last_n`) or `mean` (of all its values).",
               "default": "last",
               "title": "Field"
             },
-            "description": "The value of each session: `last`, `best` (with `best`) or `mean_last_n` (with `last_n`)."
+            "description": "The value of each session: `last`, `best` (with `best`), `mean_last_n` (with `last_n`) or `mean` (of all its values)."
           },
           {
             "name": "best",

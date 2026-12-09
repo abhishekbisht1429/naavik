@@ -10,10 +10,10 @@ import { useDomain } from "../../api/hooks";
 import { AcrossFigure } from "../../ui/figures";
 import { Loading } from "../../ui/Loading";
 import { REFRESH_MS } from "../launches/LaunchesPage";
-import { comparesCheckpoints, defaultField, SOURCE_ITERATION } from "./acrossCheckpoints";
+import { comparesCheckpoints, defaultField, drawnHeader, fieldsDrawn, SOURCE_ITERATION } from "./acrossCheckpoints";
 import { tagsDrawn } from "./CurvesSection";
 import { type ComparisonSearch, comparisonQuery } from "./search";
-import { fieldHeader, type Summary } from "./tables";
+import type { Summary } from "./tables";
 
 /** One tag's value of each analysis against the iteration of the checkpoint it analysed. */
 function TagAcross({ tag, field, best, title, search }: {
@@ -35,7 +35,7 @@ function TagAcross({ tag, field, best, title, search }: {
 export function AcrossCheckpointsSection({ summary, search }: { summary: Summary; search: ComparisonSearch }) {
   const [picked, setPicked] = useState<string | null>(null);
   if (!comparesCheckpoints(summary)) return null;
-  const field = picked !== null && summary.fields.includes(picked) ? picked : defaultField(summary);
+  const field = picked !== null && fieldsDrawn(summary).includes(picked) ? picked : defaultField(summary);
   const tags = tagsDrawn(summary, search);
   return (
     <Stack aria-label="Across checkpoints">
@@ -48,7 +48,7 @@ export function AcrossCheckpointsSection({ summary, search }: { summary: Summary
         aria-label="Value drawn"
         size="xs"
         w="fit-content"
-        data={summary.fields.map((each) => ({ value: each, label: fieldHeader("", each, summary.last_n).trim() }))}
+        data={fieldsDrawn(summary).map((each) => ({ value: each, label: drawnHeader("", each, summary.last_n) }))}
         value={field}
         onChange={setPicked}
       />
@@ -59,7 +59,7 @@ export function AcrossCheckpointsSection({ summary, search }: { summary: Summary
       ) : (
         <SimpleGrid cols={{ base: 1, lg: 2 }}>
           {tags.map((tag) => (
-            <TagAcross key={tag} tag={tag} field={field} title={fieldHeader(tag, field, summary.last_n)}
+            <TagAcross key={tag} tag={tag} field={field} title={drawnHeader(tag, field, summary.last_n)}
               best={summary.metrics.find((metric) => metric.tag === tag)?.direction ?? null} search={search} />
           ))}
         </SimpleGrid>

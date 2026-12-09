@@ -262,6 +262,9 @@ test("analyses of checkpoints at several training iterations are also drawn acro
   fireEvent.click(within(section).getByText("best"));
   expect(await within(section).findByText("loss best")).toBeTruthy();
   await waitFor(() => expect([asked().at(-1)?.get("field"), asked().at(-1)?.get("best")]).toEqual(["best", "min"]));   // loss:min
+  fireEvent.click(within(section).getByText("mean of all"));                   // of all of an analysis's values: not a summary's field
+  expect(await within(section).findByText("loss mean of all")).toBeTruthy();
+  await waitFor(() => expect(asked().at(-1)?.get("field")).toBe("mean"));
 });
 
 test("sessions that analysed no checkpoints, or all at one iteration, are not drawn across checkpoints", async () => {

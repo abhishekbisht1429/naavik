@@ -10322,7 +10322,7 @@ export interface operations {
                 quantity: string;
                 /** @description The setting on the x axis: a column of the summary (a hyperparameter, or `source iteration` for analyses of checkpoints). */
                 x: string;
-                /** @description The value of each session: `last`, `best` (with `best`) or `mean_last_n` (with `last_n`). */
+                /** @description The value of each session: `last`, `best` (with `best`), `mean_last_n` (with `last_n`) or `mean` (of all its values). */
                 field?: string;
                 /** @description Which way is best, for `field=best`: `min` or `max`. */
                 best?: string | null;

@@ -99,7 +99,9 @@ def across(selection: Selection, quantity: str, x: str, *, field: str = "last", 
     the sessions differ in (a config path such as `optimizer.optimizer.kwargs.lr`,
     or `source iteration` for analyses of checkpoints). The value is
     `field`: the `last` one, the `best` one (`best` says which way: "min" or
-    "max"), or `mean_last_n` (the mean of the last `last_n`). A line per
+    "max"), `mean_last_n` (the mean of the last `last_n`), or `mean` (the
+    mean of all of them: for a session whose iterations are samples, as an
+    analysis going through its data). A line per
     combination of the other settings; sessions that differ only in their
     seed are one line, each counting once at its x. A session without the
     value, or without a number for x, is left out and said."""

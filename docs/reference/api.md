@@ -134,7 +134,8 @@ budget=Budget())` (`sessions`: a `Selection`, or `RecordedSession`s) returns
 `CurvesUpdate` (`reset` with `curves`, or the changed `lines` and `bands`
 with only the buckets to replace and the starts of those `removed`) and
 `apply_update(shown, update)` applies it. `across(selection, quantity, x, *,
-field="last", best=None, last_n=None)` returns an `Across` (`lines`:
+field="last", best=None, last_n=None)` (`field`: `last`, `best`, `mean_last_n` or
+`mean`) returns an `Across` (`lines`:
 `AcrossLine`s with `name`, `settings` and `points`: `AcrossPoint`s with `x`,
 `sessions`, `mean`, `deviation`, `low`, `high`; `notes`).
 `quantities(sessions)` lists what was recorded (`Quantity`: `name`, `kind`,

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { Model } from "../../api/models";
-import { comparesCheckpoints, defaultField, SOURCE_ITERATION } from "./acrossCheckpoints";
+import { comparesCheckpoints, defaultField, drawnHeader, fieldsDrawn, MEAN_OF_ALL, SOURCE_ITERATION } from "./acrossCheckpoints";
 import type { Summary } from "./tables";
 
 function record(): Model<"SessionRecordView"> {
@@ -55,4 +55,11 @@ test("only analyses of checkpoints at several iterations are compared across che
 test("the value drawn is the mean of the last points when reported, else the last", () => {
   expect(defaultField(BASE)).toBe("last");
   expect(defaultField({ ...BASE, fields: ["last", "best", "mean_last_n"], last_n: 5 })).toBe("mean_last_n");
+});
+
+test("the mean of all of a session's values can be drawn too, after what the summary reports", () => {
+  expect(fieldsDrawn(BASE)).toEqual(["last", "best", MEAN_OF_ALL]);
+  expect(fieldsDrawn({ ...BASE, fields: ["last", "best", "mean_last_n"], last_n: 5 }).map((field) => drawnHeader("", field, 5)))
+    .toEqual(["last", "best", "mean5", "mean of all"]);
+  expect([drawnHeader("acc", "best", null), drawnHeader("acc", MEAN_OF_ALL, null)]).toEqual(["acc best", "acc mean of all"]);
 });

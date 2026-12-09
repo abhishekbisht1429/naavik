@@ -304,7 +304,8 @@ lowest points kept) and the page says so. It refreshes while sessions run.
 When the sessions are [analyses](#analysis-launches-compared-by-their-training)
 of checkpoints from more than one point of training (`source iteration`
 differs), an **Across checkpoints** section comes before the curves: for each metric, its
-value (last, best, or mean of the last N, picked there) against the
+value (last, best, mean of the last N, or mean of all its values, for an
+analysis that goes through many batches; picked there) against the
 iteration of the checkpoint analysed, a line per other setting that differs
 (a seed group's mean, with a ±std band), so how a trained model's analysis
 changes over its training is read at a glance.

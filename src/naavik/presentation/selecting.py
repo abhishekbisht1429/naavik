@@ -10,6 +10,7 @@ package's `PresentationError`.
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
 from typing import Any
@@ -17,8 +18,9 @@ from typing import Any
 from naavik.presentation.presentations import (MissingLaunch, NotFetched, PresentationError, RecordedSession,
                                                Selection)
 
-#: The values of a session a summary reports of a scalar (`across`'s `field`).
-FIELDS = ("last", "best", "mean_last_n")
+#: The value of a session taken of a scalar (`across`'s `field`): its last
+#: one, its best, the mean of its last points, or the mean of all of them.
+FIELDS = ("last", "best", "mean_last_n", "mean")
 
 
 @dataclass(frozen=True)
@@ -116,9 +118,17 @@ def reported(selection: Selection, quantity: str, field: str, *, best: str | Non
     rows = []
     for item in summary.sessions:
         told = item.metrics.get(quantity)
-        rows.append(Reported(item.session_id, {name: item.hyperparameters.get(name) for name in columns},
-                             None if told is None else getattr(told, field)))
+        value = None if told is None else _mean(item.record.scalars[quantity]) if field == "mean" else getattr(told, field)
+        rows.append(Reported(item.session_id, {name: item.hyperparameters.get(name) for name in columns}, value))
     return columns, rows
+
+
+def _mean(points) -> float:
+    """The mean of a session's finite values of a scalar (NaN without one):
+    for a session whose iterations are samples, not time (an analysis going
+    through its data), the one value that speaks for all of them."""
+    finite = [point.value for point in points if math.isfinite(point.value)]
+    return math.fsum(finite) / len(finite) if finite else math.nan
 
 
 __all__ = ["FIELDS", "Placed", "Reported", "placed", "reported", "sessions_of"]

@@ -117,6 +117,13 @@ def test_a_value_per_session_against_a_setting(api, seeds):
     assert (refused.status_code, refused.json()["code"]) == (422, "invalid")
 
 
+def test_the_mean_of_all_of_a_sessions_values_is_asked_for_by_its_name(api, seeds):
+    shown = api.get("/api/v1/presentation/across", params={
+        "mission": "sweep-1", "quantity": "acc", "seed_groups": False, "x": "session_config.rng_seed", "field": "mean"})
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["field"] == "mean" and [len(line["points"]) for line in shown.json()["lines"]] == [2]
+
+
 def test_a_launch_from_elsewhere_without_a_copy_is_said_as_for_comparisons(api, receipts):  # noqa: F811
     from naavik.launcher.ports.targets import Target
 
