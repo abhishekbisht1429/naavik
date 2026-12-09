@@ -5676,7 +5676,7 @@
           "config versions"
         ],
         "summary": "Config Versions",
-        "description": "The versions of a history, newest first (those writing `file`, when\ngiven; at most `limit`, older than `before`, when given).",
+        "description": "The versions of a history, newest first (those writing `file`, when\ngiven; at most `limit`, older than `before`, when given); a mission\nfile's, each with the launches that ran it.",
         "operationId": "config_versions_api_v1_config_versions_get",
         "parameters": [
           {
@@ -7212,6 +7212,14 @@
               }
             ],
             "title": "Restores"
+          },
+          "launches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Launches",
+            "default": []
           }
         },
         "type": "object",
@@ -7225,7 +7233,8 @@
           "about",
           "undoes",
           "redoes",
-          "restores"
+          "restores",
+          "launches"
         ],
         "title": "ConfigVersionView",
         "description": "One recorded version (`version_tree.Version`): who recorded it\n(`origin`: canvas, editor, outside change, first recorded, undo, redo,\nrestore...), what it changed, the files it wrote, what it is about, and\nthe version it undoes, redoes or restores."

@@ -38,6 +38,8 @@ class ConfigVersionView(FromDomain):
     undoes: str | None = None
     redoes: str | None = None
     restores: str | None = None
+    #: A mission file's version: the launches made from here that ran it (newest first).
+    launches: list[str] = []
 
 
 class FileChangeView(FromDomain):
@@ -77,7 +79,12 @@ class Restoring(ApiModel):
 def config_versions(request: Request, kind: Kind, file: str | None = None, limit: int = 100,
                     before: str | None = None) -> Any:
     """The versions of a history, newest first (those writing `file`, when
-    given; at most `limit`, older than `before`, when given)."""
+    given; at most `limit`, older than `before`, when given); a mission
+    file's, each with the launches that ran it."""
+    if kind == versions.MISSION_FILES and file is not None:
+        from naavik.launcher.actions.missions import mission_file_history
+
+        return mission_file_history(_root(request), file, limit=limit, before=before)
     return versions.history(_root(request), kind, file=file, limit=limit, before=before)
 
 

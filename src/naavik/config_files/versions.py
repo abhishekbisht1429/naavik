@@ -169,13 +169,25 @@ def history(root: str | os.PathLike, kind: str, *, file: str | None = None, limi
 def difference(root: str | os.PathLike, kind: str, version: str, *, to: str | None = None,
                file: str | None = None) -> list[FileChange]:
     """How `to` (a version; None: the files as they are now) differs from
-    `version`, for `file` when given, else the files `version` wrote."""
+    `version`, for `file` when given, else the files `version` or `to` wrote
+    (a version's own change: `version` its parent, `to` itself)."""
     tree = tree_of(root, kind)
     with _history_of(tree, "The difference cannot be read"):
-        paths = [_relative(root, file)] if file is not None else list(tree.version(version).files)
+        if file is not None:
+            paths = [_relative(root, file)]
+        else:
+            written = tree.version(version).files + (tree.version(to).files if to is not None else ())
+            paths = list(dict.fromkeys(written))
         if to is not None:
             return tree.difference(version, to, paths)
         return tree.difference_to(version, _on_disk(root, paths))
+
+
+def content(root: str | os.PathLike, kind: str, version: str, file: str) -> bytes | None:
+    """`file` as `version` has it; None when it did not exist then."""
+    tree = tree_of(root, kind)
+    with _history_of(tree, "The history cannot be read"):
+        return tree.content(version, _relative(root, file))
 
 
 def undo_state(root: str | os.PathLike, kind: str, file: str) -> UndoState:
@@ -302,5 +314,5 @@ def tidy(root: str | os.PathLike) -> None:
 
 
 __all__ = ["ChangedSince", "History", "HistoryUnavailable", "KINDS", "MISSION_FILES", "NothingToUndoOrRedo",
-           "REDO", "RESTORE", "SESSION_CONFIGS", "UNDO", "UndoState", "difference", "history", "recording",
+           "REDO", "RESTORE", "SESSION_CONFIGS", "UNDO", "UndoState", "content", "difference", "history", "recording",
            "redo", "restore", "tidy", "tree_of", "undo", "undo_state"]

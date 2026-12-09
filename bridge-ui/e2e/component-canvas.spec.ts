@@ -84,4 +84,15 @@ test("the session canvas groups mixed includes by file and keeps the groups afte
   await page.reload();
   await expect(canvas.getByRole("button", { name: "Open canvas_resource#remove", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled();
+
+  // History lists the save and its undo; restoring the save removes the component again (itself undoable).
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "History of shared-mix.yaml" });
+  const rows = drawer.getByLabel(/^Version /);
+  await expect(rows.filter({ hasText: "undo" }).first()).toBeVisible();
+  const restored = page.waitForResponse((response) => response.url().endsWith("/api/v1/config-versions/restore"));
+  await rows.filter({ has: page.getByText("canvas", { exact: true }) }).first().getByRole("button", { name: "Restore" }).click();
+  expect((await restored).ok()).toBeTruthy();
+  await page.keyboard.press("Escape");
+  await expect(canvas.getByRole("button", { name: "Open canvas_resource#remove", exact: true })).toHaveCount(0);
 });

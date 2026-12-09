@@ -16,6 +16,7 @@ from naavik.launcher.actions.hosts import HostSelection, host_ports, load_host, 
 from naavik.launcher.actions.reporting import Reporter
 from naavik.launcher.errors import HpcError
 from naavik.launcher.ports.repository import GitRepository
+from naavik.version_tree import Version
 
 #: Makes the compiler's `LocalFacts` (files and their content keys on this
 #: machine) for a repository root.
@@ -758,6 +759,47 @@ def save_mission_file(repository_root: Path, path: str, mission: Mapping, *,
     with versions.recording(repository_root, versions.MISSION_FILES, [str(target)], history,
                             summary=f"edited {path}" if target.exists() else f"new mission {path}"):
         return writing.write_mapping(target, mission, expected_sha256=expected_sha256)
+
+
+@dataclass(frozen=True)
+class MissionFileVersion(Version):
+    """A version of a mission file in its history (`config_files.versions`),
+    with the launches that ran the file as it has it."""
+
+    #: The launches (by name, the newest first) whose mission file version
+    #: (`services.mission_file_versions`) is this version's content.
+    launches: tuple[str, ...] = ()
+
+
+def mission_file_history(repository_root: Path, path: str, *, limit: int = 100, before: str | None = None,
+                         receipts_dir: Path | None = None) -> list[MissionFileVersion]:
+    """The versions of the mission file `path` (from the repository's root)
+    in the repository's mission file history, newest first (at most `limit`,
+    older than `before` when given), each with the launches made from here
+    that ran it; nothing is asked of a host."""
+    from dataclasses import fields
+
+    from naavik.config_files import versions
+    from naavik.launcher.services import batches as listing
+    from naavik.launcher.services.mission_file_versions import content_version, version_of
+    from naavik.launcher.services.receipt import default_receipts_dir
+
+    found = versions.history(repository_root, versions.MISSION_FILES, file=path, limit=limit, before=before)
+    views = listing.select(listing.load_receipts(str(receipts_dir or default_receipts_dir())),
+                           launched_file=path, repository=Path(repository_root))
+    ran: dict[str, list[str]] = {}
+    for view in views:
+        if (launched := version_of(view.receipt)) is not None:
+            ran.setdefault(launched, []).append(view.batch_id)
+    result = []
+    for item in found:
+        launches: tuple[str, ...] = ()
+        if ran:
+            data = versions.content(repository_root, versions.MISSION_FILES, item.id, path)
+            launches = tuple(ran.get(content_version(str(repository_root), data), ())) if data is not None else ()
+        result.append(MissionFileVersion(**{each.name: getattr(item, each.name) for each in fields(item)},
+                                         launches=launches))
+    return result
 
 
 def _told(review, report: Reporter):

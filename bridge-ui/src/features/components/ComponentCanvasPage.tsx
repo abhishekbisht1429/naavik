@@ -18,6 +18,7 @@ import { AnchorLink, BackLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { CATEGORY_COLOURS } from "../../ui/theme";
 import { ActionGlyph } from "../../ui/actionIcons";
+import { HistoryButton } from "../configs/ConfigHistory";
 import { useSavedUndo } from "../configs/savedUndo";
 import { AutoSaveSwitch, historyUnavailable, type LastSave, SaveStatus, useAutoSave, useAutoSavePreference } from "../../ui/autoSave";
 import { useUnsavedChanges } from "../../ui/unsaved";
@@ -216,6 +217,8 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
             <ActionIcon size="sm" variant="subtle" aria-label="Redo" onClick={savedUndo.redo} disabled={!savedUndo.canRedo}>
               <ActionGlyph action="redo" size={16} /></ActionIcon>
           </Tooltip>
+          <HistoryButton kind="session-configs" file={view.path} onRestored={() => { savedUndo.refresh(); return refresh(); }}
+            disabled={busy ? "Waiting for the save to finish" : overrides.length ? "Save or discard the change first" : null} />
           <AutoSaveSwitch />
           <Button variant="default" size="xs" disabled={!overrides.length || !editable}
             onClick={() => { discard(); if (item) setSelected(item.path); }}>Discard</Button>

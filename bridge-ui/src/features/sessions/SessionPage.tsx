@@ -25,6 +25,7 @@ import { freeInstanceName } from "../configs/InstanceName";
 import { type CatalogComponent, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
 import { addressOf, changeText, hasSessionConfig, nodeAt, nodeOf, type Override, type Path, type Schema, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
+import { HistoryButton } from "../configs/ConfigHistory";
 import { useSavedUndo } from "../configs/savedUndo";
 import { AutoSaveSwitch, historyUnavailable, type LastSave, SaveStatus, useAutoSave, useAutoSavePreference } from "../../ui/autoSave";
 import { useUnsavedChanges } from "../../ui/unsaved";
@@ -970,6 +971,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
         {pending ? `Changes · ${pending}` : "No changes"}
       </Button>
       <SaveStatus saving={saving} failed={save.isError} last={lastSave} />
+      <HistoryButton kind="session-configs" file={view.path} onRestored={() => { savedUndo.refresh(); return reload(NOTHING_SAVED, view); }}
+        disabled={saving || reloading !== null ? "Waiting for the save to finish" : pending > 0 ? "Save or discard the changes first" : null} />
       <AutoSaveSwitch />
       <Tooltip label={history.past.length ? "Undo" : savedUndo.undoLabel}>
         <ActionIcon size="sm" variant="subtle" aria-label="Undo" onClick={undo} disabled={!canUndo} loading={savedUndo.stepping}><ActionGlyph action="undo" size={16} /></ActionIcon>

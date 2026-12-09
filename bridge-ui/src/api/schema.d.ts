@@ -2141,7 +2141,8 @@ export interface paths {
         /**
          * Config Versions
          * @description The versions of a history, newest first (those writing `file`, when
-         *     given; at most `limit`, older than `before`, when given).
+         *     given; at most `limit`, older than `before`, when given); a mission
+         *     file's, each with the launches that ran it.
          */
         get: operations["config_versions_api_v1_config_versions_get"];
         put?: never;
@@ -2708,6 +2709,11 @@ export interface components {
             redoes: string | null;
             /** Restores */
             restores: string | null;
+            /**
+             * Launches
+             * @default []
+             */
+            launches: string[];
         };
         /**
          * ConfigView

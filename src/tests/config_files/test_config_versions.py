@@ -13,7 +13,7 @@ import pytest
 from naavik.config_files import versions, writing
 from naavik.config_files.edits import ConfigEdit, save_session_file
 from naavik.config_files.new_files import new_mission_file, new_session_file
-from naavik.config_files.session_edit import SHARED, SessionChange, save_session_edit, start_session_edit
+from naavik.config_files.session_edit import SHARED, THIS_SESSION, SessionChange, save_session_edit, start_session_edit
 from naavik.config_files.versions import (
     MISSION_FILES,
     SESSION_CONFIGS,
@@ -217,6 +217,48 @@ def test_the_difference_to_the_files_as_they_are(repository):
     assert "-  checkpoint_every: 20" in change.difference and "+  checkpoint_every: 40" in change.difference
     assert [c.path for c in versions.difference(repository, SESSION_CONFIGS, version.id,
                                                 file="common/checkpoints.yaml")] == ["common/checkpoints.yaml"]
+
+
+def test_a_versions_own_change_is_how_it_differs_from_the_version_before_it(repository):
+    _save(repository, "a.yaml", 20)
+    own = _save(repository, "b.yaml", 7, scope=THIS_SESSION).version
+    shared = _save(repository, "a.yaml", 30).version
+    # The version before it wrote another file only.
+    assert shared.parent == own.id and "common/checkpoints.yaml" not in own.files
+
+    (change,) = versions.difference(repository, SESSION_CONFIGS, shared.parent, to=shared.id)
+
+    assert change.path == "common/checkpoints.yaml"
+    assert "-  checkpoint_every: 20" in change.difference and "+  checkpoint_every: 30" in change.difference
+    assert b"checkpoint_every: 30" in versions.content(repository, SESSION_CONFIGS, shared.id, "common/checkpoints.yaml")
+    assert versions.content(repository, SESSION_CONFIGS, shared.id, "missing.yaml") is None
+
+
+def test_a_mission_files_versions_name_the_launches_that_ran_them(repository, tmp_path):
+    import json
+
+    from naavik.launcher.actions.missions import mission_file_history
+    from naavik.launcher.services.mission_file_versions import content_version
+
+    path = "missions/sweep.yaml"
+    first = save_mission_file(repository, path, {"jobs": {}, "seeds": [1]}, expected_sha256=None,
+                              history=History(origin="mission editor"))
+    save_mission_file(repository, path, {"jobs": {}, "seeds": [1, 2]}, expected_sha256=first,
+                      history=History(origin="mission editor"))
+    receipts = tmp_path / "receipts"
+    receipts.mkdir()
+    for launch, other in (("sweep-2", path), ("unrelated", "missions/other.yaml")):
+        receipt = {"batch_id": launch, "batch_dir": f"/scratch/{launch}", "status": "submitted", "staged": True,
+                   "nodes": {}, "profile": "cluster", "created": "2026-12-01T09:00:00+00:00", "task_count": 1,
+                   "ssh_host": "cluster", "repository": str(repository), "manifest": other,
+                   "mission_file_version": content_version(str(repository), (repository / path).read_bytes())}
+        (receipts / f"{launch}.json").write_text(json.dumps(receipt))
+
+    found = mission_file_history(repository, path, receipts_dir=receipts)
+
+    assert [item.launches for item in found] == [("sweep-2",), ()]
+    assert [item.origin for item in found] == ["mission editor", "mission editor"]
+    assert mission_file_history(repository, path, limit=1, receipts_dir=receipts)[0].id == found[0].id
 
 
 def test_the_editor_and_mission_files_record_their_saves_in_their_own_histories(repository):

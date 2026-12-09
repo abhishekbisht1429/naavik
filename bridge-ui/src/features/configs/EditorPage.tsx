@@ -17,6 +17,7 @@ import { PinnedFirst } from "../../ui/recent";
 import { AddComponent } from "./AddComponent";
 import { useCatalog } from "./catalog";
 import { Changes } from "./Changes";
+import { HistoryButton } from "./ConfigHistory";
 import { Form } from "./Form";
 import { Outline } from "./Outline";
 import { addressOf, nodeAt, type Override, type Path, withOverride, withoutOverride } from "./session";
@@ -77,6 +78,8 @@ function Editor({
           )}
         </Group>
         <Group gap="sm">
+          <HistoryButton kind="session-configs" file={view.path} onRestored={onReload}
+            disabled={overrides.length ? "Save or discard the changes first" : null} />
           <ButtonLink to="/sessions/$" params={{ _splat: view.path }} size="xs" variant="light" leftSection={<IconSitemap size={16} />}>
             Open canvas
           </ButtonLink>

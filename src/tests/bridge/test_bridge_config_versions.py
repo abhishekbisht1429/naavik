@@ -1,6 +1,8 @@
 """Config versions through the API: saves recorded with who made them,
 undo, redo and restore of a session's changes, and their refusals."""
 
+from pathlib import Path
+
 import pytest
 
 pytest.importorskip("fastapi")
@@ -139,3 +141,29 @@ def test_mission_file_saves_go_to_their_own_history(api, repository):
     assert versions(api) == []
     unknown = api.get("/api/v1/config-versions", params={"kind": "everything"})
     assert unknown.status_code == 422
+
+
+def test_a_mission_files_history_marks_the_versions_launches_ran(api, repository, tmp_path, monkeypatch):
+    from naavik.launcher.services.mission_file_versions import content_version
+    from tests.bridge.test_bridge_mission_file_versions import write_receipt
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    from naavik.launcher.services.receipt import default_receipts_dir
+
+    receipts = Path(default_receipts_dir())
+    receipts.mkdir(parents=True)
+    (repository / "missions").mkdir()
+    path = "missions/sweep.yaml"
+    mission = {"jobs": {"short": {"recipes": [{"config_file": "configs/a.yaml"}]}}}
+    first = api.post("/api/v1/mission-files", json={"path": path, "mission": mission}).json()
+    launched = content_version(str(repository), (repository / path).read_bytes())
+    write_receipt(receipts, "sweep-1", repository, manifest=path, mission_file_version=launched)
+    mission["note"] = "longer"
+    api.post("/api/v1/mission-files", json={"path": path, "mission": mission, "expected_sha256": first["sha256"]})
+
+    listed = api.get("/api/v1/config-versions", params={"kind": "mission-files", "file": path}).json()
+
+    assert [item["launches"] for item in listed] == [[], ["sweep-1"]]
+    change = api.get(f"/api/v1/config-versions/{listed[1]['id']}/difference",
+                     params={"kind": "mission-files", "to": listed[0]["id"]}).json()
+    assert [item["path"] for item in change] == [path] and "+note: longer" in change[0]["difference"]
