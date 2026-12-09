@@ -35,7 +35,7 @@ from naavik.launcher.services.checkpoints import (
     find_checkpoints,
     newest,
 )
-from naavik.launcher.services.status import TERMINAL_STATES, Row, is_task
+from naavik.launcher.services.status import TERMINAL_STATES, Row, cancelled_on_its_own, is_task
 
 #: Task states resumed by default; failed tasks only when named or asked for.
 DEFAULT_STATES = ("interrupted", "ended without a record")
@@ -114,10 +114,12 @@ def active_jobs(receipt: dict, live: dict) -> list[str]:
 
 def select_tasks(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int]],
                  names: list[str] | None = None, include_failed: bool = False) -> list[Candidate]:
-    """The tasks to resume: the named ones, or every task in DEFAULT_STATES
-    (and failed ones with `include_failed`). A finished task is never resumed."""
-    states = {row.name: row.state for row in rows if is_task(row, receipt) and row.name in index}
-    details = {row.name: row.detail for row in rows if row.name in states}
+    """The tasks to resume: the named ones, or every task in DEFAULT_STATES,
+    each cancelled with its launch before it ran (`_never_ran`), and failed
+    ones with `include_failed`. A finished task is never resumed."""
+    tasks = {row.name: row for row in rows if is_task(row, receipt) and row.name in index}
+    states = {name: row.state for name, row in tasks.items()}
+    details = {name: row.detail for name, row in tasks.items()}
     if names:
         problems = []
         for name in names:
@@ -129,9 +131,19 @@ def select_tasks(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int
             raise ResumeError("cannot resume: " + "; ".join(problems))
         chosen = list(dict.fromkeys(names))
     else:
-        chosen = [name for name, state in states.items()
-                  if state in DEFAULT_STATES or (include_failed and state.startswith("failed"))]
+        chosen = [name for name, row in tasks.items()
+                  if row.state in DEFAULT_STATES or _never_ran(receipt, row)
+                  or (include_failed and row.state.startswith("failed"))]
     return [Candidate(name, *index[name], states[name], detail=details[name]) for name in chosen]
+
+
+def _never_ran(receipt: dict, row: Row) -> bool:
+    """Cancelled with its launch (or its job) before its session wrote a
+    record: nothing it did is lost by running it again, as one that ended
+    without a record. One cancelled on its own (`cancel --task`) was meant
+    to stop, so it is resumed only when named."""
+    return (row.state == "cancelled" and row.record is None
+            and not cancelled_on_its_own(receipt, row.name, row.attempt or 1))
 
 
 def select_finished(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int]],

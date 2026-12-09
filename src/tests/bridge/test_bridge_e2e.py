@@ -330,3 +330,12 @@ def test_checkpoint_imports_and_shared_component_edits_in_the_canvas(bridge_repo
     assert (root / "shared-components" / "periodic.yaml").read_text() == (
         "# Keep this comment\ntimer: {call_every: 12}\n"
     )
+
+
+def test_a_dependency_that_needs_a_config_is_a_red_pin_in_the_canvas(bridge_repository):
+    (bridge_repository / "naavik-project.yaml").write_text("code: {}\n")
+    (bridge_repository / "loader.yaml").write_text(
+        "session_config: {rng_seed: 0, sessions_dir: runs, max_iterations: 2, device: cpu, "
+        "components_package: naavik.components.builtin}\n"
+        "load_batch: {}\n")
+    run_flows(bridge_repository, "pin-needs-config.spec.ts")

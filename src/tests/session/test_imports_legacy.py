@@ -770,7 +770,7 @@ def test_an_earlier_import_is_never_bound_as_the_sole_instance(tmp_path):
 
     # `imp_block#pre` is the only instance of `imp_block` there is, but the
     # bind did not name it: a new `imp_block` is meant, which needs a config.
-    with pytest.raises(RuntimeError, match="Component 'imp_block' is required but defines a custom constructor"):
+    with pytest.raises(RuntimeError, match="Component 'imp_block' has no entry in this session"):
         importing(tmp_path, imports)
 
 

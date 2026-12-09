@@ -51,8 +51,6 @@ type ConfigView = Model<"ConfigView">;
 function issueSummary(message: string): string {
   const missingKey = /Step\.([^ ]+) reads iteration_context key '([^']+)', which no step or hook writes/.exec(message);
   if (missingKey) return `${missingKey[1]} needs ${missingKey[2]}, but nothing writes it.`;
-  const missingMapping = /Component '([^']+)' is required but defines a custom constructor/.exec(message);
-  if (missingMapping) return `${missingMapping[1]} needs a top-level component mapping.`;
   return message.split(/[.!?](?:\s|$)/)[0]?.slice(0, 140) || "The edit could not be checked.";
 }
 export type Scope = "this_session" | "shared";
@@ -698,6 +696,14 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     setAddedFor((items) => ({ ...items, [added.instance]: "" }));
     return added.instance;
   };
+  // The registered component of an unfilled pin's name the session has no entry for: the planner does
+  // not add one that needs a config, so the pin is left unfilled and this offers it first.
+  const namedFiller = (() => {
+    if (!pinOpen || pinOpen.pin.state !== "unfilled") return undefined;
+    const listed = catalog.components.get(pinOpen.pin.name);
+    return listed && categoryOf(listed.kind) === pinOpen.pin.category
+      && !current.components.some((item) => item.instance === listed.name) ? listed : undefined;
+  })();
   const origins = useOriginNames();
   const canvasWiring: CanvasWiring = {
     wiring,
@@ -1172,6 +1178,20 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
           consumer={pinOpen.consumer}
           pin={pinOpen.pin}
           wiring={wiring}
+          named={namedFiller && { component: namedFiller.name,
+            needs: (namedFiller.config_schema as Schema | undefined)?.required ?? [] }}
+          onAddNamed={namedFiller && (() => {
+            const instance = insert(namedFiller);
+            const into = writing(pinOpen.consumer);
+            if (into) {
+              if (instance !== pinOpen.pin.name) apply(wire(into, pinOpen.pin.name, instance));
+              setAddedFor((items) => ({ ...items, [instance]: into.instance }));
+            }
+            setOpen({ id: instance, kind: categoryOf(namedFiller.kind) ?? "resource", label: instance,
+              component: namedFiller.name, group: "own", entry: placeOf(namedFiller, instance, current.session),
+              changed: 0, x: 0, y: 0, width: 0, height: 0 });
+            setPinOpen(null);
+          })}
           onClose={() => setPinOpen(null)}
           onWire={(filler) => {
             const into = writing(pinOpen.consumer);

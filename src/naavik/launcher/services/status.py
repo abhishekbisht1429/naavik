@@ -306,8 +306,9 @@ def latest_attempts(receipt: dict) -> dict[tuple[str, int], tuple[int, dict]]:
     return latest
 
 
-def _cancelled(receipt: dict, task: str, attempt: int) -> bool:
-    """`cancel --task` stopped this task's job element in this attempt."""
+def cancelled_on_its_own(receipt: dict, task: str, attempt: int) -> bool:
+    """`cancel --task` stopped this task's job element in this attempt (not
+    its whole launch or job)."""
     entry = (receipt.get("cancelled_tasks") or {}).get(task)
     return bool(entry and entry.get("ok") and (entry.get("attempt") or 1) == attempt)
 
@@ -488,7 +489,7 @@ def _task_state_row(task, values, index, group, record, receipt, attempts, live,
     if (group, int(index)) in attempts:
         attempt, attempt_node = attempts[(group, int(index))]
         rows.append(_attempt_row(task, values, group, index, attempt, attempt_node,
-                                 record, live, _cancelled(receipt, task, attempt)))
+                                 record, live, cancelled_on_its_own(receipt, task, attempt)))
         return
     element = f"{node.get('job_ref')}_{index}"
     if record:
@@ -496,7 +497,7 @@ def _task_state_row(task, values, index, group, record, receipt, attempts, live,
     elif element in live:
         rows.append(_live_row(task, values, live, element))
         return
-    elif _cancelled(receipt, task, 1):
+    elif cancelled_on_its_own(receipt, task, 1):
         # Its element left the queue; the job may run on for others.
         state, detail = "cancelled", ""
     elif node.get("job_ref") in live:

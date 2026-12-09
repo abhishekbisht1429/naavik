@@ -30,7 +30,7 @@ from torchvision.transforms import v2
 
 from naavik.components import Resource
 from naavik.components.importing import import_object
-from naavik.components.json_schema import ChoosesCode, Maximum, Minimum
+from naavik.components.json_schema import ChoosesCode, Description, Maximum, Minimum
 from naavik.components.optional import TORCHVISION
 
 if TYPE_CHECKING:
@@ -109,25 +109,32 @@ PositiveCount = Annotated[int, Minimum(1)]
 class ColorJitterSpec(TypedDict, total=False):
     """A view group's colour jitter, applied with probability `p`."""
 
-    p: Fraction
-    brightness: Fraction
-    contrast: Fraction
-    saturation: Fraction
-    hue: Annotated[float, Minimum(0), Maximum(0.5)]
+    p: Annotated[Fraction, Description("The probability the jitter is applied to a view; unset, 0.8.")]
+    brightness: Annotated[Fraction, Description("How far brightness may change, either way; unset, 0.4.")]
+    contrast: Annotated[Fraction, Description("How far contrast may change, either way; unset, 0.4.")]
+    saturation: Annotated[Fraction, Description("How far saturation may change, either way; unset, 0.2.")]
+    hue: Annotated[float, Minimum(0), Maximum(0.5), Description(
+        "How far the hue may shift, either way, at most 0.5; unset, 0.1.")]
 
 
 class ViewGroupSpec(TypedDict):
     """`count` views of `size` pixels, each a crop covering `scale` of the
     image, augmented as the probabilities say."""
 
-    size: PositiveCount
-    scale: tuple[Fraction, Fraction]
-    count: NotRequired[PositiveCount]
-    flip_p: NotRequired[Fraction]
-    color_jitter: NotRequired[ColorJitterSpec | None]
-    grayscale_p: NotRequired[Fraction]
-    blur_p: NotRequired[Fraction]
-    solarize_p: NotRequired[Fraction]
+    size: Annotated[PositiveCount, Description("The side of each view, in pixels: a random resized crop to it.")]
+    scale: Annotated[tuple[Fraction, Fraction], Description(
+        "[low, high]: the fraction of the image a crop covers, 0 < low <= high <= 1.")]
+    count: NotRequired[Annotated[PositiveCount, Description("How many views of this group; unset, 1.")]]
+    flip_p: NotRequired[Annotated[Fraction, Description(
+        "The probability of a horizontal flip; unset, 0.5.")]]
+    color_jitter: NotRequired[Annotated[ColorJitterSpec | None, Description(
+        "Colour jitter; keys left out keep their defaults, null for none.")]]
+    grayscale_p: NotRequired[Annotated[Fraction, Description(
+        "The probability of turning a view grey; unset, 0.2.")]]
+    blur_p: NotRequired[Annotated[Fraction, Description(
+        "The probability of a Gaussian blur (sigma 0.1 to 2.0); unset, 0.")]]
+    solarize_p: NotRequired[Annotated[Fraction, Description(
+        "The probability of solarizing (inverting the pixels at or above 128); unset, 0.")]]
 
 
 @dataclass
@@ -157,15 +164,33 @@ class TorchvisionDatasetConfig:
     `image_dtype` apply to every view.
     """
 
-    root: str
-    split: str
-    transform: BuiltTransform | Annotated[str, ChoosesCode()]
-    download: bool = False
-    image_size: PositiveCount | None = None
-    mean: ChannelValues | StatisticsName | None = None
-    std: ChannelValues | StatisticsName | None = None
-    image_dtype: ImageDtype | None = None
-    views: list[ViewGroupSpec] | None = None
+    root: Annotated[str, Description(
+        "The directory the data is read from; with download on, where it is downloaded to.")]
+    split: Annotated[str, Description(
+        "Which split of the dataset to read, such as train or test; an unknown one is refused with the "
+        "list of this dataset's splits.")]
+    transform: Annotated[BuiltTransform | Annotated[str, ChoosesCode()], Description(
+        "train (random augmentation), eval (deterministic), views (several augmented views of each image, "
+        "as views lists them), or the dotted path of a transform instance or function, which replaces the "
+        "preset entirely, normalization included. Never inferred from the split.")]
+    download: Annotated[bool, Description(
+        "Download the files into root if they are missing (once, before any rank starts). imagenet and "
+        "stanford_cars cannot be downloaded.")] = False
+    image_size: Annotated[PositiveCount | None, Description(
+        "The side of the square images the train and eval presets produce; unset, the dataset's own "
+        "(224; 32 for cifar10). Refused with views or a dotted-path transform, which size their own.")] = None
+    mean: Annotated[ChannelValues | StatisticsName | None, Description(
+        "The presets' per-channel normalization mean: three numbers, or a name (imagenet, cifar10) "
+        "with std the same name. Set with std or not at all; unset, 0.5 for each channel.")] = None
+    std: Annotated[ChannelValues | StatisticsName | None, Description(
+        "The presets' per-channel normalization standard deviation: three numbers, or a name (imagenet, "
+        "cifar10) with mean the same name. Set with mean or not at all; unset, 0.5 for each channel.")] = None
+    image_dtype: Annotated[ImageDtype | None, Description(
+        "What the presets return: float32 (unset), normalized images; or uint8, the pixels before "
+        "scaling and normalizing, for the normalize_images step to finish on the device.")] = None
+    views: Annotated[list[ViewGroupSpec] | None, Description(
+        "With transform: views, the groups of views returned for each image, in order: each "
+        "{count, size, scale} and its augmentation probabilities. Required with it, refused otherwise.")] = None
 
     #: The splits the dataset accepts; each dataset's config sets its own.
     SPLITS: ClassVar[tuple[str, ...]] = ()

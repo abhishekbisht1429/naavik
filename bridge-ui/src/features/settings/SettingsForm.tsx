@@ -2,7 +2,7 @@
  * after their difference in the file is shown; the others as they are, with
  * how each is changed by hand. */
 
-import { Accordion, Alert, Badge, Box, Button, Checkbox, Code, CopyButton, Group, Modal, SimpleGrid, Stack, Text } from "@mantine/core";
+import { Accordion, Alert, Badge, Box, Button, Checkbox, Code, CopyButton, Group, Modal, Paper, SimpleGrid, Stack, Text, Title } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -16,6 +16,7 @@ import { useUnsavedChanges } from "../../ui/unsaved";
 import { fieldOf, textOf, valueOf } from "./fields";
 import { EntryField } from "./SettingControls";
 import { BackLink } from "../../ui/links";
+import type { Tone } from "../../ui/theme";
 
 type Settings = Model<"SettingsView">;
 type Entry = Model<"SettingEntryView">;
@@ -48,12 +49,16 @@ export function ConfirmChange({ file, diff, saving, onSave, onClose }: { file: s
   );
 }
 
-function ByHand({ entry, file, host, onCheck }: { entry: Entry; file: string; host: string | null; onCheck: () => void }) {
+function ByHand({ entry, file, host, onCheck, label }: {
+  entry: Entry; file: string; host: string | null; onCheck: () => void;
+  /** What it is called (its path, unless given). */
+  label?: string;
+}) {
   return (
     <Accordion.Item value={entry.path}>
       <Accordion.Control>
         <Group gap="xs">
-          {entry.path === "datasets" ? <Text size="sm">Named datasets</Text> : <Code>{entry.path}</Code>}
+          {label ? <Text size="sm">{label}</Text> : <Code>{entry.path}</Code>}
           <Text size="xs" c="dimmed">{entry.is_set ? "set" : "not set"}</Text>
         </Group>
       </Accordion.Control>
@@ -86,9 +91,65 @@ function ByHand({ entry, file, host, onCheck }: { entry: Entry; file: string; ho
   );
 }
 
+/** Settings that belong together, framed in their `tone`; `title`, toned, says what they are. */
+function SettingsPanel({ label, title, tone, note, actions, children }: {
+  label: string; title?: string; tone: Tone; note?: React.ReactNode; actions?: React.ReactNode; children?: React.ReactNode;
+}) {
+  return (
+    <Paper component="section" withBorder p="sm" radius="md" aria-label={label} data-tone={tone}>
+      <Stack gap="xs">
+        {(title || actions) && (
+          <Group justify="space-between" gap="xs">
+            {title && <Title order={5} data-toned>{title}</Title>}
+            {actions}
+          </Group>
+        )}
+        {note && <Text size="xs" c="dimmed">{note}</Text>}
+        {children}
+      </Stack>
+    </Paper>
+  );
+}
+
+/** A host's datasets: the named ones (how each reaches the host and where it lives, changed by hand),
+ * then the legacy delivery rules, folded away until they are set or asked for. */
+function DatasetsPanels({ named, delivery, file, host, onCheck, renderField }: {
+  named: Entry | undefined; delivery: Entry[]; file: string; host: string | null; onCheck: () => void;
+  renderField: (entry: Entry) => React.ReactNode;
+}) {
+  const [legacyShown, setLegacyShown] = useState(() => delivery.some((entry) => entry.is_set));
+  return (
+    <Stack gap="sm">
+      {named && (
+        <SettingsPanel label="Named datasets" title="Named datasets" tone="primary"
+          note={<>A session names one as <Code>{"${dataset:NAME}"}</Code>; each entry says how it reaches this host
+            and where it lives there.</>}>
+          <Accordion variant="contained">
+            <ByHand entry={named} label="Its entries, changed by hand" file={file} host={host} onCheck={onCheck} />
+          </Accordion>
+        </SettingsPanel>
+      )}
+      {delivery.length > 0 && (
+        <SettingsPanel label="Legacy delivery" title="Legacy delivery" tone="gray"
+          note="For sessions that write a dataset's path themselves (such as cifar10's root): only how it is
+            delivered is set here, and download on host downloads into that path."
+          actions={
+            <Button size="compact-xs" variant="subtle" color="gray" aria-expanded={legacyShown}
+              onClick={() => setLegacyShown((shown) => !shown)}>
+              {legacyShown ? "Hide the rules" : "Show the rules"}
+            </Button>
+          }>
+          {legacyShown && delivery.map(renderField)}
+        </SettingsPanel>
+      )}
+    </Stack>
+  );
+}
+
 function sectionOf(entry: Entry) {
   if (fieldOf(entry.path).kind === "place") return "Execution";
-  if (entry.path === "dataset_delivery" || entry.path === "confirm_uploads_over" || entry.path === "upload_streams") return "Datasets";
+  if (entry.path === "dataset_delivery") return "Datasets";
+  if (entry.path === "confirm_uploads_over" || entry.path === "upload_streams") return "Uploads";
   if (entry.path.startsWith("scheduler.")) return "Scheduler";
   return "Other settings";
 }
@@ -111,7 +172,7 @@ function SettingsFields({
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [makeDefault, setMakeDefault] = useState(false);
   const editable = settings.entries.filter((entry) => entry.editable);
-  const bySection = new Map(["Execution", "Datasets", "Scheduler", "Other settings"].map((title) => [title, [] as Entry[]]));
+  const bySection = new Map(["Execution", "Datasets", "Uploads", "Scheduler", "Other settings"].map((title) => [title, [] as Entry[]]));
   for (const entry of editable) bySection.get(sectionOf(entry))!.push(entry);
   const namedDatasets = host === null ? undefined : settings.entries.find((entry) => !entry.editable && entry.path === "datasets");
   const byHand = settings.entries.filter((entry) => !entry.editable && entry !== namedDatasets);
@@ -157,12 +218,15 @@ function SettingsFields({
               gap: "var(--mantine-spacing-sm)", alignItems: "start" }}>
               {entries.map(renderField)}
             </Box>
+          ) : title === "Datasets" ? (
+            <DatasetsPanels named={namedDatasets} delivery={entries} file={settings.file} host={host} onCheck={onCheck}
+              renderField={renderField} />
+          ) : title === "Uploads" ? (
+            <SettingsPanel label="Uploads" tone="violet"
+              note="Data copied from here to this host: when to ask first, and how many transfers run at once.">
+              <SimpleGrid cols={{ base: 1, sm: 2 }}>{entries.map(renderField)}</SimpleGrid>
+            </SettingsPanel>
           ) : title === "Scheduler" ? <SimpleGrid cols={{ base: 1, sm: 2 }}>{entries.map(renderField)}</SimpleGrid> : entries.map(renderField)}
-          {title === "Datasets" && namedDatasets && (
-            <Accordion variant="contained">
-              <ByHand entry={namedDatasets} file={settings.file} host={host} onCheck={onCheck} />
-            </Accordion>
-          )}
         </Stack>
       ))}
       {host !== null && (settings.is_default
@@ -181,7 +245,8 @@ function SettingsFields({
       <Text size="sm" fw={600}>Changed by hand</Text>
       <Text size="xs" c="dimmed">These can make commands run or move where things go, so they are only shown here.</Text>
       <Accordion variant="contained" multiple>
-        {byHand.map((entry) => <ByHand key={entry.path} entry={entry} file={settings.file} host={host} onCheck={onCheck} />)}
+        {byHand.map((entry) => <ByHand key={entry.path} entry={entry} file={settings.file} host={host} onCheck={onCheck}
+          label={entry.path === "datasets" ? "Named datasets" : undefined} />)}
       </Accordion>
     </Stack>
   );

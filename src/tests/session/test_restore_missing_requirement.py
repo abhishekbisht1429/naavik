@@ -83,7 +83,7 @@ def test_a_requirement_that_needs_config_is_still_refused(tmp_path):
     declare(leaf_needs_config=True)
     state = written_before_the_requirements(tmp_path, leaf_needs_config=True)
     with pytest.raises(ValueError, match=r"'mr_middle' requires 'mr_leaf'.*cannot be built "
-                                         r"fresh: .*custom constructor"):
+                                         r"fresh: Component 'mr_leaf' has no entry in this session"):
         TrainingSession.from_state(state)
 
 

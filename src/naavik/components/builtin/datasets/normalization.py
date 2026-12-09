@@ -14,7 +14,7 @@ configuration: one place holds them, so the two cannot drift apart.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Annotated, Any, override
 
 import torch
 
@@ -25,6 +25,7 @@ from naavik.components import (
     requires_resource,
     step,
 )
+from naavik.components.json_schema import Description
 from naavik.components.optional import TORCHVISION
 
 if TYPE_CHECKING:
@@ -36,8 +37,10 @@ class NormalizeImagesConfig:
     """`input` is the key of the ``uint8`` images, `output` the key the
     normalized ``float32`` images are stored under."""
 
-    input: str
-    output: str
+    input: Annotated[str, Description(
+        "The iteration_context key of the uint8 images (a dataset with image_dtype: uint8).")]
+    output: Annotated[str, Description(
+        "The iteration_context key the normalized float32 images are stored under; not the input's.")]
 
     def __post_init__(self):
         for name in ("input", "output"):

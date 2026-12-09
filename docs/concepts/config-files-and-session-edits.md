@@ -325,7 +325,10 @@ Every relation is drawn between **pins**:
   circle per dependency, in the top half of a step's (and of a hook's before
   bar's) left or right side, along the top of a resource: a glowing ring,
   gold when wired here, cyan when filled by a role, white (dark grey on a light
-  page) when filled by a component of its name. One nothing fills is red, unlit, with no line. The line comes from
+  page) when filled by a component of its name. One nothing fills is red, unlit, with no line, and
+  so is one whose component of its name the session would not add (its config needs a value that has
+  no default): that component is not drawn, as the session would not have it. Clicking the pin offers
+  it first, with the fields its config needs; adding it writes its entry and opens its card. The line comes from
   what fills it, which has a glowing blue **output** ring per line (in the
   bottom half of its side; along a resource's bottom): a line never splits.
   Each line is on the side that leaves the fewest crossings, a line between

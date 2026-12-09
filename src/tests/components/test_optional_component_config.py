@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import pytest
 
 from naavik.engine import load_session_for_worker
@@ -299,12 +301,53 @@ def test_required_custom_constructor_requires_mapping(tmp_path):
 
     with pytest.raises(
         RuntimeError,
-        match="'configuration_required_resource' is required.*custom constructor.*top-level",
+        match="'configuration_required_resource' is needed by 'configuration_consumer'.*no entry.*"
+              "custom constructor takes a config.*top-level",
     ):
         TrainingSession({
             "session_config": _session_config(tmp_path),
             "configuration_consumer": {},
         })
+
+
+def test_a_required_component_not_configured_names_its_consumer_and_the_fields_to_give(tmp_path):
+    @dataclass
+    class NeedsTwo:
+        first: int
+        second: str
+        third: int = 1
+
+    @resource("needs_two_fields")
+    class NeedsTwoFields(Resource):
+        config_schema = NeedsTwo
+
+        def __init__(self, config):
+            self.config = config
+
+        def setup(self, session):
+            pass
+
+        def teardown(self, session):
+            pass
+
+    @step("needs_two_fields_consumer")
+    @requires_resource("needs_two_fields")
+    class NeedsTwoFieldsConsumer(Step):
+        def run(self, session):
+            pass
+
+    with pytest.raises(RuntimeError) as refused:
+        TrainingSession({
+            "session_config": _session_config(tmp_path),
+            "needs_two_fields_consumer": {},
+        })
+
+    message = str(refused.value)
+    assert message.startswith(
+        "Component 'needs_two_fields' is needed by 'needs_two_fields_consumer' but has no entry in this session.")
+    assert "its config requires 'first', 'second', which have no default" in message
+    assert "'third'" not in message
+    assert "Add a top-level component mapping for 'needs_two_fields'." in message
 
 
 def test_inherited_custom_constructor_requires_mapping(tmp_path):

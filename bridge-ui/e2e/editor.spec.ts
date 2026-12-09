@@ -178,7 +178,9 @@ test("a session opens as its canvas, drawn under the bridge's policy, and a comp
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toBeHidden();
 
-  // An edit not saved: its tab says so, and keeps it while another tab shows.
+  // An edit not saved: its tab says so, and keeps it while another tab shows. (Saved by hand here: with
+  // auto-save on, the edit is saved moments later, and whether closing the tab still asks is a race.)
+  await page.getByRole("switch", { name: "Auto-save" }).uncheck({ force: true });
   await settings.click();
   await dialog
     .getByLabel("session_config.max_iterations", { exact: true })

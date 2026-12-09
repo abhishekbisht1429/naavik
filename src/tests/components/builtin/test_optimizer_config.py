@@ -68,6 +68,29 @@ def test_the_check_finds_what_building_would_refuse(optimizer, message):
     assert message in found[0]
 
 
+@pytest.mark.parametrize("stage, message", [
+    ({"name": "CosineAnnealingLR"},
+     "optimizer.lr_scheduler.stages[0].kwargs: CosineAnnealingLR needs 'T_max', which has no default"),
+    ({"name": "StepLR", "kwargs": {"gamma": 0.5}}, "StepLR needs 'step_size', which has no default"),
+    ({"name": "CyclicLR", "kwargs": {}}, "CyclicLR needs 'base_lr', 'max_lr', which have no default"),
+])
+def test_a_schedule_stage_without_an_argument_its_class_needs_is_found_by_the_check(stage, message):
+    (found,) = problems(lr_scheduler={"stages": [stage]})
+    assert found.startswith("optimizer: Invalid optimizer config: ") and message in found
+
+
+def test_a_parameter_group_gives_only_the_options_it_changes():
+    class NeedsRate:
+        def __init__(self, params, lr, momentum=0.0):
+            pass
+
+    from naavik.components.builtin.optimization import _check_kwargs
+
+    _check_kwargs(NeedsRate, {"momentum": 0.9}, "optimizer.param_groups[0].kwargs", "params", complete=False)
+    with pytest.raises(ValueError, match=r"optimizer.optimizer.kwargs: NeedsRate needs 'lr', which has no default"):
+        _check_kwargs(NeedsRate, {"momentum": 0.9}, "optimizer.optimizer.kwargs", "params")
+
+
 def test_building_says_the_same():
     with pytest.raises(ValueError) as built:
         OptimizerResource({"optimizer": {"name": "AdamW", "kwargs": {"lrr": 0.1}}})

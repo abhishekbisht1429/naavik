@@ -407,12 +407,19 @@ def has_all_defaults(schema: type | None) -> bool:
     Such a component is fully configured by an empty mapping, so the session
     may build it without a top-level entry.
     """
+    return schema is not None and is_dataclass(schema) and not fields_without_default(schema)
+
+
+def fields_without_default(schema: type | None) -> tuple[str, ...]:
+    """The names of the fields of the dataclass `schema` that have no
+    default, in declared order: what a config of it must give. Empty for
+    anything else (no schema, or not a dataclass)."""
     if schema is None or not is_dataclass(schema):
-        return False
-    return all(
-        field.default is not MISSING
-        or field.default_factory is not MISSING  # type: ignore[misc]
-        for field in fields(schema)
+        return ()
+    return tuple(
+        field.name for field in fields(schema)
+        if field.default is MISSING
+        and field.default_factory is MISSING  # type: ignore[misc]
     )
 
 

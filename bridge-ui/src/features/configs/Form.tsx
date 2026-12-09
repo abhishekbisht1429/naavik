@@ -11,6 +11,7 @@ import {
   Button,
   Collapse,
   Group,
+  Input,
   Paper,
   Select,
   Stack,
@@ -20,7 +21,7 @@ import {
   TextInput,
   Tooltip,
 } from "@mantine/core";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { isMap, isSeq, parseDocument } from "yaml";
 
 import { type Catalog, keysAt } from "./catalog";
@@ -360,6 +361,7 @@ function UnsetField({ props, path, field, required, focus = false }: {
   focus?: boolean;
 }) {
   const [text, setText] = useState("");
+  const errorId = useId();
   const address = addressOf(path);
   const name = String(path[path.length - 1]);
   const resolvedField = schemaFor(props, path) ?? field;
@@ -380,9 +382,11 @@ function UnsetField({ props, path, field, required, focus = false }: {
     <Stack gap={2}>
       {label}
       <Button size="compact-xs" variant="light" aria-label={`Add fields for ${address}`}
+        aria-describedby={error ? errorId : undefined} color={error ? "red" : undefined}
         onClick={() => props.onOverride({ path: address, value_yaml: "{}" })}>
         Add fields
       </Button>
+      {error && <Input.Error id={errorId}>{error}</Input.Error>}
       <FieldHelp text={help} />
     </Stack>
   );
