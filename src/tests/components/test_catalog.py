@@ -21,6 +21,7 @@ from naavik.components.catalog import (
     component_catalog,
     component_entry,
     event_catalog,
+    optional_component_catalog,
     role_catalog,
 )
 from naavik.components.json_schema import (
@@ -457,5 +458,35 @@ def _undescribed(schema, path):
 @pytest.mark.parametrize("session_type", SESSION_TYPES)
 def test_every_field_of_a_builtin_components_config_says_what_it_means(session_type):
     undescribed = [field_path for entry in component_catalog(session_type) if entry.origin == "framework"
+                   for field_path in _undescribed(entry.config_schema, entry.name)]
+    assert undescribed == []
+
+
+@pytest.fixture
+def optional_packages_not_imported(monkeypatch):
+    """As a new process: no optional built-in's package imported yet, so
+    reading the optional catalog imports, and so registers, each one (the
+    registry is reset around every test, and a module imports once)."""
+    import sys
+
+    from naavik.components.optional import OPTIONAL_COMPONENTS
+
+    packages = {package.module for package in OPTIONAL_COMPONENTS.values()}
+    for module in [name for name in sys.modules
+                   if any(name == package or name.startswith(package + ".") for package in packages)]:
+        monkeypatch.delitem(sys.modules, module)
+
+
+@pytest.mark.parametrize("session_type", SESSION_TYPES)
+def test_every_field_of_an_optional_builtins_config_says_what_it_means(session_type,
+                                                                     optional_packages_not_imported):
+    """The optional built-ins are not registered until one is named, so
+    `component_catalog` alone does not list them: each importable here is
+    read from the optional catalog."""
+    importable = [optional.entry for optional in optional_component_catalog(session_type)
+                  if optional.entry is not None]
+    if not importable:
+        pytest.skip(f"no optional built-in of a {session_type} session can be imported here")
+    undescribed = [field_path for entry in importable
                    for field_path in _undescribed(entry.config_schema, entry.name)]
     assert undescribed == []
