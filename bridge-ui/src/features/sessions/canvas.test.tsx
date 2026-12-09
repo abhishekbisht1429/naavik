@@ -962,6 +962,17 @@ describe("the canvas's status", () => {
     expect(within(imported).getByText(problem)).toBeTruthy();
   }, 15_000);
 
+  test("a dependency on what an unreadable checkpoint would bring is a warning, not an error", async () => {
+    const message = "net points to 'model#teacher', which is unavailable in this preview.";
+    renderAt(`/sessions/${FILE}`, bridge(() => json({ ...GRAPH, nodes: GRAPH.nodes.map((item) =>
+      item.name === "optimizer" ? { ...item, unavailable: [message] } : item) })));
+    fireEvent.click(await status("1 warning"));
+    const optimizer = within(await list()).getByRole("group", { name: "optimizer: warnings" });
+    expect(within(optimizer).getByText(message)).toBeTruthy();
+    fireEvent.click(within(optimizer).getByRole("button", { name: "optimizer" }));
+    expect(within(await screen.findByRole("dialog")).getByLabelText("optimizer.lr")).toBeTruthy();
+  }, 15_000);
+
   test("an edit that cannot be drawn is an error of the edit, with its full text kept", async () => {
     const base = bridge();
     renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/session-edits/execution-graph"

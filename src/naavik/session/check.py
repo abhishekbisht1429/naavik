@@ -5,9 +5,10 @@ any component is constructed -- the session settings, the config layout,
 every component name, the wiring, companions, singletons, and each planned
 component's `config_schema` -- and says what it cannot check without
 building: the order of the components' work (it needs them built),
-configs a component reads itself in its constructor, imports (they restore
-from checkpoints), and whether the device is available (it depends on the
-machine that runs). How the device is spelled is checked.
+configs a component reads itself in its constructor, what an import brings
+from a checkpoint that is not readable here, and whether the device is
+available (it depends on the machine that runs). How the device is spelled
+is checked.
 """
 
 from __future__ import annotations
@@ -42,33 +43,44 @@ class ConfigCheck:
         return not self.problems
 
 
-def check_session_config(config: Mapping, session_type: str | None = None) -> ConfigCheck:
+def check_session_config(config: Mapping, session_type: str | None = None, *,
+                         import_root: Path | None = None) -> ConfigCheck:
     """Check one session's config (an entry of a config file's `sessions`).
     `session_type` defaults to the entry's own, else training. Imports the
-    session's components package, as building it would."""
+    session's components package, as building it would.
+
+    A config that imports components (`import_components`) is planned with
+    what each import brings, read from its checkpoint's manifest under
+    `import_root` (default: the working directory), as the session canvas
+    plans it, and everything else is checked as for any session. An import
+    whose checkpoint is not readable here (on another machine, or chosen
+    when the session starts) is a note, and so is each dependency on what it
+    would bring: those are checked when the session is built."""
     from naavik.components.config_schema import _message, component_config_problems
-    from naavik.session.components import ImportsNotPlanned
+    from naavik.session.components import PlanningGaps
     from naavik.session.config import device_spelling_problem
+    from naavik.session.imports import IMPORT_COMPONENTS_KEY
 
     result = ConfigCheck()
     if not _is_session_entry(config):
         result.problems.append(_NOT_A_SESSION)
         return result
+    gaps = PlanningGaps() if config.get(IMPORT_COMPONENTS_KEY) else None
     try:
         kind, session_class, settings = _settings(config, session_type)
         device_problem = device_spelling_problem(settings["device"])
         if device_problem is not None:
             result.problems.append(device_problem)
-        _, plan, _ = _plan(config, kind, session_class, settings)
-    except ImportsNotPlanned as reason:
-        result.notes.append(f"not checked: {reason}")
-        return result
+        _, plan, _ = _plan(config, kind, session_class, settings, gaps,
+                           None if gaps is None else (import_root or Path.cwd()))
     except Exception as error:      # what building would raise, first problem first
         result.problems.append(_message(error))
         return result
+    if gaps is not None:
+        _gaps_found(gaps, result)
     result.components = list(plan.components)
     for planned in plan.components:
-        if planned.config is None:
+        if planned.config is None or (gaps is not None and planned.name in gaps.unconfigured):
             continue
         result.problems += [f"{planned.name}: {problem}"
                             for problem in component_config_problems(planned.component_class, planned.config)]
@@ -137,8 +149,9 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         session_type=kind,
         imported=components.imported,
         planned=True,
-        unfilled={(name, asked) for name, asked_names in (gaps.unfilled if gaps else {}).items()
-                  for asked in asked_names},
+        # Left out of the plan: what nothing fills, and what an unreadable import would.
+        unfilled={(name, asked) for left in ((gaps.unfilled, gaps.unavailable) if gaps else ())
+                  for name, asked_names in left.items() for asked in asked_names},
         unplaced_steps=unplaced,
         missing_reads=missing_reads,
     )
@@ -153,6 +166,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
                               if refused.get(node.name) and node.keys_unknown else node.keys_unknown),
                 unfilled=(*gaps.bindings.get(node.name, ()), *gaps.unfilled.get(node.name, {}).values(),
                           *(missing_reads or {}).get(node.name, ())),
+                unavailable=tuple(gaps.unavailable.get(node.name, {}).values()),
                 unplaced=(unplaced or {}).get(node.name), default_config=default(node))
         for node in graph.nodes))
 
@@ -254,6 +268,26 @@ def _plan(config: Mapping, kind: str, session_class, settings, gaps=None, import
                                        import_root=import_root.resolve() if import_root is not None else None)
     written = {components.resolve_name(name) for name in view.components}
     return components, plan, {name: config for name, config in defaults.items() if name not in written}
+
+
+def _gaps_found(gaps, result: ConfigCheck) -> None:
+    """What planning an importing session kept going past: problems, as
+    building would raise them, and notes for what only an import's
+    unreadable checkpoint could settle."""
+    result.problems += gaps.problems
+    for preview in gaps.import_previews:
+        if preview.problem is None:
+            continue
+        if preview.entry in gaps.unreadable_imports:
+            result.notes.append(f"not checked: {preview.problem}; what it brings is checked when the "
+                                "session is built")
+        else:
+            result.problems.append(preview.problem)
+    result.problems += [f"{name}: {why}" for name, why in gaps.unconfigured.items()]
+    result.problems += [f"{consumer}: {why}" for consumer, found in gaps.bindings.items() for why in found]
+    result.problems += [f"{consumer}: {why}" for consumer, asked in gaps.unfilled.items() for why in asked.values()]
+    result.notes += [f"not checked: {consumer}: {why}"
+                     for consumer, asked in gaps.unavailable.items() for why in asked.values()]
 
 
 def _batch_split_problems(components) -> list[str]:

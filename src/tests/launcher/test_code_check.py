@@ -108,8 +108,16 @@ def test_what_cannot_be_checked_is_said_once(tmp_path, here, capsys):
     config = dict(session(), import_components={"model": {"checkpoint": str(tmp_path / "missing")}})
     assert validate(project(tmp_path, config, resources=BUILTIN_RESOURCES), here) == 0
     notes = [line for line in capsys.readouterr().out.splitlines() if line.startswith("note: ")]
-    assert notes == ["note: cpu/c0/000: not checked: import_components restores components "
-                     "from checkpoints, so its plan is only known when the session is built"]
+    assert notes == ["note: cpu/c0/000: not checked: import_components.model: its checkpoint is not in this "
+                     f"repository ({tmp_path / 'missing'}); what it brings is checked when the session is built"]
+
+
+def test_a_session_that_imports_is_refused_for_its_own_errors(tmp_path, here, capsys):
+    config = dict(session(), import_components={"model": {"checkpoint": str(tmp_path / "missing")}},
+                  integration_resultz={})
+    assert validate(project(tmp_path, config, resources=BUILTIN_RESOURCES), here) == 2
+    err = capsys.readouterr().err
+    assert "cpu/c0/000: " in err and "'integration_resultz'" in err
 
 
 # Which code ------------------------------------------------------------------------------------

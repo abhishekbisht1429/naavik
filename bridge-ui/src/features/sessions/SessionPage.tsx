@@ -784,13 +784,14 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   );
   // What is wrong with each component (the edit's, or the saved session's: saved to be finished later):
   // drawn red; launching and a new mission wait for it, saving says so.
+  // The graph the session's own check planned: the saved one's, or the edit's once it is drawn.
+  const plannedGraph = !editing ? graph.data : drawnGraph === edited.data ? drawnGraph : undefined;
   const faulty = useMemo(() => {
     if (editing && !resolved.data) return new Map<string, string[]>();
-    const planned = !editing ? graph.data : drawnGraph === edited.data ? drawnGraph : undefined;
-    const found = componentProblems(current.components, planned?.nodes ?? [], resolved.data?.problems ?? []);
+    const found = componentProblems(current.components, plannedGraph?.nodes ?? [], resolved.data?.problems ?? []);
     // What is no one component's (session_config, a session-wide binding, a name nothing is registered under): the settings'.
     // Session settings a shared file sets: the session's own, so launching waits for them too.
-    const settings = [...(planned?.problems ?? []), ...current.launch_problems.map((problem) => problem.message)];
+    const settings = [...(plannedGraph?.problems ?? []), ...current.launch_problems.map((problem) => problem.message)];
     if (settings.length) found.set(SETTINGS, settings);
     for (const item of notDrawn) {
       if (found.has(item.instance)) continue;
@@ -798,7 +799,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
         ? "the edit cannot be planned yet" : `no component named ${item.component} is registered`]);
     }
     return found;
-  }, [editing, resolved.data, current, drawnGraph, edited.data, graph.data, notDrawn, catalog]);
+  }, [editing, resolved.data, current, plannedGraph, notDrawn, catalog]);
   const layout = useMemo(
     () =>
       drawnGraph
@@ -927,7 +928,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   const problems = [...(planned.data?.problems ?? []), ...(planned.error?.problems ?? [])];
   // What the canvas's status lists. Errors, which stop the launch: each red component's (the session
   // settings' too), the edit's own (it cannot be drawn, its check refused it or found a problem no
-  // component has). Warnings: a checkpoint import whose checkpoint is not there yet.
+  // component has). Warnings: a checkpoint import whose checkpoint is not there yet, and each
+  // dependency on what it would bring (known when the session is built; a launch does not wait for it).
   const editError = editing && edited.error ? String((edited.error as { message?: string }).message ?? edited.error) : null;
   const issues: Issue[] = [...faulty].flatMap(([instance, messages]) => messages.map((message) => (
     { severity: "error" as const, subject: fixName(instance), message, onOpen: () => openInstance(instance) })));
@@ -941,6 +943,11 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   if (pending > 0) {
     for (const problem of problems) ofTheEdit(issueSummary(problem.message), problem.message);
     if (planned.error && !planned.error.problems.length) ofTheEdit(`Could not check this edit: ${issueSummary(planned.error.message)}`, planned.error.message);
+  }
+  for (const node of plannedGraph?.nodes ?? []) {
+    for (const message of node.unavailable ?? []) {
+      issues.push({ severity: "warning", subject: fixName(node.name), message, onOpen: () => openInstance(node.name) });
+    }
   }
   for (const node of layout?.nodes ?? []) {
     if (node.checkpointImport?.problem) {

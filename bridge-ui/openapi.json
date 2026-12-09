@@ -10060,6 +10060,14 @@
             "title": "Unfilled",
             "default": []
           },
+          "unavailable": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unavailable",
+            "default": []
+          },
           "default_config": {
             "anyOf": [
               {
@@ -10101,6 +10109,7 @@
           "tier",
           "config_problem",
           "unfilled",
+          "unavailable",
           "default_config",
           "unplaced"
         ],

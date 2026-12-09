@@ -801,3 +801,51 @@ def test_canvas_imports_can_be_planned_from_the_manifest_alone(tmp_path):
         ("kimp_composite#teacher", "block", "kimp_block#new"),
         ("kimp_consumer", "net", "kimp_composite#teacher"),
     }
+
+
+# -- checked before it runs (a launch's check, the canvas) ------------------------------------------
+
+
+def wired_to_an_import(tmp_path, checkpoint):
+    """A session importing `kimp_composite` as `teacher` from `checkpoint`,
+    its consumer wired to the imported instance."""
+    return importing_config(tmp_path, composite_import(checkpoint, instance_name="teacher"),
+                            {"net": "kimp_composite#teacher"}, kimp_consumer={})
+
+
+def test_a_session_that_imports_is_checked_like_any_other(tmp_path):
+    from naavik.session import check_session_config
+
+    checkpoint, _ = composite_run(tmp_path)
+    config = wired_to_an_import(tmp_path, checkpoint)
+    assert check_session_config(config, import_root=tmp_path).problems == []
+
+    config["kimp_no_such_component"] = {}
+    problems = check_session_config(config, import_root=tmp_path).problems
+    assert any("'kimp_no_such_component'" in problem for problem in problems)
+
+
+@pytest.mark.parametrize("checkpoint", [
+    "on-the-host/checkpoint",           # a relative path not here (made on the host)
+    "/elsewhere/checkpoint",            # outside the repository
+    "${chosen_when_it_starts}",         # filled in when the session starts
+])
+def test_an_import_whose_checkpoint_is_not_here_leaves_only_what_it_brings_unchecked(tmp_path, checkpoint):
+    from naavik.session import check_session_config, plan_execution_graph
+
+    config = wired_to_an_import(tmp_path, checkpoint)
+    check = check_session_config(config, import_root=tmp_path)
+    assert check.problems == []
+    assert any(note.startswith("not checked: import_components.kimp_composite: ") for note in check.notes)
+    assert "not checked: kimp_consumer: net points to 'kimp_composite#teacher', which is unavailable " \
+           "in this preview." in check.notes
+    (consumer,) = [node for node in plan_execution_graph(
+        config, keep_invalid_components=True, import_root=tmp_path).nodes if node.name == "kimp_consumer"]
+    assert (consumer.unfilled, len(consumer.unavailable)) == ((), 1)
+
+    # What no import would bring, and the session's own errors, are still refused.
+    config["role_bindings"]["net"] = "kimp_composite#teachr"
+    config["kimp_no_such_component"] = {}
+    problems = check_session_config(config, import_root=tmp_path).problems
+    assert any("'kimp_composite#teachr'" in problem for problem in problems)
+    assert any("'kimp_no_such_component'" in problem for problem in problems)

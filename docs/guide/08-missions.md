@@ -720,11 +720,19 @@ needs that exact, clean framework commit here; a `==X.Y.Z` pin needs that
 installed version, or a framework checkout whose `pyproject.toml` says
 `X.Y.Z` (with a note). Otherwise `validate` says what to install.
 
+A session with `import_components` (an analysis of a training's
+checkpoints, say) is checked like any other: what each import brings is
+read from its checkpoint's manifest in your repository, as the session
+canvas reads it. An import whose checkpoint is not there (it is on the
+host, or [chosen when the experiment starts](#analysing-another-missions-checkpoints-from_mission))
+is a `note:`, and so is each dependency on what it would bring; everything
+else in the session is still refused when it is wrong.
+
 What it cannot check without building the session is printed once as a
-`note:`: `import_components` (it reads checkpoints), the dataflow and graph
-order (they need built components), and configs that only their
-constructor reads (your own components without a `config_schema`; every
-built-in has one).
+`note:`: what an import brings from a checkpoint that is not here, the
+dataflow and graph order (they need built components), and configs that
+only their constructor reads (your own components without a
+`config_schema`; every built-in has one).
 Those still fail when the experiment starts. Values handed to torch (an
 optimizer's `lr`, a scheduler's `T_max`) are checked by torch, at startup.
 

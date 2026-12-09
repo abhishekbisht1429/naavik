@@ -138,7 +138,11 @@ class PlanningGaps:
     config (planned with an empty one); `bindings`, consumer -> its bindings to no
     registered component (left out); `problems`, what is no one component's
     (a configured name nothing is registered under, a session-wide binding
-    to none, the session_config)."""
+    to none, the session_config). `unreadable_imports`, each import whose
+    checkpoint cannot be read here (on another machine, or chosen when the
+    session starts) -> why; `unavailable`, consumer -> {dependency asked ->
+    why}: a dependency on an instance such an import would bring, so whether
+    it is filled is only known when the session is built (left out)."""
 
     def __init__(self) -> None:
         self.unfilled: dict[str, dict[str, str]] = {}
@@ -146,6 +150,33 @@ class PlanningGaps:
         self.bindings: dict[str, list[str]] = {}
         self.problems: list[str] = []
         self.import_previews: list[ImportPreview] = []
+        self.unreadable_imports: dict[str, str] = {}
+        self.unavailable: dict[str, dict[str, str]] = {}
+        #: The instance suffixes and roles an unreadable import would bring.
+        self._unreadable_suffixes: set[str] = set()
+        self._unreadable_roles: set[str] = set()
+
+    def unreadable(self, spec, why: str) -> None:
+        self.unreadable_imports[spec.key] = why
+        if spec.rename_suffix is not None:
+            self._unreadable_suffixes.add(spec.rename_suffix)
+        if spec.role is not None:
+            self._unreadable_roles.add(spec.role)
+
+    def left_open(self, asked: str, target: str) -> dict[str, dict[str, str]]:
+        """Where a dependency nothing fills here goes: `unavailable` when an
+        unreadable import would fill it (it asks for that import's role, or
+        names an instance as the import names what it brings), else
+        `unfilled`."""
+        _, suffix = parse_instance_name(target)
+        if asked in self._unreadable_roles or (suffix is not None and suffix in self._unreadable_suffixes):
+            return self.unavailable
+        return self.unfilled
+
+
+class _CheckpointUnreadable(ValueError):
+    """An import's checkpoint is not readable here; the session may still
+    find it where it is built."""
 
 
 @dataclass(frozen=True)
@@ -1222,7 +1253,7 @@ class SessionComponents:
         # is in the parent process, instead of when a worker first enters it.
         self._component_order()
 
-    def _plan_imports(self, specs, view, component_configs, select, previews=None):
+    def _plan_imports(self, specs, view, component_configs, select, previews=None, gaps=None):
         """Resolve imports in declaration order for restoration or preview."""
         # An `overwritten_dependencies` target is resolved like a dependency,
         # against this session's own instances and what an earlier keyed
@@ -1265,6 +1296,8 @@ class SessionComponents:
                 if previews is None:
                     raise
                 previews.append(ImportPreview(spec.key, spec.path, spec.checkpoint, f"{spec.key}: {error}"))
+                if gaps is not None and isinstance(error, _CheckpointUnreadable):
+                    gaps.unreadable(spec, str(error))
                 continue
             imports.append(planned)
             earlier = next_earlier
@@ -1289,15 +1322,19 @@ class SessionComponents:
         def select(spec, registry, resolve):
             path = (root / spec.checkpoint).resolve()
             if not path.is_relative_to(root) or "${" in spec.checkpoint:
-                raise ValueError("Checkpoint is unavailable in the local repository preview")
-            selected = select_import(spec, import_manifest(spec, str(path)), registry, resolve)
+                raise _CheckpointUnreadable(f"its checkpoint is not in this repository ({spec.checkpoint})")
+            try:
+                manifest = import_manifest(spec, str(path))
+            except FileNotFoundError as error:
+                raise _CheckpointUnreadable(str(error)) from None
+            selected = select_import(spec, manifest, registry, resolve)
             self._check_overwritten_targets([selected])
             for name, record in selected.renamed_records(selected.records).items():
                 component_class = self._restorable_class(name, record)
                 self._check_imported_wiring(name, component_class, record["dependencies"])
             return selected
 
-        selections = self._plan_imports(specs, view, component_configs, select, gaps.import_previews)
+        selections = self._plan_imports(specs, view, component_configs, select, gaps.import_previews, gaps)
         overwritten = []
         for selection in selections:
             overwritten.extend(selection.overwritten_dependencies.values())
@@ -1759,7 +1796,7 @@ class SessionComponents:
             for edge in list(edges):
                 if (gaps is not None and gaps.import_previews and is_instance_name(edge.target)
                         and edge.target not in known):
-                    gaps.unfilled.setdefault(name, {})[edge.asked] = (
+                    gaps.left_open(edge.asked, edge.target).setdefault(name, {})[edge.asked] = (
                         f"{edge.asked} points to '{edge.target}', which is unavailable in this preview."
                     )
                     edges.remove(edge)
@@ -1774,7 +1811,7 @@ class SessionComponents:
                 except (ValueError, RuntimeError) as error:      # nothing registered fills it
                     if gaps is None:
                         raise
-                    gaps.unfilled.setdefault(name, {})[edge.asked] = str(error)
+                    gaps.left_open(edge.asked, edge.target).setdefault(name, {})[edge.asked] = str(error)
                     edges.remove(edge)
                     continue
                 if edge.target in forbidden:
@@ -1788,7 +1825,7 @@ class SessionComponents:
                         target_args = self._constructor_args(
                             edge.target, target_class, component_configs, needed_by=name)
                     except RuntimeError as error:   # the session would not add it: nothing fills the pin
-                        gaps.unfilled.setdefault(name, {})[edge.asked] = str(error)
+                        gaps.left_open(edge.asked, edge.target).setdefault(name, {})[edge.asked] = str(error)
                         edges.remove(edge)
                         continue
                 known.add(edge.target)

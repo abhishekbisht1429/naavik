@@ -178,7 +178,8 @@ def evaluate_batch(sha, manifest, managed, tasks, repository, profile):
     with tempfile.TemporaryDirectory() as directory:
         given, answer = Path(directory, "tasks.json"), Path(directory, "result.json")
         given.write_text(json.dumps({"tasks": [{"name": name, "config": config}
-                                               for name, config in tasks]}, default=str))
+                                               for name, config in tasks],
+                                     "import_root": str(repository.root)}, default=str))
         try:
             completed = subprocess.run(
                 [interpreter, "-m", "naavik.launcher.evaluate", str(given), str(answer)],

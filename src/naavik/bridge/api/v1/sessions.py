@@ -135,6 +135,9 @@ class ExecutionNodeView(FromDomain):
     config_problem: str | None = None
     #: Why each dependency nothing fills is not (an edit's graph leaves it out).
     unfilled: list[str] = []
+    #: Each dependency on what an import brings from a checkpoint not
+    #: readable here: known when the session is built (a warning).
+    unavailable: list[str] = []
     #: A default instance the session does not write: the values it gets
     #: (writing its entry replaces them); None for anything else.
     default_config: dict[str, Any] | None = None

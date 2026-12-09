@@ -70,6 +70,10 @@ class ExecutionNode:
     #: Why each dependency nothing fills is not (planned keeping invalid
     #: components: left out of the plan); empty when every one is filled.
     unfilled: tuple[str, ...] = ()
+    #: Each dependency on an instance an import would bring from a
+    #: checkpoint not readable here: whether it is filled is known when the
+    #: session is built (a warning, not a problem); empty otherwise.
+    unavailable: tuple[str, ...] = ()
     #: Why nothing orders this step (planned keeping invalid components: it
     #: runs first); None when something does, or for anything else.
     unplaced: str | None = None
