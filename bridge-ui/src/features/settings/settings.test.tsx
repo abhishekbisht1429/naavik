@@ -176,6 +176,9 @@ test("the structured fields show the effective defaults without adding overrides
   const allocation = within(screen.getByRole("group", { name: "Prepare data on allocation" }));
   expect(allocation.getByText("Default: 01:00:00")).toBeTruthy();
   expect(allocation.getByLabelText("CPU cores")).toHaveProperty("placeholder", "4");
+  // Legacy delivery not set: its rules are folded away until asked for.
+  expect(screen.queryByLabelText("Default delivery")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show the rules" }));
   expect(await placeholder("Default delivery")).toBe("Unmanaged");
   expect(screen.getByRole("button", { name: "Review the change" })).toHaveProperty("disabled", true);
 });
@@ -210,7 +213,12 @@ test("dataset rules and a byte threshold are edited without typing YAML", async 
   });
   expect(await screen.findByRole("combobox", { name: "Default delivery" })).toHaveProperty("placeholder", "Download on host (implicit)");
   expect(screen.getByRole("combobox", { name: "Delivery for dataset 1" })).toHaveProperty("value", "Copy from here");
-  expect(screen.getByRole("button", { name: /Named datasets/ })).toBeTruthy();
+  // Named datasets first, then the legacy rules (shown: they are set), then uploads apart.
+  const panels = screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"));
+  expect(panels.filter((name) => ["Named datasets", "Legacy delivery", "Uploads"].includes(name ?? "")))
+    .toEqual(["Named datasets", "Legacy delivery", "Uploads"]);
+  expect(within(screen.getByRole("region", { name: "Named datasets" })).getByRole("button", { name: /Its entries/ })).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Uploads" })).getByLabelText("Confirm uploads over: amount")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Add dataset rule" }));
   expect(screen.getByRole("button", { name: "Review the change" })).toHaveProperty("disabled", true);
   fireEvent.change(screen.getByLabelText("Dataset 2"), { target: { value: "flowers" } });

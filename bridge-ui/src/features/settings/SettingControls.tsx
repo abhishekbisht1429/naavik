@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Group, Input, Paper, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from "@mantine/core";
+import { ActionIcon, Button, Group, Input, Paper, Select, SimpleGrid, Stack, Textarea, TextInput } from "@mantine/core";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 
 import type { Model } from "../../api/models";
@@ -83,8 +83,9 @@ function Placement({ entry, text, problem, onText }: Props) {
   );
 }
 
+/** The legacy delivery rules, in the host's Legacy delivery panel (which says what they are). */
 function DatasetDelivery({ entry, text, problem, onText }: Props) {
-  const { label, help } = fieldOf(entry.path);
+  const { label } = fieldOf(entry.path);
   const draft = deliveryDraftOf(text);
   if (!draft) return <Textarea size="sm" label={label} value={text} error={problem}
     onChange={(event) => onText(event.currentTarget.value)} />;
@@ -95,8 +96,6 @@ function DatasetDelivery({ entry, text, problem, onText }: Props) {
     : DELIVERY_MODES;
   return (
     <Stack gap="xs" role="group" aria-label={label}>
-      <Text size="sm" fw={500}>{label}</Text>
-      <Input.Description>{help}</Input.Description>
       <Select size="xs" label="Default delivery" maw={275} data={options(draft.default)} value={draft.default} clearable
         placeholder={text ? "Download on host (implicit)" : "Unmanaged"}
         onChange={(value) => update({ ...draft, default: value })} />
@@ -121,7 +120,7 @@ function DatasetDelivery({ entry, text, problem, onText }: Props) {
       })}
       {problem && <Input.Error>{problem}</Input.Error>}
       <Group gap="xs">
-        <Button size="compact-xs" variant="light" leftSection={<IconPlus size={14} />}
+        <Button size="compact-xs" variant="subtle" leftSection={<IconPlus size={14} />}
           onClick={() => update({ ...draft, datasets: [...draft.datasets, { name: "", mode: "already_on_host" }] })}>
           Add dataset rule
         </Button>
