@@ -36,6 +36,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -208,15 +209,17 @@ class VersionTree:
                            GIT_LITERAL_PATHSPECS="1", LC_ALL="C")
         return environment
 
-    def _git(self, *args: str, data: bytes | None = None, ok: Sequence[int] = (0,)) -> bytes:
-        return self._run(*args, data=data, ok=ok).stdout
+    def _git(self, *args: str, data: bytes | None = None, ok: Sequence[int] = (0,),
+             at: Path | None = None) -> bytes:
+        return self._run(*args, data=data, ok=ok, at=at).stdout
 
-    def _run(self, *args: str, data: bytes | None = None,
-             ok: Sequence[int] = (0,)) -> subprocess.CompletedProcess:
+    def _run(self, *args: str, data: bytes | None = None, ok: Sequence[int] = (0,),
+             at: Path | None = None) -> subprocess.CompletedProcess:
+        """Git in the store (or `at`, where it is being made)."""
         if shutil.which("git") is None:
             raise VersionTreeUnavailable("version history needs the `git` command, which is not installed")
         try:
-            result = subprocess.run(["git", *args], cwd=self.store, input=data, capture_output=True,
+            result = subprocess.run(["git", *args], cwd=at or self.store, input=data, capture_output=True,
                                     env=self._environment(), check=False)
         except OSError as error:
             raise VersionTreeUnavailable(f"version history could not run git: {error}") from error
@@ -229,14 +232,26 @@ class VersionTree:
         return (self.store / ".git").is_dir()
 
     def _made(self) -> None:
+        """Make the store if it is not there: whole, beside it, then moved into
+        place at once, so a writer in another process that made it first wins
+        and none ever sees it half made (its lock is inside it)."""
         if self._exists():
             return
-        self.store.mkdir(parents=True, exist_ok=True)
-        self._git("init", "--quiet")
-        for key, value in (("user.name", "naavik"), ("user.email", "naavik@localhost"),
-                           ("commit.gpgsign", "false"), ("gc.auto", "0"), ("core.autocrlf", "false"),
-                           ("core.hooksPath", os.devnull), (_SUBJECT_KEY, self.subject)):
-            self._git("config", key, value)
+        self.store.parent.mkdir(parents=True, exist_ok=True)
+        making = Path(tempfile.mkdtemp(prefix=f".{self.store.name}.making-", dir=self.store.parent))
+        try:
+            self._git("init", "--quiet", at=making)
+            for key, value in (("user.name", "naavik"), ("user.email", "naavik@localhost"),
+                               ("commit.gpgsign", "false"), ("gc.auto", "0"), ("core.autocrlf", "false"),
+                               ("core.hooksPath", os.devnull), (_SUBJECT_KEY, self.subject)):
+                self._git("config", key, value, at=making)
+            try:
+                making.rename(self.store)       # replaces only a missing (or empty) folder
+            except OSError:
+                if not self._exists():
+                    raise
+        finally:
+            shutil.rmtree(making, ignore_errors=True)
 
     # -- writing -----------------------------------------------------------
 
