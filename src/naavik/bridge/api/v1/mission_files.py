@@ -98,6 +98,31 @@ def analysis_draft(body: AnalysisPicks, request: Request) -> Any:
                    body.picks)
 
 
+class AnalysisByRule(ApiModel):
+    """The checkpoints of `mission` a rule chooses, to analyse with the
+    analysis session file `session_file` (the repository's)."""
+
+    session_file: str
+    mission: str
+    #: A `from_mission.checkpoint` rule: some of multiple_of, at_least,
+    #: at_most, latest (`schema.CheckpointRule`), checked as a mission file's is.
+    rule: dict[str, Any]
+    #: The experiments it chooses from; none: every one.
+    experiments: list[str] = []
+
+
+@router.post("/mission-draft/analysis-by-rule", response_model=dict[str, Any])
+def analysis_by_rule_draft(body: AnalysisByRule, request: Request) -> Any:
+    """A new mission file's mapping analysing the checkpoints a rule
+    chooses, the rule kept in it (`actions.missions.analysis_by_rule_draft`),
+    for the builder to start from."""
+    from naavik.launcher.actions.missions import analysis_by_rule_draft as drafted
+
+    root = _root(request)
+    return drafted(_existing(_config_file(body.session_file, root), body.session_file), body.mission,
+                   body.rule, body.experiments)
+
+
 class AnalysisAfter(ApiModel):
     """An analysis of a mission when it ends: the analysis session file and
     the mission."""

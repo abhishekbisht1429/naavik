@@ -208,6 +208,73 @@ export function launchOnly(problem: Problem): boolean {
 /** Checkpoints picked to analyse: source experiment -> iterations. */
 export type Picks = Record<string, number[]>;
 
+/** Which of an experiment's checkpoints to analyse, as a rule (the mission
+ * file's `from_mission.checkpoint` words): those whose iteration is a
+ * multiple of `multiple_of` and within [`at_least`, `at_most`], then only
+ * its newest `latest` of them. Each part is optional; a rule gives one at
+ * least (`ruleProblem`). */
+export interface CheckpointRule {
+  multiple_of?: number;
+  at_least?: number;
+  at_most?: number;
+  latest?: number;
+}
+
+/** The parts of a rule, in the order they apply. */
+export const RULE_PARTS = ["multiple_of", "at_least", "at_most", "latest"] as const;
+
+/** Why `rule` is not a rule a mission file takes, or null when it is. */
+export function ruleProblem(rule: CheckpointRule): string | null {
+  const given = RULE_PARTS.filter((part) => rule[part] !== undefined);
+  if (given.length === 0) return "give at least one part of the rule";
+  for (const part of given) {
+    const value = rule[part]!;
+    const least = part === "multiple_of" || part === "latest" ? 1 : 0;
+    if (!Number.isInteger(value) || value < least) return `${part} must be a whole number of at least ${least}`;
+  }
+  if (rule.at_least !== undefined && rule.at_most !== undefined && rule.at_least > rule.at_most) {
+    return "at_least is more than at_most, so nothing can match";
+  }
+  return null;
+}
+
+/** `value` as a rule, or null when it is not one (a part it does not know,
+ * or `ruleProblem`). */
+export function ruleOrNull(value: unknown): CheckpointRule | null {
+  if (!isRecord(value) || Object.keys(value).some((key) => !(RULE_PARTS as readonly string[]).includes(key))) return null;
+  const rule = value as CheckpointRule;
+  return ruleProblem(rule) === null ? rule : null;
+}
+
+/** A rule in words: "a multiple of 1000, from 2000, to 5000, each experiment's newest 3". */
+export function ruleText(rule: CheckpointRule): string {
+  return [
+    rule.multiple_of !== undefined && `a multiple of ${rule.multiple_of}`,
+    rule.at_least !== undefined && `from ${rule.at_least}`,
+    rule.at_most !== undefined && `to ${rule.at_most}`,
+    rule.latest !== undefined && `each experiment's newest ${rule.latest}`,
+  ].filter(Boolean).join(", ");
+}
+
+/** A `from_mission.checkpoint` as the file says it, in words: latest, all,
+ * the iterations listed, or a rule. */
+export function checkpointText(checkpoint: unknown): string {
+  if (Array.isArray(checkpoint)) return checkpoint.join(", ");
+  if (isRecord(checkpoint)) {
+    const rule = ruleOrNull(checkpoint);
+    return rule ? `by rule: ${ruleText(rule)}` : JSON.stringify(checkpoint);
+  }
+  return String(checkpoint ?? "latest");
+}
+
+/** Whether `iteration` passes the rule's filters (`latest` is not a filter:
+ * it keeps the newest of those that pass). */
+export function ruleAdmits(rule: CheckpointRule, iteration: number): boolean {
+  return (rule.multiple_of === undefined || iteration % rule.multiple_of === 0)
+    && (rule.at_least === undefined || iteration >= rule.at_least)
+    && (rule.at_most === undefined || iteration <= rule.at_most);
+}
+
 /** `value` as picks, or null when it is not experiment -> whole numbers. */
 export function picksOrNull(value: unknown): Picks | null {
   if (!isRecord(value) || Object.keys(value).length === 0) return null;

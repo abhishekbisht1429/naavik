@@ -18,7 +18,7 @@ import { HostPage, HostsPage } from "../features/hosts/HostsPage";
 import { MissionFilePage, MissionFilesPage, NewMissionFilePage } from "../features/missions/MissionFilesPage";
 import { MissionPage } from "../features/missions/MissionPage";
 import { annotationFilters, AnnotationsPage } from "../features/annotations/AnnotationsPage";
-import { type Picks, picksOrNull } from "../features/missions/draft";
+import { type CheckpointRule, type Picks, picksOrNull, ruleOrNull } from "../features/missions/draft";
 import { launchFilters } from "../features/launches/filters";
 import { LaunchPage } from "../features/launches/LaunchPage";
 import { LaunchesPage } from "../features/launches/LaunchesPage";
@@ -325,13 +325,22 @@ const newMission = createRoute({
   // mission over a launch's checkpoints, previewed first for `host`
   // (the one it was launched with). Picks of any other shape are kept as
   // null, for the page to say so. `analyse` with `afterIt`: an analysis of
-  // that launch when it ends (run after it), no checkpoint picked.
+  // that launch when it ends (run after it), no checkpoint picked. `analyse`
+  // with `rule` (and `experiments`, none: every one): the checkpoints a rule
+  // chooses, the rule kept in the mission file (null when it is not one).
   validateSearch: (search: Record<string, unknown>): {
-    from: string; analyse?: string; picks?: Picks | null; afterIt?: boolean; host?: string;
+    from: string; analyse?: string; picks?: Picks | null; rule?: CheckpointRule | null; experiments?: string[];
+    afterIt?: boolean; host?: string;
   } => ({
     from: typeof search.from === "string" ? search.from : "",
     ...(typeof search.analyse === "string"
-      ? search.afterIt === true ? { analyse: search.analyse, afterIt: true } : { analyse: search.analyse, picks: picksOrNull(search.picks) }
+      ? search.afterIt === true ? { analyse: search.analyse, afterIt: true }
+        : search.rule !== undefined ? {
+          analyse: search.analyse, rule: ruleOrNull(search.rule),
+          ...(Array.isArray(search.experiments) && search.experiments.every((item) => typeof item === "string")
+            ? { experiments: search.experiments as string[] } : {}),
+        }
+        : { analyse: search.analyse, picks: picksOrNull(search.picks) }
       : {}),
     ...(typeof search.host === "string" ? { host: search.host } : {}),
   }),

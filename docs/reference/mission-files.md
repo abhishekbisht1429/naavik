@@ -249,7 +249,7 @@ itself. A [named path of the host](../guide/04-configuration.md#named-paths-of-t
 |---|---|---|---|
 | `id` | yes | | The ID of the launch whose checkpoints are analysed, as `naavik launches` lists it. Its receipt must be on this machine. |
 | `experiments` | no | all | Names or globs of its experiments (`short/*`). A glob that matches none is an error. |
-| `checkpoint` | no | `latest` | `latest`: each experiment's newest complete checkpoint; `all`: every complete one; a list of iterations (`[1000, 2000]`): each experiment's complete checkpoint at each of them (`naavik checkpoints` lists them). |
+| `checkpoint` | no | `latest` | `latest`: each experiment's newest complete checkpoint; `all`: every complete one; a list of iterations (`[1000, 2000]`): each experiment's complete checkpoint at each of them (`naavik checkpoints` lists them); a rule (`{multiple_of: 1000, at_least: 2000}`, below): those of each experiment's complete checkpoints it matches. |
 | `into` | no | `{component: trained_model, path: model_checkpoint_path}` | The address the checkpoint's path is written at. It must not also be set by `overrides` or `vary`. |
 
 The checkpoints are chosen when the mission file is compiled (`validate`,
@@ -260,6 +260,24 @@ checkpoint is left out with a note; if none is left, it is an error. With
 a list of iterations, an experiment without a complete checkpoint at one of
 them is an error, naming the iterations it has (located at the recipe's
 `from_mission.checkpoint`).
+
+A rule chooses among each experiment's complete checkpoints, by their
+iterations. Its parts are optional (one at least) and apply in this order:
+
+| Part | Meaning |
+|---|---|
+| `multiple_of` | The iteration is a multiple of it (a whole number, 1 or more). |
+| `at_least` | The iteration is this or more (0 or more). |
+| `at_most` | The iteration is this or less (0 or more, not below `at_least`). |
+| `latest` | Then only the experiment's newest this many of those (1 or more). |
+
+For example `checkpoint: {multiple_of: 5000, at_least: 10000}` analyses each
+experiment's checkpoints at 10000, 15000, 20000 and so on. An experiment the
+rule matches no checkpoint of is left out with a note; if it matches none of
+any experiment, it is an error. The rule is kept in the file, so a later
+launch of it takes the checkpoints that match then (those analysed before
+included). It cannot be used with a mission the file runs after (`after`):
+which checkpoints will match is not known when it is compiled.
 
 The source is read where the analysis runs: on the same host (read-only;
 `validate` connects for it and says so), or, for a launch on this

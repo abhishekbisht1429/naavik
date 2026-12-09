@@ -1457,6 +1457,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mission-draft/analysis-by-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Analysis By Rule Draft
+         * @description A new mission file's mapping analysing the checkpoints a rule
+         *     chooses, the rule kept in it (`actions.missions.analysis_by_rule_draft`),
+         *     for the builder to start from.
+         */
+        post: operations["analysis_by_rule_draft_api_v1_mission_draft_analysis_by_rule_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mission-draft/analysis-after": {
         parameters: {
             query?: never;
@@ -2505,6 +2527,26 @@ export interface components {
             session_file: string;
             /** Mission */
             mission: string;
+        };
+        /**
+         * AnalysisByRule
+         * @description The checkpoints of `mission` a rule chooses, to analyse with the
+         *     analysis session file `session_file` (the repository's).
+         */
+        AnalysisByRule: {
+            /** Session File */
+            session_file: string;
+            /** Mission */
+            mission: string;
+            /** Rule */
+            rule: {
+                [key: string]: unknown;
+            };
+            /**
+             * Experiments
+             * @default []
+             */
+            experiments?: string[];
         };
         /**
          * AnalysisPicks
@@ -8818,6 +8860,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AnalysisPicks"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    analysis_by_rule_draft_api_v1_mission_draft_analysis_by_rule_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisByRule"];
             };
         };
         responses: {

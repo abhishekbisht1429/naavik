@@ -4135,6 +4135,50 @@
         }
       }
     },
+    "/api/v1/mission-draft/analysis-by-rule": {
+      "post": {
+        "tags": [
+          "mission files"
+        ],
+        "summary": "Analysis By Rule Draft",
+        "description": "A new mission file's mapping analysing the checkpoints a rule\nchooses, the rule kept in it (`actions.missions.analysis_by_rule_draft`),\nfor the builder to start from.",
+        "operationId": "analysis_by_rule_draft_api_v1_mission_draft_analysis_by_rule_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisByRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Analysis By Rule Draft Api V1 Mission Draft Analysis By Rule Post"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mission-draft/analysis-after": {
       "post": {
         "tags": [
@@ -7745,6 +7789,39 @@
         ],
         "title": "AnalysisAfter",
         "description": "An analysis of a mission when it ends: the analysis session file and\nthe mission."
+      },
+      "AnalysisByRule": {
+        "properties": {
+          "session_file": {
+            "type": "string",
+            "title": "Session File"
+          },
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "rule": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Rule"
+          },
+          "experiments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experiments",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_file",
+          "mission",
+          "rule"
+        ],
+        "title": "AnalysisByRule",
+        "description": "The checkpoints of `mission` a rule chooses, to analyse with the\nanalysis session file `session_file` (the repository's)."
       },
       "AnalysisPicks": {
         "properties": {

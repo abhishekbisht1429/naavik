@@ -251,6 +251,39 @@ test("the checkpoints picked open the analysis builder with each experiment's it
   });
 });
 
+test("checkpoints are picked by a rule: what it matches is said, and picking replaces the picks", async () => {
+  const { router } = await listedGrid();
+  fireEvent.click(box("Pick lr1/s2 at 2"));
+  fireEvent.click(screen.getByRole("button", { name: "Pick by rule" }));
+  const rule = screen.getByRole("group", { name: "Pick by rule" });
+  expect(within(rule).getByText("give at least one part of the rule")).toBeTruthy();
+  expect(within(rule).getByRole("button", { name: "Pick matching" })).toHaveProperty("disabled", true);
+
+  fireEvent.change(within(rule).getByLabelText("Iteration a multiple of"), { target: { value: "4" } });
+  expect(within(rule).getByLabelText("What the rule matches").textContent).toBe("matches 2 checkpoints in 2 experiments");
+  fireEvent.click(within(rule).getByRole("button", { name: "Pick matching" }));
+  expect([box("Pick lr1/s1 at 4").checked, box("Pick lr2/s1 at 4").checked, box("Pick lr1/s2 at 2").checked]).toEqual([true, true, false]);
+
+  fireEvent.click(screen.getByRole("combobox", { name: "Analyse with the session file" }));
+  fireEvent.click(await screen.findByRole("option", { name: ANALYSIS, hidden: true }));
+  fireEvent.click(await screen.findByRole("link", { name: "Analyse picked (2)" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
+  expect(router.state.location.search).toMatchObject({ picks: { "lr1/s1": [4], "lr2/s1": [4] } });
+});
+
+test("a rule that can match nothing says why, and one that matches nothing picks nothing", async () => {
+  await listedGrid();
+  fireEvent.click(screen.getByRole("button", { name: "Pick by rule" }));
+  const rule = screen.getByRole("group", { name: "Pick by rule" });
+  fireEvent.change(within(rule).getByLabelText("From iteration"), { target: { value: "4" } });
+  fireEvent.change(within(rule).getByLabelText("To iteration"), { target: { value: "2" } });
+  expect(within(rule).getByText("at_least is more than at_most, so nothing can match")).toBeTruthy();
+  fireEvent.change(within(rule).getByLabelText("To iteration"), { target: { value: "" } });
+  fireEvent.change(within(rule).getByLabelText("Iteration a multiple of"), { target: { value: "3" } });
+  expect(within(rule).getByLabelText("What the rule matches").textContent).toBe("matches 0 checkpoints in 0 experiments");
+  expect(within(rule).getByRole("button", { name: "Pick matching" })).toHaveProperty("disabled", true);
+});
+
 function analysisSession(id: string, experiment: string, iteration: number, acc: number, loss: number): Model<"SummaryView">["sessions"][number] {
   const metric = (tag: string, value: number) => ({
     tag, last: value, last_step: 1, best: value, best_step: 1, mean_last_n: null, points: 1, rewritten: 0, nonfinite: 0, duration_s: 1,
@@ -492,4 +525,52 @@ test("opened to analyse an experiment without a listed checkpoint, the grid says
   gridFor(`/launches/${SOURCE}?analyseExperiment=lr3/s1`);
   expect(await screen.findByText("lr3/s1 has no complete checkpoint listed here.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Analyse picked (0)" })).toHaveProperty("disabled", true);
+});
+
+const BY_RULE: Mission = {
+  ...DRAFT,
+  jobs: { analysis: { recipes: [{ name: "checkpoints-by-rule", from_mission: {
+    id: SOURCE, experiments: ["cpu/seeds/000"], checkpoint: { multiple_of: 1000, latest: 2 } } }] } },
+};
+
+test("an analysis of the checkpoints a rule chooses opens in the builder with the rule kept, said in words", async () => {
+  const rule = encodeURIComponent(JSON.stringify({ multiple_of: 1000, latest: 2 }));
+  const experiments = encodeURIComponent(JSON.stringify(["cpu/seeds/000"]));
+  const bridge = renderAt(`/mission-files/new?from=${ANALYSIS}&analyse=${SOURCE}&rule=${rule}&experiments=${experiments}`, (url) => {
+    if (url.pathname === "/api/v1/mission-draft/analysis-by-rule") return json(BY_RULE);
+    if (url.pathname === `/api/v1/session-addresses/${ANALYSIS}`) return json({ path: ANALYSIS, places: [] });
+    if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
+    if (url.pathname === "/api/v1/mission-files/preview") return json({ warnings: [], experiments: [], problems: [] });
+    return undefined;
+  });
+  const analysed = await screen.findByLabelText("Checkpoints analysed");
+  expect(within(analysed).getByText(/cpu\/seeds\/000 · checkpoint by rule: a multiple of 1000, each experiment's newest 2/)).toBeTruthy();
+  const asked = bridge.sent.find((item) => item.url.pathname === "/api/v1/mission-draft/analysis-by-rule");
+  expect(asked?.body).toEqual({ session_file: ANALYSIS, mission: SOURCE, rule: { multiple_of: 1000, latest: 2 }, experiments: ["cpu/seeds/000"] });
+});
+
+test("a rule that cannot be read is said, not guessed", async () => {
+  for (const rule of ["nope", encodeURIComponent("{}"), encodeURIComponent('{"every":2}'), encodeURIComponent('{"latest":0}')]) {
+    const bridge = renderAt(`/mission-files/new?from=${ANALYSIS}&analyse=${SOURCE}&rule=${rule}`, () => undefined);
+    expect(await screen.findByText("Could not read the rule")).toBeTruthy();
+    expect(bridge.sent.some((item) => item.url.pathname === "/api/v1/mission-draft/analysis-by-rule")).toBe(false);
+    cleanup();
+  }
+});
+
+test("the checkpoints a rule matches are analysed with the rule kept, once a session file is chosen", async () => {
+  const { router } = await listedGrid();
+  expect(screen.queryByRole("button", { name: /Analyse matching/ })).toBeNull();     // only with the rule open
+  fireEvent.click(screen.getByRole("button", { name: "Pick by rule" }));
+  expect(screen.queryByRole("button", { name: /Analyse matching/ })).toBeNull();     // no rule given yet
+  const rule = screen.getByRole("group", { name: "Pick by rule" });
+  fireEvent.change(within(rule).getByLabelText("Iteration a multiple of"), { target: { value: "4" } });
+  expect(screen.getByRole("button", { name: "Analyse matching (2)" })).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByRole("combobox", { name: "Analyse with the session file" }));
+  fireEvent.click(await screen.findByRole("option", { name: ANALYSIS, hidden: true }));
+  fireEvent.click(await screen.findByRole("link", { name: "Analyse matching (2)" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
+  expect(router.state.location.search).toMatchObject({ from: ANALYSIS, analyse: SOURCE, rule: { multiple_of: 4 } });
+  expect(router.state.location.search).not.toHaveProperty("experiments");
+  expect(router.state.location.search).not.toHaveProperty("picks");
 });

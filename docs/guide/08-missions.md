@@ -398,12 +398,19 @@ by** puts the experiments sharing one setting's value side by side under
 it. Tick the checkpoints to analyse, one by one, or a whole row (every
 experiment at that iteration), column (every checkpoint of that experiment)
 or group at once; **Pick the latest of each** ticks each experiment's
-newest. Choose the analysis session file (only the repository's analysis
+newest. **Pick by rule** takes a rule instead (an iteration a multiple of
+n, from and to an iteration, only each experiment's newest few; of every
+experiment or the ones named), says how many checkpoints it matches, and
+**Pick matching** ticks them (to adjust by hand). Choose the analysis session file (only the repository's analysis
 session files are offered; one that does not load is shown with why), and
 **Analyse picked** opens the builder on a new mission file analysing
 exactly those: a recipe per set of iterations, each with its
 [`from_mission`](#analysing-another-missions-checkpoints-from_mission)
-(`checkpoint: [iterations]`). The builder shows each recipe's `from_mission`
+(`checkpoint: [iterations]`). With the rule open, **Analyse matching**
+opens it on a new mission file that keeps the rule instead (one recipe,
+`checkpoint: {multiple_of: ...}`, see
+[the rule](../reference/mission-files.md#from_mission)): launching that
+file again later analyses the checkpoints that match then. The builder shows each recipe's `from_mission`
 and, for each experiment it would launch, the checkpoint it analyses. It
 is previewed for the host the training launch ran on (where
 its checkpoints are; it says so when your hosts file no longer lists that

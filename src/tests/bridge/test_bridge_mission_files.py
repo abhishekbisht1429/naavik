@@ -269,3 +269,38 @@ def test_a_project_file_not_committed_is_missing_from_the_commit_and_in_the_snap
     assert "does not exist at" in problem and "it is on disk, but not in that commit" in problem
     snapshot = api.post("/api/v1/mission-files/preview", json={**draft, "code_from": "working_tree"}).json()
     assert snapshot["problems"] == [] and snapshot["experiments"]
+
+
+def test_checkpoints_chosen_by_a_rule_make_an_analysis_draft_that_keeps_it(bridge, monkeypatch, tmp_path):
+    import yaml
+
+    api, root = bridge
+    mission, checkpoint_dir = checkpointed_mission(root, monkeypatch, tmp_path)
+    (root / ANALYSIS_FILE).write_text(yaml.safe_dump({"sessions": [{
+        "session_type": "analysis",
+        "session_config": {"rng_seed": 0, "sessions_dir": "./runs", "max_iterations": 1, "device": "cpu",
+                           "components_package": "my_project.components"},
+        "trained_model": {"model_checkpoint_path": "unset"}}]}))
+    commit(root, "analysis session")
+    drafted = api.post("/api/v1/mission-draft/analysis-by-rule",
+                       json={"session_file": ANALYSIS_FILE, "mission": mission, "rule": {"multiple_of": 2}})
+    assert drafted.status_code == 200, drafted.text
+    draft = drafted.json()
+    ((job, spec),) = draft["jobs"].items()
+    assert spec["recipes"] == [{"name": "checkpoints-by-rule", "from_mission": {
+        "id": mission, "checkpoint": {"multiple_of": 2}}}]
+    body = api.post("/api/v1/mission-files/preview",
+                    json={"path": "missions/eval.yaml", "mission": draft, "host": "cluster"}).json()
+    assert [problem["kind"] for problem in body["problems"]] == ["launch_only"], body["problems"]
+    ((experiment),) = body["experiments"]
+    assert (experiment["source"]["experiment"], experiment["source"]["iteration"],
+            experiment["source"]["checkpoint"]) == ("cpu/seeds/000", 4, str(checkpoint_dir))
+
+    draft["jobs"][job]["recipes"][0]["from_mission"]["checkpoint"] = {"multiple_of": 3}
+    body = api.post("/api/v1/mission-files/preview",
+                    json={"path": "missions/eval.yaml", "mission": draft, "host": "cluster"}).json()
+    assert any("the rule matches" in problem["message"] for problem in body["problems"]), body["problems"]
+    for rule in ({}, {"latest": 0}, {"every": 2}):
+        refused = api.post("/api/v1/mission-draft/analysis-by-rule",
+                           json={"session_file": ANALYSIS_FILE, "mission": mission, "rule": rule})
+        assert refused.status_code in (400, 422), refused.text

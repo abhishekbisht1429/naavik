@@ -72,6 +72,7 @@ from naavik.launcher.config.names import mission_file_from_earlier
 from naavik.launcher.config.schema import (
     WHOLE_POOL,
     CodeSource,
+    CheckpointRule,
     CodeToRun,
     DatasetDownload,
     DatasetPreparation,
@@ -1331,6 +1332,16 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
                 at=Location(path=("jobs", group.name, "recipes", Item(recipe_index, experiment.name),
                                   "from_mission", "checkpoint"), file_in_text=False))
             continue
+        if at_start and isinstance(origin.checkpoint, CheckpointRule):
+            problems.add(
+                f"{where}.checkpoint: {origin.id} is a mission this one runs after (`after`), so which "
+                "of its checkpoints the rule matches is not known now, and a rule makes one experiment "
+                "per checkpoint it matches; choose `latest` or a list of iterations, or launch this "
+                "analysis once it has ended",
+                kind=ProblemKind.CONFLICT,
+                at=Location(path=("jobs", group.name, "recipes", Item(recipe_index, experiment.name),
+                                  "from_mission", "checkpoint"), file_in_text=False))
+            continue
         if origin.id not in missions:
             missions[origin.id] = found = checkpoint_facts(origin.id)
             for problem in found.problems:
@@ -1350,6 +1361,7 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
                     or any(fnmatch.fnmatchcase(name, p) for p in origin.experiments)]
         picked, left_out = [], []
         listed = origin.checkpoint if isinstance(origin.checkpoint, tuple) else None
+        rule = origin.checkpoint if isinstance(origin.checkpoint, CheckpointRule) else None
         if at_start:
             if source.mission_dir is None:
                 problems.add(f"{where}.id: {origin.id} is not read on the host this mission runs on "
@@ -1379,6 +1391,13 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
                                           "from_mission", "checkpoint"), file_in_text=False))
                     continue
                 chosen_here = [at[iteration] for iteration in listed]
+            elif rule is not None:
+                # One checkpoint per iteration, as a listed one is taken.
+                at = {checkpoint.iteration: checkpoint for checkpoint in checkpoints}
+                chosen_here = [at[iteration] for iteration in rule.iterations(at)]
+                if not chosen_here:
+                    left_out.append(name)
+                    continue
             elif not checkpoints:
                 left_out.append(name)
                 continue
@@ -1386,12 +1405,13 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
                 chosen_here = checkpoints[-1:] if origin.checkpoint == "latest" else checkpoints
             for checkpoint in chosen_here:
                 picked.append((name, checkpoint, tuple(source.variants.get(name, ()))))
+        matching = " the rule matches" if rule is not None else ""
         if left_out:
             notes.append(f"{group.name}/{experiment.name}: {', '.join(left_out)} of {origin.id} "
-                         "has no complete checkpoint; left out")
+                         f"has no complete checkpoint{matching}; left out")
         if selected and not picked and listed is None:     # listed: each missing one said above
             problems.add(f"{where}: no experiment of {origin.id} it chooses has a complete "
-                         "checkpoint, so it makes no experiment")
+                         f"checkpoint{matching}, so it makes no experiment")
         chosen[(group.name, experiment.name)] = picked
     return chosen
 

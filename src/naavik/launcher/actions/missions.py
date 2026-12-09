@@ -273,6 +273,35 @@ def analysis_draft(session_file: Path, mission: str, picks: Mapping[str, Sequenc
     return draft
 
 
+#: The recipe of an analysis drafted from a rule (`analysis_by_rule_draft`).
+BY_RULE_RECIPE = "checkpoints-by-rule"
+
+
+def analysis_by_rule_draft(session_file: Path, mission: str, rule: Mapping,
+                           experiments: Sequence[str] = ()) -> dict:
+    """A mission file's mapping that analyses, with the analysis session
+    file `session_file`, the checkpoints of `mission` that `rule` (a
+    `from_mission.checkpoint` rule: `schema.CheckpointRule`) chooses, of the
+    experiments named (none: every one): `mission_draft`'s job with one
+    recipe whose `from_mission` keeps the rule, so the checkpoints it matches
+    are chosen each time it is compiled. Refused (HpcError) for a mission ID
+    or rule a mission file would refuse."""
+    from naavik.launcher.config.schema import parse_checkpoint_rule
+    from naavik.launcher.names import check_mission_id
+
+    if problem := check_mission_id(mission, "mission"):
+        raise HpcError(problem)
+    checked = parse_checkpoint_rule(rule)
+    if not all(isinstance(name, str) and name for name in experiments) or len(set(experiments)) != len(experiments):
+        raise HpcError(f"the experiments must be distinct names; got {list(experiments)!r}")
+    draft = mission_draft(session_file)
+    (job,) = draft["jobs"].values()
+    origin = {"id": mission, **({"experiments": list(experiments)} if experiments else {}),
+              "checkpoint": checked.as_json()}
+    job["recipes"] = [{"name": BY_RULE_RECIPE, "from_mission": origin}]
+    return draft
+
+
 def analysis_after_draft(session_file: Path, mission: str) -> dict:
     """A mission file's mapping that analyses `mission` when it ends: run
     `after` it, one recipe taking each of its experiments' newest checkpoint

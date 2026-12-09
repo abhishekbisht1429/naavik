@@ -550,3 +550,69 @@ def test_the_checkpoints_of_a_mission_it_runs_after_are_chosen_when_each_task_st
     assert [task.source["experiment"] for task in tasks] == list(FOUND)
     assert all(task.source["checkpoint"] is None and task.source["chosen_at_start"] == {"mission_dir": f"/m/{SOURCE}"}
                for task in tasks)
+
+
+# A rule: `checkpoint: {multiple_of, at_least, at_most, latest}` ---------------------------------
+
+
+def rule_tasks(tmp_path, rule, **origin):
+    manifest = mission()
+    manifest["jobs"]["eval"]["recipes"][0]["from_mission"].update(checkpoint=rule, **origin)
+    compiled = compile_with(tmp_path, manifest)
+    return [(task.source["experiment"], task.source["iteration"]) for task in compiled.plan.tasks], compiled.plan.notes
+
+
+def test_a_rule_takes_each_experiments_checkpoints_it_matches(tmp_path):
+    tasks, notes = rule_tasks(tmp_path, {"multiple_of": 2000})
+    assert tasks == [("short/base/000", 2000)]
+    assert any("short/base/001, short/base/002, long/full/000 of " in note
+               and "has no complete checkpoint the rule matches; left out" in note for note in notes)
+
+
+def test_a_rules_range_and_latest_keep_each_experiments_newest_within_it(tmp_path):
+    tasks, _ = rule_tasks(tmp_path / "a", {"at_most": 4000, "latest": 1})
+    assert tasks == [("short/base/000", 2000), ("short/base/001", 1000)]
+    tasks, _ = rule_tasks(tmp_path / "b", {"at_least": 1000}, experiments=["short/*"])
+    assert tasks == [("short/base/000", 1000), ("short/base/000", 2000), ("short/base/001", 1000)]
+
+
+def test_a_rule_matching_no_checkpoint_of_any_experiment_is_a_problem(tmp_path):
+    with pytest.raises(PlanError, match="has a complete checkpoint the rule matches, so it makes no experiment"):
+        rule_tasks(tmp_path, {"at_least": 9000})
+
+
+def test_a_rule_is_kept_as_written_in_the_mission_file():
+    manifest = mission()
+    manifest["jobs"]["eval"]["recipes"][0]["from_mission"]["checkpoint"] = {"latest": 2, "multiple_of": 500}
+    (job,) = parse_mission_file(manifest, "m.yaml").groups
+    assert job.experiments[0].from_mission.as_json()["checkpoint"] == {"multiple_of": 500, "latest": 2}
+
+
+@pytest.mark.parametrize("rule, message", [
+    ({}, r"from_mission.checkpoint as a rule gives one of multiple_of, at_least, at_most, latest at least"),
+    ({"multiple_of": None}, r"from_mission.checkpoint as a rule gives one of multiple_of"),
+    ({"multiple_of": 0}, r"from_mission.checkpoint.multiple_of must be an integer >= 1; got 0"),
+    ({"latest": True}, r"from_mission.checkpoint.latest must be an integer >= 1; got True"),
+    ({"at_least": -1}, r"from_mission.checkpoint.at_least must be an integer >= 0; got -1"),
+    ({"at_most": 1.5}, r"from_mission.checkpoint.at_most must be an integer >= 0; got 1.5"),
+    ({"at_least": 5, "at_most": 1}, r"from_mission.checkpoint: at_least 5 is more than at_most 1"),
+    ({"every": 5}, r"from_mission.checkpoint: unknown field 'every'"),
+])
+def test_a_rule_is_read_strictly(rule, message):
+    manifest = mission()
+    manifest["jobs"]["eval"]["recipes"][0]["from_mission"]["checkpoint"] = rule
+    with pytest.raises(PlanError, match=message):
+        parse_mission_file(manifest, "m.yaml")
+
+
+def test_a_rule_over_a_mission_it_runs_after_is_refused(tmp_path):
+    from naavik.launcher.errors import ProblemKind
+
+    manifest = dict(mission(), after=[SOURCE])
+    manifest["jobs"]["eval"]["recipes"][0]["from_mission"]["checkpoint"] = {"multiple_of": 1000}
+    found = SourceMission({name: () for name in FOUND}, [], "on cluster", {}, f"/m/{SOURCE}")
+    with pytest.raises(PlanError) as refused:
+        compile_with(tmp_path, manifest, lambda mission_id: found)
+    (problem,) = [item for item in refused.value.located if "rule" in item.message]
+    assert "runs after" in problem.message and problem.kind is ProblemKind.CONFLICT
+    assert problem.location.path[-2:] == ("from_mission", "checkpoint")
