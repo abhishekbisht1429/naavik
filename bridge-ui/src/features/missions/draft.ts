@@ -238,6 +238,35 @@ export function ruleProblem(rule: CheckpointRule): string | null {
   return null;
 }
 
+/** `value` as a rule, or null when it is not one (a part it does not know,
+ * or `ruleProblem`). */
+export function ruleOrNull(value: unknown): CheckpointRule | null {
+  if (!isRecord(value) || Object.keys(value).some((key) => !(RULE_PARTS as readonly string[]).includes(key))) return null;
+  const rule = value as CheckpointRule;
+  return ruleProblem(rule) === null ? rule : null;
+}
+
+/** A rule in words: "a multiple of 1000, from 2000, to 5000, each experiment's newest 3". */
+export function ruleText(rule: CheckpointRule): string {
+  return [
+    rule.multiple_of !== undefined && `a multiple of ${rule.multiple_of}`,
+    rule.at_least !== undefined && `from ${rule.at_least}`,
+    rule.at_most !== undefined && `to ${rule.at_most}`,
+    rule.latest !== undefined && `each experiment's newest ${rule.latest}`,
+  ].filter(Boolean).join(", ");
+}
+
+/** A `from_mission.checkpoint` as the file says it, in words: latest, all,
+ * the iterations listed, or a rule. */
+export function checkpointText(checkpoint: unknown): string {
+  if (Array.isArray(checkpoint)) return checkpoint.join(", ");
+  if (isRecord(checkpoint)) {
+    const rule = ruleOrNull(checkpoint);
+    return rule ? `by rule: ${ruleText(rule)}` : JSON.stringify(checkpoint);
+  }
+  return String(checkpoint ?? "latest");
+}
+
 /** Whether `iteration` passes the rule's filters (`latest` is not a filter:
  * it keeps the newest of those that pass). */
 export function ruleAdmits(rule: CheckpointRule, iteration: number): boolean {

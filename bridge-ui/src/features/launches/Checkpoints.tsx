@@ -18,7 +18,7 @@ import { Loading } from "../../ui/Loading";
 import { markOf, toggledMark, type ExperimentRef } from "../sessionData/compare";
 import { AnalyseCheckpoints } from "./AnalyseCheckpoints";
 import { AnalysisResults, ResultValue, type ShownResults } from "./AnalysisResults";
-import { PickByRule } from "./PickByRule";
+import { PickByRule, useRuleMatches } from "./PickByRule";
 import type { CheckpointRule } from "../missions/draft";
 import {
   checkpointGrid,
@@ -213,6 +213,7 @@ function Listing({ listed, host, analyseExperiment }: { listed: Listed; host: st
   const [rule, setRule] = useState<CheckpointRule>({});
   const [ruleExperiments, setRuleExperiments] = useState<string[]>([]);
   const picks = useMemo(() => picksOf(picked), [picked]);
+  const matched = useRuleMatches(listed, rule, ruleExperiments);
   const total = listed.experiments.reduce((count, item) => count + item.checkpoints.length, 0);
   return (
     <Stack gap="xs">
@@ -231,7 +232,7 @@ function Listing({ listed, host, analyseExperiment }: { listed: Listed; host: st
         )}
       </AnalysisResults>
       {ruleShown && (
-        <PickByRule listed={listed} rule={rule} experiments={ruleExperiments} onRule={setRule}
+        <PickByRule listed={listed} rule={rule} experiments={ruleExperiments} matched={matched} onRule={setRule}
           onExperiments={setRuleExperiments} onPick={setPicked} />
       )}
       <Group align="end">
@@ -244,7 +245,9 @@ function Listing({ listed, host, analyseExperiment }: { listed: Listed; host: st
         <Button size="xs" variant="subtle" onClick={() => setPicked(new Set())} disabled={picked.size === 0}>
           Clear picks
         </Button>
-        <AnalyseCheckpoints mission={listed.mission} picks={picks} host={host} offerWhenItEnds />
+        <AnalyseCheckpoints mission={listed.mission} picks={picks} host={host} offerWhenItEnds
+          matching={ruleShown && matched.problem === null
+            ? { rule, experiments: ruleExperiments, count: matched.matches.size } : undefined} />
       </Group>
     </Stack>
   );

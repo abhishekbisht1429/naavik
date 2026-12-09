@@ -123,3 +123,26 @@ def test_an_analysis_draft_has_a_recipe_per_set_of_picked_iterations(tmp_path):
                                        (SOURCE, {"a": [1.5]}, "whole numbers")):
         with pytest.raises(HpcError, match=message):
             analysis_draft(root / "configs/model/base.yaml", mission_id, picks)
+
+
+def test_an_analysis_draft_by_rule_keeps_the_rule_in_one_recipe(tmp_path):
+    from tests.launcher.test_from_mission import SOURCE
+    from tests.launcher.test_launch_session import project
+    from naavik.launcher.actions.missions import analysis_by_rule_draft
+    from naavik.launcher.errors import HpcError
+
+    root = project(tmp_path)
+    session = root / "configs/model/base.yaml"
+    draft = analysis_by_rule_draft(session, SOURCE, {"multiple_of": 1000, "latest": 3}, ["cpu/seeds/000"])
+    (job,) = draft["jobs"].values()
+    assert job["recipes"] == [{"name": "checkpoints-by-rule", "from_mission": {
+        "id": SOURCE, "experiments": ["cpu/seeds/000"], "checkpoint": {"multiple_of": 1000, "latest": 3}}}]
+    (job,) = analysis_by_rule_draft(session, SOURCE, {"at_least": 0})["jobs"].values()
+    assert job["recipes"][0]["from_mission"] == {"id": SOURCE, "checkpoint": {"at_least": 0}}   # every experiment
+    for mission_id, rule, experiments, message in (
+            ("arch", {"latest": 1}, (), "must be a launch's ID"),
+            (SOURCE, {}, (), "gives one of multiple_of"),
+            (SOURCE, {"multiple_of": 0}, (), "multiple_of must be an integer >= 1"),
+            (SOURCE, {"latest": 1}, ("a", "a"), "the experiments must be distinct names")):
+        with pytest.raises(HpcError, match=message):
+            analysis_by_rule_draft(session, mission_id, rule, experiments)

@@ -781,12 +781,47 @@ class Resources:
 
 
 #: `from_mission.checkpoint`: each source experiment's newest complete
-#: checkpoint, or every complete one (or a list of iterations: those).
+#: checkpoint, or every complete one (or a list of iterations: those; or a
+#: rule, `CheckpointRule`: those it chooses).
 CHECKPOINT_CHOICES = ("latest", "all")
 #: `from_mission.into` when not given: where an analysis session loads a
 #: trained model from (`components/builtin/model.py`).
 DEFAULT_CHECKPOINT_INTO = {"component": "trained_model", "path": "model_checkpoint_path"}
 FROM_MISSION_KEYS = frozenset({"id", "experiments", "checkpoint", "into"})
+#: The parts of a `from_mission.checkpoint` rule (`CheckpointRule`), in the
+#: order they apply.
+CHECKPOINT_RULE_PARTS = ("multiple_of", "at_least", "at_most", "latest")
+
+
+@dataclass(frozen=True)
+class CheckpointRule:
+    """`from_mission.checkpoint` as a rule: of each chosen experiment's
+    complete checkpoints, those whose iteration is a multiple of
+    `multiple_of` and within [`at_least`, `at_most`], then only its newest
+    `latest` of them. Each part is optional (None: not asked); a rule gives
+    one at least."""
+
+    multiple_of: int | None = None
+    at_least: int | None = None
+    at_most: int | None = None
+    latest: int | None = None
+
+    def admits(self, iteration: int) -> bool:
+        """Whether `iteration` passes the filters (`latest` is not one: it
+        keeps the newest of those that pass)."""
+        return ((self.multiple_of is None or iteration % self.multiple_of == 0)
+                and (self.at_least is None or iteration >= self.at_least)
+                and (self.at_most is None or iteration <= self.at_most))
+
+    def iterations(self, iterations) -> tuple[int, ...]:
+        """The iterations it chooses of an experiment's checkpoint
+        `iterations`: each distinct one it admits, increasing, then only the
+        newest `latest`."""
+        admitted = sorted({iteration for iteration in iterations if self.admits(iteration)})
+        return tuple(admitted if self.latest is None else admitted[-self.latest:])
+
+    def as_json(self) -> dict:
+        return {part: getattr(self, part) for part in CHECKPOINT_RULE_PARTS if getattr(self, part) is not None}
 
 
 @dataclass(frozen=True)
@@ -797,14 +832,19 @@ class FromMission:
     id: str
     #: Globs over the source's experiment names; () = all of them.
     experiments: tuple[str, ...]
-    #: latest | all, or the iterations to take (each chosen experiment's
-    #: complete checkpoint at each, in increasing order).
-    checkpoint: str | tuple[int, ...]
+    #: latest | all, the iterations to take (each chosen experiment's
+    #: complete checkpoint at each, in increasing order), or a rule choosing
+    #: among each one's checkpoints.
+    checkpoint: str | tuple[int, ...] | CheckpointRule
     #: Raw address {component?, path} the checkpoint's path is written at.
     into: dict
 
     def as_json(self) -> dict:
-        checkpoint = list(self.checkpoint) if isinstance(self.checkpoint, tuple) else self.checkpoint
+        checkpoint = self.checkpoint
+        if isinstance(checkpoint, tuple):
+            checkpoint = list(checkpoint)
+        elif isinstance(checkpoint, CheckpointRule):
+            checkpoint = checkpoint.as_json()
         return {"id": self.id, "experiments": list(self.experiments),
                 "checkpoint": checkpoint, "into": dict(self.into)}
 
@@ -1520,6 +1560,37 @@ def _iterations(raw: list, where, problems) -> tuple[int, ...] | None:
     return tuple(sorted(raw))
 
 
+def _checkpoint_rule(raw: Mapping, where, problems) -> CheckpointRule | None:
+    """`from_mission.checkpoint` as a rule: whole numbers, `multiple_of` and
+    `latest` at least 1, `at_least` and `at_most` at least 0 and in order,
+    one part at least."""
+    before = len(problems)
+    reader = _Reader(raw, where, problems, frozenset(CHECKPOINT_RULE_PARTS))
+    parts = {part: reader.positive_int(part, minimum=0 if part.startswith("at_") else 1)
+             for part in CHECKPOINT_RULE_PARTS}
+    at = where if isinstance(where, Location) else None
+    # A part given as null reads as not given: a rule of nulls would choose every checkpoint.
+    if all(value is None for value in parts.values()):
+        problems.add(f"{where} as a rule gives one of {', '.join(CHECKPOINT_RULE_PARTS)} at least "
+                     "(such as {multiple_of: 1000})", kind=_INVALID, at=at)
+    elif parts["at_least"] is not None and parts["at_most"] is not None and parts["at_least"] > parts["at_most"]:
+        problems.add(f"{where}: at_least {parts['at_least']} is more than at_most {parts['at_most']}, "
+                     "so no checkpoint could match", kind=_INVALID, at=at)
+    return None if len(problems) != before else CheckpointRule(**parts)
+
+
+def parse_checkpoint_rule(raw: Any, where: str = "from_mission.checkpoint") -> CheckpointRule:
+    """`raw` read as a `from_mission.checkpoint` rule, exactly as a mission
+    file's is; PlanError naming every problem with it."""
+    problems = Problems()
+    rule = _checkpoint_rule(raw, where, problems) if isinstance(raw, Mapping) else None
+    if not isinstance(raw, Mapping):
+        problems.add(f"{where} as a rule must map some of {', '.join(CHECKPOINT_RULE_PARTS)} "
+                     "to whole numbers", kind=_INVALID)
+    problems.raise_if_any()
+    return rule
+
+
 def _parse_from_mission(raw, where, problems) -> FromMission | None:
     """A recipe's `from_mission` (its checkpoints are listed when compiling)."""
     from naavik.launcher.names import check_mission_id
@@ -1541,6 +1612,8 @@ def _parse_from_mission(raw, where, problems) -> FromMission | None:
         problems.add(f"{where}.experiments names an experiment or glob twice")
     if isinstance(reader.get("checkpoint", "latest"), list):
         checkpoint = _iterations(reader.get("checkpoint"), _child(where, "checkpoint"), problems)
+    elif isinstance(reader.get("checkpoint"), Mapping):
+        checkpoint = _checkpoint_rule(reader.get("checkpoint"), _child(where, "checkpoint"), problems)
     else:
         checkpoint = reader.choice("checkpoint", CHECKPOINT_CHOICES, "latest")
     into = reader.get("into", DEFAULT_CHECKPOINT_INTO)

@@ -32,6 +32,8 @@ import {
   addressOfRow,
   afterOf,
   baseFileOf,
+  type CheckpointRule,
+  checkpointText,
   jobsOf,
   launchOnly,
   type Mission,
@@ -489,11 +491,16 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
 }
 
 /** A new mission file that starts as the session file `from` runs alone,
- * or (`analyse`, `picks`) analyses those checkpoints of that mission. */
-export function NewMissionFilePage({ from, analyse, picks, afterIt, host }: {
-  from: string; analyse?: string; picks?: Picks | null; afterIt?: boolean; host?: string;
+ * or (`analyse`, `picks`) analyses those checkpoints of that mission, or
+ * (`analyse`, `rule`, `experiments`) those a rule chooses, the rule kept. */
+export function NewMissionFilePage({ from, analyse, picks, rule, experiments, afterIt, host }: {
+  from: string; analyse?: string; picks?: Picks | null; rule?: CheckpointRule | null; experiments?: string[];
+  afterIt?: boolean; host?: string;
 }) {
   if (analyse !== undefined && afterIt) return <NewAnalysisAfterPage from={from} mission={analyse} host={host ?? null} />;
+  if (analyse !== undefined && rule !== undefined) {
+    return <NewAnalysisByRulePage from={from} mission={analyse} rule={rule} experiments={experiments ?? []} host={host ?? null} />;
+  }
   if (analyse !== undefined) return <NewAnalysisPage from={from} mission={analyse} picks={picks ?? null} host={host ?? null} />;
   return <NewDraftPage from={from} />;
 }
@@ -538,6 +545,25 @@ function NewAnalysisAfterPage({ from, mission, host }: { from: string; mission: 
   );
 }
 
+/** A new analysis of the checkpoints of `mission` that `rule` chooses (of
+ * `experiments`; none: every one), the rule kept in its `from_mission`. */
+function NewAnalysisByRulePage({ from, mission, rule, experiments, host }: {
+  from: string; mission: string; rule: CheckpointRule | null; experiments: string[]; host: string | null;
+}) {
+  const draft = useDomainPost("/api/v1/mission-draft/analysis-by-rule",
+    rule ? { session_file: from, mission, rule: { ...rule }, experiments } : null);
+  if (!rule) {
+    return (
+      <Alert color="red" title="Could not read the rule">
+        Give the rule again on the mission's page.
+      </Alert>
+    );
+  }
+  return (
+    <Loading query={draft}>{(data) => <NewFileBuilder initial={data} from={from} suggestedHost={host} />}</Loading>
+  );
+}
+
 function NewAnalysisPage({ from, mission, picks, host }: { from: string; mission: string; picks: Picks | null; host: string | null }) {
   const draft = useDomainPost("/api/v1/mission-draft/analysis", picks ? { session_file: from, mission, picks } : null);
   if (!picks) {
@@ -574,7 +600,7 @@ function FromMission({ origin, runsAfter, onRunsAfter, onRemove }: {
       </AnchorLink>
       <Text size="xs">
         {Array.isArray(experiments) && experiments.length ? experiments.join(", ") : "every experiment"} · checkpoint{" "}
-        {Array.isArray(checkpoint) ? checkpoint.join(", ") : String(checkpoint ?? "latest")}
+        {checkpointText(checkpoint)}
         {into ? ` · into ${addressLabel(into as MissionAddress)}` : ""}
         {after ? " · chosen when each task starts" : ""}
       </Text>

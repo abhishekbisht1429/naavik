@@ -39,9 +39,11 @@ export function useRuleMatches(listed: Listed, rule: CheckpointRule, experiments
   return { matches, problem, said };
 }
 
-export function PickByRule({ listed, rule, experiments, onRule, onExperiments, onPick }: {
+export function PickByRule({ listed, rule, experiments, matched, onRule, onExperiments, onPick }: {
   listed: Listed;
   rule: CheckpointRule;
+  /** What the rule matches (`useRuleMatches`). */
+  matched: ReturnType<typeof useRuleMatches>;
   /** The experiments it chooses from; none: every one. */
   experiments: string[];
   onRule: (next: CheckpointRule) => void;
@@ -49,7 +51,7 @@ export function PickByRule({ listed, rule, experiments, onRule, onExperiments, o
   /** The checkpoints it matches, to become the picks. */
   onPick: (picked: Set<string>) => void;
 }) {
-  const { matches, said } = useRuleMatches(listed, rule, experiments);
+  const { matches, said } = matched;
   const set = (part: (typeof RULE_PARTS)[number]) => (value: string | number) => {
     const next = { ...rule };
     if (typeof value === "number") next[part] = value;
