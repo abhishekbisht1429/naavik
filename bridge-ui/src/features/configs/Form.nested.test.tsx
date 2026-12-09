@@ -42,6 +42,13 @@ test("a missing nested object opens as named fields", () => {
   expect(onOverride).toHaveBeenCalledWith({ path: "optimizer.optimizer", value_yaml: "{}" });
 });
 
+test("a required nested object not set yet says it is required", () => {
+  show(mapping());
+  const add = screen.getByRole("button", { name: "Add fields for optimizer.optimizer" });
+  const said = add.getAttribute("aria-describedby");
+  expect(said && document.getElementById(said)?.textContent).toBe("required");
+});
+
 test("a required field inside a nested object can be entered by name", () => {
   const onOverride = show(mapping([["optimizer", mapping()]]));
   const name = screen.getByRole("textbox", { name: "optimizer.optimizer.name" });
