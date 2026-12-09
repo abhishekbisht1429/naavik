@@ -17,7 +17,7 @@ from naavik.components import Step, step
 from naavik.components.builtin import Compute, EMAUpdate, TrainedModel
 from naavik.components.builtin.self_supervised.schedules import Schedule
 from naavik.components.catalog import component_entry
-from naavik.components.json_schema import Minimum
+from naavik.components.json_schema import ChoosesClass, Minimum
 
 
 def test_a_builtin_refuses_a_value_only_its_annotation_rules_out():
@@ -341,6 +341,16 @@ def test_a_union_with_an_untyped_option_is_untyped():
         value: Any | int = 0
 
     assert json_schema(Partly)["properties"]["value"] == {"x-naavik-untyped": True, "default": 0}
+
+
+def test_a_class_choice_offers_the_names_it_takes():
+    @dataclass
+    class Picks:
+        name: Annotated[str, ChoosesClass(["Adam", "SGD"])] = "Adam"
+
+    assert json_schema(Picks)["properties"]["name"] == {"type": "string", "enum": ["Adam", "SGD"], "default": "Adam"}
+    with pytest.raises(TypeError, match="ChoosesClass takes the class names"):
+        ChoosesClass([])
 
 
 def test_an_item_key_names_the_items_of_a_list():

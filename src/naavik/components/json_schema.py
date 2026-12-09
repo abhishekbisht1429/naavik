@@ -136,6 +136,29 @@ class ChoosesCode(SchemaMarker):
         return "ChoosesCode()"
 
 
+class ChoosesClass(SchemaMarker):
+    """`Annotated[str, ChoosesClass(names)]`: the string names one of these
+    classes (an optimizer in `torch.optim`, say), the set the code that
+    resolves the name accepts. Exported as `enum`, so an editor offers
+    exactly them; a name outside them is refused where the class is
+    resolved, which names the key and the classes there are."""
+
+    def __init__(self, names) -> None:
+        names = tuple(names)
+        if not names or not all(isinstance(name, str) and name for name in names):
+            raise TypeError(f"ChoosesClass takes the class names; got {names!r}")
+        self.names = names
+
+    def keywords(self) -> dict[str, Any]:
+        return {"enum": list(self.names)}
+
+    def problem(self, value: Any) -> str | None:
+        return None
+
+    def __repr__(self) -> str:
+        return f"ChoosesClass({self.names!r})"
+
+
 #: The key that names each item of a list of mappings.
 ITEM_KEY_KEYWORD = "x-naavik-item-key"
 

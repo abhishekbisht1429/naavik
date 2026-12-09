@@ -18,8 +18,8 @@ test("the optimizer's schedule is filled in as fields and items, on the canvas a
   await card.getByRole("button", { name: "Add an item to optimizer.lr_scheduler.stages" }).click();
   const stage = card.getByRole("group", { name: "optimizer.lr_scheduler.stages.0" });
   const name = stage.getByLabel("optimizer.lr_scheduler.stages.0.name", { exact: true });
-  await name.fill("LinearLR");
-  await name.press("Enter");
+  await name.fill("Linear");   // a class name field offers the classes there are, filtered as one types
+  await page.getByRole("option", { name: "LinearLR", exact: true }).click();
   await expect(stage.getByLabel("optimizer.lr_scheduler.stages.0.name", { exact: true })).toHaveValue("LinearLR", { timeout: 15_000 });
   // Auto-saved (each edit is its own save: the stage, then its name), then read back from the file.
   await expect(page.getByRole("button", { name: "No changes" })).toBeVisible({ timeout: 15_000 });
@@ -41,12 +41,12 @@ test("the optimizer's schedule is filled in as fields and items, on the canvas a
   await dialog.getByRole("button", { name: "Add fields for optimizer.optimizer" }).click();
   const optimizerName = dialog.getByLabel("optimizer.optimizer.name", { exact: true });
   await optimizerName.fill("AdamW");
-  await optimizerName.press("Enter");
+  await page.getByRole("option", { name: "AdamW", exact: true }).click();
   await dialog.getByRole("button", { name: "Add fields for optimizer.lr_scheduler" }).click();
   await dialog.getByRole("button", { name: "Add an item to optimizer.lr_scheduler.stages" }).click();
   const newStage = dialog.getByLabel("optimizer.lr_scheduler.stages.0.name", { exact: true });
-  await newStage.fill("LinearLR");
-  await newStage.press("Enter");
+  await newStage.fill("Linear");
+  await page.getByRole("option", { name: "LinearLR", exact: true }).click();
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog.getByText(/^Saved to /)).toBeVisible({ timeout: 15_000 });
 });

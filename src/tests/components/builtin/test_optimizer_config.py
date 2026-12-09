@@ -120,3 +120,53 @@ def test_the_settings_are_what_the_resource_keeps():
     assert settings == OptimizerResource(config)._settings
     assert (settings.accumulate_steps, settings.precision) == (2, "bf16")
     assert settings.optimizer_spec == {"name": "SGD", "kwargs": {"lr": 0.5, "momentum": 0.9}}
+
+
+# The classes a config may name ---------------------------------------------------------------------
+
+
+def offered():
+    """The optimizer and schedule classes the optimizer's schema offers."""
+    from naavik.components.catalog import component_entry
+
+    properties = component_entry("optimizer").config_schema["properties"]
+    stage = properties["lr_scheduler"]["anyOf"][0]["properties"]["stages"]["items"]
+    return properties["optimizer"]["properties"]["name"]["enum"], stage["properties"]["name"]["enum"]
+
+
+def test_the_schema_offers_the_optimizers_and_schedules_a_config_can_use():
+    optimizers, schedules = offered()
+    assert {"SGD", "Adam", "AdamW"} <= set(optimizers)
+    assert {"CosineAnnealingLR", "LinearLR", "ReduceLROnPlateau"} <= set(schedules)
+    # Not offered: the base classes, an optimizer whose step needs a closure, the schedules a config cannot build.
+    assert not {"Optimizer", "LBFGS"} & set(optimizers)
+    assert not {"LRScheduler", "SequentialLR", "ChainedScheduler", "LambdaLR", "MultiplicativeLR"} & set(schedules)
+
+
+def test_every_offered_class_is_one_the_check_takes():
+    optimizers, schedules = offered()
+    for name in optimizers:
+        assert check_session_config({**session_with(), "optimizer": {"optimizer": {"name": name}}}).problems == [], name
+    for name in schedules:
+        found = problems(lr_scheduler={"stages": [{"name": name}]})
+        assert not any("Unknown scheduler class" in problem or "cannot be used in a config" in problem
+                       for problem in found), (name, found)
+
+
+@pytest.mark.parametrize("optimizer, message", [
+    ({"optimizer": {"name": "Adamm"}}, "Unknown optimizer class: Adamm (the optimizer classes are "),
+    ({"optimizer": {"name": "LBFGS"}},
+     "The optimizer class LBFGS cannot be used in a config: its step needs a closure re-evaluating the loss"),
+    ({"lr_scheduler": {"stages": [{"name": "LambdaLR", "kwargs": {"lr_lambda": "linear"}}]}},
+     "The scheduler class LambdaLR cannot be used in a config: its lr_lambda is a Python function"),
+    ({"lr_scheduler": {"stages": [{"name": "SequentialLR"}]}},
+     "The scheduler class SequentialLR cannot be used in a config: the stages and their milestones make one"),
+])
+def test_a_class_the_schema_does_not_offer_is_refused_saying_why(optimizer, message):
+    if "optimizer" in optimizer:
+        found = check_session_config({**session_with(), "optimizer": optimizer}).problems
+    else:
+        found = problems(**optimizer)
+    assert len(found) == 1 and message in found[0], found
+    if "Unknown" in message:
+        assert "AdamW" in found[0]

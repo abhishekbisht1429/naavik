@@ -212,6 +212,8 @@ function ScalarField({ props, path, scalar, onYaml, bare = false }: {
         size="xs"
         aria-label={address}
         description={help}
+        searchable
+        selectFirstOptionOnChange
         data={options.map((option) => option.text)}
         value={text}
         error={error}
@@ -537,7 +539,7 @@ function ItemAdder({ props, path, next, onAdd }: { props: FormProps; path: Path;
   if (choices) {
     return (
       <Select size="xs" w={220} aria-label={`Add an item to ${address}`} placeholder="+ item" value={null}
-        data={choices.map((option) => option.text)}
+        searchable selectFirstOptionOnChange data={choices.map((option) => option.text)}
         onChange={(value) => {
           const chosen = choices.find((option) => option.text === value);
           if (chosen) onAdd({ kind: "scalar", ...chosen, origin: null });
@@ -674,6 +676,7 @@ function UnsetField({ props, path, field, required, focus = false }: {
       <Stack gap={2}>
         {label}
         <Select size="xs" aria-label={address} description={help} data={choices.map((option) => option.text)} value={null}
+          searchable selectFirstOptionOnChange
           placeholder={shown} error={error} autoFocus={focus}
           onChange={(value) => {
             const chosen = choices.find((option) => option.text === value);

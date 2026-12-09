@@ -237,6 +237,7 @@ disagree. What can be checked:
 | `Any`, `dict[str, Any]` | anything there: exported as untyped |
 | `Annotated[float, Description("Learning rate.")]` | as without the marker; the schema says what the field means (`description`), which the editor shows beside it. Put it outermost (`Annotated[int | None, Description(...)]`) so it describes the field, not one alternative |
 | `Annotated[str, ChoosesCode()]`, `Annotated[list[Spec], ItemKey("name")]` | as without the marker; the schema says the string names code (`x-naavik-code`), or which key names each item (`x-naavik-item-key`, for [picking an item](../reference/mission-files.md#addresses)) |
+| `Annotated[str, ChoosesClass(names)]` | as without the marker; the schema lists the names (`enum`), so the editor offers them as a dropdown. The code that resolves the name refuses any other, naming the key and the classes there are: give it the same set it resolves from (the optimizer's `OPTIMIZER_CLASSES`, computed from the installed torch) |
 
 Rules that depend on more than one key stay in `__post_init__`. The
 built-ins are refused (`ValueError`) on a value their annotation does not

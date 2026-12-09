@@ -16,6 +16,7 @@ as its `loss` argument, so it runs after whichever step declares writing it.
 
 from __future__ import annotations
 
+import inspect
 import math
 from abc import abstractmethod
 from bisect import bisect_right
@@ -48,7 +49,7 @@ from naavik.components.builtin.parameter_patterns import (
     matches_any,
     parameter_patterns,
 )
-from naavik.components.json_schema import Description, ItemKey, Minimum
+from naavik.components.json_schema import ChoosesClass, Description, ItemKey, Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -75,15 +76,67 @@ _PRECISIONS: dict[str, torch.dtype | None] = {
 Precision = Literal[tuple(_PRECISIONS)]
 
 
-class ClassSpec(TypedDict):
-    """A torch class by its name in `torch.optim` (or
-    `torch.optim.lr_scheduler`), and the keyword arguments it is built with."""
+def _classes(namespace, base: type) -> dict[str, type]:
+    """The public classes of `namespace` that extend `base` (not `base`
+    itself), by name: what the installed torch has, whatever its version."""
+    found = {name: candidate for name, candidate in vars(namespace).items()
+             if isinstance(candidate, type) and issubclass(candidate, base) and candidate is not base
+             and not name.startswith("_")}
+    return dict(sorted(found.items(), key=lambda item: item[0].casefold()))
 
-    name: Annotated[str, Description(
-        "The class, by its name in torch.optim (an optimizer) or torch.optim.lr_scheduler (a schedule "
-        "stage).")]
+
+def _step_needs_an_argument(optimizer_class: type) -> bool:
+    """Whether the optimizer's `step` needs an argument (LBFGS's: a closure
+    re-evaluating the loss), which the optimizer resource never gives."""
+    try:
+        parameters = list(inspect.signature(optimizer_class.step).parameters.values())[1:]
+    except (TypeError, ValueError):     # no introspectable signature
+        return False
+    return any(parameter.default is parameter.empty and parameter.kind not in
+               (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD) for parameter in parameters)
+
+
+_OPTIMIZERS = _classes(optim, optim.Optimizer)
+#: The optimizers of `torch.optim` a config cannot use: why each.
+_OPTIMIZERS_NOT_FROM_CONFIG = {
+    name: "its step needs a closure re-evaluating the loss, which the optimizer resource's step does not give"
+    for name, candidate in _OPTIMIZERS.items() if _step_needs_an_argument(candidate)}
+#: The schedules of `torch.optim.lr_scheduler` a config cannot build: why each.
+_SCHEDULES_NOT_FROM_CONFIG = {
+    "SequentialLR": "the stages and their milestones make one",
+    "ChainedScheduler": "it chains schedules built in code",
+    "LambdaLR": "its lr_lambda is a Python function",
+    "MultiplicativeLR": "its lr_lambda is a Python function",
+}
+#: `optimizer.optimizer.name`: the optimizers of `torch.optim` a config uses, by name.
+OPTIMIZER_CLASSES = {name: candidate for name, candidate in _OPTIMIZERS.items()
+                     if name not in _OPTIMIZERS_NOT_FROM_CONFIG}
+#: A schedule stage's `name`: the schedules of `torch.optim.lr_scheduler` a config builds, by name.
+SCHEDULE_CLASSES = {name: candidate
+                    for name, candidate in _classes(optim.lr_scheduler, optim.lr_scheduler.LRScheduler).items()
+                    if name not in _SCHEDULES_NOT_FROM_CONFIG}
+
+
+class OptimizerSpec(TypedDict):
+    """`optimizer.optimizer`: an optimizer of `torch.optim` by its name, and
+    the keyword arguments it is built with."""
+
+    name: Annotated[str, ChoosesClass(OPTIMIZER_CLASSES), Description(
+        "The optimizer, by its class name in torch.optim.")]
     kwargs: NotRequired[Annotated[dict[str, Any], Description(
-        "Its constructor arguments (not params or optimizer, which are given).")]]
+        "Its constructor arguments (not params, which the optimizer resource gives).")]]
+
+
+class ScheduleStageSpec(TypedDict):
+    """A stage of `optimizer.lr_scheduler`: a schedule of
+    `torch.optim.lr_scheduler` by its name, and the keyword arguments it is
+    built with."""
+
+    name: Annotated[str, ChoosesClass(SCHEDULE_CLASSES), Description(
+        "The schedule, by its class name in torch.optim.lr_scheduler.")]
+    kwargs: NotRequired[Annotated[dict[str, Any], Description(
+        "Its constructor arguments (not optimizer, which the optimizer resource gives); they may use "
+        "$max_iterations and $stage_iterations.")]]
 
 
 class SchedulerSpec(TypedDict):
@@ -92,7 +145,7 @@ class SchedulerSpec(TypedDict):
     iteration_context value a metric-driven schedule (`ReduceLROnPlateau`)
     steps on. Kwargs may use `$max_iterations` and `$stage_iterations`."""
 
-    stages: Annotated[list[ClassSpec], Description(
+    stages: Annotated[list[ScheduleStageSpec], Description(
         "The schedules, one per stage, each a {name, kwargs} of torch.optim.lr_scheduler; kwargs may use "
         "$max_iterations and $stage_iterations.")]
     milestones: NotRequired[Annotated[list[int], Description(
@@ -191,15 +244,18 @@ def _normalize_spec(value: Any, path: str) -> dict[str, Any]:
     return {"name": name.strip(), "kwargs": deepcopy(dict(kwargs))}
 
 
-def _resolve_class(namespace, name: str, expected_base: type, kind: str) -> type:
-    candidate = getattr(namespace, name, None)
-    if candidate is None:
-        raise ValueError(f"Unknown {kind} class: {name}")
-    if not isinstance(candidate, type) or not issubclass(candidate, expected_base):
-        raise ValueError(
-            f"{kind} class {name!r} must extend {expected_base.__name__}"
-        )
-    return candidate
+def _resolve_class(classes: Mapping[str, type], name: str, kind: str, *,
+                   not_from_config: Mapping[str, str] | None = None) -> type:
+    """The class `name` names among `classes` (`OPTIMIZER_CLASSES`,
+    `SCHEDULE_CLASSES`: what the schema offers); one a config cannot build
+    is refused saying why (`not_from_config`), any other naming the classes
+    there are."""
+    found = classes.get(name)
+    if found is not None:
+        return found
+    if not_from_config and name in not_from_config:
+        raise ValueError(f"The {kind} class {name} cannot be used in a config: {not_from_config[name]}")
+    raise ValueError(f"Unknown {kind} class: {name} (the {kind} classes are {', '.join(classes)})")
 
 
 def _resolve_placeholders(
@@ -282,8 +338,6 @@ def _check_kwargs(target: type, kwargs: Mapping, path: str, supplied: str, *,
     the optimizer resource passes itself. A signature with `**kwargs` takes
     any name, so it is not checked by name; values are left to torch (a
     `$max_iterations` placeholder gives its argument)."""
-    import inspect
-
     try:
         parameters = list(inspect.signature(target.__init__).parameters.values())[1:]
     except (TypeError, ValueError):     # no introspectable signature
@@ -315,7 +369,7 @@ class OptimizerConfig:
     (nested specs stay hand-parsed); their kwargs are checked against the
     torch class each one builds."""
 
-    optimizer: Annotated[ClassSpec, Description(
+    optimizer: Annotated[OptimizerSpec, Description(
         "The optimizer: a class in torch.optim and its constructor arguments.")]
     lr_scheduler: Annotated[SchedulerSpec | None, Description(
         "The learning-rate schedule, in stages switching at milestones; none keeps the learning rate fixed.")] = None
@@ -341,9 +395,8 @@ class OptimizerConfig:
 
     def __post_init__(self) -> None:
         optimizer_spec = _normalize_spec(self.optimizer, "optimizer.optimizer")
-        optimizer_class = _resolve_class(
-            optim, optimizer_spec["name"], optim.Optimizer, "optimizer"
-        )
+        optimizer_class = _resolve_class(OPTIMIZER_CLASSES, optimizer_spec["name"], "optimizer",
+                                         not_from_config=_OPTIMIZERS_NOT_FROM_CONFIG)
         if "params" in optimizer_spec["kwargs"]:
             raise ValueError(
                 "optimizer.optimizer.kwargs must not contain 'params'; model "
@@ -374,8 +427,8 @@ class OptimizerConfig:
         scheduler = OptimizerResource._normalize_scheduler(self.lr_scheduler)
         for index, stage in enumerate((scheduler or {}).get("stages", ())):
             _check_kwargs(
-                _resolve_class(optim.lr_scheduler, stage["name"],
-                               optim.lr_scheduler.LRScheduler, "scheduler"),
+                _resolve_class(SCHEDULE_CLASSES, stage["name"], "scheduler",
+                               not_from_config=_SCHEDULES_NOT_FROM_CONFIG),
                 stage["kwargs"], f"optimizer.lr_scheduler.stages[{index}].kwargs", "optimizer")
         # Not a field: what the resource keeps (`OptimizerResource._settings`).
         object.__setattr__(self, "settings", _OptimizerSettings(
@@ -521,12 +574,8 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
             stage = _normalize_spec(
                 stage_value, f"optimizer.lr_scheduler.stages[{index}]"
             )
-            scheduler_class = _resolve_class(
-                optim.lr_scheduler,
-                stage["name"],
-                optim.lr_scheduler.LRScheduler,
-                "scheduler",
-            )
+            scheduler_class = _resolve_class(SCHEDULE_CLASSES, stage["name"], "scheduler",
+                                             not_from_config=_SCHEDULES_NOT_FROM_CONFIG)
             metric_driven.append(_is_metric_driven(scheduler_class))
             if "optimizer" in stage["kwargs"]:
                 raise ValueError(
@@ -629,9 +678,8 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
 
     def _build_optimizer(self, wrapped_model: nn.Module) -> optim.Optimizer:
         spec = self._settings.optimizer_spec
-        optimizer_class = _resolve_class(
-            optim, spec["name"], optim.Optimizer, "optimizer",
-        )
+        optimizer_class = _resolve_class(OPTIMIZER_CLASSES, spec["name"], "optimizer",
+                                         not_from_config=_OPTIMIZERS_NOT_FROM_CONFIG)
         try:
             return optimizer_class(
                 self._parameter_groups(wrapped_model),
@@ -693,12 +741,8 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
         boundaries = [0, *milestones, total_steps]
         schedulers = []
         for index, spec in enumerate(scheduler_config["stages"]):
-            scheduler_class = _resolve_class(
-                optim.lr_scheduler,
-                spec["name"],
-                optim.lr_scheduler.LRScheduler,
-                "scheduler",
-            )
+            scheduler_class = _resolve_class(SCHEDULE_CLASSES, spec["name"], "scheduler",
+                                             not_from_config=_SCHEDULES_NOT_FROM_CONFIG)
             kwargs = _resolve_placeholders(
                 spec["kwargs"],
                 max_iterations=total_steps,
@@ -950,12 +994,8 @@ class OptimizerResource(StatefulResource, ExtendableComponent):
             )
 
         optimizer_spec = settings.optimizer_spec
-        optimizer_class = _resolve_class(
-            optim,
-            optimizer_spec["name"],
-            optim.Optimizer,
-            "optimizer",
-        )
+        optimizer_class = _resolve_class(OPTIMIZER_CLASSES, optimizer_spec["name"], "optimizer",
+                                         not_from_config=_OPTIMIZERS_NOT_FROM_CONFIG)
         try:
             validation_optimizer = optimizer_class(
                 [nn.Parameter(empty(1))],
