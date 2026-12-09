@@ -89,3 +89,18 @@ def test_what_cannot_be_presented_is_refused_with_why(api, seeds, params, messag
     assert (response.status_code, response.json()["code"]) == (422, "invalid")
     assert message in response.json()["message"]
     assert api.get(URL, params={"mission": "sweep-1"}).status_code == 422          # no quantity named
+
+
+def test_what_the_sessions_recorded_and_where_they_come_from(api, seeds):
+    quantities = api.get("/api/v1/presentation/quantities", params={"mission": "sweep-1"})
+    assert quantities.status_code == 200, quantities.text
+    assert quantities.json() == [{"name": "acc", "kind": "scalar", "sessions": 2, "recordings": 50, "first_iteration": 1,
+                                  "last_iteration": 40, "shape": None, "dtype": None, "columns": None, "view": None}]
+    provenance = api.get("/api/v1/presentation/provenance", params={"mission": "sweep-1"}).json()
+    assert [(session["launch"], session["experiment"], session["job"], session["recipe"], session["campaign"])
+            for session in provenance["sessions"]] == [("sweep-1", "g/e/000", "g", "e", None),
+                                                       ("sweep-1", "g/e/001", "g", "e", None)]
+    (campaign,) = provenance["tree"]
+    launch = campaign["children"][0]["children"][0]
+    assert (campaign["level"], campaign["sessions"], launch["level"], launch["name"]) == ("campaign", 2, "launch", "sweep-1")
+    assert api.get("/api/v1/presentation/provenance").status_code == 422           # nothing to compare

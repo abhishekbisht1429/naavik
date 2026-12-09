@@ -50,6 +50,27 @@ data_recorder:
 A resumed run records the iterations after its checkpoint again. At each
 iteration the value recorded last is the one presented.
 
+## What was recorded, and where it comes from
+
+```python
+presentation.quantities(sessions)                # each scalar, tensor and table, by name
+presentation.provenance(summary, sources)        # each session's campaign, mission file, launch, experiment
+```
+
+`quantities` lists what the sessions recorded: a `Quantity` per name with
+its kind (`scalar`, `tensor`, `table`), how many sessions record it, how
+many values or files there are and the iterations they span; a tensor's
+shape and element type, a table's columns, and the chart its config
+suggests. Tensors and tables are listed from the `session.data_saved`
+events of their files; their values are not presented yet.
+
+`provenance` places each session: the launch whose directory (or fetched
+copy) holds it, the mission file and campaign that launch's receipt records,
+and its experiment, `<job>/<recipe>/<NNN>`. `sources` is where the launches
+are read (`reporting.sources.mission_sources`). A session run without a
+launch has none of these. `tree` nests the sessions under campaign, mission,
+launch, job, recipe and experiment.
+
 ## Curves
 
 ```python
@@ -107,7 +128,8 @@ session's events are another file now.
 
 The bridge serves the same at
 `GET /api/v1/presentation/curves?quantity&first_iteration&last_iteration&max_points&cursor`
-with the session selection of `/comparisons/summary`.
+with the session selection of `/comparisons/summary`, as it serves
+`/presentation/quantities` and `/presentation/provenance`.
 
 ## How values are combined
 

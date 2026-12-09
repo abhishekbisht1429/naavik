@@ -2279,6 +2279,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/quantities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Quantities
+         * @description What the sessions compared recorded, by name: each scalar, tensor and
+         *     table, how many sessions record it and over which iterations.
+         */
+        get: operations["presented_quantities_api_v1_presentation_quantities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/provenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Provenance
+         * @description Where each session compared comes from (campaign, mission file,
+         *     launch, job, recipe, experiment), and all of them as a tree.
+         */
+        get: operations["presented_provenance_api_v1_presentation_provenance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4916,6 +4958,66 @@ export interface components {
             } | null;
         };
         /**
+         * ProvenanceNodeView
+         * @description One level of the tree of sessions (`presentation.ProvenanceNode`).
+         */
+        ProvenanceNodeView: {
+            /** Level */
+            level: string;
+            /** Name */
+            name: string | null;
+            /** Sessions */
+            sessions: number;
+            /** Children */
+            children: components["schemas"]["ProvenanceNodeView"][];
+        };
+        /**
+         * ProvenanceView
+         * @description Where a session's values come from (`presentation.Provenance`).
+         */
+        ProvenanceView: {
+            /** Session Id */
+            session_id: string;
+            /** Campaign */
+            campaign: string | null;
+            /** Mission File */
+            mission_file: string | null;
+            /** Launch */
+            launch: string | null;
+            /** Job */
+            job: string | null;
+            /** Recipe */
+            recipe: string | null;
+            /** Experiment */
+            experiment: string | null;
+        };
+        /**
+         * QuantityView
+         * @description Something the sessions recorded (`presentation.Quantity`).
+         */
+        QuantityView: {
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Sessions */
+            sessions: number;
+            /** Recordings */
+            recordings: number;
+            /** First Iteration */
+            first_iteration: number;
+            /** Last Iteration */
+            last_iteration: number;
+            /** Shape */
+            shape: number[] | null;
+            /** Dtype */
+            dtype: string | null;
+            /** Columns */
+            columns: string[] | null;
+            /** View */
+            view: string | null;
+        };
+        /**
          * ReferenceView
          * @description `source` names `target` by `relation` (includes, runs, uses_project,
          *     installs), written at `at` in `source` (None: not where it is written).
@@ -5550,6 +5652,16 @@ export interface components {
             edit: components["schemas"]["Edit"];
             /** Yaml */
             yaml: string;
+        };
+        /**
+         * SessionsProvenanceView
+         * @description Where the sessions compared come from (`presentation.SessionsProvenance`).
+         */
+        SessionsProvenanceView: {
+            /** Sessions */
+            sessions: components["schemas"]["ProvenanceView"][];
+            /** Tree */
+            tree: components["schemas"]["ProvenanceNodeView"][];
         };
         /**
          * SettingChange
@@ -9768,6 +9880,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CurvesUpdateView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_quantities_api_v1_presentation_quantities_get: {
+        parameters: {
+            query?: {
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuantityView"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_provenance_api_v1_presentation_provenance_get: {
+        parameters: {
+            query?: {
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionsProvenanceView"];
                 };
             };
             /** @description an error, in the one shape */

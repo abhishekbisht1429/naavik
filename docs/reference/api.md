@@ -133,7 +133,13 @@ read from the sessions' `session.metrics` events;
 (`reset` with `curves`, or the changed `lines` and `bands` with only the
 buckets to replace and the starts of those `removed`) and `apply_update(shown, update)` applies it. `Curves`
 and `CurvesUpdate` go to JSON and back (`as_json`, `from_json`). What
-cannot be presented raises `ReportError`. `naavik.presentation.field` holds
+cannot be presented raises `ReportError`. `quantities(sessions)` lists what they
+recorded (`Quantity`: `name`, `kind`, `sessions`, `recordings`, `first_iteration`,
+`last_iteration`, and a tensor's or table's `shape`, `dtype`, `columns`,
+`view`); `provenance(summary, sources=())` gives a `SessionsProvenance`:
+`sessions` (`Provenance`: `campaign`, `mission_file`, `launch`, `experiment`,
+`job`, `recipe`) and `tree` (`ProvenanceNode`s: `level`, `name`, `sessions`,
+`children`). `naavik.presentation.field` holds
 the fields and operators they are computed with (`Field`,
 `field_of_values`, `restrict`, `push_forward`, `merge`, `lift`, and the
 readouts `mean` and `sample_deviation`).

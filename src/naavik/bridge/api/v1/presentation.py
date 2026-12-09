@@ -1,6 +1,6 @@
-"""What sessions recorded, presented (`naavik.presentation`): the curves of a
-scalar quantity for the sessions `/comparisons/summary` compares, whole or as
-what changed since a cursor."""
+"""What sessions recorded, presented (`naavik.presentation`), for the sessions
+`/comparisons/summary` compares: the curves of a scalar quantity, whole or as
+what changed since a cursor; what they recorded; and where they come from."""
 
 from __future__ import annotations
 
@@ -118,3 +118,67 @@ def presented_curves(
 
     return curves_update(recorded_sessions(compared.summary()), quantity, cursor,
                          iterations=IterationRange(first_iteration, last_iteration), budget=Budget(points=max_points))
+
+
+class QuantityView(FromDomain):
+    """Something the sessions recorded (`presentation.Quantity`)."""
+
+    name: str
+    #: "scalar", "tensor" or "table".
+    kind: str
+    sessions: int
+    recordings: int
+    first_iteration: int
+    last_iteration: int
+    #: Of a tensor or table.
+    shape: list[int] | None
+    dtype: str | None
+    columns: list[str] | None
+    view: str | None
+
+
+@domain_route(router, "/presentation/quantities", list[QuantityView])
+def presented_quantities(compared: Compared = Depends()):
+    """What the sessions compared recorded, by name: each scalar, tensor and
+    table, how many sessions record it and over which iterations."""
+    from naavik.presentation import quantities, recorded_sessions
+
+    return quantities(recorded_sessions(compared.summary()))
+
+
+class ProvenanceView(FromDomain):
+    """Where a session's values come from (`presentation.Provenance`)."""
+
+    session_id: str
+    campaign: str | None
+    mission_file: str | None
+    launch: str | None
+    job: str | None
+    recipe: str | None
+    experiment: str | None
+
+
+class ProvenanceNodeView(FromDomain):
+    """One level of the tree of sessions (`presentation.ProvenanceNode`)."""
+
+    #: campaign, mission, launch, job, recipe, experiment or session.
+    level: str
+    name: str | None
+    sessions: int
+    children: list[ProvenanceNodeView]
+
+
+class SessionsProvenanceView(FromDomain):
+    """Where the sessions compared come from (`presentation.SessionsProvenance`)."""
+
+    sessions: list[ProvenanceView]
+    tree: list[ProvenanceNodeView]
+
+
+@domain_route(router, "/presentation/provenance", SessionsProvenanceView)
+def presented_provenance(compared: Compared = Depends()):
+    """Where each session compared comes from (campaign, mission file,
+    launch, job, recipe, experiment), and all of them as a tree."""
+    from naavik.presentation import provenance
+
+    return provenance(compared.summary(), compared.sources())
