@@ -99,6 +99,8 @@ class Line:
     #: In a whole presentation, every bucket holding a value, in iteration
     #: order; in an update, the buckets to replace.
     buckets: tuple[LineBucket, ...]
+    #: In an update: the starts of the buckets shown that hold nothing now.
+    removed: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -129,6 +131,9 @@ class Band:
     #: The sessions of the group, with or without the quantity.
     members: int
     buckets: tuple[BandBucket, ...]
+    #: In an update: the starts of the buckets shown in which no member has
+    #: a finite value now (a resume recorded them again as not finite).
+    removed: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -174,7 +179,8 @@ class CurvesUpdate:
     reset: bool
     curves: Curves | None
     #: Without a reset: each changed line and band with its counts as they
-    #: are now and only the buckets to replace (or add), by their `start`.
+    #: are now, only the buckets to replace (or add) by their `start`, and
+    #: the starts of the buckets to take away (`removed`).
     lines: tuple[Line, ...]
     bands: tuple[Band, ...]
     notes: tuple[str, ...]
@@ -194,13 +200,13 @@ class CurvesUpdate:
 
 
 def _lines(raw) -> tuple[Line, ...]:
-    return tuple(Line(**{**line, "buckets": tuple(LineBucket(**bucket) for bucket in line["buckets"])})
-                 for line in raw)
+    return tuple(Line(**{**line, "buckets": tuple(LineBucket(**bucket) for bucket in line["buckets"]),
+                         "removed": tuple(line["removed"])}) for line in raw)
 
 
 def _bands(raw) -> tuple[Band, ...]:
-    return tuple(Band(**{**band, "buckets": tuple(BandBucket(**bucket) for bucket in band["buckets"])})
-                 for band in raw)
+    return tuple(Band(**{**band, "buckets": tuple(BandBucket(**bucket) for bucket in band["buckets"]),
+                         "removed": tuple(band["removed"])}) for band in raw)
 
 
 __all__ = ["Band", "BandBucket", "Budget", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "IterationRange", "Line",

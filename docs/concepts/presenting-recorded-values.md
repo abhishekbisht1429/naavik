@@ -98,7 +98,9 @@ shown = presentation.apply_update(shown, update)          # what curves(...) giv
 An update holds the buckets that hold a value recorded since the cursor,
 each as it is now, to **replace** the ones shown by their `start`: a new
 value changes the last bucket, a resumed run changes earlier ones. (Adding
-new values to what is shown would keep a value a resume replaced.) It is a
+new values to what is shown would keep a value a resume replaced.) A bucket
+that holds nothing to show any more (a band's, when a resume recorded its
+values again as not finite) is named in `removed`. An update is a
 `reset`, holding everything, when the cursor is of other curves or the
 buckets no longer mean what they did: a line outgrew its bucket width, or a
 session's events are another file now.

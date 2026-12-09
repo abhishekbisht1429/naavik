@@ -171,6 +171,24 @@ def test_an_update_holds_the_buckets_an_append_and_a_resume_changed(tmp_path):
     assert shown == presentation.curves([dense, sparse], "acc", **asked)
 
 
+def test_an_update_takes_away_a_band_bucket_whose_values_were_recorded_again_as_not_finite(tmp_path):
+    a, b = session(tmp_path, "a", "g"), session(tmp_path, "b", "g")
+    record(a, [(1, 1.0), (2, 2.0), (3, 3.0)])
+    record(b, [(1, 5.0)])
+    shown = presentation.curves([a, b], "acc")
+    assert [bucket.start for bucket in shown.bands[0].buckets] == [1, 2, 3]
+    record(a, [(2, math.nan), (3, 4.0)])                       # a resume: nothing finite at 2 any more
+    update = presentation.curves_update([a, b], "acc", shown.cursor)
+    (band,) = update.bands
+    assert ([bucket.start for bucket in band.buckets], band.removed) == ([3], (2,))
+    (line,) = update.lines                                      # the line's bucket stays: it says what is not finite
+    assert ([bucket.start for bucket in line.buckets], line.removed) == ([2, 3], ())
+    shown = presentation.apply_update(shown, update)
+    assert shown == presentation.curves([a, b], "acc")
+    assert [bucket.start for bucket in shown.bands[0].buckets] == [1, 3] and shown.bands[0].removed == ()
+    assert presentation.CurvesUpdate.from_json(json.loads(json.dumps(update.as_json()))) == update
+
+
 def test_an_update_of_unreduced_curves_adds_the_new_values(tmp_path):
     a, b = session(tmp_path, "a", "g"), session(tmp_path, "b", "g")
     record(a, [(1, 1.0), (2, 2.0)])

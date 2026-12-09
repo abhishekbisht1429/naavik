@@ -16,7 +16,8 @@ How curves are computed, in the operators of `naavik.presentation.field`:
 
 An update holds the buckets that hold a value recorded after the cursor,
 each as it is now: an appended value changes the last bucket, a resumed run
-changes earlier ones. The buckets replace those shown, by their start.
+changes earlier ones. The buckets replace those shown, by their start; a
+bucket such a value left with nothing to show is named as removed.
 Merging new values into what is shown would keep a value a resume replaced.
 """
 
@@ -81,12 +82,13 @@ def apply_update(shown: Curves, update: CurvesUpdate) -> Curves:
 
 
 def _replaced(shown, changed):
-    """A line or band with the buckets `changed` holds replaced or added."""
+    """A line or band with the buckets `changed` holds replaced or added,
+    and the ones it says hold nothing now taken away."""
     if changed is None:
         return shown
-    buckets = {bucket.start: bucket for bucket in shown.buckets}
+    buckets = {bucket.start: bucket for bucket in shown.buckets if bucket.start not in changed.removed}
     buckets.update((bucket.start, bucket) for bucket in changed.buckets)
-    return replace(changed, buckets=tuple(buckets[start] for start in sorted(buckets)))
+    return replace(changed, buckets=tuple(buckets[start] for start in sorted(buckets)), removed=())
 
 
 # -- building --------------------------------------------------------------------------------
@@ -131,9 +133,11 @@ def _presented(sessions: list[RecordedSession], quantity: str, iterations: Itera
     for session in sessions:
         starts, summaries = buckets.get(session.session_id, (np.empty(0, np.int64), np.empty(0, fields.SUMMARY)))
         values, nonfinite = int(summaries["count"].sum()), int(summaries["nonfinite"].sum())
-        keep = np.isin(starts, changed.get(session.session_id, ())) if continues else np.ones(len(starts), bool)
-        if not continues or keep.any():
-            lines.append(Line(session.session_id, session.group, values, nonfinite, _line_buckets(starts, summaries, keep)))
+        reached = changed.get(session.session_id, np.empty(0, np.int64)) if continues else None
+        keep = np.ones(len(starts), bool) if reached is None else np.isin(starts, reached)
+        if reached is None or len(reached):
+            lines.append(Line(session.session_id, session.group, values, nonfinite,
+                              _line_buckets(starts, summaries, keep), _emptied(reached, starts)))
         if session.session_id not in buckets and buckets:
             notes.append(f"{session.session_id}: {quantity} is not written by this session")
         if width > 1 and len(starts):
@@ -164,6 +168,11 @@ def _bucket_width(series: list, first: int | None, last: int | None, budget: Bud
     while math.ceil(span / width) > budget.points // 4:
         width *= 2
     return width
+
+
+def _emptied(reached: np.ndarray | None, starts: np.ndarray) -> tuple[int, ...]:
+    """Of the buckets a change reached, the starts of those holding nothing now."""
+    return () if reached is None else tuple(int(start) for start in reached[~np.isin(reached, starts)])
 
 
 def _finite(value) -> float | None:
@@ -215,9 +224,10 @@ def _bands(sessions: list[RecordedSession], buckets: dict, changed: dict | None)
                 if session.group == group and session.session_id in changed]))
             if len(reached) == 0:
                 continue
-        made = []
+        made, holding_starts = [], np.empty(0, np.int64)
         if across is not None:
             of = across.coordinates["group"] == index
+            holding_starts = across.coordinates["start"][of]
             if reached is not None:
                 of &= np.isin(across.coordinates["start"], reached)
             mean, deviation = fields.mean(across.summaries), fields.sample_deviation(across.summaries)
@@ -228,7 +238,7 @@ def _bands(sessions: list[RecordedSession], buckets: dict, changed: dict | None)
                     mean=float(mean[at]), deviation=float(deviation[at]) if seeds > 1 else None,
                     lowest_mean=float(across.summaries["low"][at]), highest_mean=float(across.summaries["high"][at]),
                     low=float(pooled.summaries["low"][at]), high=float(pooled.summaries["high"][at])))
-        bands.append(Band(group, members[group], tuple(made)))
+        bands.append(Band(group, members[group], tuple(made), _emptied(reached, holding_starts)))
     return tuple(bands)
 
 

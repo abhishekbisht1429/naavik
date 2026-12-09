@@ -4827,6 +4827,8 @@ export interface components {
             members: number;
             /** Buckets */
             buckets: components["schemas"]["BandBucketView"][];
+            /** Removed */
+            removed: number[];
         };
         /**
          * PresentedCurvesView
@@ -4865,6 +4867,8 @@ export interface components {
             nonfinite: number;
             /** Buckets */
             buckets: components["schemas"]["LineBucketView"][];
+            /** Removed */
+            removed: number[];
         };
         /**
          * Preview

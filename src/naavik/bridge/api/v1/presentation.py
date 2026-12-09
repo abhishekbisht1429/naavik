@@ -42,6 +42,8 @@ class PresentedLineView(FromDomain):
     nonfinite: int
     #: In whole curves every bucket holding a value; in an update the buckets to replace.
     buckets: list[LineBucketView]
+    #: In an update: the starts of the buckets shown that hold nothing now.
+    removed: list[int]
 
 
 class BandBucketView(FromDomain):
@@ -65,6 +67,8 @@ class PresentedBandView(FromDomain):
     group: str
     members: int
     buckets: list[BandBucketView]
+    #: In an update: the starts of the buckets shown in which no member has a finite value now.
+    removed: list[int]
 
 
 class PresentedCurvesView(FromDomain):
@@ -87,7 +91,8 @@ class CurvesUpdateView(FromDomain):
     #: True: `curves` holds everything and replaces what is shown.
     reset: bool
     curves: PresentedCurvesView | None
-    #: Without a reset: the changed lines and bands, each with only the buckets to replace or add.
+    #: Without a reset: the changed lines and bands, each with only the buckets to replace or add
+    #: and the starts of those to take away.
     lines: list[PresentedLineView]
     bands: list[PresentedBandView]
     notes: list[str]

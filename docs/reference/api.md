@@ -131,7 +131,7 @@ iterations=IterationRange(), budget=Budget())` returns `Curves`
 read from the sessions' `session.metrics` events;
 `curves_update(sessions, quantity, cursor, ...)` returns a `CurvesUpdate`
 (`reset` with `curves`, or the changed `lines` and `bands` with only the
-buckets to replace) and `apply_update(shown, update)` applies it. `Curves`
+buckets to replace and the starts of those `removed`) and `apply_update(shown, update)` applies it. `Curves`
 and `CurvesUpdate` go to JSON and back (`as_json`, `from_json`). What
 cannot be presented raises `ReportError`. `naavik.presentation.field` holds
 the fields and operators they are computed with (`Field`,

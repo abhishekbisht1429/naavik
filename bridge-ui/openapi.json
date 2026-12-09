@@ -13279,13 +13279,21 @@
             },
             "type": "array",
             "title": "Buckets"
+          },
+          "removed": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Removed"
           }
         },
         "type": "object",
         "required": [
           "group",
           "members",
-          "buckets"
+          "buckets",
+          "removed"
         ],
         "title": "PresentedBandView",
         "description": "A seed group's values of the quantity (`presentation.Band`)."
@@ -13393,6 +13401,13 @@
             },
             "type": "array",
             "title": "Buckets"
+          },
+          "removed": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Removed"
           }
         },
         "type": "object",
@@ -13401,7 +13416,8 @@
           "group",
           "values",
           "nonfinite",
-          "buckets"
+          "buckets",
+          "removed"
         ],
         "title": "PresentedLineView",
         "description": "A session's values of the quantity (`presentation.Line`)."
