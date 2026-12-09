@@ -126,7 +126,7 @@ test("a link to another kind of page opens a tab of its own, as Cmd/Ctrl or the 
 
   // The middle button opens a page that is not open in a tab of its own.
   fireEvent(
-    within(await screen.findByRole("banner")).getByRole("link", { name: "naavik control room" }),
+    within(await screen.findByRole("banner")).getByRole("link", { name: "repo" }),
     new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
   );
   await waitFor(() => expect(showing()).toBe("Campaigns"));
