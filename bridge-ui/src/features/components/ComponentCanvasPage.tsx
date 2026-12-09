@@ -17,6 +17,8 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink, BackLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { CATEGORY_COLOURS } from "../../ui/theme";
+import { ActionGlyph } from "../../ui/actionIcons";
+import { useSavedUndo } from "../configs/savedUndo";
 import { AutoSaveSwitch, historyUnavailable, type LastSave, SaveStatus, useAutoSave, useAutoSavePreference } from "../../ui/autoSave";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { campaignOf } from "../campaigns/campaigns";
@@ -170,14 +172,18 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
       onSuccess: async (written) => {
         setSaved(true);
         setLastSave({ at: new Date(), alsoChanged, historyProblem: written.history_problem ?? null });
+        savedUndo.refresh();
         await refresh();
         void queries.invalidateQueries({ queryKey: ["/api/v1/sessions/{path}/execution-graph"] });
         void queries.invalidateQueries({ queryKey: ["/api/v1/configs/{path}"] });
       },
     });
   };
+  // The file's saved changes, undone through its history (an unsaved change is discarded first).
+  const savedUndo = useSavedUndo("session-configs", view.path, refresh,
+    busy ? "Waiting for the save to finish" : overrides.length ? "Save or discard the change first" : null);
   // Saved by itself once its plan is back and saveable; a failed save pauses it until Retry or Discard.
-  useAutoSave(draft, autoSave && saveable && !save.isError, () => saveNow());
+  useAutoSave(draft, autoSave && saveable && !save.isError && !savedUndo.stepping, () => saveNow());
   const componentNamed = (instance: string) => components.find((component) => component.instance === instance);
   const pinOwner = pin && componentNamed(pin.consumer);
   const campaign = campaignOf(campaigns.data ?? [], view.path);
@@ -202,6 +208,14 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
             value={sessionType} disabled={!editable}
             onChange={(event) => setSessionType(event.currentTarget.value === "analysis" ? "analysis" : "training")} />
           <SaveStatus saving={busy} failed={save.isError} last={saved ? lastSave : null} />
+          <Tooltip label={savedUndo.undoLabel}>
+            <ActionIcon size="sm" variant="subtle" aria-label="Undo" onClick={savedUndo.undo} disabled={!savedUndo.canUndo}
+              loading={savedUndo.stepping}><ActionGlyph action="undo" size={16} /></ActionIcon>
+          </Tooltip>
+          <Tooltip label={savedUndo.redoLabel}>
+            <ActionIcon size="sm" variant="subtle" aria-label="Redo" onClick={savedUndo.redo} disabled={!savedUndo.canRedo}>
+              <ActionGlyph action="redo" size={16} /></ActionIcon>
+          </Tooltip>
           <AutoSaveSwitch />
           <Button variant="default" size="xs" disabled={!overrides.length || !editable}
             onClick={() => { discard(); if (item) setSelected(item.path); }}>Discard</Button>
@@ -217,6 +231,15 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
       {preview.error && <ErrorPanel error={preview.error} />}
       {plan.error && <ErrorPanel error={plan.error} />}
       {save.error && <ErrorPanel error={save.error} title="Nothing was saved" />}
+      {savedUndo.error && (
+        <Stack gap={2} aria-label="Why it was not undone">
+          <ErrorPanel error={savedUndo.error} title="Nothing was undone or redone" />
+          <Group justify="flex-end"><Button size="compact-xs" variant="subtle" onClick={savedUndo.clearError}>Dismiss</Button></Group>
+        </Stack>
+      )}
+      {save.error && autoSave && (
+        <Text size="xs" c="dimmed">Auto-save is paused until a save succeeds or the change is discarded.</Text>
+      )}
       {refreshFailed && <Alert color="orange" title="The component was saved">
         <Button size="xs" variant="light" loading={reloading} onClick={() => void refresh()}>Reload component</Button>
       </Alert>}

@@ -75,4 +75,13 @@ test("the session canvas groups mixed includes by file and keeps the groups afte
   await expect(canvas.getByRole("button", { name: "Open canvas_resource#keep", exact: true })).toBeVisible();
   await expect(canvas.getByRole("button", { name: "Open canvas_resource#other", exact: true })).toBeVisible();
   await expect(canvas.getByRole("button", { name: "Open canvas_resource#remove", exact: true })).toHaveCount(0);
+
+  // Reloaded, the saved removal is still undone from the header: through the history, the file written back.
+  const undone = page.waitForResponse((response) => response.url().endsWith("/api/v1/config-versions/undo"));
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  expect((await undone).ok()).toBeTruthy();
+  await expect(canvas.getByRole("button", { name: "Open canvas_resource#remove", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(canvas.getByRole("button", { name: "Open canvas_resource#remove", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled();
 });

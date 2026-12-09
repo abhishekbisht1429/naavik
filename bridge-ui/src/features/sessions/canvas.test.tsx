@@ -1004,6 +1004,80 @@ describe("auto-save", () => {
   }, 15_000);
 });
 
+/** A recorded version of the session's history, as the bridge answers it. */
+const version = (id: string, summary: string, extra: object = {}) => ({
+  id, parent: null, time: "2026-12-09T10:00:00Z", origin: "canvas", summary, files: [FILE], about: [FILE],
+  undoes: null, redoes: null, restores: null, ...extra,
+});
+
+/** The canvas's bridge with a saved change to undo (`undone`: what the undo answers). */
+function withSavedChange(undone: () => Response = () => json(version("v2", "undo", { origin: "undo", undoes: "v1" }))) {
+  const base = bridge();
+  let undoneYet = false;
+  return (url: URL, sent: Sent): Response | undefined => {
+    if (url.pathname === "/api/v1/config-versions/undo-state") return json(undoneYet
+      ? { undo: null, redo: version("v1", "set optimizer.lr"), barrier: null, changed_outside: false }
+      : { undo: version("v1", "set optimizer.lr"), redo: null, barrier: null, changed_outside: false });
+    if (url.pathname === "/api/v1/config-versions/undo" && sent.method === "POST") {
+      const answer = undone();
+      if (answer.ok) undoneYet = true;
+      return answer;
+    }
+    return base(url, sent);
+  };
+}
+
+const undoButton = () => screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+const redoButton = () => screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement;
+
+describe("undo and redo", () => {
+  test("a saved change is undone through the history, also after a reload, and the session read again", async () => {
+    const { sent } = renderAt(`/sessions/${FILE}`, withSavedChange());
+    await canvasNode("optimizer");
+    await waitFor(() => expect(undoButton().disabled).toBe(false));
+    expect(redoButton().disabled).toBe(true);
+    const reads = () => sent.filter(({ url, method }) => method === "GET" && url.pathname === `/api/v1/configs/${FILE}`).length;
+    const before = reads();
+
+    fireEvent.click(undoButton());
+
+    await waitFor(() => expect(posted(sent, "/api/v1/config-versions/undo")).toHaveLength(1));
+    expect(posted(sent, "/api/v1/config-versions/undo")[0]!.body).toEqual({ kind: "session-configs", file: FILE });
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    await waitFor(() => expect(redoButton().disabled).toBe(false));
+    expect(undoButton().disabled).toBe(true);
+  }, 15_000);
+
+  test("unsaved edits are undone first, in memory; the saved change after them", async () => {
+    const { sent } = renderAt(`/sessions/${FILE}`, withSavedChange());
+    await changeLr();
+    await screen.findByRole("region", { name: "Changes" });
+
+    fireEvent.click(undoButton());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Changes" })).toBeNull());
+    expect(posted(sent, "/api/v1/config-versions/undo")).toHaveLength(0);
+    expect(redoButton().disabled).toBe(false);          // the edit, redone in memory
+
+    await waitFor(() => expect(undoButton().disabled).toBe(false));
+    fireEvent.click(undoButton());
+    await waitFor(() => expect(posted(sent, "/api/v1/config-versions/undo")).toHaveLength(1));
+  }, 15_000);
+
+  test("an undo refused because a file changed since says why", async () => {
+    renderAt(`/sessions/${FILE}`, withSavedChange(() => json({
+      code: "conflict", message: "configs/shared.yaml changed since, by canvas: set lr", problems: [] }, 409)));
+    await canvasNode("optimizer");
+    await waitFor(() => expect(undoButton().disabled).toBe(false));
+
+    fireEvent.click(undoButton());
+
+    const why = await screen.findByLabelText("Why it was not undone");
+    expect(within(why).getByText(/changed since, by canvas/)).toBeTruthy();
+    fireEvent.click(within(why).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(screen.queryByLabelText("Why it was not undone")).toBeNull());
+  }, 15_000);
+});
+
 test("a component marked red says in its dialog what needs fixing", async () => {
   const unplaced = "evaluate reads loss, which nothing writes before it";
   const marked = { ...GRAPH, nodes: GRAPH.nodes.map((item) => (item.name === "evaluate" ? { ...item, unplaced } : item)) };
