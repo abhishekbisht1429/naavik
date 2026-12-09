@@ -7,9 +7,9 @@ were never checked before."""
 from __future__ import annotations
 
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import pytest
 
@@ -17,7 +17,7 @@ from naavik.components import Step, step
 from naavik.components.builtin import Compute, EMAUpdate, TrainedModel
 from naavik.components.builtin.self_supervised.schedules import Schedule
 from naavik.components.catalog import component_entry
-from naavik.components.json_schema import ChoosesClass, Minimum
+from naavik.components.json_schema import ChoosesClass, ClassArguments, Minimum
 
 
 def test_a_builtin_refuses_a_value_only_its_annotation_rules_out():
@@ -351,6 +351,45 @@ def test_a_class_choice_offers_the_names_it_takes():
     assert json_schema(Picks)["properties"]["name"] == {"type": "string", "enum": ["Adam", "SGD"], "default": "Adam"}
     with pytest.raises(TypeError, match="ChoosesClass takes the class names"):
         ChoosesClass([])
+
+
+class Plain:
+    """A class whose arguments are exported: `params` is given, `lr` may be what no config writes.
+    `Callable` is not imported here, on purpose: as in torch's modules, the annotation names what the
+    module only imports for type checkers, so it is resolved with `typing`'s names."""
+
+    def __init__(self, params, lr: float | bytes = 0.1, mode: Literal["a", "b"] = "a",
+                 decay: Callable | None = None, *, scale: tuple[float, float] = (1.0, 2.0), warmup: int) -> None:
+        pass
+
+
+class Open:
+    def __init__(self, *args, **kwargs) -> None:
+        pass
+
+
+def test_class_arguments_are_read_from_each_classs_signature():
+    @dataclass
+    class Builds:
+        name: str = "plain"
+        kwargs: Annotated[dict[str, Any], ClassArguments(
+            {"plain": Plain, "open": Open}, named_by="name", given=("params",))] = field(default_factory=dict)
+
+    exported = json_schema(Builds)["properties"]["kwargs"]["x-naavik-class-arguments"]
+    assert exported["named_by"] == "name"
+    assert exported["classes"]["plain"] == {
+        "type": "object", "additionalProperties": False, "required": ["warmup"], "properties": {
+            "lr": {"type": "number", "default": 0.1},           # bytes: no config writes it
+            "mode": {"enum": ["a", "b"], "default": "a"},
+            "decay": {"type": "null", "default": None},         # a callable: only none is written
+            "scale": {"type": "array", "minItems": 2, "maxItems": 2,
+                      "prefixItems": [{"type": "number"}, {"type": "number"}], "default": [1.0, 2.0]},
+            "warmup": {"type": "integer"},
+        }}
+    # **kwargs: any key is taken.
+    assert exported["classes"]["open"] == {"type": "object", "properties": {}}
+    with pytest.raises(TypeError, match="ClassArguments takes the classes and the key naming one"):
+        ClassArguments({}, named_by="name")
 
 
 def test_an_item_key_names_the_items_of_a_list():

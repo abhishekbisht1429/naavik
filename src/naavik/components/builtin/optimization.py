@@ -49,7 +49,7 @@ from naavik.components.builtin.parameter_patterns import (
     matches_any,
     parameter_patterns,
 )
-from naavik.components.json_schema import ChoosesClass, Description, ItemKey, Minimum
+from naavik.components.json_schema import ChoosesClass, ClassArguments, Description, ItemKey, Minimum
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -123,7 +123,8 @@ class OptimizerSpec(TypedDict):
 
     name: Annotated[str, ChoosesClass(OPTIMIZER_CLASSES), Description(
         "The optimizer, by its class name in torch.optim.")]
-    kwargs: NotRequired[Annotated[dict[str, Any], Description(
+    kwargs: NotRequired[Annotated[dict[str, Any], ClassArguments(
+        OPTIMIZER_CLASSES, named_by="name", given=("params",)), Description(
         "Its constructor arguments (not params, which the optimizer resource gives).")]]
 
 
@@ -134,7 +135,8 @@ class ScheduleStageSpec(TypedDict):
 
     name: Annotated[str, ChoosesClass(SCHEDULE_CLASSES), Description(
         "The schedule, by its class name in torch.optim.lr_scheduler.")]
-    kwargs: NotRequired[Annotated[dict[str, Any], Description(
+    kwargs: NotRequired[Annotated[dict[str, Any], ClassArguments(
+        SCHEDULE_CLASSES, named_by="name", given=("optimizer",)), Description(
         "Its constructor arguments (not optimizer, which the optimizer resource gives); they may use "
         "$max_iterations and $stage_iterations.")]]
 

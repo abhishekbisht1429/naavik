@@ -1,6 +1,7 @@
 /** A field whose schema lists its values (`enum`: an optimizer's class, a
  * schedule's) is a dropdown of them, set or not, and so is a new item of a
- * list of them: typing filters it, Enter picks the first that matches. */
+ * list of them: typing filters it, Enter picks the first that matches. A
+ * class's arguments are the fields of the class named beside them. */
 
 import { MantineProvider } from "@mantine/core";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -24,6 +25,12 @@ const schema: Schema = {
     name: { type: "string", enum: OPTIMIZERS },
     warmup: { type: "string", enum: SCHEDULES },
     stages: { type: "array", items: { type: "string", enum: SCHEDULES } },
+    kwargs: { type: "object", description: "Its constructor arguments.", "x-naavik-class-arguments": { named_by: "name", classes: {
+      SGD: { type: "object", additionalProperties: false, properties: {
+        lr: { type: "number", default: 0.001 }, momentum: { type: "number", default: 0 } } },
+      Adam: { type: "object", additionalProperties: false, properties: {
+        lr: { type: "number", default: 0.001 }, amsgrad: { type: "boolean", default: false } } },
+    } } },
   },
 };
 
@@ -74,4 +81,18 @@ test("an unset field with choices, and a list's new item, are picked the same wa
   fireEvent.click(screen.getByRole("button", { name: "+ stages" }));
   await typeAndEnter(await screen.findByLabelText("Add an item to optimizer.stages", { selector: "input" }), "cos");
   await waitFor(() => expect(JSON.stringify(onOverride.mock.calls.at(-1))).toContain("CosineAnnealingLR"));
+});
+
+test("a class's arguments are the fields of the class named beside them, each with its default", () => {
+  show(mapping([["name", scalar("SGD")], ["kwargs", mapping([])]]));
+  const field = (name: string) => screen.queryByLabelText(`optimizer.kwargs.${name}`, { selector: "input" });
+  expect(field("lr")?.getAttribute("placeholder")).toBe("0.001");
+  expect(field("momentum")?.getAttribute("placeholder")).toBe("0");
+  expect(field("amsgrad")).toBeNull();
+  expect(screen.getByText("Its constructor arguments.")).toBeTruthy();
+
+  cleanup();
+  show(mapping([["name", scalar("Adam")], ["kwargs", mapping([])]]));
+  expect(field("amsgrad")).toBeTruthy();
+  expect(field("momentum")).toBeNull();
 });

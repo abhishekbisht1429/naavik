@@ -170,3 +170,37 @@ def test_a_class_the_schema_does_not_offer_is_refused_saying_why(optimizer, mess
     assert len(found) == 1 and message in found[0], found
     if "Unknown" in message:
         assert "AdamW" in found[0]
+
+
+def arguments():
+    """Each offered optimizer's and schedule's arguments, as the schema gives them."""
+    from naavik.components.catalog import component_entry
+
+    properties = component_entry("optimizer").config_schema["properties"]
+    stage = properties["lr_scheduler"]["anyOf"][0]["properties"]["stages"]["items"]
+    optimizer = properties["optimizer"]["properties"]["kwargs"]["x-naavik-class-arguments"]
+    schedule = stage["properties"]["kwargs"]["x-naavik-class-arguments"]
+    assert optimizer["named_by"] == schedule["named_by"] == "name"
+    return optimizer["classes"], schedule["classes"]
+
+
+def test_each_offered_class_has_its_arguments_as_fields_with_their_defaults():
+    optimizers, schedules = arguments()
+    offered_optimizers, offered_schedules = offered()
+    assert list(optimizers) == offered_optimizers and list(schedules) == offered_schedules
+    adamw = optimizers["AdamW"]
+    assert adamw["properties"]["lr"] == {"type": "number", "default": 0.001}
+    assert adamw["properties"]["betas"]["default"] == [0.9, 0.999]
+    assert "params" not in adamw["properties"] and adamw["additionalProperties"] is False
+    assert "optimizer" not in schedules["StepLR"]["properties"]
+    assert schedules["MultiStepLR"]["properties"]["milestones"] == {"type": "array", "items": {"type": "integer"}}
+
+
+def test_the_arguments_a_schedule_requires_are_those_the_check_asks_for():
+    _, schedules = arguments()
+    for name, schedule in schedules.items():
+        found = " ".join(problems(lr_scheduler={"stages": [{"name": name}]}))
+        for required in schedule.get("required", []):
+            assert f"'{required}'" in found, (name, required, found)
+        if not schedule.get("required"):
+            assert "which has no default" not in found and "which have no default" not in found, (name, found)

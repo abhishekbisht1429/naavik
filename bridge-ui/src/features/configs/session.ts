@@ -164,6 +164,9 @@ export interface Schema {
   "x-naavik-untyped"?: boolean;
   /** Of a list of mappings: the key whose value names an item. */
   "x-naavik-item-key"?: string;
+  /** Of a mapping of a class's constructor arguments: each class's arguments, and the sibling key naming
+   * the class. */
+  "x-naavik-class-arguments"?: { named_by: string; classes: Record<string, Schema> };
 }
 
 function resolved(schema: Schema | undefined, root: Schema): Schema | undefined {
@@ -206,16 +209,28 @@ export function alternativeFor(schema: Schema | undefined, root: Schema, node: C
   return chosen ? { ...chosen, default: schema?.default ?? chosen.default, description: schema?.description ?? chosen.description } : schema;
 }
 
+/** Of a mapping of a class's constructor arguments (`x-naavik-class-arguments`), the arguments of the
+ * class its sibling names (`within`: the mapping both are in), its own description kept; as it is when
+ * no class it knows is named. */
+function argumentsOfNamedClass(schema: Schema | undefined, within: ConfigNode | undefined): Schema | undefined {
+  const classes = schema?.["x-naavik-class-arguments"];
+  if (!classes || within?.kind !== "mapping") return schema;
+  const named = within.entries.find((entry) => entry.key === classes.named_by)?.node;
+  const chosen = named?.kind === "scalar" ? classes.classes[named.text] : undefined;
+  return chosen ? { ...chosen, description: schema?.description ?? chosen.description } : schema;
+}
+
 /** The schema of the value at `path` inside an entry whose schema is `root`; given the values on the
  * way (`valueAt(depth)`: the value at the path's first `depth` segments), a union is the alternative
- * the value there has. */
+ * the value there has, and a class's arguments those of the class named beside them. */
 export function schemaAt(root: Schema | undefined, path: Path, valueAt?: (depth: number) => ConfigNode | undefined): Schema | undefined {
   if (!root) return undefined;
   let current: Schema | undefined = root;
   for (const [depth, segment] of path.entries()) {
     current = alternativeFor(withoutNull(current, root), root, valueAt?.(depth));
     if (typeof segment === "number") current = current?.items;
-    else current = current?.properties?.[segment] ?? (typeof current?.additionalProperties === "object" ? current.additionalProperties : undefined);
+    else current = argumentsOfNamedClass(current?.properties?.[segment], valueAt?.(depth))
+      ?? (typeof current?.additionalProperties === "object" ? current.additionalProperties : undefined);
     if (!current) return undefined;
   }
   return alternativeFor(withoutNull(current, root), root, valueAt?.(path.length));

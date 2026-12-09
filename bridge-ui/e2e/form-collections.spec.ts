@@ -42,6 +42,10 @@ test("the optimizer's schedule is filled in as fields and items, on the canvas a
   const optimizerName = dialog.getByLabel("optimizer.optimizer.name", { exact: true });
   await optimizerName.fill("AdamW");
   await page.getByRole("option", { name: "AdamW", exact: true }).click();
+  // The chosen class's arguments are its fields, each with its default.
+  await dialog.getByRole("button", { name: "+ kwargs" }).first().click();
+  await dialog.getByRole("button", { name: "Add fields for optimizer.optimizer.kwargs" }).click();
+  await expect(dialog.getByLabel("optimizer.optimizer.kwargs.lr", { exact: true })).toHaveAttribute("placeholder", "0.001");
   await dialog.getByRole("button", { name: "Add fields for optimizer.lr_scheduler" }).click();
   await dialog.getByRole("button", { name: "Add an item to optimizer.lr_scheduler.stages" }).click();
   const newStage = dialog.getByLabel("optimizer.lr_scheduler.stages.0.name", { exact: true });
