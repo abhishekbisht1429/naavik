@@ -51,8 +51,6 @@ type ConfigView = Model<"ConfigView">;
 function issueSummary(message: string): string {
   const missingKey = /Step\.([^ ]+) reads iteration_context key '([^']+)', which no step or hook writes/.exec(message);
   if (missingKey) return `${missingKey[1]} needs ${missingKey[2]}, but nothing writes it.`;
-  const missingMapping = /Component '([^']+)' is required but defines a custom constructor/.exec(message);
-  if (missingMapping) return `${missingMapping[1]} needs a top-level component mapping.`;
   return message.split(/[.!?](?:\s|$)/)[0]?.slice(0, 140) || "The edit could not be checked.";
 }
 export type Scope = "this_session" | "shared";

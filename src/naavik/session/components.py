@@ -22,7 +22,7 @@ from naavik.components.base import (
     _give_prerequisites,
     _given_prerequisites,
 )
-from naavik.components.config_schema import has_all_defaults
+from naavik.components.config_schema import fields_without_default, has_all_defaults
 from naavik.components.execution_graph import ImportPreview
 from naavik.components.edges import (
     Edge,
@@ -1738,7 +1738,8 @@ class SessionComponents:
                 if edge.activates
             ]
             try:
-                constructor_args = self._constructor_args(name, component_class, component_configs)
+                constructor_args = self._constructor_args(
+                    name, component_class, component_configs, needed_by=path[-1] if path else None)
             except RuntimeError as error:       # nothing makes it without a config
                 if gaps is None:
                     raise
@@ -1807,6 +1808,8 @@ class SessionComponents:
             name: str,
             component_class: type[Component],
             component_configs: Mapping[str, Mapping],
+            *,
+            needed_by: str | None = None,
     ) -> tuple:
         """Return the arguments `name` is constructed with, or say why none.
 
@@ -1814,7 +1817,9 @@ class SessionComponents:
         only when that needs no decision: its constructor is the inherited
         one, or its `config_schema` gives every field a default, in which
         case it gets `{}` so it holds a configuration mapping like any
-        configured component (and so can be extended later).
+        configured component (and so can be extended later). Refused, the
+        message names the component that needs it (`needed_by`) and the
+        fields a config of it must give.
         """
         if name in component_configs:
             return (component_configs[name],)
@@ -1844,10 +1849,19 @@ class SessionComponents:
             if implementation_of(instance) == name
             and has_imported_suffix(instance)
         )
+        required = fields_without_default(component_class.config_schema)
+        reason = (
+            f"its config requires {', '.join(repr(field) for field in required)}, "
+            f"which {'has' if len(required) == 1 else 'have'} no default"
+            if required else
+            "its custom constructor takes a config, and it declares no "
+            "config_schema to give one defaults"
+        )
         raise RuntimeError(
-            f"Component '{name}' is required but defines a custom "
-            "constructor. Add a top-level component mapping for "
-            f"'{name}'."
+            f"Component '{name}' "
+            + (f"is needed by '{needed_by}' but has" if needed_by else "has")
+            + f" no entry in this session. It is not added by itself: {reason}. "
+            f"Add a top-level component mapping for '{name}'."
             + (
                 f" Imported without `instance_name`, {imported} fill a "
                 "dependency only when named: bind one to use it."

@@ -152,7 +152,7 @@ def importing(tmp_path, imports, bindings=None, **components):
         )
 
 
-NOT_NAMED = "Component 'kimp_block' is required but defines a custom constructor"
+NOT_NAMED = "Component 'kimp_block' (is needed by '[^']+' but )?has no entry in this session"
 """What a dependency on `kimp_block` gets when only `kimp_block#imported`
 exists: it is not handed over, so a new `kimp_block` is needed."""
 
