@@ -127,16 +127,23 @@ class ChoosesCode(SchemaMarker):
     """`Annotated[str, ChoosesCode()]`: the string names code to import
     (`compute.function`, a dataset's `transform`). Exported as
     `x-naavik-code: true`; whether the code exists is checked where it is
-    imported, which names the key."""
+    imported, which names the key. `suggestions` (called when the schema is
+    exported: the names there are now) are exported as `examples`, which an
+    editor suggests as one types; any other name is still taken."""
+
+    def __init__(self, suggestions: typing.Callable[[], Iterable[str]] | None = None) -> None:
+        self.suggestions = suggestions
 
     def keywords(self) -> dict[str, Any]:
-        return {CODE_KEYWORD: True}
+        if self.suggestions is None:
+            return {CODE_KEYWORD: True}
+        return {CODE_KEYWORD: True, "examples": list(dict.fromkeys(self.suggestions()))}
 
     def problem(self, value: Any) -> str | None:
         return None
 
     def __repr__(self) -> str:
-        return "ChoosesCode()"
+        return "ChoosesCode()" if self.suggestions is None else f"ChoosesCode({self.suggestions.__name__})"
 
 
 class ChoosesClass(SchemaMarker):

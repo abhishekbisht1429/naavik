@@ -14,7 +14,7 @@ from naavik.components import (
     requires_resource,
     resource,
 )
-from naavik.components.importing import import_module_class
+from naavik.components.importing import import_module_class, module_class_names
 from naavik.util import requires_context
 from naavik.components.json_schema import ChoosesCode, Description
 
@@ -53,6 +53,12 @@ def _resolve_module_type(dotted_path: str) -> type[nn.Module]:
     )
 
 
+def module_type_suggestions() -> list[str]:
+    """What an editor suggests for `module_types`: torch.nn's module classes
+    by dotted path; any other module class's path is still taken."""
+    return [f"torch.nn.{name}" for name in module_class_names()]
+
+
 @dataclass(frozen=True)
 class LayerInspectorConfig:
     """The `layer_inspector` config: layers chosen by name (regular
@@ -61,7 +67,7 @@ class LayerInspectorConfig:
     name_patterns: Annotated[list[str] | None, Description(
         "Regular expressions matched (re.search) against the layer names of model.named_modules(); a layer "
         "matching any is inspected.")] = None
-    module_types: Annotated[list[Annotated[str, ChoosesCode()]] | None, Description(
+    module_types: Annotated[list[Annotated[str, ChoosesCode(module_type_suggestions)]] | None, Description(
         "Dotted paths of module classes (torch.nn.MultiheadAttention); a layer of any of these types is "
         "inspected.")] = None
     always_call: Annotated[bool, Description(

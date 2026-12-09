@@ -17,7 +17,7 @@ from naavik.components import Step, step
 from naavik.components.builtin import Compute, EMAUpdate, TrainedModel
 from naavik.components.builtin.self_supervised.schedules import Schedule
 from naavik.components.catalog import component_entry
-from naavik.components.json_schema import ChoosesClass, ClassArguments, Minimum
+from naavik.components.json_schema import ChoosesClass, ChoosesCode, ClassArguments, Minimum
 
 
 def test_a_builtin_refuses_a_value_only_its_annotation_rules_out():
@@ -252,6 +252,15 @@ def test_markers_export_the_rules_they_enforce():
     assert properties["fraction"]["minimum"] == 0 and properties["fraction"]["maximum"] == 1
     assert properties["code"] == {"type": "string", "x-naavik-code": True, "default": "math.sqrt"}
     assert "x-naavik-code" not in properties["text"]
+
+
+def test_a_code_choice_suggests_the_names_it_is_given_once_each():
+    @dataclass
+    class Calls:
+        function: Annotated[str, ChoosesCode(lambda: ["relu", "Linear", "relu"])] = "relu"
+
+    assert json_schema(Calls)["properties"]["function"] == {
+        "type": "string", "x-naavik-code": True, "examples": ["relu", "Linear"], "default": "relu"}
 
 
 def test_code_choosing_builtin_keys_say_so():

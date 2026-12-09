@@ -8,6 +8,7 @@
 import {
   ActionIcon,
   Anchor,
+  Autocomplete,
   Badge,
   Breadcrumbs,
   Button,
@@ -24,7 +25,7 @@ import {
   TextInput,
   Tooltip,
 } from "@mantine/core";
-import { useId, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import { IconArrowDown, IconArrowUp } from "@tabler/icons-react";
 import { isMap, isSeq, parseDocument } from "yaml";
 
@@ -51,6 +52,7 @@ import {
   startsWith,
   type Tag,
   TAGS,
+  suggestionsOf,
   tagOf,
   withOverrides,
   yamlOf,
@@ -187,6 +189,27 @@ function Controls({ props, path }: { props: FormProps; path: Path }) {
   );
 }
 
+/** A text field; given `suggestions` (the names of code there is), one that suggests them as one
+ * types, picked with the arrow keys and Enter or a click, any other text still taken. `onText` on each
+ * change, `onPick` when a suggestion is picked: Enter on a suggestion the arrow keys reached
+ * (`aria-activedescendant`) is the pick's, not `onKeyDown`'s. */
+function TextField({ suggestions, onText, onPick, ...field }: {
+  "aria-label": string; value: string; description?: ReactNode; placeholder?: string; error?: ReactNode;
+  autoFocus?: boolean; style?: CSSProperties; onBlur?: () => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+  suggestions?: string[]; onText: (text: string) => void; onPick?: (text: string) => void;
+}) {
+  if (!suggestions) return <TextInput size="xs" ff="monospace" {...field} onChange={(event) => onText(event.currentTarget.value)} />;
+  return (
+    <Autocomplete size="xs" ff="monospace" {...field} data={suggestions} limit={50} maxDropdownHeight={280}
+      onChange={onText} onOptionSubmit={onPick}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && event.currentTarget.getAttribute("aria-activedescendant")) return;
+        field.onKeyDown?.(event);
+      }} />
+  );
+}
+
 function ScalarField({ props, path, scalar, onYaml, bare = false }: {
   props: FormProps; path: Path; scalar: Scalar; onYaml: () => void;
   /** Without its name and controls (a list's item, a kind already switched to). */
@@ -236,15 +259,14 @@ function ScalarField({ props, path, scalar, onYaml, bare = false }: {
   } else {
     widget = (
       <Group gap={4} wrap="nowrap" align="flex-start">
-        <TextInput
-          size="xs"
-          ff="monospace"
+        <TextField
           aria-label={address}
           description={help}
           value={text}
           error={error}
           style={{ flex: 1 }}
-          onChange={(event) => set(event.currentTarget.value)}
+          suggestions={tag === "str" ? suggestionsOf(schema) : undefined}
+          onText={(next) => set(next)}
         />
         {schemaTag ? (
           <Tooltip label="the schema's type: the value is read as it">
@@ -560,10 +582,16 @@ function ItemAdder({ props, path, next, onAdd }: { props: FormProps; path: Path;
   };
   return (
     <Group gap={4} wrap="nowrap" align="flex-start">
-      <TextInput size="xs" ff="monospace" style={{ flex: 1 }} aria-label={`New item of ${address}`} value={text}
+      <TextField style={{ flex: 1 }} aria-label={`New item of ${address}`} value={text}
         placeholder={tag ? `a new ${tag} item` : "a new item (YAML: [a, b] is a list, quote text)"}
         error={text.trim() && !item ? "not YAML" : undefined}
-        onChange={(event) => setText(event.currentTarget.value)} onKeyDown={(event) => event.key === "Enter" && add()} />
+        suggestions={tag === "str" ? suggestionsOf(schema) : undefined}
+        onText={setText}
+        onPick={(picked) => {
+          onAdd({ kind: "scalar", text: picked, tag: "str", origin: null });
+          setText("");
+        }}
+        onKeyDown={(event) => event.key === "Enter" && add()} />
       <Button size="compact-xs" mt={4} aria-label={`Add to ${address}`} disabled={!item} onClick={add}>Add</Button>
     </Group>
   );
@@ -700,10 +728,9 @@ function UnsetField({ props, path, field, required, focus = false }: {
           autoFocus={focus}
           onChange={(event) => setText(event.currentTarget.value)} {...keys} />
       ) : (
-        <TextInput size="xs" ff="monospace" aria-label={address} description={help} value={text}
-          placeholder={shown} error={error}
-          autoFocus={focus}
-          onChange={(event) => setText(event.currentTarget.value)} {...keys} />
+        <TextField aria-label={address} description={help} value={text} placeholder={shown} error={error}
+          autoFocus={focus} suggestions={tag === null || tag === "str" ? suggestionsOf(resolvedField) : undefined}
+          onText={setText} onPick={(picked) => setScalar(picked, "str")} {...keys} />
       )}
     </Stack>
   );

@@ -28,7 +28,7 @@ from naavik.components import (
     requires_resource,
     step,
 )
-from naavik.components.importing import import_object
+from naavik.components.importing import import_object, module_class_names
 from naavik.components.json_schema import ChoosesCode, Description
 
 if TYPE_CHECKING:
@@ -534,6 +534,22 @@ _FUNCTION_NAMESPACES = (
 )
 
 
+#: The modules a function of torch.nn.functional is suggested from: its own,
+#: and the torch ops it holds (not the typing and dispatch helpers it imports).
+_FUNCTIONAL_MODULES = frozenset({"torch.nn.functional", "torch", "torch._C._nn"})
+
+
+def function_suggestions() -> list[str]:
+    """What an editor suggests for `compute.function`: the names it finds
+    without a dotted path in naavik.functions, torch.nn (its module classes)
+    and torch.nn.functional, searched in that order. torch's own thousands
+    are left out: they, and any dotted path, are still taken."""
+    functional = sorted((name for name, found in vars(nn.functional).items()
+                         if not name.startswith("_") and callable(found) and not isinstance(found, type)
+                         and getattr(found, "__module__", None) in _FUNCTIONAL_MODULES), key=str.casefold)
+    return list(dict.fromkeys([*builtin_functions.__all__, *module_class_names(), *functional]))
+
+
 def _find_function(name: Any):
     """What `compute.function` names, looked up only: a module of a dotted
     path is imported, nothing is constructed or called."""
@@ -656,7 +672,7 @@ def _built_function(found: Any, name: str, init: Mapping[str, Any] | None):
 
 @dataclass(kw_only=True)
 class ComputeConfig(CallConfig):
-    function: Annotated[str, ChoosesCode(), Description(
+    function: Annotated[str, ChoosesCode(function_suggestions), Description(
         "What to call: a name looked up in naavik.functions, torch.nn, torch.nn.functional, then torch, or "
         "a dotted path to your own function or class.")]
     init: Annotated[dict[str, Any] | None, Description(

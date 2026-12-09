@@ -155,6 +155,8 @@ export interface Schema {
   anyOf?: Schema[];
   oneOf?: Schema[];
   default?: unknown;
+  /** Values to suggest (the names of code there is), any other still allowed. */
+  examples?: unknown[];
   description?: string;
   title?: string;
   $ref?: string;
@@ -162,6 +164,8 @@ export interface Schema {
   required?: string[];
   additionalProperties?: boolean | Schema;
   "x-naavik-untyped"?: boolean;
+  /** A string naming code to import (a dotted path, or a name the component looks up). */
+  "x-naavik-code"?: boolean;
   /** Of a list of mappings: the key whose value names an item. */
   "x-naavik-item-key"?: string;
   /** Of a mapping of a class's constructor arguments: each class's arguments, and the sibling key naming
@@ -234,6 +238,12 @@ export function schemaAt(root: Schema | undefined, path: Path, valueAt?: (depth:
     if (!current) return undefined;
   }
   return alternativeFor(withoutNull(current, root), root, valueAt?.(path.length));
+}
+
+/** The names a schema suggests for a string (its `examples`: code there is), none when it suggests none. */
+export function suggestionsOf(schema: Schema | undefined): string[] | undefined {
+  const names = schema?.examples?.filter((example): example is string => typeof example === "string");
+  return names?.length ? names : undefined;
 }
 
 /** The values a schema allows, when it lists them (an enum, a Literal). */
