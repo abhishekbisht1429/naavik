@@ -116,6 +116,29 @@ def _ddp_problems(session: Mapping, resources: Resources, gpus: int | None) -> l
     return problems
 
 
+def ddp_notes(session: Mapping) -> list[str]:
+    """Advice, not refusals: several gloo processes on a GPU all run on the
+    same device of their host, their gradients synced through host memory;
+    nccl gives each process a GPU of its own."""
+    config = session.get("session_config")
+    device = config.get("device") if isinstance(config, Mapping) else None
+    if not (isinstance(device, str) and device.startswith("cuda")):
+        return []
+    if not framework.is_listed_component(session, "ddp"):
+        return []
+    ddp = framework.component_entry_of(session, "ddp")
+    if not isinstance(ddp, Mapping) or ddp.get("backend") not in (None, "gloo"):
+        return []
+    world_size = ddp.get("world_size")
+    if isinstance(world_size, bool) or not isinstance(world_size, int) or world_size < 2:
+        return []
+    return [
+        f"session_config.device is {device!r} with ddp backend 'gloo' (world_size {world_size}): every "
+        "process of a host runs on the same GPU and gradients go through host memory; ddp.backend: nccl "
+        "gives each process a GPU of its own"
+    ]
+
+
 def parse_engine_options(options: tuple[str, ...]) -> tuple[float, list[str]]:
     """The `--process_timeout_on_join` value the task will use, and the
     problems with `options`."""

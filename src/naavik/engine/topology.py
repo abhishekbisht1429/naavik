@@ -347,7 +347,12 @@ def _configured_cuda_device(session_state: Any) -> torch.device | None:
     device = session_config.get("device")
     if not isinstance(device, str) or not device.startswith("cuda"):
         return None
-    return torch.device(device)
+    device = torch.device(device)
+    if device.index is None:
+        # `cuda` with no ordinal: wherever this process's CUDA work goes
+        # now. Pinning needs the ordinal (torch refuses a bare `cuda`).
+        return torch.device("cuda", torch.cuda.current_device())
+    return device
 
 
 def pin_process_device(
