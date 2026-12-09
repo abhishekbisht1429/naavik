@@ -49,8 +49,21 @@ const FILES: Model<"ExperimentFilesView"> = {
   ],
 };
 
-/** The experiment page with `recorded` events and `files` answered by `file`. */
-function show(recorded: unknown[], file: (path: string) => Response | undefined) {
+/** A recorded value as the bridge presents it. */
+function value(more: Partial<Model<"RecordedValueView">>): Model<"RecordedValueView"> {
+  return {
+    quantity: "attention", kind: "tensor", iteration: 2, iterations: [1, 2], shape: [2, 3], dtype: "float32", columns: null,
+    view: "heatmap", views: ["line", "heatmap", "image", "histogram", "table"], at: [], lines: [], cells: null, histogram: null,
+    image: null, table: null, notes: [], ...more,
+  };
+}
+
+const CELLS = { rows: 2, columns: 3, values: [0, 1, 2, 3, 4, 5], low: 0, high: 5 };
+
+/** The experiment page with `recorded` events, `files` answered by `file`
+ * and a recorded value by `presented` (from what was asked of it). */
+function show(recorded: unknown[], file: (path: string) => Response | undefined,
+  presented: (asked: URLSearchParams) => Response | undefined = () => undefined) {
   const bridge = fakeBridge((url) => {
     if (url.pathname === "/api/v1/meta") return json({ naavik_version: "1", api_version: 1, repository: "/r" });
     if (url.pathname === "/api/v1/annotations") return json({ warnings: [], items: [] });
@@ -58,6 +71,7 @@ function show(recorded: unknown[], file: (path: string) => Response | undefined)
     if (url.pathname === `${BASE}/events`) return eventStream(message("events", "c", { events: recorded, reset: false }), message("end", "c", {}));
     if (url.pathname === `${BASE}/files`) return json(FILES);
     if (url.pathname === `${BASE}/file`) return file(url.searchParams.get("path") ?? "");
+    if (url.pathname === "/api/v1/presentation/experiment/value") return presented(url.searchParams);
     return undefined;
   });
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/launches/m/experiments/${NAME}`] }) });
@@ -71,7 +85,9 @@ function show(recorded: unknown[], file: (path: string) => Response | undefined)
     </MantineProvider>,
   );
   const filesAsked = () => bridge.asked.filter((url) => url.pathname === `${BASE}/file`).map((url) => url.searchParams.get("path"));
-  return { filesAsked };
+  const valuesAsked = () => bridge.asked.filter((url) => url.pathname === "/api/v1/presentation/experiment/value")
+    .map((url) => [url.searchParams.get("quantity"), url.searchParams.get("iteration"), url.searchParams.get("view")]);
+  return { filesAsked, valuesAsked };
 }
 
 const npy = (name: Parameters<typeof npyBytes>[0]) => new Response(npyBytes(name), { headers: { "content-type": "application/octet-stream" } });
@@ -81,14 +97,22 @@ async function choose(label: string, option: string) {
   fireEvent.click(await screen.findByRole("option", { name: option, hidden: true }));
 }
 
-test("recorded data opens at its newest iteration, drawn as its shape suggests, and is drawn again as chosen", async () => {
-  const { filesAsked } = show(RECORDED, (path) => (path.endsWith(".npy") ? npy(path.includes("/2.") ? "float64F" : "float32C")
-    : new Response("layer,norm\nfc1,0.5\nfc2,1.5\n")));
+test("recorded data opens at its newest iteration, drawn as suggested, and is drawn again as chosen", async () => {
+  const { valuesAsked } = show(RECORDED, () => undefined, (asked) => {
+    if (asked.get("quantity") === "layers") {
+      return json(value({ quantity: "layers", kind: "table", iteration: 1, iterations: [1], shape: [2, 2], dtype: null, columns: ["layer", "norm"],
+        view: "table", views: ["line", "histogram", "table"], table: { columns: ["layer", "norm"], rows: [["fc1", "0.5"], ["fc2", "1.5"]], total_rows: 2 } }));
+    }
+    const iteration = Number(asked.get("iteration"));
+    return asked.get("view") === "table"
+      ? json(value({ iteration, view: "table", table: { columns: ["0", "1", "2"], rows: [[0, 1, 2], [3, 4, 5]], total_rows: 2 } }))
+      : json(value({ iteration, cells: CELLS }));
+  });
   fireEvent.click(await screen.findByRole("tab", { name: "Data (2)" }));
   expect(await screen.findByText("Iteration 2 (newest) · 2 of 2")).toBeTruthy();
-  expect(await screen.findByRole("img", { name: "attention as a heatmap" })).toBeTruthy();
-  expect(filesAsked()).toEqual(["data/attention/2.npy"]);
-  expect(screen.getByText("data/attention/2.npy · float32 [2 × 3]")).toBeTruthy();
+  expect(await screen.findByRole("figure", { name: "attention as a heatmap" })).toBeTruthy();
+  expect(valuesAsked()).toEqual([["attention", "2", null]]);                   // as suggested: no view asked for
+  expect(screen.getByText("float32 [2 × 3]")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("radio", { name: "Table" }));
   const table = await screen.findByRole("table", { name: "attention as a table" });
@@ -96,20 +120,40 @@ test("recorded data opens at its newest iteration, drawn as its shape suggests, 
 
   fireEvent.keyDown(screen.getByRole("slider", { name: "Iteration" }), { key: "ArrowLeft" });
   expect(await screen.findByText("Iteration 1 · 1 of 2")).toBeTruthy();
-  await waitFor(() => expect(filesAsked()).toEqual(["data/attention/2.npy", "data/attention/1.npy"]));
+  await waitFor(() => expect(valuesAsked().at(-1)).toEqual(["attention", "1", "table"]));
 
   await choose("Recorded value", "layers");
   const layers = await screen.findByRole("table", { name: "layers as a table" });
-  expect(within(layers).getAllByRole("row").map((row) => row.textContent)).toEqual(["layernorm", "fc10.5", "fc21.5"]);
+  expect(within(layers).getAllByRole("row").map((row) => row.textContent)).toEqual(["rowlayernorm", "0fc10.5", "1fc21.5"]);
 });
 
-test("a data file that cannot be read, or is too large to, says why", async () => {
-  show([saved(1, "attention", 1)], () => npy("bigEndian"));
+test("a leading axis a view does not draw is chosen with a slider, and a histogram's bins are asked for", async () => {
+  const asked: URLSearchParams[] = [];
+  show([saved(1, "attention", 1, { shape: [4, 2, 3] })], () => undefined, (query) => {
+    asked.push(query);
+    return query.get("view") === "histogram"
+      ? json(value({ iterations: [1], iteration: 1, shape: [4, 2, 3], view: "histogram", histogram: { edges: [0, 1], counts: [24], nonfinite: 0 } }))
+      : json(value({ iterations: [1], iteration: 1, shape: [4, 2, 3], at: [Number(query.get("at") ?? 0)], cells: CELLS }));
+  });
   fireEvent.click(await screen.findByRole("tab", { name: "Data (1)" }));
-  expect(await screen.findByText(/data\/attention\/1\.npy cannot be read: an \.npy array of >f4 is not read here/)).toBeTruthy();
+  expect(await screen.findByText("axis 0: 0 of 4")).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("slider", { name: "Index of axis 0" }), { key: "ArrowRight" });
+  expect(await screen.findByText("axis 0: 1 of 4")).toBeTruthy();
+  expect(asked.at(-1)?.getAll("at")).toEqual(["1"]);
+  fireEvent.click(screen.getByRole("radio", { name: "Histogram" }));
+  fireEvent.change(await screen.findByRole("textbox", { name: "Bins" }), { target: { value: "12" } });
+  await waitFor(() => expect([asked.at(-1)?.get("view"), asked.at(-1)?.get("bins")]).toEqual(["histogram", "12"]));
+});
+
+test("a recorded value that cannot be read, or is too large to, says why", async () => {
+  show([saved(1, "attention", 1)], () => undefined, () =>
+    json({ code: "invalid", message: "data/attention/1.npy cannot be read: an array of complex128 is not presented", problems: [] }, 422));
+  fireEvent.click(await screen.findByRole("tab", { name: "Data (1)" }));
+  expect(await screen.findByText(/data\/attention\/1\.npy cannot be read: an array of complex128 is not presented/)).toBeTruthy();
   cleanup();
 
-  show([saved(1, "attention", 1)], () => json({ code: "too_large", message: "data/attention/1.npy is more than the 52428800 bytes read at once; fetch the mission to open it", problems: [] }, 413));
+  show([saved(1, "attention", 1)], () => undefined, () =>
+    json({ code: "too_large", message: "data/attention/1.npy is more than the 52428800 bytes read at once; fetch the mission to open it", problems: [] }, 413));
   fireEvent.click(await screen.findByRole("tab", { name: "Data (1)" }));
   expect(await screen.findByText(/fetch the mission to open it/)).toBeTruthy();
 });
@@ -145,14 +189,14 @@ test("a session's files are listed and each previewed as what it is", async () =
 const OTHER = "eval/probe/001";
 
 /** The comparison page of A (`NAME`) and B (`OTHER`), each with its events and files. */
-function compare(recorded: Record<string, unknown[]>, file: (experiment: string, path: string) => Response | undefined) {
+function compare(recorded: Record<string, unknown[]>, compared: (asked: URLSearchParams) => Response | undefined) {
   const bridge = fakeBridge((url) => {
     if (url.pathname === "/api/v1/meta") return json({ naavik_version: "1", api_version: 1, repository: "/r" });
     for (const experiment of [NAME, OTHER]) {
       const base = `/api/v1/missions/m/experiments/${experiment}`;
       if (url.pathname === `${base}/events`) return eventStream(message("events", "c", { events: recorded[experiment], reset: false }), message("end", "c", {}));
-      if (url.pathname === `${base}/file`) return file(experiment, url.searchParams.get("path") ?? "");
     }
+    if (url.pathname === "/api/v1/presentation/experiment/values-compared") return compared(url.searchParams);
     return undefined;
   });
   const search = new URLSearchParams({ a: JSON.stringify({ mission: "m", experiment: NAME }), b: JSON.stringify({ mission: "m", experiment: OTHER }) });
@@ -168,24 +212,39 @@ function compare(recorded: Record<string, unknown[]>, file: (experiment: string,
   );
 }
 
+const NOTHING = { a: null, b: null, difference: null, summary: null, table: null, notes: [] };
+
 test("two experiments' recorded data are compared at an iteration both recorded, with what only one recorded said", async () => {
+  const asked: URLSearchParams[] = [];
   compare({
     [NAME]: [saved(1, "attention", 1), saved(2, "attention", 2), saved(3, "loss_map", 1)],
     [OTHER]: [saved(1, "attention", 2), saved(2, "attention", 3), saved(3, "probe", 1)],
-  }, (experiment) => npy(experiment === NAME ? "float32C" : "float32Ones"));
+  }, (query) => {
+    asked.push(query);
+    const drawn = (label: string) => value({ quantity: label, views: ["line", "heatmap", "image", "histogram"], cells: CELLS });
+    return json({ ...NOTHING, quantity: "attention", iteration: 2, iterations: [2], a: drawn("attention"), b: drawn("attention"),
+      difference: drawn("attention"), summary: { elements: 6, differing: 5, nonfinite: 0, greatest: 4, mean: 1.83333 } });
+  });
   expect(await screen.findByText("only A recorded loss_map; only B recorded probe")).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "Iteration" })).toHaveProperty("value", "2");    // the one both recorded
   expect(await screen.findByLabelText("Difference")).toHaveProperty("textContent", "max |A − B| 4, mean 1.83333; 5 of 6 elements differ");
-  for (const label of ["A as a heatmap", "B as a heatmap", "A − B as a heatmap"]) expect(screen.getByRole("img", { name: label })).toBeTruthy();
+  for (const label of ["A as a heatmap", "B as a heatmap", "A − B as a heatmap"]) expect(screen.getByRole("figure", { name: label })).toBeTruthy();
   expect(screen.getByRole("link", { name: `m · ${OTHER}` }).getAttribute("href")).toBe(`/launches/m/experiments/${OTHER}`);
+  expect([asked[0]?.get("experiment"), asked[0]?.get("other_experiment"), asked[0]?.get("quantity"), asked[0]?.get("iteration")]).toEqual(
+    [NAME, OTHER, "attention", "2"]);
+  fireEvent.click(screen.getByRole("radio", { name: "Histogram" }));
+  await waitFor(() => expect(asked.at(-1)?.get("view")).toBe("histogram"));
 });
 
-test("two tables are compared joined row by row, and arrays of other shapes are not subtracted", async () => {
+test("two tables are compared matched row by row, and tensors of other shapes are not subtracted", async () => {
   const layers = (seq: number) => saved(seq, "layers", 1, { kind: "table", columns: ["layer", "norm"], shape: [2, 2] });
-  compare({ [NAME]: [layers(1), saved(2, "attention", 1)], [OTHER]: [layers(1), saved(2, "attention", 1)] }, (experiment, path) =>
-    path.endsWith(".csv")
-      ? new Response(experiment === NAME ? "layer,norm\nfc1,0.5\nfc2,1.5\n" : "layer,norm\nfc2,1.0\n")
-      : npy(experiment === NAME ? "float32C" : "uint8"));
+  compare({ [NAME]: [layers(1), saved(2, "attention", 1)], [OTHER]: [layers(1), saved(2, "attention", 1)] }, (query) =>
+    query.get("quantity") === "layers"
+      ? json({ ...NOTHING, quantity: "layers", iteration: 1, iterations: [1], table: {
+        key_column: "layer", columns: [["norm", true]], total_rows: 2, only_a: [], only_b: [],
+        rows: [["fc1", ["0.5"], [null], [null]], ["fc2", ["1.5"], ["1.0"], [0.5]]] } })
+      : json({ ...NOTHING, quantity: "attention", iteration: 1, iterations: [1], a: value({ cells: CELLS }), b: value({ shape: [3], cells: CELLS }),
+        notes: ["their shapes differ: no difference is drawn"] }));
   const table = await screen.findByRole("table", { name: "Tables compared" });
   expect(within(table).getAllByRole("row").map((row) => row.textContent)).toEqual([
     "layernorm Anorm Bnorm A − B", "fc10.5——", "fc21.51.00.5",
@@ -194,5 +253,5 @@ test("two tables are compared joined row by row, and arrays of other shapes are 
 
   await choose("Recorded value", "attention");
   expect(await screen.findByText("Their shapes differ: no difference is drawn.")).toBeTruthy();
-  expect(screen.queryByRole("img", { name: /A − B/ })).toBeNull();
+  expect(screen.queryByRole("figure", { name: /A − B/ })).toBeNull();
 });

@@ -142,35 +142,43 @@ test("what the bridge cannot compare is said", async () => {
   expect(await screen.findByText(/naavik fetch sweep-9/)).toBeTruthy();
 });
 
-const CURVES: Model<"CurvesView"> = {
-  tags: ["loss"],
-  sessions: [
-    { session_id: "lr0.1/s1", tag: "loss", points: [{ step: 1, value: 1, wall_time: 1 }], nonfinite: 0, reduced_from: 4000 },
-  ],
-  bands: [],
-  problems: ["lr0.3/s1: no loss written"],
+const CURVES: Model<"CurvesUpdateView"> = {
+  reset: true, lines: [], bands: [], notes: [], cursor: "c1",
+  curves: {
+    quantity: "loss", bucket_width: 32, first_iteration: null, last_iteration: null, cursor: "c1",
+    lines: [{
+      session_id: "lr0.1/s1", group: null, values: 4000, nonfinite: 0, removed: [],
+      buckets: [{ start: 1, count: 32, nonfinite: 0, mean: 1, low: 0.5, low_iteration: 30, high: 2, high_iteration: 2,
+        first_value: 1, first_value_iteration: 1, last_value: 0.6, last_value_iteration: 32 }],
+    }],
+    bands: [],
+    notes: ["lr0.1/s1: 4000 values shown as 125 buckets of 32 iterations", "lr0.3/s1: loss is not written by this session"],
+  },
 };
 
-const curvesAsked = (sent: Asked[]) => sent.filter((request) => request.url.pathname === "/api/v1/comparisons/curves");
+const curvesAsked = (sent: Asked[]) => sent.filter((request) => request.url.pathname === "/api/v1/presentation/curves");
 
-test("a comparison draws the curves of its first metrics, says what they leave out, and their problems", async () => {
+test("a comparison draws the curves of its first metrics and says what they reduce and leave out", async () => {
   const { sent } = renderAt("/comparisons?mission=sweep-1", (url) =>
-    url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY) : url.pathname === "/api/v1/comparisons/curves" ? json(CURVES) : undefined,
+    url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY) : url.pathname === "/api/v1/presentation/curves" ? json(CURVES) : undefined,
   );
-  expect(await screen.findByRole("figure", { name: "loss curves" })).toBeTruthy();
-  expect(within(screen.getByRole("list", { name: "loss notes" })).getByText("lr0.1/s1: 1 of 4000 points shown (reduced, its extremes kept)")).toBeTruthy();
-  expect(within(screen.getByRole("list", { name: "Curve problems" })).getByText("lr0.3/s1: no loss written")).toBeTruthy();
+  const figure = await screen.findByRole("figure", { name: "loss curves" });
+  const notes = within(figure).getByRole("list", { name: "loss curves: notes" });
+  expect(within(notes).getByText("lr0.1/s1: 4000 values shown as 125 buckets of 32 iterations")).toBeTruthy();
+  expect(within(notes).getByText("lr0.3/s1: loss is not written by this session")).toBeTruthy();
   const query = curvesAsked(sent)[0]?.url.searchParams;
-  expect(query?.getAll("curve")).toEqual(["loss"]);
+  expect(query?.get("quantity")).toBe("loss");
   expect(query?.getAll("mission")).toEqual(["sweep-1"]);
+  expect(query?.get("cursor")).toBeNull();                                     // whole at first: no cursor yet
 });
 
 test("the tags drawn are kept in the address and asked for", async () => {
   const { sent } = renderAt("/comparisons?mission=sweep-1&curve=acc", (url) =>
-    url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY) : url.pathname === "/api/v1/comparisons/curves" ? json({ ...CURVES, tags: ["acc"], sessions: [], problems: [] }) : undefined,
+    url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY)
+      : url.pathname === "/api/v1/presentation/curves" ? json({ ...CURVES, curves: { ...CURVES.curves!, quantity: "acc", lines: [], notes: [] } }) : undefined,
   );
   expect(await screen.findByRole("figure", { name: "acc curves" })).toBeTruthy();
-  expect(curvesAsked(sent)[0]?.url.searchParams.getAll("curve")).toEqual(["acc"]);
+  expect(curvesAsked(sent)[0]?.url.searchParams.get("quantity")).toBe("acc");
 });
 
 test("with no metric reported there is no curve to draw, and none is asked for", async () => {
@@ -239,12 +247,21 @@ test("analyses of checkpoints at several training iterations are also drawn acro
       { ...SUMMARY.sessions[1]!, session_id: "at-200", hyperparameters: { "source iteration": 200 } },
     ],
   };
-  renderAt("/comparisons?mission=analysis-1", (url) => (url.pathname === "/api/v1/comparisons/summary" ? json(analyses) : undefined));
+  const across: Model<"AcrossView"> = {
+    quantity: "loss", field: "mean_last_n", x: "source iteration", notes: [],
+    lines: [{ name: "loss", settings: {}, points: [{ x: 100, sessions: 1, mean: 0.6, deviation: null, low: 0.6, high: 0.6 },
+      { x: 200, sessions: 1, mean: 0.4, deviation: null, low: 0.4, high: 0.4 }] }],
+  };
+  const { sent } = renderAt("/comparisons?mission=analysis-1&last_n=5", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json(analyses) : url.pathname === "/api/v1/presentation/across" ? json(across) : undefined);
+  const asked = () => sent.filter((request) => request.url.pathname === "/api/v1/presentation/across").map((request) => request.url.searchParams);
   const section = await screen.findByLabelText("Across checkpoints");
-  expect(within(section).getByLabelText("loss across checkpoints")).toBeTruthy();
+  expect(await within(section).findByRole("figure", { name: "loss across checkpoints" })).toBeTruthy();
   expect(within(section).getByText("loss mean5")).toBeTruthy();                // the mean of the last points when reported
+  expect([asked()[0]?.get("x"), asked()[0]?.get("field"), asked()[0]?.get("last_n")]).toEqual(["source iteration", "mean_last_n", "5"]);
   fireEvent.click(within(section).getByText("best"));
   expect(await within(section).findByText("loss best")).toBeTruthy();
+  await waitFor(() => expect([asked().at(-1)?.get("field"), asked().at(-1)?.get("best")]).toEqual(["best", "min"]));   // loss:min
 });
 
 test("sessions that analysed no checkpoints, or all at one iteration, are not drawn across checkpoints", async () => {

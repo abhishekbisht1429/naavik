@@ -2,20 +2,20 @@
  * checkpoints): a value both recorded, at an iteration both recorded it,
  * drawn for A and B on one scale, with A − B; two tables joined row by row. */
 
-import { Group, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
+import { Group, Select, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
+import { keepPreviousData } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
-import { useStream } from "../../api/hooks";
+import { useDomain, useStream } from "../../api/hooks";
+import type { ValuesCompared } from "../../api/presentation";
 import { streamUrl } from "../../api/stream";
+import { ValueFigure } from "../../ui/figures";
 import { valueText } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
-import {
-  difference, differenceSummary, joinTables, sharedFiles, sharedNames, sharedRange, symmetricRange, type ExperimentRef,
-} from "./compare";
-import { TensorChart, TensorControlsInput, NO_CONTROLS, SHOWN_ROWS, useDataFile, type DataValue } from "./DataViews";
-import type { NdArray } from "./npy";
-import type { DataTable } from "./table";
-import { foldSaved, suggestedView, VIEW_LABELS, viewsFor, type DataSaved, type View } from "./views";
+import { Loading } from "../../ui/Loading";
+import { sharedFiles, sharedNames, type ExperimentRef } from "./compare";
+import { AS_SUGGESTED, DrawnAs, drawnQuery } from "./DataViews";
+import { foldSaved, type DataSaved } from "./views";
 
 const NONE: DataSaved[] = [];
 
@@ -91,7 +91,7 @@ function Comparison({ a, b }: { a: ExperimentRef; b: ExperimentRef }) {
             )}
           </Group>
           {pair
-            ? <PairView key={`${pair[0].path}|${pair[1].path}`} a={a} b={b} pair={pair} />
+            ? <PairView key={name} a={a} b={b} name={name} iteration={pair[0].iteration} />
             : <Text size="sm" c="dimmed">They recorded {name} at no iteration in common.</Text>}
         </>
       )}
@@ -99,104 +99,86 @@ function Comparison({ a, b }: { a: ExperimentRef; b: ExperimentRef }) {
   );
 }
 
-function PairView({ a, b, pair }: { a: ExperimentRef; b: ExperimentRef; pair: [DataSaved, DataSaved] }) {
-  const readA = useDataFile(a.mission, a.experiment, pair[0]);
-  const readB = useDataFile(b.mission, b.experiment, pair[1]);
-  const failed = [readA, readB].flatMap((read, index) => {
-    const why = read.error?.message ?? read.problem;
-    return why ? [`${"AB"[index]}: ${why}`] : [];
-  });
-  if (failed.length > 0) return <Stack gap={2}>{failed.map((why) => <Text key={why} size="sm" c="red">{why}</Text>)}</Stack>;
-  if (!readA.value || !readB.value) return <Text size="sm" c="dimmed">Loading…</Text>;
-  return <ValuesCompared a={readA.value} b={readB.value} file={pair[0]} />;
+/** One value of A and B at an iteration both recorded it, compared by the
+ * bridge (`naavik.presentation`): two tensors drawn on one scale with A − B,
+ * two tables matched row by row. */
+function PairView({ a, b, name, iteration }: { a: ExperimentRef; b: ExperimentRef; name: string; iteration: number }) {
+  const [drawn, setDrawn] = useState(AS_SUGGESTED);
+  const { view, at, bins } = drawnQuery(drawn);
+  const compared = useDomain("/api/v1/presentation/experiment/values-compared", {
+    params: { query: {
+      mission: a.mission, experiment: a.experiment, other_mission: b.mission, other_experiment: b.experiment,
+      quantity: name, iteration, ...(view ? { view } : {}), at, bins,
+    } },
+  }, { placeholderData: keepPreviousData });
+  return <Loading query={compared}>{(shown) => (shown.table ? <TablesCompared table={shown.table} /> : <TensorsCompared compared={shown} drawn={drawn} onDrawn={setDrawn} />)}</Loading>;
 }
 
-function ValuesCompared({ a, b, file }: { a: DataValue; b: DataValue; file: DataSaved }) {
-  if (a.kind === "tensor" && b.kind === "tensor") return <TensorsCompared a={a.tensor} b={b.tensor} file={file} />;
-  if (a.kind === "table" && b.kind === "table") return <TablesCompared a={a.table} b={b.table} />;
-  return <Text size="sm" c="dimmed">A's is {a.kind === "tensor" ? "a tensor" : "a table"} and B's is not: they are not compared.</Text>;
-}
-
-function TensorsCompared({ a, b, file }: { a: NdArray; b: NdArray; file: DataSaved }) {
-  const shown = { ...file, shape: a.shape };
-  const views: View[] = viewsFor(shown).filter((view) => view !== "table");
-  const [chosen, setChosen] = useState<View | null>(null);
-  const view = chosen && views.includes(chosen) ? chosen : suggestedView(shown) === "table" ? "histogram" : suggestedView(shown);
-  const [controls, setControls] = useState(NO_CONTROLS);
-  const diff = useMemo(() => difference(a, b), [a, b]);
-  const scale = useMemo(() => sharedRange(a, b), [a, b]);
-  const centred = useMemo(() => (diff ? symmetricRange(diff) : null), [diff]);
-  const summary = useMemo(() => (diff ? differenceSummary(diff) : null), [diff]);
-  // The difference of two images is drawn as a heatmap: its sign matters.
-  const diffView: View = view === "image" ? "heatmap" : view;
+function TensorsCompared({ compared, drawn, onDrawn }: {
+  compared: ValuesCompared; drawn: typeof AS_SUGGESTED; onDrawn: (drawn: typeof AS_SUGGESTED) => void;
+}) {
+  const { a, b, difference, summary } = compared;
+  if (!a || !b) return null;                  // (two tensors: both are given)
   return (
     <Stack gap="xs">
-      <Group gap="sm">
-        <SegmentedControl size="xs" aria-label="Drawn as" value={view} onChange={(value) => setChosen(value as View)}
-          data={views.map((option) => ({ value: option, label: VIEW_LABELS[option] }))} />
-        <Text size="xs" c="dimmed" ff="monospace">
-          A [{a.shape.join(" × ")}] {a.dtype} · B [{b.shape.join(" × ")}] {b.dtype}
-        </Text>
-      </Group>
+      <Text size="xs" c="dimmed" ff="monospace">
+        A [{a.shape.join(" × ")}] {a.dtype} · B [{b.shape.join(" × ")}] {b.dtype}
+      </Text>
       {summary ? (
         <Text size="sm" aria-label="Difference">
           {summary.differing === 0 && summary.nonfinite === 0
             ? "A and B are equal."
-            : `max |A − B| ${valueText(summary.maxAbs)}, mean ${valueText(summary.meanAbs)}; ${summary.differing} of ${a.values.length} elements differ`
+            : `max |A − B| ${valueText(summary.greatest)}, mean ${valueText(summary.mean)}; ${summary.differing} of ${summary.elements} elements differ`
               + (summary.nonfinite ? `, ${summary.nonfinite} not finite on a side` : "")}
         </Text>
       ) : (
         <Text size="sm" c="dimmed">Their shapes differ: no difference is drawn.</Text>
       )}
-      <TensorControlsInput shape={a.shape} view={view} controls={controls} onChange={setControls} />
-      <SimpleGrid cols={{ base: 1, md: diff ? 3 : 2 }}>
-        <Stack gap={4}><Text fw={700}>A</Text><TensorChart array={a} view={view} label="A" controls={controls} over={scale} /></Stack>
-        <Stack gap={4}><Text fw={700}>B</Text><TensorChart array={b} view={view} label="B" controls={controls} over={scale} /></Stack>
-        {diff && (
-          <Stack gap={4}><Text fw={700}>A − B</Text>
-            <TensorChart array={diff} view={diffView} label="A − B" controls={controls} over={view === "histogram" ? null : centred} /></Stack>
-        )}
+      <DrawnAs value={a} drawn={drawn} onChange={onDrawn} />
+      <SimpleGrid cols={{ base: 1, md: difference ? 3 : 2 }}>
+        <Stack gap={4}><Text fw={700}>A</Text><ValueFigure value={a} label="A" /></Stack>
+        <Stack gap={4}><Text fw={700}>B</Text><ValueFigure value={b} label="B" /></Stack>
+        {difference && <Stack gap={4}><Text fw={700}>A − B</Text><ValueFigure value={difference} label="A − B" diverging /></Stack>}
       </SimpleGrid>
     </Stack>
   );
 }
 
-function TablesCompared({ a, b }: { a: DataTable; b: DataTable }) {
-  const joined = useMemo(() => joinTables(a, b), [a, b]);
+function TablesCompared({ table }: { table: NonNullable<ValuesCompared["table"]> }) {
   return (
     <Stack gap={4}>
       <Text size="xs" c="dimmed">
-        Rows matched by {joined.keyColumn === null ? "row number" : <Text span ff="monospace" inherit>{joined.keyColumn}</Text>}
-        {joined.onlyA.length > 0 && `; only A has ${joined.onlyA.join(", ")}`}
-        {joined.onlyB.length > 0 && `; only B has ${joined.onlyB.join(", ")}`}
+        Rows matched by {table.key_column === null ? "row number" : <Text span ff="monospace" inherit>{table.key_column}</Text>}
+        {table.only_a.length > 0 && `; only A has ${table.only_a.join(", ")}`}
+        {table.only_b.length > 0 && `; only B has ${table.only_b.join(", ")}`}
       </Text>
       <Table.ScrollContainer minWidth={0} maxHeight={600}>
         <Table striped withTableBorder fz="xs" aria-label="Tables compared">
           <Table.Thead>
             <Table.Tr>
-              <Table.Th>{joined.keyColumn ?? "row"}</Table.Th>
-              {joined.columns.flatMap((column) => [
-                <Table.Th key={`${column.name}:A`}>{column.name} A</Table.Th>,
-                <Table.Th key={`${column.name}:B`}>{column.name} B</Table.Th>,
-                ...(column.numeric ? [<Table.Th key={`${column.name}:d`}>{column.name} A − B</Table.Th>] : []),
+              <Table.Th>{table.key_column ?? "row"}</Table.Th>
+              {table.columns.flatMap(([name, numeric]) => [
+                <Table.Th key={`${name}:A`}>{name} A</Table.Th>,
+                <Table.Th key={`${name}:B`}>{name} B</Table.Th>,
+                ...(numeric ? [<Table.Th key={`${name}:d`}>{name} A − B</Table.Th>] : []),
               ])}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {joined.rows.slice(0, SHOWN_ROWS).map((row) => (
-              <Table.Tr key={row.key}>
-                <Table.Td>{row.key}</Table.Td>
-                {joined.columns.flatMap((column, index) => [
-                  <Table.Td key={`${column.name}:A`}>{row.a[index] ?? "—"}</Table.Td>,
-                  <Table.Td key={`${column.name}:B`}>{row.b[index] ?? "—"}</Table.Td>,
-                  ...(column.numeric ? [<Table.Td key={`${column.name}:d`}>{row.differences[index] == null ? "—" : valueText(row.differences[index])}</Table.Td>] : []),
+            {table.rows.map(([key, cellsA, cellsB, apart]) => (
+              <Table.Tr key={key}>
+                <Table.Td>{key}</Table.Td>
+                {table.columns.flatMap(([name, numeric], index) => [
+                  <Table.Td key={`${name}:A`}>{(cellsA[index] as string | null) ?? "—"}</Table.Td>,
+                  <Table.Td key={`${name}:B`}>{(cellsB[index] as string | null) ?? "—"}</Table.Td>,
+                  ...(numeric ? [<Table.Td key={`${name}:d`}>{apart[index] == null ? "—" : valueText(apart[index])}</Table.Td>] : []),
                 ])}
               </Table.Tr>
             ))}
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
-      {joined.rows.length > SHOWN_ROWS && <Text size="xs" c="dimmed">the first {SHOWN_ROWS} of {joined.rows.length} rows</Text>}
+      {table.total_rows > table.rows.length && <Text size="xs" c="dimmed">the first {table.rows.length} of {table.total_rows} rows</Text>}
     </Stack>
   );
 }

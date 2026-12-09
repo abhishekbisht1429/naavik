@@ -3,19 +3,36 @@
  * (the Curves section's), of one metric field picked here. Shown only when
  * the sessions compared analysed checkpoints at several iterations. */
 
-import { List, SegmentedControl, SimpleGrid, Stack, Text, Title } from "@mantine/core";
+import { SegmentedControl, SimpleGrid, Stack, Text, Title } from "@mantine/core";
 import { useState } from "react";
 
-import { useShownScheme } from "../../ui/appearance";
-import { Chart } from "../../ui/Chart";
-import { axisColor } from "../../ui/palette";
-import { checkpointsChart, comparesCheckpoints, defaultField } from "./acrossCheckpoints";
+import { useDomain } from "../../api/hooks";
+import { AcrossFigure } from "../../ui/figures";
+import { Loading } from "../../ui/Loading";
+import { REFRESH_MS } from "../launches/LaunchesPage";
+import { comparesCheckpoints, defaultField, SOURCE_ITERATION } from "./acrossCheckpoints";
 import { tagsDrawn } from "./CurvesSection";
-import type { ComparisonSearch } from "./search";
+import { type ComparisonSearch, comparisonQuery } from "./search";
 import { fieldHeader, type Summary } from "./tables";
 
+/** One tag's value of each analysis against the iteration of the checkpoint it analysed. */
+function TagAcross({ tag, field, best, title, search }: {
+  tag: string; field: string; best: string | null; title: string; search: ComparisonSearch;
+}) {
+  const across = useDomain("/api/v1/presentation/across", {
+    params: { query: { ...comparisonQuery(search), quantity: tag, x: SOURCE_ITERATION, field, ...(best ? { best } : {}) } },
+  }, { enabled: field !== "best" || best !== null, refetchInterval: REFRESH_MS });
+  return (
+    <Stack gap={4}>
+      <Title order={6}>{title}</Title>
+      {field === "best" && best === null
+        ? <Text size="sm" c="dimmed">no best of {tag}: it is reported without a direction</Text>
+        : <Loading query={across}>{(shown) => <AcrossFigure across={shown} label={`${tag} across checkpoints`} />}</Loading>}
+    </Stack>
+  );
+}
+
 export function AcrossCheckpointsSection({ summary, search }: { summary: Summary; search: ComparisonSearch }) {
-  const scheme = useShownScheme();
   const [picked, setPicked] = useState<string | null>(null);
   if (!comparesCheckpoints(summary)) return null;
   const field = picked !== null && summary.fields.includes(picked) ? picked : defaultField(summary);
@@ -41,22 +58,10 @@ export function AcrossCheckpointsSection({ summary, search }: { summary: Summary
         </Text>
       ) : (
         <SimpleGrid cols={{ base: 1, lg: 2 }}>
-          {tags.map((tag) => {
-            const chart = checkpointsChart(summary, tag, field, scheme);
-            return (
-              <Stack key={tag} gap={4}>
-                <Title order={6}>{fieldHeader(tag, field, summary.last_n)}</Title>
-                <Chart data={chart.data} label={`${tag} across checkpoints`} axisColor={axisColor(scheme)} xLabel="checkpoint iteration" markers />
-                {chart.notes.length > 0 && (
-                  <List size="xs" c="dimmed" aria-label={`${tag} across checkpoints notes`}>
-                    {chart.notes.map((note) => (
-                      <List.Item key={note}>{note}</List.Item>
-                    ))}
-                  </List>
-                )}
-              </Stack>
-            );
-          })}
+          {tags.map((tag) => (
+            <TagAcross key={tag} tag={tag} field={field} title={fieldHeader(tag, field, summary.last_n)}
+              best={summary.metrics.find((metric) => metric.tag === tag)?.direction ?? null} search={search} />
+          ))}
         </SimpleGrid>
       )}
     </Stack>

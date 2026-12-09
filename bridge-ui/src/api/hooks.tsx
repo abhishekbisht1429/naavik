@@ -76,7 +76,7 @@ type Answer<P extends keyof paths, Method extends "get" | "post"> = paths[P] ext
   : never;
 type GetData<P extends GetPath> = Answer<P, "get">;
 
-function get<P extends GetPath>(client: BridgeClient, path: P, init: GetInit<P>): Promise<GetData<P>> {
+export function get<P extends GetPath>(client: BridgeClient, path: P, init: GetInit<P>): Promise<GetData<P>> {
   // One call site where the generic path meets openapi-fetch's overloads.
   const call = client.GET as (path: P, init: GetInit<P>) => Promise<{ data?: GetData<P>; response: Response }>;
   return answer(call(path, init));

@@ -206,6 +206,28 @@ with the session selection of `/comparisons/summary`, as it serves
 `/presentation/across?quantity&x&field&best`, `/presentation/quantities` and
 `/presentation/provenance`.
 
+## Figures in the control room
+
+The control room draws every presentation with one module, `ui/figures`.
+A page gives it a presentation and a label and gets a figure; the pages that
+show an experiment's metrics, compared curves, values across checkpoints and
+recorded tensors and tables all do. Every figure has the same controls:
+
+- the wheel zooms and dragging pans (along x; with shift, along y; a grid
+  along both; an image about the pointer);
+- buttons zoom in and out, switch dragging to selecting the part to zoom to,
+  and show everything again;
+- a logarithmic y axis for curves and lines;
+- under the pointer, a read-out of every series at that x, values first;
+- a legend that hides and shows a series; a long curve has an overview strip
+  of the whole run under it.
+
+Zooming into a long curve asks for that range in full detail and draws it in
+place of the reduced one. A reader's view (zoom, pan, hidden series) stays
+when the data changes under it. Colour does one job at a time: a fixed order
+of hues for which series, one hue for how much, two hues either side of a
+neutral zero for a difference.
+
 ## How it is put together
 
 A user of the package sees `naavik.presentation` and nothing behind it.
