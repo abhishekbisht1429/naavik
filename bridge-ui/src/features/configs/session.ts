@@ -4,6 +4,8 @@
 
 import type { Model } from "../../api/models";
 
+import { parse } from "yaml";
+
 export type ConfigNode = Model<"ConfigView">["session"];
 export type Scalar = Model<"ScalarNode">;
 /** An override as the edit sends it (the bridge's answers carry every
@@ -88,11 +90,53 @@ export function changeText(override: Override): string {
 }
 
 /** The edit's overrides with `override` in its path's place: one per
- * path, a new path last (an override is applied in order). */
+ * path, a new path last (an override is applied in order). Those inside
+ * its path go: what it writes there is the whole of it. */
 export function withOverride(overrides: Override[], override: Override): Override[] {
-  const index = overrides.findIndex((item) => item.path === override.path);
-  if (index < 0) return [...overrides, override];
-  return overrides.map((item, at) => (at === index ? override : item));
+  const kept = overrides.filter((item) => !item.path.startsWith(`${override.path}.`));
+  const index = kept.findIndex((item) => item.path === override.path);
+  if (index < 0) return [...kept, override];
+  return kept.map((item, at) => (at === index ? override : item));
+}
+
+/** `session` as `overrides` make it, applied in order here (a value, YAML, or a removal at an address;
+ * a list position as a number): for a draft no file holds yet (a new shared component's values), and
+ * for changes inside a collection about to be written whole, which the bridge may not have drawn yet. */
+export function withOverrides(session: ConfigNode, overrides: Override[]): ConfigNode {
+  return overrides.reduce((at, override) => {
+    const path = override.path.split(".");
+    const value: ConfigNode | null = override.remove ? null
+      : override.value ? { kind: "scalar", ...override.value, origin: null }
+      : nodeOf(parse(override.value_yaml ?? "null"));
+    return setAt(at, path, value);
+  }, session);
+}
+
+function setAt(node: ConfigNode | undefined, path: string[], value: ConfigNode | null): ConfigNode {
+  if (path.length === 0) return value ?? { kind: "scalar", text: "null", tag: "null", origin: null };
+  const [segment, ...rest] = path as [string, ...string[]];
+  if (node?.kind === "list" && /^\d+$/.test(segment)) {
+    const items = [...node.items];
+    const at = Number(segment);
+    if (rest.length === 0 && value === null) items.splice(at, 1);
+    else items[at] = setAt(items[at], rest, value);
+    return { kind: "list", items };
+  }
+  const entries = node?.kind === "mapping" ? node.entries : [];
+  const inside = entries.find((entry) => entry.key === segment);
+  if (rest.length === 0 && value === null) return { kind: "mapping", entries: entries.filter((entry) => entry.key !== segment) };
+  const replaced = { key: segment, node: setAt(inside?.node, rest, value) };
+  return { kind: "mapping", entries: inside ? entries.map((entry) => (entry.key === segment ? replaced : entry)) : [...entries, replaced] };
+}
+
+/** A node's plain value (what a YAML reader makes of it). */
+export function plainOf(node: ConfigNode): unknown {
+  if (node.kind === "list") return node.items.map(plainOf);
+  if (node.kind === "mapping") return Object.fromEntries(node.entries.map((entry) => [entry.key, plainOf(entry.node)]));
+  if (node.tag === "int" || node.tag === "float") return Number(node.text);
+  if (node.tag === "bool") return node.text.toLowerCase() === "true";
+  if (node.tag === "null") return null;
+  return node.text;
 }
 
 export function withoutOverride(overrides: Override[], path: string): Override[] {
@@ -111,6 +155,8 @@ export interface Schema {
   anyOf?: Schema[];
   oneOf?: Schema[];
   default?: unknown;
+  /** Values to suggest (the names of code there is), any other still allowed. */
+  examples?: unknown[];
   description?: string;
   title?: string;
   $ref?: string;
@@ -118,6 +164,13 @@ export interface Schema {
   required?: string[];
   additionalProperties?: boolean | Schema;
   "x-naavik-untyped"?: boolean;
+  /** A string naming code to import (a dotted path, or a name the component looks up). */
+  "x-naavik-code"?: boolean;
+  /** Of a list of mappings: the key whose value names an item. */
+  "x-naavik-item-key"?: string;
+  /** Of a mapping of a class's constructor arguments: each class's arguments, and the sibling key naming
+   * the class. */
+  "x-naavik-class-arguments"?: { named_by: string; classes: Record<string, Schema> };
 }
 
 function resolved(schema: Schema | undefined, root: Schema): Schema | undefined {
@@ -135,17 +188,62 @@ export function withoutNull(schema: Schema | undefined, root: Schema): Schema | 
   return kept.length === 1 ? { ...kept[0], default: found?.default ?? kept[0]?.default, description: found?.description ?? kept[0]?.description } : found;
 }
 
-/** The schema of the value at `path` inside an entry whose schema is `root`. */
-export function schemaAt(root: Schema | undefined, path: Path): Schema | undefined {
+/** The kinds of JSON value a node can be read as. */
+function kindsOf(node: ConfigNode): Set<string> {
+  if (node.kind === "list") return new Set(["array"]);
+  if (node.kind === "mapping") return new Set(["object"]);
+  return new Set(({ str: ["string"], int: ["integer", "number"], float: ["number"], bool: ["boolean"], null: [] } as Record<string, string[]>)[node.tag] ?? []);
+}
+
+/** The alternatives of a union of values of different kinds (`str | list[str]`, `bool | {...}`), null
+ * left out; none for a single kind (a choice among values of one type stays one field). */
+export function alternativesOf(schema: Schema | undefined, root: Schema): Schema[] {
+  const options = (schema?.anyOf ?? schema?.oneOf ?? []).map((option) => resolved(option, root))
+    .filter((option): option is Schema => option !== undefined && option.type !== "null");
+  const kinds = new Set(options.map((option) => [...schemaTypes(option, root)].sort().join("|")));
+  return kinds.size > 1 ? options : [];
+}
+
+/** Of a union of values of different kinds, the alternative the value `node` has (its description and
+ * default the union's); anything else, or no value, as it is. */
+export function alternativeFor(schema: Schema | undefined, root: Schema, node: ConfigNode | undefined): Schema | undefined {
+  if (!node) return schema;
+  const kinds = kindsOf(node);
+  const chosen = alternativesOf(schema, root).find((option) => [...schemaTypes(option, root)].some((kind) => kinds.has(kind)));
+  return chosen ? { ...chosen, default: schema?.default ?? chosen.default, description: schema?.description ?? chosen.description } : schema;
+}
+
+/** Of a mapping of a class's constructor arguments (`x-naavik-class-arguments`), the arguments of the
+ * class its sibling names (`within`: the mapping both are in), its own description kept; as it is when
+ * no class it knows is named. */
+function argumentsOfNamedClass(schema: Schema | undefined, within: ConfigNode | undefined): Schema | undefined {
+  const classes = schema?.["x-naavik-class-arguments"];
+  if (!classes || within?.kind !== "mapping") return schema;
+  const named = within.entries.find((entry) => entry.key === classes.named_by)?.node;
+  const chosen = named?.kind === "scalar" ? classes.classes[named.text] : undefined;
+  return chosen ? { ...chosen, description: schema?.description ?? chosen.description } : schema;
+}
+
+/** The schema of the value at `path` inside an entry whose schema is `root`; given the values on the
+ * way (`valueAt(depth)`: the value at the path's first `depth` segments), a union is the alternative
+ * the value there has, and a class's arguments those of the class named beside them. */
+export function schemaAt(root: Schema | undefined, path: Path, valueAt?: (depth: number) => ConfigNode | undefined): Schema | undefined {
   if (!root) return undefined;
   let current: Schema | undefined = root;
-  for (const segment of path) {
-    current = withoutNull(current, root);
+  for (const [depth, segment] of path.entries()) {
+    current = alternativeFor(withoutNull(current, root), root, valueAt?.(depth));
     if (typeof segment === "number") current = current?.items;
-    else current = current?.properties?.[segment] ?? (typeof current?.additionalProperties === "object" ? current.additionalProperties : undefined);
+    else current = argumentsOfNamedClass(current?.properties?.[segment], valueAt?.(depth))
+      ?? (typeof current?.additionalProperties === "object" ? current.additionalProperties : undefined);
     if (!current) return undefined;
   }
-  return withoutNull(current, root);
+  return alternativeFor(withoutNull(current, root), root, valueAt?.(path.length));
+}
+
+/** The names a schema suggests for a string (its `examples`: code there is), none when it suggests none. */
+export function suggestionsOf(schema: Schema | undefined): string[] | undefined {
+  const names = schema?.examples?.filter((example): example is string => typeof example === "string");
+  return names?.length ? names : undefined;
 }
 
 /** The values a schema allows, when it lists them (an enum, a Literal). */

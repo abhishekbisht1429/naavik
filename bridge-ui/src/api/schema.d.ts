@@ -3378,6 +3378,11 @@ export interface components {
              * @default []
              */
             unfilled: string[];
+            /**
+             * Unavailable
+             * @default []
+             */
+            unavailable: string[];
             /** Default Config */
             default_config: {
                 [key: string]: unknown;

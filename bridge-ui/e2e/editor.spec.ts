@@ -224,6 +224,8 @@ test("components are inserted and wired pin to pin; a role's selector says what 
   await expect(canvas.getByRole("button", { name: "Open Session settings" })).toBeVisible({ timeout: 30_000 });
   // The role data_manager needs, on what fills it.
   await expect(canvas.locator('.react-flow__node[data-id="integration_dataset"]').getByText("role · dataset")).toBeVisible();
+  // Saved by hand: the changes wait in Changes, open, to be read (with auto-save on they save, unseen).
+  await page.getByRole("switch", { name: "Auto-save" }).uncheck({ force: true });
 
   // Inserted: drawn in its place (a hook's frame), red while call_every is still to fill in.
   await page.getByRole("button", { name: "Insert", exact: true }).click();

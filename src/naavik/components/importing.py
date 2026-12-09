@@ -6,6 +6,14 @@ from typing import Any
 from torch import nn
 
 
+def module_class_names() -> list[str]:
+    """The module classes of `torch.nn` by name, sorted (not `Module`
+    itself): what an editor suggests where a module class is named."""
+    return sorted((name for name, found in vars(nn).items()
+                   if not name.startswith("_") and isinstance(found, type)
+                   and issubclass(found, nn.Module) and found is not nn.Module), key=str.casefold)
+
+
 def import_object(
         dotted_path: Any,
         context: str,

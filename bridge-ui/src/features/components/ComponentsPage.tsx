@@ -1,9 +1,9 @@
 /** Components: every component class (by category, the project's apart from the framework's), the
  * configured components by scope (the global components, a campaign's, or one session's, each with
- * its level and the file it is in), and New component: a component class's values, filled in a
- * form, saved as a shared component file. */
+ * its level and the file it is in), and New component: a component class's values, filled in the
+ * form a session's component has, saved as a shared component file. */
 
-import { Badge, Button, Divider, Group, Modal, SegmentedControl, Select, Stack, Switch, Table, Tabs, Text, TextInput, Title } from "@mantine/core";
+import { Badge, Button, Divider, Group, Modal, SegmentedControl, Select, Stack, Table, Tabs, Text, TextInput, Title } from "@mantine/core";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { CATEGORIES, CATEGORY_COLOURS } from "../../ui/theme";
 import { useQueryClient } from "@tanstack/react-query";
@@ -14,14 +14,15 @@ import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink, ButtonLink } from "../../ui/links";
 import { usedBy } from "../campaigns/campaigns";
 import { SharedComponents } from "../campaigns/CampaignsPage";
-import type { CatalogComponent } from "../configs/catalog";
+import type { Catalog, CatalogComponent } from "../configs/catalog";
+import { Form, type FormProps } from "../configs/Form";
+import { nodeAt, nodeOf, type Override, type Path, plainOf, type Schema, withOverride, withOverrides, withoutOverride } from "../configs/session";
 import { useOriginNames } from "./origins";
 import { originFiles } from "../sessions/canvas";
 import { InsertChooser } from "../sessions/InsertPicker";
 import { FILE_QUERIES } from "../sessions/SessionList";
 import { categoryOf } from "../sessions/wiring";
 import { useComponentsPackage, useProjectCatalog } from "./projectCatalog";
-import { fieldsOf, type SchemaField, valuesOf } from "./schemaForm";
 
 const SECTIONS = CATEGORIES;
 
@@ -165,20 +166,6 @@ function Configured({ catalog }: { catalog: Map<string, CatalogComponent> }) {
   );
 }
 
-function FieldInput({ field, value, onChange }: { field: SchemaField; value: string | boolean | undefined; onChange: (value: string | boolean) => void }) {
-  const label = `${field.name}${field.required ? " *" : ""}`;
-  const description = [field.description, field.default !== null ? `default: ${field.default}` : null].filter(Boolean).join(" · ");
-  if (field.type === "boolean")
-    return <Switch label={label} description={description} checked={Boolean(value ?? field.default === "true")} onChange={(event) => onChange(event.currentTarget.checked)} />;
-  if (field.type === "choice")
-    return <Select label={label} description={description} data={field.choices} value={(value as string) || null} clearable onChange={(next) => onChange(next ?? "")} />;
-  return (
-    <TextInput label={label} description={description || (field.type === "yaml" ? "YAML (a list or mapping)" : undefined)}
-      placeholder={field.default ?? undefined} value={(value as string) ?? ""} onChange={(event) => onChange(event.currentTarget.value)}
-      ff={field.type === "yaml" ? "monospace" : undefined} />
-  );
-}
-
 /** A new shared component, in two steps: its component class and name, chosen as a component is
  * inserted on a session's canvas (`InsertChooser`), then its name, where it is shared (`level`: a campaign's name, or `GLOBAL`,
  * preset when given; made from a campaign (`campaign`), in that campaign or globally, else in any
@@ -195,7 +182,9 @@ export function NewComponent({ catalog, onClose, level: preset = REPOSITORY, cam
     onPick={(component, instance) => setPicked({ component, instance })} />;
 }
 
-/** A chosen component class's new shared component: its name, level, file and values. */
+/** A chosen component class's new shared component: its name, level, file, and its values in the form a
+ * session's component has (`Form`), kept here as overrides of an empty entry until saved (no file holds
+ * them yet; the component's own code checks them then). */
 function NewComponentValues({ component, instance, preset, campaign, onBack, onClose }: {
   component: CatalogComponent; instance: string; preset: string; campaign?: string; onBack: () => void; onClose: () => void;
 }) {
@@ -206,10 +195,18 @@ function NewComponentValues({ component, instance, preset, campaign, onBack, onC
   const [entry, setEntry] = useState(instance);
   const [level, setLevel] = useState<string>(preset);
   const [fragment, setFragment] = useState("");
-  const [inputs, setInputs] = useState<Record<string, string | boolean>>({});
+  const [overrides, setOverrides] = useState<Override[]>([]);
+  const [selected, setSelected] = useState<Path>([instance]);
   const [saved, setSaved] = useState<string | null>(null);
-  const fields = fieldsOf(component.config_schema as never);
-  const { values, problems } = valuesOf(fields, inputs);
+  const schema = component.config_schema as Schema | undefined;
+  const catalog = useMemo<Catalog>(() => ({
+    components: new Map([[component.name, component]]), roles: [],
+    schemaOf: (name) => (name === component.name ? schema : undefined), sessionConfigOf: () => undefined,
+  }), [component, schema]);
+  const base = useMemo(() => nodeOf({ [instance]: {} }), [instance]);
+  const session = useMemo(() => withOverrides(base, overrides), [base, overrides]);
+  const values = plainOf(nodeAt(session, [instance]) ?? nodeOf({})) as Record<string, unknown>;
+  const problems = (schema?.required ?? []).filter((key) => !(key in values)).map((key) => `${key} is required`);
   const category = categoryOf(component.kind);
   return (
     <Stack>
@@ -241,10 +238,14 @@ function NewComponentValues({ component, instance, preset, campaign, onBack, onC
           value={fragment} onChange={(event) => setFragment(event.currentTarget.value)} />
       </Group>
       <Stack gap="xs" aria-label="Its values">
-        {fields.length === 0 && <Text size="sm" c="dimmed">It takes no values</Text>}
-        {fields.map((field) => (
-          <FieldInput key={field.name} field={field} value={inputs[field.name]} onChange={(value) => setInputs((all) => ({ ...all, [field.name]: value }))} />
-        ))}
+        {!schema?.properties && !schema?.additionalProperties && !schema?.["x-naavik-untyped"]
+          ? <Text size="sm" c="dimmed">It takes no values</Text>
+          : <Form session={session} base={base} baseFile=""
+              components={[{ instance, component: component.name, path: [instance] } as FormProps["components"][number]]}
+              catalog={catalog} problems={[]} overrides={overrides} selected={selected} root={[instance]}
+              showDependencyWiring={false} onSelect={setSelected}
+              onOverride={(override) => setOverrides((all) => withOverride(all, override))}
+              onReset={(address) => setOverrides((all) => withoutOverride(all, address))} />}
       </Stack>
       {problems.length > 0 && <Text size="xs" c="orange">{problems.join("; ")}</Text>}
       {save.error && <ErrorPanel error={save.error} />}

@@ -4,7 +4,9 @@ batch's task configs with the batch's own code.
 Run by `validate`, `render`, and `launch` in a separate process whose
 `PYTHONPATH` is the batch's exported tree (`launcher/ports/source_tree.py`),
 so the code checked is the code that will run. INPUT is JSON `{"tasks":
-[{"name", "config"}]}` (a task's config file: `{"sessions": [...]}`);
+[{"name", "config"}], "import_root"}` (a task's config file: `{"sessions":
+[...]}`; `import_root`, the repository whose checkpoints a session's
+imports are read from, as the session canvas reads them);
 OUTPUT receives `{"framework": {...}, "tasks": {name: {"problems": [...],
 "notes": [...], "requirements": [...], "distributions": [...]}}}`, a
 requirement being the data a planned component declares (`naavik.data`):
@@ -21,7 +23,9 @@ import json
 import sys
 
 
-def evaluate(tasks: list[dict]) -> dict:
+def evaluate(tasks: list[dict], import_root: str | None = None) -> dict:
+    from pathlib import Path
+
     from naavik.runs.facts import framework_facts
     from naavik.session import check_session_config
 
@@ -31,7 +35,7 @@ def evaluate(tasks: list[dict]) -> dict:
         sessions = (task.get("config") or {}).get("sessions") or []
         for index, session in enumerate(sessions):
             where = f"session {index}: " if len(sessions) > 1 else ""
-            check = check_session_config(session)
+            check = check_session_config(session, import_root=Path(import_root) if import_root else None)
             problems += [where + problem for problem in check.problems]
             notes += [where + note for note in check.notes]
             if check.problems:
@@ -74,8 +78,8 @@ def main(argv: list[str] | None = None) -> int:
         print("usage: python -m naavik.launcher.evaluate INPUT OUTPUT", file=sys.stderr)
         return 2
     with open(argv[0]) as handle:
-        tasks = json.load(handle)["tasks"]
-    result = evaluate(tasks)
+        given = json.load(handle)
+    result = evaluate(given["tasks"], given.get("import_root"))
     with open(argv[1], "w") as handle:
         json.dump(result, handle)
     return 0

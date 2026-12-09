@@ -2,13 +2,12 @@ import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
-import { fieldsOf, valuesOf } from "./schemaForm";
 
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
 
@@ -76,20 +75,6 @@ async function chooseClass(dialog: HTMLElement, name: string) {
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
-describe("a component's form", () => {
-  it("has a field per value, the required ones first, X | None as X", () => {
-    expect(fieldsOf(TIMER_SCHEMA).map((field) => [field.name, field.type, field.required])).toEqual([
-      ["call_every", "integer", true], ["label", "string", false], ["verbose", "boolean", false]]);
-  });
-
-  it("gives the values filled in, as their types, and says what is missing or wrong", () => {
-    const fields = fieldsOf({ ...TIMER_SCHEMA, properties: { ...TIMER_SCHEMA.properties, sizes: { type: "array" } } });
-    expect(valuesOf(fields, { call_every: "5", verbose: true, sizes: "[1, 2]" })).toEqual({ values: { call_every: 5, verbose: true, sizes: [1, 2] }, problems: [] });
-    expect(valuesOf(fields, { call_every: "2.5" }).problems).toEqual(["call_every is not an integer"]);
-    expect(valuesOf(fields, {}).problems).toEqual(["call_every is required"]);
-  });
-});
-
 test("the components page lists the component classes by category and origin, and a session's components by level", async () => {
   renderAt("/components", repository);
   expect(await screen.findByLabelText("Shared file shared-components/timer.yaml")).toBeTruthy();
@@ -121,12 +106,49 @@ test("New shared component fills a component class's form and saves it as a shar
   const save = within(dialog).getByRole("button", { name: "Save" });
   expect(await within(dialog).findByText("call_every is required")).toBeTruthy();
   expect(save.hasAttribute("disabled")).toBe(true);
-  fireEvent.change(within(dialog).getByLabelText("call_every *"), { target: { value: "5" } });
+  const callEvery = within(dialog).getByLabelText("timer.call_every");
+  fireEvent.change(callEvery, { target: { value: "5" } });
+  fireEvent.blur(callEvery);
   fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "timer#fast" } });
   fireEvent.click(save);
   expect(await within(dialog).findByText("Saved to shared-components/timer-fast.yaml")).toBeTruthy();
   expect(sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/shared-components")?.body).toEqual({
     entry: "timer#fast", values: { call_every: 5 }, campaign: null, fragment: null, components_package: null });
+});
+
+test("New shared component's values are the form a session's component has: nested fields and lists", async () => {
+  const scheduled = entry("scheduled", "hook", "framework", {
+    type: "object", required: ["optimizer"],
+    properties: {
+      optimizer: { type: "object", required: ["name"], properties: { name: { type: "string" } } },
+      stages: { anyOf: [{ type: "array", items: { type: "object", properties: { name: { type: "string" } } } }, { type: "null" }], default: null },
+    },
+  });
+  const { sent } = renderAt("/components", (url, made) =>
+    url.pathname === "/api/v1/catalog/components" ? json([...CATALOG, scheduled]) : repository(url, made));
+  fireEvent.click(await screen.findByRole("button", { name: "New shared component" }));
+  const dialog = await screen.findByRole("dialog", { name: "New shared component" });
+  await chooseClass(dialog, "scheduled");
+  const save = within(dialog).getByRole("button", { name: "Save" });
+  expect(within(dialog).getByText("optimizer is required")).toBeTruthy();
+  expect(save.hasAttribute("disabled")).toBe(true);
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Add fields for scheduled.optimizer" }));
+  const name = await within(dialog).findByLabelText("scheduled.optimizer.name");
+  fireEvent.change(name, { target: { value: "AdamW" } });
+  fireEvent.blur(name);
+  // A list of mappings: an item added, a field of it filled in.
+  fireEvent.click(within(dialog).getByRole("button", { name: "Add an item to scheduled.stages" }));
+  const stage = await within(dialog).findByRole("group", { name: "scheduled.stages.0" });
+  fireEvent.click(within(stage).getByRole("button", { name: "+ name" }));
+  const stageName = within(stage).getByLabelText("scheduled.stages.0.name");
+  fireEvent.change(stageName, { target: { value: "StepLR" } });
+  fireEvent.blur(stageName);
+
+  await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(save);
+  await waitFor(() => expect(sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/shared-components")?.body)
+    .toMatchObject({ entry: "scheduled", values: { optimizer: { name: "AdamW" }, stages: [{ name: "StepLR" }] } }));
 });
 
 test("a campaign's shared components tab makes a new one at the level it shows", async () => {
@@ -137,7 +159,9 @@ test("a campaign's shared components tab makes a new one at the level it shows",
   fireEvent.click(within(shared).getAllByRole("button", { name: "New shared component" })[0]!);
   const dialog = await screen.findByRole("dialog", { name: "New shared component" });
   await chooseClass(dialog, "timer");
-  fireEvent.change(await within(dialog).findByLabelText("call_every *"), { target: { value: "5" } });
+  const callEvery = await within(dialog).findByLabelText("timer.call_every");
+  fireEvent.change(callEvery, { target: { value: "5" } });
+  fireEvent.blur(callEvery);
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/shared-components")?.body)
     .toMatchObject({ entry: "timer", campaign: "vit" }));
@@ -152,7 +176,9 @@ test("New shared component in a campaign is made at the level whose tab is open,
   fireEvent.click(within(shared).getByRole("button", { name: "New shared component" }));
   const dialog = await screen.findByRole("dialog", { name: "New shared component" });
   await chooseClass(dialog, "timer");
-  fireEvent.change(await within(dialog).findByLabelText("call_every *"), { target: { value: "5" } });
+  const callEvery = await within(dialog).findByLabelText("timer.call_every");
+  fireEvent.change(callEvery, { target: { value: "5" } });
+  fireEvent.blur(callEvery);
   expect((within(dialog).getByRole("radio", { name: "Global" }) as HTMLInputElement).checked).toBe(true);
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/shared-components")?.body)

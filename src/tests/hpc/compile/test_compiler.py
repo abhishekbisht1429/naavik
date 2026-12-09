@@ -278,6 +278,19 @@ def test_requires_python_is_checked_against_the_declared_identity(tmp_path):
     assert "does not satisfy requires-python" in problems_of(root)
 
 
+def test_gloo_processes_on_a_gpu_are_noted_with_nccl_as_the_way_to_spread_them(tmp_path):
+    def notes_with(ddp):
+        config = copy.deepcopy(TRAINING_CONFIG)
+        config["sessions"][0]["session_config"]["device"] = "cuda"
+        config["sessions"][0]["resources"]["ddp"] = ddp
+        root = make_repo(tmp_path / ddp["backend"], config=config)
+        return [note for note in compile_repo(root).plan.notes if "ddp backend" in note]
+
+    (note,) = notes_with({"backend": "gloo", "world_size": 2})
+    assert "same GPU" in note and "ddp.backend: nccl" in note
+    assert notes_with({"backend": "nccl", "world_size": 1}) == []
+
+
 def test_a_missing_requires_python_is_noted(tmp_path):
     plan = compile_repo(make_repo(tmp_path, pyproject=None)).plan
     assert any("no requires-python" in note for note in plan.notes)

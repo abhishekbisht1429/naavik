@@ -753,6 +753,26 @@ def _human(size: int) -> str:
 #: a later run skip files already copied.
 RSYNC_ARCHIVE = ("-a", "--no-owner", "--no-group")
 
+#: What rsync's copies here take that an older rsync does not: arguments passed
+#: whole, spaces and all (rsync 3.0), and one progress line for a whole copy
+#: (rsync 3.1). macOS's own rsync (2.6.9, or openrsync) takes neither.
+RSYNC_NEEDS = ("--protect-args", "--info=progress2")
+
+
+def rsync_refuses(rsync: str = "rsync") -> str | None:
+    """The option of RSYNC_NEEDS that `rsync` refuses, as it names it when
+    asked with `--version` (which copies nothing); None when it takes them
+    all, or when its answer names none of them (its copies then say what
+    is wrong)."""
+    try:
+        result = subprocess.run([rsync, *RSYNC_NEEDS, "--version"], stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=CONNECT_TIMEOUT, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    said = (result.stderr + result.stdout).decode(errors="replace")
+    return None if result.returncode == 0 else next(
+        (option for option in RSYNC_NEEDS if option.split("=")[0] in said), None)
+
 
 class RsyncTransfer:
     """Resumable one-way sync over SSH (`--partial`).

@@ -64,3 +64,11 @@ def test_refused_forms_name_the_line(line, message):
 def test_a_package_pinned_twice_is_refused():
     with pytest.raises(RequirementsError, match="already pinned on line 1"):
         parse_requirements("torch==2.13.0\nTorch==2.13.0\n", "r.txt")
+
+
+def test_a_direct_url_pinned_to_a_sha256_repositorys_commit_is_pinned():
+    # Git names a commit by 40 hex digits, or by 64 in a SHA-256 repository; any other length is no commit.
+    url = f"git+https://example.org/lib.git@{'b' * 64}"
+    assert parse_requirements(f"lib @ {url}\n", "r.txt").pins_named("lib")[0].url == url
+    with pytest.raises(RequirementsError, match="without a full commit SHA"):
+        parse_requirements(f"lib @ git+https://example.org/lib.git@{'b' * 50}\n", "r.txt")

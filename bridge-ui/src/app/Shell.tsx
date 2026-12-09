@@ -1,10 +1,11 @@
-/** The frame every page is in: a thin top bar (which repository, which
+/** The frame every page is in: a thin top bar (the project's name, which
  * naavik, the pages used least), the pages in tabs in the main area
  * (`PageTabs`), and the tool windows on the edges (`ToolWindowFrame`,
  * `windows`). */
 
 import { Group, Stack, Text, Title } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
+import { useEffect } from "react";
 
 import { useDomain } from "../api/hooks";
 import { LaunchWatches } from "../features/launches/notifications";
@@ -22,7 +23,19 @@ const PAGES = [
   { to: "/comparisons", label: "Comparisons" },
 ] as const;
 
+/** A project's name: the folder of the repository the bridge serves. */
+function projectName(repository: string): string {
+  const folders = repository.split(/[\\/]+/).filter(Boolean);
+  return folders[folders.length - 1] ?? repository;
+}
+
+/** The top bar: the project's name (its repository's folder; "naavik" until the bridge says it), which the
+ * browser tab's title says too, and which naavik, the full path on hover. */
 function TopBar({ repository, version }: { repository?: string; version?: string }) {
+  const name = repository ? projectName(repository) : "naavik";
+  useEffect(() => {
+    if (repository) document.title = `${projectName(repository)} · naavik`;
+  }, [repository]);
   return (
     <Group
       component="header"
@@ -34,7 +47,7 @@ function TopBar({ repository, version }: { repository?: string; version?: string
     >
       <Group gap="lg" wrap="nowrap">
         <AnchorLink to="/campaigns" c="inherit" underline="never">
-          <Title order={5}>naavik control room</Title>
+          <Title order={5} title={repository}>{name}</Title>
         </AnchorLink>
         <Group gap="md" wrap="nowrap" component="nav" aria-label="Pages">
           {PAGES.map((page) => (
@@ -46,9 +59,9 @@ function TopBar({ repository, version }: { repository?: string; version?: string
         </Group>
       </Group>
       <Group gap="xs" wrap="nowrap" miw={0}>
-        {repository && (
-          <Text size="xs" c="dimmed" truncate>
-            {repository} · naavik {version}
+        {version && (
+          <Text size="xs" c="dimmed" truncate title={repository}>
+            naavik {version}
           </Text>
         )}
         <AppearanceMenu />

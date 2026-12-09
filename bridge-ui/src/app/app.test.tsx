@@ -114,7 +114,15 @@ test("the missions list says what could not be read above it", async () => {
   expect(screen.getByText("connection refused", { exact: false })).toBeTruthy();
   expect(screen.getByText("one receipt is unreadable")).toBeTruthy();
   expect(router.state.location.pathname).toBe("/launches");
-  expect(await screen.findByText("/work/repo · naavik 0.9")).toBeTruthy();
+});
+
+test("the top bar names the project by its repository's folder, as the browser tab's title does, and which naavik", async () => {
+  renderAt("/campaigns", () => undefined);
+  const banner = await screen.findByRole("banner");
+  const name = await within(banner).findByRole("link", { name: "repo" });
+  expect(name.getAttribute("href")).toBe("/campaigns");
+  expect(within(banner).getByText("naavik 0.9").getAttribute("title")).toBe("/work/repo");
+  await waitFor(() => expect(document.title).toBe("repo · naavik"));
 });
 
 test("a filter goes into the address and the listing asks for it", async () => {

@@ -157,6 +157,34 @@ def test_pinning_is_skipped_without_a_topology():
     assert pin_process_device(None, 0) is None
 
 
+def _wants(device: str) -> dict[str, Any]:
+    return {"config": {"session_config": {"device": device}}}
+
+
+def test_a_session_device_without_an_ordinal_pins_the_one_cuda_work_goes_to(monkeypatch):
+    """A gloo group pins what the session names; a bare `cuda` is pinned by
+    the ordinal of the device CUDA work goes to now (torch refuses `cuda`)."""
+    _cuda(monkeypatch, 2)
+    pinned = []
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 1)
+    monkeypatch.setattr(torch.cuda, "set_device", pinned.append)
+    topology = resolve_launch_topology(_ddp_config(world_size=2))
+
+    assert pin_process_device(topology, 1, _wants("cuda")) == torch.device("cuda", 1)
+    assert pin_process_device(topology, 1, _wants("cuda:0")) == torch.device("cuda", 0)
+    assert pin_process_device(topology, 1, _wants("cpu")) is None
+    assert pinned == [torch.device("cuda", 1), torch.device("cuda", 0)]
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="pins a real CUDA device")
+def test_a_gloo_worker_on_cuda_is_pinned_on_a_real_gpu():
+    topology = resolve_launch_topology(_ddp_config(world_size=2))
+
+    device = pin_process_device(topology, 1, _wants("cuda"))
+
+    assert device == torch.device("cuda", torch.cuda.current_device())
+
+
 def test_local_rank_wraps_over_the_visible_devices(monkeypatch):
     _cuda(monkeypatch, 4)
 

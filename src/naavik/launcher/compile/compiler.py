@@ -87,7 +87,7 @@ from naavik.launcher.config.schema import (
 )
 from naavik.launcher.ports.shell import exec_script
 from naavik.launcher.scheduler import get_scheduler
-from naavik.launcher.config.topology import check_topology, gpus_needed, parse_engine_options
+from naavik.launcher.config.topology import check_topology, ddp_notes, gpus_needed, parse_engine_options
 
 UNSET_VARIABLES = ("WORLD_SIZE", "MASTER_ADDR", "MASTER_PORT")
 SET_VARIABLES = (("PYTHONNOUSERSITE", "1"),)
@@ -540,6 +540,7 @@ def compile_plan(
     tasks_raw = _expand(manifest, lambda path: configs[path][0], dialect, problems,
                         _host_paths_filler(profile, facts, problems, named_uploads, missing_copies), chosen, files_of)
     problems.raise_if_any()
+    notes.extend(dict.fromkeys(note for _, _, _, _, session, *_ in tasks_raw for note in ddp_notes(session)))
 
     facts_found = None
     if code_facts is not None:

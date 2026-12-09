@@ -73,8 +73,9 @@ the entry page lists the campaigns; a campaign's page has its missions, its
 sessions, its shared components (what each file defines, and what uses
 it) and its launches, with **New session** and **New mission** there. The
 **Components** page shows the components configured in the repository, a
-campaign or one of its sessions, and makes a new shared component from a
-form. A component's dialog on
+campaign or one of its sessions, and makes a new shared component: its
+values are filled in the same form as a component's on the session canvas,
+and checked by the component's own code when it is saved. A component's dialog on
 the session canvas shares it in the campaign or across campaigns, or keeps
 a shared one in this session.
 

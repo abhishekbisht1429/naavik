@@ -1297,3 +1297,14 @@ def test_a_compute_its_function_cannot_take_is_planned_with_its_problem(tmp_path
     config = {**make_config(tmp_path), "compute": {"function": "mse_loss", "args": ["a"], "outputs": "loss"}}
     graph = plan_execution_graph(config, keep_invalid_components=True)
     assert "missing a required argument: 'target'" in graph.node("compute").config_problem
+
+
+def test_each_name_compute_suggests_is_one_it_finds():
+    from naavik.components.catalog import component_entry
+
+    suggested = component_entry("compute").config_schema["properties"]["function"]["examples"]
+    # naavik.functions first, then torch.nn's module classes and torch.nn.functional's functions.
+    assert suggested[0] == "weighted_sum" and {"Linear", "MultiheadAttention", "mse_loss", "relu"} <= set(suggested)
+    assert not {"Module", "Optional", "has_torch_function", "handle_torch_function"} & set(suggested)
+    for name in suggested:
+        assert not any("is not in" in problem for problem in _problems(function=name)), name

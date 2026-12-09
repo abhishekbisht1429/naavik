@@ -30,8 +30,8 @@ committed:
   host, so the file must list every package, indirect dependencies
   included.
 - `validate` checks it before anything reaches the host: every line is
-  `name==X.Y.Z` or a direct reference with a full 40-character commit SHA or
-  an archive hash, and the only options are `--index-url`,
+  `name==X.Y.Z` or a direct reference with a full commit SHA (40 hex
+  characters, or 64 in a SHA-256 repository) or an archive hash, and the only options are `--index-url`,
   `--extra-index-url`, `--find-links`, and `--hash=`.
 
 You do not need it with `python_environment.existing` (an environment
@@ -127,7 +127,7 @@ The host installs the framework from Git, so the commit must be pushed:
 ```bash
 cd naavik
 git push origin <branch>
-git rev-parse <branch>               # the full 40-character SHA
+git rev-parse <branch>               # the full SHA (40 characters; 64 in a SHA-256 repository)
 ```
 
 Always pin the full SHA: branch names and short SHAs are refused, since they
@@ -155,7 +155,7 @@ name = "my-project"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-  "naavik[vision] @ git+https://github.com/abhishekbisht1429/naavik.git@<40-character sha>",
+  "naavik[vision] @ git+https://github.com/abhishekbisht1429/naavik.git@<full sha>",
   # your own dependencies
 ]
 ```

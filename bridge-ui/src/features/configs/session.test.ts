@@ -76,6 +76,25 @@ test("an edit keeps one override per path, a new one last", () => {
   expect(withoutOverride(replaced, "a").map((item) => item.path)).toEqual(["b"]);
 });
 
+test("a value written at a path is the whole of it: the changes inside it go", () => {
+  const inside = withOverride([{ path: "stages.0.name", value: { text: "StepLR", tag: "str" } }, { path: "stagesx", remove: true }],
+    { path: "stages.1", remove: true });
+  const whole = withOverride(inside, { path: "stages", value_yaml: "[{name: StepLR}]" });
+  expect(whole.map((item) => item.path)).toEqual(["stagesx", "stages"]);
+});
+
+test("a schema of several kinds of value is the kind the value has, a choice among one kind stays one", () => {
+  const schema: Schema = { type: "object", properties: {
+    match: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
+    mode: { anyOf: [{ const: "a" }, { const: "b" }] },
+  } };
+  const value = (node: ConfigNode) => (depth: number) => (depth === 1 ? node : undefined);
+  expect(schemaAt(schema, ["match"], value({ kind: "list", items: [] }))?.type).toBe("array");
+  expect(schemaAt(schema, ["match"], value({ kind: "scalar", text: "x", tag: "str", origin: null }))?.type).toBe("string");
+  expect(schemaAt(schema, ["match"])?.anyOf).toHaveLength(2);
+  expect(choicesOf(schemaAt(schema, ["mode"], value({ kind: "scalar", text: "a", tag: "str", origin: null })))).toEqual(["a", "b"]);
+});
+
 const SCHEMA: Schema = {
   type: "object",
   properties: {

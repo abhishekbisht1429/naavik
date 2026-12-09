@@ -19,14 +19,15 @@ type Defaults = Model<"LaunchDefaults">;
 
 /** The code a launch can run, as `--code-from` names it. */
 export const CODE = { commit: "the commit", working_tree: "the working tree, as a snapshot" } as const;
-const ENGINE_LABELS: Record<string, string> = {
+/** The engine options a launch (and a mission) may set, by their names in words. */
+export const ENGINE_LABELS: Record<string, string> = {
   "--heartbeat-timeout": "Heartbeat timeout",
   "--stop-sync-grace-period": "Stop sync grace period",
   "--stop-sync-poll-interval": "Stop sync poll interval",
   "--process_timeout_on_join": "Process join timeout",
 };
 
-function engineError(option: string, value: string | number): string | undefined {
+export function engineError(option: string, value: string | number): string | undefined {
   if (value === "") return;
   if (!Number.isFinite(Number(value)) || Number(value) < 0) return "Enter a finite, non-negative number.";
   if (option === "--stop-sync-poll-interval" && Number(value) === 0) return "Enter a number greater than zero.";

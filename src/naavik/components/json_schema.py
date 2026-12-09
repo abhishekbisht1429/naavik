@@ -17,14 +17,17 @@ other annotation is refused with the field it is on: never guessed.
 
 from __future__ import annotations
 
+import collections.abc
+import copy
 import dataclasses
 import enum
+import functools
 import inspect
 import json
 import os
 import types
 import typing
-from collections.abc import Mapping, Sequence, Set
+from collections.abc import Iterable, Mapping, Sequence, Set
 from typing import Any, Literal, Union, get_args, get_origin
 
 JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
@@ -124,16 +127,176 @@ class ChoosesCode(SchemaMarker):
     """`Annotated[str, ChoosesCode()]`: the string names code to import
     (`compute.function`, a dataset's `transform`). Exported as
     `x-naavik-code: true`; whether the code exists is checked where it is
-    imported, which names the key."""
+    imported, which names the key. `suggestions` (called when the schema is
+    exported: the names there are now) are exported as `examples`, which an
+    editor suggests as one types; any other name is still taken."""
+
+    def __init__(self, suggestions: typing.Callable[[], Iterable[str]] | None = None) -> None:
+        self.suggestions = suggestions
 
     def keywords(self) -> dict[str, Any]:
-        return {CODE_KEYWORD: True}
+        if self.suggestions is None:
+            return {CODE_KEYWORD: True}
+        return {CODE_KEYWORD: True, "examples": list(dict.fromkeys(self.suggestions()))}
 
     def problem(self, value: Any) -> str | None:
         return None
 
     def __repr__(self) -> str:
-        return "ChoosesCode()"
+        return "ChoosesCode()" if self.suggestions is None else f"ChoosesCode({self.suggestions.__name__})"
+
+
+class ChoosesClass(SchemaMarker):
+    """`Annotated[str, ChoosesClass(names)]`: the string names one of these
+    classes (an optimizer in `torch.optim`, say), the set the code that
+    resolves the name accepts. Exported as `enum`, so an editor offers
+    exactly them; a name outside them is refused where the class is
+    resolved, which names the key and the classes there are."""
+
+    def __init__(self, names) -> None:
+        names = tuple(names)
+        if not names or not all(isinstance(name, str) and name for name in names):
+            raise TypeError(f"ChoosesClass takes the class names; got {names!r}")
+        self.names = names
+
+    def keywords(self) -> dict[str, Any]:
+        return {"enum": list(self.names)}
+
+    def problem(self, value: Any) -> str | None:
+        return None
+
+    def __repr__(self) -> str:
+        return f"ChoosesClass({self.names!r})"
+
+
+#: Of a mapping of a class's constructor arguments: each class's arguments,
+#: and the sibling key that names the class.
+CLASS_ARGUMENTS_KEYWORD = "x-naavik-class-arguments"
+
+
+class ClassArguments(SchemaMarker):
+    """`Annotated[dict[str, Any], ClassArguments(classes, named_by="name",
+    given=("params",))]`: the mapping holds the constructor arguments of the
+    class its sibling key `named_by` names among `classes`. Exported as
+    `x-naavik-class-arguments: {named_by, classes: {name: arguments}}`, each
+    class's arguments a mapping read from its signature: an argument's type
+    as a config can write it (a union's members it cannot write, a tensor
+    say, left out; untyped when none is left), its default, required when it
+    has none; `given` (what the code passes itself) left out. An editor shows
+    the named class's arguments as fields; whether they fit is checked where
+    the class is built."""
+
+    def __init__(self, classes: Mapping[str, type], *, named_by: str, given: Iterable[str] = ()) -> None:
+        if not classes or not isinstance(named_by, str) or not named_by:
+            raise TypeError(f"ClassArguments takes the classes and the key naming one; got {classes!r}, {named_by!r}")
+        self.classes = dict(classes)
+        self.named_by = named_by
+        self.given = frozenset(given)
+
+    def keywords(self) -> dict[str, Any]:
+        return {CLASS_ARGUMENTS_KEYWORD: {
+            "named_by": self.named_by,
+            "classes": {name: copy.deepcopy(_arguments_schema(owner, self.given))
+                        for name, owner in self.classes.items()}}}
+
+    def problem(self, value: Any) -> str | None:
+        return None
+
+    def __repr__(self) -> str:
+        return f"ClassArguments({list(self.classes)!r}, named_by={self.named_by!r})"
+
+
+@functools.cache
+def _arguments_schema(owner: type, given: frozenset[str]) -> dict[str, Any]:
+    """The keyword arguments `owner` is built with, as a mapping's schema
+    (`ClassArguments`): those `given` left out, as are positional-only and
+    `*args` ones; any other key refused unless it takes `**kwargs`."""
+    properties: dict[str, Any] = {}
+    required = []
+    takes_any = False
+    for parameter in _constructor_parameters(owner):
+        if parameter.kind is parameter.VAR_KEYWORD:
+            takes_any = True
+            continue
+        if parameter.kind in (parameter.VAR_POSITIONAL, parameter.POSITIONAL_ONLY) or parameter.name in given:
+            continue
+        exported = _writable_schema(parameter.annotation)
+        if parameter.default is parameter.empty:
+            required.append(parameter.name)
+        else:
+            default = _plain_json(parameter.default)
+            try:
+                json.dumps(default, allow_nan=False)
+            except (TypeError, ValueError):
+                pass                # not JSON (a callable, an object): the schema says nothing of it
+            else:
+                exported = {**exported, "default": default}
+        properties[parameter.name] = exported
+    arguments: dict[str, Any] = {"type": "object", "properties": properties}
+    if required:
+        arguments["required"] = required
+    if not takes_any:
+        arguments["additionalProperties"] = False
+    return arguments
+
+
+def _constructor_parameters(owner: type) -> list[inspect.Parameter]:
+    """`owner.__init__`'s parameters but `self`, their annotations resolved;
+    one that names what its module only imports for type checkers is
+    resolved with `typing` and `collections.abc` names, else left
+    unannotated."""
+    try:
+        return list(inspect.signature(owner.__init__, eval_str=True).parameters.values())[1:]
+    except (TypeError, ValueError):     # no introspectable signature
+        return []
+    except NameError:
+        pass
+    module = inspect.getmodule(owner.__init__)
+    namespace = {**vars(typing), **vars(collections.abc), **(vars(module) if module else {})}
+    parameters = []
+    for parameter in list(inspect.signature(owner.__init__).parameters.values())[1:]:
+        annotation = parameter.annotation
+        if isinstance(annotation, str):
+            try:
+                annotation = eval(annotation, namespace)    # noqa: S307 (as typing.get_type_hints does)
+            except Exception:
+                annotation = parameter.empty
+        parameters.append(parameter.replace(annotation=annotation))
+    return parameters
+
+
+def _writable_schema(annotation: Any) -> dict[str, Any]:
+    """The schema of the values of `annotation` a config can write: untyped
+    when it has none, or none of it can be written."""
+    if annotation is inspect.Parameter.empty:
+        return {UNTYPED_KEYWORD: True}
+    try:
+        return _annotation_schema(_writable(annotation), path="")
+    except SchemaExportError:
+        return {UNTYPED_KEYWORD: True}
+
+
+def _writable(annotation: Any) -> Any:
+    """`annotation` without the members of its unions a config cannot write
+    (`float | Tensor` is `float`), and an iterable a list, all the way down."""
+    origin = get_origin(annotation)
+    arguments = get_args(annotation)
+    if origin in (Union, types.UnionType):
+        kept = [option for option in (_writable(argument) for argument in arguments) if _exports(option)]
+        return Union[tuple(kept)] if kept else annotation
+    if origin in (collections.abc.Iterable, collections.abc.Sequence) and arguments:
+        return list[_writable(arguments[0])]
+    if origin in (tuple, list) and arguments:
+        return origin[tuple(argument if argument is Ellipsis else _writable(argument) for argument in arguments)]
+    return annotation
+
+
+def _exports(annotation: Any) -> bool:
+    try:
+        _annotation_schema(annotation, path="")
+    except SchemaExportError:
+        return False
+    return True
 
 
 #: The key that names each item of a list of mappings.

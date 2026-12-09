@@ -147,6 +147,14 @@ import's: for a later import's, the error says to list that import first.
 
 ## What is refused
 
+Before the session is built -- by a launch's check of every experiment
+config, and on the session canvas -- each import is read from its
+checkpoint's manifest when the checkpoint is in your repository, and the
+rest of the session is checked as for any session. An import whose
+checkpoint is not here (on the host, or chosen when the session starts) is
+a note, and so is each dependency on what it would bring (the canvas lists
+them as warnings); they are checked when the session is built.
+
 When the session is built, before anything is constructed:
 
 - a key the source does not hold (but see the label fallback under

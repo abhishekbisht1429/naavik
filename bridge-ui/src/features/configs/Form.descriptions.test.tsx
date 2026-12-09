@@ -51,7 +51,8 @@ test("a set field's description is linked to its input", () => {
   expect(screen.getByRole("textbox", { name: "optimizer.name" }).getAttribute("aria-describedby")).toBeTruthy();
   for (const [field, text] of [["optimizer.name", "The optimizer's class in torch.optim."],
     ["optimizer.milestones", "Step counts between stages."], ["optimizer.schedule.kind", "Shape of the schedule."]]) {
-    const input = screen.getByLabelText(field!, { selector: "input, textarea" });
+    // A list is described as a whole, its items each an input.
+    const input = screen.queryByLabelText(field!, { selector: "input, textarea" }) ?? screen.getByRole("group", { name: field });
     const described = document.getElementById(input.getAttribute("aria-describedby")!.split(" ")[0]!);
     expect(described?.textContent).toBe(text);
   }

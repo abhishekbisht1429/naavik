@@ -317,9 +317,17 @@ Then, as forms:
   the mission file needs it (`{component, path}` inside a component listed
   in a group); a value is typed as JSON (`2`, `0.1`, `[1, 2]`), a plain word
   as a string (`relu`), and a vary row's values separated by commas.
-- under **Advanced**: the project file, `base.engine_options` (one a line),
-  and `code`, `code_to_run`, `python_packages` and `data_sources`, each
-  written as YAML (said when it does not read as YAML yet).
+- under **Advanced**, what the project file would otherwise say, each left
+  blank to take the project file's value (else naavik's default): the project
+  file itself; **Code to run** (`code_to_run`), asked as a launch asks it --
+  the commit (which one, and whether it reaches the host as a Git bundle or
+  a clone the host makes from a URL) or the working tree as a snapshot (with
+  its untracked-files limit); **naavik and your code** (`code`): where
+  naavik comes from and your folders on `PYTHONPATH`; **Python packages**:
+  the requirements file, Python version and conda packages; **Engine
+  options**, one field each; and **Data sources**, written as YAML (said
+  when it does not read as YAML yet). A key a section's fields do not show
+  (an earlier name, say) is shown with that section as YAML.
 
 As typing settles, its **Preview** shows the experiments the mission would
 make (**Experiments preview**) on the **Preview host** and every problem, each on the row it is about (an
@@ -712,11 +720,19 @@ needs that exact, clean framework commit here; a `==X.Y.Z` pin needs that
 installed version, or a framework checkout whose `pyproject.toml` says
 `X.Y.Z` (with a note). Otherwise `validate` says what to install.
 
+A session with `import_components` (an analysis of a training's
+checkpoints, say) is checked like any other: what each import brings is
+read from its checkpoint's manifest in your repository, as the session
+canvas reads it. An import whose checkpoint is not there (it is on the
+host, or [chosen when the experiment starts](#analysing-another-missions-checkpoints-from_mission))
+is a `note:`, and so is each dependency on what it would bring; everything
+else in the session is still refused when it is wrong.
+
 What it cannot check without building the session is printed once as a
-`note:`: `import_components` (it reads checkpoints), the dataflow and graph
-order (they need built components), and configs that only their
-constructor reads (your own components without a `config_schema`; every
-built-in has one).
+`note:`: what an import brings from a checkpoint that is not here, the
+dataflow and graph order (they need built components), and configs that
+only their constructor reads (your own components without a
+`config_schema`; every built-in has one).
 Those still fail when the experiment starts. Values handed to torch (an
 optimizer's `lr`, a scheduler's `T_max`) are checked by torch, at startup.
 
@@ -773,7 +789,9 @@ would be sent.
 
 ## 6. What `launch` does
 
-1. Checks that `ssh` and `rsync` are installed (for an SSH host), then
+1. Checks that `ssh` and `rsync` are installed (for an SSH host), and that
+   this rsync takes `--protect-args` and `--info=progress2` (rsync 3.1 or newer;
+   macOS's own rsync does not: install one with `brew install rsync`), then
    compiles the mission file (the same checks as `validate`).
 2. Checks the site interpreter's identity, then which environment, copies,
    and prepared data are already ready.

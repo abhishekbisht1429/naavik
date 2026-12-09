@@ -14,7 +14,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { useDebounced } from "../../ui/debounce";
+import { useDebounced, useHeldWhile } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ActionIconLink } from "../../ui/links";
 import { campaignOf } from "../campaigns/campaigns";
@@ -34,6 +34,7 @@ import { type Origin, useOriginNames } from "../components/origins";
 import { type CanvasNode, canvasLayout, componentProblems, originFiles, sessionsSharing, SETTINGS } from "./canvas";
 import { ComponentFiles } from "./ComponentFiles";
 import { InsertPicker, type SharedFiles } from "./InsertPicker";
+import type { Issue } from "./IssueStatus";
 import { PinDialog } from "./PinDialog";
 import { RoleDialog } from "./RoleDialog";
 import type { CanvasWiring, FillerChoice } from "./SessionCanvas";
@@ -519,7 +520,9 @@ interface SavedEdit {
 const NOTHING_SAVED: SavedEdit = { overrides: [], scopes: {}, moves: [], includes: [], settingsFrom: null };
 
 function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Promise<{ isError: boolean }>; focus?: string }) {
-  const [changesOpen, setChangesOpen] = useState(true);
+  // The Changes panel: opened or closed by hand (null: as auto-save has it: closed while edits save by
+  // themselves, open when they wait for Save or a save failed).
+  const [changesOpen, setChangesOpen] = useState<boolean | null>(null);
   const [overrides, setOverrides] = useState<Override[]>([]);
   const [scopes, setScopes] = useState<Record<string, Scope>>({});
   const [moves, setMoves] = useState<Move[]>([]);
@@ -583,7 +586,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   const [pinOpen, setPinOpen] = useState<{ consumer: string; pin: Pin } | null>(null);
   const [open, setOpen] = useState<CanvasNode | null>(null);
   // Launch or New mission asked while components need fixing: say which.
-  const [fixFirst, setFixFirst] = useState(false);
+  // The canvas's list of errors and warnings, open (launching opens it while something stops the launch).
+  const [issuesOpen, setIssuesOpen] = useState(false);
   const graph = useDomain("/api/v1/sessions/{path}/execution-graph", { params: { path: { path: view.path } } });
   const files = useDomain("/api/v1/config-graph", {});
   // The shared component files the session may include: its campaign's, and the repository's.
@@ -780,13 +784,14 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   );
   // What is wrong with each component (the edit's, or the saved session's: saved to be finished later):
   // drawn red; launching and a new mission wait for it, saving says so.
+  // The graph the session's own check planned: the saved one's, or the edit's once it is drawn.
+  const plannedGraph = !editing ? graph.data : drawnGraph === edited.data ? drawnGraph : undefined;
   const faulty = useMemo(() => {
     if (editing && !resolved.data) return new Map<string, string[]>();
-    const planned = !editing ? graph.data : drawnGraph === edited.data ? drawnGraph : undefined;
-    const found = componentProblems(current.components, planned?.nodes ?? [], resolved.data?.problems ?? []);
+    const found = componentProblems(current.components, plannedGraph?.nodes ?? [], resolved.data?.problems ?? []);
     // What is no one component's (session_config, a session-wide binding, a name nothing is registered under): the settings'.
     // Session settings a shared file sets: the session's own, so launching waits for them too.
-    const settings = [...(planned?.problems ?? []), ...current.launch_problems.map((problem) => problem.message)];
+    const settings = [...(plannedGraph?.problems ?? []), ...current.launch_problems.map((problem) => problem.message)];
     if (settings.length) found.set(SETTINGS, settings);
     for (const item of notDrawn) {
       if (found.has(item.instance)) continue;
@@ -794,7 +799,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
         ? "the edit cannot be planned yet" : `no component named ${item.component} is registered`]);
     }
     return found;
-  }, [editing, resolved.data, current, drawnGraph, edited.data, graph.data, notDrawn, catalog]);
+  }, [editing, resolved.data, current, plannedGraph, notDrawn, catalog]);
   const layout = useMemo(
     () =>
       drawnGraph
@@ -921,6 +926,42 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     </Alert>
   );
   const problems = [...(planned.data?.problems ?? []), ...(planned.error?.problems ?? [])];
+  // What the canvas's status lists. Errors, which stop the launch: each red component's (the session
+  // settings' too), the edit's own (it cannot be drawn, its check refused it or found a problem no
+  // component has). Warnings: a checkpoint import whose checkpoint is not there yet, and each
+  // dependency on what it would bring (known when the session is built; a launch does not wait for it).
+  const editError = editing && edited.error ? String((edited.error as { message?: string }).message ?? edited.error) : null;
+  const issues: Issue[] = [...faulty].flatMap(([instance, messages]) => messages.map((message) => (
+    { severity: "error" as const, subject: fixName(instance), message, onOpen: () => openInstance(instance) })));
+  const listed = new Set(issues.map((issue) => issue.message));
+  const ofTheEdit = (summary: string, message: string) => {
+    if (listed.has(message)) return;
+    listed.add(message);
+    issues.push({ severity: "error", subject: "this edit", message: summary, details: message });
+  };
+  if (editError) ofTheEdit(`The canvas shows the last drawing it could make: ${issueSummary(editError)}`, editError);
+  if (pending > 0) {
+    for (const problem of problems) ofTheEdit(issueSummary(problem.message), problem.message);
+    if (planned.error && !planned.error.problems.length) ofTheEdit(`Could not check this edit: ${issueSummary(planned.error.message)}`, planned.error.message);
+  }
+  for (const node of plannedGraph?.nodes ?? []) {
+    for (const message of node.unavailable ?? []) {
+      issues.push({ severity: "warning", subject: fixName(node.name), message, onOpen: () => openInstance(node.name) });
+    }
+  }
+  for (const node of layout?.nodes ?? []) {
+    if (node.checkpointImport?.problem) {
+      issues.push({ severity: "warning", subject: node.label, message: node.checkpointImport.problem, onOpen: () => setOpen(node) });
+    }
+  }
+  // While a change is still being checked, saved or read again, the status keeps what it last knew.
+  const shownIssues = useHeldWhile(issues, edit !== settledEdit || waiting || resolved.isFetching || edited.isFetching
+    || graph.isFetching || saving);
+  const changesShown = changesOpen ?? (!autoSave || save.isError);
+  // Opened or closed by hand for one edit: the next starts as auto-save has it.
+  useEffect(() => {
+    if (pending === 0) setChangesOpen(null);
+  }, [pending]);
   // An edit not saved yet: leaving the page, or closing its tab, asks first.
   const leaving = useUnsavedChanges(pending > 0);
 
@@ -960,7 +1001,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       )}
       {faulty.size > 0 ? (
         <Tooltip label="Launch">
-          <ActionIcon variant="filled" size="sm" aria-label="Launch" onClick={() => setFixFirst(true)}>
+          <ActionIcon variant="filled" size="sm" aria-label="Launch" onClick={() => setIssuesOpen(true)}>
             <ActionGlyph action="launch" size={16} />
           </ActionIcon>
         </Tooltip>
@@ -972,8 +1013,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
           <ActionGlyph action="insert" size={16} />
         </ActionIcon>
       </Tooltip>
-      <Button size="compact-xs" variant="subtle" onClick={() => setChangesOpen((open) => !open)}
-        aria-expanded={pending > 0 && changesOpen} style={{ flexShrink: 0 }}>
+      <Button size="compact-xs" variant="subtle" onClick={() => setChangesOpen(!changesShown)}
+        aria-expanded={pending > 0 && changesShown} style={{ flexShrink: 0 }}>
         {pending ? `Changes · ${pending}` : "No changes"}
       </Button>
       <SaveStatus saving={saving} failed={save.isError} last={lastSave} />
@@ -988,7 +1029,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       </Tooltip>
       <Tooltip label="New mission from it">
         {faulty.size > 0 ? (
-          <ActionIcon variant="subtle" size="sm" aria-label="New mission from it" onClick={() => setFixFirst(true)}>
+          <ActionIcon variant="subtle" size="sm" aria-label="New mission from it" onClick={() => setIssuesOpen(true)}>
             <ActionGlyph action="newMission" size={16} />
           </ActionIcon>
         ) : (
@@ -1015,40 +1056,11 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   return (
     <Stack h="100%" gap={4}>
       {leaving}
-      {editing && edited.error && (
-        <Alert color="orange" py={4} title="Couldn’t update the canvas" aria-label="Why the edit is not drawn yet">
-          <Group gap={8}>
-            <Text size="xs">Showing the previous drawing. {issueSummary(String((edited.error as { message?: string }).message ?? edited.error))}</Text>
-            <Button size="compact-xs" variant="subtle" onClick={() => setChangesOpen(true)}>View issues</Button>
-          </Group>
-          <details><summary>Technical details</summary>
-            <Text size="xs">{String((edited.error as { message?: string }).message ?? edited.error)}</Text>
-            {notDrawn.map((item) => (
-              <Button key={item.instance} size="compact-xs" variant="light" color="red" ff="monospace" tt="none" onClick={() => openInstance(item.instance)}>
-                {item.instance}
-              </Button>
-            ))}
-          </details>
-        </Alert>
-      )}
       {savedUndo.error && (
         <Stack gap={2} aria-label="Why it was not undone">
           <ErrorPanel error={savedUndo.error} title="Nothing was undone or redone" />
           <Group justify="flex-end"><Button size="compact-xs" variant="subtle" onClick={savedUndo.clearError}>Dismiss</Button></Group>
         </Stack>
-      )}
-      {fixFirst && faulty.size > 0 && (
-        <Alert color="red" withCloseButton onClose={() => setFixFirst(false)} title="Fix the components marked red first"
-          aria-label="Fix the components marked red first">
-          <Group gap={6}>
-            {[...faulty.keys()].map((instance) => (
-              <Button key={instance} size="compact-xs" variant="light" color="red" ff="monospace" tt="none"
-                onClick={() => openInstance(instance)}>
-                {fixName(instance)}
-              </Button>
-            ))}
-          </Group>
-        </Alert>
       )}
       {graphError ? (
         <>
@@ -1079,6 +1091,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
           <div style={{ flex: 1, minWidth: 0 }}><SessionCanvas key={canvasRevision} session={view.path} nodes={layout.nodes} edges={layout.edges} settings={layout.settings} onOpen={(node) => (node.kind === "role" && node.role ? setRoleOpen(node.role) : setOpen(node))} bar={bar}
             wiring={canvasWiring}
             addedFor={addedFor}
+            issues={{ issues: shownIssues, opened: issuesOpen, onToggle: () => setIssuesOpen((opened) => !opened), footer: sharedSettings }}
             onLayoutAction={(before) => checkpoint(before)}
             onWire={(filler, consumer, pin) => {
               const into = writing(consumer);
@@ -1090,8 +1103,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
                 if (removed) apply(removal(view.session, current.session, current.components, removed));
               }
             }} /></div>
-          {(review || sharedSettings) && changesOpen && <Paper component="section" aria-label="Changes" withBorder p="sm"
-            style={{ width: 340, overflowY: "auto", flexShrink: 0 }}><Stack gap="sm">{sharedSettings}{review}</Stack></Paper>}
+          {review && changesShown && <Paper component="section" aria-label="Changes" withBorder p="sm"
+            style={{ width: 340, overflowY: "auto", flexShrink: 0 }}>{review}</Paper>}
           </Group>
         </Suspense>
       )}

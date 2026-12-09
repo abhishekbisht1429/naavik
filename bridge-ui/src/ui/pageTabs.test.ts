@@ -91,6 +91,10 @@ describe("a link followed", () => {
     expect(after(at("/sessions/a", "/campaigns/x"), "/campaigns/x")).toEqual({ hrefs: ["/sessions/a", "/campaigns/x"], shows: "/campaigns/x" });
   });
 
+  it("in the page to a page already open in another tab shows that tab, the page left as it was", () => {
+    expect(after(at("/campaigns/x", "/sessions/a"), "/sessions/a", false, true)).toEqual({ hrefs: ["/campaigns/x", "/sessions/a"], shows: "/sessions/a" });
+  });
+
   it("without a search shows the page's tab, whatever its search has become", () => {
     expect(after(at("/sessions/a", "/launches?x=1"), "/launches")).toEqual({ hrefs: ["/sessions/a", "/launches?x=1"], shows: "/launches?x=1" });
   });

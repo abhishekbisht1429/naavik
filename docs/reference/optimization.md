@@ -93,8 +93,8 @@ optimizer:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `optimizer.name` | required | A class in `torch.optim` |
-| `optimizer.kwargs` | `{}` | Its constructor arguments (not `params`) |
+| `optimizer.name` | required | An optimizer class in `torch.optim`, offered as a dropdown in the control room. Not one whose `step` needs a closure (`LBFGS`): the optimizer resource steps without one |
+| `optimizer.kwargs` | `{}` | Its constructor arguments (not `params`); the control room shows the chosen class's as fields, each with its default |
 | `lr_scheduler` | none | See [learning-rate schedule](#learning-rate-schedule) |
 | `param_groups` | none | A list of `{match, kwargs}`: parameters matching a `match` pattern get the entry's `kwargs` on top of the optimizer's. A parameter belongs to the first entry that matches it; the rest form a final default group |
 | `precision` | `fp32` | `fp32`, `bf16` (autocast) or `fp16` (autocast and a `GradScaler`, whose state is checkpointed). Under `fp16` a step whose gradients overflow is skipped, and the schedule does not advance for it. `bf16` is rejected on a CUDA device that does not support it |
@@ -127,7 +127,7 @@ without a `module.` prefix. A pattern that matches no parameter is an error.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `stages` | required | A non-empty list of `{name, kwargs}`; `name` is a class in `torch.optim.lr_scheduler`, `kwargs` its arguments (not `optimizer`) |
+| `stages` | required | A non-empty list of `{name, kwargs}`; `name` is a schedule class in `torch.optim.lr_scheduler` (a dropdown in the control room), `kwargs` its arguments (not `optimizer`; fields of the chosen schedule in the control room). Not `SequentialLR` or `ChainedScheduler` (the stages and milestones make one), nor `LambdaLR` or `MultiplicativeLR` (their `lr_lambda` is a Python function) |
 | `milestones` | `[]` | One boundary between each pair of stages: positive, strictly increasing optimizer-step counts. Several stages are combined with `SequentialLR` |
 | `metric_key` | none | Required by `ReduceLROnPlateau` (and its subclasses), which must then be the only stage, and refused for every other schedule: pass `iteration_context[metric_key]` to `scheduler.step(...)`. `optimizer_step` then reads that key, so some step or hook [must write it](../guide/02-wiring-components.md#ordering-by-dataflow) |
 

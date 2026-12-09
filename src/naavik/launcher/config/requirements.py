@@ -20,7 +20,9 @@ from naavik.launcher.names import hash_value
 INDEX_OPTIONS = ("--index-url", "--extra-index-url", "--find-links")
 
 _HASH = re.compile(r"\A--hash=([a-z0-9]+):([0-9a-fA-F]+)\Z")
-_FULL_SHA = re.compile(r"@[0-9a-f]{40}(?:[#?]|\Z)")
+#: A direct URL pinned to a full commit: Git names one by 40 hex digits (SHA-1) or by 64 (a SHA-256
+#: repository's).
+_FULL_SHA = re.compile(r"@(?:[0-9a-f]{64}|[0-9a-f]{40})(?:[#?]|\Z)")
 _ARCHIVE_HASH = re.compile(r"#(?:sha256|sha384|sha512)=[0-9a-fA-F]+")
 _ENV_REFERENCE = re.compile(r"\$\{[^}]*\}")
 
