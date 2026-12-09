@@ -274,26 +274,37 @@ def _unwrapped(wrapped_model: nn.Module) -> nn.Module:
     return wrapped_model
 
 
-def _check_kwargs(target: type, kwargs: Mapping, path: str, supplied: str) -> None:
-    """Refuse a key `target.__init__` does not take (`supplied`: the one the
-    optimizer resource passes itself). A signature with `**kwargs` takes
-    any name, so it is not checked by name; values are left to torch."""
+def _check_kwargs(target: type, kwargs: Mapping, path: str, supplied: str, *,
+                  complete: bool = True) -> None:
+    """Refuse a key `target.__init__` does not take, and (`complete`: the
+    kwargs it is built with, not options over them) an argument it needs
+    without a default that `kwargs` does not give. `supplied` is the one
+    the optimizer resource passes itself. A signature with `**kwargs` takes
+    any name, so it is not checked by name; values are left to torch (a
+    `$max_iterations` placeholder gives its argument)."""
     import inspect
 
     try:
         parameters = list(inspect.signature(target.__init__).parameters.values())[1:]
     except (TypeError, ValueError):     # no introspectable signature
         return
-    if any(parameter.kind is parameter.VAR_KEYWORD for parameter in parameters):
-        return
-    taken = [parameter.name for parameter in parameters
+    named = [parameter for parameter in parameters
              if parameter.kind in (parameter.POSITIONAL_OR_KEYWORD, parameter.KEYWORD_ONLY)
              and parameter.name != supplied]
-    unknown = sorted(str(key) for key in kwargs if key not in taken)
-    if unknown:
+    taken = [parameter.name for parameter in named]
+    if not any(parameter.kind is parameter.VAR_KEYWORD for parameter in parameters):
+        unknown = sorted(str(key) for key in kwargs if key not in taken)
+        if unknown:
+            raise ValueError(
+                f"{path}: {target.__name__} takes no {', '.join(repr(key) for key in unknown)} "
+                f"(it takes: {', '.join(taken)})"
+            )
+    missing = [parameter.name for parameter in named
+               if parameter.default is parameter.empty and parameter.name not in kwargs]
+    if complete and missing:
         raise ValueError(
-            f"{path}: {target.__name__} takes no {', '.join(repr(key) for key in unknown)} "
-            f"(it takes: {', '.join(taken)})"
+            f"{path}: {target.__name__} needs {', '.join(repr(name) for name in missing)}, "
+            f"which {'has' if len(missing) == 1 else 'have'} no default"
         )
 
 
@@ -359,7 +370,7 @@ class OptimizerConfig:
         for index, group in enumerate(param_groups):
             # A group's kwargs are the optimizer's own options, per group.
             _check_kwargs(optimizer_class, group["kwargs"],
-                          f"optimizer.param_groups[{index}].kwargs", "params")
+                          f"optimizer.param_groups[{index}].kwargs", "params", complete=False)
         scheduler = OptimizerResource._normalize_scheduler(self.lr_scheduler)
         for index, stage in enumerate((scheduler or {}).get("stages", ())):
             _check_kwargs(
