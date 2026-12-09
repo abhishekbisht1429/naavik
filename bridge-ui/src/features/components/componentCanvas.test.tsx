@@ -8,6 +8,7 @@ import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
+import { AUTO_SAVE_KEY } from "../../ui/autoSave";
 
 const SHARED = "shared-components/checkpointer.yaml";
 const SESSION = "campaigns/example/sessions/train.yaml";
@@ -102,6 +103,30 @@ test("a shared edit retains its original file version through refreshes and uses
   fireEvent.change(field, { target: { value: "22" } });
   await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
   expect(plannedSources()).toEqual([{ path: SHARED, sha256: "saved" }]);
+});
+
+test("with auto-save on, a shared component edit is saved by itself once its plan says it may be", async () => {
+  localStorage.setItem(AUTO_SAVE_KEY, "true");
+  let disk = config("original", 10);
+  const { sent } = renderAt(`/components/checkpointer/${SHARED}`, (url) => {
+    if (url.pathname === `/api/v1/configs/${SHARED}`) return json(disk);
+    if (url.pathname === "/api/v1/configs/resolve") return json(disk);
+    if (url.pathname === "/api/v1/shared-component-edits/plan")
+      return json({ saveable: true, problems: [], checks: [], would_write: { path: SHARED, text: "" } });
+    if (url.pathname === "/api/v1/shared-component-edits") {
+      disk = config("saved", 12, true);
+      return json({ path: SHARED, sha256: disk.sha256, version: "v1", history_problem: null });
+    }
+    return undefined;
+  });
+  const field = await screen.findByLabelText("checkpointer.checkpoint_every", { exact: true });
+  fireEvent.change(field, { target: { value: "12" } });
+
+  await screen.findByText("Saved", { selector: '[role="status"]' }, { timeout: 4000 });
+  const saves = () => sent.filter(({ url, method }) => method === "POST" && url.pathname === "/api/v1/shared-component-edits");
+  expect(saves()).toHaveLength(1);
+  await waitFor(() => expect((field as HTMLInputElement).value).toBe("12"));
+  expect(screen.getByRole("button", { name: "Save component" }).hasAttribute("disabled")).toBe(true);
 });
 
 test("a session component with both shared values and local overrides opens that session's canvas", async () => {

@@ -25,6 +25,7 @@ import { freeInstanceName } from "../configs/InstanceName";
 import { type CatalogComponent, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
 import { addressOf, changeText, hasSessionConfig, nodeAt, nodeOf, type Override, type Path, type Schema, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
+import { AutoSaveSwitch, historyUnavailable, type LastSave, SaveStatus, useAutoSave, useAutoSavePreference } from "../../ui/autoSave";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { LaunchSession } from "./LaunchSession";
 import { type Origin, useOriginNames } from "../components/origins";
@@ -322,6 +323,8 @@ function Review({
   saving,
   saveError,
   onSave,
+  autoSave = false,
+  onSaveWithoutHistory,
   reloadFailed,
   fixFirst = [],
   onDiscard,
@@ -347,6 +350,10 @@ function Review({
   saving: boolean;
   saveError: Parameters<typeof ErrorPanel>[0]["error"] | null;
   onSave: () => void;
+  /** Saved by itself: a failed save pauses it (Save says Retry). */
+  autoSave?: boolean;
+  /** Save it, recording nothing (offered when the history cannot record). */
+  onSaveWithoutHistory?: () => void;
   /** Saved, but the session could not be read again: to read it again. */
   reloadFailed?: () => void;
   /** Components marked red: saved as they are, said so. */
@@ -454,6 +461,9 @@ function Review({
         </Stack>
       )}
       {saveError && <ErrorPanel error={saveError} title="Nothing was saved" />}
+      {saveError && autoSave && (
+        <Text size="xs" c="dimmed">Auto-save is paused until a save succeeds or the changes are discarded.</Text>
+      )}
       {reloadFailed && (
         <Alert color="orange" title="Saved, but the session could not be read again">
           <Group justify="space-between">
@@ -473,8 +483,13 @@ function Review({
           <Button size="xs" variant="default" onClick={onDiscard} disabled={saving || reloadFailed !== undefined}>
             Discard
           </Button>
+          {saveError && historyUnavailable(saveError) && onSaveWithoutHistory && (
+            <Button size="xs" variant="light" onClick={onSaveWithoutHistory} disabled={saving || waiting || !plan?.writable}>
+              Save without history
+            </Button>
+          )}
           <Button size="xs" leftSection={<ActionGlyph action="save" />} onClick={onSave} loading={saving} disabled={waiting || !plan?.writable || reloadFailed !== undefined}>
-            Save
+            {autoSave && saveError ? "Retry" : "Save"}
           </Button>
         </Group>
       </Group>
@@ -511,6 +526,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   const [addedFor, setAddedFor] = useState<Record<string, string>>({});
   const [history, setHistory] = useState<{ past: EditSnapshot[]; future: EditSnapshot[] }>({ past: [], future: [] });
   const [canvasRevision, setCanvasRevision] = useState(0);
+  const [autoSave] = useAutoSavePreference();
+  const [lastSave, setLastSave] = useState<LastSave | null>(null);
   // After a save: its edit stays drawn until the saved session's view and graph are both read again.
   // `from`: the view it was saved from, which the edit's requests keep until then (none asked again).
   const [reloading, setReloading] = useState<{ saved: SavedEdit; from: ConfigView; failed: boolean } | null>(null);
@@ -712,6 +729,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   const pending = overrides.length + moves.length + includes.length + (settingsFrom ? 1 : 0);
   const discard = () => {
     checkpoint();
+    save.reset();
     setOverrides([]);
     setScopes({});
     setMoves([]);
@@ -742,10 +760,17 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     setHistory({ past: [], future: [] });
     setReloading(null);
   };
-  const onSave = () => {
+  const onSave = (withoutHistory = false) => {
     const saved = { overrides, scopes, moves, includes, settingsFrom };
+    const alsoChanged = new Set(planned.data?.placed.flatMap((item) => item.shared_with) ?? []).size;
     // Saved whatever the checks say: a session may be finished later.
-    save.mutate({ ...request, allow_invalid_sessions: true }, { onSuccess: () => void reload(saved, view) });
+    save.mutate({ ...request, allow_invalid_sessions: true, ...(withoutHistory ? { without_history: true } : {}) }, {
+      onSuccess: (written) => {
+        setLastSave({ at: new Date(), alsoChanged,
+          historyProblem: written.find((item) => item.history_problem)?.history_problem ?? null });
+        void reload(saved, view);
+      },
+    });
   };
 
   // The edit's components not drawn: only while the edit cannot be planned at all (drawn as last planned).
@@ -827,6 +852,10 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     };
   }, [openNode, unwritten, current]);
   const waiting = request !== settledRequest || planned.isFetching;
+  const saving = save.isPending || (reloading !== null && !reloading.failed);
+  // Saved by itself once its plan is back and writable (a session may be finished later); a failed save pauses it.
+  useAutoSave(settledRequest, autoSave && pending > 0 && !waiting && !planned.error && Boolean(planned.data?.writable)
+    && !save.isPending && !save.isError && reloading === null, () => onSave());
   const review = pending === 0 ? null : (
       <Review
         overrides={overrides}
@@ -835,9 +864,11 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
         plan={planned.error ? undefined : planned.data}
         waiting={waiting}
         refused={planned.error}
-        saving={save.isPending || (reloading !== null && !reloading.failed)}
+        saving={saving}
         saveError={save.error}
-        onSave={onSave}
+        onSave={() => onSave()}
+        autoSave={autoSave}
+        onSaveWithoutHistory={() => onSave(true)}
         reloadFailed={reloading?.failed ? () => void reload(reloading.saved, reloading.from) : undefined}
         fixFirst={[...faulty.keys()].map(fixName)}
         onDiscard={discard}
@@ -924,6 +955,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
         aria-expanded={pending > 0 && changesOpen} style={{ flexShrink: 0 }}>
         {pending ? `Changes · ${pending}` : "No changes"}
       </Button>
+      <SaveStatus saving={saving} failed={save.isError} last={lastSave} />
+      <AutoSaveSwitch />
       <Tooltip label="Undo">
         <ActionIcon size="sm" variant="subtle" aria-label="Undo" onClick={undo} disabled={!history.past.length}><ActionGlyph action="undo" size={16} /></ActionIcon>
       </Tooltip>

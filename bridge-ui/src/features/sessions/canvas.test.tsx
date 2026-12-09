@@ -18,6 +18,7 @@ import { boxWidth, type CanvasEdge, canvasLayout, type ExecutionGraph, FOOT, hea
 import { crossings, overlaps, type Point, LINE_GAP } from "./routes";
 import { scopeOf } from "./SessionPage";
 import { sessionConfigSchema } from "../configs/catalog";
+import { AUTO_SAVE_KEY } from "../../ui/autoSave";
 
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
 const FILE = "configs/base.yaml";
@@ -926,6 +927,82 @@ test("a saved session that cannot be read again keeps the edit drawn until it is
   expect(screen.getByLabelText("Open probe", { selector: "button" })).toBeTruthy();
   expect(posted(sent, "/api/v1/session-edits")).toHaveLength(1);
 }, 15_000);
+
+/** The canvas's bridge, its first `failures` saves refused with `code`. */
+function refusingSaves(code: string, status: number, failures = 1) {
+  const base = bridge();
+  return (url: URL, sent: Sent): Response | undefined => {
+    if (url.pathname === "/api/v1/session-edits" && sent.method === "POST" && failures-- > 0)
+      return json({ code, message: `refused: ${code}`, problems: [] }, status);
+    return base(url, sent);
+  };
+}
+
+/** Change the optimizer's lr for this session alone, in its dialog. */
+async function changeLr() {
+  fireEvent.click(await canvasNode("optimizer"));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("optimizer.lr"), { target: { value: "1e-3" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+}
+
+describe("auto-save", () => {
+  beforeEach(() => localStorage.setItem(AUTO_SAVE_KEY, "true"));
+
+  test("an edit is saved by itself once its plan is back, once, and the header says so", async () => {
+    const { sent } = renderAt(`/sessions/${FILE}`, bridge());
+    await changeLr();
+
+    await waitFor(() => expect(posted(sent, "/api/v1/session-edits")).toHaveLength(1), { timeout: 4000 });
+    expect(posted(sent, "/api/v1/session-edits")[0]!.body).toMatchObject({
+      session_file: FILE, allow_invalid_sessions: true,
+      changes: [{ override: { path: "optimizer.lr", value: { text: "1e-3", tag: "float" } }, scope: "this_session" }],
+    });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Changes" })).toBeNull());
+    expect(await screen.findByText("Saved · also changed 2 other sessions", { selector: '[role="status"]' })).toBeTruthy();
+    await tick();
+    expect(posted(sent, "/api/v1/session-edits")).toHaveLength(1);
+  }, 15_000);
+
+  test("a refused save pauses auto-save until Retry", async () => {
+    const { sent } = renderAt(`/sessions/${FILE}`, refusingSaves("conflict", 409));
+    await changeLr();
+
+    const changes = await screen.findByRole("region", { name: "Changes" });
+    expect(await within(changes).findByText("Nothing was saved", {}, { timeout: 4000 })).toBeTruthy();
+    expect(within(changes).getByText(/Auto-save is paused/)).toBeTruthy();
+    expect(screen.getByText("Not saved", { selector: '[role="status"]' })).toBeTruthy();
+    await tick();
+    expect(posted(sent, "/api/v1/session-edits")).toHaveLength(1);
+
+    fireEvent.click(within(changes).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(posted(sent, "/api/v1/session-edits")).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Changes" })).toBeNull());
+  }, 15_000);
+
+  test("when the history cannot record, the edit may be saved without history", async () => {
+    const { sent } = renderAt(`/sessions/${FILE}`, refusingSaves("history_unavailable", 503));
+    await changeLr();
+
+    const changes = await screen.findByRole("region", { name: "Changes" });
+    fireEvent.click(await within(changes).findByRole("button", { name: "Save without history" }, { timeout: 4000 }));
+    await waitFor(() => expect(posted(sent, "/api/v1/session-edits")).toHaveLength(2));
+    expect(posted(sent, "/api/v1/session-edits")[1]!.body).toMatchObject({ without_history: true });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Changes" })).toBeNull());
+  }, 15_000);
+
+  test("turned off in the header, an edit waits for Save", async () => {
+    const { sent } = renderAt(`/sessions/${FILE}`, bridge());
+    fireEvent.click(await screen.findByRole("switch", { name: "Auto-save" }));
+    await changeLr();
+
+    const changes = await screen.findByRole("region", { name: "Changes" });
+    await waitFor(() => expect((within(changes).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false));
+    await tick();
+    expect(posted(sent, "/api/v1/session-edits")).toHaveLength(0);
+    expect(localStorage.getItem(AUTO_SAVE_KEY)).toBe("false");
+  }, 15_000);
+});
 
 test("a component marked red says in its dialog what needs fixing", async () => {
   const unplaced = "evaluate reads loss, which nothing writes before it";
