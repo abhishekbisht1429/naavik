@@ -727,14 +727,17 @@ def mission_files(repository_root: Path) -> list[str]:
 
 
 def save_mission_file(repository_root: Path, path: str, mission: Mapping, *,
-                      expected_sha256: str | None) -> str:
+                      expected_sha256: str | None, history: "naavik.config_files.versions.History | None" = None) -> str:
     """Write the mapping `mission` as the mission file `path` (relative to
     the repository at `repository_root`): a new file, or the existing
     mission file whose content's hash is `expected_sha256` (as read),
     changed only where it differs, its comments kept
     (`writing.write_mapping`). A draft may have problems (preview says
-    them); it must list `jobs`. Never commits. Returns the content's sha256."""
-    from naavik.config_files import writing
+    them); it must list `jobs`. Never commits. `history`: how the save is
+    recorded in the repository's mission file history
+    (`config_files.versions.recording`; None: not recorded). Returns the
+    content's sha256."""
+    from naavik.config_files import versions, writing
     from naavik.config_files import read_yaml
     from naavik.launcher.config.config_file_kinds import is_mission_mapping
     from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
@@ -752,7 +755,9 @@ def save_mission_file(repository_root: Path, path: str, mission: Mapping, *,
             raise PlanError([Problem(f"{path} exists and is not a mission file; only a mission "
                                      "file is written over", ProblemKind.CONFLICT, Location(file=path))])
     target.parent.mkdir(parents=True, exist_ok=True)
-    return writing.write_mapping(target, mission, expected_sha256=expected_sha256)
+    with versions.recording(repository_root, versions.MISSION_FILES, [str(target)], history,
+                            summary=f"edited {path}" if target.exists() else f"new mission {path}"):
+        return writing.write_mapping(target, mission, expected_sha256=expected_sha256)
 
 
 def _told(review, report: Reporter):

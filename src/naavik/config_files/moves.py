@@ -33,6 +33,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from naavik.config_files import versions
 from naavik.config_files.campaigns import (
     place_in_words,
     campaign_folder,
@@ -197,20 +198,24 @@ def _planned(repository: Path, graph: ConfigFileGraph, layout, campaign: str | N
 
 
 def move_into_campaign(root: str | os.PathLike, paths: Sequence[str], campaign: str, *, kinds=None,
-                       may_write: Callable[[str], None] | None = None) -> MovePlan:
+                       may_write: Callable[[str], None] | None = None,
+                       history: versions.History | None = None) -> MovePlan:
     """Move the files at `paths` into `campaign` as `plan_move` plans it:
     every file written, or none (a file changed since it was read, one the
     caller may not write -- `may_write(file)` is asked of each new or
     rewritten file and of each file removed, before anything is written),
     then each moved file removed. Refused (PlanError, every problem) when
-    the plan has problems. Returns the plan carried out."""
+    the plan has problems. `history`: how it is recorded in the checkout's
+    version history (`versions.recording`; None: not recorded). Returns
+    the plan carried out."""
     from naavik.launcher.ports.repository import GitRepository
 
     repository = Path(GitRepository(root).root)
-    return _carried_out(repository, plan_move(repository, paths, campaign, kinds=kinds), may_write)
+    return _carried_out(repository, plan_move(repository, paths, campaign, kinds=kinds), may_write, history)
 
 
-def _carried_out(repository: Path, plan: MovePlan, may_write: Callable[[str], None] | None) -> MovePlan:
+def _carried_out(repository: Path, plan: MovePlan, may_write: Callable[[str], None] | None,
+                 history: versions.History | None = None) -> MovePlan:
     """`plan` written: every file or none, then each moved file removed
     (`move_into_campaign`)."""
     from naavik.config_files import writing
@@ -229,16 +234,20 @@ def _carried_out(repository: Path, plan: MovePlan, may_write: Callable[[str], No
     for source in sources:       # a moved file is removed only as it was read
         writing.check_target_file(str(repository / source), plan.read[source])
     made: list[str] = []
-    try:
-        for file, (_, expected) in writes.items():
-            if expected is None:
-                made[:0] = writing.make_folders(os.path.dirname(file))
-        writing.replace_files(writes)
-    except BaseException:
-        writing.remove_empty_folders(made)
-        raise
-    for source in sorted(sources):
-        os.remove(repository / source)
+    moved = ", ".join(f"{move.source} -> {move.destination}" for move in plan.moves)
+    with versions.recording(repository, versions.SESSION_CONFIGS,
+                            [*writes, *(str(repository / source) for source in sorted(sources))], history,
+                            summary=f"moved {moved}"):
+        try:
+            for file, (_, expected) in writes.items():
+                if expected is None:
+                    made[:0] = writing.make_folders(os.path.dirname(file))
+            writing.replace_files(writes)
+        except BaseException:
+            writing.remove_empty_folders(made)
+            raise
+        for source in sorted(sources):
+            os.remove(repository / source)
     return plan
 
 
@@ -284,17 +293,18 @@ def plan_sharing_move(root: str | os.PathLike, paths: Sequence[str], level: str,
 
 
 def move_shared_files(root: str | os.PathLike, paths: Sequence[str], level: str, campaign: str | None = None, *,
-                      kinds=None, may_write: Callable[[str], None] | None = None) -> MovePlan:
+                      kinds=None, may_write: Callable[[str], None] | None = None,
+                      history: versions.History | None = None) -> MovePlan:
     """Move the shared component files at `paths` to `level` as
     `plan_sharing_move` plans it, written as `move_into_campaign` writes
-    (every file or none; `may_write`; then each moved file removed).
+    (every file or none; `may_write`; `history`; then each moved file removed).
     Refused (PlanError, every problem) when the plan has problems. Returns
     the plan carried out."""
     from naavik.launcher.ports.repository import GitRepository
 
     repository = Path(GitRepository(root).root)
     plan = plan_sharing_move(repository, paths, level, campaign, kinds=kinds)
-    return _carried_out(repository, plan, may_write)
+    return _carried_out(repository, plan, may_write, history)
 
 
 def _shared_destination(path: str, graph: ConfigFileGraph, layout, campaign: str | None) -> tuple[str, str | None]:

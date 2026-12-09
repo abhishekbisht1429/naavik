@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from naavik.config_files import versions
 from naavik.config_files.loading import ConfigSource
 
 from naavik.launcher.config.schema import Layout
@@ -94,7 +95,8 @@ def components_package_for(root: str | os.PathLike, written: str) -> str:
 
 
 def new_campaign(root: str | os.PathLike, name: str, description: str = "", *,
-                 may_write: Callable[[str], None] | None = None) -> ConfigSource:
+                 may_write: Callable[[str], None] | None = None,
+                 history: versions.History | None = None) -> ConfigSource:
     """Make the campaign `name`: its folder in `layout.campaigns`, with its
     campaign file holding `description`. Refused (PlanError), writing
     nothing, for a name that is not one folder name (letters, digits,
@@ -114,22 +116,26 @@ def new_campaign(root: str | os.PathLike, name: str, description: str = "", *,
         raise PlanError([Problem(f"the campaign {name} exists already ({folder})")])
     target = folder / CAMPAIGN_FILE
     content = Campaign(name, description, str(folder)).to_mapping()
-    return _write_new({target: content}, may_write)[0]
+    return _write_new(repository, versions.SESSION_CONFIGS, {target: content}, may_write, history,
+                      f"new campaign {name}")[0]
 
 
-def _write_new(files: Mapping[Path, Mapping], may_write: Callable[[str], None] | None) -> list[ConfigSource]:
+def _write_new(repository: Path, kind: str, files: Mapping[Path, Mapping], may_write: Callable[[str], None] | None,
+               history: versions.History | None, summary: str) -> list[ConfigSource]:
     """Write each new file (none exists), asking `may_write` for every one
-    before writing any."""
+    before writing any; recorded in the repository's `kind` history as
+    `history` says (`versions.recording`; None: not recorded)."""
     from naavik.config_files import writing
 
     if may_write is not None:
         for target in files:
             may_write(str(target))
     written = []
-    for target, content in files.items():
-        target.parent.mkdir(parents=True, exist_ok=True)
-        written.append(ConfigSource(str(target), writing.replace_file(str(target), writing.mapping_text(content),
-                                                                      None), None))
+    with versions.recording(repository, kind, [str(target) for target in files], history, summary=summary):
+        for target, content in files.items():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            written.append(ConfigSource(str(target), writing.replace_file(
+                str(target), writing.mapping_text(content), None), None))
     return written
 
 
@@ -275,7 +281,8 @@ def plan_new_session(root: str | os.PathLike, name: str, session_config: Mapping
 def new_session_file(root: str | os.PathLike, name: str, session_config: Mapping, *,
                      session_type: str | None = None, campaign: str | None = None,
                      check_package: Callable[[str, str], str | None] | None = None,
-                     may_write: Callable[[str], None] | None = None) -> ConfigSource:
+                     may_write: Callable[[str], None] | None = None,
+                     history: versions.History | None = None) -> ConfigSource:
     """Write a new session file in a campaign's `sessions/` folder:
     `<name>.yaml` (`name` may hold folders, `vit/base`), holding the
     `session_type` (unless training) and `session_config`. `campaign`:
@@ -307,11 +314,13 @@ def new_session_file(root: str | os.PathLike, name: str, session_config: Mapping
     target, first = _in_campaign(repository, campaign or DEFAULT_CAMPAIGN, SESSIONS_FOLDER, name, "session")
     content = ({} if kind == TRAINING_SESSION_TYPE else {"session_type": kind}) | {
         "session_config": dict(plan.session_config)}
-    return _write_new({**first, target: content}, may_write)[-1]
+    return _write_new(repository, versions.SESSION_CONFIGS, {**first, target: content}, may_write, history,
+                      f"new session {target.relative_to(repository).as_posix()}")[-1]
 
 
 def new_mission_file(root: str | os.PathLike, name: str, mission: Mapping, *, campaign: str | None = None,
-                     may_write: Callable[[str], None] | None = None) -> ConfigSource:
+                     may_write: Callable[[str], None] | None = None,
+                     history: versions.History | None = None) -> ConfigSource:
     """Write a new mission file in a campaign's `missions/` folder:
     `<name>.yaml` (`name` may hold folders), holding `mission`, which lists
     its `jobs`. `campaign`: its campaign (None: the default one, made when
@@ -340,13 +349,15 @@ def new_mission_file(root: str | os.PathLike, name: str, mission: Mapping, *, ca
         raise PlanError([Problem(f"a mission of campaign {chosen} runs only its own campaign's sessions "
                                  f"(in {layout.campaigns}/{chosen}/); it names {', '.join(crossing)}",
                                  ProblemKind.INVALID_VALUE)])
-    return _write_new({**first, target: dict(mission)}, may_write)[-1]
+    return _write_new(repository, versions.MISSION_FILES, {**first, target: dict(mission)}, may_write, history,
+                      f"new mission {path}")[-1]
 
 
 def new_shared_component(root: str | os.PathLike, entry: str, values: Mapping, *,
                          campaign: str | None = None, fragment: str | None = None,
                          check: Callable[[str, Mapping], tuple[str, ...]] | None = None,
-                         may_write: Callable[[str], None] | None = None) -> ConfigSource:
+                         may_write: Callable[[str], None] | None = None,
+                         history: versions.History | None = None) -> ConfigSource:
     """Write a new shared component configuration: a file holding the one
     entry `entry` (a registered component's name, or `<name>#<instance>`)
     set to `values`, in the `shared-components/` of `campaign` (None: the
@@ -389,4 +400,5 @@ def new_shared_component(root: str | os.PathLike, entry: str, values: Mapping, *
     problems = check(component, values) if check is not None else ()
     if problems:
         raise PlanError([Problem(f"{entry}: {problem}") for problem in problems])
-    return _write_new({**first, target: {entry: dict(values)}}, may_write)[-1]
+    return _write_new(repository, versions.SESSION_CONFIGS, {**first, target: {entry: dict(values)}}, may_write,
+                      history, f"new shared component {entry} ({target.relative_to(repository).as_posix()})")[-1]

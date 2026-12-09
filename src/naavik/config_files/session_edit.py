@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from naavik.config_files import address as addresses
+from naavik.config_files import versions
 from naavik.config_files.edits import ConfigEdit, PendingFiles, edited_file_text, resolve
 from naavik.config_files.graph import FRAGMENT, OTHER, MISSION, SESSION, read_config_file_graph
 from naavik.config_files.loading import ConfigFileError, ConfigSource, LocalFiles, load_session
@@ -350,14 +351,17 @@ def plan_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None
 def save_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None, kinds=None,
                       check_sessions: SessionsCheck = check_in_this_process,
                       may_write: Callable[[str], None] | None = None,
-                      allow_invalid_sessions: bool = False) -> tuple[ConfigSource, ...]:
+                      allow_invalid_sessions: bool = False,
+                      history: versions.History | None = None) -> tuple[ConfigSource, ...]:
     """Write every file `plan_session_edit` would, or none. Refused
     (`PlanError`, every problem) unless the plan is saveable: every change
     placed and applied, no file changed since the edit started, every
     affected session checking -- with `allow_invalid_sessions`, whatever the
     checks say (work in progress, saved to be finished later). `may_write(file)` raises for a file the
     caller may not write (asked of each first, before any other refusal).
-    Returns the files written, with their new contents' hashes."""
+    `history`: how the save is recorded in the checkout's version history
+    (`versions.recording`; None: not recorded). Returns the files written,
+    with their new contents' hashes."""
     from naavik.config_files import writing
 
     plan = plan_session_edit(edit, root=root, reader=reader, kinds=kinds, check_sessions=check_sessions)
@@ -372,16 +376,52 @@ def save_session_edit(edit: SessionEdit, *, root: str | os.PathLike, reader=None
     # A file the edit did not start from is new (a shared fragment): it must
     # not exist, and the folders it needs are made, then removed on failure.
     made: list[str] = []
-    try:
-        for file in plan.would_write:
-            if file not in hashes:
-                made[:0] = writing.make_folders(os.path.dirname(file))
-        written = writing.replace_files({file: (data, hashes.get(file))
-                                         for file, data in plan.would_write.items()})
-    except BaseException:
-        writing.remove_empty_folders(made)
-        raise
+    with versions.recording(root, versions.SESSION_CONFIGS, plan.would_write, history,
+                            summary=edit_summary(edit, plan), about=[edit.session_file]):
+        try:
+            for file in plan.would_write:
+                if file not in hashes:
+                    made[:0] = writing.make_folders(os.path.dirname(file))
+            written = writing.replace_files({file: (data, hashes.get(file))
+                                             for file, data in plan.would_write.items()})
+        except BaseException:
+            writing.remove_empty_folders(made)
+            raise
     return tuple(ConfigSource(file, sha256, None) for file, sha256 in written.items())
+
+
+#: How many changes a summary names before it counts the rest.
+_SUMMARY_NAMES = 6
+
+
+def _change_words(change: AnySessionChange) -> str:
+    if isinstance(change, SessionChange):
+        override = change.override
+        if override.get("remove") is True:
+            words = f"removed {override.get('path') or override.get('component')}"
+        else:
+            words = f"set {override.get('path')}"
+        return words + (" (shared)" if change.scope == SHARED else "")
+    if isinstance(change, ShareComponent):
+        return f"shared {change.entry}"
+    if isinstance(change, KeepInThisSession):
+        return f"kept {change.entry} in this session"
+    if isinstance(change, IncludeShared):
+        return f"included {change.file}" + (f" ({', '.join(change.components)})" if change.components else "")
+    if isinstance(change, StopTakingComponent):
+        return f"stopped taking {change.entry} from its shared file"
+    return f"moved session settings out of {change.file}"
+
+
+def edit_summary(edit: SessionEdit, plan: SessionEditPlan | None = None) -> str:
+    """One line saying what `edit` changes (its version's summary), and how
+    many other sessions it reaches when `plan` checked them."""
+    words = [_change_words(change) for change in edit.changes]
+    named = "; ".join(words[:_SUMMARY_NAMES]) + (f"; and {len(words) - _SUMMARY_NAMES} more"
+                                                   if len(words) > _SUMMARY_NAMES else "")
+    others = len(plan.checks) - 1 if plan is not None and plan.checks else 0
+    return (named or "no change") + (f" (also changes {others} other session{'s' * (others != 1)})"
+                                     if others > 0 else "")
 
 
 @dataclass(frozen=True)
@@ -439,6 +479,33 @@ def plan_shared_component_edit(
                      for message in messages)
     users = graph.affected_by(path, (SESSION,), component=instance)
     return SharedComponentEditPlan(data, expected, problems, _checks(users, {path: data}, reader, check_sessions))
+
+
+def save_shared_component_edit(
+        edit: ConfigEdit, instance: str, *, root: str | os.PathLike,
+        check_component: Callable[[str, Mapping], Sequence[str]],
+        session_type: str, reader=None, check_sessions: SessionsCheck = check_in_this_process,
+        history: versions.History | None = None,
+) -> ConfigSource:
+    """Write the edit `plan_shared_component_edit` plans, if its file has
+    not changed since and every session using the component checks; refused
+    (`PlanError`, every problem) otherwise. `history` as `save_session_edit`
+    says. Returns the file written."""
+    from naavik.config_files import writing
+
+    plan = plan_shared_component_edit(edit, instance, root=root, check_component=check_component,
+                                      session_type=session_type, reader=reader, check_sessions=check_sessions)
+    if not plan.saveable:
+        raise PlanError([*plan.problems, *(Problem(f"{file}: {message}", ProblemKind.INVALID_VALUE,
+                                                   Location(file=file))
+                                           for file, messages in plan.checks.items() for message in messages)])
+    path = os.path.realpath(edit.base_file)
+    users = len(plan.checks)
+    with versions.recording(root, versions.SESSION_CONFIGS, [path], history,
+                            summary=f"changed {instance}" + (f" (used by {users} session{'s' * (users != 1)})"
+                                                             if users else "")):
+        sha256 = writing.replace_file(path, plan.text, plan.sha256)
+    return ConfigSource(path, sha256, None)
 
 
 class _Repository:

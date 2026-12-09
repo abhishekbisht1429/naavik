@@ -11,6 +11,7 @@ import threading
 import pytest
 
 from naavik.version_tree import (
+    FIRST_RECORDED,
     OUTSIDE_CHANGE,
     UnknownVersion,
     VersionTree,
@@ -272,3 +273,28 @@ def test_writers_in_other_processes_each_record_every_version(tmp_path, monkeypa
     monkeypatch.setenv("XDG_STATE_HOME", state)
     summaries = {v.summary for v in VersionTree.of("session-configs", subject).versions()}
     assert summaries == {f"{name} {i}" for name in ("a", "b") for i in range(8)}
+
+
+def test_a_version_is_about_what_its_recorder_names_and_undo_follows_that(tree):
+    made = tree.record({"shared.yaml": b"x: 1\n"}, origin="canvas", summary="from a", about=["a.yaml"])
+    assert made.about == ("a.yaml",) and made.files == ("shared.yaml",)
+    plain = tree.record({"b.yaml": b"b\n"}, origin="canvas", summary="b")
+    assert plain.about == ("b.yaml",)
+    assert tree.about(["a.yaml"]) == [made]
+    assert tree.steps(["a.yaml"]).undo.version == made
+    assert tree.steps(["shared.yaml"]).undo is None
+    for bad in ("", "two\nlines"):
+        with pytest.raises(VersionTreeError):
+            tree.record({"c.yaml": b"c\n"}, origin="canvas", summary="bad", about=[bad])
+
+
+def test_contents_found_are_first_recorded_or_an_outside_change(tree):
+    assert tree.record_found({"s.yaml": b"as found\n", "none.yaml": None}) is None
+    (first,) = tree.versions()
+    assert (first.origin, first.about, first.files) == (FIRST_RECORDED, (), ("s.yaml",))
+    assert tree.steps(["s.yaml"]).undo is None and tree.steps(["s.yaml"]).barrier is None
+
+    changed = tree.record_found({"s.yaml": b"edited\n", "new.yaml": b"new\n"})
+    assert changed.origin == OUTSIDE_CHANGE and changed.files == ("s.yaml",)
+    assert tree.versions()[1].origin == FIRST_RECORDED and tree.versions()[1].files == ("new.yaml",)
+    assert tree.record_found({"s.yaml": b"edited\n"}) is None

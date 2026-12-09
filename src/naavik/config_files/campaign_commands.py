@@ -155,8 +155,9 @@ def _show(args) -> int:
 def _new(args) -> int:
     from naavik.config_files.new_files import new_campaign
 
-    print(f"wrote {new_campaign(_repository(args), args.name, args.description).path}")
-    return 0
+    history = _history()
+    print(f"wrote {new_campaign(_repository(args), args.name, args.description, history=history).path}")
+    return _told(history)
 
 
 def _move(args) -> int:
@@ -175,9 +176,10 @@ def _move(args) -> int:
     if args.dry_run:
         print("dry run: nothing was written")
         return 0
-    move_into_campaign(root, paths, args.to)
+    history = _history()
+    move_into_campaign(root, paths, args.to, history=history)
     print(f"moved {len(plan.moves)} file(s) into {args.to} (nothing is committed)")
-    return 0
+    return _told(history)
 
 
 def _new_session(args) -> int:
@@ -188,10 +190,11 @@ def _new_session(args) -> int:
     settings |= {"max_iterations": args.iterations} if args.iterations else {"epochs": args.epochs}
     if args.device:
         settings["device"] = args.device
+    history = _history()
     written = new_session_file(_repository(args), args.name, settings, session_type=args.session_type,
-                               campaign=args.campaign)
+                               campaign=args.campaign, history=history)
     print(f"wrote {written.path}")
-    return 0
+    return _told(history)
 
 
 def _new_mission(args) -> int:
@@ -204,8 +207,23 @@ def _new_mission(args) -> int:
     mission = mission_draft(root / sessions[0])        # the mission `naavik launch --session` makes
     (job,) = mission["jobs"].values()
     job["recipes"].extend({"name": experiment_name(path), "config_file": path} for path in sessions[1:])
-    written = new_mission_file(root, args.name, mission, campaign=args.campaign)
+    history = _history()
+    written = new_mission_file(root, args.name, mission, campaign=args.campaign, history=history)
     print(f"wrote {written.path}")
+    return _told(history)
+
+
+def _history():
+    """How a command's save is recorded in the version history."""
+    from naavik.config_files.versions import History
+
+    return History(origin="command line")
+
+
+def _told(history) -> int:
+    """0, after saying on stderr when the save was written but not recorded."""
+    if history.problem:
+        print(history.problem, file=sys.stderr)
     return 0
 
 

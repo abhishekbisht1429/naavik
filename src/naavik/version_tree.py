@@ -10,9 +10,13 @@ its own store, and knows nothing of what the contents mean.
 The history is linear. Undoing, redoing and restoring record the contents
 they bring back as a new version that names what it undoes, redoes or
 restores (`steps` reads those names back), so nothing recorded is lost.
-A version recorded from contents found as they are -- changed by
-something that did not record them -- is an `OUTSIDE_CHANGE`; undoing
-stops at one.
+Each version says what it is `about` (by default, the paths it wrote; a
+user may name what a change was made for instead), and undo follows the
+versions about a name. A version recorded from contents found as they are
+-- changed by something that did not record them -- is an
+`OUTSIDE_CHANGE`, about the paths it changed; undoing stops at one. A
+path's first recording is `FIRST_RECORDED`, about nothing: what it was
+before is not known, so there is nothing to undo there.
 
 The store is an ordinary Git repository of naavik's own,
 `$XDG_STATE_HOME/naavik/version-trees/<kind>/<subject key>/`, worked with
@@ -44,12 +48,14 @@ from naavik.paths import app_dir
 #: The origin of a version recorded from contents found as they are
 #: (`record_found`): changed by something that did not record them.
 OUTSIDE_CHANGE = "outside change"
+#: The origin of a version recording paths for the first time, as found.
+FIRST_RECORDED = "first recorded"
 #: How many versions a store gains between two tidies (`tidy`), each run
 #: away from the recording that reaches the count.
 TIDY_EVERY = 1000
 
 _KIND = re.compile(r"[a-z0-9][a-z0-9-]*")
-_TRAILERS = {"Origin": "origin", "Undoes": "undoes", "Redoes": "redoes", "Restores": "restores"}
+_TRAILERS = {"Origin": "origin", "Undoes": "undoes", "Redoes": "redoes", "Restores": "restores", "About": "about"}
 _RECORD, _FIELD = "\x1e", "\x1f"
 _LOCK_FILE = "lock"
 _SUBJECT_KEY = "naavik.subject"
@@ -82,6 +88,9 @@ class Version:
     summary: str
     #: The paths it wrote or removed.
     files: tuple[str, ...]
+    #: What it is about (undo follows these): the paths it wrote, unless the
+    #: recorder named others; nothing for a first recording.
+    about: tuple[str, ...] = ()
     #: The version this one undoes, redoes or restores, if any.
     undoes: str | None = None
     redoes: str | None = None
@@ -236,7 +245,10 @@ class VersionTree:
         """Hold the store for one writer: across processes and threads, and
         nested within this one (a caller recording, writing elsewhere and
         recording again keeps it throughout)."""
-        self._made()
+        try:
+            self._made()
+        except OSError as error:
+            raise VersionTreeUnavailable(f"version history cannot make its store {self.store}: {error}") from error
         lock = _store_lock(self.store)
         with lock.threads:
             if lock.depth == 0:
@@ -250,29 +262,36 @@ class VersionTree:
                     lock.file.release()
 
     def record(self, contents: Mapping[str, bytes | None], *, origin: str, summary: str,
-               undoes: str | None = None, redoes: str | None = None,
+               about: Sequence[str] | None = None, undoes: str | None = None, redoes: str | None = None,
                restores: str | None = None) -> Version | None:
-        """Record `contents` (None: the path is removed) as a new version;
-        None when they are what the latest version already has."""
+        """Record `contents` (None: the path is removed) as a new version,
+        about `about` (None: the paths it writes; each a line of text); None
+        when they are what the latest version already has."""
         named = {_checked_path(path): data for path, data in contents.items()}
         if not origin.strip() or "\n" in origin:
             raise VersionTreeError("a version's origin is one line of text")
+        about = tuple(named) if about is None else tuple(about)
+        if any(not name.strip() or any(ord(c) < 32 for c in name) for name in about):
+            raise VersionTreeError("what a version is about is named by lines of text")
         with self.writing():
-            for path, data in named.items():
-                target = self.store / path
-                if data is None:
-                    if target.is_file():
-                        target.unlink()
-                    continue
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(data)
+            try:
+                for path, data in named.items():
+                    target = self.store / path
+                    if data is None:
+                        if target.is_file():
+                            target.unlink()
+                        continue
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(data)
+            except OSError as error:
+                raise VersionTreeUnavailable(f"version history cannot write into {self.store}: {error}") from error
             if not named:
                 return None
             # The store holds only what this module wrote, under this lock.
             self._git("add", "--all")
             if not self._git("diff", "--cached", "--name-only").strip():
                 return None
-            trailers = [f"Origin: {origin.strip()}"]
+            trailers = [f"Origin: {origin.strip()}", *(f"About: {name}" for name in dict.fromkeys(about))]
             for key, value in (("Undoes", undoes), ("Redoes", redoes), ("Restores", restores)):
                 if value is not None:
                     trailers.append(f"{key}: {self._commit(value)}")
@@ -286,9 +305,21 @@ class VersionTree:
 
     def record_found(self, contents: Mapping[str, bytes | None],
                      summary: str = "changed outside naavik") -> Version | None:
-        """Record `contents` as found (an `OUTSIDE_CHANGE`); None when the
-        latest version already has them."""
-        return self.record(contents, origin=OUTSIDE_CHANGE, summary=summary)
+        """Record `contents` as found: paths never recorded before as
+        `FIRST_RECORDED` (about nothing), the others that differ as an
+        `OUTSIDE_CHANGE`. Returns the outside change; None when there is none."""
+        with self.writing():
+            latest = self.latest()
+            known = {path: data for path, data in contents.items()
+                     if latest is not None and self._recorded(latest.id, path)}
+            first = {path: data for path, data in contents.items() if path not in known and data is not None}
+            if first:
+                self.record(first, origin=FIRST_RECORDED, summary="recorded as found", about=())
+            return self.record(known, origin=OUTSIDE_CHANGE, summary=summary) if known else None
+
+    def _recorded(self, commit: str, path: str) -> bool:
+        """Whether `path` was ever recorded up to `commit` (it may be removed since)."""
+        return bool(self._git("log", "--max-count=1", "--format=%H", commit, "--", _checked_path(path)).strip())
 
     def tidy(self) -> None:
         """Pack the store (Git's own tidying, which never runs by itself in
@@ -315,16 +346,19 @@ class VersionTree:
         for record in output.split(_RECORD)[1:]:
             commit, parents, time, summary, trailer_text, names = record.split(_FIELD)
             trailers: dict[str, str] = {}
+            about: list[str] = []
             for line in trailer_text.splitlines():
                 key, _, value = line.partition(": ")
-                if key in _TRAILERS:
+                if key == "About":
+                    about.append(value.strip())
+                elif key in _TRAILERS:
                     trailers[_TRAILERS[key]] = value.strip()
             versions.append(Version(
                 id=commit, parent=parents.split()[0] if parents.strip() else None,
                 time=datetime.fromtimestamp(int(time), tz=timezone.utc),
                 origin=trailers.pop("origin", ""), summary=summary,
                 files=tuple(name for name in names.lstrip("\0\n").split("\0") if name),
-                **trailers))
+                about=tuple(about), **trailers))
         return versions
 
     def latest(self) -> Version | None:
@@ -387,16 +421,25 @@ class VersionTree:
                 changes.append(_text_difference(path, then, now, commit[:8], "now"))
         return changes
 
-    def steps(self, paths: Sequence[str]) -> Steps:
-        """What undo and redo would do for `paths`, read from the versions
-        writing them, oldest first: a version is done; one that `undoes` the
-        newest done moves it to undone, one that `redoes` the newest undone
-        moves it back, and anything new clears what was undone. An outside
-        change ends both: undo stops at it."""
+    def about(self, names: Sequence[str]) -> list[Version]:
+        """The versions about any of `names`, newest first."""
+        wanted = set(names)
+        if not wanted:
+            return []
+        searched = [f"--grep=About: {name}" for name in sorted(wanted)]
+        return [version for version in self._log("--fixed-strings", *searched)
+                if wanted.intersection(version.about)]
+
+    def steps(self, about: Sequence[str]) -> Steps:
+        """What undo and redo would do for what is `about` these names, read
+        from the versions about them, oldest first: a version is done; one
+        that `undoes` the newest done moves it to undone, one that `redoes`
+        the newest undone moves it back, and anything new clears what was
+        undone. An outside change ends both: undo stops at it."""
         done: list[Version] = []
         undone: list[Version] = []
         barrier: Version | None = None
-        for version in reversed(self._log(paths=paths)):
+        for version in reversed(self.about(about)):
             if version.undoes is not None:
                 if done and done[-1].id == version.undoes:
                     undone.append(done.pop())
@@ -426,5 +469,5 @@ class VersionTree:
         return Steps(undo=undo, redo=redo, barrier=barrier)
 
 
-__all__ = ["FileChange", "OUTSIDE_CHANGE", "Step", "Steps", "TIDY_EVERY", "UnknownVersion", "Version",
+__all__ = ["FIRST_RECORDED", "FileChange", "OUTSIDE_CHANGE", "Step", "Steps", "TIDY_EVERY", "UnknownVersion", "Version",
            "VersionTree", "VersionTreeError", "VersionTreeUnavailable", "subject_key"]
