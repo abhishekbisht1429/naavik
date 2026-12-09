@@ -126,6 +126,9 @@ task you need.
 - [Config files, the execution graph, and session edits](concepts/config-files-and-session-edits.md)
   — the repository's YAML as one graph, what a session runs as data, and
   changing a session for itself or for every session sharing a value
+- [Config history](concepts/config-history.md) — every save recorded as a
+  version (in naavik's own store, Git as a tool), auto-save, undo and redo
+  that survive reloads, and restoring an earlier version
 - [Architecture and process model](concepts/architecture.md) — parent and
   worker responsibilities, spawning, supervision, heartbeats.
 - [Session lifecycle](concepts/session-lifecycle.md) — exact phase ordering,

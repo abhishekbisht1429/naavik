@@ -19,6 +19,8 @@ test("a missing import leaves the session editable, and a shared component saves
   const sharedFile = page.getByLabel("Shared file shared-components/periodic.yaml");
   await sharedFile.getByLabel("Its components").getByRole("link", { name: /^timer/ }).click();
   await expect(page.getByRole("figure", { name: "Component canvas" })).toBeVisible();
+  // Saved by hand here (auto-save off, remembered by the browser): the affected sessions are reviewed first.
+  await page.getByRole("switch", { name: "Auto-save" }).uncheck({ force: true });
   const field = page.getByLabel("timer.call_every", { exact: true });
   await field.fill("12");
   const review = page.getByLabel("Affected sessions");
@@ -46,7 +48,7 @@ test("shared YAML opens in the component canvas from Open canvas and from existi
 });
 
 
-test("the session canvas groups mixed includes by file and keeps the groups after removing a component", async ({ page }) => {
+test("the session canvas groups mixed includes by file and keeps the groups after a component is removed and auto-saved", async ({ page }) => {
   await page.goto(address);
   await expect(page).toHaveURL(/\/campaigns$/);
   await page.goto(new URL("/sessions/shared-mix.yaml", address).toString());
@@ -55,21 +57,42 @@ test("the session canvas groups mixed includes by file and keeps the groups afte
   await expect(canvas.getByRole("group", { name: "Shared", exact: true })).toBeVisible();
   await expect(canvas.getByRole("group", { name: "whole.yaml", exact: true })).toBeVisible();
   await expect(canvas.getByRole("group", { name: "selective.yaml", exact: true })).toBeVisible();
+  // Saved by itself (auto-save is on unless turned off).
+  const saved = page.waitForResponse((response) => response.url().endsWith("/api/v1/session-edits") && response.request().method() === "POST");
   await canvas.getByRole("button", { name: "Open canvas_resource#remove", exact: true }).click();
   await page.getByRole("dialog", { name: "canvas_resource#remove" })
     .getByRole("button", { name: "Remove from the session" }).click();
 
-  const saved = page.waitForResponse((response) => response.url().endsWith("/api/v1/session-edits") && response.request().method() === "POST");
-  const changes = page.getByRole("region", { name: "Changes" });
-  await changes.getByRole("button", { name: "Save", exact: true }).click();
   const response = await saved;
   expect(response.ok(), await response.text()).toBeTruthy();
-  await expect(changes).toHaveCount(0);
+  expect((await response.json())[0].version).toBeTruthy();
+  await expect(page.getByRole("region", { name: "Changes" })).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   await page.reload();
 
   await expect(canvas.getByRole("group", { name: "whole.yaml", exact: true })).toBeVisible();
   await expect(canvas.getByRole("group", { name: "selective.yaml", exact: true })).toBeVisible();
   await expect(canvas.getByRole("button", { name: "Open canvas_resource#keep", exact: true })).toBeVisible();
   await expect(canvas.getByRole("button", { name: "Open canvas_resource#other", exact: true })).toBeVisible();
+  await expect(canvas.getByRole("button", { name: "Open canvas_resource#remove", exact: true })).toHaveCount(0);
+
+  // Reloaded, the saved removal is still undone from the header: through the history, the file written back.
+  const undone = page.waitForResponse((response) => response.url().endsWith("/api/v1/config-versions/undo"));
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  expect((await undone).ok()).toBeTruthy();
+  await expect(canvas.getByRole("button", { name: "Open canvas_resource#remove", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(canvas.getByRole("button", { name: "Open canvas_resource#remove", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Redo", exact: true })).toBeEnabled();
+
+  // History lists the save and its undo; restoring the save removes the component again (itself undoable).
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "History of shared-mix.yaml" });
+  const rows = drawer.getByLabel(/^Version /);
+  await expect(rows.filter({ hasText: "undo" }).first()).toBeVisible();
+  const restored = page.waitForResponse((response) => response.url().endsWith("/api/v1/config-versions/restore"));
+  await rows.filter({ has: page.getByText("canvas", { exact: true }) }).first().getByRole("button", { name: "Restore" }).click();
+  expect((await restored).ok()).toBeTruthy();
+  await page.keyboard.press("Escape");
   await expect(canvas.getByRole("button", { name: "Open canvas_resource#remove", exact: true })).toHaveCount(0);
 });

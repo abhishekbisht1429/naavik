@@ -4,6 +4,7 @@
 
 import { Badge, Button, Code, Divider, Group, List, Paper, Stack, Text, Title, Tooltip } from "@mantine/core";
 import { IconInfoCircle } from "@tabler/icons-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { useDomain, useDomainPost } from "../../api/hooks";
@@ -15,6 +16,7 @@ import { Loading } from "../../ui/Loading";
 import { campaignOf } from "../campaigns/campaigns";
 import { MissionLaunches } from "../launches/MissionLaunches";
 import { VersionTag } from "../launches/VersionHistory";
+import { HistoryButton } from "../configs/ConfigHistory";
 import { LaunchSession } from "../sessions/LaunchSession";
 import type { Tone } from "../../ui/theme";
 import { OperationAction } from "../operations/OperationAction";
@@ -265,6 +267,7 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
   const name = typeof file.mission.name === "string" && file.mission.name ? file.mission.name : nameOf(file.path);
   const note = typeof file.mission.note === "string" ? file.mission.note : null;
   const generatedFrom = file.generated_from ?? null;
+  const queries = useQueryClient();
   return (
     <Stack>
       {campaign
@@ -291,6 +294,9 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
         actions={
           <Group gap="xs">
             <VersionTag file={file.path} currentVersion={file.version ?? null} versionOf={generatedFrom ? "session file" : "mission file"} />
+            {!generatedFrom && (
+              <HistoryButton kind="mission-files" file={file.path} onRestored={() => queries.invalidateQueries()} />
+            )}
             {generatedFrom ? (
               <>
                 <ButtonLink to="/configs/$" params={{ _splat: generatedFrom }} size="xs" variant="light">Edit session file</ButtonLink>

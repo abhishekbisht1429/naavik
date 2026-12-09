@@ -2131,6 +2131,131 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/config-versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Config Versions
+         * @description The versions of a history, newest first (those writing `file`, when
+         *     given; at most `limit`, older than `before`, when given); a mission
+         *     file's, each with the launches that ran it.
+         */
+        get: operations["config_versions_api_v1_config_versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config-versions/undo-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Undo State
+         * @description What undo and redo of `file` would do now.
+         */
+        get: operations["undo_state_api_v1_config_versions_undo_state_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config-versions/{version}/difference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Difference
+         * @description How `to` (none: the files as they are now) differs from `version`,
+         *     for `file` when given, else for the files `version` wrote.
+         */
+        get: operations["difference_api_v1_config_versions__version__difference_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config-versions/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo
+         * @description Undo the newest change of the file (every file it wrote back as it
+         *     was before); refused when one of them changed since.
+         */
+        post: operations["undo_api_v1_config_versions_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config-versions/redo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redo
+         * @description Redo the newest undone change of the file.
+         */
+        post: operations["redo_api_v1_config_versions_redo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/config-versions/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore
+         * @description Write the files back as the version has them, after recording what
+         *     they hold now; none when they already did.
+         */
+        post: operations["restore_api_v1_config_versions_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2297,6 +2422,11 @@ export interface components {
          *     campaign to move them into.
          */
         CampaignMove: {
+            /**
+             * Without History
+             * @default false
+             */
+            without_history?: boolean;
             /** Paths */
             paths: string[];
             /** Campaign */
@@ -2321,6 +2451,10 @@ export interface components {
             problems: components["schemas"]["ErrorProblem"][];
             /** Movable */
             movable: boolean;
+            /** Version */
+            version: string | null;
+            /** History Problem */
+            history_problem: string | null;
         };
         /**
          * CampaignView
@@ -2543,6 +2677,43 @@ export interface components {
             included_by: string | null;
             /** Components */
             components: string[] | null;
+        };
+        /**
+         * ConfigVersionView
+         * @description One recorded version (`version_tree.Version`): who recorded it
+         *     (`origin`: canvas, editor, outside change, first recorded, undo, redo,
+         *     restore...), what it changed, the files it wrote, what it is about, and
+         *     the version it undoes, redoes or restores.
+         */
+        ConfigVersionView: {
+            /** Id */
+            id: string;
+            /** Parent */
+            parent: string | null;
+            /**
+             * Time
+             * Format: date-time
+             */
+            time: string;
+            /** Origin */
+            origin: string;
+            /** Summary */
+            summary: string;
+            /** Files */
+            files: string[];
+            /** About */
+            about: string[];
+            /** Undoes */
+            undoes: string | null;
+            /** Redoes */
+            redoes: string | null;
+            /** Restores */
+            restores: string | null;
+            /**
+             * Launches
+             * @default []
+             */
+            launches: string[];
         };
         /**
          * ConfigView
@@ -3205,6 +3376,20 @@ export interface components {
             present: number;
             /** Present Bytes */
             present_bytes: number;
+        };
+        /**
+         * FileChangeView
+         * @description How one file differs (`version_tree.FileChange`).
+         */
+        FileChangeView: {
+            /** Path */
+            path: string;
+            /** Difference */
+            difference: string;
+            /** Before Exists */
+            before_exists: boolean;
+            /** After Exists */
+            after_exists: boolean;
         };
         /** FileMoveView */
         FileMoveView: {
@@ -4091,6 +4276,11 @@ export interface components {
          * @description A new campaign: `<layout.campaigns>/<name>/campaign.yaml`.
          */
         NewCampaign: {
+            /**
+             * Without History
+             * @default false
+             */
+            without_history?: boolean;
             /** Name */
             name: string;
             /**
@@ -4123,6 +4313,11 @@ export interface components {
          *     (made when first used).
          */
         NewMission: {
+            /**
+             * Without History
+             * @default false
+             */
+            without_history?: boolean;
             /** Name */
             name: string;
             /** Mission */
@@ -4139,6 +4334,11 @@ export interface components {
          *     None: the default campaign (made when first used).
          */
         NewSession: {
+            /**
+             * Without History
+             * @default false
+             */
+            without_history?: boolean;
             /** Name */
             name: string;
             /**
@@ -4182,6 +4382,11 @@ export interface components {
          *     own code for `session_type` (`components_package` imported first).
          */
         NewSharedComponent: {
+            /**
+             * Without History
+             * @default false
+             */
+            without_history?: boolean;
             /** Entry */
             entry: string;
             /**
@@ -4612,6 +4817,21 @@ export interface components {
             conflict: boolean;
         };
         /**
+         * Restoring
+         * @description Write back `files` (none: those the version wrote) as `version` has them.
+         */
+        Restoring: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "session-configs" | "mission-files";
+            /** Version */
+            version: string;
+            /** Files */
+            files?: string[] | null;
+        };
+        /**
          * ResumeDone
          * @description The attempt a resume submitted (its receipt entry).
          */
@@ -4850,6 +5070,11 @@ export interface components {
          *     `expected_sha256` (as read).
          */
         SaveAs: {
+            /**
+             * Without History
+             * @default false
+             */
+            without_history?: boolean;
             edit: components["schemas"]["Edit"];
             /** Target */
             target: string;
@@ -4863,6 +5088,11 @@ export interface components {
          *     `expected_sha256` (as read).
          */
         SaveMission: {
+            /**
+             * Without History
+             * @default false
+             */
+            without_history?: boolean;
             /** Path */
             path: string;
             /** Mission */
@@ -4878,6 +5108,10 @@ export interface components {
             path: string;
             /** Sha256 */
             sha256: string;
+            /** Version */
+            version: string | null;
+            /** History Problem */
+            history_problem: string | null;
         };
         /** SavedMission */
         SavedMission: {
@@ -4885,6 +5119,10 @@ export interface components {
             path: string;
             /** Sha256 */
             sha256: string;
+            /** Version */
+            version: string | null;
+            /** History Problem */
+            history_problem: string | null;
         };
         /**
          * ScalarNode
@@ -5047,6 +5285,11 @@ export interface components {
          *     checks say (work in progress, to be finished later).
          */
         SessionEditRequest: {
+            /**
+             * Without History
+             * @default false
+             */
+            without_history?: boolean;
             /** Session File */
             session_file: string;
             /** Sources */
@@ -5285,6 +5528,11 @@ export interface components {
         };
         /** SharedComponentEditRequest */
         SharedComponentEditRequest: {
+            /**
+             * Without History
+             * @default false
+             */
+            without_history?: boolean;
             edit: components["schemas"]["Edit"];
             /** Instance */
             instance: string;
@@ -5304,6 +5552,11 @@ export interface components {
          *     campaign's name) or the global ones (`repository`, no campaign).
          */
         SharedFileMove: {
+            /**
+             * Without History
+             * @default false
+             */
+            without_history?: boolean;
             /** Paths */
             paths: string[];
             /**
@@ -5385,6 +5638,19 @@ export interface components {
             ended_at: string | null;
             /** Seconds */
             seconds: number | null;
+        };
+        /**
+         * Stepping
+         * @description Undo or redo the newest change of `file` in its `kind` history.
+         */
+        Stepping: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "session-configs" | "mission-files";
+            /** File */
+            file: string;
         };
         /**
          * StopTakingComponentView
@@ -5540,6 +5806,17 @@ export interface components {
             registry: string | null;
             /** Error */
             error: string | null;
+        };
+        /**
+         * UndoStateView
+         * @description What undo and redo of a file would do now (`versions.UndoState`).
+         */
+        UndoStateView: {
+            undo: components["schemas"]["ConfigVersionView"] | null;
+            redo: components["schemas"]["ConfigVersionView"] | null;
+            barrier: components["schemas"]["ConfigVersionView"] | null;
+            /** Changed Outside */
+            changed_outside: boolean;
         };
         /** UnreachableHost */
         UnreachableHost: {
@@ -9081,6 +9358,206 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CampaignMovePlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    config_versions_api_v1_config_versions_get: {
+        parameters: {
+            query: {
+                kind: "session-configs" | "mission-files";
+                file?: string | null;
+                limit?: number;
+                before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigVersionView"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    undo_state_api_v1_config_versions_undo_state_get: {
+        parameters: {
+            query: {
+                kind: "session-configs" | "mission-files";
+                file: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoStateView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    difference_api_v1_config_versions__version__difference_get: {
+        parameters: {
+            query: {
+                kind: "session-configs" | "mission-files";
+                to?: string | null;
+                file?: string | null;
+            };
+            header?: never;
+            path: {
+                version: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileChangeView"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    undo_api_v1_config_versions_undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Stepping"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigVersionView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    redo_api_v1_config_versions_redo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Stepping"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigVersionView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    restore_api_v1_config_versions_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Restoring"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigVersionView"] | null;
                 };
             };
             /** @description an error, in the one shape */

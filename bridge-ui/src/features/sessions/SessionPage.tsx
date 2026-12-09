@@ -25,6 +25,9 @@ import { freeInstanceName } from "../configs/InstanceName";
 import { type CatalogComponent, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
 import { addressOf, changeText, hasSessionConfig, nodeAt, nodeOf, type Override, type Path, type Schema, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
+import { HistoryButton } from "../configs/ConfigHistory";
+import { useSavedUndo } from "../configs/savedUndo";
+import { AutoSaveSwitch, historyUnavailable, type LastSave, SaveStatus, useAutoSave, useAutoSavePreference } from "../../ui/autoSave";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { LaunchSession } from "./LaunchSession";
 import { type Origin, useOriginNames } from "../components/origins";
@@ -322,6 +325,8 @@ function Review({
   saving,
   saveError,
   onSave,
+  autoSave = false,
+  onSaveWithoutHistory,
   reloadFailed,
   fixFirst = [],
   onDiscard,
@@ -347,6 +352,10 @@ function Review({
   saving: boolean;
   saveError: Parameters<typeof ErrorPanel>[0]["error"] | null;
   onSave: () => void;
+  /** Saved by itself: a failed save pauses it (Save says Retry). */
+  autoSave?: boolean;
+  /** Save it, recording nothing (offered when the history cannot record). */
+  onSaveWithoutHistory?: () => void;
   /** Saved, but the session could not be read again: to read it again. */
   reloadFailed?: () => void;
   /** Components marked red: saved as they are, said so. */
@@ -454,6 +463,9 @@ function Review({
         </Stack>
       )}
       {saveError && <ErrorPanel error={saveError} title="Nothing was saved" />}
+      {saveError && autoSave && (
+        <Text size="xs" c="dimmed">Auto-save is paused until a save succeeds or the changes are discarded.</Text>
+      )}
       {reloadFailed && (
         <Alert color="orange" title="Saved, but the session could not be read again">
           <Group justify="space-between">
@@ -473,8 +485,13 @@ function Review({
           <Button size="xs" variant="default" onClick={onDiscard} disabled={saving || reloadFailed !== undefined}>
             Discard
           </Button>
+          {saveError && historyUnavailable(saveError) && onSaveWithoutHistory && (
+            <Button size="xs" variant="light" onClick={onSaveWithoutHistory} disabled={saving || waiting || !plan?.writable}>
+              Save without history
+            </Button>
+          )}
           <Button size="xs" leftSection={<ActionGlyph action="save" />} onClick={onSave} loading={saving} disabled={waiting || !plan?.writable || reloadFailed !== undefined}>
-            Save
+            {autoSave && saveError ? "Retry" : "Save"}
           </Button>
         </Group>
       </Group>
@@ -500,6 +517,9 @@ interface SavedEdit {
   settingsFrom: string | null;
 }
 
+/** What an undo or redo of a saved change takes out of the edit: nothing (its files are read again). */
+const NOTHING_SAVED: SavedEdit = { overrides: [], scopes: {}, moves: [], includes: [], settingsFrom: null };
+
 function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Promise<{ isError: boolean }>; focus?: string }) {
   const [changesOpen, setChangesOpen] = useState(true);
   const [overrides, setOverrides] = useState<Override[]>([]);
@@ -511,6 +531,8 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   const [addedFor, setAddedFor] = useState<Record<string, string>>({});
   const [history, setHistory] = useState<{ past: EditSnapshot[]; future: EditSnapshot[] }>({ past: [], future: [] });
   const [canvasRevision, setCanvasRevision] = useState(0);
+  const [autoSave] = useAutoSavePreference();
+  const [lastSave, setLastSave] = useState<LastSave | null>(null);
   // After a save: its edit stays drawn until the saved session's view and graph are both read again.
   // `from`: the view it was saved from, which the edit's requests keep until then (none asked again).
   const [reloading, setReloading] = useState<{ saved: SavedEdit; from: ConfigView; failed: boolean } | null>(null);
@@ -540,33 +562,21 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     else localStorage.setItem(layoutKey, saved.layout);
     setCanvasRevision((value) => value + 1);
   };
-  const undo = () => {
+  /** Undo the newest unsaved edit (in memory). */
+  const undoEdit = () => {
     const previous = history.past.at(-1);
     if (!previous) return;
     const current = snapshot();
     setHistory({ past: history.past.slice(0, -1), future: [current, ...history.future] });
     restore(previous);
   };
-  const redo = () => {
+  const redoEdit = () => {
     const next = history.future[0];
     if (!next) return;
     const current = snapshot();
     setHistory({ past: [...history.past, current], future: history.future.slice(1) });
     restore(next);
   };
-  useEffect(() => {
-    const keys = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.isContentEditable || target?.closest("input, textarea, [role='textbox']")) return;
-      const back = event.key.toLowerCase() === "z" && !event.shiftKey;
-      const forward = (event.key.toLowerCase() === "z" && event.shiftKey) || event.key.toLowerCase() === "y";
-      if (back && history.past.length) { event.preventDefault(); undo(); }
-      else if (forward && history.future.length) { event.preventDefault(); redo(); }
-    };
-    window.addEventListener("keydown", keys);
-    return () => window.removeEventListener("keydown", keys);
-  });
   // The canvas is always editable (components added, wired, removed, roles bound); what is changed waits in Changes until saved.
   // The Insert picker (for a pin: its category, and the pin to wire the new component to).
   // `into`: a pin the inserted component is wired to; `role`: a role it fills.
@@ -712,6 +722,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   const pending = overrides.length + moves.length + includes.length + (settingsFrom ? 1 : 0);
   const discard = () => {
     checkpoint();
+    save.reset();
     setOverrides([]);
     setScopes({});
     setMoves([]);
@@ -742,10 +753,18 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     setHistory({ past: [], future: [] });
     setReloading(null);
   };
-  const onSave = () => {
+  const onSave = (withoutHistory = false) => {
     const saved = { overrides, scopes, moves, includes, settingsFrom };
+    const alsoChanged = new Set(planned.data?.placed.flatMap((item) => item.shared_with) ?? []).size;
     // Saved whatever the checks say: a session may be finished later.
-    save.mutate({ ...request, allow_invalid_sessions: true }, { onSuccess: () => void reload(saved, view) });
+    save.mutate({ ...request, allow_invalid_sessions: true, ...(withoutHistory ? { without_history: true } : {}) }, {
+      onSuccess: (written) => {
+        setLastSave({ at: new Date(), alsoChanged,
+          historyProblem: written.find((item) => item.history_problem)?.history_problem ?? null });
+        savedUndo.refresh();
+        void reload(saved, view);
+      },
+    });
   };
 
   // The edit's components not drawn: only while the edit cannot be planned at all (drawn as last planned).
@@ -827,6 +846,31 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     };
   }, [openNode, unwritten, current]);
   const waiting = request !== settledRequest || planned.isFetching;
+  const saving = save.isPending || (reloading !== null && !reloading.failed);
+  // Saved changes are undone through the history once no unsaved edit is on top (they survive reloads).
+  const savedUndo = useSavedUndo("session-configs", view.path, () => reload(NOTHING_SAVED, view),
+    saving || reloading !== null ? "Waiting for the save to finish" : pending > 0 ? "Save or discard the changes first" : null);
+  const canUndo = history.past.length > 0 || savedUndo.canUndo;
+  const canRedo = history.future.length > 0 || (history.past.length === 0 && savedUndo.canRedo);
+  const undo = () => { if (history.past.length) undoEdit(); else if (savedUndo.canUndo) savedUndo.undo(); };
+  const redo = () => { if (history.future.length) redoEdit(); else if (canRedo) savedUndo.redo(); };
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.isContentEditable || target?.closest("input, textarea, [role='textbox']")) return;
+      const back = event.key.toLowerCase() === "z" && !event.shiftKey;
+      const forward = (event.key.toLowerCase() === "z" && event.shiftKey) || event.key.toLowerCase() === "y";
+      if (back && canUndo) { event.preventDefault(); undo(); }
+      else if (forward && canRedo) { event.preventDefault(); redo(); }
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  });
+  // Saved by itself once its plan is back and writable (a session may be finished later); a failed save
+  // pauses it; an undo or redo of a saved change runs alone.
+  useAutoSave(settledRequest, autoSave && pending > 0 && !waiting && !planned.error && Boolean(planned.data?.writable)
+    && !save.isPending && !save.isError && reloading === null && !savedUndo.stepping, () => onSave());
   const review = pending === 0 ? null : (
       <Review
         overrides={overrides}
@@ -835,9 +879,11 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
         plan={planned.error ? undefined : planned.data}
         waiting={waiting}
         refused={planned.error}
-        saving={save.isPending || (reloading !== null && !reloading.failed)}
+        saving={saving}
         saveError={save.error}
-        onSave={onSave}
+        onSave={() => onSave()}
+        autoSave={autoSave}
+        onSaveWithoutHistory={() => onSave(true)}
         reloadFailed={reloading?.failed ? () => void reload(reloading.saved, reloading.from) : undefined}
         fixFirst={[...faulty.keys()].map(fixName)}
         onDiscard={discard}
@@ -924,11 +970,15 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
         aria-expanded={pending > 0 && changesOpen} style={{ flexShrink: 0 }}>
         {pending ? `Changes · ${pending}` : "No changes"}
       </Button>
-      <Tooltip label="Undo">
-        <ActionIcon size="sm" variant="subtle" aria-label="Undo" onClick={undo} disabled={!history.past.length}><ActionGlyph action="undo" size={16} /></ActionIcon>
+      <SaveStatus saving={saving} failed={save.isError} last={lastSave} />
+      <HistoryButton kind="session-configs" file={view.path} onRestored={() => { savedUndo.refresh(); return reload(NOTHING_SAVED, view); }}
+        disabled={saving || reloading !== null ? "Waiting for the save to finish" : pending > 0 ? "Save or discard the changes first" : null} />
+      <AutoSaveSwitch />
+      <Tooltip label={history.past.length ? "Undo" : savedUndo.undoLabel}>
+        <ActionIcon size="sm" variant="subtle" aria-label="Undo" onClick={undo} disabled={!canUndo} loading={savedUndo.stepping}><ActionGlyph action="undo" size={16} /></ActionIcon>
       </Tooltip>
-      <Tooltip label="Redo">
-        <ActionIcon size="sm" variant="subtle" aria-label="Redo" onClick={redo} disabled={!history.future.length}><ActionGlyph action="redo" size={16} /></ActionIcon>
+      <Tooltip label={history.future.length ? "Redo" : savedUndo.redoLabel}>
+        <ActionIcon size="sm" variant="subtle" aria-label="Redo" onClick={redo} disabled={!canRedo}><ActionGlyph action="redo" size={16} /></ActionIcon>
       </Tooltip>
       <Tooltip label="New mission from it">
         {faulty.size > 0 ? (
@@ -974,6 +1024,12 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
             ))}
           </details>
         </Alert>
+      )}
+      {savedUndo.error && (
+        <Stack gap={2} aria-label="Why it was not undone">
+          <ErrorPanel error={savedUndo.error} title="Nothing was undone or redone" />
+          <Group justify="flex-end"><Button size="compact-xs" variant="subtle" onClick={savedUndo.clearError}>Dismiss</Button></Group>
+        </Stack>
       )}
       {fixFirst && faulty.size > 0 && (
         <Alert color="red" withCloseButton onClose={() => setFixFirst(false)} title="Fix the components marked red first"

@@ -366,7 +366,9 @@ change of the edit like any other. **Session settings** offers the
 it runs (`max_iterations` or `epochs`, while it gives neither), to be filled in.
 
 The canvas is always editable: what is changed on it is a change of the
-edit like any other, waiting in **Changes** until saved, and the canvas is
+edit like any other, listed in **Changes** and saved by itself once checked
+(auto-save; see [Config history](config-history.md#in-the-control-room) for
+auto-save, Undo/Redo of saved changes and **History**), and the canvas is
 drawn from the edit as you go (the session as saved while a change does not
 apply yet, a value still to be filled in, say):
 
@@ -452,5 +454,7 @@ apply yet, a value still to be filled in, say):
 
 The **Changes** window lists
 the edit, each affected session's check, and saves it, every file at once or
-none; **Show source** shows the files it would write. See
+none (by itself with auto-save on; **Save** with it off); **Show source** shows
+the files it would write. Every save is recorded in the
+[config history](config-history.md). See
 [`naavik bridge`](../reference/cli.md#naavik-bridge).

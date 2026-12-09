@@ -18,7 +18,8 @@ from fastapi import APIRouter, Request
 from naavik.bridge.api.errors import ErrorProblem
 from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.v1.configs import (
-    CodeFrom, _config_file, _config_file_graph, _existing, _problems, _root, _shown, writable_path)
+    CodeFrom, SavingHistory, _config_file, _config_file_graph, _existing, _problems, _root, _shown, history_for, saved,
+    writable_path)
 from naavik.bridge.api.v1.routing import FromDomain, Reading, Reported, domain_route
 
 router = APIRouter(tags=["mission files"])
@@ -216,7 +217,7 @@ def preview(draft: Draft, request: Request) -> Any:
                                    if found.data_migration is not None else None))
 
 
-class SaveMission(ApiModel):
+class SaveMission(SavingHistory):
     """Write `mission` as the mission file `path` (the repository's): a new
     file, or an existing mission file whose content's hash is
     `expected_sha256` (as read)."""
@@ -229,9 +230,12 @@ class SaveMission(ApiModel):
 class SavedMission(ApiModel):
     path: str
     sha256: str
+    #: As `Saved` says: the version recording the save, or why it was not recorded.
+    version: str | None = None
+    history_problem: str | None = None
 
 
-class NewMission(ApiModel):
+class NewMission(SavingHistory):
     """A new mission file: `<campaign>/missions/<name>.yaml` (`name` may
     hold folders) holding `mission`; `campaign` None: the default campaign
     (made when first used)."""
@@ -249,9 +253,10 @@ def new_mission(body: NewMission, request: Request) -> Any:
     from naavik.config_files.new_files import new_mission_file
 
     root = _root(request)
+    history = history_for("mission editor", body)
     written = new_mission_file(root, body.name, body.mission, campaign=body.campaign,
-                               may_write=lambda file: writable_path(file, root))
-    return SavedMission(path=_shown(written.path, root), sha256=written.sha256)
+                               may_write=lambda file: writable_path(file, root), history=history)
+    return SavedMission(**saved(written.path, written.sha256, history, root).model_dump())
 
 
 @router.post("/mission-files", response_model=SavedMission, status_code=201)
@@ -264,5 +269,6 @@ def save(save: SaveMission, request: Request) -> Any:
     root = _root(request)
     file = writable_path(save.path, root)
     relative = file.relative_to(root).as_posix()
-    sha256 = save_mission_file(root, relative, save.mission, expected_sha256=save.expected_sha256)
-    return SavedMission(path=relative, sha256=sha256)
+    history = history_for("mission editor", save)
+    sha256 = save_mission_file(root, relative, save.mission, expected_sha256=save.expected_sha256, history=history)
+    return SavedMission(**saved(str(file), sha256, history, root).model_dump())

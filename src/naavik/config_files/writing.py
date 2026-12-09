@@ -103,17 +103,21 @@ def remove_empty_folders(folders: Sequence[str]) -> None:
             os.rmdir(folder)
 
 
-def replace_files(writes: Mapping[str, tuple[bytes, str | None]]) -> dict[str, str]:
+def replace_files(writes: Mapping[str, tuple[bytes | None, str | None]]) -> dict[str, str]:
     """Write every file of `writes` (path -> its new text and the content
     hash it is expected to have now, `check_target_file`), or none: each is
     checked, written to a temporary file beside it and checked again, and
-    only when all are does each temporary replace its file. Anything that
-    fails first writes nothing. The new contents' sha256 by path."""
+    only when all are does each temporary replace its file. A text of None
+    removes the file (it must be there, as expected), after the others are
+    written. Anything that fails first writes nothing. The new contents'
+    sha256 by path (a removed file has none)."""
     for path, (_, expected) in writes.items():
         check_target_file(path, expected)
     temporaries: dict[str, str] = {}
     try:
         for path, (data, _) in writes.items():
+            if data is None:
+                continue
             temporaries[path] = f"{path}.{os.getpid()}.tmp"
             with open(temporaries[path], "wb") as handle:
                 handle.write(data)
@@ -126,7 +130,10 @@ def replace_files(writes: Mapping[str, tuple[bytes, str | None]]) -> dict[str, s
         raise
     for path, temporary in temporaries.items():
         os.replace(temporary, path)
-    return {path: hashlib.sha256(data).hexdigest() for path, (data, _) in writes.items()}
+    for path, (data, _) in writes.items():
+        if data is None and os.path.exists(path):
+            os.remove(path)
+    return {path: hashlib.sha256(data).hexdigest() for path, (data, _) in writes.items() if data is not None}
 
 
 def written(value: Any) -> Any:

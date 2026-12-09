@@ -774,7 +774,8 @@ def _override_text(entry: dict, base: dict, edited: dict, texts: dict) -> Overri
 
 
 def save_session_file(edit: ConfigEdit, target: str | os.PathLike, *,
-                      expected_sha256: str | None = None) -> ConfigSource:
+                      expected_sha256: str | None = None, root: str | os.PathLike | None = None,
+                      history: "naavik.config_files.versions.History | None" = None) -> ConfigSource:
     """Write `edit` as a new session file at `target`: the base file with
     the edit's changes, its comments, order and untouched text kept, its
     `includes` kept (pointing at the same files from `target`'s folder).
@@ -784,13 +785,23 @@ def save_session_file(edit: ConfigEdit, target: str | os.PathLike, *,
     written into the file (removing what an include sets), or the written
     file would not load back as the edit's session. `target` must not exist,
     unless `expected_sha256` is its current content's hash (it was not
-    changed since it was read). Returns what was written."""
-    from naavik.config_files import writing
+    changed since it was read). `history`: how the save is recorded in the
+    version history of the repository at `root` (`versions.recording`;
+    None: not recorded). Returns what was written."""
+    from naavik.config_files import versions, writing
 
+    if history is not None and root is None:
+        raise ValueError("recording a save in the version history needs the repository's root")
     target_path = os.path.realpath(os.fspath(target))
     writing.check_target_file(target_path, expected_sha256)
     data = edited_file_text(edit, target_path)
-    return ConfigSource(target_path, writing.replace_file(target_path, data, expected_sha256), None)
+    changed = [override.get("path") or override.get("component") for override in edit.overrides]
+    summary = (f"edited {', '.join(map(str, changed[:6]))}" + (f" and {len(changed) - 6} more" if len(changed) > 6
+                                                                 else "")) if changed else "saved"
+    with versions.recording(root or os.path.dirname(target_path), versions.SESSION_CONFIGS, [target_path], history,
+                            summary=summary):
+        sha256 = writing.replace_file(target_path, data, expected_sha256)
+    return ConfigSource(target_path, sha256, None)
 
 
 def edited_file_text(edit: ConfigEdit, target: str, *, reader: ConfigReader | None = None) -> bytes:

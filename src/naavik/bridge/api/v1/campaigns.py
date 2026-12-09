@@ -13,7 +13,8 @@ from pydantic import model_validator
 
 from naavik.bridge.api.errors import ErrorProblem
 from naavik.bridge.api.model import ApiModel
-from naavik.bridge.api.v1.configs import Saved, _config_file, _config_file_graph, _problems, _root, _shown, writable_path
+from naavik.bridge.api.v1.configs import (Saved, SavingHistory, _config_file, _config_file_graph, _problems, _root,
+                                         _shown, history_for, saved, writable_path)
 from naavik.bridge.api.v1.routing import FromDomain, domain_route
 from naavik.bridge.api.v1.sessions import FileText
 
@@ -79,7 +80,7 @@ def outside_campaigns(request: Request):
     return files_outside_campaigns(_root(request), graph=_config_file_graph(request))
 
 
-class NewCampaign(ApiModel):
+class NewCampaign(SavingHistory):
     """A new campaign: `<layout.campaigns>/<name>/campaign.yaml`."""
 
     name: str
@@ -92,11 +93,13 @@ def new_campaign(body: NewCampaign, request: Request) -> Any:
     from naavik.config_files.new_files import new_campaign as make
 
     root = _root(request)
-    written = make(root, body.name, body.description, may_write=lambda file: writable_path(file, root))
-    return Saved(path=_shown(written.path, root), sha256=written.sha256)
+    history = history_for("new campaign", body)
+    written = make(root, body.name, body.description, may_write=lambda file: writable_path(file, root),
+                   history=history)
+    return saved(written.path, written.sha256, history, root)
 
 
-class CampaignMove(ApiModel):
+class CampaignMove(SavingHistory):
     """Files that are in no campaign (the repository's paths), and the
     campaign to move them into."""
 
@@ -104,7 +107,7 @@ class CampaignMove(ApiModel):
     campaign: str
 
 
-class SharedFileMove(ApiModel):
+class SharedFileMove(SavingHistory):
     """Shared component files (the repository's paths) and the level to
     move them to: their campaign's shared components (`campaign`, the
     campaign's name) or the global ones (`repository`, no campaign)."""
@@ -144,14 +147,19 @@ class CampaignMovePlanView(ApiModel):
     would_write: list[FileText]
     problems: list[ErrorProblem]
     movable: bool
+    #: Once carried out: the version recording it, or why it was not recorded (as `Saved` says).
+    version: str | None = None
+    history_problem: str | None = None
 
 
 def _paths(body: CampaignMove | SharedFileMove, root) -> list[str]:
     return [_config_file(path, root).relative_to(root).as_posix() for path in body.paths]
 
 
-def _plan_view(plan, root) -> CampaignMovePlanView:
+def _plan_view(plan, root, history=None) -> CampaignMovePlanView:
     return CampaignMovePlanView(
+        version=history.version.id if history is not None and history.version is not None else None,
+        history_problem=history.problem if history is not None else None,
         campaign=plan.campaign, moves=[FileMoveView.model_validate(move) for move in plan.moves],
         rewritten=[RewrittenName(file=file, old=old, new=new)
                    for file, pairs in plan.rewritten.items() for old, new in pairs],
@@ -176,8 +184,10 @@ def move_into_campaign(body: CampaignMove, request: Request) -> Any:
     from naavik.config_files.moves import move_into_campaign as move
 
     root = _root(request)
-    plan = move(root, _paths(body, root), body.campaign, may_write=lambda file: writable_path(file, root))
-    return _plan_view(plan, root)
+    history = history_for("move into campaign", body)
+    plan = move(root, _paths(body, root), body.campaign, may_write=lambda file: writable_path(file, root),
+                history=history)
+    return _plan_view(plan, root, history)
 
 
 @router.post("/shared-file-moves/plan", response_model=CampaignMovePlanView)
@@ -199,5 +209,7 @@ def move_shared_files(body: SharedFileMove, request: Request) -> Any:
     from naavik.config_files.moves import move_shared_files as move
 
     root = _root(request)
-    plan = move(root, _paths(body, root), body.level, body.campaign, may_write=lambda file: writable_path(file, root))
-    return _plan_view(plan, root)
+    history = history_for("shared file move", body)
+    plan = move(root, _paths(body, root), body.level, body.campaign, may_write=lambda file: writable_path(file, root),
+                history=history)
+    return _plan_view(plan, root, history)
