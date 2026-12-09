@@ -1,0 +1,505 @@
+"""What a renderer draws: the presentation types.
+
+A presentation is data with what it means, never how it looks: no colours,
+no chart library. The control room draws it, and so can anything else. Each
+type is a frozen dataclass that goes to JSON and back (`as_json`,
+`from_json`).
+
+`Curves` is one scalar quantity of several sessions over iterations: a line
+per session and a band per seed group. Iterations are shown in buckets (of
+one iteration when everything fits the budget), and each bucket is named by
+its first iteration (`start`), which is what an update replaces it by.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+#: The most points a line is drawn with unless asked otherwise.
+DEFAULT_POINTS = 2000
+
+
+class PresentationError(Exception):
+    """What was asked cannot be presented; the message says why."""
+
+
+@dataclass(frozen=True)
+class MissingLaunch:
+    """A launch selected that ran on another host and has no fetched copy
+    here: the `index`-th of the selection's launches."""
+
+    index: int
+    launch: str
+    message: str
+
+
+class NotFetched(PresentationError):
+    """Launches selected ran elsewhere and have no fetched copy here
+    (`missing`); fetching them is what is left to do."""
+
+    def __init__(self, missing: Sequence[MissingLaunch]):
+        self.missing = tuple(missing)
+        super().__init__("\n".join(each.message for each in self.missing))
+
+
+@dataclass(frozen=True)
+class Selection:
+    """Which sessions to present, and how they are grouped: the sessions of
+    launches and of recorded runs on this machine, and those found under
+    directories. Sessions that differ only in their seed form a seed group."""
+
+    #: Launches, by their ID (read where they ran when that is this machine,
+    #: else from their fetched copy; never downloaded).
+    launches: tuple[str, ...] = ()
+    #: Recorded runs, by their id or the start of it.
+    runs: tuple[str, ...] = ()
+    #: Directories holding session directories.
+    directories: tuple[str, ...] = ()
+    #: Only sessions whose id matches one of these globs; not those matching `exclude`.
+    include: tuple[str, ...] = ()
+    exclude: tuple[str, ...] = ()
+    #: Whether sessions that differ only in their seed are grouped.
+    seed_groups: bool = True
+    #: The seed's config paths, and config keys left out of the comparison (None: the usual ones).
+    seed_keys: tuple[str, ...] | None = None
+    ignored_keys: tuple[str, ...] | None = None
+    #: Where fetched copies of launches are (None: where `naavik fetch` run here puts them).
+    fetched: str | None = None
+
+
+@dataclass(frozen=True)
+class IterationRange:
+    """The iterations shown: from `first` to `last`, both included (None:
+    from the first recorded, to the last)."""
+
+    first: int | None = None
+    last: int | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("first", "last"):
+            bound = getattr(self, name)
+            if bound is not None and (isinstance(bound, bool) or not isinstance(bound, int) or bound < 1):
+                raise PresentationError(f"an iteration range's {name} iteration is an integer of at least 1; got {bound!r}")
+        if self.first is not None and self.last is not None and self.last < self.first:
+            raise PresentationError(f"an iteration range ends at or after its start; got {self.first} to {self.last}")
+
+
+@dataclass(frozen=True)
+class Budget:
+    """How much a presentation may hold. `points`: the most points one line
+    is drawn with; a bucket of several iterations draws up to four (its
+    first, lowest, highest and last value)."""
+
+
+    points: int = DEFAULT_POINTS
+    #: The most cells a grid of values is shown with (a larger one is pooled).
+    cells: int = 250_000
+    #: The most rows of a table.
+    rows: int = 1000
+
+    def __post_init__(self) -> None:
+        for name, least in (("points", 4), ("cells", 1), ("rows", 1)):
+            given = getattr(self, name)
+            if isinstance(given, bool) or not isinstance(given, int) or given < least:
+                raise PresentationError(f"a budget's {name} is an integer of at least {least}; got {given!r}")
+
+
+@dataclass(frozen=True)
+class RecordedSession:
+    """A session whose recorded values are presented."""
+
+    session_id: str
+    session_dir: str
+    #: Its seed group (the sessions that differ only in their seed); None: in none.
+    group: str | None = None
+    #: Its scalars as already read, by tag, each a sequence of points
+    #: (`step`, `value`, `wall_time`) in step order: what is presented when
+    #: given. None: its scalars are read from its events. (A session with
+    #: TensorBoard files is given as `reporting` read it, those files and its
+    #: events merged; with no place in a store to continue from, a change in
+    #: them makes an update a reset.)
+    scalars: Mapping[str, Sequence[Any]] | None = field(default=None, compare=False, repr=False)
+    #: Its event store, when that is not the file in `session_dir` here: the
+    #: store of a session on another host (`naavik.events`, read where it
+    #: is), with `host` naming where.
+    store: Any = field(default=None, compare=False, repr=False)
+    host: str | None = None
+    #: How a file of the session is read, by its path in the session
+    #: directory, when the directory is not here: a function giving its bytes.
+    read_file: Any = field(default=None, compare=False, repr=False)
+
+
+@dataclass(frozen=True)
+class LineBucket:
+    """What one session recorded in one bucket of iterations."""
+
+    #: The bucket's first iteration: its name.
+    start: int
+    #: How many finite values it holds, and how many that are not (left out of the rest).
+    count: int
+    nonfinite: int
+    #: Of the finite values (None without one); the lowest and highest with
+    #: the earliest iteration each was reached at.
+    mean: float | None
+    low: float | None
+    low_iteration: int | None
+    high: float | None
+    high_iteration: int | None
+    #: The first and the last value recorded (None when that value is not
+    #: finite), and their iterations.
+    first_value: float | None
+    first_value_iteration: int
+    last_value: float | None
+    last_value_iteration: int
+
+
+@dataclass(frozen=True)
+class Line:
+    """One session's values of the quantity."""
+
+    session_id: str
+    group: str | None
+    #: Finite values in the range shown, and values not finite (left out).
+    values: int
+    nonfinite: int
+    #: In a whole presentation, every bucket holding a value, in iteration
+    #: order; in an update, the buckets to replace.
+    buckets: tuple[LineBucket, ...]
+    #: In an update: the starts of the buckets shown that hold nothing now.
+    removed: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class BandBucket:
+    """A seed group in one bucket of iterations: each member counts once,
+    by its mean in the bucket, however many values it recorded there."""
+
+    start: int
+    #: Members with a finite value in the bucket, and members without.
+    seeds: int
+    missing: int
+    #: Of the members' means: their mean, their sample standard deviation
+    #: (None with fewer than two members), the lowest and the highest.
+    mean: float
+    deviation: float | None
+    lowest_mean: float
+    highest_mean: float
+    #: The lowest and highest value any member recorded in the bucket.
+    low: float
+    high: float
+
+
+@dataclass(frozen=True)
+class Band:
+    """A seed group's values of the quantity."""
+
+    group: str
+    #: The sessions of the group, with or without the quantity.
+    members: int
+    buckets: tuple[BandBucket, ...]
+    #: In an update: the starts of the buckets shown in which no member has
+    #: a finite value now (a resume recorded them again as not finite).
+    removed: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class Curves:
+    """One scalar quantity over iterations: a line per session, a band per
+    seed group."""
+
+    quantity: str
+    #: How many iterations a bucket spans; 1: every recorded value is shown.
+    bucket_width: int
+    #: The range asked for (None: open on that side).
+    first_iteration: int | None
+    last_iteration: int | None
+    lines: tuple[Line, ...]
+    bands: tuple[Band, ...]
+    #: What the presentation leaves out or reduces, said.
+    notes: tuple[str, ...]
+    #: What to ask an update with (`curves_update`).
+    cursor: str
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> Curves:
+        try:
+            return cls(quantity=raw["quantity"], bucket_width=raw["bucket_width"],
+                       first_iteration=raw["first_iteration"], last_iteration=raw["last_iteration"],
+                       lines=_lines(raw["lines"]), bands=_bands(raw["bands"]), notes=tuple(raw["notes"]),
+                       cursor=raw["cursor"])
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not curves: {error!r}") from None
+
+
+@dataclass(frozen=True)
+class CurvesUpdate:
+    """What changed in `Curves` since a cursor: applied with `apply_update`,
+    it gives what asking anew would."""
+
+    #: True: the buckets shown no longer mean what they did (another bucket
+    #: width, another range, another store), or no usable cursor was given.
+    #: `curves` then holds everything and replaces what is shown.
+    reset: bool
+    curves: Curves | None
+    #: Without a reset: each changed line and band with its counts as they
+    #: are now, only the buckets to replace (or add) by their `start`, and
+    #: the starts of the buckets to take away (`removed`).
+    lines: tuple[Line, ...]
+    bands: tuple[Band, ...]
+    notes: tuple[str, ...]
+    cursor: str
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> CurvesUpdate:
+        try:
+            return cls(reset=raw["reset"], curves=None if raw["curves"] is None else Curves.from_json(raw["curves"]),
+                       lines=_lines(raw["lines"]), bands=_bands(raw["bands"]), notes=tuple(raw["notes"]),
+                       cursor=raw["cursor"])
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not a curves update: {error!r}") from None
+
+
+@dataclass(frozen=True)
+class AcrossPoint:
+    """The sessions of one line at one value of x: each counts once, by its
+    value of the field."""
+
+    x: float
+    sessions: int
+    mean: float
+    #: Their sample standard deviation; None with fewer than two sessions.
+    deviation: float | None
+    low: float
+    high: float
+
+
+@dataclass(frozen=True)
+class AcrossLine:
+    """The sessions that share every other setting, by their value of x."""
+
+    #: The settings that tell the line from the others, said: `lr=0.1, depth=4`.
+    name: str
+    settings: Mapping[str, Any]
+    points: tuple[AcrossPoint, ...]
+
+
+@dataclass(frozen=True)
+class Across:
+    """One value per session (a field of a quantity: its last value, its
+    best, the mean of its last points) against a setting the sessions differ
+    in: a hyperparameter, or the training iteration of the checkpoint an
+    analysis session analysed."""
+
+    quantity: str
+    field: str
+    #: The setting on the x axis (a column of the summary).
+    x: str
+    lines: tuple[AcrossLine, ...]
+    notes: tuple[str, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> Across:
+        try:
+            return cls(quantity=raw["quantity"], field=raw["field"], x=raw["x"], notes=tuple(raw["notes"]),
+                       lines=tuple(AcrossLine(line["name"], dict(line["settings"]),
+                                              tuple(AcrossPoint(**point) for point in line["points"]))
+                                   for line in raw["lines"]))
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not an across presentation: {error!r}") from None
+
+
+#: What a recorded tensor or table can be drawn as, in the order offered.
+VIEWS = ("line", "heatmap", "image", "histogram", "table")
+
+
+@dataclass(frozen=True)
+class ValueLine:
+    """Values against an x: `y[i]` at `x[i]` (None: not finite there)."""
+
+    name: str
+    x: tuple[float, ...]
+    y: tuple[float | None, ...]
+
+
+@dataclass(frozen=True)
+class ValueCells:
+    """A grid of values, row by row (None: not finite), and the range its
+    colours span."""
+
+    rows: int
+    columns: int
+    values: tuple[float | None, ...]
+    low: float
+    high: float
+
+
+@dataclass(frozen=True)
+class ValueHistogram:
+    """Counts in equal bins: `counts[i]` values from `edges[i]` to
+    `edges[i + 1]`; `nonfinite`: values left out (not finite, or outside)."""
+
+    edges: tuple[float, ...]
+    counts: tuple[int, ...]
+    nonfinite: int
+
+
+@dataclass(frozen=True)
+class ValueImage:
+    """Pixels: `rgba` is base64 of width × height × 4 bytes, row by row;
+    `low` and `high` are the values drawn as 0 and 255."""
+
+    width: int
+    height: int
+    rgba: str
+    low: float
+    high: float
+
+
+@dataclass(frozen=True)
+class ValueTable:
+    """Rows of cells under column names; `total_rows`: how many there are."""
+
+    columns: tuple[str, ...]
+    rows: tuple[tuple[Any, ...], ...]
+    total_rows: int
+
+
+@dataclass(frozen=True)
+class RecordedValue:
+    """A tensor or table a session recorded at an iteration, as `view`
+    draws it: exactly the part of `lines`, `cells`, `histogram`, `image`,
+    `table` that view needs is given."""
+
+    quantity: str
+    #: "tensor" or "table".
+    kind: str
+    iteration: int
+    #: Every iteration the session recorded it at.
+    iterations: tuple[int, ...]
+    #: A tensor's shape and element type; a table's (rows, columns) and column names.
+    shape: tuple[int, ...]
+    dtype: str | None
+    columns: tuple[str, ...] | None
+    view: str
+    #: What it can be drawn as.
+    views: tuple[str, ...]
+    #: The index of each leading axis the view does not draw.
+    at: tuple[int, ...]
+    lines: tuple[ValueLine, ...] = ()
+    cells: ValueCells | None = None
+    histogram: ValueHistogram | None = None
+    image: ValueImage | None = None
+    table: ValueTable | None = None
+    notes: tuple[str, ...] = ()
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> RecordedValue:
+        try:
+            made = lambda kind, part: None if part is None else kind(**{                      # noqa: E731
+                name: tuple(tuple(row) if isinstance(row, list) else row for row in value) if isinstance(value, list)
+                else value for name, value in part.items()})
+            return cls(**{**raw, "iterations": tuple(raw["iterations"]), "shape": tuple(raw["shape"]),
+                          "columns": None if raw["columns"] is None else tuple(raw["columns"]),
+                          "views": tuple(raw["views"]), "at": tuple(raw["at"]), "notes": tuple(raw["notes"]),
+                          "lines": tuple(made(ValueLine, line) for line in raw["lines"]),
+                          "cells": made(ValueCells, raw["cells"]), "histogram": made(ValueHistogram, raw["histogram"]),
+                          "image": made(ValueImage, raw["image"]), "table": made(ValueTable, raw["table"])})
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not a recorded value: {error!r}") from None
+
+
+@dataclass(frozen=True)
+class Difference:
+    """How far two tensors of one shape are apart, element by element."""
+
+    elements: int
+    #: Elements that differ, and those whose difference is not finite.
+    differing: int
+    nonfinite: int
+    #: The greatest and the mean |A − B| of the finite differences.
+    greatest: float
+    mean: float
+
+
+@dataclass(frozen=True)
+class ComparedTable:
+    """Two tables row by row: rows matched by `key_column` (None: by row
+    number), the columns both have side by side."""
+
+    key_column: str | None
+    #: (name, whether it is numbers in both: then its A − B is given).
+    columns: tuple[tuple[str, bool], ...]
+    #: (key, A's cells, B's cells, A − B per column), None where a side has no such row or no number.
+    rows: tuple[tuple[str, tuple[Any, ...], tuple[Any, ...], tuple[float | None, ...]], ...]
+    total_rows: int
+    only_a: tuple[str, ...]
+    only_b: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ValuesCompared:
+    """One quantity of two sessions at an iteration both recorded it."""
+
+    quantity: str
+    iteration: int
+    #: The iterations both recorded it at.
+    iterations: tuple[int, ...]
+    #: Tensors: A and B drawn on one scale, and A − B (None when their shapes differ).
+    a: RecordedValue | None
+    b: RecordedValue | None
+    difference: RecordedValue | None
+    summary: Difference | None
+    #: Tables.
+    table: ComparedTable | None
+    notes: tuple[str, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> ValuesCompared:
+        try:
+            value = lambda part: None if part is None else RecordedValue.from_json(part)        # noqa: E731
+            table = raw["table"]
+            return cls(
+                quantity=raw["quantity"], iteration=raw["iteration"], iterations=tuple(raw["iterations"]),
+                a=value(raw["a"]), b=value(raw["b"]), difference=value(raw["difference"]),
+                summary=None if raw["summary"] is None else Difference(**raw["summary"]),
+                table=None if table is None else ComparedTable(
+                    table["key_column"], tuple(tuple(column) for column in table["columns"]),
+                    tuple((key, tuple(a), tuple(b), tuple(apart)) for key, a, b, apart in table["rows"]),
+                    table["total_rows"], tuple(table["only_a"]), tuple(table["only_b"])),
+                notes=tuple(raw["notes"]))
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError(f"not compared values: {error!r}") from None
+
+
+def _lines(raw) -> tuple[Line, ...]:
+    return tuple(Line(**{**line, "buckets": tuple(LineBucket(**bucket) for bucket in line["buckets"]),
+                         "removed": tuple(line["removed"])}) for line in raw)
+
+
+def _bands(raw) -> tuple[Band, ...]:
+    return tuple(Band(**{**band, "buckets": tuple(BandBucket(**bucket) for bucket in band["buckets"]),
+                         "removed": tuple(band["removed"])}) for band in raw)
+
+
+__all__ = ["Across", "AcrossLine", "AcrossPoint", "Band", "BandBucket", "Budget", "ComparedTable", "Difference",
+           "RecordedValue", "VIEWS", "ValueCells", "ValueHistogram", "ValueImage", "ValueLine", "ValueTable",
+           "ValuesCompared", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "IterationRange", "Line",
+           "LineBucket", "MissingLaunch", "NotFetched", "PresentationError", "RecordedSession", "Selection"]

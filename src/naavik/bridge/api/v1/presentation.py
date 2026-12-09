@@ -1,0 +1,426 @@
+"""What sessions recorded, presented (`naavik.presentation`), for the sessions
+`/comparisons/summary` compares: the curves of a scalar quantity, whole or as
+what changed since a cursor; what they recorded; and where they come from."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends, Query
+
+from naavik.bridge.api.v1.comparisons import Compared
+from naavik.bridge.api.v1.routing import FromDomain, Reading, domain_route
+from naavik.presentation import DEFAULT_POINTS
+
+router = APIRouter(tags=["presentation"])
+
+
+class LineBucketView(FromDomain):
+    """What a session recorded in one bucket of iterations (`presentation.LineBucket`)."""
+
+    #: The bucket's first iteration: what an update replaces it by.
+    start: int
+    count: int
+    #: Values not finite, left out of the rest.
+    nonfinite: int
+    mean: float | None
+    low: float | None
+    low_iteration: int | None
+    high: float | None
+    high_iteration: int | None
+    #: None when that value is not finite.
+    first_value: float | None
+    first_value_iteration: int
+    last_value: float | None
+    last_value_iteration: int
+
+
+class PresentedLineView(FromDomain):
+    """A session's values of the quantity (`presentation.Line`)."""
+
+    session_id: str
+    group: str | None
+    values: int
+    nonfinite: int
+    #: In whole curves every bucket holding a value; in an update the buckets to replace.
+    buckets: list[LineBucketView]
+    #: In an update: the starts of the buckets shown that hold nothing now.
+    removed: list[int]
+
+
+class BandBucketView(FromDomain):
+    """A seed group in one bucket, each member counting once (`presentation.BandBucket`)."""
+
+    start: int
+    seeds: int
+    missing: int
+    mean: float
+    #: None with fewer than two members.
+    deviation: float | None
+    lowest_mean: float
+    highest_mean: float
+    low: float
+    high: float
+
+
+class PresentedBandView(FromDomain):
+    """A seed group's values of the quantity (`presentation.Band`)."""
+
+    group: str
+    members: int
+    buckets: list[BandBucketView]
+    #: In an update: the starts of the buckets shown in which no member has a finite value now.
+    removed: list[int]
+
+
+class PresentedCurvesView(FromDomain):
+    """A scalar quantity over iterations (`presentation.Curves`)."""
+
+    quantity: str
+    #: How many iterations a bucket spans; 1: every recorded value.
+    bucket_width: int
+    first_iteration: int | None
+    last_iteration: int | None
+    lines: list[PresentedLineView]
+    bands: list[PresentedBandView]
+    notes: list[str]
+    cursor: str
+
+
+class CurvesUpdateView(FromDomain):
+    """What changed in curves since a cursor (`presentation.CurvesUpdate`)."""
+
+    #: True: `curves` holds everything and replaces what is shown.
+    reset: bool
+    curves: PresentedCurvesView | None
+    #: Without a reset: the changed lines and bands, each with only the buckets to replace or add
+    #: and the starts of those to take away.
+    lines: list[PresentedLineView]
+    bands: list[PresentedBandView]
+    notes: list[str]
+    #: What to ask the next update with.
+    cursor: str
+
+
+@domain_route(router, "/presentation/curves", CurvesUpdateView)
+def presented_curves(
+        quantity: str = Query(..., description="The scalar quantity (its tag) whose curves to give."),
+        first_iteration: int | None = Query(None, description="The first iteration shown (the first recorded when left out)."),
+        last_iteration: int | None = Query(None, description="The last iteration shown (the last recorded when left out)."),
+        max_points: int = Query(DEFAULT_POINTS, description="The most points a line is drawn with; a longer one "
+                                                            "is shown in buckets of iterations, keeping its extremes."),
+        cursor: str | None = Query(None, description="The cursor of the curves shown or of the last update: only "
+                                                     "what changed since is given."),
+        compared: Compared = Depends()):
+    """The curves of `quantity` for the sessions compared as
+    `/comparisons/summary` compares them: each session's line and each seed
+    group's band. Without a cursor, or when the buckets shown no longer mean
+    what they did, a reset holding everything; else the buckets to replace."""
+    from naavik.presentation import Budget, IterationRange, curves_update
+
+    return curves_update(compared.selection(), quantity, cursor,
+                         iterations=IterationRange(first_iteration, last_iteration), budget=Budget(points=max_points))
+
+
+class QuantityView(FromDomain):
+    """Something the sessions recorded (`presentation.Quantity`)."""
+
+    name: str
+    #: "scalar", "tensor" or "table".
+    kind: str
+    sessions: int
+    recordings: int
+    first_iteration: int
+    last_iteration: int
+    #: Of a tensor or table.
+    shape: list[int] | None
+    dtype: str | None
+    columns: list[str] | None
+    view: str | None
+    #: What it can be drawn as.
+    views: list[str]
+
+
+@domain_route(router, "/presentation/quantities", list[QuantityView])
+def presented_quantities(compared: Compared = Depends()):
+    """What the sessions compared recorded, by name: each scalar, tensor and
+    table, how many sessions record it and over which iterations."""
+    from naavik.presentation import quantities
+
+    return quantities(compared.selection())
+
+
+class ProvenanceView(FromDomain):
+    """Where a session's values come from (`presentation.Provenance`)."""
+
+    session_id: str
+    campaign: str | None
+    mission_file: str | None
+    launch: str | None
+    job: str | None
+    recipe: str | None
+    experiment: str | None
+
+
+class ProvenanceNodeView(FromDomain):
+    """One level of the tree of sessions (`presentation.ProvenanceNode`)."""
+
+    #: campaign, mission, launch, job, recipe, experiment or session.
+    level: str
+    name: str | None
+    sessions: int
+    children: list[ProvenanceNodeView]
+
+
+class SessionsProvenanceView(FromDomain):
+    """Where the sessions compared come from (`presentation.SessionsProvenance`)."""
+
+    sessions: list[ProvenanceView]
+    tree: list[ProvenanceNodeView]
+
+
+@domain_route(router, "/presentation/provenance", SessionsProvenanceView)
+def presented_provenance(compared: Compared = Depends()):
+    """Where each session compared comes from (campaign, mission file,
+    launch, job, recipe, experiment), and all of them as a tree."""
+    from naavik.presentation import provenance
+
+    return provenance(compared.selection())
+
+
+class AcrossPointView(FromDomain):
+    """The sessions of a line at one x, each counting once (`presentation.AcrossPoint`)."""
+
+    x: float
+    sessions: int
+    mean: float
+    deviation: float | None
+    low: float
+    high: float
+
+
+class AcrossLineView(FromDomain):
+    """The sessions that share every other setting (`presentation.AcrossLine`)."""
+
+    name: str
+    settings: dict[str, Any]
+    points: list[AcrossPointView]
+
+
+class AcrossView(FromDomain):
+    """One value per session against a setting they differ in (`presentation.Across`)."""
+
+    quantity: str
+    field: str
+    x: str
+    lines: list[AcrossLineView]
+    notes: list[str]
+
+
+@domain_route(router, "/presentation/across", AcrossView)
+def presented_across(
+        quantity: str = Query(..., description="The scalar quantity (its tag)."),
+        x: str = Query(..., description="The setting on the x axis: a column of the summary (a hyperparameter, "
+                                        "or `source iteration` for analyses of checkpoints)."),
+        field: str = Query("last", description="The value of each session: `last`, `best` (with `best`) or "
+                                               "`mean_last_n` (with `last_n`)."),
+        best: str | None = Query(None, description="Which way is best, for `field=best`: `min` or `max`."),
+        compared: Compared = Depends()):
+    """`field` of `quantity` of each session compared, against the setting
+    `x`: a line per combination of the other settings, seeds merged."""
+    from naavik.presentation import across
+
+    return across(compared.selection(), quantity, x, field=field, best=best, last_n=compared.last_n)
+
+
+def _experiment_session(mission: str, experiment: str, reading: Reading):
+    """An experiment's latest session as `naavik.presentation` reads it: its
+    events where they are, on its host."""
+    from naavik.launcher.actions.experiments import experiment_events
+    from naavik.presentation import RecordedSession
+
+    from naavik.launcher.actions.experiments import experiment_file
+
+    found = experiment_events(mission, experiment, **reading.arguments)
+    return RecordedSession(experiment, found.session_dir, store=found.store, host=str(found.host),
+                           read_file=lambda path: experiment_file(mission, experiment, path,
+                                                                  **reading.arguments).content)
+
+
+@domain_route(router, "/presentation/experiment/curves", list[CurvesUpdateView])
+def presented_experiment_curves(
+        mission: str = Query(..., description="The launch, by its ID."),
+        experiment: str = Query(..., description="The experiment, by its name."),
+        quantity: list[str] = Query(..., description="A scalar quantity (its tag) whose curve to give (repeatable)."),
+        cursor: list[str] = Query([], description="The cursor of each quantity's curve shown, in the quantities' "
+                                                  "order (empty: none); only what changed since is given."),
+        first_iteration: int | None = Query(None, description="The first iteration shown."),
+        last_iteration: int | None = Query(None, description="The last iteration shown."),
+        max_points: int = Query(DEFAULT_POINTS, description="The most points a line is drawn with."),
+        reading: Reading = Depends()):
+    """The curves of one experiment's latest session, read on its host: one
+    answer per quantity, as `/presentation/curves` gives it; 404 until its
+    session has started."""
+    from naavik.presentation import Budget, IterationRange, curves_update
+
+    session = _experiment_session(mission, experiment, reading)
+    cursors = cursor + [""] * (len(quantity) - len(cursor))
+    return [curves_update([session], each, since or None, iterations=IterationRange(first_iteration, last_iteration),
+                          budget=Budget(points=max_points)) for each, since in zip(quantity, cursors)]
+
+
+@domain_route(router, "/presentation/experiment/quantities", list[QuantityView])
+def presented_experiment_quantities(mission: str = Query(..., description="The launch, by its ID."),
+                                    experiment: str = Query(..., description="The experiment, by its name."),
+                                    reading: Reading = Depends()):
+    """What one experiment's latest session recorded, read on its host."""
+    from naavik.presentation import quantities
+
+    return quantities([_experiment_session(mission, experiment, reading)])
+
+
+class ValueLineView(FromDomain):
+    """Values against an x (`presentation.ValueLine`); None: not finite there."""
+
+    name: str
+    x: list[float]
+    y: list[float | None]
+
+
+class ValueCellsView(FromDomain):
+    """A grid of values, row by row, and the range its colours span (`presentation.ValueCells`)."""
+
+    rows: int
+    columns: int
+    values: list[float | None]
+    low: float
+    high: float
+
+
+class ValueHistogramView(FromDomain):
+    """Counts in equal bins (`presentation.ValueHistogram`)."""
+
+    edges: list[float]
+    counts: list[int]
+    nonfinite: int
+
+
+class ValueImageView(FromDomain):
+    """Pixels: base64 of width × height × 4 bytes (RGBA), row by row (`presentation.ValueImage`)."""
+
+    width: int
+    height: int
+    rgba: str
+    low: float
+    high: float
+
+
+class ValueTableView(FromDomain):
+    """Rows of cells under column names (`presentation.ValueTable`)."""
+
+    columns: list[str]
+    rows: list[list[Any]]
+    total_rows: int
+
+
+class RecordedValueView(FromDomain):
+    """A recorded tensor or table as a view draws it (`presentation.RecordedValue`)."""
+
+    quantity: str
+    kind: str
+    iteration: int
+    iterations: list[int]
+    shape: list[int]
+    dtype: str | None
+    columns: list[str] | None
+    view: str
+    views: list[str]
+    at: list[int]
+    lines: list[ValueLineView]
+    cells: ValueCellsView | None
+    histogram: ValueHistogramView | None
+    image: ValueImageView | None
+    table: ValueTableView | None
+    notes: list[str]
+
+
+class DifferenceView(FromDomain):
+    """How far two tensors are apart (`presentation.Difference`)."""
+
+    elements: int
+    differing: int
+    nonfinite: int
+    greatest: float
+    mean: float
+
+
+class ComparedTableView(FromDomain):
+    """Two tables row by row (`presentation.ComparedTable`)."""
+
+    key_column: str | None
+    #: (name, whether it is numbers in both).
+    columns: list[tuple[str, bool]]
+    #: (key, A's cells, B's cells, A − B per column).
+    rows: list[tuple[str, list[Any], list[Any], list[float | None]]]
+    total_rows: int
+    only_a: list[str]
+    only_b: list[str]
+
+
+class ValuesComparedView(FromDomain):
+    """One quantity of two experiments at an iteration both recorded it (`presentation.ValuesCompared`)."""
+
+    quantity: str
+    iteration: int
+    iterations: list[int]
+    a: RecordedValueView | None
+    b: RecordedValueView | None
+    difference: RecordedValueView | None
+    summary: DifferenceView | None
+    table: ComparedTableView | None
+    notes: list[str]
+
+
+@domain_route(router, "/presentation/experiment/value", RecordedValueView)
+def presented_experiment_value(
+        mission: str = Query(..., description="The launch, by its ID."),
+        experiment: str = Query(..., description="The experiment, by its name."),
+        quantity: str = Query(..., description="The tensor or table recorded, by its name."),
+        iteration: int | None = Query(None, description="The iteration it was recorded at (its latest when left out)."),
+        view: str | None = Query(None, description="What it is drawn as: line, heatmap, image, histogram or table "
+                                                   "(the suggested one when left out)."),
+        at: list[int] = Query([], description="The index of each leading axis the view does not draw."),
+        bins: int = Query(30, description="A histogram's bins."),
+        low: float | None = Query(None, description="With `high`: the range colours, grey levels or bins span."),
+        high: float | None = Query(None),
+        across: str | None = Query(None, description="A table drawn as lines: the column on x (the row number when left out)."),
+        column: list[str] = Query([], description="A table's columns drawn, or the one counted (repeatable)."),
+        reading: Reading = Depends()):
+    """A tensor or table one experiment's latest session recorded, read on
+    its host and given as `view` draws it."""
+    from naavik.presentation import recorded_value
+
+    return recorded_value(_experiment_session(mission, experiment, reading), quantity, iteration=iteration, view=view,
+                          at=at, bins=bins, over=None if low is None or high is None else (low, high),
+                          across=across, columns=column or None)
+
+
+@domain_route(router, "/presentation/experiment/values-compared", ValuesComparedView)
+def presented_experiment_values_compared(
+        mission: str = Query(..., description="A's launch, by its ID."),
+        experiment: str = Query(..., description="A's experiment, by its name."),
+        other_mission: str = Query(..., description="B's launch."),
+        other_experiment: str = Query(..., description="B's experiment."),
+        quantity: str = Query(..., description="The tensor or table both recorded, by its name."),
+        iteration: int | None = Query(None, description="An iteration both recorded it at (the latest when left out)."),
+        view: str | None = Query(None, description="What two tensors are drawn as."),
+        at: list[int] = Query([], description="The index of each leading axis the view does not draw."),
+        bins: int = Query(30, description="A histogram's bins."),
+        reading: Reading = Depends()):
+    """One quantity of two experiments: two tensors on one scale with A − B,
+    two tables matched row by row."""
+    from naavik.presentation import compared_values
+
+    return compared_values(_experiment_session(mission, experiment, reading),
+                           _experiment_session(other_mission, other_experiment, reading), quantity,
+                           iteration=iteration, view=view, at=at, bins=bins)

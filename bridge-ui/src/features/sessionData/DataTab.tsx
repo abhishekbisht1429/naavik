@@ -5,10 +5,10 @@
 import { Group, Select, Slider, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 
-import { DataFileView } from "./DataViews";
+import { RecordedValueView } from "./DataViews";
 import { recordedNames, type DataSaved } from "./views";
 
-// The default export: the page loads this tab (and ECharts) when it is first shown.
+// The default export: the page loads this tab (and the figures) when it is first shown.
 export default function DataTab({ mission, experiment, saved }: { mission: string; experiment: string; saved: DataSaved[] }) {
   const names = recordedNames(saved);
   const [name, setName] = useState<string | null>(null);
@@ -42,7 +42,7 @@ export default function DataTab({ mission, experiment, saved }: { mission: strin
           )}
         </Stack>
       </Group>
-      <DataFileView key={file.path} mission={mission} experiment={experiment} file={file} />
+      <RecordedValueView key={shown.name} mission={mission} experiment={experiment} name={shown.name} iteration={file.iteration} />
     </Stack>
   );
 }

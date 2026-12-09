@@ -2256,10 +2256,228 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/curves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Curves
+         * @description The curves of `quantity` for the sessions compared as
+         *     `/comparisons/summary` compares them: each session's line and each seed
+         *     group's band. Without a cursor, or when the buckets shown no longer mean
+         *     what they did, a reset holding everything; else the buckets to replace.
+         */
+        get: operations["presented_curves_api_v1_presentation_curves_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/quantities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Quantities
+         * @description What the sessions compared recorded, by name: each scalar, tensor and
+         *     table, how many sessions record it and over which iterations.
+         */
+        get: operations["presented_quantities_api_v1_presentation_quantities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/provenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Provenance
+         * @description Where each session compared comes from (campaign, mission file,
+         *     launch, job, recipe, experiment), and all of them as a tree.
+         */
+        get: operations["presented_provenance_api_v1_presentation_provenance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/across": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Across
+         * @description `field` of `quantity` of each session compared, against the setting
+         *     `x`: a line per combination of the other settings, seeds merged.
+         */
+        get: operations["presented_across_api_v1_presentation_across_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/experiment/curves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Curves
+         * @description The curves of one experiment's latest session, read on its host: one
+         *     answer per quantity, as `/presentation/curves` gives it; 404 until its
+         *     session has started.
+         */
+        get: operations["presented_experiment_curves_api_v1_presentation_experiment_curves_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/experiment/quantities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Quantities
+         * @description What one experiment's latest session recorded, read on its host.
+         */
+        get: operations["presented_experiment_quantities_api_v1_presentation_experiment_quantities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/experiment/value": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Value
+         * @description A tensor or table one experiment's latest session recorded, read on
+         *     its host and given as `view` draws it.
+         */
+        get: operations["presented_experiment_value_api_v1_presentation_experiment_value_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/experiment/values-compared": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Values Compared
+         * @description One quantity of two experiments: two tensors on one scale with A − B,
+         *     two tables matched row by row.
+         */
+        get: operations["presented_experiment_values_compared_api_v1_presentation_experiment_values_compared_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AcrossLineView
+         * @description The sessions that share every other setting (`presentation.AcrossLine`).
+         */
+        AcrossLineView: {
+            /** Name */
+            name: string;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Points */
+            points: components["schemas"]["AcrossPointView"][];
+        };
+        /**
+         * AcrossPointView
+         * @description The sessions of a line at one x, each counting once (`presentation.AcrossPoint`).
+         */
+        AcrossPointView: {
+            /** X */
+            x: number;
+            /** Sessions */
+            sessions: number;
+            /** Mean */
+            mean: number;
+            /** Deviation */
+            deviation: number | null;
+            /** Low */
+            low: number;
+            /** High */
+            high: number;
+        };
+        /**
+         * AcrossView
+         * @description One value per session against a setting they differ in (`presentation.Across`).
+         */
+        AcrossView: {
+            /** Quantity */
+            quantity: string;
+            /** Field */
+            field: string;
+            /** X */
+            x: string;
+            /** Lines */
+            lines: components["schemas"]["AcrossLineView"][];
+            /** Notes */
+            notes: string[];
+        };
         /** AddHost */
         AddHost: {
             host: components["schemas"]["NewHostRequest"];
@@ -2409,6 +2627,30 @@ export interface components {
             points: number;
             /** Damage */
             damage: string | null;
+        };
+        /**
+         * BandBucketView
+         * @description A seed group in one bucket, each member counting once (`presentation.BandBucket`).
+         */
+        BandBucketView: {
+            /** Start */
+            start: number;
+            /** Seeds */
+            seeds: number;
+            /** Missing */
+            missing: number;
+            /** Mean */
+            mean: number;
+            /** Deviation */
+            deviation: number | null;
+            /** Lowest Mean */
+            lowest_mean: number;
+            /** Highest Mean */
+            highest_mean: number;
+            /** Low */
+            low: number;
+            /** High */
+            high: number;
         };
         /** BandPointView */
         BandPointView: {
@@ -2588,6 +2830,32 @@ export interface components {
             source: string;
             /** Seed */
             seed: boolean;
+        };
+        /**
+         * ComparedTableView
+         * @description Two tables row by row (`presentation.ComparedTable`).
+         */
+        ComparedTableView: {
+            /** Key Column */
+            key_column: string | null;
+            /** Columns */
+            columns: [
+                string,
+                boolean
+            ][];
+            /** Rows */
+            rows: [
+                string,
+                unknown[],
+                unknown[],
+                (number | null)[]
+            ][];
+            /** Total Rows */
+            total_rows: number;
+            /** Only A */
+            only_a: string[];
+            /** Only B */
+            only_b: string[];
         };
         /**
          * Component
@@ -2773,6 +3041,23 @@ export interface components {
             readonly label: string;
         };
         /**
+         * CurvesUpdateView
+         * @description What changed in curves since a cursor (`presentation.CurvesUpdate`).
+         */
+        CurvesUpdateView: {
+            /** Reset */
+            reset: boolean;
+            curves: components["schemas"]["PresentedCurvesView"] | null;
+            /** Lines */
+            lines: components["schemas"]["PresentedLineView"][];
+            /** Bands */
+            bands: components["schemas"]["PresentedBandView"][];
+            /** Notes */
+            notes: string[];
+            /** Cursor */
+            cursor: string;
+        };
+        /**
          * CurvesView
          * @description Metric curves of compared sessions (`reporting.curves.Curves`).
          */
@@ -2847,6 +3132,22 @@ export interface components {
             category: string;
             /** Target */
             target: string;
+        };
+        /**
+         * DifferenceView
+         * @description How far two tensors are apart (`presentation.Difference`).
+         */
+        DifferenceView: {
+            /** Elements */
+            elements: number;
+            /** Differing */
+            differing: number;
+            /** Nonfinite */
+            nonfinite: number;
+            /** Greatest */
+            greatest: number;
+            /** Mean */
+            mean: number;
         };
         /**
          * Draft
@@ -3864,6 +4165,36 @@ export interface components {
             /** Missions */
             missions: string;
         };
+        /**
+         * LineBucketView
+         * @description What a session recorded in one bucket of iterations (`presentation.LineBucket`).
+         */
+        LineBucketView: {
+            /** Start */
+            start: number;
+            /** Count */
+            count: number;
+            /** Nonfinite */
+            nonfinite: number;
+            /** Mean */
+            mean: number | null;
+            /** Low */
+            low: number | null;
+            /** Low Iteration */
+            low_iteration: number | null;
+            /** High */
+            high: number | null;
+            /** High Iteration */
+            high_iteration: number | null;
+            /** First Value */
+            first_value: number | null;
+            /** First Value Iteration */
+            first_value_iteration: number;
+            /** Last Value */
+            last_value: number | null;
+            /** Last Value Iteration */
+            last_value_iteration: number;
+        };
         /** ListNode */
         ListNode: {
             origin?: components["schemas"]["ValueOrigin"] | null;
@@ -4723,6 +5054,60 @@ export interface components {
             summary: components["schemas"]["WorkstationFetchSummary"];
         };
         /**
+         * PresentedBandView
+         * @description A seed group's values of the quantity (`presentation.Band`).
+         */
+        PresentedBandView: {
+            /** Group */
+            group: string;
+            /** Members */
+            members: number;
+            /** Buckets */
+            buckets: components["schemas"]["BandBucketView"][];
+            /** Removed */
+            removed: number[];
+        };
+        /**
+         * PresentedCurvesView
+         * @description A scalar quantity over iterations (`presentation.Curves`).
+         */
+        PresentedCurvesView: {
+            /** Quantity */
+            quantity: string;
+            /** Bucket Width */
+            bucket_width: number;
+            /** First Iteration */
+            first_iteration: number | null;
+            /** Last Iteration */
+            last_iteration: number | null;
+            /** Lines */
+            lines: components["schemas"]["PresentedLineView"][];
+            /** Bands */
+            bands: components["schemas"]["PresentedBandView"][];
+            /** Notes */
+            notes: string[];
+            /** Cursor */
+            cursor: string;
+        };
+        /**
+         * PresentedLineView
+         * @description A session's values of the quantity (`presentation.Line`).
+         */
+        PresentedLineView: {
+            /** Session Id */
+            session_id: string;
+            /** Group */
+            group: string | null;
+            /** Values */
+            values: number;
+            /** Nonfinite */
+            nonfinite: number;
+            /** Buckets */
+            buckets: components["schemas"]["LineBucketView"][];
+            /** Removed */
+            removed: number[];
+        };
+        /**
          * Preview
          * @description The experiments a draft would launch (none when it does not compile)
          *     and every problem, located; `launch_only` ones block only launching it
@@ -4766,6 +5151,102 @@ export interface components {
             source: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * ProvenanceNodeView
+         * @description One level of the tree of sessions (`presentation.ProvenanceNode`).
+         */
+        ProvenanceNodeView: {
+            /** Level */
+            level: string;
+            /** Name */
+            name: string | null;
+            /** Sessions */
+            sessions: number;
+            /** Children */
+            children: components["schemas"]["ProvenanceNodeView"][];
+        };
+        /**
+         * ProvenanceView
+         * @description Where a session's values come from (`presentation.Provenance`).
+         */
+        ProvenanceView: {
+            /** Session Id */
+            session_id: string;
+            /** Campaign */
+            campaign: string | null;
+            /** Mission File */
+            mission_file: string | null;
+            /** Launch */
+            launch: string | null;
+            /** Job */
+            job: string | null;
+            /** Recipe */
+            recipe: string | null;
+            /** Experiment */
+            experiment: string | null;
+        };
+        /**
+         * QuantityView
+         * @description Something the sessions recorded (`presentation.Quantity`).
+         */
+        QuantityView: {
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Sessions */
+            sessions: number;
+            /** Recordings */
+            recordings: number;
+            /** First Iteration */
+            first_iteration: number;
+            /** Last Iteration */
+            last_iteration: number;
+            /** Shape */
+            shape: number[] | null;
+            /** Dtype */
+            dtype: string | null;
+            /** Columns */
+            columns: string[] | null;
+            /** View */
+            view: string | null;
+            /** Views */
+            views: string[];
+        };
+        /**
+         * RecordedValueView
+         * @description A recorded tensor or table as a view draws it (`presentation.RecordedValue`).
+         */
+        RecordedValueView: {
+            /** Quantity */
+            quantity: string;
+            /** Kind */
+            kind: string;
+            /** Iteration */
+            iteration: number;
+            /** Iterations */
+            iterations: number[];
+            /** Shape */
+            shape: number[];
+            /** Dtype */
+            dtype: string | null;
+            /** Columns */
+            columns: string[] | null;
+            /** View */
+            view: string;
+            /** Views */
+            views: string[];
+            /** At */
+            at: number[];
+            /** Lines */
+            lines: components["schemas"]["ValueLineView"][];
+            cells: components["schemas"]["ValueCellsView"] | null;
+            histogram: components["schemas"]["ValueHistogramView"] | null;
+            image: components["schemas"]["ValueImageView"] | null;
+            table: components["schemas"]["ValueTableView"] | null;
+            /** Notes */
+            notes: string[];
         };
         /**
          * ReferenceView
@@ -5404,6 +5885,16 @@ export interface components {
             yaml: string;
         };
         /**
+         * SessionsProvenanceView
+         * @description Where the sessions compared come from (`presentation.SessionsProvenance`).
+         */
+        SessionsProvenanceView: {
+            /** Sessions */
+            sessions: components["schemas"]["ProvenanceView"][];
+            /** Tree */
+            tree: components["schemas"]["ProvenanceNodeView"][];
+        };
+        /**
          * SettingChange
          * @description Set the entry at `path` to `value`, or take it out (`remove`).
          */
@@ -5826,6 +6317,62 @@ export interface components {
             reason: string;
         };
         /**
+         * ValueCellsView
+         * @description A grid of values, row by row, and the range its colours span (`presentation.ValueCells`).
+         */
+        ValueCellsView: {
+            /** Rows */
+            rows: number;
+            /** Columns */
+            columns: number;
+            /** Values */
+            values: (number | null)[];
+            /** Low */
+            low: number;
+            /** High */
+            high: number;
+        };
+        /**
+         * ValueHistogramView
+         * @description Counts in equal bins (`presentation.ValueHistogram`).
+         */
+        ValueHistogramView: {
+            /** Edges */
+            edges: number[];
+            /** Counts */
+            counts: number[];
+            /** Nonfinite */
+            nonfinite: number;
+        };
+        /**
+         * ValueImageView
+         * @description Pixels: base64 of width × height × 4 bytes (RGBA), row by row (`presentation.ValueImage`).
+         */
+        ValueImageView: {
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Rgba */
+            rgba: string;
+            /** Low */
+            low: number;
+            /** High */
+            high: number;
+        };
+        /**
+         * ValueLineView
+         * @description Values against an x (`presentation.ValueLine`); None: not finite there.
+         */
+        ValueLineView: {
+            /** Name */
+            name: string;
+            /** X */
+            x: number[];
+            /** Y */
+            y: (number | null)[];
+        };
+        /**
          * ValueOrigin
          * @description Where a value comes from (`edits.Origin`): `base` (set by `file`),
          *     `override` (the edit's override number `override`), or `framework`.
@@ -5837,6 +6384,37 @@ export interface components {
             file: string | null;
             /** Override */
             override: number | null;
+        };
+        /**
+         * ValueTableView
+         * @description Rows of cells under column names (`presentation.ValueTable`).
+         */
+        ValueTableView: {
+            /** Columns */
+            columns: string[];
+            /** Rows */
+            rows: unknown[][];
+            /** Total Rows */
+            total_rows: number;
+        };
+        /**
+         * ValuesComparedView
+         * @description One quantity of two experiments at an iteration both recorded it (`presentation.ValuesCompared`).
+         */
+        ValuesComparedView: {
+            /** Quantity */
+            quantity: string;
+            /** Iteration */
+            iteration: number;
+            /** Iterations */
+            iterations: number[];
+            a: components["schemas"]["RecordedValueView"] | null;
+            b: components["schemas"]["RecordedValueView"] | null;
+            difference: components["schemas"]["RecordedValueView"] | null;
+            summary: components["schemas"]["DifferenceView"] | null;
+            table: components["schemas"]["ComparedTableView"] | null;
+            /** Notes */
+            notes: string[];
         };
         /** VariantEntry */
         VariantEntry: {
@@ -9558,6 +10136,409 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConfigVersionView"] | null;
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_curves_api_v1_presentation_curves_get: {
+        parameters: {
+            query: {
+                /** @description The scalar quantity (its tag) whose curves to give. */
+                quantity: string;
+                /** @description The first iteration shown (the first recorded when left out). */
+                first_iteration?: number | null;
+                /** @description The last iteration shown (the last recorded when left out). */
+                last_iteration?: number | null;
+                /** @description The most points a line is drawn with; a longer one is shown in buckets of iterations, keeping its extremes. */
+                max_points?: number;
+                /** @description The cursor of the curves shown or of the last update: only what changed since is given. */
+                cursor?: string | null;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurvesUpdateView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_quantities_api_v1_presentation_quantities_get: {
+        parameters: {
+            query?: {
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuantityView"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_provenance_api_v1_presentation_provenance_get: {
+        parameters: {
+            query?: {
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionsProvenanceView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_across_api_v1_presentation_across_get: {
+        parameters: {
+            query: {
+                /** @description The scalar quantity (its tag). */
+                quantity: string;
+                /** @description The setting on the x axis: a column of the summary (a hyperparameter, or `source iteration` for analyses of checkpoints). */
+                x: string;
+                /** @description The value of each session: `last`, `best` (with `best`) or `mean_last_n` (with `last_n`). */
+                field?: string;
+                /** @description Which way is best, for `field=best`: `min` or `max`. */
+                best?: string | null;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcrossView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_curves_api_v1_presentation_experiment_curves_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+                /** @description A scalar quantity (its tag) whose curve to give (repeatable). */
+                quantity: string[];
+                /** @description The cursor of each quantity's curve shown, in the quantities' order (empty: none); only what changed since is given. */
+                cursor?: string[];
+                /** @description The first iteration shown. */
+                first_iteration?: number | null;
+                /** @description The last iteration shown. */
+                last_iteration?: number | null;
+                /** @description The most points a line is drawn with. */
+                max_points?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurvesUpdateView"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_quantities_api_v1_presentation_experiment_quantities_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuantityView"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_value_api_v1_presentation_experiment_value_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+                /** @description The tensor or table recorded, by its name. */
+                quantity: string;
+                /** @description The iteration it was recorded at (its latest when left out). */
+                iteration?: number | null;
+                /** @description What it is drawn as: line, heatmap, image, histogram or table (the suggested one when left out). */
+                view?: string | null;
+                /** @description The index of each leading axis the view does not draw. */
+                at?: number[];
+                /** @description A histogram's bins. */
+                bins?: number;
+                /** @description With `high`: the range colours, grey levels or bins span. */
+                low?: number | null;
+                high?: number | null;
+                /** @description A table drawn as lines: the column on x (the row number when left out). */
+                across?: string | null;
+                /** @description A table's columns drawn, or the one counted (repeatable). */
+                column?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedValueView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_values_compared_api_v1_presentation_experiment_values_compared_get: {
+        parameters: {
+            query: {
+                /** @description A's launch, by its ID. */
+                mission: string;
+                /** @description A's experiment, by its name. */
+                experiment: string;
+                /** @description B's launch. */
+                other_mission: string;
+                /** @description B's experiment. */
+                other_experiment: string;
+                /** @description The tensor or table both recorded, by its name. */
+                quantity: string;
+                /** @description An iteration both recorded it at (the latest when left out). */
+                iteration?: number | null;
+                /** @description What two tensors are drawn as. */
+                view?: string | null;
+                /** @description The index of each leading axis the view does not draw. */
+                at?: number[];
+                /** @description A histogram's bins. */
+                bins?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValuesComparedView"];
                 };
             };
             /** @description an error, in the one shape */

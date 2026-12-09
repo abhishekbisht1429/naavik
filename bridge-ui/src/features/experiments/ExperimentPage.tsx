@@ -178,7 +178,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                   />
                   {metricsShown === "charts" ? (
                     <Suspense fallback={<Text size="sm" c="dimmed">loading the charts…</Text>}>
-                      <MetricCharts metrics={live.state.metrics} />
+                      <MetricCharts mission={mission} experiment={experiment} active={isActive(row)} />
                     </Suspense>
                   ) : (
                     <DataTable

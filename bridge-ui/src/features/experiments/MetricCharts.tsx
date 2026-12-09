@@ -1,82 +1,78 @@
-/** An experiment's recorded metrics drawn over iterations: one chart per
- * metric (its own y axis, so a loss and a learning rate do not flatten each
- * other), from every record of an iteration (`metricsByIteration`): each
- * hook recording there, and a resumed run's later record replacing an
- * earlier one's values. */
+/** An experiment's recorded scalars drawn over iterations: one figure per
+ * quantity (its own y axis, so a loss and a learning rate do not flatten
+ * each other), read on the experiment's host and kept up to date while it
+ * runs. Zoomed into a long curve, the range looked at is asked for in full
+ * detail. */
 
 import { SimpleGrid, Stack, Text, Title } from "@mantine/core";
-import { useMemo } from "react";
-import { useShownScheme } from "../../ui/appearance";
-import { Chart, type ChartData } from "../../ui/Chart";
-import { axisColor, seriesColor } from "../../ui/palette";
-import { type Metrics, metricsByIteration, valueNames } from "./live";
+import { useState } from "react";
 
-/** Few points: each is marked, so a short run still shows. */
-const MARKED_UNDER = 20;
+import { useDomain } from "../../api/hooks";
+import { type Curves, useExperimentCurves } from "../../api/presentation";
+import { useDebounced } from "../../ui/debounce";
+import { CurvesFigure } from "../../ui/figures";
+import { Loading } from "../../ui/Loading";
+import { REFRESH_MS } from "../launches/LaunchesPage";
 
-interface MetricChart {
-  title: string;
-  /** Each line's name and its value at a record (null: none). */
-  lines: { label: string; value: (row: Metrics) => number | null }[];
+/** How often a running experiment's curves are asked for what changed. */
+export const LIVE_CURVES_MS = 3_000;
+const SETTLED_MS = 400;
+/** Recorded with the others, and drawn nowhere: it only counts optimizer steps. */
+const NOT_DRAWN = new Set(["optimizer/completed_steps"]);
+
+/** What a figure of the scalar `tag` is called: the optimizer's by what they are. */
+export function metricTitle(tag: string, tags: string[]): string {
+  if (tag === "optimizer/last_loss") return "Loss";
+  if (tag === "optimizer/grad_norm") return "Grad norm";
+  const group = /^optimizer\/lr\/group_(\d+)$/.exec(tag);
+  if (!group) return tag;
+  return tags.filter((other) => other.startsWith("optimizer/lr/group_")).length > 1 ? `Learning rate, group ${group[1]}` : "Learning rate";
 }
 
-function numeric(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function metricCharts(rows: Metrics[]): MetricChart[] {
-  const groups = Math.max(0, ...rows.map((row) => row.learningRates?.length ?? 0));
-  const charts: MetricChart[] = [
-    { title: "Loss", lines: [{ label: "loss", value: (row) => numeric(row.loss) }] },
-    { title: "Grad norm", lines: [{ label: "grad norm", value: (row) => numeric(row.gradNorm) }] },
-    {
-      title: "Learning rate",
-      lines: Array.from({ length: groups }, (_, group) => ({
-        label: groups > 1 ? `group ${group}` : "learning rate",
-        value: (row: Metrics) => numeric(row.learningRates?.[group]),
-      })),
-    },
-    ...valueNames(rows).map((name) => ({ title: name, lines: [{ label: name, value: (row: Metrics) => numeric(row.values[name]) }] })),
-  ];
-  // A chart with no number to draw (never recorded, or not a number) is left out.
-  return charts.filter((chart) => chart.lines.some((line) => rows.some((row) => line.value(row) !== null)));
-}
-
-export default function MetricCharts({ metrics }: { metrics: Metrics[] }) {
-  const scheme = useShownScheme();
-  const drawn = useMemo(() => {
-    const rows = metricsByIteration(metrics);
-    const steps = rows.map((row) => row.iteration);
-    return metricCharts(rows).map((chart) => ({
-      title: chart.title,
-      data: {
-        steps,
-        lines: chart.lines.map((line, slot) => ({
-          label: line.label,
-          color: seriesColor(slot, scheme),
-          width: 2,
-          values: rows.map(line.value),
-        })),
-        bands: [],
-      } satisfies ChartData,
-      markers: rows.length < MARKED_UNDER,
-    }));
-  }, [metrics, scheme]);
-  if (drawn.length === 0) {
-    return (
-      <Text size="sm" c="dimmed">
-        no metrics recorded yet
-      </Text>
-    );
-  }
+function MetricCurve({ mission, experiment, tag, title, curves, active }: {
+  mission: string; experiment: string; tag: string; title: string; curves: Curves; active: boolean;
+}) {
+  const [looked, setLooked] = useState<[number, number] | null>(null);
+  const range = useDebounced(looked, SETTLED_MS);
+  const reduced = curves.bucket_width > 1;
+  const detail = useExperimentCurves({
+    mission, experiment, quantity: [tag],
+    first_iteration: Math.max(1, Math.floor(range?.[0] ?? 1)), last_iteration: Math.max(1, Math.ceil(range?.[1] ?? 1)),
+  }, { enabled: reduced && range !== null, refetchInterval: active ? LIVE_CURVES_MS : false });
   return (
-    <SimpleGrid cols={{ base: 1, lg: 2 }}>
-      {drawn.map((chart) => (
-        <Stack key={chart.title} gap={4} data-metric-chart={chart.title}>
-          <Title order={6}>{chart.title}</Title>
-          <Chart data={chart.data} label={`${chart.title} over iterations`} axisColor={axisColor(scheme)} xLabel="iteration" markers={chart.markers} />
-        </Stack>
-      ))}
-    </SimpleGrid>
+    <Stack gap={4} data-metric-chart={title}>
+      <Title order={6}>{title}</Title>
+      <CurvesFigure curves={curves} detail={reduced && range !== null ? detail.data?.[0] ?? null : null}
+        label={`${title} over iterations`} onShown={(first, last) => setLooked([first, last])} />
+    </Stack>
+  );
+}
+
+export default function MetricCharts({ mission, experiment, active }: { mission: string; experiment: string; active: boolean }) {
+  const recorded = useDomain("/api/v1/presentation/experiment/quantities", { params: { query: { mission, experiment } } },
+    { refetchInterval: active ? REFRESH_MS : false });
+  const tags = (recorded.data ?? []).filter((quantity) => quantity.kind === "scalar" && !NOT_DRAWN.has(quantity.name)).map((quantity) => quantity.name);
+  const curves = useExperimentCurves({ mission, experiment, quantity: tags },
+    { enabled: tags.length > 0, refetchInterval: active ? LIVE_CURVES_MS : false });
+  // Until its session has started there is nothing to read, which is not a failure.
+  if (recorded.error?.code === "not_found") return <Text size="sm" c="dimmed">no metrics recorded yet</Text>;
+  return (
+    <Loading query={recorded}>
+      {() => tags.length === 0 ? (
+        <Text size="sm" c="dimmed">no metrics recorded yet</Text>
+      ) : (
+        <Loading query={curves}>
+          {(shown) => (
+            <SimpleGrid cols={{ base: 1, lg: 2 }}>
+              {tags.map((tag, index) => {
+                const drawn = shown[index];
+                return drawn ? <MetricCurve key={tag} mission={mission} experiment={experiment} tag={tag} title={metricTitle(tag, tags)}
+                  curves={drawn} active={active} /> : null;
+              })}
+            </SimpleGrid>
+          )}
+        </Loading>
+      )}
+    </Loading>
   );
 }

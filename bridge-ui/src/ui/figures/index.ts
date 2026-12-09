@@ -1,0 +1,9 @@
+/** Figures: everything the pages draw recorded data with.
+ *
+ * A page gives a presentation (`naavik.presentation`, as the bridge serves
+ * it) and gets a figure with its controls: zoom, pan, select-to-zoom,
+ * reset, a read-out under the pointer, a legend that hides and shows
+ * series. How it is drawn (the chart engine, the colours, the marks) is
+ * this module's own: nothing outside it imports a chart library. */
+
+export { AcrossFigure, CurvesFigure, ValueFigure } from "./figures";

@@ -34,9 +34,20 @@ test("a mission's sessions are compared: its seed group, its sessions and their 
   const sessions = page.getByRole("table", { name: "Sessions" });
   await expect(sessions.getByRole("row")).toHaveCount(3);
 
+  // The curves are drawn, and the figure's controls change what is shown without losing it.
   const curve = page.getByRole("figure", { name: "loss curves" });
-  await expect(curve.locator("canvas")).toBeVisible();
-  await expect(curve.locator(".u-legend")).toContainText("mean");
+  const canvas = curve.locator("canvas").first();
+  await expect(canvas).toBeVisible();
+  const painted = () => canvas.evaluate((element: HTMLCanvasElement) => {
+    const pixels = element.getContext("2d")!.getImageData(0, 0, element.width, element.height).data;
+    let count = 0;
+    for (let index = 3; index < pixels.length; index += 4) if (pixels[index] !== 0) count += 1;
+    return count;
+  });
+  await expect.poll(painted).toBeGreaterThan(500);
+  await curve.getByRole("button", { name: "Zoom in" }).click();
+  await curve.getByRole("button", { name: "Show everything" }).click();
+  await expect.poll(painted).toBeGreaterThan(500);
 
   // The address is the comparison: opened again, it is the same one.
   await page.reload();

@@ -231,6 +231,30 @@ test("an experiment that ended before its session started explains why and links
   expect(asked.some((path) => path.endsWith("/output"))).toBe(false);
 });
 
+
+/** What `naavik.presentation` answers for an experiment that recorded the scalars `tags`: its
+ * quantities, and each one's curves (one value at iteration 1). */
+function presented(url: URL, tags: string[]): Response | undefined {
+  if (url.pathname === "/api/v1/presentation/experiment/quantities") {
+    return json(tags.map((name) => ({
+      name, kind: "scalar", sessions: 1, recordings: 1, first_iteration: 1, last_iteration: 1, shape: null, dtype: null,
+      columns: null, view: null, views: ["line"],
+    })));
+  }
+  if (url.pathname === "/api/v1/presentation/experiment/curves") {
+    return json(url.searchParams.getAll("quantity").map((quantity) => ({
+      reset: true, lines: [], bands: [], notes: [], cursor: `${quantity}-1`,
+      curves: {
+        quantity, bucket_width: 1, first_iteration: null, last_iteration: null, bands: [], notes: [], cursor: `${quantity}-1`,
+        lines: [{ session_id: "probes/frozen/001", group: null, values: 1, nonfinite: 0, removed: [], buckets: [{
+          start: 1, count: 1, nonfinite: 0, mean: 1, low: 1, low_iteration: 1, high: 1, high_iteration: 1,
+          first_value: 1, first_value_iteration: 1, last_value: 1, last_value_iteration: 1 }] }],
+      },
+    })));
+  }
+  return undefined;
+}
+
 test("what several hooks record at an iteration is one row of the metrics table and in every chart", async () => {
   const base = "/api/v1/missions/sweep-1/experiments/probes/frozen/001";
   renderAt("/launches/sweep-1/experiments/probes/frozen/001", (url) => {
@@ -247,6 +271,8 @@ test("what several hooks record at an iteration is one row of the metrics table 
         reset: false,
       }));
     }
+    const recorded = presented(url, ["dct/kl", "optimizer/completed_steps", "optimizer/grad_norm", "optimizer/last_loss", "optimizer/lr/group_0", "validation/kl"]);
+    if (recorded) return recorded;
     return url.pathname.endsWith("/output") ? json({ code: "not_found", message: "not there", problems: [] }, 404) : undefined;
   });
   for (const name of ["Loss", "Grad norm", "Learning rate", "validation/kl", "dct/kl"]) {
@@ -286,7 +312,7 @@ test("an experiment's session events show its progress, metrics and output", asy
     if (url.pathname === `${base}/output`) {
       return eventStream(message("events", "o1", { events: [event("output.text", 5, { text: "step 1\\n" })], reset: false }));
     }
-    return undefined;
+    return presented(url, ["acc", "optimizer/last_loss"]);
   });
   expect(await screen.findByText("iteration 12 of 100")).toBeTruthy();
   expect(screen.getByText("· training")).toBeTruthy();

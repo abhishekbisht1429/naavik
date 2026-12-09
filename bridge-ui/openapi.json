@@ -6044,10 +6044,1643 @@
           }
         }
       }
+    },
+    "/api/v1/presentation/curves": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Curves",
+        "description": "The curves of `quantity` for the sessions compared as\n`/comparisons/summary` compares them: each session's line and each seed\ngroup's band. Without a cursor, or when the buckets shown no longer mean\nwhat they did, a reset holding everything; else the buckets to replace.",
+        "operationId": "presented_curves_api_v1_presentation_curves_get",
+        "parameters": [
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The scalar quantity (its tag) whose curves to give.",
+              "title": "Quantity"
+            },
+            "description": "The scalar quantity (its tag) whose curves to give."
+          },
+          {
+            "name": "first_iteration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first iteration shown (the first recorded when left out).",
+              "title": "First Iteration"
+            },
+            "description": "The first iteration shown (the first recorded when left out)."
+          },
+          {
+            "name": "last_iteration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The last iteration shown (the last recorded when left out).",
+              "title": "Last Iteration"
+            },
+            "description": "The last iteration shown (the last recorded when left out)."
+          },
+          {
+            "name": "max_points",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "The most points a line is drawn with; a longer one is shown in buckets of iterations, keeping its extremes.",
+              "default": 2000,
+              "title": "Max Points"
+            },
+            "description": "The most points a line is drawn with; a longer one is shown in buckets of iterations, keeping its extremes."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The cursor of the curves shown or of the last update: only what changed since is given.",
+              "title": "Cursor"
+            },
+            "description": "The cursor of the curves shown or of the last update: only what changed since is given."
+          },
+          {
+            "name": "mission",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A launch, by its ID (repeatable).",
+              "default": [],
+              "title": "Mission"
+            },
+            "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A recorded run, by its id or the start of it (repeatable).",
+              "default": [],
+              "title": "Run"
+            },
+            "description": "A recorded run, by its id or the start of it (repeatable)."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Include"
+            },
+            "description": "Only sessions whose id matches one of these globs."
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Not sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Exclude"
+            },
+            "description": "Not sessions whose id matches one of these globs."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag.",
+              "default": [],
+              "title": "Metric"
+            },
+            "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag."
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Every tag matching this glob too (repeatable).",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Every tag matching this glob too (repeatable)."
+          },
+          {
+            "name": "last_n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Also the mean of each tag's last N points.",
+              "title": "Last N"
+            },
+            "description": "Also the mean of each tag's last N points."
+          },
+          {
+            "name": "seed_groups",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Group sessions that differ only in their seed.",
+              "default": true,
+              "title": "Seed Groups"
+            },
+            "description": "Group sessions that differ only in their seed."
+          },
+          {
+            "name": "seed_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The seed's config path (or `component:path`).",
+              "default": [
+                "session_config.rng_seed"
+              ],
+              "title": "Seed Key"
+            },
+            "description": "The seed's config path (or `component:path`)."
+          },
+          {
+            "name": "ignore_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Config keys left out of the comparison (each with what is under it).",
+              "default": [
+                "session_config.sessions_dir",
+                "ddp.master_addr",
+                "ddp.master_port",
+                "resources.ddp.master_addr",
+                "resources.ddp.master_port"
+              ],
+              "title": "Ignore Key"
+            },
+            "description": "Config keys left out of the comparison (each with what is under it)."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Order by this metric (it needs a direction).",
+              "title": "Sort"
+            },
+            "description": "Order by this metric (it needs a direction)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurvesUpdateView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/quantities": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Quantities",
+        "description": "What the sessions compared recorded, by name: each scalar, tensor and\ntable, how many sessions record it and over which iterations.",
+        "operationId": "presented_quantities_api_v1_presentation_quantities_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A launch, by its ID (repeatable).",
+              "default": [],
+              "title": "Mission"
+            },
+            "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A recorded run, by its id or the start of it (repeatable).",
+              "default": [],
+              "title": "Run"
+            },
+            "description": "A recorded run, by its id or the start of it (repeatable)."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Include"
+            },
+            "description": "Only sessions whose id matches one of these globs."
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Not sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Exclude"
+            },
+            "description": "Not sessions whose id matches one of these globs."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag.",
+              "default": [],
+              "title": "Metric"
+            },
+            "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag."
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Every tag matching this glob too (repeatable).",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Every tag matching this glob too (repeatable)."
+          },
+          {
+            "name": "last_n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Also the mean of each tag's last N points.",
+              "title": "Last N"
+            },
+            "description": "Also the mean of each tag's last N points."
+          },
+          {
+            "name": "seed_groups",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Group sessions that differ only in their seed.",
+              "default": true,
+              "title": "Seed Groups"
+            },
+            "description": "Group sessions that differ only in their seed."
+          },
+          {
+            "name": "seed_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The seed's config path (or `component:path`).",
+              "default": [
+                "session_config.rng_seed"
+              ],
+              "title": "Seed Key"
+            },
+            "description": "The seed's config path (or `component:path`)."
+          },
+          {
+            "name": "ignore_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Config keys left out of the comparison (each with what is under it).",
+              "default": [
+                "session_config.sessions_dir",
+                "ddp.master_addr",
+                "ddp.master_port",
+                "resources.ddp.master_addr",
+                "resources.ddp.master_port"
+              ],
+              "title": "Ignore Key"
+            },
+            "description": "Config keys left out of the comparison (each with what is under it)."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Order by this metric (it needs a direction).",
+              "title": "Sort"
+            },
+            "description": "Order by this metric (it needs a direction)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/QuantityView"
+                  },
+                  "title": "Response Presented Quantities Api V1 Presentation Quantities Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/provenance": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Provenance",
+        "description": "Where each session compared comes from (campaign, mission file,\nlaunch, job, recipe, experiment), and all of them as a tree.",
+        "operationId": "presented_provenance_api_v1_presentation_provenance_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A launch, by its ID (repeatable).",
+              "default": [],
+              "title": "Mission"
+            },
+            "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A recorded run, by its id or the start of it (repeatable).",
+              "default": [],
+              "title": "Run"
+            },
+            "description": "A recorded run, by its id or the start of it (repeatable)."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Include"
+            },
+            "description": "Only sessions whose id matches one of these globs."
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Not sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Exclude"
+            },
+            "description": "Not sessions whose id matches one of these globs."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag.",
+              "default": [],
+              "title": "Metric"
+            },
+            "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag."
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Every tag matching this glob too (repeatable).",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Every tag matching this glob too (repeatable)."
+          },
+          {
+            "name": "last_n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Also the mean of each tag's last N points.",
+              "title": "Last N"
+            },
+            "description": "Also the mean of each tag's last N points."
+          },
+          {
+            "name": "seed_groups",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Group sessions that differ only in their seed.",
+              "default": true,
+              "title": "Seed Groups"
+            },
+            "description": "Group sessions that differ only in their seed."
+          },
+          {
+            "name": "seed_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The seed's config path (or `component:path`).",
+              "default": [
+                "session_config.rng_seed"
+              ],
+              "title": "Seed Key"
+            },
+            "description": "The seed's config path (or `component:path`)."
+          },
+          {
+            "name": "ignore_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Config keys left out of the comparison (each with what is under it).",
+              "default": [
+                "session_config.sessions_dir",
+                "ddp.master_addr",
+                "ddp.master_port",
+                "resources.ddp.master_addr",
+                "resources.ddp.master_port"
+              ],
+              "title": "Ignore Key"
+            },
+            "description": "Config keys left out of the comparison (each with what is under it)."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Order by this metric (it needs a direction).",
+              "title": "Sort"
+            },
+            "description": "Order by this metric (it needs a direction)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsProvenanceView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/across": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Across",
+        "description": "`field` of `quantity` of each session compared, against the setting\n`x`: a line per combination of the other settings, seeds merged.",
+        "operationId": "presented_across_api_v1_presentation_across_get",
+        "parameters": [
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The scalar quantity (its tag).",
+              "title": "Quantity"
+            },
+            "description": "The scalar quantity (its tag)."
+          },
+          {
+            "name": "x",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The setting on the x axis: a column of the summary (a hyperparameter, or `source iteration` for analyses of checkpoints).",
+              "title": "X"
+            },
+            "description": "The setting on the x axis: a column of the summary (a hyperparameter, or `source iteration` for analyses of checkpoints)."
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The value of each session: `last`, `best` (with `best`) or `mean_last_n` (with `last_n`).",
+              "default": "last",
+              "title": "Field"
+            },
+            "description": "The value of each session: `last`, `best` (with `best`) or `mean_last_n` (with `last_n`)."
+          },
+          {
+            "name": "best",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which way is best, for `field=best`: `min` or `max`.",
+              "title": "Best"
+            },
+            "description": "Which way is best, for `field=best`: `min` or `max`."
+          },
+          {
+            "name": "mission",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A launch, by its ID (repeatable).",
+              "default": [],
+              "title": "Mission"
+            },
+            "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A recorded run, by its id or the start of it (repeatable).",
+              "default": [],
+              "title": "Run"
+            },
+            "description": "A recorded run, by its id or the start of it (repeatable)."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Include"
+            },
+            "description": "Only sessions whose id matches one of these globs."
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Not sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Exclude"
+            },
+            "description": "Not sessions whose id matches one of these globs."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag.",
+              "default": [],
+              "title": "Metric"
+            },
+            "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag."
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Every tag matching this glob too (repeatable).",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Every tag matching this glob too (repeatable)."
+          },
+          {
+            "name": "last_n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Also the mean of each tag's last N points.",
+              "title": "Last N"
+            },
+            "description": "Also the mean of each tag's last N points."
+          },
+          {
+            "name": "seed_groups",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Group sessions that differ only in their seed.",
+              "default": true,
+              "title": "Seed Groups"
+            },
+            "description": "Group sessions that differ only in their seed."
+          },
+          {
+            "name": "seed_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The seed's config path (or `component:path`).",
+              "default": [
+                "session_config.rng_seed"
+              ],
+              "title": "Seed Key"
+            },
+            "description": "The seed's config path (or `component:path`)."
+          },
+          {
+            "name": "ignore_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Config keys left out of the comparison (each with what is under it).",
+              "default": [
+                "session_config.sessions_dir",
+                "ddp.master_addr",
+                "ddp.master_port",
+                "resources.ddp.master_addr",
+                "resources.ddp.master_port"
+              ],
+              "title": "Ignore Key"
+            },
+            "description": "Config keys left out of the comparison (each with what is under it)."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Order by this metric (it needs a direction).",
+              "title": "Sort"
+            },
+            "description": "Order by this metric (it needs a direction)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcrossView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/experiment/curves": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Curves",
+        "description": "The curves of one experiment's latest session, read on its host: one\nanswer per quantity, as `/presentation/curves` gives it; 404 until its\nsession has started.",
+        "operationId": "presented_experiment_curves_api_v1_presentation_experiment_curves_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A scalar quantity (its tag) whose curve to give (repeatable).",
+              "title": "Quantity"
+            },
+            "description": "A scalar quantity (its tag) whose curve to give (repeatable)."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The cursor of each quantity's curve shown, in the quantities' order (empty: none); only what changed since is given.",
+              "default": [],
+              "title": "Cursor"
+            },
+            "description": "The cursor of each quantity's curve shown, in the quantities' order (empty: none); only what changed since is given."
+          },
+          {
+            "name": "first_iteration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first iteration shown.",
+              "title": "First Iteration"
+            },
+            "description": "The first iteration shown."
+          },
+          {
+            "name": "last_iteration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The last iteration shown.",
+              "title": "Last Iteration"
+            },
+            "description": "The last iteration shown."
+          },
+          {
+            "name": "max_points",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "The most points a line is drawn with.",
+              "default": 2000,
+              "title": "Max Points"
+            },
+            "description": "The most points a line is drawn with."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CurvesUpdateView"
+                  },
+                  "title": "Response Presented Experiment Curves Api V1 Presentation Experiment Curves Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/experiment/quantities": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Quantities",
+        "description": "What one experiment's latest session recorded, read on its host.",
+        "operationId": "presented_experiment_quantities_api_v1_presentation_experiment_quantities_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/QuantityView"
+                  },
+                  "title": "Response Presented Experiment Quantities Api V1 Presentation Experiment Quantities Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/experiment/value": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Value",
+        "description": "A tensor or table one experiment's latest session recorded, read on\nits host and given as `view` draws it.",
+        "operationId": "presented_experiment_value_api_v1_presentation_experiment_value_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The tensor or table recorded, by its name.",
+              "title": "Quantity"
+            },
+            "description": "The tensor or table recorded, by its name."
+          },
+          {
+            "name": "iteration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The iteration it was recorded at (its latest when left out).",
+              "title": "Iteration"
+            },
+            "description": "The iteration it was recorded at (its latest when left out)."
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What it is drawn as: line, heatmap, image, histogram or table (the suggested one when left out).",
+              "title": "View"
+            },
+            "description": "What it is drawn as: line, heatmap, image, histogram or table (the suggested one when left out)."
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "description": "The index of each leading axis the view does not draw.",
+              "default": [],
+              "title": "At"
+            },
+            "description": "The index of each leading axis the view does not draw."
+          },
+          {
+            "name": "bins",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "A histogram's bins.",
+              "default": 30,
+              "title": "Bins"
+            },
+            "description": "A histogram's bins."
+          },
+          {
+            "name": "low",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With `high`: the range colours, grey levels or bins span.",
+              "title": "Low"
+            },
+            "description": "With `high`: the range colours, grey levels or bins span."
+          },
+          {
+            "name": "high",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "High"
+            }
+          },
+          {
+            "name": "across",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A table drawn as lines: the column on x (the row number when left out).",
+              "title": "Across"
+            },
+            "description": "A table drawn as lines: the column on x (the row number when left out)."
+          },
+          {
+            "name": "column",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A table's columns drawn, or the one counted (repeatable).",
+              "default": [],
+              "title": "Column"
+            },
+            "description": "A table's columns drawn, or the one counted (repeatable)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordedValueView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/experiment/values-compared": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Values Compared",
+        "description": "One quantity of two experiments: two tensors on one scale with A − B,\ntwo tables matched row by row.",
+        "operationId": "presented_experiment_values_compared_api_v1_presentation_experiment_values_compared_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "A's launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "A's launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "A's experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "A's experiment, by its name."
+          },
+          {
+            "name": "other_mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "B's launch.",
+              "title": "Other Mission"
+            },
+            "description": "B's launch."
+          },
+          {
+            "name": "other_experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "B's experiment.",
+              "title": "Other Experiment"
+            },
+            "description": "B's experiment."
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The tensor or table both recorded, by its name.",
+              "title": "Quantity"
+            },
+            "description": "The tensor or table both recorded, by its name."
+          },
+          {
+            "name": "iteration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An iteration both recorded it at (the latest when left out).",
+              "title": "Iteration"
+            },
+            "description": "An iteration both recorded it at (the latest when left out)."
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What two tensors are drawn as.",
+              "title": "View"
+            },
+            "description": "What two tensors are drawn as."
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "description": "The index of each leading axis the view does not draw.",
+              "default": [],
+              "title": "At"
+            },
+            "description": "The index of each leading axis the view does not draw."
+          },
+          {
+            "name": "bins",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "A histogram's bins.",
+              "default": 30,
+              "title": "Bins"
+            },
+            "description": "A histogram's bins."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValuesComparedView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AcrossLineView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/AcrossPointView"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "settings",
+          "points"
+        ],
+        "title": "AcrossLineView",
+        "description": "The sessions that share every other setting (`presentation.AcrossLine`)."
+      },
+      "AcrossPointView": {
+        "properties": {
+          "x": {
+            "type": "number",
+            "title": "X"
+          },
+          "sessions": {
+            "type": "integer",
+            "title": "Sessions"
+          },
+          "mean": {
+            "type": "number",
+            "title": "Mean"
+          },
+          "deviation": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deviation"
+          },
+          "low": {
+            "type": "number",
+            "title": "Low"
+          },
+          "high": {
+            "type": "number",
+            "title": "High"
+          }
+        },
+        "type": "object",
+        "required": [
+          "x",
+          "sessions",
+          "mean",
+          "deviation",
+          "low",
+          "high"
+        ],
+        "title": "AcrossPointView",
+        "description": "The sessions of a line at one x, each counting once (`presentation.AcrossPoint`)."
+      },
+      "AcrossView": {
+        "properties": {
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "x": {
+            "type": "string",
+            "title": "X"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/AcrossLineView"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "field",
+          "x",
+          "lines",
+          "notes"
+        ],
+        "title": "AcrossView",
+        "description": "One value per session against a setting they differ in (`presentation.Across`)."
+      },
       "AddHost": {
         "properties": {
           "host": {
@@ -6427,6 +8060,67 @@
         ],
         "title": "AttemptView",
         "description": "One event file of a session: one launch of it (`reporting.Attempt`)."
+      },
+      "BandBucketView": {
+        "properties": {
+          "start": {
+            "type": "integer",
+            "title": "Start"
+          },
+          "seeds": {
+            "type": "integer",
+            "title": "Seeds"
+          },
+          "missing": {
+            "type": "integer",
+            "title": "Missing"
+          },
+          "mean": {
+            "type": "number",
+            "title": "Mean"
+          },
+          "deviation": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deviation"
+          },
+          "lowest_mean": {
+            "type": "number",
+            "title": "Lowest Mean"
+          },
+          "highest_mean": {
+            "type": "number",
+            "title": "Highest Mean"
+          },
+          "low": {
+            "type": "number",
+            "title": "Low"
+          },
+          "high": {
+            "type": "number",
+            "title": "High"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "seeds",
+          "missing",
+          "mean",
+          "deviation",
+          "lowest_mean",
+          "highest_mean",
+          "low",
+          "high"
+        ],
+        "title": "BandBucketView",
+        "description": "A seed group in one bucket, each member counting once (`presentation.BandBucket`)."
       },
       "BandPointView": {
         "properties": {
@@ -6863,6 +8557,102 @@
         ],
         "title": "ColumnView",
         "description": "A hyperparameter column (`reporting.Column`)."
+      },
+      "ComparedTableView": {
+        "properties": {
+          "key_column": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Column"
+          },
+          "columns": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "boolean"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "Columns"
+          },
+          "rows": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {},
+                  "type": "array"
+                },
+                {
+                  "items": {},
+                  "type": "array"
+                },
+                {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                }
+              ],
+              "type": "array",
+              "maxItems": 4,
+              "minItems": 4
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "total_rows": {
+            "type": "integer",
+            "title": "Total Rows"
+          },
+          "only_a": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Only A"
+          },
+          "only_b": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Only B"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key_column",
+          "columns",
+          "rows",
+          "total_rows",
+          "only_a",
+          "only_b"
+        ],
+        "title": "ComparedTableView",
+        "description": "Two tables row by row (`presentation.ComparedTable`)."
       },
       "Component": {
         "properties": {
@@ -7381,6 +9171,60 @@
         "title": "ContextKeyView",
         "description": "A context key and the name its component knows it by; `label` as\nthe domain's (`ContextKey.label`), from either a key or its JSON."
       },
+      "CurvesUpdateView": {
+        "properties": {
+          "reset": {
+            "type": "boolean",
+            "title": "Reset"
+          },
+          "curves": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresentedCurvesView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PresentedLineView"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "bands": {
+            "items": {
+              "$ref": "#/components/schemas/PresentedBandView"
+            },
+            "type": "array",
+            "title": "Bands"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "cursor": {
+            "type": "string",
+            "title": "Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reset",
+          "curves",
+          "lines",
+          "bands",
+          "notes",
+          "cursor"
+        ],
+        "title": "CurvesUpdateView",
+        "description": "What changed in curves since a cursor (`presentation.CurvesUpdate`)."
+      },
       "CurvesView": {
         "properties": {
           "tags": {
@@ -7601,6 +9445,40 @@
           "target"
         ],
         "title": "DependencyView"
+      },
+      "DifferenceView": {
+        "properties": {
+          "elements": {
+            "type": "integer",
+            "title": "Elements"
+          },
+          "differing": {
+            "type": "integer",
+            "title": "Differing"
+          },
+          "nonfinite": {
+            "type": "integer",
+            "title": "Nonfinite"
+          },
+          "greatest": {
+            "type": "number",
+            "title": "Greatest"
+          },
+          "mean": {
+            "type": "number",
+            "title": "Mean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "elements",
+          "differing",
+          "nonfinite",
+          "greatest",
+          "mean"
+        ],
+        "title": "DifferenceView",
+        "description": "How far two tensors are apart (`presentation.Difference`)."
       },
       "Draft": {
         "properties": {
@@ -10349,6 +12227,124 @@
         "title": "LayoutView",
         "description": "Where new files of the project go (folders from the repository's\nroot): the project file's `layout`, or its defaults."
       },
+      "LineBucketView": {
+        "properties": {
+          "start": {
+            "type": "integer",
+            "title": "Start"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "nonfinite": {
+            "type": "integer",
+            "title": "Nonfinite"
+          },
+          "mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "low_iteration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Iteration"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "high_iteration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High Iteration"
+          },
+          "first_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Value"
+          },
+          "first_value_iteration": {
+            "type": "integer",
+            "title": "First Value Iteration"
+          },
+          "last_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Value"
+          },
+          "last_value_iteration": {
+            "type": "integer",
+            "title": "Last Value Iteration"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "count",
+          "nonfinite",
+          "mean",
+          "low",
+          "low_iteration",
+          "high",
+          "high_iteration",
+          "first_value",
+          "first_value_iteration",
+          "last_value",
+          "last_value_iteration"
+        ],
+        "title": "LineBucketView",
+        "description": "What a session recorded in one bucket of iterations (`presentation.LineBucket`)."
+      },
       "ListNode": {
         "properties": {
           "origin": {
@@ -12743,6 +14739,165 @@
         ],
         "title": "Prepared[WorkstationFetchSummary]"
       },
+      "PresentedBandView": {
+        "properties": {
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
+          "members": {
+            "type": "integer",
+            "title": "Members"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/BandBucketView"
+            },
+            "type": "array",
+            "title": "Buckets"
+          },
+          "removed": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Removed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group",
+          "members",
+          "buckets",
+          "removed"
+        ],
+        "title": "PresentedBandView",
+        "description": "A seed group's values of the quantity (`presentation.Band`)."
+      },
+      "PresentedCurvesView": {
+        "properties": {
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "bucket_width": {
+            "type": "integer",
+            "title": "Bucket Width"
+          },
+          "first_iteration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Iteration"
+          },
+          "last_iteration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Iteration"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PresentedLineView"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "bands": {
+            "items": {
+              "$ref": "#/components/schemas/PresentedBandView"
+            },
+            "type": "array",
+            "title": "Bands"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "cursor": {
+            "type": "string",
+            "title": "Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "bucket_width",
+          "first_iteration",
+          "last_iteration",
+          "lines",
+          "bands",
+          "notes",
+          "cursor"
+        ],
+        "title": "PresentedCurvesView",
+        "description": "A scalar quantity over iterations (`presentation.Curves`)."
+      },
+      "PresentedLineView": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "values": {
+            "type": "integer",
+            "title": "Values"
+          },
+          "nonfinite": {
+            "type": "integer",
+            "title": "Nonfinite"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/LineBucketView"
+            },
+            "type": "array",
+            "title": "Buckets"
+          },
+          "removed": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Removed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "group",
+          "values",
+          "nonfinite",
+          "buckets",
+          "removed"
+        ],
+        "title": "PresentedLineView",
+        "description": "A session's values of the quantity (`presentation.Line`)."
+      },
       "Preview": {
         "properties": {
           "warnings": {
@@ -12865,6 +15020,380 @@
         ],
         "title": "PreviewedExperiment",
         "description": "An experiment the draft would launch (the plan's `Task`)."
+      },
+      "ProvenanceNodeView": {
+        "properties": {
+          "level": {
+            "type": "string",
+            "title": "Level"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "sessions": {
+            "type": "integer",
+            "title": "Sessions"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/ProvenanceNodeView"
+            },
+            "type": "array",
+            "title": "Children"
+          }
+        },
+        "type": "object",
+        "required": [
+          "level",
+          "name",
+          "sessions",
+          "children"
+        ],
+        "title": "ProvenanceNodeView",
+        "description": "One level of the tree of sessions (`presentation.ProvenanceNode`)."
+      },
+      "ProvenanceView": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign"
+          },
+          "mission_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission File"
+          },
+          "launch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Launch"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job"
+          },
+          "recipe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe"
+          },
+          "experiment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiment"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "campaign",
+          "mission_file",
+          "launch",
+          "job",
+          "recipe",
+          "experiment"
+        ],
+        "title": "ProvenanceView",
+        "description": "Where a session's values come from (`presentation.Provenance`)."
+      },
+      "QuantityView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "sessions": {
+            "type": "integer",
+            "title": "Sessions"
+          },
+          "recordings": {
+            "type": "integer",
+            "title": "Recordings"
+          },
+          "first_iteration": {
+            "type": "integer",
+            "title": "First Iteration"
+          },
+          "last_iteration": {
+            "type": "integer",
+            "title": "Last Iteration"
+          },
+          "shape": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shape"
+          },
+          "dtype": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dtype"
+          },
+          "columns": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Columns"
+          },
+          "view": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "View"
+          },
+          "views": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Views"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "sessions",
+          "recordings",
+          "first_iteration",
+          "last_iteration",
+          "shape",
+          "dtype",
+          "columns",
+          "view",
+          "views"
+        ],
+        "title": "QuantityView",
+        "description": "Something the sessions recorded (`presentation.Quantity`)."
+      },
+      "RecordedValueView": {
+        "properties": {
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "iteration": {
+            "type": "integer",
+            "title": "Iteration"
+          },
+          "iterations": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Iterations"
+          },
+          "shape": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Shape"
+          },
+          "dtype": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dtype"
+          },
+          "columns": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Columns"
+          },
+          "view": {
+            "type": "string",
+            "title": "View"
+          },
+          "views": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Views"
+          },
+          "at": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "At"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ValueLineView"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "cells": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueCellsView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "histogram": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueHistogramView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueImageView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "table": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueTableView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "kind",
+          "iteration",
+          "iterations",
+          "shape",
+          "dtype",
+          "columns",
+          "view",
+          "views",
+          "at",
+          "lines",
+          "cells",
+          "histogram",
+          "image",
+          "table",
+          "notes"
+        ],
+        "title": "RecordedValueView",
+        "description": "A recorded tensor or table as a view draws it (`presentation.RecordedValue`)."
       },
       "ReferenceView": {
         "properties": {
@@ -14441,6 +16970,31 @@
         "title": "SessionText",
         "description": "A whole session as YAML text (as the editor's YAML view has it),\nedited over `edit`'s base: the overrides `edit` has are not used, the\ntext is the session."
       },
+      "SessionsProvenanceView": {
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/ProvenanceView"
+            },
+            "type": "array",
+            "title": "Sessions"
+          },
+          "tree": {
+            "items": {
+              "$ref": "#/components/schemas/ProvenanceNodeView"
+            },
+            "type": "array",
+            "title": "Tree"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sessions",
+          "tree"
+        ],
+        "title": "SessionsProvenanceView",
+        "description": "Where the sessions compared come from (`presentation.SessionsProvenance`)."
+      },
       "SettingChange": {
         "properties": {
           "path": {
@@ -15513,6 +18067,151 @@
         ],
         "title": "UnreachableHost"
       },
+      "ValueCellsView": {
+        "properties": {
+          "rows": {
+            "type": "integer",
+            "title": "Rows"
+          },
+          "columns": {
+            "type": "integer",
+            "title": "Columns"
+          },
+          "values": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Values"
+          },
+          "low": {
+            "type": "number",
+            "title": "Low"
+          },
+          "high": {
+            "type": "number",
+            "title": "High"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rows",
+          "columns",
+          "values",
+          "low",
+          "high"
+        ],
+        "title": "ValueCellsView",
+        "description": "A grid of values, row by row, and the range its colours span (`presentation.ValueCells`)."
+      },
+      "ValueHistogramView": {
+        "properties": {
+          "edges": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Edges"
+          },
+          "counts": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Counts"
+          },
+          "nonfinite": {
+            "type": "integer",
+            "title": "Nonfinite"
+          }
+        },
+        "type": "object",
+        "required": [
+          "edges",
+          "counts",
+          "nonfinite"
+        ],
+        "title": "ValueHistogramView",
+        "description": "Counts in equal bins (`presentation.ValueHistogram`)."
+      },
+      "ValueImageView": {
+        "properties": {
+          "width": {
+            "type": "integer",
+            "title": "Width"
+          },
+          "height": {
+            "type": "integer",
+            "title": "Height"
+          },
+          "rgba": {
+            "type": "string",
+            "title": "Rgba"
+          },
+          "low": {
+            "type": "number",
+            "title": "Low"
+          },
+          "high": {
+            "type": "number",
+            "title": "High"
+          }
+        },
+        "type": "object",
+        "required": [
+          "width",
+          "height",
+          "rgba",
+          "low",
+          "high"
+        ],
+        "title": "ValueImageView",
+        "description": "Pixels: base64 of width × height × 4 bytes (RGBA), row by row (`presentation.ValueImage`)."
+      },
+      "ValueLineView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "x": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "X"
+          },
+          "y": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Y"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "x",
+          "y"
+        ],
+        "title": "ValueLineView",
+        "description": "Values against an x (`presentation.ValueLine`); None: not finite there."
+      },
       "ValueOrigin": {
         "properties": {
           "kind": {
@@ -15550,6 +18249,127 @@
         ],
         "title": "ValueOrigin",
         "description": "Where a value comes from (`edits.Origin`): `base` (set by `file`),\n`override` (the edit's override number `override`), or `framework`."
+      },
+      "ValueTableView": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Columns"
+          },
+          "rows": {
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "total_rows": {
+            "type": "integer",
+            "title": "Total Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "columns",
+          "rows",
+          "total_rows"
+        ],
+        "title": "ValueTableView",
+        "description": "Rows of cells under column names (`presentation.ValueTable`)."
+      },
+      "ValuesComparedView": {
+        "properties": {
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "iteration": {
+            "type": "integer",
+            "title": "Iteration"
+          },
+          "iterations": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Iterations"
+          },
+          "a": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordedValueView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "b": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordedValueView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "difference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordedValueView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DifferenceView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "table": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparedTableView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "iteration",
+          "iterations",
+          "a",
+          "b",
+          "difference",
+          "summary",
+          "table",
+          "notes"
+        ],
+        "title": "ValuesComparedView",
+        "description": "One quantity of two experiments at an iteration both recorded it (`presentation.ValuesCompared`)."
       },
       "VariantEntry": {
         "properties": {

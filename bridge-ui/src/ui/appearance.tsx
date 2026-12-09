@@ -6,7 +6,7 @@ import { ActionIcon, type MantineColorScheme, type MantineColorSchemeManager, Me
 import { IconBolt, IconDeviceDesktop, IconMoon, IconSun, IconSunMoon } from "@tabler/icons-react";
 import { useLayoutEffect, useSyncExternalStore } from "react";
 
-import type { Scheme } from "./palette";
+import type { Scheme } from "./figures/theme";
 
 export type Appearance = MantineColorScheme | "neon" | "neon-auto";
 

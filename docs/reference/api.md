@@ -120,6 +120,43 @@ ignored_keys=DEFAULT_IGNORED_KEYS, sort=None)` returns a `Summary`
 `render_json` write it. A metric is a `Metric(tag, direction=None)` or the
 text `"tag[:min|:max]"`. Options that cannot be met raise `ReportError`. An event file is read once and remembered until it changes (another file, size or time; at most `reporting.events.REMEMBERED_POINTS` points in all), so summarizing again rereads only what grew. `curves.session_curves(summary, tags, max_points=2000)` gives a summary's metric curves as data: `sessions`, each a `SessionCurve` (its points of a tag by step, non-finite values left out and counted), and `bands`, each seed group's `GroupBand` (at each step any member wrote, `stats` as a group's `Stats`: mean, std, min, max, `n`, `missing`); a curve over `max_points` is reduced, each bucket keeping its first, lowest, highest and last point (`reduced_from`); a tag a session did not write is in `problems`.
 
+`naavik.presentation` presents what sessions recorded (see
+[Presenting what sessions record](../concepts/presenting-recorded-values.md));
+everything a user of it needs is in the package itself. A
+`Selection(launches=(), runs=(), directories=(), include=(), exclude=(),
+seed_groups=True, seed_keys=None, ignored_keys=None, fetched=None)` says
+which sessions. `curves(sessions, quantity, *, iterations=IterationRange(),
+budget=Budget())` (`sessions`: a `Selection`, or `RecordedSession`s) returns
+`Curves` (`quantity`, `bucket_width`, `first_iteration`, `last_iteration`,
+`lines`: `Line`s with `values`, `nonfinite` and `buckets`: `LineBucket`s;
+`bands`: `Band`s with `members` and `buckets`: `BandBucket`s; `notes`;
+`cursor`); `curves_update(sessions, quantity, cursor, ...)` returns a
+`CurvesUpdate` (`reset` with `curves`, or the changed `lines` and `bands`
+with only the buckets to replace and the starts of those `removed`) and
+`apply_update(shown, update)` applies it. `across(selection, quantity, x, *,
+field="last", best=None, last_n=None)` returns an `Across` (`lines`:
+`AcrossLine`s with `name`, `settings` and `points`: `AcrossPoint`s with `x`,
+`sessions`, `mean`, `deviation`, `low`, `high`; `notes`).
+`quantities(sessions)` lists what was recorded (`Quantity`: `name`, `kind`,
+`sessions`, `recordings`, `first_iteration`, `last_iteration`, and a
+tensor's or table's `shape`, `dtype`, `columns`, `view`);
+`provenance(selection)` gives a `SessionsProvenance`: `sessions`
+(`Provenance`: `campaign`, `mission_file`, `launch`, `experiment`, `job`,
+`recipe`) and `tree` (`ProvenanceNode`s). `recorded_value(session, quantity, *, iteration=None, view=None, at=(),
+bins=30, over=None, across=None, columns=None, budget=Budget())` returns a
+`RecordedValue` (a tensor or table as `view` draws it: `lines`, `cells`,
+`histogram`, `image` or `table`; `views`, `iterations`, `at`, `notes`) and
+`compared_values(a, b, quantity, ...)` a `ValuesCompared` (`a`, `b`,
+`difference`, `summary`: a `Difference`; or `table`: a `ComparedTable`).
+A `RecordedSession(session_id, session_dir, group=None, scalars=None,
+store=None, host=None, read_file=None)` given with a `store` is read from
+that event store (a session on another host), its files through `read_file`.
+`Budget(points=2000, cells=250000, rows=1000)` bounds a presentation. `Curves`, `CurvesUpdate` and
+`Across` go to JSON and back (`as_json`, `from_json`). What cannot be
+presented raises `PresentationError`; launches that ran elsewhere without a
+copy here, `NotFetched` (`missing`: `MissingLaunch`es). The operators the
+presentations are computed with are in `naavik.presentation.field`.
+
 `naavik.functions` holds the small functions `compute` finds by
 name: `weighted_sum(*, weights=None, **terms)`; see
 [`naavik.functions`](generic-steps.md#naavikfunctions).

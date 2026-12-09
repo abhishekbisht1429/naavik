@@ -43,16 +43,21 @@ test("recorded arrays are drawn, and a session's picture is previewed", async ({
 
   await page.getByRole("tab", { name: "Data (2)" }).click();
   await expect(page.getByText("Iteration 2 (newest) · 2 of 2")).toBeVisible();
-  const heatmap = page.getByRole("img", { name: "attention as a heatmap" }).locator("canvas").first();
+  const heatmap = page.getByRole("figure", { name: "attention as a heatmap" }).locator("canvas").first();
   await expect(heatmap).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => paintedPixels(heatmap)).toBeGreaterThan(1000);
 
   await page.getByRole("combobox", { name: "Recorded value" }).click();
   await page.getByRole("option", { name: "picture" }).click();
-  const image = page.getByRole("img", { name: "picture as an image" });
+  const picture_figure = page.getByRole("figure", { name: "picture as an image" });
+  const image = picture_figure.locator("canvas");
   await expect(image).toBeVisible();
   await expect.poll(() => paintedPixels(image)).toBe(4 * 5);
-  await expect(page.getByText("5 × 4; scaled from 0 (black) to 1 (white)")).toBeVisible();
+  await expect(picture_figure.getByText("5 × 4; 0 is black, 1 white")).toBeVisible();
+  await picture_figure.getByRole("button", { name: "Zoom in" }).click();           // its controls zoom it, and put it back
+  await expect(image).toHaveCSS("transform", "matrix(2, 0, 0, 2, 0, 0)");
+  await picture_figure.getByRole("button", { name: "Show everything" }).click();
+  await expect(image).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
 
   await page.getByRole("tab", { name: "Files" }).click();
   await page.getByRole("button", { name: "diagram.png" }).click();
@@ -73,7 +78,7 @@ test("two experiments' recorded data are compared, A, B and A − B drawn", asyn
   await expect(page.getByText("only A recorded picture")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByLabel("Difference")).toHaveText("max |A − B| 53, mean 23.2188; 63 of 64 elements differ");
   for (const label of ["A as a heatmap", "B as a heatmap", "A − B as a heatmap"]) {
-    const canvas = page.getByRole("img", { name: label }).locator("canvas").first();
+    const canvas = page.getByRole("figure", { name: label }).locator("canvas").first();
     await expect.poll(() => paintedPixels(canvas)).toBeGreaterThan(1000);
   }
   expect(refused).toEqual([]);

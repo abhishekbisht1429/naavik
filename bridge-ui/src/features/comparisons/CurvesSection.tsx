@@ -2,15 +2,14 @@
  * address; none picked: the first metrics reported), a line per session
  * and each seed group's band, refreshed while sessions run. */
 
-import { Alert, List, MultiSelect, SimpleGrid, Stack, Text, Title } from "@mantine/core";
+import { MultiSelect, SimpleGrid, Stack, Text, Title } from "@mantine/core";
+import { useState } from "react";
 
-import { useDomain } from "../../api/hooks";
-import { useShownScheme } from "../../ui/appearance";
-import { Chart } from "../../ui/Chart";
+import { useCurves } from "../../api/presentation";
+import { useDebounced } from "../../ui/debounce";
+import { CurvesFigure } from "../../ui/figures";
 import { Loading } from "../../ui/Loading";
-import { axisColor } from "../../ui/palette";
 import { REFRESH_MS } from "../launches/LaunchesPage";
-import { type Curves, tagChart } from "./curves";
 import { type ComparisonSearch, comparisonQuery } from "./search";
 import type { Summary } from "./tables";
 
@@ -23,38 +22,30 @@ export function tagsDrawn(summary: Summary, search: ComparisonSearch): string[] 
   return search.curve ?? summary.metrics.map((metric) => metric.tag).slice(0, FIRST_CURVES);
 }
 
-function Charts({ curves, summary }: { curves: Curves; summary: Summary }) {
-  const scheme = useShownScheme();
-  const groupOf = Object.fromEntries(summary.sessions.map((session) => [session.session_id, session.group]));
+/** How long the range looked at stays the same before its detail is asked for. */
+const SETTLED_MS = 400;
+
+/** One tag's curves, kept up to date; zoomed into a long curve, the range
+ * looked at is asked for in full detail and drawn in place of the reduced one. */
+function TagCurves({ tag, search }: { tag: string; search: ComparisonSearch }) {
+  const query = { ...comparisonQuery(search), quantity: tag };
+  const curves = useCurves(query, { refetchInterval: REFRESH_MS });
+  const [looked, setLooked] = useState<[number, number] | null>(null);
+  const range = useDebounced(looked, SETTLED_MS);
+  const reduced = (curves.data?.bucket_width ?? 1) > 1;
+  const detail = useCurves(
+    { ...query, first_iteration: Math.max(1, Math.floor(range?.[0] ?? 1)), last_iteration: Math.max(1, Math.ceil(range?.[1] ?? 1)) },
+    { enabled: reduced && range !== null, refetchInterval: REFRESH_MS },
+  );
   return (
-    <Stack>
-      {curves.problems.length > 0 && (
-        <Alert color="yellow" title="Curves">
-          <List size="sm" aria-label="Curve problems">
-            {curves.problems.map((problem) => (
-              <List.Item key={problem}>{problem}</List.Item>
-            ))}
-          </List>
-        </Alert>
-      )}
-      <SimpleGrid cols={{ base: 1, lg: 2 }}>
-        {curves.tags.map((tag) => {
-          const chart = tagChart(curves, tag, groupOf, scheme);
-          return (
-            <Stack key={tag} gap={4}>
-              <Title order={6}>{tag}</Title>
-              <Chart data={chart.data} label={`${tag} curves`} axisColor={axisColor(scheme)} />
-              {chart.notes.length > 0 && (
-                <List size="xs" c="dimmed" aria-label={`${tag} notes`}>
-                  {chart.notes.map((note) => (
-                    <List.Item key={note}>{note}</List.Item>
-                  ))}
-                </List>
-              )}
-            </Stack>
-          );
-        })}
-      </SimpleGrid>
+    <Stack gap={4}>
+      <Title order={6}>{tag}</Title>
+      <Loading query={curves}>
+        {(shown) => shown && (
+          <CurvesFigure curves={shown} detail={reduced && range !== null ? detail.data ?? null : null} label={`${tag} curves`}
+            onShown={(first, last) => setLooked([first, last])} />
+        )}
+      </Loading>
     </Stack>
   );
 }
@@ -70,11 +61,6 @@ export function CurvesSection({
 }) {
   const tags = summary.metrics.map((metric) => metric.tag);
   const shown = tagsDrawn(summary, search);
-  const curves = useDomain(
-    "/api/v1/comparisons/curves",
-    { params: { query: { ...comparisonQuery(search), curve: shown } } },
-    { enabled: shown.length > 0, refetchInterval: REFRESH_MS },
-  );
   return (
     <Stack>
       <Title order={5}>Curves</Title>
@@ -91,7 +77,9 @@ export function CurvesSection({
           no tag to draw
         </Text>
       ) : (
-        <Loading query={curves}>{(data) => <Charts curves={data} summary={summary} />}</Loading>
+        <SimpleGrid cols={{ base: 1, lg: 2 }}>
+          {shown.map((tag) => <TagCurves key={tag} tag={tag} search={search} />)}
+        </SimpleGrid>
       )}
     </Stack>
   );
