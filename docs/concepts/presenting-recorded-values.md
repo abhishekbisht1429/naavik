@@ -137,6 +137,14 @@ says how many, their mean, sample standard deviation, lowest and highest.
 A session without the value, or without a number for x, is left out and
 said in `notes`.
 
+**A session on another host.** A `RecordedSession` may carry its event
+`store` (and the `host` it is on) instead of being a directory here. Its
+events are then read where they are, only the bytes appended since the last
+read. This is how the control room shows a running experiment's curves:
+`GET /api/v1/presentation/experiment/curves?mission&experiment&quantity&cursor`
+(a quantity and its cursor repeatable), and
+`/presentation/experiment/quantities` for what it recorded.
+
 ## What changed since
 
 Curves carry a `cursor`. Asking with it gives only what changed:

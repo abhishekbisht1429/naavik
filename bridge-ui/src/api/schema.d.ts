@@ -2342,6 +2342,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/experiment/curves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Curves
+         * @description The curves of one experiment's latest session, read on its host: one
+         *     answer per quantity, as `/presentation/curves` gives it; 404 until its
+         *     session has started.
+         */
+        get: operations["presented_experiment_curves_api_v1_presentation_experiment_curves_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/experiment/quantities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Quantities
+         * @description What one experiment's latest session recorded, read on its host.
+         */
+        get: operations["presented_experiment_quantities_api_v1_presentation_experiment_quantities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -10113,6 +10155,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AcrossView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_curves_api_v1_presentation_experiment_curves_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+                /** @description A scalar quantity (its tag) whose curve to give (repeatable). */
+                quantity: string[];
+                /** @description The cursor of each quantity's curve shown, in the quantities' order (empty: none); only what changed since is given. */
+                cursor?: string[];
+                /** @description The first iteration shown. */
+                first_iteration?: number | null;
+                /** @description The last iteration shown. */
+                last_iteration?: number | null;
+                /** @description The most points a line is drawn with. */
+                max_points?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurvesUpdateView"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_quantities_api_v1_presentation_experiment_quantities_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuantityView"][];
                 };
             };
             /** @description an error, in the one shape */

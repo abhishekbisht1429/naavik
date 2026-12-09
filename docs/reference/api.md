@@ -142,7 +142,9 @@ field="last", best=None, last_n=None)` returns an `Across` (`lines`:
 tensor's or table's `shape`, `dtype`, `columns`, `view`);
 `provenance(selection)` gives a `SessionsProvenance`: `sessions`
 (`Provenance`: `campaign`, `mission_file`, `launch`, `experiment`, `job`,
-`recipe`) and `tree` (`ProvenanceNode`s). `Curves`, `CurvesUpdate` and
+`recipe`) and `tree` (`ProvenanceNode`s). A `RecordedSession(session_id, session_dir, group=None, scalars=None,
+store=None, host=None)` given with a `store` is read from that event store
+(a session on another host). `Curves`, `CurvesUpdate` and
 `Across` go to JSON and back (`as_json`, `from_json`). What cannot be
 presented raises `PresentationError`; launches that ran elsewhere without a
 copy here, `NotFetched` (`missing`: `MissingLaunch`es). The operators the

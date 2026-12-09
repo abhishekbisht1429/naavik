@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 
 from naavik.bridge.api.v1.comparisons import Compared
-from naavik.bridge.api.v1.routing import FromDomain, domain_route
+from naavik.bridge.api.v1.routing import FromDomain, Reading, domain_route
 from naavik.presentation import DEFAULT_POINTS
 
 router = APIRouter(tags=["presentation"])
@@ -229,3 +229,45 @@ def presented_across(
     from naavik.presentation import across
 
     return across(compared.selection(), quantity, x, field=field, best=best, last_n=compared.last_n)
+
+
+def _experiment_session(mission: str, experiment: str, reading: Reading):
+    """An experiment's latest session as `naavik.presentation` reads it: its
+    events where they are, on its host."""
+    from naavik.launcher.actions.experiments import experiment_events
+    from naavik.presentation import RecordedSession
+
+    found = experiment_events(mission, experiment, **reading.arguments)
+    return RecordedSession(experiment, found.session_dir, store=found.store, host=str(found.host))
+
+
+@domain_route(router, "/presentation/experiment/curves", list[CurvesUpdateView])
+def presented_experiment_curves(
+        mission: str = Query(..., description="The launch, by its ID."),
+        experiment: str = Query(..., description="The experiment, by its name."),
+        quantity: list[str] = Query(..., description="A scalar quantity (its tag) whose curve to give (repeatable)."),
+        cursor: list[str] = Query([], description="The cursor of each quantity's curve shown, in the quantities' "
+                                                  "order (empty: none); only what changed since is given."),
+        first_iteration: int | None = Query(None, description="The first iteration shown."),
+        last_iteration: int | None = Query(None, description="The last iteration shown."),
+        max_points: int = Query(DEFAULT_POINTS, description="The most points a line is drawn with."),
+        reading: Reading = Depends()):
+    """The curves of one experiment's latest session, read on its host: one
+    answer per quantity, as `/presentation/curves` gives it; 404 until its
+    session has started."""
+    from naavik.presentation import Budget, IterationRange, curves_update
+
+    session = _experiment_session(mission, experiment, reading)
+    cursors = cursor + [""] * (len(quantity) - len(cursor))
+    return [curves_update([session], each, since or None, iterations=IterationRange(first_iteration, last_iteration),
+                          budget=Budget(points=max_points)) for each, since in zip(quantity, cursors)]
+
+
+@domain_route(router, "/presentation/experiment/quantities", list[QuantityView])
+def presented_experiment_quantities(mission: str = Query(..., description="The launch, by its ID."),
+                                    experiment: str = Query(..., description="The experiment, by its name."),
+                                    reading: Reading = Depends()):
+    """What one experiment's latest session recorded, read on its host."""
+    from naavik.presentation import quantities
+
+    return quantities([_experiment_session(mission, experiment, reading)])

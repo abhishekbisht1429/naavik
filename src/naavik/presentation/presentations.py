@@ -115,6 +115,11 @@ class RecordedSession:
     #: events merged; with no place in a store to continue from, a change in
     #: them makes an update a reset.)
     scalars: Mapping[str, Sequence[Any]] | None = field(default=None, compare=False, repr=False)
+    #: Its event store, when that is not the file in `session_dir` here: the
+    #: store of a session on another host (`naavik.events`, read where it
+    #: is), with `host` naming where.
+    store: Any = field(default=None, compare=False, repr=False)
+    host: str | None = None
 
 
 @dataclass(frozen=True)

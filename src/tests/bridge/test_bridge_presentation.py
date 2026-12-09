@@ -123,3 +123,37 @@ def test_a_launch_from_elsewhere_without_a_copy_is_said_as_for_comparisons(api, 
     absent = api.get(URL, params={"mission": "sweep-2", "quantity": "acc"})
     assert (absent.status_code, absent.json()["code"]) == (409, "not_fetched")
     assert "`naavik fetch sweep-2`" in absent.json()["message"]
+
+
+from tests.bridge.test_bridge_operations import on_a_cluster  # noqa: F401,E402 (fixture)
+from tests.hpc.fake_cluster import fake_cluster  # noqa: F401,E402 (fixture)
+
+
+def test_an_experiments_curves_are_read_on_its_host(on_a_cluster, api):  # noqa: F811
+    mission = on_a_cluster.name
+    task = sorted(path.parent for path in on_a_cluster.glob("tasks/*/*/*/config.yaml"))[0]
+    experiment = task.relative_to(on_a_cluster / "tasks").as_posix()
+    session_dir = sorted((task / "sessions").glob("session_*"))[-1]              # its latest session
+    with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:
+        for iteration in (1, 2, 3):
+            writer.emit(SessionMetrics(iteration=iteration, loss=4.0 - iteration, values={"acc": iteration / 10}))
+    asked = {"mission": mission, "experiment": experiment}
+    url = "/api/v1/presentation/experiment/curves"
+
+    found = api.get("/api/v1/presentation/experiment/quantities", params=asked)
+    assert found.status_code == 200, found.text
+    assert [(quantity["name"], quantity["recordings"]) for quantity in found.json()] == [
+        ("acc", 3), ("optimizer/last_loss", 3)]
+    loss, acc = api.get(url, params={**asked, "quantity": ["optimizer/last_loss", "acc"]}).json()
+    assert loss["reset"] and [bucket["mean"] for bucket in loss["curves"]["lines"][0]["buckets"]] == [3.0, 2.0, 1.0]
+    assert loss["curves"]["lines"][0]["session_id"] == experiment and loss["curves"]["bands"] == []
+
+    with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:   # it trains on
+        writer.emit(SessionMetrics(iteration=4, loss=0.5, values={"acc": 0.9}))
+    loss_update, acc_anew = api.get(url, params={**asked, "quantity": ["optimizer/last_loss", "acc"],
+                                                 "cursor": [loss["cursor"]]}).json()
+    assert not loss_update["reset"]
+    assert [bucket["start"] for bucket in loss_update["lines"][0]["buckets"]] == [4]
+    assert acc_anew["reset"] and len(acc_anew["curves"]["lines"][0]["buckets"]) == 4       # no cursor given for it
+    missing = api.get(url, params={"mission": mission, "experiment": "no/such/000", "quantity": "acc"})
+    assert (missing.status_code, missing.json()["code"]) == (404, "not_found")

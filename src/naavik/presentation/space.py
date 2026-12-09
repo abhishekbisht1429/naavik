@@ -9,7 +9,6 @@ tensor and table, by name.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -17,7 +16,7 @@ from dataclasses import dataclass
 from naavik.presentation import selecting
 from naavik.presentation.building import sessions_of
 from naavik.presentation.presentations import RecordedSession, Selection
-from naavik.presentation.reading import recorded_scalars
+from naavik.presentation.reading import recorded_scalars, session_key
 
 #: The levels of provenance, outermost first.
 LEVELS = ("campaign", "mission", "launch", "job", "recipe", "experiment", "session")
@@ -133,8 +132,10 @@ def quantities(sessions: Selection | Sequence[RecordedSession]) -> list[Quantity
         entry["first"], entry["last"] = min(entry["first"], min(iterations)), max(entry["last"], max(iterations))
 
     with ExitStack() as held:
-        for session in sorted({os.path.abspath(session.session_dir) for session in sessions_of(sessions)}):
-            recorded = held.enter_context(recorded_scalars(session))
+        for session in sorted({session_key(session.session_dir, session.host): session
+                               for session in sessions_of(sessions)}.items()):
+            recorded = held.enter_context(recorded_scalars(session[1].session_dir, store=session[1].store,
+                                                           host=session[1].host))
             for name, series in recorded.series.items():
                 add(name, "scalar", series.iterations, {})
             for name, saved in recorded.saved.items():

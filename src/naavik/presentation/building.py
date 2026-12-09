@@ -28,7 +28,6 @@ import binascii
 import hashlib
 import json
 import math
-import os
 from collections.abc import Sequence
 from contextlib import ExitStack
 from dataclasses import replace
@@ -40,7 +39,7 @@ from naavik.presentation import selecting
 from naavik.presentation.presentations import (Across, AcrossLine, AcrossPoint, Band, BandBucket, Budget, Curves,
                                                CurvesUpdate, IterationRange, Line, LineBucket,
                                                PresentationError, RecordedSession, Selection)
-from naavik.presentation.reading import RecordedScalars, recorded_scalars
+from naavik.presentation.reading import RecordedScalars, recorded_scalars, session_key
 from naavik.presentation.series import Series, bucket_start
 
 
@@ -153,15 +152,16 @@ def _presented(sessions: list[RecordedSession], quantity: str, iterations: Itera
     if not isinstance(quantity, str) or not quantity:
         raise PresentationError("name the quantity whose curves to give")
     for what, named in (("session", [session.session_id for session in sessions]),
-                        ("session directory", [os.path.abspath(session.session_dir) for session in sessions])):
+                        ("session directory", [session_key(session.session_dir, session.host) for session in sessions])):
         twice = sorted({name for name in named if named.count(name) > 1})
         if twice:
             raise PresentationError(f"the same {what} is given twice: {', '.join(twice)}")
     first, last = iterations.first, iterations.last
 
     with ExitStack() as held:       # every session read to its end, none changing while the curves are made
-        recorded = {session.session_id: _given(session, quantity, held.enter_context(recorded_scalars(session.session_dir)))
-                    for session in sorted(sessions, key=lambda each: os.path.abspath(each.session_dir))}
+        recorded = {session.session_id: _given(session, quantity, held.enter_context(
+                        recorded_scalars(session.session_dir, store=session.store, host=session.host)))
+                    for session in sorted(sessions, key=lambda each: session_key(each.session_dir, each.host))}
         series = {session_id: scalars.series.get(quantity) for session_id, scalars in recorded.items()}
         width = _bucket_width([each for each in series.values() if each is not None], first, last, budget)
         read_to = [[session.session_id, recorded[session.session_id].identity, recorded[session.session_id].position]

@@ -7017,6 +7017,203 @@
           }
         }
       }
+    },
+    "/api/v1/presentation/experiment/curves": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Curves",
+        "description": "The curves of one experiment's latest session, read on its host: one\nanswer per quantity, as `/presentation/curves` gives it; 404 until its\nsession has started.",
+        "operationId": "presented_experiment_curves_api_v1_presentation_experiment_curves_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A scalar quantity (its tag) whose curve to give (repeatable).",
+              "title": "Quantity"
+            },
+            "description": "A scalar quantity (its tag) whose curve to give (repeatable)."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The cursor of each quantity's curve shown, in the quantities' order (empty: none); only what changed since is given.",
+              "default": [],
+              "title": "Cursor"
+            },
+            "description": "The cursor of each quantity's curve shown, in the quantities' order (empty: none); only what changed since is given."
+          },
+          {
+            "name": "first_iteration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first iteration shown.",
+              "title": "First Iteration"
+            },
+            "description": "The first iteration shown."
+          },
+          {
+            "name": "last_iteration",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The last iteration shown.",
+              "title": "Last Iteration"
+            },
+            "description": "The last iteration shown."
+          },
+          {
+            "name": "max_points",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "The most points a line is drawn with.",
+              "default": 2000,
+              "title": "Max Points"
+            },
+            "description": "The most points a line is drawn with."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CurvesUpdateView"
+                  },
+                  "title": "Response Presented Experiment Curves Api V1 Presentation Experiment Curves Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/experiment/quantities": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Quantities",
+        "description": "What one experiment's latest session recorded, read on its host.",
+        "operationId": "presented_experiment_quantities_api_v1_presentation_experiment_quantities_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/QuantityView"
+                  },
+                  "title": "Response Presented Experiment Quantities Api V1 Presentation Experiment Quantities Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

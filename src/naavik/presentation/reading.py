@@ -94,17 +94,20 @@ _remembering = threading.Lock()
 
 
 @contextmanager
-def recorded_scalars(session_dir: str | os.PathLike) -> Iterator[RecordedScalars]:
+def recorded_scalars(session_dir: str | os.PathLike, *, store=None, host: str | None = None
+                     ) -> Iterator[RecordedScalars]:
     """What the session in `session_dir` recorded, read up to the end of its
-    events. Inside the `with`, no other reader changes it."""
-    key = os.path.abspath(session_dir)
+    events: the file there, or `store` when its events are elsewhere (on
+    `host`, where `session_dir` is). Inside the `with`, no other reader
+    changes it."""
+    key = session_key(session_dir, host)
     with _remembering:
         session = _remembered.get(key)
         if session is None:
             session = _remembered[key] = _Session()
         _remembered.move_to_end(key)
     with session.lock:
-        _read_on(session, key)
+        _read_on(session, session_dir, store)
         yield RecordedScalars(identity=session.cursor.identity, position=session.cursor.seq,
                               series=session.series, saved=session.saved,
                               problems=tuple(session.problems))
@@ -115,11 +118,18 @@ def recorded_scalars(session_dir: str | os.PathLike) -> Iterator[RecordedScalars
             held -= forgotten.values
 
 
-def _read_on(session: _Session, session_dir: str) -> None:
+def session_key(session_dir: str | os.PathLike, host: str | None) -> str:
+    """What tells a session from every other: its directory, and its host
+    when it is not this machine."""
+    return os.path.abspath(session_dir) if host is None else f"{host}:{os.fspath(session_dir)}"
+
+
+def _read_on(session: _Session, session_dir, store) -> None:
     warnings: list[str] = []
-    # A warning starts with the store's file; said here by its name in the session.
-    store = session_event_store(session_dir, on_warning=lambda message: warnings.append(
-        f"{SESSION_EVENTS_FILE}: {message.split(': ', 1)[-1]}"))
+    if store is None:
+        # A warning starts with the store's file; said here by its name in the session.
+        store = session_event_store(session_dir, on_warning=lambda message: warnings.append(
+            f"{SESSION_EVENTS_FILE}: {message.split(': ', 1)[-1]}"))
     while True:
         result = store.read(session.cursor, _BATCH, types=(METRICS_EVENT, DATA_SAVED_EVENT))
         if result.reset or (session.cursor is not None and result.cursor.identity != session.cursor.identity):
@@ -164,4 +174,5 @@ def _saved(session: _Session, event) -> None:
     saved.files[iteration] = said.path
 
 
-__all__ = ["DATA_SAVED_EVENT", "REMEMBERED_VALUES", "RecordedScalars", "SavedData", "recorded_scalars"]
+__all__ = ["DATA_SAVED_EVENT", "REMEMBERED_VALUES", "RecordedScalars", "SavedData", "recorded_scalars",
+           "session_key"]
