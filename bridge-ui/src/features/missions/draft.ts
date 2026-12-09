@@ -252,6 +252,75 @@ export function engineOptionsOf(mission: Mission): string[] {
   return isRecord(base) && Array.isArray(base.engine_options) ? base.engine_options.map(String) : [];
 }
 
+/** One engine option's value as `base.engine_options` gives it (`--option=value` or
+ * `--option value`); "" when it is not given. */
+export function engineOptionOf(mission: Mission, option: string): string {
+  for (const entry of engineOptionsOf(mission)) {
+    const [name, ...value] = entry.trim().split(/[=\s]+/);
+    if (name === option) return value.join(" ");
+  }
+  return "";
+}
+
+/** `base.engine_options` with `option` set to `value` ("": left out), the others as they were. */
+export function withEngineOption(mission: Mission, option: string, value: string): Mission {
+  const others = engineOptionsOf(mission).filter((entry) => entry.trim().split(/[=\s]+/)[0] !== option);
+  const options = value === "" ? others : [...others, `${option}=${value}`];
+  return withBaseKey(mission, "engine_options", options.length ? options : undefined);
+}
+
+/** A mapping section of the mission (`code`, `python_packages`, ...); empty when it sets none. */
+export function sectionOf(mission: Mission, section: string): Record<string, unknown> {
+  const found = mission[section];
+  return isRecord(found) ? found : {};
+}
+
+/** `section` with `key` set to `value` (undefined: left out; the section too, once it is empty). */
+export function withSectionKey(mission: Mission, section: string, key: string, value: unknown): Mission {
+  const changed = withMissionKey(sectionOf(mission, section), key, value);
+  return withMissionKey(mission, section, Object.keys(changed).length ? changed : undefined);
+}
+
+/** `code_to_run` as its parts: which code runs (null: as the project file says), the commit's ref,
+ * how a commit reaches the host and the URL a clone is made from, and the working tree's
+ * untracked limit. */
+export interface CodeToRun {
+  runs: "commit" | "working_tree" | null;
+  ref: string;
+  transfer: "git_bundle" | "git_clone" | null;
+  url: string;
+  untrackedLimit: string;
+}
+
+export function codeToRunOf(mission: Mission): CodeToRun {
+  const found = sectionOf(mission, "code_to_run");
+  const commit = isRecord(found.commit) ? found.commit : null;
+  const tree = isRecord(found.working_tree) ? found.working_tree : null;
+  const transfer = commit?.transfer;
+  const clone = isRecord(transfer) && isRecord(transfer.git_clone) ? transfer.git_clone : null;
+  return {
+    runs: commit ? "commit" : tree ? "working_tree" : null,
+    ref: typeof commit?.ref === "string" ? commit.ref : "",
+    transfer: clone ? "git_clone" : transfer === "git_bundle" ? "git_bundle" : null,
+    url: typeof clone?.url === "string" ? clone.url : "",
+    untrackedLimit: tree?.untracked_limit === undefined ? "" : String(tree.untracked_limit),
+  };
+}
+
+/** `code_to_run` written from its parts (only what is given). */
+export function withCodeToRun(mission: Mission, code: CodeToRun): Mission {
+  if (code.runs === null) return withMissionKey(mission, "code_to_run", undefined);
+  if (code.runs === "working_tree") {
+    return withMissionKey(mission, "code_to_run",
+      { working_tree: code.untrackedLimit ? { untracked_limit: code.untrackedLimit } : {} });
+  }
+  const commit: Record<string, unknown> = {};
+  if (code.ref) commit.ref = code.ref;
+  if (code.transfer === "git_bundle") commit.transfer = "git_bundle";
+  if (code.transfer === "git_clone") commit.transfer = { git_clone: { url: code.url } };
+  return withMissionKey(mission, "code_to_run", { commit });
+}
+
 /** A new job, named `job` (or the next free name), each experiment given a GPU. */
 export function withJobAdded(mission: Mission): Mission {
   const name = freeName(jobsOf(mission).map(([found]) => found), "job");

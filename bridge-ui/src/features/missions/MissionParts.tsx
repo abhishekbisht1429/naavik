@@ -1,17 +1,25 @@
 /** The builder's forms for the whole mission, beside its jobs' recipes:
  * its name and note, a job's name, resources and limits, the sessions a
- * recipe runs, and (Advanced) the engine options and the sections said as
- * YAML (`code`, `code_transfer`, ...). Each changes the draft through
- * `draft`'s pure functions; what is wrong with it is preview's to say. */
+ * recipe runs, and (Advanced) what the project file would otherwise say:
+ * the code to run, how experiments find naavik and your code, the Python
+ * packages, the engine options and the data sources. Each changes the
+ * draft through `draft`'s pure functions; what is wrong with it is
+ * preview's to say. */
 
-import { Accordion, ActionIcon, Code, Group, MultiSelect, Stack, Text, TextInput, Textarea, Tooltip } from "@mantine/core";
+import {
+  Accordion, ActionIcon, Fieldset, Group, MultiSelect, NumberInput, Select, Stack, TagsInput, Text, TextInput,
+  Textarea, Tooltip,
+} from "@mantine/core";
 import { lazy, Suspense, useState } from "react";
 import { parse, stringify } from "yaml";
 
 import { useDomain } from "../../api/hooks";
 import { AmountInput, CountInput, MEMORY_UNITS, WalltimeInput } from "../../ui/DurationInputs";
+import { CODE, ENGINE_LABELS, engineError } from "../sessions/LaunchSession";
 import {
-  engineOptionsOf,
+  type CodeToRun,
+  codeToRunOf,
+  engineOptionOf,
   type Job,
   type Mission,
   type Recipe,
@@ -19,21 +27,21 @@ import {
   recipeSessionsOf,
   valueOf,
   valueText,
-  withBaseKey,
   withJobKey,
   withJobRemoved,
   withJobRenamed,
   withMissionKey,
   withPerExperiment,
   withRecipeSessions,
+  sectionOf,
+  withCodeToRun,
+  withEngineOption,
+  withSectionKey,
 } from "./draft";
 
 const YamlEditor = lazy(() => import("../../ui/YamlEditor"));
 
 export type Change = (change: (mission: Mission) => Mission) => void;
-
-/** The sections said as YAML, in the Advanced part. */
-const YAML_SECTIONS = ["code", "code_transfer", "python_packages", "data_sources"] as const;
 
 export function MissionFields({ mission, change }: { mission: Mission; change: Change }) {
   return (
@@ -249,22 +257,11 @@ function YamlSection({ mission, section, change }: { mission: Mission; section: 
   );
 }
 
-export function SavedCodeSettings({ mission, change }: { mission: Mission; change: Change }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>Saved code to run</summary>
-      <Stack gap="xs" mt="xs">
-        <Text size="sm" c="dimmed">
-          Save mission writes <Code>code_to_run</Code> to this config. Leave it blank to use the project setting or default.
-        </Text>
-        {open && <YamlSection mission={mission} section="code_to_run" change={change} />}
-      </Stack>
-    </details>
-  );
-}
+/** Where a blank field's value comes from. */
+const AS_PROJECT = "as the project file says";
 
-/** What most missions leave as their project file says. */
+/** What most missions leave as their project file says, each part in words; a blank field takes
+ * the project file's value (else naavik's default). */
 export function AdvancedFields({ mission, change }: { mission: Mission; change: Change }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
@@ -273,10 +270,12 @@ export function AdvancedFields({ mission, change }: { mission: Mission; change: 
         <Accordion.Control>Advanced</Accordion.Control>
         <Accordion.Panel>
           {open === "advanced" && (
-            <Stack gap="sm">
+            <Stack gap="md">
+              <Text size="xs" c="dimmed">Left blank, each takes what the project file says, else naavik's default.</Text>
               <TextInput
                 size="xs"
                 label="Project file"
+                description="where the blank settings below come from"
                 placeholder="none"
                 defaultValue={typeof mission.project_file === "string" ? mission.project_file : ""}
                 onChange={(event) => {
@@ -284,29 +283,233 @@ export function AdvancedFields({ mission, change }: { mission: Mission; change: 
                   change((current) => withMissionKey(current, "project_file", text === "" ? undefined : text));
                 }}
               />
-              <Textarea
-                size="xs"
-                label="Engine options"
-                description="one per line, passed to every experiment (--heartbeat-timeout=600, ...)"
-                rows={2}
-                defaultValue={engineOptionsOf(mission).join("\n")}
-                onChange={(event) => {
-                  const options = event.currentTarget.value.split("\n").map((line) => line.trim()).filter(Boolean);
-                  change((current) => withBaseKey(current, "engine_options", options.length ? options : undefined));
-                }}
-              />
-              {YAML_SECTIONS.map((section) => (
-                <Stack key={section} gap={2}>
-                  <Text size="xs" fw={600} ff="monospace">
-                    {section}
+              <CodeToRunFields mission={mission} change={change} />
+              <CodeFields mission={mission} change={change} />
+              <PythonPackagesFields mission={mission} change={change} />
+              <EngineOptionFields mission={mission} change={change} />
+              <Fieldset legend="Data sources" variant="unstyled">
+                <Text size="xs" c="dimmed" mb={4}>
+                  Config values that are datasets: each names where in the experiments' configs it goes, and
+                  how its data reaches the host (copied from here, already there, or prepared there).
+                </Text>
+                <YamlSection mission={mission} section="data_sources" change={change} />
+              </Fieldset>
+              {mission.code_transfer !== undefined && (
+                <Stack gap={2}>
+                  <Text size="xs" c="yellow.8">
+                    code_transfer is an earlier name: Code to run says how a commit reaches the host. Clear it here.
                   </Text>
-                  <YamlSection mission={mission} section={section} change={change} />
+                  <YamlSection mission={mission} section="code_transfer" change={change} />
                 </Stack>
-              ))}
+              )}
             </Stack>
           )}
         </Accordion.Panel>
       </Accordion.Item>
     </Accordion>
+  );
+}
+
+const TRANSFERS = [
+  { value: "git_bundle", label: "a Git bundle (no Git credentials needed on the host)" },
+  { value: "git_clone", label: "a clone the host makes from a URL" },
+];
+
+/** `code_to_run`: which code runs, as a launch is asked it, and how a commit reaches the host. */
+function CodeToRunFields({ mission, change }: { mission: Mission; change: Change }) {
+  const code = codeToRunOf(mission);
+  const set = (parts: Partial<CodeToRun>) => change((current) => withCodeToRun(current, { ...codeToRunOf(current), ...parts }));
+  return (
+    <Fieldset legend="Code to run" variant="unstyled">
+      <Stack gap="xs">
+        <Select
+          size="xs"
+          label="Code"
+          description="what runs on the host"
+          placeholder={`${AS_PROJECT}, else ${CODE.commit}`}
+          clearable
+          data={Object.entries(CODE).map(([value, label]) => ({ value, label }))}
+          value={code.runs}
+          onChange={(value) => set({ runs: value as CodeToRun["runs"] })}
+        />
+        {code.runs === "commit" && (
+          <>
+            <TextInput
+              size="xs"
+              label="Commit"
+              description="a branch, tag or commit, resolved here; the working tree must be clean"
+              placeholder="HEAD"
+              defaultValue={code.ref}
+              onChange={(event) => {
+                const ref = event.currentTarget.value.trim();
+                set({ ref });
+              }}
+            />
+            <Select
+              size="xs"
+              label="It reaches the host as"
+              placeholder="a Git bundle (the default)"
+              clearable
+              data={TRANSFERS}
+              value={code.transfer}
+              onChange={(value) => set({ transfer: value as CodeToRun["transfer"] })}
+            />
+            {code.transfer === "git_clone" && (
+              <TextInput
+                size="xs"
+                label="Clone URL"
+                withAsterisk
+                description="the host clones it itself, so it needs access to it"
+                defaultValue={code.url}
+                onChange={(event) => {
+                  const url = event.currentTarget.value.trim();
+                  set({ url });
+                }}
+              />
+            )}
+          </>
+        )}
+        {code.runs === "working_tree" && (
+          <TextInput
+            size="xs"
+            label="Untracked files up to"
+            description="the working tree is made into a commit on HEAD; with more untracked bytes than this the launch is refused, naming the largest"
+            placeholder="50M"
+            defaultValue={code.untrackedLimit}
+            onChange={(event) => {
+              const untrackedLimit = event.currentTarget.value.trim();
+              set({ untrackedLimit });
+            }}
+          />
+        )}
+        <OtherKeys mission={mission} section="code_to_run" shown={["commit", "working_tree"]} change={change} />
+      </Stack>
+    </Fieldset>
+  );
+}
+
+const FRAMEWORK_FROM = [
+  { value: "installed", label: "installed in the host's Python environment" },
+  { value: "this_repository", label: "this repository (it is naavik)" },
+];
+
+/** `code`: how experiments find naavik and your code. */
+function CodeFields({ mission, change }: { mission: Mission; change: Change }) {
+  const code = sectionOf(mission, "code");
+  const set = (key: string, value: unknown) => change((current) => withSectionKey(current, "code", key, value));
+  const paths = Array.isArray(code.python_paths) ? code.python_paths.map(String) : [];
+  return (
+    <Fieldset legend="naavik and your code" variant="unstyled">
+      <Stack gap="xs">
+        <Select
+          size="xs"
+          label="naavik comes from"
+          description="installed: a managed environment pins it in its requirements file; an existing one has it already"
+          placeholder={AS_PROJECT}
+          clearable
+          data={FRAMEWORK_FROM}
+          value={typeof code.framework_from === "string" ? code.framework_from : null}
+          onChange={(value) => set("framework_from", value ?? undefined)}
+        />
+        <TagsInput
+          size="xs"
+          label="Your code's folders"
+          description="put on PYTHONPATH for the experiments (your code is never pip-installed), e.g. . or src"
+          placeholder={paths.length ? undefined : AS_PROJECT}
+          value={paths}
+          onChange={(value) => set("python_paths", value.length ? value : undefined)}
+        />
+        <OtherKeys mission={mission} section="code" shown={["framework_from", "python_paths"]} change={change} />
+      </Stack>
+    </Fieldset>
+  );
+}
+
+/** `python_packages`: what a host that builds its environment installs. */
+function PythonPackagesFields({ mission, change }: { mission: Mission; change: Change }) {
+  const packages = sectionOf(mission, "python_packages");
+  const set = (key: string, value: unknown) => change((current) => withSectionKey(current, "python_packages", key, value));
+  const text = (key: string) => (packages[key] === undefined ? "" : String(packages[key]));
+  const conda = Array.isArray(packages.conda_packages) ? packages.conda_packages.map(String) : [];
+  return (
+    <Fieldset legend="Python packages" variant="unstyled">
+      <Stack gap="xs">
+        <Text size="xs" c="dimmed">What a host that builds its environment (venv or conda) installs; an existing environment is only checked against it.</Text>
+        <Group grow align="start">
+          <TextInput
+            size="xs"
+            label="Requirements file"
+            description="fully pinned, in the repository (naavik update-requirements makes it)"
+            placeholder={AS_PROJECT}
+            defaultValue={text("requirements_file")}
+            onChange={(event) => {
+              const value = event.currentTarget.value.trim();
+              set("requirements_file", value || undefined);
+            }}
+          />
+          <TextInput
+            size="xs"
+            label="Python version"
+            description="X.Y or X.Y.Z, given with the requirements file"
+            placeholder={AS_PROJECT}
+            defaultValue={text("python_version")}
+            onChange={(event) => {
+              const value = event.currentTarget.value.trim();
+              set("python_version", value || undefined);
+            }}
+          />
+        </Group>
+        <TagsInput
+          size="xs"
+          label="Conda packages"
+          description="for a host with a conda environment, e.g. cudatoolkit=11.8"
+          placeholder={conda.length ? undefined : "none"}
+          value={conda}
+          onChange={(value) => set("conda_packages", value.length ? value : undefined)}
+        />
+        <OtherKeys mission={mission} section="python_packages" shown={["requirements_file", "python_version", "conda_packages"]}
+          change={change} />
+      </Stack>
+    </Fieldset>
+  );
+}
+
+/** `base.engine_options`: each option the engine takes, as the launch dialog asks it. */
+function EngineOptionFields({ mission, change }: { mission: Mission; change: Change }) {
+  return (
+    <Fieldset legend="Engine options" variant="unstyled">
+      <Text size="xs" c="dimmed" mb={4}>Passed to every experiment; blank: the engine's default.</Text>
+      <Group grow align="start">
+        {Object.entries(ENGINE_LABELS).map(([option, label]) => {
+          const value = engineOptionOf(mission, option);
+          return (
+            <NumberInput
+              key={option}
+              size="xs"
+              label={label}
+              description="seconds"
+              placeholder="engine default"
+              clampBehavior="none"
+              value={value}
+              error={engineError(option, value)}
+              onChange={(next) => change((current) => withEngineOption(current, option, String(next)))}
+            />
+          );
+        })}
+      </Group>
+    </Fieldset>
+  );
+}
+
+/** What a section sets beyond the fields shown (an earlier name, say): the section as YAML, so
+ * nothing in the file is hidden. */
+function OtherKeys({ mission, section, shown, change }: { mission: Mission; section: string; shown: string[]; change: Change }) {
+  const others = Object.keys(sectionOf(mission, section)).filter((key) => !shown.includes(key));
+  if (!others.length) return null;
+  return (
+    <Stack gap={2}>
+      <Text size="xs" c="yellow.8">{section} also sets {others.join(", ")}, which these fields do not show:</Text>
+      <YamlSection mission={mission} section={section} change={change} />
+    </Stack>
   );
 }

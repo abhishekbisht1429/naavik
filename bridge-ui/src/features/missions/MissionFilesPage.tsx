@@ -25,7 +25,7 @@ import { plural } from "./describe";
 import { HostChoice, useLaunchChoices } from "./LaunchChoices";
 import { LaunchesInShort, useLaunchedFiles } from "./launchedFiles";
 import { MissionCard } from "./MissionCard";
-import { AdvancedFields, JobFields, MissionFields, RecipeSessions, ResourceFields, SavedCodeSettings } from "./MissionParts";
+import { AdvancedFields, JobFields, MissionFields, RecipeSessions, ResourceFields } from "./MissionParts";
 import {
   addressKey,
   addressLabel,
@@ -65,7 +65,7 @@ type Experiment = Model<"PreviewedExperiment">;
 type Change = (change: (mission: Mission) => Mission) => void;
 
 /** The keys of the Advanced part, whose problems are shown under it. */
-const YAML_PROBLEM_KEYS = ["project_file", "base", "code", "code_transfer", "python_packages", "data_sources"];
+const YAML_PROBLEM_KEYS = ["project_file", "base", "code_to_run", "code", "code_transfer", "python_packages", "data_sources"];
 
 export function Problems({ problems }: { problems: Problem[] }) {
   return problems.map((problem) => (
@@ -430,8 +430,6 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
       {jobsOf(mission).map(([name]) => (
         <JobForm key={name} name={name} mission={mission} slurm={slurm} places={places} problems={problems} change={change} />
       ))}
-      <SavedCodeSettings mission={mission} change={change} />
-      <Problems problems={problemsAt(problems, ["code_to_run"], true)} />
       <AdvancedFields mission={mission} change={change} />
       <Problems problems={YAML_PROBLEM_KEYS.flatMap((key) => problemsAt(problems, [key], true))} />
       <Group justify="flex-end" aria-label="Mission form actions">

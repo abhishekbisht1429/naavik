@@ -317,9 +317,17 @@ Then, as forms:
   the mission file needs it (`{component, path}` inside a component listed
   in a group); a value is typed as JSON (`2`, `0.1`, `[1, 2]`), a plain word
   as a string (`relu`), and a vary row's values separated by commas.
-- under **Advanced**: the project file, `base.engine_options` (one a line),
-  and `code`, `code_to_run`, `python_packages` and `data_sources`, each
-  written as YAML (said when it does not read as YAML yet).
+- under **Advanced**, what the project file would otherwise say, each left
+  blank to take the project file's value (else naavik's default): the project
+  file itself; **Code to run** (`code_to_run`), asked as a launch asks it --
+  the commit (which one, and whether it reaches the host as a Git bundle or
+  a clone the host makes from a URL) or the working tree as a snapshot (with
+  its untracked-files limit); **naavik and your code** (`code`): where
+  naavik comes from and your folders on `PYTHONPATH`; **Python packages**:
+  the requirements file, Python version and conda packages; **Engine
+  options**, one field each; and **Data sources**, written as YAML (said
+  when it does not read as YAML yet). A key a section's fields do not show
+  (an earlier name, say) is shown with that section as YAML.
 
 As typing settles, its **Preview** shows the experiments the mission would
 make (**Experiments preview**) on the **Preview host** and every problem, each on the row it is about (an

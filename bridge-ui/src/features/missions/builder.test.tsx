@@ -6,8 +6,7 @@
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { EditorView } from "codemirror";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 
 import { bridgeClient } from "../../api/client";
@@ -165,24 +164,49 @@ test("optional recipe edits stay available after closing and reopening their sec
   expect((recipe.getByLabelText("Override 1 of recipe 1 in run: value") as HTMLInputElement).value).toBe("17");
 });
 
-test("Advanced: engine options, and a section as YAML, refused until it reads, its problems shown", async () => {
+test("Advanced: each part asked in words and written into the mission, its problems shown", async () => {
   const { sent } = renderAt(`/mission-files/new?from=${BASE}`, repository);
   fireEvent.click(await screen.findByRole("button", { name: "Advanced" }));
-  const options = await screen.findByLabelText(/^Engine options/);
-  fireEvent.change(options, { target: { value: "--heartbeat-timeout=600\n\n" } });      // one per line
-  await waitFor(() => expect((previews(sent).at(-1)?.base as Record<string, unknown>)?.engine_options).toEqual(["--heartbeat-timeout=600"]));
-  const code = await screen.findByLabelText("code as YAML", {}, { timeout: 4000 });
-  const editor = EditorView.findFromDOM(code.closest(".cm-editor") as HTMLElement)!;
-  const type = (text: string) =>
-    act(() => editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text }, userEvent: "input" }));
-  type("framework_from: [installed");
-  expect(await screen.findByText(/^not YAML yet/)).toBeTruthy();
-  type("framework_from: installed\n");
-  await waitFor(() => expect(previews(sent).at(-1)?.code).toEqual({ framework_from: "installed" }));
-  expect(screen.queryByText(/^not YAML yet/)).toBeNull();
+  const last = () => previews(sent).at(-1) ?? {};
+  const part = async (legend: string) => within(await screen.findByRole("group", { name: legend }));
+  const pick = async (legend: string, label: RegExp, option: string) => {
+    fireEvent.click((await part(legend)).getByLabelText(label));
+    fireEvent.click(await screen.findByRole("option", { name: option, hidden: true }));
+  };
+
+  // The engine options, one field each, as the launch dialog asks them.
+  fireEvent.change((await part("Engine options")).getByLabelText(/^Heartbeat timeout/), { target: { value: "600" } });
+  await waitFor(() => expect((last().base as Record<string, unknown>)?.engine_options).toEqual(["--heartbeat-timeout=600"]));
+
+  // The code to run: the working tree, then a commit cloned from a URL.
+  await pick("Code to run", /^Code$/, "the working tree, as a snapshot");
+  fireEvent.change((await part("Code to run")).getByLabelText(/^Untracked files up to/), { target: { value: "100M" } });
+  await waitFor(() => expect(last().code_to_run).toEqual({ working_tree: { untracked_limit: "100M" } }));
+  await pick("Code to run", /^Code$/, "the commit");
+  await pick("Code to run", /^It reaches the host as/, "a clone the host makes from a URL");
+  fireEvent.change((await part("Code to run")).getByLabelText(/^Clone URL/), { target: { value: "https://example.org/repo.git" } });
+  await waitFor(() => expect(last().code_to_run).toEqual({ commit: { transfer: { git_clone: { url: "https://example.org/repo.git" } } } }));
+
+  // How experiments find naavik and your code; a problem with it is shown under the section.
+  await pick("naavik and your code", /^naavik comes from/, "installed in the host's Python environment");
+  await waitFor(() => expect(last().code).toEqual({ framework_from: "installed" }));
   expect(await screen.findByText("code.framework_from is required")).toBeTruthy();
-  type("");
-  await waitFor(() => expect(previews(sent).at(-1)).not.toHaveProperty("code"));
+
+  // The Python packages, each key its own field; cleared, the section is left out.
+  const requirements = (await part("Python packages")).getByLabelText(/^Requirements file/);
+  fireEvent.change(requirements, { target: { value: "requirements/hpc.txt" } });
+  await waitFor(() => expect(last().python_packages).toEqual({ requirements_file: "requirements/hpc.txt" }));
+  fireEvent.change(requirements, { target: { value: "" } });
+  await waitFor(() => expect(last()).not.toHaveProperty("python_packages"));
+}, 15_000);
+
+test("Advanced: a key its fields do not show (an earlier name) is shown as YAML, not hidden", async () => {
+  const draft = { ...DRAFT, code: { framework: "dependency", paths: ["."] } };
+  renderAt(`/mission-files/new?from=${BASE}`, (url, sent) =>
+    url.pathname === `/api/v1/mission-draft/${BASE}` ? json(draft) : repository(url, sent));
+  fireEvent.click(await screen.findByRole("button", { name: "Advanced" }));
+  expect(await screen.findByText("code also sets framework, paths, which these fields do not show:")).toBeTruthy();
+  expect(await screen.findByLabelText("code as YAML", {}, { timeout: 4000 })).toBeTruthy();
 });
 
 test("New mission starts the builder from a campaign's session picked by name", async () => {

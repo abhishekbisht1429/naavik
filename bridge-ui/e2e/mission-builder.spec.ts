@@ -45,8 +45,9 @@ test("a mission file is built from a session file, previewed and saved", async (
   // Its being uncommitted keeps only a launch from it, which the mission page offers.
   await expect(page.getByText("missions/base.yaml is not committed", { exact: false })).toHaveCount(0);
 
-  await page.getByText("Saved code to run", { exact: true }).click();
-  await page.getByRole("textbox", { name: "code_to_run as YAML" }).fill("commit: {}");
+  await page.getByRole("button", { name: "Advanced" }).click();
+  await page.getByRole("group", { name: "Code to run" }).getByLabel("Code", { exact: true }).click();
+  await page.getByRole("option", { name: "the commit" }).click();
   await page.getByRole("button", { name: "Save mission" }).click();
   const where = page.getByLabel("Where it is launched");
   await expect(where.getByRole("link", { name: "its mission page" })).toHaveAttribute("href", "/missions/missions/base.yaml");
