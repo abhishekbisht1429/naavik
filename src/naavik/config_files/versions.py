@@ -292,6 +292,15 @@ def restore(root: str | os.PathLike, kind: str, version: str, *, files: Sequence
                                restores=restored.id)
 
 
+def tidy(root: str | os.PathLike) -> None:
+    """Tidy every history of the checkout at `root` (Git's packing, which
+    never runs on its own while saving); run away from any save's path."""
+    for kind in KINDS:
+        tree = tree_of(root, kind)
+        with _history_of(tree, "The history cannot be tidied"):
+            tree.tidy()
+
+
 __all__ = ["ChangedSince", "History", "HistoryUnavailable", "KINDS", "MISSION_FILES", "NothingToUndoOrRedo",
            "REDO", "RESTORE", "SESSION_CONFIGS", "UNDO", "UndoState", "difference", "history", "recording",
-           "redo", "restore", "tree_of", "undo", "undo_state"]
+           "redo", "restore", "tidy", "tree_of", "undo", "undo_state"]

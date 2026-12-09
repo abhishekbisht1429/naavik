@@ -189,8 +189,10 @@ def test_an_edit_saved_as_a_new_session_file_keeps_the_base_comments(repository,
     saved = api.post("/api/v1/configs", json=body)
     assert saved.status_code == 201, saved.text
     written = (repository / "configs" / "short.yaml").read_text()
-    assert saved.json() == {"path": "configs/short.yaml",
-                            "sha256": hashlib.sha256(written.encode()).hexdigest()}
+    response = saved.json()
+    assert {key: response[key] for key in ("path", "sha256", "history_problem")} == {
+        "path": "configs/short.yaml", "sha256": hashlib.sha256(written.encode()).hexdigest(), "history_problem": None}
+    assert response["version"]          # the save is recorded in the history
     assert "# the base experiment" in written and "max_iterations: 5" in written
     assert at(config(api, "configs/short.yaml")["session"], "session_config", "max_iterations")["text"] == "5"
 

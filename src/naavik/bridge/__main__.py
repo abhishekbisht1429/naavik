@@ -16,6 +16,7 @@ import json
 import os
 import signal
 import socket
+import threading
 import sys
 import webbrowser
 from pathlib import Path
@@ -89,6 +90,8 @@ def main(argv: list[str] | None = None, prog: str = "naavik bridge") -> int:
         # The base process imports naavik while the bridge starts, so the
         # canvas's first question does not wait for it (ended at exit).
         services_for(repository).start()
+        # The config histories are packed away from any save's path.
+        threading.Thread(target=_tidy_histories, args=(repository,), daemon=True).start()
         # CLI commands run meanwhile use the bridge's SSH connections (no login).
         shared_connections.share_with_other_processes()
         web.mount(app)
@@ -114,6 +117,16 @@ def main(argv: list[str] | None = None, prog: str = "naavik bridge") -> int:
         except KeyboardInterrupt:      # uvicorn raises Ctrl-C again once it has shut down
             pass
     return 0
+
+
+def _tidy_histories(repository) -> None:
+    """Tidy the repository's config histories (`config_files.versions.tidy`);
+    a history that cannot be tidied now is tidied at another start."""
+    from naavik.config_files.versions import tidy
+    from naavik.launcher.errors import HpcError
+
+    with contextlib.suppress(HpcError, OSError):
+        tidy(repository)
 
 
 @contextlib.contextmanager

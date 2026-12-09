@@ -5669,6 +5669,381 @@
           }
         }
       }
+    },
+    "/api/v1/config-versions": {
+      "get": {
+        "tags": [
+          "config versions"
+        ],
+        "summary": "Config Versions",
+        "description": "The versions of a history, newest first (those writing `file`, when\ngiven; at most `limit`, older than `before`, when given).",
+        "operationId": "config_versions_api_v1_config_versions_get",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "session-configs",
+                "mission-files"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "file",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "File"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConfigVersionView"
+                  },
+                  "title": "Response Config Versions Api V1 Config Versions Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config-versions/undo-state": {
+      "get": {
+        "tags": [
+          "config versions"
+        ],
+        "summary": "Undo State",
+        "description": "What undo and redo of `file` would do now.",
+        "operationId": "undo_state_api_v1_config_versions_undo_state_get",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "session-configs",
+                "mission-files"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "file",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "File"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoStateView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config-versions/{version}/difference": {
+      "get": {
+        "tags": [
+          "config versions"
+        ],
+        "summary": "Difference",
+        "description": "How `to` (none: the files as they are now) differs from `version`,\nfor `file` when given, else for the files `version` wrote.",
+        "operationId": "difference_api_v1_config_versions__version__difference_get",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Version"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "session-configs",
+                "mission-files"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "name": "file",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "File"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FileChangeView"
+                  },
+                  "title": "Response Difference Api V1 Config Versions  Version  Difference Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config-versions/undo": {
+      "post": {
+        "tags": [
+          "config versions"
+        ],
+        "summary": "Undo",
+        "description": "Undo the newest change of the file (every file it wrote back as it\nwas before); refused when one of them changed since.",
+        "operationId": "undo_api_v1_config_versions_undo_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Stepping"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config-versions/redo": {
+      "post": {
+        "tags": [
+          "config versions"
+        ],
+        "summary": "Redo",
+        "description": "Redo the newest undone change of the file.",
+        "operationId": "redo_api_v1_config_versions_redo_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Stepping"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigVersionView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/config-versions/restore": {
+      "post": {
+        "tags": [
+          "config versions"
+        ],
+        "summary": "Restore",
+        "description": "Write the files back as the version has them, after recording what\nthey hold now; none when they already did.",
+        "operationId": "restore_api_v1_config_versions_restore_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Restoring"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConfigVersionView"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Restore Api V1 Config Versions Restore Post"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6072,6 +6447,11 @@
       },
       "CampaignMove": {
         "properties": {
+          "without_history": {
+            "type": "boolean",
+            "title": "Without History",
+            "default": false
+          },
           "paths": {
             "items": {
               "type": "string"
@@ -6136,6 +6516,28 @@
           "movable": {
             "type": "boolean",
             "title": "Movable"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "history_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Problem"
           }
         },
         "type": "object",
@@ -6145,7 +6547,9 @@
           "rewritten",
           "would_write",
           "problems",
-          "movable"
+          "movable",
+          "version",
+          "history_problem"
         ],
         "title": "CampaignMovePlanView",
         "description": "What the move does (`moves.MovePlan`): each file's move, each name\nrewritten, every file's new text, and why it cannot be done. `campaign`:\nthe campaign moved into; None: the global components."
@@ -6731,6 +7135,100 @@
         ],
         "title": "ConfigSourceView",
         "description": "A file a config is built from: its path, its content's hash, the\nfile that includes it (None: the file itself), and the components taken\nfrom it by an `includes` item taking only some (None: all of it)."
+      },
+      "ConfigVersionView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Time"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "about": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "About"
+          },
+          "undoes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undoes"
+          },
+          "redoes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redoes"
+          },
+          "restores": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restores"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "parent",
+          "time",
+          "origin",
+          "summary",
+          "files",
+          "about",
+          "undoes",
+          "redoes",
+          "restores"
+        ],
+        "title": "ConfigVersionView",
+        "description": "One recorded version (`version_tree.Version`): who recorded it\n(`origin`: canvas, editor, outside change, first recorded, undo, redo,\nrestore...), what it changed, the files it wrote, what it is about, and\nthe version it undoes, redoes or restores."
       },
       "ConfigView": {
         "properties": {
@@ -8531,6 +9029,35 @@
         ],
         "title": "FetchSummary",
         "description": "What a fetch would copy (`actions.experiments.FetchPlan`)."
+      },
+      "FileChangeView": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "difference": {
+            "type": "string",
+            "title": "Difference"
+          },
+          "before_exists": {
+            "type": "boolean",
+            "title": "Before Exists"
+          },
+          "after_exists": {
+            "type": "boolean",
+            "title": "After Exists"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "difference",
+          "before_exists",
+          "after_exists"
+        ],
+        "title": "FileChangeView",
+        "description": "How one file differs (`version_tree.FileChange`)."
       },
       "FileMoveView": {
         "properties": {
@@ -11054,6 +11581,11 @@
       },
       "NewCampaign": {
         "properties": {
+          "without_history": {
+            "type": "boolean",
+            "title": "Without History",
+            "default": false
+          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -11124,6 +11656,11 @@
       },
       "NewMission": {
         "properties": {
+          "without_history": {
+            "type": "boolean",
+            "title": "Without History",
+            "default": false
+          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -11155,6 +11692,11 @@
       },
       "NewSession": {
         "properties": {
+          "without_history": {
+            "type": "boolean",
+            "title": "Without History",
+            "default": false
+          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -11248,6 +11790,11 @@
       },
       "NewSharedComponent": {
         "properties": {
+          "without_history": {
+            "type": "boolean",
+            "title": "Without History",
+            "default": false
+          },
           "entry": {
             "type": "string",
             "title": "Entry"
@@ -12442,6 +12989,43 @@
         "title": "ResolvedView",
         "description": "What an edit makes of its base now: the session as a tree (each\nvalue's origin), and its problems (a conflict when a file it started\nfrom changed since)."
       },
+      "Restoring": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "session-configs",
+              "mission-files"
+            ],
+            "title": "Kind"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "version"
+        ],
+        "title": "Restoring",
+        "description": "Write back `files` (none: those the version wrote) as `version` has them."
+      },
       "ResumeDone": {
         "properties": {
           "kind": {
@@ -13056,6 +13640,11 @@
       },
       "SaveAs": {
         "properties": {
+          "without_history": {
+            "type": "boolean",
+            "title": "Without History",
+            "default": false
+          },
           "edit": {
             "$ref": "#/components/schemas/Edit"
           },
@@ -13085,6 +13674,11 @@
       },
       "SaveMission": {
         "properties": {
+          "without_history": {
+            "type": "boolean",
+            "title": "Without History",
+            "default": false
+          },
           "path": {
             "type": "string",
             "title": "Path"
@@ -13123,12 +13717,36 @@
           "sha256": {
             "type": "string",
             "title": "Sha256"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "history_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Problem"
           }
         },
         "type": "object",
         "required": [
           "path",
-          "sha256"
+          "sha256",
+          "version",
+          "history_problem"
         ],
         "title": "Saved"
       },
@@ -13141,12 +13759,36 @@
           "sha256": {
             "type": "string",
             "title": "Sha256"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "history_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Problem"
           }
         },
         "type": "object",
         "required": [
           "path",
-          "sha256"
+          "sha256",
+          "version",
+          "history_problem"
         ],
         "title": "SavedMission"
       },
@@ -13464,6 +14106,11 @@
       },
       "SessionEditRequest": {
         "properties": {
+          "without_history": {
+            "type": "boolean",
+            "title": "Without History",
+            "default": false
+          },
           "session_file": {
             "type": "string",
             "title": "Session File"
@@ -14086,6 +14733,11 @@
       },
       "SharedComponentEditRequest": {
         "properties": {
+          "without_history": {
+            "type": "boolean",
+            "title": "Without History",
+            "default": false
+          },
           "edit": {
             "$ref": "#/components/schemas/Edit"
           },
@@ -14123,6 +14775,11 @@
       },
       "SharedFileMove": {
         "properties": {
+          "without_history": {
+            "type": "boolean",
+            "title": "Without History",
+            "default": false
+          },
           "paths": {
             "items": {
               "type": "string"
@@ -14372,6 +15029,29 @@
         ],
         "title": "StepStageProgress",
         "description": "A stage from the step's plan, with evidence from its latest execution."
+      },
+      "Stepping": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "session-configs",
+              "mission-files"
+            ],
+            "title": "Kind"
+          },
+          "file": {
+            "type": "string",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "file"
+        ],
+        "title": "Stepping",
+        "description": "Undo or redo the newest change of `file` in its `kind` history."
       },
       "StopTakingComponentView": {
         "properties": {
@@ -14758,6 +15438,53 @@
         ],
         "title": "SyncedHost",
         "description": "One host's sync (`runs.sync.HostSynced`)."
+      },
+      "UndoStateView": {
+        "properties": {
+          "undo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfigVersionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "redo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfigVersionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "barrier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfigVersionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changed_outside": {
+            "type": "boolean",
+            "title": "Changed Outside"
+          }
+        },
+        "type": "object",
+        "required": [
+          "undo",
+          "redo",
+          "barrier",
+          "changed_outside"
+        ],
+        "title": "UndoStateView",
+        "description": "What undo and redo of a file would do now (`versions.UndoState`)."
       },
       "UnreachableHost": {
         "properties": {

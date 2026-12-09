@@ -90,6 +90,8 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
     from naavik.reporting.sources import NotFetched
     from naavik.runs.__main__ import RunsError
 
+    from naavik.config_files.versions import HistoryUnavailable, NothingToUndoOrRedo
+
     # A domain refusal's headline, its reasons apart (`HpcError.problems`).
     message = error.headline if isinstance(error, HpcError) else str(error)
     if isinstance(error, UnreadableEdit):
@@ -104,6 +106,8 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
             return 409, "conflict", message, tuple(error.located)
         return 422, "invalid", message, tuple(error.located)
     by_type = [
+        (HistoryUnavailable, 503, "history_unavailable"),
+        (NothingToUndoOrRedo, 409, "nothing_to_undo"),
         (PreparedGone, 410, "prepared_gone"),
         (RegistryOff, 404, "registry_off"),
         (NotFound, 404, "not_found"),

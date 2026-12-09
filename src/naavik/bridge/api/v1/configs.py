@@ -491,7 +491,40 @@ def overrides_of(body: SessionText, request: Request) -> Any:
     return OverridesView(overrides=[Override.of(override) for override in found])
 
 
-class SaveAs(ApiModel):
+class Saved(ApiModel):
+    path: str
+    sha256: str
+    #: The version recording the save (`config_files.versions`); None: not
+    #: recorded (saved without history, or nothing changed).
+    version: str | None = None
+    #: Why the save, written, was not recorded (the next save records it).
+    history_problem: str | None = None
+
+
+class SavingHistory(ApiModel):
+    """A save request's history choice: `without_history` saves without
+    recording it (when the history cannot record, a save is refused unless
+    asked so)."""
+
+    without_history: bool = False
+
+
+def history_for(origin: str, request: SavingHistory | None = None):
+    """How a save the bridge makes is recorded: from `origin` (the part of
+    the control room saving), unless the request asks for no history."""
+    from naavik.config_files.versions import History
+
+    return History(origin=origin, record=not (request is not None and request.without_history))
+
+
+def saved(path: str, sha256: str, history, root: Path) -> Saved:
+    """A save's response: the file, and what its history recorded."""
+    return Saved(path=_shown(path, root), sha256=sha256,
+                 version=history.version.id if history.version is not None else None,
+                 history_problem=history.problem)
+
+
+class SaveAs(SavingHistory):
     """Write `edit` as the session file `target` (the repository's): a new
     file, or an existing session file whose content's hash is
     `expected_sha256` (as read)."""
@@ -499,11 +532,6 @@ class SaveAs(ApiModel):
     edit: Edit
     target: str
     expected_sha256: str | None = None
-
-
-class Saved(ApiModel):
-    path: str
-    sha256: str
 
 
 def writable_path(target: str, root: Path) -> Path:
@@ -540,8 +568,10 @@ def save_config(save: SaveAs, request: Request) -> Any:
     # Read once through the confined reader: nothing outside the
     # repository is part of what is written.
     edits.resolve(edit, reader=ConfinedFiles([root]), owned=())
-    written = edits.save_session_file(edit, target, expected_sha256=save.expected_sha256)
-    return Saved(path=_shown(written.path, root), sha256=written.sha256)
+    history = history_for("editor", save)
+    written = edits.save_session_file(edit, target, expected_sha256=save.expected_sha256, root=root,
+                                      history=history)
+    return saved(written.path, written.sha256, history, root)
 
 
 # -- launching an edit -----------------------------------------------------------------------

@@ -25,12 +25,15 @@ from naavik.bridge.api.v1.configs import (
     EditSource,
     Override,
     Saved,
+    SavingHistory,
     _config_file,
     _config_file_graph,
     _existing,
     _problems,
     _root,
     _shown,
+    history_for,
+    saved,
     writable_path,
 )
 from naavik.bridge.api.v1.routing import FromDomain, domain_route
@@ -325,7 +328,7 @@ AnySessionChangeView = Annotated[
     Discriminator(_change_kind)]
 
 
-class SessionEditRequest(ApiModel):
+class SessionEditRequest(SavingHistory):
     """A session file, the files it was built from when the edit started
     (as `GET /configs/{path}` gave them), and the changes; saving it,
     `allow_invalid_sessions` writes it whatever the affected sessions'
@@ -430,10 +433,12 @@ def save_session_edit(edit: SessionEditRequest, request: Request) -> Any:
     plan is saveable -- writable, with `allow_invalid_sessions` -- or when a
     file is one the editor never writes)."""
     root = _root(request)
+    history = history_for("canvas", edit)
     written = session_edit.save_session_edit(
         edit.domain(root), root=root, reader=ConfinedFiles([root]), check_sessions=_check_sessions(root),
-        may_write=lambda file: writable_path(file, root), allow_invalid_sessions=edit.allow_invalid_sessions)
-    return [Saved(path=_shown(source.path, root), sha256=source.sha256) for source in written]
+        may_write=lambda file: writable_path(file, root), allow_invalid_sessions=edit.allow_invalid_sessions,
+        history=history)
+    return [saved(source.path, source.sha256, history, root) for source in written]
 
 
 # -- new sessions and where they go ----------------------------------------------------------
@@ -463,7 +468,7 @@ def session_types():
     return list(registered_session_types())
 
 
-class NewSession(ApiModel):
+class NewSession(SavingHistory):
     """A new session file: `<campaign>/sessions/<name>.yaml` (`name` may
     hold folders), with its `session_type` and `session_config`; `campaign`
     None: the default campaign (made when first used)."""
@@ -492,7 +497,7 @@ def session_config_description():
     return describe_session_config()
 
 
-class NewSharedComponent(ApiModel):
+class NewSharedComponent(SavingHistory):
     """A new shared component configuration: the entry `entry` (a
     registered component's name, or `<name>#<instance>`) set to `values`,
     in the `shared-components/` of `campaign` (None: the repository's),
@@ -516,15 +521,16 @@ def new_shared_component(body: NewSharedComponent, request: Request) -> Any:
     from naavik.config_files.new_files import new_shared_component as write
 
     root = _root(request)
+    history = history_for("new shared component", body)
     written = write(root, body.entry, body.values, campaign=body.campaign, fragment=body.fragment,
                     check=lambda component, values: check_component(
                         root, component, values, session_type=body.session_type,
                         components_package=body.components_package),
-                    may_write=lambda file: writable_path(file, root))
-    return Saved(path=_shown(written.path, root), sha256=written.sha256)
+                    may_write=lambda file: writable_path(file, root), history=history)
+    return saved(written.path, written.sha256, history, root)
 
 
-class SharedComponentEditRequest(ApiModel):
+class SharedComponentEditRequest(SavingHistory):
     edit: Edit
     instance: str
     session_type: Literal["training", "analysis"] = "training"
@@ -538,18 +544,22 @@ class SharedComponentEditPlanView(ApiModel):
     saveable: bool
 
 
-def _plan_shared_edit(body: SharedComponentEditRequest, request: Request):
+def _shared_edit_arguments(body: SharedComponentEditRequest, root: Path) -> dict:
+    """The arguments planning and saving a shared component edit take."""
     from naavik.components.isolated_project import check_component
 
+    return dict(root=root, reader=ConfinedFiles([root]), session_type=body.session_type,
+                check_sessions=_check_sessions(root),
+                check_component=lambda component, values: check_component(
+                    root, component, values, session_type=body.session_type,
+                    components_package=body.components_package))
+
+
+def _plan_shared_edit(body: SharedComponentEditRequest, request: Request):
     root = _root(request)
     edit = body.edit.domain(root)
     path = writable_path(edit.base_file, root)
-    plan = session_edit.plan_shared_component_edit(
-        edit, body.instance, root=root, reader=ConfinedFiles([root]),
-        session_type=body.session_type, check_sessions=_check_sessions(root),
-        check_component=lambda component, values: check_component(
-            root, component, values, session_type=body.session_type, components_package=body.components_package),
-    )
+    plan = session_edit.plan_shared_component_edit(edit, body.instance, **_shared_edit_arguments(body, root))
     return root, path, plan
 
 
@@ -569,15 +579,13 @@ def plan_shared_component_edit(body: SharedComponentEditRequest, request: Reques
 @router.post("/shared-component-edits", response_model=Saved)
 def save_shared_component_edit(body: SharedComponentEditRequest, request: Request) -> Any:
     """Write one shared component edit if the file and its checks still agree."""
-    from naavik.config_files.writing import replace_file
-    from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
-
-    root, path, plan = _plan_shared_edit(body, request)
-    if not plan.saveable:
-        raise PlanError([*plan.problems, *(Problem(
-            f"{file}: {message}", ProblemKind.INVALID_VALUE, Location(file=file),
-        ) for file, problems in plan.checks.items() for message in problems)])
-    return Saved(path=_shown(str(path), root), sha256=replace_file(str(path), plan.text, plan.sha256))
+    root = _root(request)
+    edit = body.edit.domain(root)
+    writable_path(edit.base_file, root)
+    history = history_for("shared canvas", body)
+    written = session_edit.save_shared_component_edit(edit, body.instance, **_shared_edit_arguments(body, root),
+                                                      history=history)
+    return saved(written.path, written.sha256, history, root)
 
 
 class NewSessionPlanView(ApiModel):
@@ -640,7 +648,8 @@ def new_session(body: NewSession, request: Request) -> Any:
     from naavik.config_files.new_files import new_session_file
 
     root = _root(request)
+    history = history_for("new session", body)
     written = new_session_file(root, body.name, body.session_config, session_type=body.session_type,
                                campaign=body.campaign, check_package=_package_check(root),
-                               may_write=lambda file: writable_path(file, root))
-    return Saved(path=_shown(written.path, root), sha256=written.sha256)
+                               may_write=lambda file: writable_path(file, root), history=history)
+    return saved(written.path, written.sha256, history, root)
