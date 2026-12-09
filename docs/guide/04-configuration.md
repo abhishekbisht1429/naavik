@@ -268,7 +268,10 @@ whether the change is for **this session only** (the default: written in
 the session's own file, on top of the fragment) or for **all the sessions
 sharing it** (written in the fragment). Before saving you see every
 session and mission it reaches and what each one's check says; saving
-writes every file at once or none. The same edit from Python, and the
+writes every file at once or none. The canvas saves a change by itself once
+it is checked, and every save is kept in the checkout's
+[config history](../concepts/config-history.md): Undo reaches saved changes
+after a reload too, and **History** restores any earlier version. The same edit from Python, and the
 rules it follows, are in
 [Config files, the execution graph, and session edits](../concepts/config-files-and-session-edits.md#the-session-edit).
 
