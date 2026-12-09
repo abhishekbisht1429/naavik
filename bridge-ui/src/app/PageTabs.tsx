@@ -1,7 +1,8 @@
-/** The main area's page tabs. A link in the page showing opens in its tab,
- * as a browser follows one; a link from the top bar or a tool window to
- * another kind of page opens it in a tab of its own, or shows the tab it is
- * open in (one to a page of the same kind opens in the tab showing). A tab
+/** The main area's page tabs. A link to a page already open in a tab shows
+ * that tab, wherever the link is, so a page is never open twice. Else a link
+ * in the page showing opens in its tab, as a browser follows one; a link
+ * from the top bar or a tool window to another kind of page opens it in a
+ * tab of its own (one to a page of the same kind opens in the tab showing). A tab
  * with unsaved changes is left as it is: the link opens in a tab of its own
  * (`followed`). With Cmd or Ctrl held, or with the middle button, always in a
  * tab of its own.

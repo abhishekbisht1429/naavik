@@ -1,4 +1,5 @@
-/** The main area's page tabs: a link in the page showing opens in its tab; one
+/** The main area's page tabs: a link to a page open in a tab shows that tab;
+ * else a link in the page showing opens in its tab; one
  * from the top bar to another kind of page opens it in a tab of its own, one
  * to the same kind in the tab it is in; with Cmd or Ctrl held, or the middle
  * button, always in a tab of its own; every route says its tab's title and
@@ -172,19 +173,28 @@ test("the open tabs are there again after a reload, and an address from outside 
   expect(titles()).toHaveLength(3);
 }, 15_000);
 
-test("a link in the page showing opens in its tab, and with Cmd/Ctrl in a tab of its own", async () => {
+test("a link in the page showing shows the tab its page is open in, else opens in its tab; with Cmd/Ctrl in a tab of its own", async () => {
   const router = renderAt("/campaigns");
   await waitFor(() => expect(titles()).toEqual(["Campaigns"]));
 
   fireEvent.click(await screen.findByRole("link", { name: "vit" }), { ctrlKey: true });
   await waitFor(() => expect(titles()).toHaveLength(2));
+  const [, vit] = titles();
   fireEvent.click(tabs()[0]!);
   await waitFor(() => expect(showing()).toBe("Campaigns"));
 
+  // Its page open in the other tab: that tab shows, this one stays where it was.
+  fireEvent.click(await screen.findByRole("link", { name: "vit" }));
+  await waitFor(() => expect(tabs()[1]!.getAttribute("aria-selected")).toBe("true"));
+  expect(router.state.location.pathname).toBe("/campaigns/vit");
+  expect(titles()).toEqual(["Campaigns", vit]);
+
+  // Not open elsewhere: the link opens in the tab showing, as a browser follows one.
+  fireEvent.click(screen.getByRole("button", { name: `Close ${vit}` }));
+  await waitFor(() => expect(showing()).toBe("Campaigns"));
   fireEvent.click(await screen.findByRole("link", { name: "vit" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/campaigns/vit"));
-  expect(titles()).toHaveLength(2);
-  expect(tabs()[0]!.getAttribute("aria-selected")).toBe("true");
+  expect(titles()).toEqual([vit]);
 });
 
 test("a page of the same kind opens in the tab showing", async () => {
