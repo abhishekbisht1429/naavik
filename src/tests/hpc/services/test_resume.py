@@ -79,6 +79,23 @@ def test_the_default_selection_is_interrupted_and_ended_without_a_record(tmp_pat
     assert [c.task for c in resuming.select_tasks(batch, rows, index, ["g/e/001"])] == ["g/e/001"]
 
 
+def test_by_default_an_experiment_its_cancelled_launch_stopped_before_it_ran_is_resumed(tmp_path):
+    batch = _batch(tmp_path, node_status="cancelled")      # g/e/003 wrote no record
+    files, rows = rows_of(batch)
+    chosen = resuming.select_tasks(batch, rows, resuming.task_index(files.tables))
+    assert [(c.task, c.state) for c in chosen] == [("g/e/002", "interrupted"), ("g/e/003", "cancelled")]
+
+
+def test_an_experiment_cancelled_on_its_own_is_resumed_only_when_named(tmp_path):
+    batch = _batch(tmp_path)
+    batch["cancelled_tasks"] = {"g/e/003": {"attempt": 1, "ok": True, "detail": "", "at": "now"}}
+    files, rows = rows_of(batch)
+    index = resuming.task_index(files.tables)
+    assert {row.name: row.state for row in rows}["g/e/003"] == "cancelled"
+    assert [c.task for c in resuming.select_tasks(batch, rows, index)] == ["g/e/002"]
+    assert [c.task for c in resuming.select_tasks(batch, rows, index, ["g/e/003"])] == ["g/e/003"]
+
+
 def test_finished_and_unknown_tasks_cannot_be_named(tmp_path):
     batch = _batch(tmp_path)
     files, rows = rows_of(batch)

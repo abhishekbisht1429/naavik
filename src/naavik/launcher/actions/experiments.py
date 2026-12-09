@@ -128,8 +128,9 @@ def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSe
         candidates = resuming.select_tasks(data, rows, resuming.task_index(files.tables),
                                            experiments, include_failed)
         if not candidates:
-            raise HpcError(f"{data['batch_id']} has no interrupted experiments and none that ended "
-                           "without a record; name them with --experiment (or --include-failed)")
+            raise HpcError(f"{data['batch_id']} has no interrupted experiments, none that ended "
+                           "without a record and none cancelled before it ran; name them with "
+                           "--experiment (or --include-failed)")
     explicit = resuming.explicit_checkpoints(filesystem, batch_dir, checkpoints)
     if unknown := sorted(set(explicit) - {c.task for c in candidates}):
         raise HpcError(f"--checkpoint names {', '.join(unknown)}, which this command does not "

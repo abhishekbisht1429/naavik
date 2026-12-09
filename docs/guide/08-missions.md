@@ -1448,9 +1448,11 @@ Resume? [y/N]
 What it does:
 
 1. Picks the launch's experiments that are `interrupted` or `ended without
-   a record`. Failed ones are left out (resuming repeats their error); add
-   `--include-failed` after fixing the cause, or name experiments with
-   `--experiment <name>` (repeatable; a `cancelled` one too). A finished
+   a record`, and those `cancelled` with the launch before their session
+   wrote a record (they never ran). Failed ones are left out (resuming
+   repeats their error); add `--include-failed` after fixing the cause, or
+   name experiments with `--experiment <name>` (repeatable; one cancelled on
+   its own with `cancel --task` too). A finished
    experiment is never resumed. One with no checkpoint (it never got that
    far, or never ran) is skipped, unless `--restart` is given: it then runs
    again from its config as the new attempt (`restart from its config (no
