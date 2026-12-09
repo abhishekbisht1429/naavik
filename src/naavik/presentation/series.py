@@ -62,6 +62,10 @@ class Series:
     def iterations(self) -> np.ndarray:
         return self._column("iteration")
 
+    @property
+    def values(self) -> np.ndarray:
+        return self._column("value")
+
     def record(self, iteration, attempt, position, value, wall_time) -> None:
         """Values (at least one) in the order they were recorded, one array
         per part. A value at an iteration that has one replaces it."""

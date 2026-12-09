@@ -52,6 +52,15 @@ class Compared:
 
         return mission_sources(self.missions, fetched=fetch_destination(self.root))
 
+    def selection(self):
+        """The same sessions, as `naavik.presentation` selects them."""
+        from naavik.launcher.actions.experiments import fetch_destination
+        from naavik.presentation import Selection
+
+        return Selection(launches=tuple(self.missions), runs=tuple(self.runs), include=tuple(self.include),
+                         exclude=tuple(self.exclude), seed_groups=self.seed_groups, seed_keys=tuple(self.seed_keys),
+                         ignored_keys=tuple(self.ignored_keys), fetched=str(fetch_destination(self.root)))
+
     def summary(self):
         from naavik.launcher.actions.experiments import fetch_destination
         from naavik.reporting import discover_sessions, summarize_sessions

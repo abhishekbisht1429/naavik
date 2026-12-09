@@ -1,32 +1,34 @@
 """Presenting what sessions record.
 
-A session records values while it runs: `data_recorder` writes each scalar
-as a `session.metrics` event. This package reads them wherever they are,
-reduces them to what can be shown, and gives *presentations*: data with what
-it means, for a renderer (the control room, a notebook) to draw.
+A session records values while it runs. This package reads them wherever
+they are, reduces them to what can be shown, and gives *presentations*: data
+with what it means, for a renderer (the control room, a notebook) to draw.
+Everything a user of it needs is here; what is inside (how sessions are
+found, how events are read, how values are combined) is its own.
 
     from naavik import presentation
-    from naavik.reporting import discover_sessions, summarize_sessions
 
-    summary = summarize_sessions(discover_sessions("runs"))
-    shown = presentation.curves(presentation.recorded_sessions(summary), "optimizer/last_loss")
+    selection = presentation.Selection(launches=("sweep-20261203-101500-ab12cd3",))
+    presentation.quantities(selection)                     # what they recorded
+    shown = presentation.curves(selection, "optimizer/last_loss")
     later = presentation.apply_update(shown, presentation.curves_update(
-        presentation.recorded_sessions(summary), "optimizer/last_loss", shown.cursor))
+        selection, "optimizer/last_loss", shown.cursor))
+    presentation.across(selection, "acc", "optimizer.optimizer.kwargs.lr", field="best", best="max")
+    presentation.provenance(selection)                     # campaign, mission file, launch, experiment
 
-`curves` gives a scalar quantity over iterations: a line per session and a
-band per seed group, within a `Budget`. `curves_update` gives what changed
-since a cursor. `quantities` lists what sessions recorded, and `provenance`
-says where each session comes from (campaign, mission file, launch,
-experiment). The values are summarised and combined with the operators of
-`naavik.presentation.field`.
+A `Selection` says which sessions: those of launches, of recorded runs, or
+under directories. What cannot be presented raises `PresentationError`.
 """
 
-from naavik.presentation.building import apply_update, curves, curves_update, recorded_sessions
-from naavik.presentation.presentations import (DEFAULT_POINTS, Band, BandBucket, Budget, Curves, CurvesUpdate,
-                                               IterationRange, Line, LineBucket, RecordedSession)
+from naavik.presentation.building import across, apply_update, curves, curves_update
+from naavik.presentation.presentations import (DEFAULT_POINTS, Across, AcrossLine, AcrossPoint, Band, BandBucket,
+                                               Budget, Curves, CurvesUpdate, IterationRange, Line, LineBucket,
+                                               MissingLaunch, NotFetched, PresentationError, RecordedSession,
+                                               Selection)
 from naavik.presentation.space import (Provenance, ProvenanceNode, Quantity, SessionsProvenance, provenance,
                                        quantities)
 
-__all__ = ["Band", "BandBucket", "Budget", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "IterationRange", "Line",
-           "LineBucket", "Provenance", "ProvenanceNode", "Quantity", "RecordedSession", "SessionsProvenance",
-           "apply_update", "curves", "curves_update", "provenance", "quantities", "recorded_sessions"]
+__all__ = ["Across", "AcrossLine", "AcrossPoint", "Band", "BandBucket", "Budget", "Curves", "CurvesUpdate",
+           "DEFAULT_POINTS", "IterationRange", "Line", "LineBucket", "MissingLaunch", "NotFetched",
+           "PresentationError", "Provenance", "ProvenanceNode", "Quantity", "RecordedSession", "Selection",
+           "SessionsProvenance", "across", "apply_update", "curves", "curves_update", "provenance", "quantities"]

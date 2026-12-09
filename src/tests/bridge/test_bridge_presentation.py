@@ -104,3 +104,22 @@ def test_what_the_sessions_recorded_and_where_they_come_from(api, seeds):
     launch = campaign["children"][0]["children"][0]
     assert (campaign["level"], campaign["sessions"], launch["level"], launch["name"]) == ("campaign", 2, "launch", "sweep-1")
     assert api.get("/api/v1/presentation/provenance").status_code == 422           # nothing to compare
+
+
+def test_a_value_per_session_against_a_setting(api, seeds):
+    asked = {"mission": "sweep-1", "quantity": "acc", "seed_groups": False}
+    shown = api.get("/api/v1/presentation/across", params={**asked, "x": "session_config.rng_seed"})
+    assert shown.status_code == 200, shown.text
+    (line,) = shown.json()["lines"]
+    assert [(point["x"], point["sessions"], point["mean"]) for point in line["points"]] == [(1.0, 1, 1.0), (2.0, 1, 3.0)]
+    refused = api.get("/api/v1/presentation/across", params={**asked, "x": "depth"})
+    assert (refused.status_code, refused.json()["code"]) == (422, "invalid")
+
+
+def test_a_launch_from_elsewhere_without_a_copy_is_said_as_for_comparisons(api, receipts):  # noqa: F811
+    from naavik.launcher.ports.targets import Target
+
+    receipt(receipts, "sweep-2", "/scratch/sweep-2", Target("ssh", "cluster"))
+    absent = api.get(URL, params={"mission": "sweep-2", "quantity": "acc"})
+    assert (absent.status_code, absent.json()["code"]) == (409, "not_fetched")
+    assert "`naavik fetch sweep-2`" in absent.json()["message"]

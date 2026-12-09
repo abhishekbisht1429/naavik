@@ -8,11 +8,12 @@ wherever they were recorded, reduces them to what can be shown, and gives
 control room draws them; a notebook or a script can too. A presentation has
 no colours and names no chart library.
 
-Today it presents **curves**: one scalar quantity of several sessions over
-iterations. The comparison table and the curves of the Comparisons page are
-still `naavik.reporting`'s ([Comparing sessions](../guide/12-comparing-sessions.md));
-tensors, tables and the scalars that only TensorBoard files hold are not
-presented yet.
+Today it presents scalars: **curves** (one quantity of several sessions over
+iterations) and **across** (one value per session against a setting the
+sessions differ in). The comparison table is still `naavik.reporting`'s
+([Comparing sessions](../guide/12-comparing-sessions.md)), and the control
+room's pages still draw from it; tensors and tables are listed, not yet
+presented.
 
 ## What is recorded, and where it sits
 
@@ -53,9 +54,21 @@ iteration the value recorded last is the one presented.
 ## What was recorded, and where it comes from
 
 ```python
-presentation.quantities(sessions)                # each scalar, tensor and table, by name
-presentation.provenance(summary, sources)        # each session's campaign, mission file, launch, experiment
+from naavik import presentation
+
+selection = presentation.Selection(launches=("sweep-20261203-101500-ab12cd3",))
+presentation.quantities(selection)               # each scalar, tensor and table, by name
+presentation.provenance(selection)               # each session's campaign, mission file, launch, experiment
 ```
+
+A `Selection` says which sessions: those of `launches` (by ID; read where
+they ran when that is this machine, else from their fetched copy), of
+recorded `runs`, and under `directories`; `include` and `exclude` narrow
+them, and `seed_groups` says whether sessions that differ only in their
+seed form a group. It is all a user of the package gives: how sessions are
+found and read is the package's own. What cannot be presented raises
+`PresentationError` (`NotFetched` for launches that ran elsewhere and have
+no copy here).
 
 `quantities` lists what the sessions recorded: a `Quantity` per name with
 its kind (`scalar`, `tensor`, `table`), how many sessions record it, how
@@ -66,24 +79,19 @@ events of their files; their values are not presented yet.
 
 `provenance` places each session: the launch whose directory (or fetched
 copy) holds it, the mission file and campaign that launch's receipt records,
-and its experiment, `<job>/<recipe>/<NNN>`. `sources` is where the launches
-are read (`reporting.sources.mission_sources`). A session run without a
+and its experiment, `<job>/<recipe>/<NNN>`. A session run without a
 launch has none of these. `tree` nests the sessions under campaign, mission,
 launch, job, recipe and experiment.
 
 ## Curves
 
 ```python
-from naavik import presentation
-from naavik.reporting import discover_sessions, summarize_sessions
-
-summary = summarize_sessions(discover_sessions("runs"))
-sessions = presentation.recorded_sessions(summary)       # each with its seed group
-shown = presentation.curves(sessions, "optimizer/last_loss")
+selection = presentation.Selection(directories=("runs",))
+shown = presentation.curves(selection, "optimizer/last_loss")
 ```
 
 `Curves` has a **line** per session and a **band** per seed group (the
-sessions that differ only in their seed, as the summary groups them).
+sessions that differ only in their seed).
 
 **Buckets.** Iterations are shown in buckets. When every line fits the
 budget (`Budget(points=2000)`: the most points a line is drawn with), a
@@ -107,12 +115,34 @@ variation across seeds, not across recorded values. With every value shown
 A bucket the range cuts is summarised from its values inside the range, so
 a spike just outside it is not shown.
 
+**TensorBoard files.** A session that has TensorBoard files is presented as
+reports show it: for a tag those files have, their points. Such a tag has no
+place in a store to continue from, so an update of it is a reset when its
+points changed. A tag only the session's events have is read on from them.
+
+## One value per session, against a setting
+
+```python
+shown = presentation.across(selection, "acc", "optimizer.optimizer.kwargs.lr", field="best", best="max")
+```
+
+`Across` takes one value per session (`field`: its `last` value, its `best`
+with `best="min"` or `"max"`, or `mean_last_n` with `last_n`) and places it
+at the session's value of `x`, a setting the sessions differ in: a
+hyperparameter by its config path, or `source iteration`, the training
+iteration of the checkpoint an analysis session analysed. There is a line
+per combination of the other settings. Sessions that differ only in their
+seed are on one line, and at each x every session counts once: the point
+says how many, their mean, sample standard deviation, lowest and highest.
+A session without the value, or without a number for x, is left out and
+said in `notes`.
+
 ## What changed since
 
 Curves carry a `cursor`. Asking with it gives only what changed:
 
 ```python
-update = presentation.curves_update(sessions, "optimizer/last_loss", shown.cursor)
+update = presentation.curves_update(selection, "optimizer/last_loss", shown.cursor)
 shown = presentation.apply_update(shown, update)          # what curves(...) gives now
 ```
 
@@ -129,9 +159,18 @@ session's events are another file now.
 The bridge serves the same at
 `GET /api/v1/presentation/curves?quantity&first_iteration&last_iteration&max_points&cursor`
 with the session selection of `/comparisons/summary`, as it serves
-`/presentation/quantities` and `/presentation/provenance`.
+`/presentation/across?quantity&x&field&best`, `/presentation/quantities` and
+`/presentation/provenance`.
 
-## How values are combined
+## How it is put together
+
+A user of the package sees `naavik.presentation` and nothing behind it.
+Inside, each concern has one place: `selecting` is the only module that
+knows how sessions are found, compared and launched; `reading` the only
+one that knows how values are written to a session's events; `field` and
+`series` are the algebra and know nothing of naavik; `building` and `space`
+make presentations from them; `presentations` holds the types.
+
 
 A presentation is computed with a few operators over *fields*
 (`naavik.presentation.field`): values at coordinates, each entry holding a

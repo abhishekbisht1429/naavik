@@ -4,11 +4,13 @@ what changed since a cursor; what they recorded; and where they come from."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Query
 
 from naavik.bridge.api.v1.comparisons import Compared
 from naavik.bridge.api.v1.routing import FromDomain, domain_route
-from naavik.presentation.presentations import DEFAULT_POINTS
+from naavik.presentation import DEFAULT_POINTS
 
 router = APIRouter(tags=["presentation"])
 
@@ -114,9 +116,9 @@ def presented_curves(
     `/comparisons/summary` compares them: each session's line and each seed
     group's band. Without a cursor, or when the buckets shown no longer mean
     what they did, a reset holding everything; else the buckets to replace."""
-    from naavik.presentation import Budget, IterationRange, curves_update, recorded_sessions
+    from naavik.presentation import Budget, IterationRange, curves_update
 
-    return curves_update(recorded_sessions(compared.summary()), quantity, cursor,
+    return curves_update(compared.selection(), quantity, cursor,
                          iterations=IterationRange(first_iteration, last_iteration), budget=Budget(points=max_points))
 
 
@@ -141,9 +143,9 @@ class QuantityView(FromDomain):
 def presented_quantities(compared: Compared = Depends()):
     """What the sessions compared recorded, by name: each scalar, tensor and
     table, how many sessions record it and over which iterations."""
-    from naavik.presentation import quantities, recorded_sessions
+    from naavik.presentation import quantities
 
-    return quantities(recorded_sessions(compared.summary()))
+    return quantities(compared.selection())
 
 
 class ProvenanceView(FromDomain):
@@ -181,4 +183,49 @@ def presented_provenance(compared: Compared = Depends()):
     launch, job, recipe, experiment), and all of them as a tree."""
     from naavik.presentation import provenance
 
-    return provenance(compared.summary(), compared.sources())
+    return provenance(compared.selection())
+
+
+class AcrossPointView(FromDomain):
+    """The sessions of a line at one x, each counting once (`presentation.AcrossPoint`)."""
+
+    x: float
+    sessions: int
+    mean: float
+    deviation: float | None
+    low: float
+    high: float
+
+
+class AcrossLineView(FromDomain):
+    """The sessions that share every other setting (`presentation.AcrossLine`)."""
+
+    name: str
+    settings: dict[str, Any]
+    points: list[AcrossPointView]
+
+
+class AcrossView(FromDomain):
+    """One value per session against a setting they differ in (`presentation.Across`)."""
+
+    quantity: str
+    field: str
+    x: str
+    lines: list[AcrossLineView]
+    notes: list[str]
+
+
+@domain_route(router, "/presentation/across", AcrossView)
+def presented_across(
+        quantity: str = Query(..., description="The scalar quantity (its tag)."),
+        x: str = Query(..., description="The setting on the x axis: a column of the summary (a hyperparameter, "
+                                        "or `source iteration` for analyses of checkpoints)."),
+        field: str = Query("last", description="The value of each session: `last`, `best` (with `best`) or "
+                                               "`mean_last_n` (with `last_n`)."),
+        best: str | None = Query(None, description="Which way is best, for `field=best`: `min` or `max`."),
+        compared: Compared = Depends()):
+    """`field` of `quantity` of each session compared, against the setting
+    `x`: a line per combination of the other settings, seeds merged."""
+    from naavik.presentation import across
+
+    return across(compared.selection(), quantity, x, field=field, best=best, last_n=compared.last_n)

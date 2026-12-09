@@ -14,8 +14,8 @@ import yaml
 
 from naavik import events, presentation
 from naavik.components.builtin.observability import SessionMetrics
-from naavik.presentation import Budget, IterationRange, RecordedSession
-from naavik.reporting import ReportError, discover_sessions, summarize_sessions
+from naavik.presentation import Budget, IterationRange, PresentationError, RecordedSession, Selection
+from naavik.reporting import discover_sessions, summarize_sessions
 from naavik.reporting.curves import session_curves
 from naavik.session.session_events import SESSION_EVENTS_FILE
 
@@ -293,7 +293,7 @@ def test_curves_are_those_reporting_gives_when_nothing_is_reduced(tmp_path):
     written("a2", 0.5, 2, [(1, 6.0), (2, 4.0)])
     written("b1", 0.1, 1, [(1, 5.0), (3, 2.0)])
     summary = summarize_sessions(discover_sessions(str(tmp_path)), ["acc"])
-    shown = presentation.curves(presentation.recorded_sessions(summary), "acc")
+    shown = presentation.curves(Selection(directories=(str(tmp_path),)), "acc")
     theirs = session_curves(summary, ["acc"])
     lines = {line.session_id: line for line in shown.lines}
     for curve in theirs.sessions:
@@ -330,19 +330,19 @@ def test_presentations_go_to_json_and_back(tmp_path):
 def test_what_cannot_be_presented_is_refused_with_why(tmp_path):
     a = session(tmp_path, "a")
     record(a, [(1, 1.0)])
-    with pytest.raises(ReportError, match="the same session is given twice: a"):
+    with pytest.raises(PresentationError, match="the same session is given twice: a"):
         presentation.curves([a, a], "acc")
-    with pytest.raises(ReportError, match="the same session directory is given twice"):
+    with pytest.raises(PresentationError, match="the same session directory is given twice"):
         presentation.curves([a, RecordedSession("again", a.session_dir)], "acc")
-    with pytest.raises(ReportError, match="name the quantity"):
+    with pytest.raises(PresentationError, match="name the quantity"):
         presentation.curves([a], "")
     for points in (3, True, 2.5):
-        with pytest.raises(ReportError, match="points is an integer of at least 4"):
+        with pytest.raises(PresentationError, match="points is an integer of at least 4"):
             Budget(points=points)
     for bounds, why in (((0, None), "first iteration is an integer of at least 1"),
                         ((None, 1.5), "last iteration is an integer of at least 1"),
                         ((5, 2), "ends at or after its start; got 5 to 2")):
-        with pytest.raises(ReportError, match=why):
+        with pytest.raises(PresentationError, match=why):
             IterationRange(*bounds)
 
 

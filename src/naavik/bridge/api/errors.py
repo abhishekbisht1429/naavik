@@ -86,6 +86,7 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
     from naavik.config_files.edits import UnreadableEdit
     from naavik.launcher.ports.ssh import TransportError
     from naavik.launcher.services.mission_lock import MissionLocked
+    from naavik.presentation import NotFetched as LaunchesNotFetched, PresentationError
     from naavik.reporting.sessions import ReportError
     from naavik.reporting.sources import NotFetched
     from naavik.runs.__main__ import RunsError
@@ -101,6 +102,10 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
         return 409, "not_fetched", message, tuple(
             Problem(copy.message, ProblemKind.MISSING_REFERENCE, Location(path=("mission", Item(copy.index))))
             for copy in error.missing)
+    if isinstance(error, LaunchesNotFetched):
+        return 409, "not_fetched", message, tuple(
+            Problem(launch.message, ProblemKind.MISSING_REFERENCE, Location(path=("mission", Item(launch.index))))
+            for launch in error.missing)
     if isinstance(error, PlanError):
         if any(problem.kind is ProblemKind.CONFLICT for problem in error.located):
             return 409, "conflict", message, tuple(error.located)
@@ -123,6 +128,7 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
         (RunsError, 400, "failed"),
         (ConfigFileError, 422, "invalid_config"),
         (ReportError, 422, "invalid"),
+        (PresentationError, 422, "invalid"),
     ]
     located = tuple(error.located) if isinstance(error, HpcError) else ()
     for kind, status, code in by_type:
@@ -159,6 +165,7 @@ def install(app: FastAPI) -> None:
 
     from naavik.config_files import ConfigFileError
     from naavik.config_files.edits import UnreadableEdit
+    from naavik.presentation import PresentationError
     from naavik.reporting.sessions import ReportError
     from naavik.runs.__main__ import RunsError
 
@@ -166,7 +173,7 @@ def install(app: FastAPI) -> None:
     async def _domain_failed(request: Request, error: Exception) -> JSONResponse:
         return error_response(*domain_error(error))
 
-    for kind in (RunsError, ConfigFileError, UnreadableEdit, ReportError):
+    for kind in (RunsError, ConfigFileError, UnreadableEdit, ReportError, PresentationError):
         app.add_exception_handler(kind, _domain_failed)
 
     @app.exception_handler(CatalogError)

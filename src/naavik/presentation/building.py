@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import math
 import os
@@ -35,33 +36,35 @@ from dataclasses import replace
 import numpy as np
 
 from naavik.presentation import field as fields
-from naavik.presentation.presentations import (Band, BandBucket, Budget, Curves, CurvesUpdate, IterationRange, Line,
-                                               LineBucket, RecordedSession)
-from naavik.presentation.reading import recorded_scalars
-from naavik.presentation.series import bucket_start
-from naavik.reporting.sessions import ReportError
+from naavik.presentation import selecting
+from naavik.presentation.presentations import (Across, AcrossLine, AcrossPoint, Band, BandBucket, Budget, Curves,
+                                               CurvesUpdate, IterationRange, Line, LineBucket,
+                                               PresentationError, RecordedSession, Selection)
+from naavik.presentation.reading import RecordedScalars, recorded_scalars
+from naavik.presentation.series import Series, bucket_start
 
 
-def recorded_sessions(summary) -> list[RecordedSession]:
-    """The sessions a `reporting.Summary` compares, each with its seed group."""
-    return [RecordedSession(item.session_id, item.record.session_dir, item.group) for item in summary.sessions]
+def sessions_of(sessions: Selection | Sequence[RecordedSession]) -> list[RecordedSession]:
+    """The sessions to present: those a `Selection` names, or the ones given."""
+    return selecting.sessions_of(sessions) if isinstance(sessions, Selection) else list(sessions)
 
 
-def curves(sessions: Sequence[RecordedSession], quantity: str, *, iterations: IterationRange = IterationRange(),
-           budget: Budget = Budget()) -> Curves:
-    """`quantity` (a scalar's tag) of `sessions` over `iterations`: a line
-    per session, a band per seed group, within `budget`. A session that did
-    not record the quantity has an empty line and a note."""
-    return _presented(list(sessions), quantity, iterations, budget, since=None).curves
+def curves(sessions: Selection | Sequence[RecordedSession], quantity: str, *,
+           iterations: IterationRange = IterationRange(), budget: Budget = Budget()) -> Curves:
+    """`quantity` (a scalar's tag) of `sessions` (a `Selection`, or the
+    sessions themselves) over `iterations`: a line per session, a band per
+    seed group, within `budget`. A session that did not record the quantity
+    has an empty line and a note."""
+    return _presented(sessions_of(sessions), quantity, iterations, budget, since=None).curves
 
 
-def curves_update(sessions: Sequence[RecordedSession], quantity: str, cursor: str | None, *,
+def curves_update(sessions: Selection | Sequence[RecordedSession], quantity: str, cursor: str | None, *,
                   iterations: IterationRange = IterationRange(), budget: Budget = Budget()) -> CurvesUpdate:
     """What changed in the curves (asked as `curves` is) since `cursor`, the
     cursor of the curves shown or of the last update. A reset, holding
     everything, when the cursor is None or of other curves, or when the
     buckets shown no longer mean what they did."""
-    return _presented(list(sessions), quantity, iterations, budget, since=_decoded(cursor))
+    return _presented(sessions_of(sessions), quantity, iterations, budget, since=_decoded(cursor))
 
 
 def apply_update(shown: Curves, update: CurvesUpdate) -> Curves:
@@ -91,22 +94,73 @@ def _replaced(shown, changed):
     return replace(changed, buckets=tuple(buckets[start] for start in sorted(buckets)), removed=())
 
 
+def across(selection: Selection, quantity: str, x: str, *, field: str = "last", best: str | None = None,
+           last_n: int | None = None) -> Across:
+    """One value of `quantity` per selected session against the setting `x`
+    the sessions differ in (a config path such as `optimizer.optimizer.kwargs.lr`,
+    or `source iteration` for analyses of checkpoints). The value is
+    `field`: the `last` one, the `best` one (`best` says which way: "min" or
+    "max"), or `mean_last_n` (the mean of the last `last_n`). A line per
+    combination of the other settings; sessions that differ only in their
+    seed are one line, each counting once at its x. A session without the
+    value, or without a number for x, is left out and said."""
+    columns, rows = selecting.reported(selection, quantity, field, best=best, last_n=last_n)
+    if x not in columns:
+        raise PresentationError(f"{x!r} is not a setting the sessions differ in; they differ in: "
+                                + (", ".join(columns) or "nothing"))
+    notes, names, settings, line, at, values = [], [], [], [], [], []
+    without, nonfinite = [], []
+    for row in rows:
+        where = row.settings[x]
+        if row.value is None:
+            without.append(row.session_id)
+        elif isinstance(where, bool) or not isinstance(where, (int, float)) or not math.isfinite(where):
+            notes.append(f"{row.session_id}: no number for {x} ({where!r}), left out")
+        elif not math.isfinite(row.value):
+            nonfinite.append(row.session_id)
+        else:
+            own = {name: setting for name, setting in row.settings.items() if name != x}
+            name = ", ".join(f"{key}={setting}" for key, setting in own.items())
+            if name not in names:
+                names.append(name)
+                settings.append(own)
+            line.append(names.index(name)); at.append(float(where)); values.append(row.value)
+    if without:
+        notes.append(f"no {field} of {quantity}: {', '.join(without)}")
+    if nonfinite:
+        notes.append(f"{field} of {quantity} is not finite, left out: {', '.join(nonfinite)}")
+    # Each session's value is one value of its line at its x: the lift is done, they are pushed forward.
+    merged = fields.field_of_values({"line": np.array(line, np.int64), "x": np.array(at, np.float64)},
+                                    np.ones(len(values), np.int64), values)
+    mean, deviation = fields.mean(merged.summaries), fields.sample_deviation(merged.summaries)
+    lines = []
+    for index, name in enumerate(names):
+        of = np.flatnonzero(merged.coordinates["line"] == index)
+        lines.append(AcrossLine(name or quantity, settings[index], tuple(
+            AcrossPoint(x=float(merged.coordinates["x"][entry]), sessions=int(merged.summaries["count"][entry]),
+                        mean=float(mean[entry]),
+                        deviation=float(deviation[entry]) if merged.summaries["count"][entry] > 1 else None,
+                        low=float(merged.summaries["low"][entry]), high=float(merged.summaries["high"][entry]))
+            for entry in of)))
+    return Across(quantity=quantity, field=field, x=x, lines=tuple(lines), notes=tuple(notes))
+
+
 # -- building --------------------------------------------------------------------------------
 
 
 def _presented(sessions: list[RecordedSession], quantity: str, iterations: IterationRange, budget: Budget,
                since: dict | None) -> CurvesUpdate:
     if not isinstance(quantity, str) or not quantity:
-        raise ReportError("name the quantity whose curves to give")
+        raise PresentationError("name the quantity whose curves to give")
     for what, named in (("session", [session.session_id for session in sessions]),
                         ("session directory", [os.path.abspath(session.session_dir) for session in sessions])):
         twice = sorted({name for name in named if named.count(name) > 1})
         if twice:
-            raise ReportError(f"the same {what} is given twice: {', '.join(twice)}")
+            raise PresentationError(f"the same {what} is given twice: {', '.join(twice)}")
     first, last = iterations.first, iterations.last
 
     with ExitStack() as held:       # every session read to its end, none changing while the curves are made
-        recorded = {session.session_id: held.enter_context(recorded_scalars(session.session_dir))
+        recorded = {session.session_id: _given(session, quantity, held.enter_context(recorded_scalars(session.session_dir)))
                     for session in sorted(sessions, key=lambda each: os.path.abspath(each.session_dir))}
         series = {session_id: scalars.series.get(quantity) for session_id, scalars in recorded.items()}
         width = _bucket_width([each for each in series.values() if each is not None], first, last, budget)
@@ -154,6 +208,28 @@ def _presented(sessions: list[RecordedSession], quantity: str, iterations: Itera
     whole = Curves(quantity=quantity, bucket_width=width, first_iteration=first, last_iteration=last,
                    lines=tuple(lines), bands=bands, notes=tuple(notes), cursor=cursor)
     return CurvesUpdate(reset=True, curves=whole, lines=(), bands=(), notes=tuple(notes), cursor=cursor)
+
+
+def _given(session: RecordedSession, quantity: str, from_events: RecordedScalars) -> RecordedScalars:
+    """What is presented of `quantity`: its values from the session's events,
+    unless the session was given with other points for it (its TensorBoard
+    files have the tag, and reports show theirs). Those are presented as a
+    series whose identity says what the points are, so other points are
+    another store."""
+    points = (session.scalars or {}).get(quantity) or ()
+    if not points:
+        return from_events
+    steps = np.array([point.step for point in points], np.int64)
+    values = np.array([point.value for point in points], np.float64)
+    read = from_events.series.get(quantity)
+    if read is not None and np.array_equal(read.iterations, steps) and np.array_equal(read.values, values, equal_nan=True):
+        return from_events
+    series = Series()
+    series.record(steps, np.ones(len(points), np.int64), np.arange(1, len(points) + 1), values,
+                  [point.wall_time for point in points])
+    said = hashlib.sha256(steps.tobytes() + values.tobytes()).hexdigest()[:16]
+    return RecordedScalars(identity=f"given:{said}", position=len(points), series={quantity: series}, saved={},
+                           problems=from_events.problems)
 
 
 def _bucket_width(series: list, first: int | None, last: int | None, budget: Budget) -> int:
@@ -272,4 +348,4 @@ def _continues(since: dict, request: dict, read_to: list) -> bool:
                for (session_id, identity, _), (now_id, now_identity, _) in zip(since["sessions"], read_to))
 
 
-__all__ = ["apply_update", "curves", "curves_update", "recorded_sessions"]
+__all__ = ["across", "apply_update", "curves", "curves_update", "sessions_of"]

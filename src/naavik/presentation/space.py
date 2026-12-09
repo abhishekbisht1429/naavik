@@ -1,25 +1,22 @@
 """Where recorded values come from and what was recorded.
 
-`provenance` places each session a summary compares: the campaign and
-mission file it was launched from, its launch, and its experiment (whose
-name holds its job and recipe). A session run without a launch
-(`naavik run`) has none of these. `quantities` is the catalogue of what
-sessions recorded: each scalar, tensor and table, by name.
-
-Nothing here is new knowledge: the launch of a session is the launch whose
-directory (or fetched copy) holds it, its file and campaign are what the
-launch's receipt records, and its experiment is its task's name.
+`provenance` places each selected session: the campaign and mission file it
+was launched from, its launch, and its experiment (whose name holds its job
+and recipe). A session run without a launch (`naavik run`) has none of
+these. `quantities` is the catalogue of what sessions recorded: each scalar,
+tensor and table, by name.
 """
 
 from __future__ import annotations
 
-import json
 import os
 from collections.abc import Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 
-from naavik.presentation.presentations import RecordedSession
+from naavik.presentation import selecting
+from naavik.presentation.building import sessions_of
+from naavik.presentation.presentations import RecordedSession, Selection
 from naavik.presentation.reading import recorded_scalars
 
 #: The levels of provenance, outermost first.
@@ -82,41 +79,11 @@ class SessionsProvenance:
     tree: tuple[ProvenanceNode, ...]
 
 
-def provenance(summary, sources: Sequence = ()) -> SessionsProvenance:
-    """Where the sessions of `summary` (a `reporting.Summary`) come from.
-    `sources`: where the launches compared are read
-    (`reporting.sources.mission_sources`); a session inside one of them is of
-    that launch."""
-    launches = [(os.path.realpath(source.path), source.mission, _receipt(source.mission)) for source in sources]
-    placed = []
-    for item in summary.sessions:
-        real = os.path.realpath(item.record.session_dir)
-        launch, receipt = next(((mission, receipt) for path, mission, receipt in launches
-                                if real.startswith(path.rstrip(os.sep) + os.sep)), (None, None))
-        campaign, mission_file = _launched_from(receipt)
-        placed.append(Provenance(item.session_id, item.record.session_dir, campaign, mission_file, launch,
-                                 item.record.task))
-    return SessionsProvenance(tuple(placed), _tree(placed, 0))
-
-
-def _receipt(launch: str) -> dict | None:
-    """The launch's receipt on this machine; None when it cannot be read."""
-    from naavik.launcher.services.receipt import default_receipts_dir
-
-    try:
-        with open(os.path.join(default_receipts_dir(), f"{launch}.json"), encoding="utf-8") as file:
-            receipt = json.load(file)
-    except (OSError, ValueError):
-        return None
-    return receipt if isinstance(receipt, dict) else None
-
-
-def _launched_from(receipt: dict | None) -> tuple[str | None, str | None]:
-    if receipt is None:
-        return None, None
-    from naavik.config_files.campaigns import launch_campaign, launched_file
-
-    return launch_campaign(receipt), launched_file(receipt)
+def provenance(selection: Selection) -> SessionsProvenance:
+    """Where the sessions `selection` names come from."""
+    found = [Provenance(each.session.session_id, each.session.session_dir, each.campaign, each.mission_file,
+                        each.launch, each.experiment) for each in selecting.placed(selection)]
+    return SessionsProvenance(tuple(found), _tree(found, 0))
 
 
 def _tree(placed: list[Provenance], depth: int) -> tuple[ProvenanceNode, ...]:
@@ -152,8 +119,8 @@ class Quantity:
     view: str | None = None
 
 
-def quantities(sessions: Sequence[RecordedSession]) -> list[Quantity]:
-    """What `sessions` recorded, by name (a name recorded as two kinds is
+def quantities(sessions: Selection | Sequence[RecordedSession]) -> list[Quantity]:
+    """What `sessions` (a `Selection`, or the sessions themselves) recorded, by name (a name recorded as two kinds is
     two quantities). Scalars that are in no event (written only to
     TensorBoard files) are not listed."""
     found: dict[tuple[str, str], dict] = {}
@@ -166,7 +133,7 @@ def quantities(sessions: Sequence[RecordedSession]) -> list[Quantity]:
         entry["first"], entry["last"] = min(entry["first"], min(iterations)), max(entry["last"], max(iterations))
 
     with ExitStack() as held:
-        for session in sorted({os.path.abspath(session.session_dir) for session in sessions}):
+        for session in sorted({os.path.abspath(session.session_dir) for session in sessions_of(sessions)}):
             recorded = held.enter_context(recorded_scalars(session))
             for name, series in recorded.series.items():
                 add(name, "scalar", series.iterations, {})

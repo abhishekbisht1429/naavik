@@ -6,14 +6,14 @@ from __future__ import annotations
 import json
 import subprocess
 
+import pytest
 import yaml
 
 from naavik import events, presentation
 from naavik.components.builtin.data_recording import SessionDataSaved
 from naavik.components.builtin.observability import SessionMetrics
-from naavik.presentation import Provenance, Quantity, RecordedSession
-from naavik.reporting import discover_sessions, summarize_sessions
-from naavik.reporting.sources import MissionSource
+from naavik.launcher.ports.targets import Target, this_machine
+from naavik.presentation import NotFetched, PresentationError, Provenance, Quantity, RecordedSession, Selection
 from naavik.session.session_events import SESSION_EVENTS_FILE
 
 
@@ -82,25 +82,34 @@ def launched(root, launch: str, seeds=(1, 2)):
     return root / launch
 
 
-def test_a_session_is_placed_by_its_launch_its_receipt_and_its_experiment(tmp_path, monkeypatch):
+@pytest.fixture
+def receipts(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    receipts = tmp_path / "state" / "naavik" / "submissions"
-    receipts.mkdir(parents=True)
+    directory = tmp_path / "state" / "naavik" / "submissions"
+    directory.mkdir(parents=True)
+    return directory
+
+
+def receipt(receipts, launch: str, directory, target, **more):
+    (receipts / f"{launch}.json").write_text(json.dumps({
+        "batch_id": launch, "batch_dir": str(directory), "status": "submitted", "nodes": {},
+        **target.receipt_fields(), **more}))
+
+
+def test_a_session_is_placed_by_its_launch_its_receipt_and_its_experiment(tmp_path, receipts):
     repository = tmp_path / "repository"
     subprocess.run(["git", "init", "-q", str(repository)], check=True)
     first, second = launched(tmp_path / "ran", "sweep-1"), launched(tmp_path / "ran", "sweep-2", seeds=(3,))
-    (receipts / "sweep-1.json").write_text(json.dumps({
-        "batch_id": "sweep-1", "manifest": "campaigns/vit/missions/sweep.yaml", "repository": str(repository)}))
-    (receipts / "sweep-2.json").write_text("not json")
+    receipt(receipts, "sweep-1", first, this_machine(), manifest="campaigns/vit/missions/sweep.yaml",
+            repository=str(repository))
+    receipt(receipts, "sweep-2", second, this_machine())                     # records no file
     alone = record(tmp_path / "alone" / "session_20261031_130000", SessionMetrics(iteration=1, values={"acc": 0.9}))
     (tmp_path / "alone" / "session_20261031_130000" / "config.yaml").write_text(yaml.safe_dump({"session_config": {
         "rng_seed": 7, "sessions_dir": str(tmp_path / "alone"), "max_iterations": 10,
         "components_package": "my_project.components"}}), encoding="utf-8")
-    summary = summarize_sessions(discover_sessions(str(first), str(second), alone.session_dir))
-    sources = [MissionSource("sweep-1", str(first), False, None, None),
-               MissionSource("sweep-2", str(second), False, None, None)]
+    selection = Selection(launches=("sweep-1", "sweep-2"), directories=(alone.session_dir,))
 
-    placed = presentation.provenance(summary, sources)
+    placed = presentation.provenance(selection)
     by_launch: dict = {}
     for session in placed.sessions:
         by_launch.setdefault(session.launch, []).append(session)
@@ -108,9 +117,9 @@ def test_a_session_is_placed_by_its_launch_its_receipt_and_its_experiment(tmp_pa
     assert [(s.campaign, s.mission_file, s.experiment, s.job, s.recipe) for s in in_first] == [
         ("vit", "campaigns/vit/missions/sweep.yaml", "train/sweep/000", "train", "sweep"),
         ("vit", "campaigns/vit/missions/sweep.yaml", "train/sweep/001", "train", "sweep")]
-    (in_second,) = by_launch["sweep-2"]                    # its receipt cannot be read: its file is not known
+    (in_second,) = by_launch["sweep-2"]
     assert (in_second.campaign, in_second.mission_file, in_second.experiment) == (None, None, "train/sweep/000")
-    (run,) = by_launch[None]                               # run without a launch
+    (run,) = by_launch[None]                               # under a directory: of no launch
     assert (run.campaign, run.mission_file, run.experiment, run.job, run.recipe) == (None, None, None, None, None)
     assert isinstance(run, Provenance) and run.session_dir == alone.session_dir
 
@@ -124,4 +133,20 @@ def test_a_session_is_placed_by_its_launch_its_receipt_and_its_experiment(tmp_pa
             ("experiment", "train/sweep/000", 1, [("session", in_first[0].session_id, 1, [])]),
             ("experiment", "train/sweep/001", 1, [("session", in_first[1].session_id, 1, [])])])])])])]
     assert sorted(node.name or "" for node in campaigns[None].children[0].children) == ["", "sweep-2"]
-    assert presentation.provenance(summary).sessions[0].launch is None             # without sources: no launch known
+
+    # The same selection gives its sessions' curves and what they recorded.
+    assert len(presentation.curves(selection, "acc").lines) == 4
+    assert [(quantity.name, quantity.sessions) for quantity in presentation.quantities(selection)] == [("acc", 4)]
+
+
+def test_a_selection_that_cannot_be_read_is_refused_with_why(tmp_path, receipts):
+    receipt(receipts, "elsewhere", "/scratch/elsewhere", Target("ssh", "cluster"))
+    with pytest.raises(NotFetched, match="naavik fetch elsewhere") as refused:
+        presentation.curves(Selection(launches=("elsewhere",), fetched=str(tmp_path / "copies")), "acc")
+    (missing,) = refused.value.missing
+    assert (missing.index, missing.launch) == (0, "elsewhere") and "fetch it first" in missing.message
+    for selection, why in ((Selection(launches=("unknown",)), "no receipt for it"),
+                           (Selection(), "at least one directory"),
+                           (Selection(directories=(str(tmp_path / "nowhere"),)), "is not a directory")):
+        with pytest.raises(PresentationError, match=why):
+            presentation.provenance(selection)

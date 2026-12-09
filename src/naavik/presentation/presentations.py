@@ -14,13 +14,60 @@ its first iteration (`start`), which is what an update replaces it by.
 from __future__ import annotations
 
 import dataclasses
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
-
-from naavik.reporting.sessions import ReportError
 
 #: The most points a line is drawn with unless asked otherwise.
 DEFAULT_POINTS = 2000
+
+
+class PresentationError(Exception):
+    """What was asked cannot be presented; the message says why."""
+
+
+@dataclass(frozen=True)
+class MissingLaunch:
+    """A launch selected that ran on another host and has no fetched copy
+    here: the `index`-th of the selection's launches."""
+
+    index: int
+    launch: str
+    message: str
+
+
+class NotFetched(PresentationError):
+    """Launches selected ran elsewhere and have no fetched copy here
+    (`missing`); fetching them is what is left to do."""
+
+    def __init__(self, missing: Sequence[MissingLaunch]):
+        self.missing = tuple(missing)
+        super().__init__("\n".join(each.message for each in self.missing))
+
+
+@dataclass(frozen=True)
+class Selection:
+    """Which sessions to present, and how they are grouped: the sessions of
+    launches and of recorded runs on this machine, and those found under
+    directories. Sessions that differ only in their seed form a seed group."""
+
+    #: Launches, by their ID (read where they ran when that is this machine,
+    #: else from their fetched copy; never downloaded).
+    launches: tuple[str, ...] = ()
+    #: Recorded runs, by their id or the start of it.
+    runs: tuple[str, ...] = ()
+    #: Directories holding session directories.
+    directories: tuple[str, ...] = ()
+    #: Only sessions whose id matches one of these globs; not those matching `exclude`.
+    include: tuple[str, ...] = ()
+    exclude: tuple[str, ...] = ()
+    #: Whether sessions that differ only in their seed are grouped.
+    seed_groups: bool = True
+    #: The seed's config paths, and config keys left out of the comparison (None: the usual ones).
+    seed_keys: tuple[str, ...] | None = None
+    ignored_keys: tuple[str, ...] | None = None
+    #: Where fetched copies of launches are (None: where `naavik fetch` run here puts them).
+    fetched: str | None = None
 
 
 @dataclass(frozen=True)
@@ -35,9 +82,9 @@ class IterationRange:
         for name in ("first", "last"):
             bound = getattr(self, name)
             if bound is not None and (isinstance(bound, bool) or not isinstance(bound, int) or bound < 1):
-                raise ReportError(f"an iteration range's {name} iteration is an integer of at least 1; got {bound!r}")
+                raise PresentationError(f"an iteration range's {name} iteration is an integer of at least 1; got {bound!r}")
         if self.first is not None and self.last is not None and self.last < self.first:
-            raise ReportError(f"an iteration range ends at or after its start; got {self.first} to {self.last}")
+            raise PresentationError(f"an iteration range ends at or after its start; got {self.first} to {self.last}")
 
 
 @dataclass(frozen=True)
@@ -50,7 +97,7 @@ class Budget:
 
     def __post_init__(self) -> None:
         if isinstance(self.points, bool) or not isinstance(self.points, int) or self.points < 4:
-            raise ReportError(f"a budget's points is an integer of at least 4; got {self.points!r}")
+            raise PresentationError(f"a budget's points is an integer of at least 4; got {self.points!r}")
 
 
 @dataclass(frozen=True)
@@ -61,6 +108,13 @@ class RecordedSession:
     session_dir: str
     #: Its seed group (the sessions that differ only in their seed); None: in none.
     group: str | None = None
+    #: Its scalars as already read, by tag, each a sequence of points
+    #: (`step`, `value`, `wall_time`) in step order: what is presented when
+    #: given. None: its scalars are read from its events. (A session with
+    #: TensorBoard files is given as `reporting` read it, those files and its
+    #: events merged; with no place in a store to continue from, a change in
+    #: them makes an update a reset.)
+    scalars: Mapping[str, Sequence[Any]] | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -199,6 +253,58 @@ class CurvesUpdate:
             raise ValueError(f"not a curves update: {error!r}") from None
 
 
+@dataclass(frozen=True)
+class AcrossPoint:
+    """The sessions of one line at one value of x: each counts once, by its
+    value of the field."""
+
+    x: float
+    sessions: int
+    mean: float
+    #: Their sample standard deviation; None with fewer than two sessions.
+    deviation: float | None
+    low: float
+    high: float
+
+
+@dataclass(frozen=True)
+class AcrossLine:
+    """The sessions that share every other setting, by their value of x."""
+
+    #: The settings that tell the line from the others, said: `lr=0.1, depth=4`.
+    name: str
+    settings: Mapping[str, Any]
+    points: tuple[AcrossPoint, ...]
+
+
+@dataclass(frozen=True)
+class Across:
+    """One value per session (a field of a quantity: its last value, its
+    best, the mean of its last points) against a setting the sessions differ
+    in: a hyperparameter, or the training iteration of the checkpoint an
+    analysis session analysed."""
+
+    quantity: str
+    field: str
+    #: The setting on the x axis (a column of the summary).
+    x: str
+    lines: tuple[AcrossLine, ...]
+    notes: tuple[str, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> Across:
+        try:
+            return cls(quantity=raw["quantity"], field=raw["field"], x=raw["x"], notes=tuple(raw["notes"]),
+                       lines=tuple(AcrossLine(line["name"], dict(line["settings"]),
+                                              tuple(AcrossPoint(**point) for point in line["points"]))
+                                   for line in raw["lines"]))
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not an across presentation: {error!r}") from None
+
+
 def _lines(raw) -> tuple[Line, ...]:
     return tuple(Line(**{**line, "buckets": tuple(LineBucket(**bucket) for bucket in line["buckets"]),
                          "removed": tuple(line["removed"])}) for line in raw)
@@ -209,5 +315,5 @@ def _bands(raw) -> tuple[Band, ...]:
                          "removed": tuple(band["removed"])}) for band in raw)
 
 
-__all__ = ["Band", "BandBucket", "Budget", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "IterationRange", "Line",
-           "LineBucket", "RecordedSession"]
+__all__ = ["Across", "AcrossLine", "AcrossPoint", "Band", "BandBucket", "Budget", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "IterationRange", "Line",
+           "LineBucket", "MissingLaunch", "NotFetched", "PresentationError", "RecordedSession", "Selection"]

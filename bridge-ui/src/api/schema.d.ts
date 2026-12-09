@@ -2321,10 +2321,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/across": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Across
+         * @description `field` of `quantity` of each session compared, against the setting
+         *     `x`: a line per combination of the other settings, seeds merged.
+         */
+        get: operations["presented_across_api_v1_presentation_across_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AcrossLineView
+         * @description The sessions that share every other setting (`presentation.AcrossLine`).
+         */
+        AcrossLineView: {
+            /** Name */
+            name: string;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Points */
+            points: components["schemas"]["AcrossPointView"][];
+        };
+        /**
+         * AcrossPointView
+         * @description The sessions of a line at one x, each counting once (`presentation.AcrossPoint`).
+         */
+        AcrossPointView: {
+            /** X */
+            x: number;
+            /** Sessions */
+            sessions: number;
+            /** Mean */
+            mean: number;
+            /** Deviation */
+            deviation: number | null;
+            /** Low */
+            low: number;
+            /** High */
+            high: number;
+        };
+        /**
+         * AcrossView
+         * @description One value per session against a setting they differ in (`presentation.Across`).
+         */
+        AcrossView: {
+            /** Quantity */
+            quantity: string;
+            /** Field */
+            field: string;
+            /** X */
+            x: string;
+            /** Lines */
+            lines: components["schemas"]["AcrossLineView"][];
+            /** Notes */
+            notes: string[];
+        };
         /** AddHost */
         AddHost: {
             host: components["schemas"]["NewHostRequest"];
@@ -9984,6 +10053,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionsProvenanceView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_across_api_v1_presentation_across_get: {
+        parameters: {
+            query: {
+                /** @description The scalar quantity (its tag). */
+                quantity: string;
+                /** @description The setting on the x axis: a column of the summary (a hyperparameter, or `source iteration` for analyses of checkpoints). */
+                x: string;
+                /** @description The value of each session: `last`, `best` (with `best`) or `mean_last_n` (with `last_n`). */
+                field?: string;
+                /** @description Which way is best, for `field=best`: `min` or `max`. */
+                best?: string | null;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcrossView"];
                 };
             };
             /** @description an error, in the one shape */
