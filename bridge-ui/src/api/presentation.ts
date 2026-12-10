@@ -21,6 +21,7 @@ export type Quantity = Model<"QuantityView">;
 export type RecordedValue = Model<"RecordedValueView">;
 export type ValuesCompared = Model<"ValuesComparedView">;
 export type ValueLine = Model<"ValueLineView">;
+export type ValueOverTraining = Model<"ValueOverTrainingView">;
 
 interface Bucketed<Bucket extends { start: number }> {
   buckets: Bucket[];

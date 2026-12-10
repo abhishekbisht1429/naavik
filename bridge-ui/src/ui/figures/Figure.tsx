@@ -263,7 +263,8 @@ function useFlat({ label, scene, height, logScale = false, ranged, onShown }: Fl
   const whole = useMemo(() => scene(logY), [scene, logY]);
   const drawn = useMemo(() => withoutHidden(whole, hidden), [whole, hidden]);
   const extent = useMemo(() => xExtent(whole), [whole]);
-  const range = useRange(view, drawable, extent, ranged, onShown);
+  // A grid's x is a list of names, not a range: it does not follow a `SharedRange`.
+  const range = useRange(view, drawable, extent, ranged, onShown, whole.axes.x.scale !== "category");
   const toggle = (key: string) => setHidden((now) => {
     const next = new Set(now);
     if (!next.delete(key)) next.add(key);
@@ -357,8 +358,10 @@ export function Figure3D({ label, scene, notes = [], height = 420, firstControls
 
 /** A grid: drawn flat, as cells coloured by value, or as a surface whose height is the value. Switching
  * keeps the figure and its toolbar; only what is drawn and its own controls change. */
-export function GridFigure({ label, scene, notes = [], height = 420 }: {
+export function GridFigure({ label, scene, notes = [], height = 420, firstControls }: {
   label: string; scene: (logY: boolean) => Scene; notes?: string[]; height?: number;
+  /** Controls first in its toolbar (its owner's switches). */
+  firstControls?: ReactNode;
 }) {
   const [drawnAs, setDrawnAs] = useState<"flat" | "surface">("flat");
   const flat = useFlat({ label, scene, height });
@@ -368,6 +371,7 @@ export function GridFigure({ label, scene, notes = [], height = 420 }: {
   return (
     <Frame label={label} notes={notes} controls={(
       <>
+        {firstControls}
         <SegmentedControl size="xs" aria-label={`${label}: drawn as`} value={drawnAs} onChange={(value) => setDrawnAs(value as "flat" | "surface")}
           data={[{ value: "flat", label: "Flat" }, { value: "surface", label: "Surface" }]} />
         {shown.controls}
@@ -382,8 +386,9 @@ export function GridFigure({ label, scene, notes = [], height = 420 }: {
 /** What a figure shows along x, kept as the view reports it, moved by commands (its own and its
  * `SharedRange`'s), opened on the latest when `ranged` says so, and told to `onShown`. */
 function useRange(view: RefObject<View2D | null>, drawable: boolean, extent: [number, number] | null, ranged: Ranged | undefined,
-  onShown: ((shown: ShownRange | null) => void) | undefined) {
-  const channel = useSharedRange();
+  onShown: ((shown: ShownRange | null) => void) | undefined, shares: boolean) {
+  const sharedRange = useSharedRange();
+  const channel = shares ? sharedRange : null;
   const [me] = useState(() => Symbol("figure"));
   const [shown, setShown] = useState<Shown2D | null>(null);
   const [following, setFollowing] = useState(false);

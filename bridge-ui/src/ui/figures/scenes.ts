@@ -1,7 +1,8 @@
 /** What each figure is, as a scene: pure, from a presentation and a
  * theme. Nothing here draws or knows a drawing library. */
 
-import type { Across, Curves, RecordedValue, ValueLine } from "../../api/presentation";
+import type { Across, Curves, RecordedValue, ValueLine, ValueOverTraining } from "../../api/presentation";
+import { settingText, valueText } from "../format";
 import { inOrder, linePoints } from "./data";
 import type { LegendEntry, Scene, SceneAxis, SceneDots, ScenePart } from "./scene";
 import type { FigureTheme } from "./theme";
@@ -79,28 +80,127 @@ export function curvesScene(curves: Curves, look: Look): Scene {
   };
 }
 
+/** Lines drawn with more than this many are thin. */
+export const THIN_PAST = 12;
+
+/** The colour and legend entry of each line coloured by its value of `setting`: a hue per value (in
+ * ascending order where they are numbers), or past the eighth value of a number, one hue from the least
+ * to the greatest. */
+export function colouredBy(lines: { settings: Record<string, unknown> }[], setting: string, theme: FigureTheme):
+  { colours: string[]; legend: LegendEntry[]; keys: string[] } {
+  const values = [...new Map(lines.map((each) => [settingText(each.settings[setting]), each.settings[setting]])).entries()];
+  const numbers = values.every(([, value]) => typeof value === "number");
+  if (numbers) values.sort((a, b) => (a[1] as number) - (b[1] as number));
+  const scaled = numbers && values.length > 8;
+  const colourOf = new Map(values.map(([text], slot) => [text, scaled
+    ? theme.sequential[Math.round((slot / (values.length - 1)) * (theme.sequential.length - 1))]!
+    : theme.series(slot)]));
+  const keys = lines.map((each) => `value:${settingText(each.settings[setting])}`);
+  return {
+    colours: lines.map((each) => colourOf.get(settingText(each.settings[setting]))!),
+    legend: values.map(([text]) => ({ key: `value:${text}`, name: `${setting} = ${text}`, colour: colourOf.get(text)! })),
+    keys,
+  };
+}
+
 /** One value per session against a setting: a marked line per combination
- * of the other settings, with a band of ± one deviation where seeds merge. */
-export function acrossScene(across: Across, look: Look): Scene {
+ * of the other settings, with a band of ± one deviation where seeds merge.
+ * `colourBy`: each line coloured by its value of that setting, the legend
+ * one entry per value (the read-out still names each line). */
+export function acrossScene(across: Across, look: Look, colourBy: string | null = null): Scene {
   const { theme } = look;
   const parts: ScenePart[] = [];
-  const legend: LegendEntry[] = [];
+  const by = colourBy === null ? null : colouredBy(across.lines, colourBy, theme);
+  const width = across.lines.length > THIN_PAST ? 1 : 2;
+  const legend: LegendEntry[] = by ? by.legend : [];
   across.lines.forEach((each, slot) => {
-    const colour = theme.series(slot);
-    const key = `line:${each.name}`;
+    const colour = by ? by.colours[slot]! : theme.series(slot);
+    const key = by ? by.keys[slot]! : `line:${each.name}`;
     const spread = each.points.filter((point) => point.deviation !== null && point.deviation !== undefined);
     if (spread.length > 1) {
-      parts.push({ kind: "band", id: `${key}:deviation`, name: `${each.name} ± deviation`, legend: key, colour, opacity: 0.18,
+      parts.push({ kind: "band", id: `line:${each.name}:deviation`, name: `${each.name} ± deviation`, legend: key, colour, opacity: 0.18,
         x: spread.map((point) => point.x), lower: spread.map((point) => point.mean - (point.deviation as number)),
         upper: spread.map((point) => point.mean + (point.deviation as number)) });
     }
-    parts.push(line(key, each.name, colour, each.points.map((point) => [point.x, point.mean]), { marked: true }));
-    legend.push({ key, name: each.name, colour });
+    parts.push(line(`line:${each.name}`, each.name, colour, each.points.map((point) => [point.x, point.mean]), { marked: true, legend: key, width }));
+    if (!by) legend.push({ key, name: each.name, colour });
   });
   return {
     dimensions: 2, axes: { x: { name: across.x, scale: "linear" }, y: valueAxis("", look) }, parts, legend,
     readOut: "along x", zoom: "x", overview: false, colourScale: null, look: frame(look),
   };
+}
+
+/** The x values of `across`, least first. */
+export function acrossColumns(across: Across): number[] {
+  return [...new Set(across.lines.flatMap((each) => each.points.map((point) => point.x)))].sort((a, b) => a - b);
+}
+
+/** The least and greatest of `values` (null where none is a number); `diverging`: either side of zero alike. */
+function valueRange(values: (number | null)[], diverging: boolean): { low: number; high: number } | null {
+  const finite = values.filter((value): value is number => value !== null && Number.isFinite(value));
+  if (finite.length === 0) return null;
+  const low = Math.min(...finite);
+  const high = Math.max(...finite);
+  if (!diverging) return { low, high };
+  const far = Math.max(Math.abs(low), Math.abs(high)) || 1;
+  return { low: -far, high: far };
+}
+
+/** A grid of values, `rows` named down and `columns` across, on `low`..`high` (null: none had a value). */
+function cellsScene(rows: GridAxes["rows"], columns: GridAxes["columns"], values: (number | null)[],
+  range: { low: number; high: number } | null, look: Look, diverging: boolean): Scene {
+  const { theme } = look;
+  const colours = diverging ? theme.diverging : theme.sequential;
+  const { low, high } = range ?? { low: 0, high: 1 };
+  const count = rows.labels.length * columns.labels.length;
+  return {
+    dimensions: 2,
+    axes: {
+      x: { name: columns.name, scale: "category", labels: columns.labels },
+      y: { name: rows.name, scale: "category", labels: rows.labels, reversed: true },
+    },
+    parts: [{ kind: "grid", id: "cells", name: "value", rows: rows.labels.length, columns: columns.labels.length, values,
+      low, high, colours, gaps: count <= 2500 }],
+    legend: [], readOut: "under", zoom: "both", overview: false,
+    colourScale: { low, high, colours }, look: frame(look),
+  };
+}
+
+/** `across` as a grid: its lines down (in the order given), its x values across, each cell a line's
+ * value there (a seed group's mean; no band). `diverging`: coloured either side of zero. */
+export function acrossGridScene(across: Across, look: Look, diverging = false): Scene {
+  const xs = acrossColumns(across);
+  const values = across.lines.flatMap((each) => {
+    const at = new Map(each.points.map((point) => [point.x, point.mean]));
+    return xs.map((x) => at.get(x) ?? null);
+  });
+  return cellsScene({ name: "run", labels: across.lines.map((each) => each.name) },
+    { name: across.x, labels: xs.map((x) => valueText(x)) }, values, valueRange(values, diverging), look, diverging);
+}
+
+/** Line `line` of `overTraining` as a grid: its entries down (named by the axis), the checkpoints across,
+ * coloured on the presentation's own range so every line compares. */
+export function overTrainingLineScene(overTraining: ValueOverTraining, line: number, look: Look): Scene {
+  const shown = overTraining.lines[line]!;
+  return cellsScene({ name: overTraining.axis, labels: overTraining.entries },
+    { name: "training iteration", labels: shown.checkpoints.map((checkpoint) => valueText(checkpoint)) },
+    shown.values.flat(), overTrainingRange(overTraining), look, false);
+}
+
+/** Every line of `overTraining` at checkpoint `at`: lines down, entries across (null where a line has
+ * no analysis there), on the presentation's own range. */
+export function overTrainingAtScene(overTraining: ValueOverTraining, at: number, look: Look): Scene {
+  const values = overTraining.lines.flatMap((each) => {
+    const column = each.checkpoints.indexOf(at);
+    return overTraining.entries.map((_, entry) => (column < 0 ? null : each.values[entry]?.[column] ?? null));
+  });
+  return cellsScene({ name: "run", labels: overTraining.lines.map((each) => each.name) },
+    { name: overTraining.axis, labels: overTraining.entries }, values, overTrainingRange(overTraining), look, false);
+}
+
+function overTrainingRange(overTraining: ValueOverTraining): { low: number; high: number } | null {
+  return overTraining.low === null || overTraining.high === null ? null : { low: overTraining.low, high: overTraining.high };
 }
 
 /** Values against an x. Where x does not only rise, the values are drawn

@@ -2,18 +2,21 @@
  * gives it and draws it. A page gives the presentation and a label, and
  * knows nothing of how it is drawn. */
 
-import { Stack, Table, Text } from "@mantine/core";
+import { SegmentedControl, Stack, Table, Text } from "@mantine/core";
 import { Button } from "@mantine/core";
 import { useCallback, useMemo, useState } from "react";
 
 import { valueText } from "../format";
-import type { Across, Curves, RecordedValue } from "../../api/presentation";
+import type { Across, Curves, RecordedValue, ValueOverTraining } from "../../api/presentation";
 import { withDetail } from "./data";
 import { Figure3D, GridFigure, ImageFigure, SceneFigure, useFigureTheme } from "./Figure";
 import { FigureSettings } from "./FigureSettings";
 import { useFigurePreferences } from "./preferences";
 import type { ShownRange } from "./range";
-import { acrossScene, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, scatterScene, scattersComparedScene } from "./scenes";
+import {
+  acrossColumns, acrossGridScene, acrossScene, curvesScene, overTrainingAtScene, overTrainingLineScene, THIN_PAST,
+} from "./scenes";
+import { drawnAsPoints, gridScene, histogramScene, linesScene, scatterScene, scattersComparedScene } from "./scenes";
 
 /** Curves: a line per session and a band per seed group over iterations.
  * `detail`: the same curves of the range zoomed into, drawn in place of
@@ -35,11 +38,51 @@ export function CurvesFigure({ curves, detail = null, label, live = false, onSho
     ranged={live || curves.bucket_width > 1 ? ranged : undefined} firstControls={<FigureSettings />} />;
 }
 
-/** One value per session against a setting the sessions differ in. */
-export function AcrossFigure({ across, label }: { across: Across; label: string }) {
+/** A grid is offered from this many lines and this many x values. */
+const GRID_FROM = 3;
+
+/** One value per session against a setting (or a point of training) the sessions differ in: as lines, or
+ * (from 3 lines and 3 x values; opened so past 12 lines) as a grid of its lines down and its x values across,
+ * flat or as a surface. `colourBy`: lines coloured by their value of that setting. `diverging`: the values
+ * are a change, a grid coloured either side of zero. */
+export function AcrossFigure({ across, label, colourBy = null, diverging = false }: {
+  across: Across; label: string; colourBy?: string | null; diverging?: boolean;
+}) {
   const theme = useFigureTheme();
-  const scene = useCallback((logY: boolean) => acrossScene(across, { theme, logY }), [across, theme]);
-  return <SceneFigure label={label} scene={scene} notes={across.notes} logScale />;
+  const [picked, setPicked] = useState<"lines" | "grid" | null>(null);
+  const offered = across.lines.length >= GRID_FROM && acrossColumns(across).length >= GRID_FROM;
+  const drawnAs = offered ? picked ?? (across.lines.length > THIN_PAST ? "grid" : "lines") : "lines";
+  const lines = useCallback((logY: boolean) => acrossScene(across, { theme, logY }, colourBy), [across, theme, colourBy]);
+  const grid = useCallback(() => acrossGridScene(across, { theme }, diverging), [across, theme, diverging]);
+  const banded = across.lines.some((each) => each.points.some((point) => point.sessions > 1));
+  const choice = offered && (
+    <SegmentedControl size="xs" aria-label={`${label}: lines or grid`} value={drawnAs} onChange={(value) => setPicked(value as "lines" | "grid")}
+      data={[{ value: "lines", label: "Lines" }, { value: "grid", label: "Grid" }]} />
+  );
+  // Keyed: each drawing starts with its own axes and zoom.
+  return drawnAs === "grid"
+    ? <GridFigure key="grid" label={label} scene={grid} firstControls={choice}
+        notes={[...across.notes, ...(banded ? ["a cell of seeds averaged is their mean (the lines show their spread)"] : [])]} />
+    : <SceneFigure key="lines" label={label} scene={lines} notes={across.notes} logScale firstControls={choice} />;
+}
+
+/** A quantity with an axis (`ValueOverTraining`) as a grid on the presentation's one colour range, so
+ * grids compare: `line` (its index), its entries down and the checkpoints across; or `at` a checkpoint,
+ * every line down and the entries across. Flat or as a surface. */
+export function OverTrainingFigure({ overTraining, label, line, at }: {
+  overTraining: ValueOverTraining; label: string; line?: number; at?: number;
+}) {
+  const theme = useFigureTheme();
+  const scene = useCallback(() => (at !== undefined ? overTrainingAtScene(overTraining, at, { theme })
+    : overTrainingLineScene(overTraining, line ?? 0, { theme })), [overTraining, line, at, theme]);
+  if (overTraining.low === null || overTraining.high === null) {
+    return <Text size="sm" c="dimmed" role="figure" aria-label={label}>no analysis has a value of it</Text>;
+  }
+  return <GridFigure label={label} scene={scene} notes={overTraining.notes} height={Math.min(560, 160 + 18 * rowsOf(overTraining, at))} />;
+}
+
+function rowsOf(overTraining: ValueOverTraining, at: number | undefined): number {
+  return at !== undefined ? overTraining.lines.length : overTraining.entries.length;
 }
 
 function Rows({ label, columns, rows, total }: { label: string; columns: string[]; rows: unknown[][]; total: number }) {

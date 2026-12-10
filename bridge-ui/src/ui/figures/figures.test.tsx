@@ -2,15 +2,16 @@ import { MantineProvider } from "@mantine/core";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
-import type { Across, Curves, LineBucket, RecordedValue, ValueLine } from "../../api/presentation";
+import type { Across, Curves, LineBucket, RecordedValue, ValueLine, ValueOverTraining } from "../../api/presentation";
 import { inOrder, linePoints, withDetail } from "./data";
-import { AcrossFigure, CurvesFigure, ScatterFigure, type ShownRange, SharedRange, ValueFigure } from "./index";
+import { AcrossFigure, CurvesFigure, OverTrainingFigure, ScatterFigure, type ShownRange, SharedRange, ValueFigure } from "./index";
 import { FIGURE_PREFERENCES_KEY, preferencesOf } from "./preferences";
 import { readOutAt, readOutOfPart } from "./readout";
 import { fakeRenderers } from "./renderers/fake";
 import { RenderersContext } from "./renderers/registry";
-import type { Scene, SceneBand, SceneDots, SceneLine } from "./scene";
-import { acrossScene, curveSlots, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, scatterScene } from "./scenes";
+import type { Scene, SceneBand, SceneDots, SceneGrid, SceneLine } from "./scene";
+import { withoutHidden } from "./scene";
+import { acrossGridScene, acrossScene, curveSlots, overTrainingAtScene, overTrainingLineScene, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, scatterScene } from "./scenes";
 import { figureTheme, seriesColor, withAlpha } from "./theme";
 
 afterEach(cleanup);
@@ -467,4 +468,93 @@ test("a scatter is drawn flat or, with a third coordinate, in 3-D; joined in ord
   shown(<ScatterFigure scatter={SCATTER} compared={{ ...SCATTER, x: [5, 6, 7, 8] }} label="A and B" />, fake);
   await within(screen.getByRole("figure", { name: "A and B" })).findByRole("button", { name: "Zoom in" });
   expect(fake.drawings.at(-1)!.scenes.at(-1)!.parts.map((part) => [part.name, (part as SceneDots).points.length])).toEqual([["A", 3], ["B", 4]]);
+});
+
+/** `count` runs, each a line over checkpoints 10, 20, 30 at `lr` 0.1 or 0.5 by turns. */
+function runs(count: number, lrs: number[] = [0.1, 0.5]): Across {
+  return {
+    quantity: "acc", field: "mean", x: "training iteration", notes: [],
+    lines: Array.from({ length: count }, (_, index) => ({
+      name: `run ${index}`, settings: { lr: lrs[index % lrs.length], seed: index },
+      points: [10, 20, 30].slice(0, index === 1 ? 2 : 3).map((x) => ({ x, sessions: 1, mean: index + x / 100, deviation: null, low: 0, high: 1 })),
+    })),
+  };
+}
+
+test("lines coloured by a setting: a hue per value, its legend entry hides all its lines; past 8 numbers one hue scaled", () => {
+  const scene = acrossScene(runs(4), look, "lr");
+  expect(scene.legend.map((entry) => entry.name)).toEqual(["lr = 0.1", "lr = 0.5"]);
+  const lines = scene.parts as SceneLine[];
+  expect(lines.map((each) => each.legend)).toEqual(["value:0.1", "value:0.5", "value:0.1", "value:0.5"]);
+  expect(lines.map((each) => each.colour)).toEqual([seriesColor(0, "light"), seriesColor(1, "light"), seriesColor(0, "light"), seriesColor(1, "light")]);
+  expect(readOutAt(scene, 20, 0)!.rows.map((row) => row.name)).toContain("run 2");           // the read-out still names the run
+  expect(withoutHidden(scene, new Set(["value:0.1"])).parts.map((part) => part.id)).toEqual(["line:run 1", "line:run 3"]);
+  const many = acrossScene(runs(10, [5, 1, 2, 3, 4, 6, 7, 8, 9, 10]), look, "lr");
+  expect(many.legend.map((entry) => entry.name).slice(0, 3)).toEqual(["lr = 1", "lr = 2", "lr = 3"]);   // least first
+  expect([many.legend[0]!.colour, many.legend.at(-1)!.colour]).toEqual([look.theme.sequential[0], look.theme.sequential.at(-1)]);
+  expect((acrossScene(runs(13), look).parts[0] as SceneLine).width).toBe(1);                // many lines are thin
+});
+
+test("across as a grid: its lines down in their order, its x values across, nothing where a line has no value", () => {
+  const scene = acrossGridScene(runs(3), look);
+  const grid = scene.parts[0] as SceneGrid;
+  expect([scene.axes.y.labels, scene.axes.x.labels, scene.axes.x.name]).toEqual([["run 0", "run 1", "run 2"], ["10", "20", "30"], "training iteration"]);
+  expect(grid.values).toEqual([0.1, 0.2, 0.3, 1.1, 1.2, null, 2.1, 2.2, 2.3]);
+  expect([grid.low, grid.high, grid.colours]).toEqual([0.1, 2.3, look.theme.sequential]);
+  expect(readOutAt(scene, 1, 2)!.heading).toBe("run run 2, training iteration 20");
+  const change = acrossGridScene({ ...runs(3), lines: runs(3).lines.map((each) => ({ ...each, points: each.points.map((point) => ({ ...point, mean: -point.mean })) })) }, look, true);
+  expect([(change.parts[0] as SceneGrid).low, (change.parts[0] as SceneGrid).high, (change.parts[0] as SceneGrid).colours]).toEqual([-2.3, 2.3, look.theme.diverging]);
+});
+
+test("across offers lines or a grid from 3 lines and 3 points, opening on the grid past 12 lines", async () => {
+  const fake = fakeRenderers();
+  shown(<><AcrossFigure across={runs(4)} label="few" colourBy="lr" /><AcrossFigure across={runs(13)} label="many" /><AcrossFigure across={runs(2)} label="two" /></>, fake);
+  const few = screen.getByRole("figure", { name: "few" });
+  await within(few).findByRole("button", { name: "Zoom in" });
+  expect(fake.drawings[0]!.scenes.at(-1)!.parts[0]!.kind).toBe("line");
+  expect(fake.drawings[1]!.scenes.at(-1)!.parts[0]!.kind).toBe("grid");
+  expect(within(screen.getByRole("figure", { name: "many" })).getByRole("radiogroup", { name: "many: drawn as" })).toBeTruthy();  // flat or surface
+  expect(within(screen.getByRole("figure", { name: "two" })).queryByRole("radiogroup", { name: "two: lines or grid" })).toBeNull();
+  fireEvent.click(within(within(few).getByRole("radiogroup", { name: "few: lines or grid" })).getByRole("radio", { name: "Grid" }));
+  await within(screen.getByRole("figure", { name: "few" })).findByRole("img", { name: "few: colours" });
+  expect(fake.drawings.at(-1)!.scenes.at(-1)!.parts[0]!.kind).toBe("grid");
+});
+
+const OVER_TRAINING: ValueOverTraining = {
+  quantity: "norm", field: "mean", role: "sample", repeats: "newest", axis: "layer", entries: ["fc1", "fc2"], low: 0, high: 9, notes: [],
+  lines: [
+    { name: "lr=0.1", settings: { lr: 0.1 }, checkpoints: [10, 20], analyses: [1, 1], values: [[1, 2], [3, 4]] },
+    { name: "lr=0.5", settings: { lr: 0.5 }, checkpoints: [20], analyses: [1], values: [[5], [null]] },
+  ],
+};
+
+test("a quantity with an axis: one line as entries against checkpoints, or every line at a checkpoint, on one range", async () => {
+  const one = overTrainingLineScene(OVER_TRAINING, 0, look);
+  expect([one.axes.y.name, one.axes.y.labels, one.axes.x.labels, (one.parts[0] as SceneGrid).values]).toEqual(["layer", ["fc1", "fc2"], ["10", "20"], [1, 2, 3, 4]]);
+  const at = overTrainingAtScene(OVER_TRAINING, 10, look);
+  expect([at.axes.y.labels, at.axes.x.name, (at.parts[0] as SceneGrid).values]).toEqual([["lr=0.1", "lr=0.5"], "layer", [1, 3, null, null]]);
+  expect([(at.parts[0] as SceneGrid).low, (at.parts[0] as SceneGrid).high]).toEqual([0, 9]);   // the presentation's, not these cells'
+  shown(<><OverTrainingFigure overTraining={OVER_TRAINING} line={1} label="norm of lr=0.5" />
+    <OverTrainingFigure overTraining={{ ...OVER_TRAINING, low: null, high: null }} at={20} label="nothing" /></>);
+  expect(await within(screen.getByRole("figure", { name: "norm of lr=0.5" })).findByRole("img", { name: "norm of lr=0.5: colours" })).toBeTruthy();
+  expect(screen.getByRole("figure", { name: "nothing" }).textContent).toBe("no analysis has a value of it");
+});
+
+test("a grid in a shared range does not follow it: its x is a list of names, not a range", async () => {
+  const renderers = fakeRenderers();
+  render(
+    <MantineProvider><RenderersContext.Provider value={renderers.renderers}>
+      <SharedRange>
+        <AcrossFigure across={runs(4)} label="lines" />
+        <AcrossFigure across={runs(13)} label="grid" />
+        <AcrossFigure across={runs(5)} label="more lines" />
+      </SharedRange>
+    </RenderersContext.Provider></MantineProvider>,
+  );
+  await within(screen.getByRole("figure", { name: "grid" })).findByRole("button", { name: "Zoom in" });
+  const [lines, grid, more] = renderers.drawings;
+  act(() => lines!.move({ first: 10, last: 20 }));
+  expect([more!.commands, grid!.commands]).toEqual([["show 10 20"], []]);
+  act(() => grid!.move({ first: 0, last: 1 }));
+  expect(lines!.commands).toEqual([]);
 });

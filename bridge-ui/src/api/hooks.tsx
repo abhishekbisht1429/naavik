@@ -58,8 +58,8 @@ export function useBridge(): Bridge {
   return bridge;
 }
 
-type GetPath = ClientPathsWithMethod<BridgeClient, "get">;
-type GetInit<P extends GetPath> = MaybeOptionalInit<paths[P], "get">;
+export type GetPath = ClientPathsWithMethod<BridgeClient, "get">;
+export type GetInit<P extends GetPath> = MaybeOptionalInit<paths[P], "get">;
 // A route's success answer as the contract has it. (Not openapi-fetch's
 // `MethodResponse`: its `Readable` drops a property whose type is `null`,
 // as a summary's `mission: null`.)
