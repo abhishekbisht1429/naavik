@@ -12,15 +12,23 @@ import statistics
 
 import numpy as np
 import pytest
+import torch
 
 from naavik.summaries import NO_ITERATION, PARTS, SUMMARY_OPERATORS, SummaryOperators, summary_operators
 
 EXACT = [name for name, _ in PARTS if name not in ("reference", "total", "squares", "first_wall_time", "last_wall_time")]
 
 
-@pytest.fixture(params=SUMMARY_OPERATORS)
+def implementations() -> list[tuple[str, dict]]:
+    """Every implementation, and torch on a GPU too where there is one."""
+    made = [(name, {}) for name in SUMMARY_OPERATORS]
+    return made + ([("torch", {"device": "cuda"})] if torch.cuda.is_available() else [])
+
+
+@pytest.fixture(params=implementations(), ids=lambda made: "-".join([made[0], *made[1].values()]))
 def operators(request) -> SummaryOperators:
-    return summary_operators(request.param)
+    name, options = request.param
+    return summary_operators(name, **options)
 
 
 def order_of(value: float) -> tuple:
@@ -249,7 +257,55 @@ def test_entries_equal_in_every_column_share_a_group_numbered_in_the_columns_ord
     assert codes.tolist() == [0, 0, 0] and len(representative) == 1
 
 
+def test_values_given_as_tensors_are_summarised_as_the_same_values_given_as_arrays(operators):
+    rng = random.Random(19)
+    records = random_records(rng, 25, weighted=False)
+    columns = list(zip(*records))
+    from_arrays = operators.of_values(columns[0], columns[3], attempt=columns[1], position=columns[2])
+    from_tensors = operators.of_values(torch.tensor(columns[0]), torch.tensor(columns[3], dtype=torch.float32),
+                                       attempt=torch.tensor(columns[1]), position=torch.tensor(columns[2]))
+    # float32 holds these values (multiples of 1/64) exactly, so nothing but the type differs.
+    for name, _ in PARTS:
+        assert np.array_equal(operators.parts(from_arrays)[name], operators.parts(from_tensors)[name], equal_nan=True), name
+    grid = torch.arange(12, dtype=torch.float32).reshape(3, 4)
+    assert operators.block_means(grid, 2).tolist() == operators.block_means(grid.numpy(), 2).tolist()
+
+
+def test_torch_summaries_are_on_the_device_asked_for_and_a_device_without_64_bits_is_refused():
+    on_cpu = summary_operators("torch")
+    made = on_cpu.merged(on_cpu.of_values([1, 2], [0.5, 1.5]), np.array([0, 0]), 1)
+    assert {part.device.type for part in made.values()} == {"cpu"}
+    assert {str(part.dtype) for part in made.values()} == {"torch.int64", "torch.float64"}
+    if torch.cuda.is_available():
+        on_gpu = summary_operators("torch", device="cuda")
+        made = on_gpu.merged(on_gpu.of_values(torch.tensor([1, 2], device="cuda"), torch.tensor([0.5, 1.5], device="cuda")),
+                             np.array([0, 0]), 1)
+        assert {part.device.type for part in made.values()} == {"cuda"} and float(on_gpu.mean(made)[0]) == 1.0
+    with pytest.raises(ValueError, match="64-bit numbers, which the mps device does not have"):
+        summary_operators("torch", device="mps")
+    with pytest.raises(TypeError, match="summaries are a tensor per part"):
+        on_cpu.check(np.zeros(2))
+
+
+def test_implementations_agree_on_the_same_recorded_values():
+    rng = random.Random(23)
+    records = sorted(random_records(rng, 200, weighted=True), key=lambda r: (r[0], r[1], r[2]))
+    group = np.array([rng.randrange(7) for _ in records])
+    said = {}
+    for name in SUMMARY_OPERATORS:
+        each = summary_operators(name)
+        said[name] = read(each, each.merged(made(each, records, True), group, 7))
+    first, *others = said.values()
+    assert all(len(other) == len(first) and all(same(a, b) for a, b in zip(first, other)) for other in others)
+    # A summary one implementation made is another's through its parts: stored, or sent.
+    numpy_made, torch_made = summary_operators("numpy"), summary_operators("torch")
+    stored = numpy_made.parts(numpy_made.merged(made(numpy_made, records, True), group, 7))
+    carried = torch_made.merged(torch_made.of_parts(stored), np.zeros(7, np.int64), 1)
+    at_once = numpy_made.merged(made(numpy_made, records, True), np.zeros(len(records), np.int64), 1)
+    assert same(read(torch_made, carried)[0], read(numpy_made, at_once)[0])
+
+
 def test_an_implementation_is_asked_for_by_its_name():
-    assert "numpy" in SUMMARY_OPERATORS and all(summary_operators(name).name == name for name in SUMMARY_OPERATORS)
+    assert SUMMARY_OPERATORS == ("numpy", "torch") and all(summary_operators(name).name == name for name in SUMMARY_OPERATORS)
     with pytest.raises(ValueError, match="'pandas' is not an implementation of the summary operators; there are: "):
         summary_operators("pandas")

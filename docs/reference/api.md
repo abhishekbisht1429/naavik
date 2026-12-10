@@ -176,10 +176,17 @@ groups)`, `taken`, `joined`, `about(summaries, reference)`, `parts` /
 entries)`, `check`, `size` and `reference_for(values)`; and, for the values
 of one tensor whole, `finite_range`, `block_means(grid, block)`,
 `histogram(values, bins, low, high)`, `pixel_levels(values, low, high)`,
-`difference(a, b)` and `difference_size(apart)`. `summary_operators(name)` gives an
-implementation by name (`SUMMARY_OPERATORS`: `numpy`); the caller says
-which, and `naavik.presentation` says it in one place
-(`presentation.computing.OPERATORS`). Merging is associative and
+`difference(a, b)` and `difference_size(apart)`. `summary_operators(name, **options)`
+gives an implementation by name (`SUMMARY_OPERATORS`: `numpy`, and `torch`,
+whose `device` option says where it computes: the cpu when not given, a
+session's GPU to reduce what it computes where it is; everything is 64-bit,
+so a device without 64-bit reals, `mps`, is refused). Values may be given as
+arrays or as tensors. The caller says which implementation, and
+`naavik.presentation` says it in one place
+(`presentation.computing.OPERATORS`). The implementations keep the same laws
+(one suite of tests holds each to a plain reading of the definition) and
+agree with each other; a summary one made is another's through `parts` and
+`of_parts`. Merging is associative and
 commutative, so values may be summarised where they are made and merged
 anywhere later with the same result.
 

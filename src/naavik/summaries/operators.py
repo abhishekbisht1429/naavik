@@ -153,16 +153,22 @@ class SummaryOperators(ABC):
 
 
 #: The implementations there are, by name.
-SUMMARY_OPERATORS: tuple[str, ...] = ("numpy",)
+SUMMARY_OPERATORS: tuple[str, ...] = ("numpy", "torch")
 
 
-def summary_operators(name: str) -> SummaryOperators:
-    """The operators implemented with `name` (one of `SUMMARY_OPERATORS`).
-    The caller says which: an implementation is never picked for it."""
+def summary_operators(name: str, **options: Any) -> SummaryOperators:
+    """The operators implemented with `name` (one of `SUMMARY_OPERATORS`),
+    made with `options` (`torch`: `device`, the device it computes on; the
+    cpu when not given). The caller says which: an implementation is never
+    picked for it."""
     if name == "numpy":
         from naavik.summaries.numpy_operators import NumpyOperators
 
-        return NumpyOperators()
+        return NumpyOperators(**options)
+    if name == "torch":
+        from naavik.summaries.torch_operators import TorchOperators
+
+        return TorchOperators(**options)
     raise ValueError(f"{name!r} is not an implementation of the summary operators; "
                      f"there are: {', '.join(SUMMARY_OPERATORS)}")
 
