@@ -8,7 +8,7 @@ import { useCallback, useMemo } from "react";
 import { valueText } from "../format";
 import type { Across, Curves, RecordedValue } from "../../api/presentation";
 import { withDetail } from "./data";
-import { ImageFigure, SceneFigure, useFigureTheme } from "./Figure";
+import { GridFigure, ImageFigure, SceneFigure, useFigureTheme } from "./Figure";
 import { FigureSettings } from "./FigureSettings";
 import { useFigurePreferences } from "./preferences";
 import type { ShownRange } from "./range";
@@ -31,7 +31,7 @@ export function CurvesFigure({ curves, detail = null, label, live = false, onSho
   const scene = useCallback((logY: boolean) => curvesScene(withDetail(curves, detail), { theme, logY }), [curves, detail, theme]);
   const ranged = useMemo(() => ({ live, opensOn: runningOpensOn, unit: "iterations" }), [live, runningOpensOn]);
   return <SceneFigure label={label} scene={scene} notes={curves.notes} logScale onShown={onShown}
-    ranged={live || curves.bucket_width > 1 ? ranged : undefined} settings={<FigureSettings />} />;
+    ranged={live || curves.bucket_width > 1 ? ranged : undefined} firstControls={<FigureSettings />} />;
 }
 
 /** One value per session against a setting the sessions differ in. */
@@ -82,5 +82,6 @@ export function ValueFigure({ value, label, diverging = false }: { value: Record
     ...(histogram && histogram.nonfinite > 0 ? [`${histogram.nonfinite} values not finite or outside the range left out`] : []),
     ...(lines.length > 0 && drawnAsPoints(lines) ? ["x is not in order: drawn as points"] : [])];
   // One figure per view: another view starts with its own axes, scales and zoom.
+  if (cells) return <GridFigure key={value.view} label={named} scene={scene} notes={notes} />;
   return <SceneFigure key={value.view} label={named} scene={scene} notes={notes} height={cells ? 420 : 300} logScale={lines.length > 0} />;
 }

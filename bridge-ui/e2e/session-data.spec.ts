@@ -47,6 +47,17 @@ test("recorded arrays are drawn, and a session's picture is previewed", async ({
   await expect(heatmap).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => paintedPixels(heatmap)).toBeGreaterThan(1000);
 
+  // The same grid as a surface (WebGL, so its pixels are compared, not read), and back to flat.
+  const attention = page.getByRole("figure", { name: "attention as a heatmap" });
+  const flat = await attention.screenshot();
+  await attention.getByText("Surface", { exact: true }).click();
+  await expect(attention.getByRole("button", { name: "Taller" })).toBeVisible();
+  await expect.poll(async () => (await attention.getByRole("group", { name: /surface; the arrow keys turn it/ }).screenshot()).length).toBeGreaterThan(0);
+  await expect.poll(async () => (await attention.screenshot()).equals(flat)).toBe(false);
+  await attention.getByRole("button", { name: "above" }).click();
+  await attention.getByText("Flat", { exact: true }).click();
+  await expect.poll(() => paintedPixels(attention.locator("canvas").first())).toBeGreaterThan(1000);
+
   await page.getByRole("combobox", { name: "Recorded value" }).click();
   await page.getByRole("option", { name: "picture" }).click();
   const picture_figure = page.getByRole("figure", { name: "picture as an image" });

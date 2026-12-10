@@ -2,7 +2,7 @@
  * so every renderer's figure reads the same. */
 
 import { valueText } from "../format";
-import type { Scene, SceneLine } from "./scene";
+import type { Scene, SceneGrid, SceneLine } from "./scene";
 
 export interface ReadOut {
   /** What the pointer is at (`iteration 120`, `row 2, column 3`). */
@@ -25,6 +25,24 @@ function labelled(scene: Scene, axis: "x" | "y", index: number): string {
   return scene.axes[axis].labels?.[index] ?? String(index);
 }
 
+/** The read-out of the cell of `grid` in `row` and `column` (null: none there, or no value). */
+function cellReadOut(scene: Scene, grid: SceneGrid, row: number, column: number): ReadOut | null {
+  if (column < 0 || row < 0 || column >= grid.columns || row >= grid.rows) return null;
+  const value = grid.values[row * grid.columns + column];
+  if (value === null || value === undefined) return null;
+  return {
+    heading: `${scene.axes.y.name} ${labelled(scene, "y", row)}, ${scene.axes.x.name} ${labelled(scene, "x", column)}`,
+    rows: [{ colour: null, value: valueText(value), name: grid.name }],
+  };
+}
+
+/** The read-out of value `index` of the part `id` (a grid's cells counted row by row); null: nothing there. */
+export function readOutOfPart(scene: Scene, id: string, index: number): ReadOut | null {
+  const part = scene.parts.find((each) => each.id === id);
+  if (part?.kind !== "grid" || !Number.isInteger(index)) return null;
+  return cellReadOut(scene, part, Math.floor(index / part.columns), index % part.columns);
+}
+
 /** The read-out at `x`, `y` (values on the scene's axes; a category axis's: an index); null: nothing there. */
 export function readOutAt(scene: Scene, x: number, y: number): ReadOut | null {
   if (scene.readOut === "along x") {
@@ -38,16 +56,7 @@ export function readOutAt(scene: Scene, x: number, y: number): ReadOut | null {
     };
   }
   for (const part of scene.parts) {
-    if (part.kind === "grid") {
-      const [column, row] = [Math.round(x), Math.round(y)];
-      if (column < 0 || row < 0 || column >= part.columns || row >= part.rows) return null;
-      const value = part.values[row * part.columns + column];
-      if (value === null || value === undefined) return null;
-      return {
-        heading: `${scene.axes.y.name} ${labelled(scene, "y", row)}, ${scene.axes.x.name} ${labelled(scene, "x", column)}`,
-        rows: [{ colour: null, value: valueText(value), name: part.name }],
-      };
-    }
+    if (part.kind === "grid") return cellReadOut(scene, part, Math.round(y), Math.round(x));
     if (part.kind === "bars") {
       const bin = part.edges.findIndex((edge, index) => index < part.counts.length && x >= edge && x <= (part.edges[index + 1] as number));
       if (bin < 0) return null;

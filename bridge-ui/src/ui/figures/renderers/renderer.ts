@@ -28,6 +28,23 @@ export interface View2D extends View {
   follow: (width: number | null) => void;
 }
 
+/** Where a 3-D drawing is looked at from: degrees round (0: from the front) and up (90: from above), and how far. */
+export interface Camera3D {
+  azimuth: number;
+  elevation: number;
+  distance: number;
+}
+
+/** A 3-D drawing's view. `zoomBy` moves the camera nearer (below 1) or further. */
+export interface View3D extends View {
+  /** Turns the camera by degrees round and up. */
+  turn: (azimuthBy: number, elevationBy: number) => void;
+  /** Looks from straight above, the front or the side. */
+  viewFrom: (side: "above" | "front" | "side") => void;
+  /** Draws the heights `factor` times as tall as now. */
+  heightBy: (factor: number) => void;
+}
+
 /** The x range a 2-D drawing shows. */
 export interface Shown2D {
   first: number;
@@ -36,12 +53,15 @@ export interface Shown2D {
 
 /** Where the pointer is over a drawing, and what is under it.
  * `left` and `top`: pixels from the drawing's top left corner.
- * `x`, `y`: the values there (a category axis: the index); absent off the plot. */
+ * 2-D: `x`, `y`, the values there (a category axis: the index); absent off the plot.
+ * 3-D: `part`, the id of the part under it, and `index`, which of its values (a grid's: row × columns + column). */
 export interface PointerAt {
   left: number;
   top: number;
   x?: number;
   y?: number;
+  part?: string;
+  index?: number;
 }
 
 /** A scene drawn into an element. */
@@ -49,7 +69,7 @@ export interface Drawing<V extends View, Shown> {
   /** Draws `scene` in place of the one drawn; the reader's zoom and pan stay. */
   draw: (scene: Scene) => void;
   view: V;
-  /** What is shown now: null while it is everything (nothing zoomed into). */
+  /** What is shown now: null while it is everything (nothing zoomed into; in 3-D, the camera where it starts). */
   shown: () => Shown | null;
   /** Called whenever what is shown changes: `byReader` true when the reader did it, false for a view command. */
   onViewChange: (listener: (shown: Shown, byReader: boolean) => void) => () => void;
@@ -71,5 +91,7 @@ export interface Renderer<V extends View, Shown> {
   mount: (element: HTMLElement) => Drawing<V, Shown>;
 }
 
+export type Renderer3D = Renderer<View3D, Camera3D>;
+export type Drawing3D = Drawing<View3D, Camera3D>;
 export type Renderer2D = Renderer<View2D, Shown2D>;
 export type Drawing2D = Drawing<View2D, Shown2D>;

@@ -4,8 +4,8 @@
  * every scene with every adapter in that scheme instead, to be looked at. */
 
 import type { Curves } from "../src/api/presentation";
-import type { Drawing2D, PointerAt, Shown2D } from "../src/ui/figures/renderers/renderer";
-import { ADAPTERS_2D } from "../src/ui/figures/renderers/registry";
+import type { Camera3D, Drawing, PointerAt, Shown2D, View } from "../src/ui/figures/renderers/renderer";
+import { ADAPTERS_2D, ADAPTERS_3D } from "../src/ui/figures/renderers/registry";
 import type { Scene } from "../src/ui/figures/scene";
 import { curvesScene, gridScene, histogramScene, linesScene } from "../src/ui/figures/scenes";
 import { figureTheme, type Scheme } from "../src/ui/figures/theme";
@@ -60,6 +60,15 @@ if (gallery) {
         renderer.mount(element).draw(scene);
       }
     }
+    for (const [name, load] of Object.entries(ADAPTERS_3D)) {
+      const renderer = await load();
+      const heading = document.createElement("div");
+      heading.textContent = `${name}: grid as a surface`;
+      const element = document.createElement("div");
+      element.style.cssText = "width: 640px; height: 420px";
+      lab.append(heading, element);
+      renderer.mount(element).draw(scenes(gallery).grid!);
+    }
     document.body.dataset.drawn = "true";
   })();
 }
@@ -67,14 +76,16 @@ if (gallery) {
 /** What the spec drives. */
 const handle = {
   adapters: Object.keys(ADAPTERS_2D),
+  adapters3D: Object.keys(ADAPTERS_3D),
   scenes: Object.keys(scenes("light")),
   available: false,
-  drawing: null as Drawing2D | null,
+  drawing: null as Drawing<View, unknown> | null,
   element: null as HTMLElement | null,
-  views: [] as [Shown2D, boolean][],
+  views: [] as [Shown2D | Camera3D, boolean][],
   pointers: [] as (PointerAt | null)[],
-  async mount(adapter: string) {
-    const renderer = await ADAPTERS_2D[adapter]!();
+  /** Mounts `adapter`'s drawing: a 2-D one, or with `three` a 3-D one. */
+  async mount(adapter: string, three = false) {
+    const renderer = three ? await ADAPTERS_3D[adapter]!() : await ADAPTERS_2D[adapter]!();
     handle.available = renderer.available();
     const element = document.createElement("div");
     element.style.cssText = "width: 600px; height: 400px";
@@ -82,9 +93,10 @@ const handle = {
     handle.element = element;
     handle.views = [];
     handle.pointers = [];
-    handle.drawing = renderer.mount(element);
-    handle.drawing.onViewChange((shown, byReader) => handle.views.push([shown, byReader]));
-    handle.drawing.onPointer((at) => handle.pointers.push(at));
+    const drawing = renderer.mount(element) as Drawing<View, Shown2D | Camera3D>;
+    drawing.onViewChange((shown, byReader) => handle.views.push([shown, byReader]));
+    drawing.onPointer((at) => handle.pointers.push(at));
+    handle.drawing = drawing as Drawing<View, unknown>;
   },
   draw(name: string) {
     handle.drawing!.draw(scenes("light")[name]!);

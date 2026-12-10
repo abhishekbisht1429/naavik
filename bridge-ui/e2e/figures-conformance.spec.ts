@@ -19,6 +19,9 @@ test.beforeAll(async () => {
     const path = join(folder, (request.url ?? "/").split("?")[0] === "/" ? "figures.html" : (request.url ?? "").split("?")[0]!);
     if (!existsSync(path)) { response.statusCode = 404; response.end(); return; }
     response.setHeader("content-type", types[extname(path)] ?? "application/octet-stream");
+    // The bridge's own policy for scripts (`naavik.bridge.web.page_policy`): an adapter that builds code
+    // from strings fails here as it would in the control room. (Styles: the lab pages carry no nonce.)
+    response.setHeader("content-security-policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     response.end(readFileSync(path));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -28,20 +31,31 @@ test.beforeAll(async () => {
 
 test.afterAll(() => { server.close(); });
 
+/** What went wrong in each page: an error thrown, or something the policy refused. */
+const troubles = new WeakMap<Page, string[]>();
+test.beforeEach(({ page }) => {
+  const found: string[] = [];
+  troubles.set(page, found);
+  page.on("pageerror", (error) => found.push(`error: ${error.message}`));
+  page.on("console", (message) => { if (message.type() === "error") found.push(`console: ${message.text()}`); });
+});
+test.afterEach(({ page }) => { expect(troubles.get(page), "nothing went wrong in the page").toEqual([]); });
+
+interface Camera { azimuth: number; elevation: number; distance: number }
 interface Lab {
-  adapters: string[]; scenes: string[]; available: boolean;
-  views: [{ first: number; last: number }, boolean][];
+  adapters: string[]; adapters3D: string[]; scenes: string[]; available: boolean;
+  views: [{ first: number; last: number } & Camera, boolean][];
   pointers: ({ left: number; top: number; x?: number; y?: number } | null)[];
-  mount: (adapter: string) => Promise<void>;
+  mount: (adapter: string, three?: boolean) => Promise<void>;
   draw: (scene: string) => void;
   dispose: () => number;
-  drawing: { shown: () => { first: number; last: number } | null; view: Record<string, (...args: unknown[]) => void> };
+  drawing: { shown: () => ({ first: number; last: number } & Camera) | null; view: Record<string, (...args: unknown[]) => void> };
 }
 
-async function opened(page: Page): Promise<string[]> {
+async function opened(page: Page, three = false): Promise<string[]> {
   await page.goto(address);
   await page.waitForFunction(() => (window as unknown as { lab?: Lab }).lab !== undefined);
-  return page.evaluate(() => (window as unknown as { lab: Lab }).lab.adapters);
+  return page.evaluate((three) => { const { lab } = window as unknown as { lab: Lab }; return three ? lab.adapters3D : lab.adapters; }, three);
 }
 
 const lab = <T,>(page: Page, act: (lab: Lab, ...args: string[]) => T, ...args: string[]) =>
@@ -161,4 +175,55 @@ test("running curves in one shared range follow the latest together, step back t
   await page.reload();                                                                      // kept in this browser
   await expect(row("loss").getByText(/all of them/)).toBeVisible();
   await page.evaluate(() => localStorage.clear());
+});
+
+// The 3-D contract: a grid drawn as a surface, the camera moved by commands and by the reader's drag,
+// the pointer reported as the part and the cell under it.
+test("every 3-D adapter draws a grid, and moves the camera as told, keeping it across scenes", async ({ page }) => {
+  for (const adapter of await opened(page, true)) {
+    await lab(page, (it, name) => it.mount(name!, true), adapter);
+    expect(await lab(page, (it) => it.available), `${adapter}: WebGL in the test browser`).toBe(true);
+    const blank = await plot(page).screenshot();
+    await lab(page, (it) => it.draw("grid"));
+    await expect.poll(async () => (await plot(page).screenshot()).equals(blank), `${adapter} draws a grid`).toBe(false);
+    expect(await lab(page, (it) => it.drawing.shown()), adapter).toBeNull();               // where the camera starts
+    await lab(page, (it) => it.drawing.view.viewFrom!("above"));
+    expect(await lab(page, (it) => it.drawing.shown()), adapter).toMatchObject({ elevation: 90 });
+    expect((await lab(page, (it) => it.views)).at(-1)?.[1], `${adapter}: a command is not the reader's`).toBe(false);
+    const above = await plot(page).screenshot();
+    await lab(page, (it) => it.drawing.view.turn!(30, -60));
+    await lab(page, (it) => it.drawing.view.zoomBy!(0.5));
+    const turned = await lab(page, (it) => it.drawing.shown());
+    expect([turned!.elevation, turned!.distance < 170], adapter).toEqual([30, true]);
+    await lab(page, (it) => it.draw("grid"));                                                // a new scene keeps the camera
+    expect(await lab(page, (it) => it.drawing.shown()), adapter).toEqual(turned);
+    await lab(page, (it) => it.drawing.view.heightBy!(2));
+    await expect.poll(async () => (await plot(page).screenshot()).equals(above), adapter).toBe(false);
+    await lab(page, (it) => it.drawing.view.reset!());
+    expect(await lab(page, (it) => it.drawing.shown()), adapter).toBeNull();
+    expect(await lab(page, (it) => it.dispose()), `${adapter} leaves its element as it was`).toBe(0);
+  }
+});
+
+test("on a 3-D adapter, the reader's drag turns the camera and is reported as theirs; the pointer says the cell", async ({ page }) => {
+  for (const adapter of await opened(page, true)) {
+    await lab(page, (it, name) => it.mount(name!, true), adapter);
+    await lab(page, (it) => it.draw("grid"));
+    await lab(page, (it) => it.drawing.view.viewFrom!("above"));
+    const box = (await plot(page).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect.poll(async () => (await lab(page, (it) => it.pointers)).filter((at) => at !== null).at(-1)?.part, `${adapter} says the part under the pointer`).toBe("cells");
+    const at = (await lab(page, (it) => it.pointers)).filter((each) => each !== null).at(-1)!;
+    expect((at as { index: number }).index, adapter).toBeGreaterThanOrEqual(0);
+    expect((at as { index: number }).index, adapter).toBeLessThan(12 * 16);
+    await page.mouse.move(box.x + box.width + 40, box.y + box.height + 40);
+    await expect.poll(async () => (await lab(page, (it) => it.pointers)).at(-1), `${adapter} says the pointer left`).toBeNull();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 - 60, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => (await lab(page, (it) => it.views)).at(-1)?.[1], `${adapter} reports the drag as the reader's`).toBe(true);
+    const camera = (await lab(page, (it) => it.drawing.shown()))!;
+    expect([camera.azimuth, camera.elevation], `${adapter}: the drag turned it`).not.toEqual([0, 90]);
+  }
 });

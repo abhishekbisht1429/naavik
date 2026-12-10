@@ -11,18 +11,21 @@
  * (`renderers/`); everything a reader sees besides the plot is drawn here,
  * the same whichever renderer draws. */
 
-import { ActionIcon, Box, Button, Group, List, Text, Tooltip, UnstyledButton } from "@mantine/core";
-import { IconChevronLeft, IconChevronRight, IconFocusCentered, IconMathFunction, IconZoomIn, IconZoomInArea, IconZoomOut } from "@tabler/icons-react";
+import { ActionIcon, Box, Button, Group, List, SegmentedControl, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import {
+  IconArrowAutofitHeight, IconArrowsMinimize, IconChevronLeft, IconChevronRight, IconFocusCentered, IconMathFunction,
+  IconZoomIn, IconZoomInArea, IconZoomOut,
+} from "@tabler/icons-react";
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
 import { useShownScheme } from "../appearance";
 import { canvasDrawn } from "../canvas";
 import { valueText } from "../format";
 import { ImageViewer } from "./ImageViewer";
-import { type ReadOut, readOutAt } from "./readout";
+import { type ReadOut, readOutAt, readOutOfPart } from "./readout";
 import { rangeText, type ShownRange, stepped, widthsWithin, widthText } from "./range";
-import type { Drawing2D, Renderer2D, Shown2D, View, View2D } from "./renderers/renderer";
-import { useRenderer2D } from "./renderers/registry";
+import type { Drawing, Renderer, Shown2D, View, View2D, View3D } from "./renderers/renderer";
+import { useRenderer2D, useRenderer3D } from "./renderers/registry";
 import { type LegendEntry, type Scene, withoutHidden, xExtent } from "./scene";
 import { type RangeCommand, useSharedRange } from "./sharedRange";
 import { type FigureTheme, figureTheme } from "./theme";
@@ -180,14 +183,14 @@ function ReadOutBox({ label, readOut, left, top, theme }: { label: string; readO
   );
 }
 
-/** A scene drawn by the 2-D renderer into a box of `height`, its read-out over it. */
-function Drawn2D({ renderer, label, scene, height, view, onView, theme }: {
-  renderer: Renderer2D; label: string; scene: Scene; height: number; view: RefObject<View2D | null>;
+/** A scene drawn by a renderer into a box of `height`, its read-out over it. */
+function Drawn<V extends View, Shown>({ renderer, label, scene, height, view, onView, theme }: {
+  renderer: Renderer<V, Shown>; label: string; scene: Scene; height: number; view: RefObject<V | null>;
   /** Called with what is shown (null: everything) whenever it changes, and whether the reader did it. */
-  onView: (shown: Shown2D | null, byReader: boolean) => void; theme: FigureTheme;
+  onView?: (shown: Shown | null, byReader: boolean) => void; theme: FigureTheme;
 }) {
   const element = useRef<HTMLDivElement>(null);
-  const drawing = useRef<Drawing2D | null>(null);
+  const drawing = useRef<Drawing<V, Shown> | null>(null);
   const [pointer, setPointer] = useState<{ left: number; top: number; readOut: ReadOut } | null>(null);
   const shown = useRef(scene);
   shown.current = scene;
@@ -200,9 +203,10 @@ function Drawn2D({ renderer, label, scene, height, view, onView, theme }: {
     drawing.current = drawn;
     view.current = drawn.view;
     const left = [
-      drawn.onViewChange((_, byReader) => told.current(drawn.shown(), byReader)),
+      drawn.onViewChange((_, byReader) => told.current?.(drawn.shown(), byReader)),
       drawn.onPointer((at) => {
-        const readOut = at && at.x !== undefined && at.y !== undefined ? readOutAt(shown.current, at.x, at.y) : null;
+        const readOut = !at ? null : at.part !== undefined && at.index !== undefined ? readOutOfPart(shown.current, at.part, at.index)
+          : at.x !== undefined && at.y !== undefined ? readOutAt(shown.current, at.x, at.y) : null;
         setPointer(at && readOut ? { left: at.left, top: at.top, readOut } : null);
       }),
     ];
@@ -228,22 +232,27 @@ function Drawn2D({ renderer, label, scene, height, view, onView, theme }: {
   );
 }
 
-/** A figure of the scene `scene(logY)`. */
-export function SceneFigure({ label, scene, notes = [], height = 300, logScale = false, ranged, settings, onShown }: {
+interface FlatProps {
   label: string;
   /** The scene to draw; called again with the y axis as a logarithm when the reader asks. */
   scene: (logY: boolean) => Scene;
-  notes?: string[];
-  height?: number;
+  height: number;
   /** Whether a logarithmic y axis is offered. */
   logScale?: boolean;
   /** Given: a range row under it. */
   ranged?: Ranged;
-  /** Controls of the figure's settings, first in its toolbar. */
-  settings?: ReactNode;
   /** Called with what is shown along x (null: everything) whenever it changes. */
   onShown?: (shown: ShownRange | null) => void;
-}) {
+}
+
+/** What a figure is made of besides its frame: the controls it adds to the toolbar, and what is drawn. */
+interface FigureParts {
+  controls: ReactNode;
+  body: ReactNode;
+}
+
+/** A scene drawn flat by the 2-D renderer, with its legend, range row and colour scale. */
+function useFlat({ label, scene, height, logScale = false, ranged, onShown }: FlatProps): FigureParts {
   const theme = useFigureTheme();
   const renderer = useRenderer2D();
   const drawable = renderer !== null && renderer.available();
@@ -260,23 +269,94 @@ export function SceneFigure({ label, scene, notes = [], height = 300, logScale =
     if (!next.delete(key)) next.add(key);
     return next;
   });
-  return (
-    <Frame label={label} notes={notes} controls={drawable && (
+  return {
+    controls: drawable && (
       <>
         {logScale && <Control label="Logarithmic y axis" pressed={logY} onClick={() => setLogY(!logY)}><IconMathFunction size={15} /></Control>}
-        {settings}
         <Zooming view={view} select={{ active: selecting, set: setSelecting }} onMoved={range.moved} />
       </>
+    ),
+    body: renderer === null ? <div style={{ height }} /> : !drawable ? <Text size="sm" c="dimmed">this browser cannot draw figures</Text> : (
+      <>
+        <Legend label={label} entries={whole.legend} hidden={hidden} onToggle={toggle} />
+        <Drawn renderer={renderer} label={label} scene={drawn} height={height} view={view} onView={range.viewed} theme={theme} />
+        {ranged && extent && <RangeRow label={label} ranged={ranged} extent={extent} shown={range.shown} following={range.following}
+          newer={range.newer} onCommand={(command) => range.command(command, true)} />}
+        {whole.colourScale && <ColourScale label={label} scale={whole.colourScale} />}
+      </>
+    ),
+  };
+}
+
+/** A figure of the scene `scene(logY)`. */
+export function SceneFigure({ notes = [], height = 300, firstControls, ...props }: Omit<FlatProps, "height"> & {
+  notes?: string[];
+  height?: number;
+  /** Controls first in its toolbar, shown even where nothing can be drawn (its settings). */
+  firstControls?: ReactNode;
+}) {
+  const flat = useFlat({ ...props, height });
+  return <Frame label={props.label} notes={notes} controls={<>{firstControls}{flat.controls}</>}>{flat.body}</Frame>;
+}
+
+/** A grid's scene drawn as a surface by the 3-D renderer (loaded once `scene` is given): its height and
+ * colour the value. Dragging turns it, the wheel goes nearer or further; focused, the arrow keys turn it. */
+function useSurface(label: string, scene: Scene | null, height: number): FigureParts {
+  const theme = useFigureTheme();
+  const renderer = useRenderer3D(scene !== null);
+  const drawable = renderer !== null && renderer.available();
+  const view = useRef<View3D>(null);
+  const turned = (event: KeyboardEvent) => {
+    const by = ({ ArrowLeft: [-15, 0], ArrowRight: [15, 0], ArrowUp: [0, 10], ArrowDown: [0, -10] } as Record<string, [number, number]>)[event.key];
+    if (!by) return;
+    event.preventDefault();
+    view.current?.turn(...by);
+  };
+  const side = (name: "above" | "front" | "side") => (
+    <Button size="compact-xs" variant="subtle" color="gray" onClick={() => view.current?.viewFrom(name)}>{name}</Button>
+  );
+  return {
+    controls: drawable && (
+      <>
+        <Text size="xs" c="dimmed" pl={6}>View from</Text>{side("above")}{side("front")}{side("side")}
+        <Control label="Taller" onClick={() => view.current?.heightBy(1.5)}><IconArrowAutofitHeight size={15} /></Control>
+        <Control label="Flatter" onClick={() => view.current?.heightBy(1 / 1.5)}><IconArrowsMinimize size={15} /></Control>
+        <Control label="Zoom in" onClick={() => view.current?.zoomBy(0.7)}><IconZoomIn size={15} /></Control>
+        <Control label="Zoom out" onClick={() => view.current?.zoomBy(1 / 0.7)}><IconZoomOut size={15} /></Control>
+        <Control label="Show everything" onClick={() => view.current?.reset()}><IconFocusCentered size={15} /></Control>
+      </>
+    ),
+    body: scene === null || renderer === null ? <div style={{ height }} /> : !drawable ? <Text size="sm" c="dimmed">this browser cannot draw 3-D figures</Text> : (
+      <>
+        <div tabIndex={0} onKeyDown={turned} aria-label={`${label}: surface; the arrow keys turn it`} role="group">
+          <Drawn renderer={renderer} label={label} scene={scene} height={height} view={view} theme={theme} />
+        </div>
+        {scene.colourScale && <ColourScale label={label} scale={scene.colourScale} />}
+      </>
+    ),
+  };
+}
+
+/** A grid: drawn flat, as cells coloured by value, or as a surface whose height is the value. Switching
+ * keeps the figure and its toolbar; only what is drawn and its own controls change. */
+export function GridFigure({ label, scene, notes = [], height = 420 }: {
+  label: string; scene: (logY: boolean) => Scene; notes?: string[]; height?: number;
+}) {
+  const [drawnAs, setDrawnAs] = useState<"flat" | "surface">("flat");
+  const flat = useFlat({ label, scene, height });
+  const surfaceScene = useMemo(() => drawnAs === "surface" ? scene(false) : null, [drawnAs, scene]);
+  const surface = useSurface(label, surfaceScene, height);
+  const shown = drawnAs === "surface" ? surface : flat;
+  return (
+    <Frame label={label} notes={notes} controls={(
+      <>
+        <SegmentedControl size="xs" aria-label={`${label}: drawn as`} value={drawnAs} onChange={(value) => setDrawnAs(value as "flat" | "surface")}
+          data={[{ value: "flat", label: "Flat" }, { value: "surface", label: "Surface" }]} />
+        {shown.controls}
+      </>
     )}>
-      {renderer === null ? <div style={{ height }} /> : !drawable ? <Text size="sm" c="dimmed">this browser cannot draw figures</Text> : (
-        <>
-          <Legend label={label} entries={whole.legend} hidden={hidden} onToggle={toggle} />
-          <Drawn2D renderer={renderer} label={label} scene={drawn} height={height} view={view} onView={range.viewed} theme={theme} />
-          {ranged && extent && <RangeRow label={label} ranged={ranged} extent={extent} shown={range.shown} following={range.following}
-            newer={range.newer} onCommand={(command) => range.command(command, true)} />}
-          {whole.colourScale && <ColourScale label={label} scale={whole.colourScale} />}
-        </>
-      )}
+      {/* Keyed: the other drawing is let go of, not kept drawing out of sight. */}
+      <div key={drawnAs}>{shown.body}</div>
     </Frame>
   );
 }

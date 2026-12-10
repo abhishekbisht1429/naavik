@@ -5,7 +5,7 @@
  * zoom is only remembered. Figures are tested with it, never with a library. */
 
 import { type Scene, xExtent } from "../scene";
-import type { Drawing2D, PointerAt, Renderer2D, Shown2D } from "./renderer";
+import type { Camera3D, Drawing2D, Drawing3D, PointerAt, Renderer2D, Renderer3D, Shown2D } from "./renderer";
 import type { Renderers } from "./registry";
 
 export interface FakeDrawing {
@@ -20,8 +20,9 @@ export interface FakeDrawing {
   point: (at: PointerAt | null) => void;
 }
 
-/** Renderers that draw nothing (`available` false: as a browser that cannot draw), and their drawings. */
-export function fakeRenderers(available = true): { renderers: Renderers; drawings: FakeDrawing[] } {
+/** Renderers that draw nothing (`available` false: as a browser that cannot draw; `available3D` false: one
+ * without WebGL), and their drawings, 2-D and 3-D, in the order they were mounted. */
+export function fakeRenderers(available = true, available3D = available): { renderers: Renderers; drawings: FakeDrawing[] } {
   const drawings: FakeDrawing[] = [];
   const renderer: Renderer2D = {
     name: "fake",
@@ -69,5 +70,37 @@ export function fakeRenderers(available = true): { renderers: Renderers; drawing
       };
     },
   };
-  return { renderers: { load2D: async () => renderer }, drawings };
+  const renderer3D: Renderer3D = {
+    name: "fake 3-D",
+    dimensions: 3,
+    available: () => available3D,
+    mount: (): Drawing3D => {
+      const pointerListeners = new Set<(at: PointerAt | null) => void>();
+      let camera: Camera3D | null = null;
+      const placed = (next: Camera3D | null) => { camera = next; };
+      const at = () => camera ?? { azimuth: 40, elevation: 30, distance: 220 };
+      const fake: FakeDrawing = {
+        scenes: [], commands: [], disposed: false,
+        move: () => {},
+        point: (where) => { for (const listener of pointerListeners) listener(where); },
+      };
+      drawings.push(fake);
+      return {
+        draw: (scene) => { fake.scenes.push(scene); },
+        view: {
+          zoomBy: (factor) => { fake.commands.push(`zoomBy ${factor}`); placed({ ...at(), distance: at().distance * factor }); },
+          reset: () => { fake.commands.push("reset"); placed(null); },
+          turn: (azimuthBy, elevationBy) => { fake.commands.push(`turn ${azimuthBy} ${elevationBy}`); placed({ ...at(), azimuth: at().azimuth + azimuthBy, elevation: at().elevation + elevationBy }); },
+          viewFrom: (side) => { fake.commands.push(`viewFrom ${side}`); },
+          heightBy: (factor) => { fake.commands.push(`heightBy ${factor}`); },
+        },
+        shown: () => camera,
+        onViewChange: () => () => {},
+        onPointer: (listener) => { pointerListeners.add(listener); return () => { pointerListeners.delete(listener); }; },
+        resize: () => {},
+        dispose: () => { fake.disposed = true; },
+      };
+    },
+  };
+  return { renderers: { load2D: async () => renderer, load3D: async () => renderer3D }, drawings };
 }

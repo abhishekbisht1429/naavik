@@ -234,6 +234,40 @@ test("a recorded value is drawn as its view: a grid with its colours, an image w
   expect(within(image).getByText("1 × 1; 0 is black, 255 white")).toBeTruthy();
 });
 
+test("a grid is drawn flat or as a surface, the surface turned and read from its own controls", async () => {
+  const fake = fakeRenderers();
+  shown(<ValueFigure value={VALUE} label="weights" />, fake);
+  const figure = screen.getByRole("figure", { name: "weights as a heatmap" });
+  await within(figure).findByRole("button", { name: "Zoom in" });
+  const flat = fake.drawings[0]!;
+  expect(within(figure).queryByRole("button", { name: "above" })).toBeNull();               // 3-D controls only on the surface
+  fireEvent.click(within(figure).getByRole("radio", { name: "Surface" }));
+  await within(figure).findByRole("button", { name: "Taller" });
+  const surface = fake.drawings[1]!;
+  expect([flat.disposed, surface.scenes.at(-1)!.parts[0]!.kind]).toEqual([true, "grid"]);   // the same scene, drawn by the other renderer
+  for (const name of ["above", "front", "side", "Taller", "Flatter", "Zoom in", "Show everything"]) fireEvent.click(within(figure).getByRole("button", { name }));
+  fireEvent.keyDown(within(figure).getByRole("group", { name: "weights as a heatmap: surface; the arrow keys turn it" }), { key: "ArrowLeft" });
+  expect(surface.commands).toEqual(["viewFrom above", "viewFrom front", "viewFrom side", "heightBy 1.5", `heightBy ${1 / 1.5}`, "zoomBy 0.7", "reset", "turn -15 0"]);
+  expect(within(figure).getByRole("img", { name: "weights as a heatmap: colours" })).toBeTruthy();
+  act(() => surface.point({ left: 5, top: 5, part: "cells", index: 3 }));                     // the cell under the pointer: row 1, column 1
+  expect(within(figure).getByRole("status", { name: "weights as a heatmap: read-out" }).textContent).toBe("row 1, column 14 value");
+  act(() => surface.point({ left: 5, top: 5, part: "cells", index: 9 }));
+  expect(within(figure).queryByRole("status")).toBeNull();
+  fireEvent.click(within(figure).getByRole("radio", { name: "Flat" }));
+  await within(figure).findByRole("button", { name: "Drag to select what to zoom to" });
+  expect(surface.disposed).toBe(true);
+});
+
+test("without WebGL a grid says it cannot be drawn as a surface, and stays offered flat", async () => {
+  shown(<ValueFigure value={VALUE} label="weights" />, fakeRenderers(true, false));
+  const figure = screen.getByRole("figure", { name: "weights as a heatmap" });
+  fireEvent.click(await within(figure).findByRole("radio", { name: "Surface" }));
+  expect(await within(figure).findByText("this browser cannot draw 3-D figures")).toBeTruthy();
+  expect(within(figure).queryByRole("button", { name: "Taller" })).toBeNull();
+  fireEvent.click(within(figure).getByRole("radio", { name: "Flat" }));
+  expect(await within(figure).findByRole("button", { name: "Zoom in" })).toBeTruthy();
+});
+
 test("a value as a table is its rows; a histogram of nothing finite says so", () => {
   shown(<ValueFigure label="stats" value={{ ...VALUE, kind: "table", view: "table", cells: null, table: { columns: ["class", "acc"], rows: [["a", "0.5"], ["b", "0.75"]], total_rows: 5 } }} />);
   const table = screen.getByRole("table", { name: "stats as a table" });
@@ -261,9 +295,10 @@ test("only a renderer's adapter knows its drawing library, and pages use the mod
     .map((name) => `${path} imports ${name}`));
   // (`figures/theme` is the one other file read: the appearance takes the name of its schemes from it.)
   expect(offending).toEqual([]);
-  // Inside the module, only the adapters in `renderers/` import a library.
-  const inside = Object.entries(sources).filter(([path]) => path.startsWith("./") && !path.startsWith("./renderers/echarts"));
-  expect(inside.flatMap(([path, text]) => imports(text).filter(library).map((name) => `${path} imports ${name}`))).toEqual([]);
+  // Inside the module, only the adapters in `renderers/` import a library, each its own one.
+  const libraries = Object.entries(sources).filter(([path]) => path.startsWith("./"))
+    .flatMap(([path, text]) => [...new Set(imports(text).filter(library).map((name) => name.split("/")[0]))].map((name) => `${path} imports ${name}`));
+  expect(libraries).toEqual(["./renderers/echarts2d.ts imports echarts", "./renderers/three3d.ts imports three"]);
 });
 
 /** Curves of `last` iterations, reduced: a bucket per 1,000. */
