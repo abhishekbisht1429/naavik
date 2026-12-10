@@ -133,28 +133,36 @@ def across(selection: Selection, quantity: str, x: str, *, field: str = "last", 
 
 def _session_values(sessions: list[RecordedSession], quantity: str, field: str, best: str | None,
                     last_n: int | None) -> dict[str, tuple[float | None, int]]:
-    """Each session's `field` of `quantity`, read off the one summary of its
+    """Each session's `field` of `quantity`, read off the summary of its
     values (of its last `last_n`, for `mean_last_n`): (the value, None when
-    the session recorded none; how many values not finite a mean left out)."""
-    found: dict[str, tuple[float | None, int]] = {}
+    the session recorded none; how many values not finite a mean left out).
+    Every session's values are one field over the sessions, reduced at once."""
+    found: dict[str, tuple[float | None, int]] = {session.session_id: (None, 0) for session in sessions}
     written: set[str] = set()
+    session_of, columns = [], []
     with ExitStack() as held:
-        for session in sessions:
+        for index, session in enumerate(sessions):
             from_events = held.enter_context(recorded_scalars(session.session_dir, store=session.store, host=session.host))
             written.update(from_events.series, session.scalars or ())
-            scalars = _given(session, quantity, from_events)
-            series = scalars.series.get(quantity)
-            summary = fields.joined([]) if series is None else series.summary(last_n if field == "mean_last_n" else None)
-            if operators().size(summary) == 0:
-                found[session.session_id] = (None, 0)
-                continue
-            said = fields.parts(summary)
-            if field == "last":
-                found[session.session_id] = (float(said["last_value"][0]), 0)
-            elif field == "best":
-                found[session.session_id] = (float(said["low" if best == "min" else "high"][0]), 0)
-            else:
-                found[session.session_id] = (float(fields.mean(summary)[0]), int(said["nonfinite"][0]))
+            series = _given(session, quantity, from_events).series.get(quantity)
+            stamped = None if series is None else series.stamped(last_points=last_n if field == "mean_last_n" else None)
+            if stamped is not None and len(stamped["value"]):
+                session_of.append(index)
+                columns.append(stamped)
+        if columns:
+            lengths = np.array([len(each["value"]) for each in columns], np.int64)
+            whole = fields.field_of_values(
+                {"session": np.repeat(np.array(session_of, np.int64), lengths)},
+                **{name: np.concatenate([each[name] for each in columns]) for name in columns[0]})
+            said, mean = fields.parts(whole.summaries), fields.mean(whole.summaries)
+            for entry, index in enumerate(whole.coordinates["session"]):
+                if field == "last":
+                    value, left_out = float(said["last_value"][entry]), 0
+                elif field == "best":
+                    value, left_out = float(said["low" if best == "min" else "high"][entry]), 0
+                else:
+                    value, left_out = float(mean[entry]), int(said["nonfinite"][entry])
+                found[sessions[int(index)].session_id] = (value, left_out)
     if sessions and all(value is None for value, _ in found.values()):
         raise PresentationError(f"no session writes the tag {quantity!r}; the tags written are: "
                                 f"{', '.join(sorted(written)) or '(none)'}")
@@ -186,30 +194,41 @@ def _presented(sessions: list[RecordedSession], quantity: str, iterations: Itera
         request = {"quantity": quantity, "width": width, "first": first, "last": last}
         continues = since is not None and updates.continues(since, request, read_to)
         read_before = {session_id: position for session_id, _, position in since["sessions"]} if continues else {}
-        buckets, changed = {}, {}
-        for session_id, recorded_series in series.items():
-            if recorded_series is None:
-                continue
-            buckets[session_id] = recorded_series.buckets(width, first, last)
-            if continues:           # the buckets holding a value recorded since the cursor
+        changed = {}
+        if continues:               # the buckets holding a value recorded since the cursor
+            for session_id, recorded_series in series.items():
+                if recorded_series is None:
+                    continue
                 after = recorded_series.changed_after(read_before[session_id])
                 after = after[after >= first] if first is not None else after
                 after = after[after <= last] if last is not None else after
                 changed[session_id] = np.unique(bucket_start(after, width))
+        whole = _bucketed([series[session.session_id] for session in sessions], width, first, last)
         problems = {session_id: scalars.problems for session_id, scalars in recorded.items()}
 
+    written = {session_id for session_id, recorded_series in series.items() if recorded_series is not None}
     lines, notes = [], []
-    if not buckets:
+    if not written:
         notes.append(f"{quantity} is written by no session")
-    for session in sessions:
-        starts, summaries = buckets.get(session.session_id, (np.empty(0, np.int64), fields.joined([])))
-        values, nonfinite = decoding.counted(summaries)
+    if whole is not None:
+        said, mean = fields.parts(whole.summaries), fields.mean(whole.summaries)
+        of_session = whole.coordinates["session"]
+        bounds = np.searchsorted(of_session, np.arange(len(sessions) + 1), "left")
+        per_session = fields.push_forward(whole, {"session": of_session})
+        totals = fields.parts(per_session.summaries)
+        counted = {int(index): (int(count), int(nonfinite)) for index, count, nonfinite
+                   in zip(per_session.coordinates["session"], totals["count"], totals["nonfinite"])}
+    for index, session in enumerate(sessions):
+        entries = np.arange(bounds[index], bounds[index + 1]) if whole is not None else np.empty(0, np.int64)
+        starts = whole.coordinates["start"][entries] if whole is not None else np.empty(0, np.int64)
+        values, nonfinite = counted.get(index, (0, 0)) if whole is not None else (0, 0)
         reached = changed.get(session.session_id, np.empty(0, np.int64)) if continues else None
         keep = np.ones(len(starts), bool) if reached is None else np.isin(starts, reached)
         if reached is None or len(reached):
             lines.append(Line(session.session_id, session.group, values, nonfinite,
-                              decoding.line_buckets(starts, summaries, keep), _emptied(reached, starts)))
-        if session.session_id not in buckets and buckets:
+                              decoding.line_buckets(whole, said, mean, entries[keep]) if whole is not None else (),
+                              _emptied(reached, starts)))
+        if session.session_id not in written and written:
             notes.append(f"{session.session_id}: {quantity} is not written by this session")
         if width > 1 and len(starts):
             notes.append(f"{session.session_id}: {values + nonfinite} values shown as {len(starts)} buckets "
@@ -217,7 +236,7 @@ def _presented(sessions: list[RecordedSession], quantity: str, iterations: Itera
         if nonfinite:
             notes.append(f"{session.session_id}: {nonfinite} values not finite left out")
         notes.extend(f"{session.session_id}: {problem}" for problem in problems[session.session_id])
-    bands = _bands(sessions, buckets, changed if continues else None)
+    bands = _bands(sessions, whole, changed if continues else None)
 
     cursor = updates.encoded({**request, "sessions": read_to})
     if continues:
@@ -268,25 +287,79 @@ def _emptied(reached: np.ndarray | None, starts: np.ndarray) -> tuple[int, ...]:
     return () if reached is None else tuple(int(start) for start in reached[~np.isin(reached, starts)])
 
 
-def _bands(sessions: list[RecordedSession], buckets: dict, changed: dict | None) -> tuple[Band, ...]:
-    """A band per seed group; with `changed` (the bucket starts changed per
-    session), only the bands and buckets a change reaches."""
+def _bucketed(series: list[Series | None], width: int, first: int | None, last: int | None) -> fields.Field | None:
+    """The buckets of every session's series (`series[n]`: session n's, None
+    when it has none) from `first` to `last`, as one field over (session,
+    start): the buckets of their levels wholly inside the range taken at once,
+    and the values of the buckets the range cuts (every value, without a
+    level) summarised at once. None when no session has a value there."""
+    from_levels = []                                 # (session, level, inside_from, inside_to)
+    values_of, values, references = [], [], []       # the values to summarise: session, columns, its reference
+    for index, each in enumerate(series):
+        if each is None:
+            continue
+        level, inside_from, inside_to, around = each.pieces(width, first, last)
+        if level is not None:
+            from_levels.append((index, level, inside_from, inside_to))
+        for low, high in around:
+            if high > low:
+                values_of.append(index)
+                values.append(each.columns(low, high))
+                references.append(each.reference)
+    made = []
+    if from_levels:
+        offsets, offset = [], 0                      # where each level's buckets begin among them all
+        for _, level, _, _ in from_levels:
+            offsets.append(offset)
+            offset += len(level.starts)
+        taken = np.concatenate([np.arange(inside_from, inside_to) + offset
+                                for (_, _, inside_from, inside_to), offset in zip(from_levels, offsets)])
+        made.append(fields.Field(
+            {"session": np.repeat(np.array([index for index, _, _, _ in from_levels], np.int64),
+                                  np.array([inside_to - inside_from for _, _, inside_from, inside_to in from_levels], np.int64)),
+             "start": np.concatenate([level.starts[inside_from:inside_to] for _, level, inside_from, inside_to in from_levels])},
+            operators().taken(fields.joined(level.summaries for _, level, _, _ in from_levels), taken)))
+    if values:
+        # A run per bucket of each piece: its values summarised at once, each about its session's reference.
+        lengths = np.array([len(each["value"]) for each in values], np.int64)
+        piece = np.repeat(np.arange(len(values)), lengths)
+        iteration = np.concatenate([each["iteration"] for each in values])
+        start = bucket_start(iteration, width) if width > 1 else iteration
+        cut = np.flatnonzero(np.r_[True, (piece[1:] != piece[:-1]) | (start[1:] != start[:-1])])
+        made.append(fields.Field(
+            {"session": np.array(values_of, np.int64)[piece[cut]], "start": start[cut]},
+            operators().of_runs(iteration, np.concatenate([each["value"] for each in values]), cut,
+                                **{name: np.concatenate([each[name] for each in values])
+                                   for name in ("attempt", "position", "wall_time")},
+                                reference=np.array(references, np.float64)[piece[cut]])))
+    if not made:
+        return None
+    whole = made[0] if len(made) == 1 else fields.Field(
+        {axis: np.concatenate([each.coordinates[axis] for each in made]) for axis in ("session", "start")},
+        fields.joined(each.summaries for each in made))
+    return fields.push_forward(whole, whole.coordinates)
+
+
+def _bands(sessions: list[RecordedSession], whole: fields.Field | None, changed: dict | None) -> tuple[Band, ...]:
+    """A band per seed group, from the buckets of every session (`whole`, over
+    (session, start)); with `changed` (the bucket starts changed per session),
+    only the bands and buckets a change reaches."""
     groups = list(dict.fromkeys(session.group for session in sessions if session.group is not None))
     members = {group: sum(session.group == group for session in sessions) for group in groups}
-    of_group = [(groups.index(session.group), member, *buckets[session.session_id])
-                for member, session in enumerate(sessions)
-                if session.group is not None and session.session_id in buckets]
-    across = pooled = None
-    if of_group:
-        every = fields.Field(
-            {"group": np.concatenate([np.full(len(starts), group) for group, _, starts, _ in of_group]),
-             "member": np.concatenate([np.full(len(starts), member) for _, member, starts, _ in of_group]),
-             "start": np.concatenate([starts for _, _, starts, _ in of_group])},
-            fields.joined([summaries for _, _, _, summaries in of_group]))
-        holding = fields.restrict(every, fields.parts(every.summaries)["count"] > 0)
-        onto = {"group": holding.coordinates["group"], "start": holding.coordinates["start"]}
-        across = fields.push_forward(fields.lift(holding, fields.mean(holding.summaries)), onto)
-        pooled = fields.push_forward(holding, onto)
+    read = None
+    if whole is not None and groups:
+        group_of = np.array([groups.index(session.group) if session.group is not None else -1 for session in sessions],
+                            np.int64)[whole.coordinates["session"]]
+        kept = (group_of >= 0) & (fields.parts(whole.summaries)["count"] > 0)      # a member's buckets holding a value
+        if kept.any():
+            holding = fields.restrict(whole, kept)
+            holding = fields.Field({"group": group_of[kept], "member": holding.coordinates["session"],
+                                    "start": holding.coordinates["start"]}, holding.summaries)
+            onto = {"group": holding.coordinates["group"], "start": holding.coordinates["start"]}
+            read = decoding.BandStatistics.of(fields.push_forward(fields.lift(holding, fields.mean(holding.summaries)), onto),
+                                              fields.push_forward(holding, onto))
+    bounds = (np.searchsorted(read.across.coordinates["group"], np.arange(len(groups) + 1), "left")
+              if read is not None else None)
     bands = []
     for index, group in enumerate(groups):
         reached = None
@@ -297,12 +370,12 @@ def _bands(sessions: list[RecordedSession], buckets: dict, changed: dict | None)
             if len(reached) == 0:
                 continue
         made, holding_starts = [], np.empty(0, np.int64)
-        if across is not None:
-            of = across.coordinates["group"] == index
-            holding_starts = across.coordinates["start"][of]
+        if read is not None:
+            of = np.arange(bounds[index], bounds[index + 1])
+            holding_starts = read.across.coordinates["start"][of]
             if reached is not None:
-                of &= np.isin(across.coordinates["start"], reached)
-            made = decoding.band_buckets(across, pooled, np.flatnonzero(of), members[group])
+                of = of[np.isin(holding_starts, reached)]
+            made = decoding.band_buckets(read, of, members[group])
         bands.append(Band(group, members[group], tuple(made), _emptied(reached, holding_starts)))
     return tuple(bands)
 

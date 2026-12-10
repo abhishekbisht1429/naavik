@@ -43,11 +43,12 @@ class SummaryOperators(ABC):
 
     @abstractmethod
     def of_runs(self, iteration, value, starts, *, attempt=None, position=None, wall_time=None, weight=None,
-                reference: float = 0.0) -> Any:
+                reference=0.0) -> Any:
         """One summary per run of consecutive values: run r is the entries
         from `starts[r]` up to `starts[r + 1]` (the last: to the end), the
         entries being in stamp order. The same summaries as `of_values`
-        merged run by run, with their moments about `reference`."""
+        merged run by run, with their moments about `reference` (a number,
+        or one per run)."""
 
     @abstractmethod
     def reference_for(self, values) -> float | None:
@@ -83,8 +84,8 @@ class SummaryOperators(ABC):
         group's number. A group no entry names is a summary of nothing."""
 
     @abstractmethod
-    def about(self, summaries: Any, reference: float) -> Any:
-        """The same summaries with their moments about `reference`."""
+    def about(self, summaries: Any, reference) -> Any:
+        """The same summaries with their moments about `reference` (a number, or one per entry)."""
 
     # -- reading -----------------------------------------------------------------------------
 

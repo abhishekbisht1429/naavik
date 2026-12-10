@@ -98,7 +98,7 @@ class TorchOperators(SummaryOperators):
         return made
 
     def of_runs(self, iteration, value, starts, *, attempt=None, position=None, wall_time=None, weight=None,
-                reference: float = 0.0):
+                reference=0.0):
         single = self.of_values(iteration, value, attempt=attempt, position=position, wall_time=wall_time, weight=weight)
         cut = self._whole(starts)
         if len(cut) == 0:
@@ -195,13 +195,14 @@ class TorchOperators(SummaryOperators):
                 merged[f"{end}_{part}"][which] = summaries[f"{end}_{part}"][pick]
         return merged
 
-    def about(self, summaries, reference: float):
+    def about(self, summaries, reference):
+        reference = torch.broadcast_to(self._real(reference), summaries["reference"].shape)
         moved = torch.where(summaries["count"] > 0, summaries["reference"] - reference,
                             torch.zeros_like(summaries["reference"]))
         rebased = dict(summaries)
         rebased["squares"] = summaries["squares"] + 2 * moved * summaries["total"] + summaries["weight"] * moved * moved
         rebased["total"] = summaries["total"] + summaries["weight"] * moved
-        rebased["reference"] = torch.full_like(summaries["reference"], reference)
+        rebased["reference"] = reference.clone()
         return rebased
 
     # -- reading -----------------------------------------------------------------------------

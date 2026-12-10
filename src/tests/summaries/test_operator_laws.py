@@ -155,6 +155,25 @@ def test_runs_of_consecutive_values_are_those_values_merged_run_by_run(operators
     assert operators.size(operators.of_runs([], [], [])) == 0
 
 
+def test_a_reference_per_run_or_entry_is_each_ones_own(operators):
+    rng = random.Random(13)
+    records = sorted(random_records(rng, 30, weighted=True), key=lambda r: (r[0], r[1], r[2]))
+    columns = list(zip(*records))
+    weight = [math.nan if w is None else w for w in columns[4]]
+    starts = [0, 7, 8, 19]
+    references = [rng.randrange(-64, 64) / 8 for _ in starts]
+    together = operators.of_runs(columns[0], columns[3], starts, attempt=columns[1], position=columns[2],
+                                 weight=weight, reference=references)
+    for index, (low, high) in enumerate(zip(starts, [*starts[1:], len(records)])):
+        alone = operators.of_runs(columns[0][low:high], columns[3][low:high], [0], attempt=columns[1][low:high],
+                                  position=columns[2][low:high], weight=weight[low:high], reference=references[index])
+        assert {name: float(part[0]) for name, part in operators.parts(alone).items()} == pytest.approx(
+            {name: float(part[index]) for name, part in operators.parts(together).items()}, nan_ok=True)
+    moved = operators.about(together, references[::-1])
+    assert operators.parts(moved)["reference"].tolist() == references[::-1]
+    assert all(same(a, b) for a, b in zip(read(operators, moved), read(operators, together)))
+
+
 def test_what_a_summary_says_does_not_depend_on_what_its_moments_are_taken_about(operators):
     rng = random.Random(11)
     records = random_records(rng, 30, weighted=True)

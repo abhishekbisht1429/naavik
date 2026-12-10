@@ -65,7 +65,7 @@ class NumpyOperators(SummaryOperators):
         return summaries
 
     def of_runs(self, iteration, value, starts, *, attempt=None, position=None, wall_time=None, weight=None,
-                reference: float = 0.0) -> np.ndarray:
+                reference=0.0) -> np.ndarray:
         columns, finite, counted, weight = _stamped(iteration, value, attempt, position, wall_time, weight)
         value, iteration = columns["value"], columns["iteration"]
         cut = np.asarray(starts, dtype=np.int64)
@@ -74,7 +74,8 @@ class NumpyOperators(SummaryOperators):
             return summaries
         end = np.r_[cut[1:], len(value)] - 1
         run = np.repeat(np.arange(len(cut)), np.diff(np.r_[cut, len(value)]))
-        about = np.where(counted, value - reference, 0.0)
+        reference = np.broadcast_to(np.asarray(reference, np.float64), (len(cut),))
+        about = np.where(counted, value - reference[run], 0.0)
         summaries["count"] = np.add.reduceat(counted.astype(np.int64), cut)
         summaries["weight"] = np.add.reduceat(weight, cut)
         summaries["reference"] = reference
@@ -177,7 +178,7 @@ class NumpyOperators(SummaryOperators):
                 merged[f"{end}_{part}"][named] = summaries[f"{end}_{part}"][pick]
         return merged
 
-    def about(self, summaries: np.ndarray, reference: float) -> np.ndarray:
+    def about(self, summaries: np.ndarray, reference) -> np.ndarray:
         moved = np.where(summaries["count"] > 0, summaries["reference"] - reference, 0.0)
         rebased = summaries.copy()
         rebased["squares"] = summaries["squares"] + 2 * moved * summaries["total"] + summaries["weight"] * moved * moved

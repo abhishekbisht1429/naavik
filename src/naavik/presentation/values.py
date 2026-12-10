@@ -24,8 +24,7 @@ from dataclasses import replace
 import numpy as np
 
 from naavik.presentation.computing import operators
-from naavik.presentation.decoding import counted as counted_of
-from naavik.presentation.decoding import numbers
+from naavik.presentation.decoding import counted as counted_of, numbers
 from naavik.presentation.presentations import (VIEWS, Budget, ComparedTable, Difference, PresentationError,
                                                RecordedSession, RecordedValue, ValueCells, ValueHistogram,
                                                ValueImage, ValueLine, ValueScatter, ValuesCompared, ValueTable)

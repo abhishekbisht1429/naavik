@@ -11,7 +11,7 @@ from typing import TypeVar
 
 from naavik.reporting.events import Point
 from naavik.reporting.sessions import ReportError
-from naavik.reporting.summary import Stats, Summary, _stats_at, operators
+from naavik.reporting.summary import Stats, Summary, _stats_of_entries, operators
 
 #: The most points a curve has unless asked otherwise.
 DEFAULT_MAX_POINTS = 2000
@@ -107,9 +107,9 @@ def _band(members, tag: str) -> list[BandPoint]:
     place = {step: index for index, step in enumerate(at)}
     merged = compute.merged(compute.of_values(steps, values), [place[step] for step in steps], len(at))
     parts = compute.parts(merged)
-    return [BandPoint(step, _stats_at(compute, merged, parts, index,
-                                      len(members) - int(parts["count"][index]) - int(parts["nonfinite"][index])))
-            for index, step in enumerate(at)]
+    stats = _stats_of_entries(merged, [len(members) - int(count) - int(nonfinite)
+                                       for count, nonfinite in zip(parts["count"], parts["nonfinite"])])
+    return [BandPoint(step, of_step) for step, of_step in zip(at, stats)]
 
 
 Item = TypeVar("Item")

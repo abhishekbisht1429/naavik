@@ -146,18 +146,7 @@ PRESENTATIONS = {
 }
 
 
-#: Those still computed a session (or an entry) at a time, and the step of `plan-reading-at-scale` that
-#: moves each onto whole fields; strict, so a mark left after its step fails.
-NOT_YET_WHOLE = {
-    "curves": "step 4: each session's buckets made by its own series",
-    "across": "step 4: a summary per session's series",
-    "a report": "step 4: a summary per session and metric",
-}
-
-
-@pytest.mark.parametrize("name", [
-    pytest.param(name, marks=pytest.mark.xfail(strict=True, reason=NOT_YET_WHOLE[name])) if name in NOT_YET_WHOLE
-    else name for name in PRESENTATIONS])
+@pytest.mark.parametrize("name", list(PRESENTATIONS))
 def test_a_presentation_asks_the_operators_as_often_for_many_sessions_as_for_few(name, tmp_path, counted):
     present = PRESENTATIONS[name]
     few = present(tmp_path / "few", SMALL, counted)
