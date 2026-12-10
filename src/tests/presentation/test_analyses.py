@@ -16,10 +16,11 @@ import yaml
 
 from naavik import events, presentation
 from naavik.components.builtin.observability import SessionMetrics
-from naavik.data_files import SessionDataSaved
+from naavik.data_files import SessionDataSaved, SummaryFormat
 from naavik.presentation import PresentationError, Selection
 from naavik.quantities import SessionQuantitiesDeclared
 from naavik.session.session_events import SESSION_EVENTS_FILE
+from naavik.summaries import summary_operators
 
 TRAINED = "train-20261118T090000Z-9e04101571a2"
 LR = {"component": "optimizer", "path": ["optimizer", "kwargs", "lr"]}
@@ -29,7 +30,7 @@ LR_SETTING = "optimizer:optimizer.kwargs.lr"
 
 
 def analysis(root, index, *, lr, seed, checkpoint, values=(), declared=None, tensors=None, depth=1, own_seed=0,
-             session="session_20261201_120000", file="configs/probe.yaml", trained_depth=None):
+             session="session_20261201_120000", file="configs/probe.yaml", trained_depth=None, summaries=None):
     """An analysis session of the checkpoint at `checkpoint` of the training run (lr, seed):
     `values` is what it records at each of its iterations ({name: number}), `tensors` the arrays it
     saves ({name: [array per iteration]}), `declared` what it declares of its quantities."""
@@ -61,6 +62,18 @@ def analysis(root, index, *, lr, seed, checkpoint, values=(), declared=None, ten
                 np.save(session_dir / saved, array)
                 writer.emit(SessionDataSaved(name=name, iteration=iteration, path=saved, kind="tensor",
                                              shape=tuple(array.shape), dtype=array.dtype.name, format="npy"))
+        for name, arrays in (summaries or {}).items():          # [sample, ...] reduced over its samples, as recorded
+            for iteration, array in enumerate(arrays, start=1):
+                reduce = summary_operators("torch")
+                flat = array.reshape(len(array), -1)
+                merged = reduce.merged(reduce.of_values(np.full(flat.size, iteration), flat.reshape(-1)),
+                                       np.tile(np.arange(flat.shape[1]), len(array)), flat.shape[1])
+                saved = f"data/{name}/{iteration}.npz"
+                (session_dir / saved).parent.mkdir(parents=True, exist_ok=True)
+                with open(session_dir / saved, "wb") as file:
+                    described = SummaryFormat().write({part: of.reshape(array.shape[1:]) for part, of in reduce.parts(merged).items()}, file)
+                writer.emit(SessionDataSaved(name=name, iteration=iteration, path=saved, kind="summary",
+                                             shape=described.shape, format="summary"))
 
 
 def batches(*of_sizes_and_means):
@@ -245,6 +258,30 @@ def test_a_tensors_sample_axis_and_its_iterations_are_its_samples_together(per_l
     assert cell(shown, lr=0.1, seed=1, checkpoint=10, entry="sep").value == 4.0           # 0, 2, 4, 10: every sample once
     over = presentation.value_over_training(selection, "attention", field="max")
     assert (over.entries, over.lines[0].values) == (("cls", "sep"), ((7.5, 8.5, 9.5), (10.0, 10.0, 10.0)))
+
+
+def test_a_summary_recorded_where_it_was_computed_says_what_its_samples_do(tmp_path):
+    declared = {"axes": ["sample", "head"], "sample_axis": "sample", "labels": {"head": ["cls", "sep", "pad"]}}
+    for index, (seed, checkpoint) in enumerate([(1, 10), (2, 10), (1, 20), (2, 20)]):
+        rng = np.random.default_rng(100 * seed + checkpoint)
+        recorded = [rng.integers(-64, 64, size=(size, 3)) / 8 for size in (5, 5, 2)]       # a smaller last batch
+        recorded[1][0, 2] = np.nan
+        analysis(tmp_path, index, lr=0.1, seed=seed, checkpoint=checkpoint, declared={"raw": declared, "reduced": declared},
+                 values=[{"acc": 1.0}], tensors={"raw": recorded}, summaries={"reduced": recorded})
+    selection = Selection(directories=(str(tmp_path),))
+    for field in ("mean", "min", "max"):
+        raw = presentation.analysis_values(selection, "raw", field=field)
+        reduced = presentation.analysis_values(selection, "reduced", field=field)
+        assert (reduced.axis, len(reduced.cells)) == ("head", 12) and raw.notes == reduced.notes == ()
+        for a, b in zip(raw.cells, reduced.cells):
+            assert (a.entry, a.checkpoint, a.samples, a.nonfinite, a.low, a.high) == (b.entry, b.checkpoint, b.samples, b.nonfinite, b.low, b.high)
+            assert (a.value, a.mean, a.deviation) == (pytest.approx(b.value), pytest.approx(b.mean), pytest.approx(b.deviation))
+    assert {cell.samples for cell in reduced.cells if cell.entry == "pad"} == {11}          # the NaN left out and counted
+    flat = lambda shown: [value for row in shown.lines[0].values for value in row]          # noqa: E731
+    assert flat(presentation.value_over_training(selection, "reduced")) == pytest.approx(
+        flat(presentation.value_over_training(selection, "raw")))
+    lines = presentation.across_checkpoints(selection, "reduced").lines
+    assert [line.name for line in lines] == ["head=cls", "head=sep", "head=pad"] and lines[0].points[0].sessions == 2
 
 
 def test_how_far_a_quantity_moved_between_checkpoints(per_layer):

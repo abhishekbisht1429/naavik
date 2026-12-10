@@ -204,8 +204,9 @@ def _declared(session: _Session, event) -> None:
 def read_data_file(session: RecordedSession, saved: SavedData, path: str):
     """What the file at `path` holds, read in the format its events name
     (`data_files.data_file_format`): a tensor as an array (of a file here,
-    read as it is used: a slice reads only its part), or a table as (column
-    names, rows of cells)."""
+    read as it is used: a slice reads only its part), a table as (column
+    names, rows of cells), or a summary as its parts (an array each, of the
+    value's shape beside its samples)."""
     try:
         file_format = data_file_format(saved.format, saved.kind)
         if session.read_file is not None:
@@ -219,6 +220,8 @@ def read_data_file(session: RecordedSession, saved: SavedData, path: str):
         if saved.kind == "tensor":
             if value.dtype.kind not in "biuf":
                 raise PresentationError(f"{path}: an array of {value.dtype} is not presented (numbers and booleans are)")
+            return value
+        if saved.kind == "summary":
             return value
     except (OSError, ValueError, UnicodeDecodeError) as error:
         raise PresentationError(f"{path} cannot be read: {error}") from None

@@ -217,7 +217,11 @@ samples pooled is neither. A presentation gives the first two under those
 names and never one in place of the other.
 
 A tensor of more than 2,000,000 values in one file is not reduced when
-presenting: a session records its summary where it computes it.
+presenting: a session records its summary where it computes it
+(`data_recorder`'s `summaries` section: the value reduced over its samples
+on the session's own device, a summary per entry written). A quantity
+recorded so is presented by every function above exactly as its samples
+would be, and `recorded_value` draws it as the mean of each entry.
 
 ## A recorded tensor or table
 

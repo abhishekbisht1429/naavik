@@ -304,6 +304,8 @@ def _tensor_entries(session: RecordedSession, quantity: str, saved: SavedData, d
     """A recorded tensor's entries over the session's samples: its declared
     sample axis and its iterations together are the samples, every other
     index an entry."""
+    if saved.kind == "summary":
+        return _summary_entries(session, quantity, saved, declared, role)
     if saved.kind != "tensor":
         raise PresentationError(f"{quantity} is a {saved.kind}: a scalar, a family of scalars or a tensor is placed at "
                                 "a checkpoint")
@@ -330,6 +332,35 @@ def _tensor_entries(session: RecordedSession, quantity: str, saved: SavedData, d
     if not made:
         return None
     summaries = operators().merged(operators().joined(made), np.tile(np.arange(entries), len(made)), entries)
+    return _labelled(declared, shape, summaries, role)
+
+
+def _summary_entries(session: RecordedSession, quantity: str, saved: SavedData, declared: QuantityDeclaration, role: str):
+    """A quantity recorded as its summary (reduced over its samples where it
+    was computed): each iteration's file holds a summary per entry, and the
+    session's summary is their merge, entry by entry."""
+    shape, entries, made = None, 0, []
+    for iteration in sorted(saved.files):
+        parts = read_data_file(session, saved, saved.files[iteration])
+        of_file = next(iter(parts.values())).shape
+        if shape is not None and of_file != shape:
+            raise PresentationError(f"{session.session_id}: {quantity} at iteration {iteration} has the shape {of_file} "
+                                    f"and {shape} before: its entries are the same at every iteration")
+        shape = of_file
+        single = operators().of_parts({name: part.reshape(-1) for name, part in parts.items()})
+        entries = operators().size(single)
+        made.append(single)
+    if not made:
+        return None
+    summaries = operators().merged(operators().joined(made), np.tile(np.arange(entries), len(made)), entries)
+    return _labelled(declared, shape, summaries, role)
+
+
+def _labelled(declared: QuantityDeclaration, shape: tuple, summaries: Any, role: str):
+    """(the axis of a value's entries, their labels, the summaries, the role): a
+    value of the shape `shape` beside its samples, its axes named and
+    labelled as declared (`axis 0`, ... and each index's number without)."""
+    axes, sample = declared.axes, declared.sample_axis
     own = [axis for axis in axes if axis != sample] if axes is not None else [f"axis {number}" for number in range(len(shape))]
     if not shape:
         return None, (None,), summaries, role

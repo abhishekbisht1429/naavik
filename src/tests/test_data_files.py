@@ -77,11 +77,11 @@ def test_a_file_that_is_not_of_its_format_is_refused_saying_why(tmp_path):
 
 def test_a_format_is_found_by_the_name_its_event_says_and_by_kind_for_events_that_said_none():
     assert [(item.name, item.kind, item.extension) for item in DATA_FILE_FORMATS] == [
-        ("npy", "tensor", "npy"), ("csv", "table", "csv")]
+        ("npy", "tensor", "npy"), ("csv", "table", "csv"), ("summary", "summary", "npz")]
     assert isinstance(data_file_format("npy", "tensor"), NpyFormat) and isinstance(data_file_format("csv", "table"), CsvFormat)
     # Recorded before formats were named: what a file of that kind was written in then.
     assert isinstance(data_file_format(None, "tensor"), NpyFormat) and isinstance(data_file_format(None, "table"), CsvFormat)
-    with pytest.raises(ValueError, match="'parquet' is not a data file format; formats: npy, csv"):
+    with pytest.raises(ValueError, match="'parquet' is not a data file format; formats: npy, csv, summary"):
         data_file_format("parquet", "table")
     with pytest.raises(ValueError, match="'csv' holds a table, not a tensor"):
         data_file_format("csv", "tensor")
@@ -118,9 +118,39 @@ def test_a_recorded_file_is_presented_in_the_format_its_event_names(tmp_path):
         (tmp_path / folder).mkdir()
         shown = presentation.recorded_value(recorded(tmp_path / folder, np.arange(4.0), **said), "weights")
         assert shown.lines[0].y == (0.0, 1.0, 2.0, 3.0)
-    for folder, said, why in (("unknown", {"format": "parquet"}, "'parquet' is not a data file format; formats: npy, csv"),
+    for folder, said, why in (("unknown", {"format": "parquet"}, "'parquet' is not a data file format; formats: npy, csv, summary"),
                               ("another", {"format": "csv"}, "'csv' holds a table, not a tensor")):
         (tmp_path / folder).mkdir()
         with pytest.raises(PresentationError, match=f"data/weights/1.npy cannot be read: the data file format {why}"
                            if folder == "another" else f"data/weights/1.npy cannot be read: {why}"):
             presentation.recorded_value(recorded(tmp_path / folder, np.arange(4.0), **said), "weights")
+
+
+def test_a_summary_reads_back_its_parts_each_of_the_values_shape(tmp_path):
+    from naavik.data_files import SummaryFormat
+    from naavik.summaries import PARTS, summary_operators
+
+    operators = summary_operators("numpy")
+    # Six entries (a 2 x 3 value), each summarised over four samples.
+    samples = np.arange(24, dtype=np.float64).reshape(4, 6)
+    merged = operators.merged(operators.of_values(np.ones(24, np.int64), samples.reshape(-1)), np.tile(np.arange(6), 4), 6)
+    parts = {name: part.reshape(2, 3) for name, part in operators.parts(merged).items()}
+    assert SummaryFormat().accepts(parts) and not SummaryFormat().accepts({"count": parts["count"]})
+    content, description = written(SummaryFormat(), parts)
+    assert description == DataDescription(shape=(2, 3))
+    (tmp_path / "value.npz").write_bytes(content)
+    for read in (SummaryFormat().read(content), SummaryFormat().read(tmp_path / "value.npz")):
+        assert list(read) == [name for name, _ in PARTS]
+        assert all(np.array_equal(read[name], parts[name], equal_nan=True) and read[name].shape == (2, 3) for name in read)
+    # As summaries again, they say what the samples do.
+    again = operators.of_parts({name: part.reshape(-1) for name, part in SummaryFormat().read(content).items()})
+    assert operators.mean(again).tolist() == samples.mean(axis=0).tolist()
+    assert isinstance(data_file_format("summary", "summary"), SummaryFormat)
+    with pytest.raises(ValueError, match="parts are of one shape"):
+        written(SummaryFormat(), {**parts, "count": parts["count"].reshape(-1)})
+    lacking = io.BytesIO()
+    np.savez(lacking, count=parts["count"])
+    with pytest.raises(ValueError, match="not a summary: it lacks weight, reference"):
+        SummaryFormat().read(lacking.getvalue())
+    with pytest.raises(ValueError, match="not a summary: one array"):
+        SummaryFormat().read(written(NpyFormat(), np.zeros(3))[0])

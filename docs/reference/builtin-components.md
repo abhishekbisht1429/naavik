@@ -367,6 +367,7 @@ What each section takes, and what it makes of it:
 | `scalars` | A number or a one-element tensor; a dict of them is one name per entry (`val/kl`) | A `session.metrics` event (`values`) and the printed line |
 | `tensors` | A tensor or numpy array (a 0-d one too); a dict of them is a file per entry (`data/<name>/<key>/...`, nested dicts likewise) | `.npy`, exact shape and element type; `session.data_saved` with `kind: tensor`, `shape`, `dtype` |
 | `tables` | A dict of column name to equal-length columns (lists, tuples, 1-D tensors or arrays) of numbers, booleans or strings | `.csv` with a header row; `session.data_saved` with `kind: table`, `shape: [rows, columns]`, `columns` |
+| `summaries` | A tensor or numpy array (or a dict of them), reduced over its `sample_axis` where it is computed, on its own device | `.npz`: a summary per entry of the value (how many samples, their mean and spread, lowest and highest); `session.data_saved` with `kind: summary`, `shape`: the value's beside its samples |
 
 A value its section cannot take is an error naming the value and its
 section: a tensor of several elements under `scalars`, a number under
@@ -414,6 +415,30 @@ data_recorder:
         axes: [sample, layer, head]
         sample_axis: sample
         labels: {layer: [fc1, fc2]}
+```
+
+**A summary in place of the samples.** A value recorded under `tensors`
+is kept whole, sample by sample, and reduced when it is presented. A value
+too large for that -- a batch of activations at every iteration -- goes
+under `summaries`: it is reduced over its `sample_axis` in the session, on
+the device it is on (in 64 bits; on the cpu for `mps`, which has none), and
+only its summary per entry is written. What is presented from it -- the
+mean, the spread, the lowest and highest of every entry, over one iteration
+or all of them -- is exactly what the samples would have given, since
+summaries merge in any order with the same result; what is not kept is the
+samples themselves (a histogram of them, one sample's value). An entry of
+`summaries` declares `axes`, `labels`, `sample_axis` and `role` as one of
+`tensors` does; without a `sample_axis` the value is one sample.
+
+```yaml
+data_recorder:
+  summaries:
+    call_every: 1
+    values:
+      activations:
+        key: activations_per_sample            # [batch, layer, unit], on the GPU
+        axes: [sample, layer, unit]
+        sample_axis: sample
 ```
 
 What is declared is said once, in a `session.quantities_declared{quantities}`

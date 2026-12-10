@@ -28,6 +28,7 @@ from typing import Any, ClassVar
 import numpy as np
 
 from naavik import events
+from naavik.summaries.layout import PARTS
 
 #: `SessionDataSaved.kind` of a tensor in events stored before it was "tensor".
 EARLIER_TENSOR_KIND = "array"
@@ -192,9 +193,43 @@ class _TextFile:
         self._file.flush()
 
 
+class SummaryFormat(DataFileFormat):
+    """A value's summary over its samples (`naavik.summaries`), reduced where
+    the value was computed: numpy's `.npz`, an array per part of the
+    summary's layout, each of the value's shape beside its samples (an entry
+    of the value at each index). What is written and read is those parts, by
+    name."""
+
+    name = "summary"
+    kind = "summary"
+    extension = "npz"
+
+    def accepts(self, value: Any) -> bool:
+        return isinstance(value, Mapping) and all(part in value for part, _ in PARTS)
+
+    def write(self, value: Any, file: Any) -> DataDescription:
+        parts = {part: np.asarray(value[part], dtype=np.int64 if holds == "int" else np.float64) for part, holds in PARTS}
+        shapes = {array.shape for array in parts.values()}
+        if len(shapes) != 1:
+            raise ValueError(f"a summary's parts are of one shape; got {sorted(shapes)}")
+        np.savez(file, **parts)
+        return DataDescription(shape=tuple(int(size) for size in shapes.pop()))
+
+    def read(self, source: Any) -> dict[str, np.ndarray]:
+        opened = np.load(io.BytesIO(source) if isinstance(source, (bytes, bytearray, memoryview)) else os.fspath(source),
+                         allow_pickle=False)
+        if not hasattr(opened, "files"):
+            raise ValueError("not a summary: one array, where an array per part of a summary is held")
+        with opened:
+            missing = [part for part, _ in PARTS if part not in opened.files]
+            if missing:
+                raise ValueError(f"not a summary: it lacks {', '.join(missing)}")
+            return {part: opened[part] for part, _ in PARTS}
+
+
 #: Every format a data file may be in. The first of a kind is the one events
 #: stored before they named their format were written in.
-DATA_FILE_FORMATS: tuple[DataFileFormat, ...] = (NpyFormat(), CsvFormat())
+DATA_FILE_FORMATS: tuple[DataFileFormat, ...] = (NpyFormat(), CsvFormat(), SummaryFormat())
 
 
 def data_file_format(name: str | None, kind: str) -> DataFileFormat:
@@ -227,9 +262,9 @@ class SessionDataSaved:
     iteration: int
     #: The file, relative to the session directory, `/`-separated.
     path: str
-    #: What the file holds: "tensor" or "table".
+    #: What the file holds: "tensor", "table", or "summary" (a value's summary over its samples).
     kind: str
-    #: A tensor's shape; a table's (rows, columns).
+    #: A tensor's shape; a table's (rows, columns); a summary's value's shape beside its samples.
     shape: tuple = ()
     #: A tensor's element type (numpy's name); None for a table.
     dtype: str | None = None
@@ -252,4 +287,4 @@ class SessionDataSaved:
 
 
 __all__ = ["CsvFormat", "DATA_FILE_FORMATS", "DataDescription", "DataFileFormat", "EARLIER_TENSOR_KIND",
-           "NpyFormat", "SessionDataSaved", "Table", "data_file_format"]
+           "NpyFormat", "SessionDataSaved", "SummaryFormat", "Table", "data_file_format"]

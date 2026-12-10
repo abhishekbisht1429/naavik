@@ -6,7 +6,10 @@ line. `tensors` and `tables` are too large for that, so each is written to a
 file in the session directory and a `session.data_saved` event says what and
 where it is (as `checkpoint.saved` does for a checkpoint). How a value is
 written is a `DataFileFormat` (`naavik.data_files`, which also reads them
-back): `.npy` for tensors and CSV for tables.
+back): `.npy` for tensors and CSV for tables. `summaries` are tensors too
+large to keep sample by sample: each is reduced over its samples here, where
+it is computed (`naavik.summaries`, on its own device), and only its summary
+per entry is written.
 Where a value is written is said by its section, never guessed from the
 value: a one-element tensor is a scalar under `scalars` and a file under
 `tensors`, a dict is several scalars, several files or one table.
@@ -24,6 +27,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, NotRequired, TypedDict, override
 
+import numpy as np
+import torch
+
 from naavik.components import ExtendableComponent, LifecycleHook, hook, rank_zero_only, requires_resource
 from naavik.components.builtin.observability import (
     SessionMetrics,
@@ -35,6 +41,7 @@ from naavik.components.builtin.observability import (
 from naavik.components.config_schema import parse_component_config, positive_every
 from naavik.components.json_schema import Description, Minimum
 from naavik.quantities import ROLES, QuantityDeclaration, SessionQuantitiesDeclared
+from naavik.summaries import summary_operators
 from naavik.data_files import (  # noqa: F401  (the formats and the event are kept importable from here)
     EARLIER_TENSOR_KIND,
     CsvFormat,
@@ -42,6 +49,7 @@ from naavik.data_files import (  # noqa: F401  (the formats and the event are ke
     DataFileFormat,
     NpyFormat,
     SessionDataSaved,
+    SummaryFormat,
 )
 
 if TYPE_CHECKING:
@@ -138,11 +146,35 @@ class TablesSection(TypedDict, total=False):
         " dict of equal-length columns (lists, tuples, 1-D tensors or arrays).")]
 
 
+class SummaryValueSpec(DataValueSpec):
+    """A value recorded as its summary over its samples, and what is declared of it."""
+
+    axes: NotRequired[Annotated[list[str], Description(
+        "A name for each of the value's axes, in order (sample, layer, head).")]]
+    labels: NotRequired[Annotated[dict[str, list[str]], Description(
+        "The labels along an axis, by the axis's name: one per index.")]]
+    sample_axis: NotRequired[Annotated[str, Description(
+        "The axis (one of axes) that holds the samples: the value is reduced over it, here, where it is computed."
+        " Left out: the value is one sample.")]]
+    role: NotRequired[_ROLE]
+
+
+class SummariesSection(TypedDict, total=False):
+    """`data_recorder.summaries`: tensors reduced over their samples where they are computed."""
+
+    call_every: _CALL_EVERY
+    values: Annotated[dict[str, str | SummaryValueSpec], Description(
+        "What to record, as {name: iteration_context key} or {name: {key, view, axes, labels, sample_axis, role}};"
+        " each value is a tensor or numpy array (or a dict of them), reduced over its sample axis on its own"
+        " device and written as a summary per entry: how many samples, their mean and spread, lowest and highest.")]
+
+
 #: The sections, in the order they are recorded, and the keys each takes.
 SECTION_KEYS: dict[str, frozenset[str]] = {
     "scalars": frozenset({"call_every", "optimizer", "log_file", "values"}),
     "tensors": frozenset({"call_every", "values"}),
     "tables": frozenset({"call_every", "values"}),
+    "summaries": frozenset({"call_every", "values"}),
 }
 #: Keys of the entry's form before sections, and where each went.
 _EARLIER_KEYS = {
@@ -195,6 +227,9 @@ class DataRecorderConfig:
         "Tensors and numpy arrays, each written to data/<name>/<iteration>.npy.")] = None
     tables: Annotated[TablesSection | None, Description(
         "Tables, each written to data/<name>/<iteration>.csv.")] = None
+    summaries: Annotated[SummariesSection | None, Description(
+        "Tensors reduced over their samples where they are computed (on their own device), each written as a"
+        " summary to data/<name>/<iteration>.npz: for a value too large to keep sample by sample.")] = None
 
     @staticmethod
     def check_keys(values: Mapping) -> None:
@@ -207,7 +242,7 @@ class DataRecorderConfig:
     def __post_init__(self) -> None:
         sections = self.sections
         if not sections:
-            raise ValueError("data_recorder records nothing: give scalars, tensors or tables")
+            raise ValueError("data_recorder records nothing: give scalars, tensors, tables or summaries")
         # Tensors and tables share data/: one name's folder holds its files only.
         _check_folders_apart([value.name for section in sections if section.name != "scalars"
                               for value in section.values])
@@ -256,6 +291,7 @@ _DECLARED: dict[str, tuple[str, ...]] = {
     "scalars": ("weight", "role", "family"),
     "tensors": ("axes", "labels", "sample_axis", "weight", "role", "family"),
     "tables": (),
+    "summaries": ("axes", "labels", "sample_axis", "role"),
 }
 
 
@@ -389,6 +425,31 @@ def _check_axes(what: str, declaration: QuantityDeclaration, value: Any) -> None
             raise ValueError(f"{what} declares {len(labels)} labels along {axis} and has {size} there")
 
 
+def _summarised(value: Any, declaration: QuantityDeclaration, iteration: int, what: str) -> dict[str, np.ndarray]:
+    """`value`'s summary over its samples (its declared sample axis; one
+    sample without one), a part of the summary per array, each of the
+    value's shape beside its samples. Reduced on the value's own device, in
+    64 bits (on the cpu for a device that has none: `mps`)."""
+    tensor = value.detach() if isinstance(value, torch.Tensor) else torch.as_tensor(np.asarray(value))
+    if tensor.dtype.is_complex:
+        raise ValueError(f"{what} is a {tensor.dtype} tensor: real numbers are summarised")
+    if tensor.device.type == "mps":
+        tensor = tensor.cpu()
+    reduce = summary_operators("torch", device=tensor.device)
+    if declaration.sample_axis is not None:
+        tensor = tensor.movedim(declaration.axes.index(declaration.sample_axis), 0)
+    else:
+        tensor = tensor.unsqueeze(0)
+    samples, shape = tensor.shape[0], tuple(tensor.shape[1:])
+    if samples == 0:
+        raise ValueError(f"{what} has no sample at iteration {iteration}: its sample axis is empty")
+    values = tensor.reshape(samples, -1)
+    entries = values.shape[1]
+    single = reduce.of_values(torch.full((values.numel(),), iteration, dtype=torch.int64), values.reshape(-1))
+    of_entry = torch.arange(entries, device=tensor.device).repeat(samples)
+    return {name: part.reshape(shape) for name, part in reduce.parts(reduce.merged(single, of_entry, entries)).items()}
+
+
 def _tensor_files(name: str, value: Any, what: str) -> list[tuple[str, Any]]:
     """`value` as (name, tensor) pairs: a tensor or numpy array under `name`,
     a dict as one per entry (`name/key`, nested dicts likewise)."""
@@ -422,6 +483,8 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
       `event_emitter`) and a printed line, to stdout or `log_file`;
     - `tensors`: each to `<session_dir>/data/<name>/<iteration>.npy`;
     - `tables`: each to `<session_dir>/data/<name>/<iteration>.csv`;
+    - `summaries`: each, reduced over its sample axis, to
+      `<session_dir>/data/<name>/<iteration>.npz`;
 
     each file described by a `session.data_saved` event (a run recording an
     iteration again replaces its file). The hook runs every gcd of the
@@ -436,7 +499,8 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
     #: How the printed line starts.
     line_prefix = "Iteration"
     #: The format each file-writing section writes in.
-    file_formats: ClassVar[dict[str, DataFileFormat]] = {"tensors": NpyFormat(), "tables": CsvFormat()}
+    file_formats: ClassVar[dict[str, DataFileFormat]] = {"tensors": NpyFormat(), "tables": CsvFormat(),
+                                                         "summaries": SummaryFormat()}
 
     def __init__(self, config: Mapping | None = None) -> None:
         super().__init__(config)
@@ -546,11 +610,13 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
         iteration; what was written, a file per tensor or table."""
         what = f"data_recorder.{section.name} value {recorded.name!r} (iteration_context key {recorded.key!r})"
         file_format = self.file_formats[section.name]
-        if section.name == "tensors":
+        if section.name in ("tensors", "summaries"):
             files = _tensor_files(recorded.name, value, what)
             _check_family(what, recorded, value, [name for name, _ in files])
             for name, item in files:
                 _check_axes(f"{what}, {name}" if name != recorded.name else what, recorded.declaration, item)
+            if section.name == "summaries":             # reduced here, where the value is
+                files = [(name, _summarised(item, recorded.declaration, session.iteration, what)) for name, item in files]
         elif file_format.accepts(value):
             files = [(recorded.name, value)]
         else:

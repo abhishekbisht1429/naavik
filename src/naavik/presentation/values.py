@@ -21,6 +21,7 @@ from dataclasses import replace
 import numpy as np
 
 from naavik.presentation.computing import operators
+from naavik.presentation.decoding import counted as counted_of
 from naavik.presentation.decoding import numbers
 from naavik.presentation.presentations import (VIEWS, Budget, ComparedTable, Difference, PresentationError,
                                                RecordedSession, RecordedValue, ValueCells, ValueHistogram,
@@ -72,18 +73,19 @@ def recorded_value(session: RecordedSession, quantity: str, *, iteration: int | 
     if iteration not in files:
         raise PresentationError(f"{session.session_id} did not record {quantity} at iteration {iteration} "
                                 f"(it did at: {', '.join(map(str, sorted(files)))})")
-    value = read_data_file(session, saved, files[iteration])
-    shape = tuple(value.shape) if saved.kind == "tensor" else (len(value[1]), len(value[0]))
+    value, said = _drawn_as(saved, read_data_file(session, saved, files[iteration]))
+    shape = tuple(value.shape) if saved.kind != "table" else (len(value[1]), len(value[0]))
     possible = views_of(saved.kind, shape)
     view = suggested_view(saved.kind, shape, saved.view) if view is None else view
     if view not in possible:
         raise PresentationError(f"{quantity} cannot be drawn as {view!r} (it can as: {', '.join(possible)})")
     shown = RecordedValue(
         quantity=quantity, kind=saved.kind, iteration=iteration, iterations=tuple(sorted(files)), shape=shape,
-        dtype=value.dtype.name if saved.kind == "tensor" else None,
-        columns=None if saved.kind == "tensor" else tuple(value[0]), view=view, views=possible, at=())
-    if saved.kind == "tensor":
-        return _tensor(shown, value, at, _bins(bins), over, budget)
+        dtype=value.dtype.name if saved.kind != "table" else None,
+        columns=None if saved.kind != "table" else tuple(value[0]), view=view, views=possible, at=())
+    if saved.kind != "table":
+        drawn = _tensor(shown, value, at, _bins(bins), over, budget)
+        return replace(drawn, notes=said + drawn.notes)
     return _table(shown, value, _bins(bins), across, columns, budget)
 
 
@@ -104,7 +106,8 @@ def compared_values(a: RecordedSession, b: RecordedSession, quantity: str, *, it
     if iteration not in shared:
         raise PresentationError(f"they did not both record {quantity} at iteration {iteration} "
                                 f"(both did at: {', '.join(map(str, shared))})")
-    value_a, value_b = read_data_file(a, saved_a, files_a[iteration]), read_data_file(b, saved_b, files_b[iteration])
+    (value_a, _), (value_b, _) = (_drawn_as(saved_a, read_data_file(a, saved_a, files_a[iteration])),
+                                  _drawn_as(saved_b, read_data_file(b, saved_b, files_b[iteration])))
     if saved_a.kind == "table":
         return ValuesCompared(quantity, iteration, shared, None, None, None, None,
                               _joined(value_a, value_b, budget), ())
@@ -153,6 +156,19 @@ def _bins(bins: int) -> int:
     if isinstance(bins, bool) or not isinstance(bins, int) or bins < 1:
         raise PresentationError(f"a histogram's bins is an integer of at least 1; got {bins!r}")
     return bins
+
+
+def _drawn_as(saved, value):
+    """(what is drawn of a file's value, what is said of it): a tensor or a
+    table as it is; a summary as the mean of each of its entries, a tensor of
+    the value's shape beside its samples."""
+    if saved.kind != "summary":
+        return value, ()
+    shape = next(iter(value.values())).shape
+    summaries = operators().of_parts({name: part.reshape(-1) for name, part in value.items()})
+    counted, _ = counted_of(summaries)
+    return (np.asarray(operators().mean(summaries)).reshape(shape),
+            (f"a summary: the mean of each entry over its samples ({counted} values counted)",))
 
 
 # -- tensors ---------------------------------------------------------------------------------
