@@ -172,9 +172,8 @@ def discover_sessions(
             continue
         session = _load(session_id, located[session_dir], metrics_from_events)
         session.problems[:0] = session_problems.get(session_dir, [])
-        session.code, session.config_file, session.note, session.source = _task_facts(
-            located[session_dir].task_dir, session.problems)
-        recorded = recorded_code.get(os.path.realpath(session_dir)) or {}
+        # By the run records' (real) session directories: resolved only when there are any.
+        recorded = (recorded_code.get(os.path.realpath(session_dir)) or {}) if recorded_code else {}
         if session.code is None:
             session.code = code_text(recorded.get("code"))
         if session.note is None:
@@ -393,14 +392,14 @@ def _load(session_id: str, entry: _Located, metrics_from_events: bool) -> Sessio
 
 def _made_from(entry: _Located, metrics_from_events: bool) -> list[str]:
     """Every file a session's record is made from: its config, its events and
-    TensorBoard files, its task's matrix values, and its directory (a file
-    added or removed there: an extension, the store's summary)."""
+    TensorBoard files, its task's matrix values and record, and its directory
+    (a file added or removed there: an extension, the store's summary)."""
     session_dir = entry.session_dir
     files = [session_dir, os.path.join(session_dir, CONFIG_FILE), *entry.event_files]
     if metrics_from_events:
         files.append(os.path.join(session_dir, SESSION_EVENTS_FILE))
     if entry.task_dir is not None:
-        files.append(os.path.join(entry.task_dir, VARIANT_FILE))
+        files += [os.path.join(entry.task_dir, VARIANT_FILE), os.path.join(entry.task_dir, TASK_RECORD_FILE)]
     return files
 
 
@@ -453,7 +452,7 @@ def _made(session_id: str, entry: _Located, metrics_from_events: bool) -> Sessio
         bad = sum(1 for point in points if not math.isfinite(point.value))
         if bad:
             problems.append(f"{tag}: {bad} non-finite value(s) (nan/inf)")
-    return SessionRecord(
+    record = SessionRecord(
         session_id=session_id,
         session_dir=session_dir,
         task=task,
@@ -467,6 +466,8 @@ def _made(session_id: str, entry: _Located, metrics_from_events: bool) -> Sessio
         rewritten=rewritten,
         problems=problems,
     )
+    record.code, record.config_file, record.note, record.source = _task_facts(entry.task_dir, record.problems)
+    return record
 
 
 def _add_event_metrics(from_events, scalars: dict[str, list[Point]], rewritten: dict[str, int],
