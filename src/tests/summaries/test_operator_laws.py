@@ -197,6 +197,28 @@ def test_one_value_is_every_statistic_of_itself_with_no_spread(operators):
     assert math.isnan(none["mean"]) and math.isnan(none["last_value"])
 
 
+def test_the_values_of_one_tensor_are_ranged_pooled_counted_levelled_and_differenced(operators):
+    nan, inf = math.nan, math.inf
+    values = np.array([[1.0, 2.0, nan, 4.0], [5.0, 6.0, 7.0, inf], [9.0, nan, 11.0, 12.0]])
+    assert operators.finite_range(values) == (1.0, 12.0) and operators.finite_range([nan, inf]) is None
+    assert operators.reference_for([nan, 3.5, 1.0]) == 3.5 and operators.reference_for([nan, -inf]) is None
+    # Blocks of 2 x 2 (the last row a block of 1 x 2): the mean of each block's finite values.
+    pooled = operators.block_means(values, 2)
+    assert pooled.shape == (2, 2) and pooled.tolist() == [[3.5, 5.5], [9.0, 11.5]]
+    assert math.isnan(operators.block_means(np.array([[nan, nan], [1.0, 3.0]]), 1)[0, 0])
+    edges, counts, outside = operators.histogram(values, 3, 0.0, 12.0)
+    assert (edges.tolist(), counts.tolist(), outside) == ([0.0, 4.0, 8.0, 12.0], [2, 4, 3], 3)   # 4 and 12 in the upper bins
+    edges, counts, outside = operators.histogram([2.0, 2.0, 5.0, nan], 4, 2.0, 2.0)                # one value: one bin about it
+    assert (edges.tolist(), counts.tolist(), outside) == ([1.5, 2.5], [2], 2)
+    levels = operators.pixel_levels([[0.0, 0.5, 1.0], [2.0, -1.0, nan]], 0.0, 1.0)
+    assert str(levels.dtype) == "uint8" and levels.tolist() == [[0, 128, 255], [255, 0, 0]]
+    assert operators.pixel_levels([3.0, 3.0], 3.0, 3.0).tolist() == [0, 0]                         # no range to scale by
+    apart = operators.difference([[1.0, 2.0], [nan, 4.0]], [[1.0, 0.5], [3.0, inf]])
+    assert apart[0].tolist() == [0.0, 1.5] and math.isnan(apart[1][0]) and apart[1][1] == -inf
+    assert operators.difference_size(apart) == {"elements": 4, "differing": 1, "nonfinite": 2, "greatest": 1.5, "mean": 0.75}
+    assert operators.difference_size([nan]) == {"elements": 1, "differing": 0, "nonfinite": 1, "greatest": 0.0, "mean": 0.0}
+
+
 def test_summaries_are_taken_joined_and_given_as_their_parts(operators):
     rng = random.Random(17)
     single = made(operators, random_records(rng, 12, weighted=True), True)

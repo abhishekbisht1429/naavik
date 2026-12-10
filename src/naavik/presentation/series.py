@@ -78,8 +78,7 @@ class Series:
         _, latest = np.unique(new["iteration"][::-1], return_index=True)
         new = {name: column[::-1][latest] for name, column in new.items()}          # now in iteration order
         if self._reference is None:
-            finite = new["value"][np.isfinite(new["value"])]
-            self._reference = float(finite[0]) if len(finite) else None
+            self._reference = operators().reference_for(new["value"])
         at = np.searchsorted(self.iterations, new["iteration"])
         replaces = at < self._size
         replaces[replaces] = self.iterations[at[replaces]] == new["iteration"][replaces]
@@ -150,6 +149,18 @@ class Series:
         inside = operators().taken(level.summaries, np.arange(inside_from, inside_to))
         return (np.concatenate([head_starts, level.starts[inside_from:inside_to], tail_starts]),
                 operators().joined([head, inside, tail]))
+
+    def summary(self, last_points: int | None = None) -> Any:
+        """One summary of all the series' values, or of its last
+        `last_points` (the values of the latest iterations that have one);
+        no summary when it has no value."""
+        low = 0 if last_points is None else max(0, self._size - last_points)
+        if self._size == low:
+            return operators().joined([])
+        return operators().of_runs(
+            self.iterations[low:], self._column("value")[low:self._size], np.array([0], np.int64),
+            attempt=self._column("attempt")[low:], position=self._column("position")[low:],
+            wall_time=self._column("wall_time")[low:], reference=0.0 if self._reference is None else self._reference)
 
     def _level(self, width: int) -> _Level:
         level = self._levels.get(width)

@@ -22,6 +22,7 @@ import numpy as np
 
 from naavik.data_files import data_file_format
 from naavik.presentation.computing import operators
+from naavik.presentation.decoding import numbers
 from naavik.presentation.presentations import (VIEWS, Budget, ComparedTable, Difference, PresentationError,
                                                RecordedSession, RecordedValue, ValueCells, ValueHistogram,
                                                ValueImage, ValueLine, ValuesCompared, ValueTable)
@@ -121,19 +122,15 @@ def compared_values(a: RecordedSession, b: RecordedSession, quantity: str, *, it
                               views=views, at=())
         return _tensor(shown, value, at, _bins(bins), scale, budget)
 
-    scale = _finite_range(np.concatenate([np.asarray(value_a, np.float64).ravel(),
-                                          np.asarray(value_b, np.float64).ravel()]))
+    scale = operators().finite_range(np.concatenate([np.asarray(value_a, np.float64).ravel(),
+                                                     np.asarray(value_b, np.float64).ravel()]))
     shown_a, shown_b = drawn(a.session_id, value_a, view, scale), drawn(b.session_id, value_b, view, scale)
     if value_a.shape != value_b.shape:
         return ValuesCompared(quantity, iteration, shared, shown_a, shown_b, None, None, None,
                               ("their shapes differ: no difference is drawn",))
-    with np.errstate(invalid="ignore"):
-        apart = np.asarray(value_a, np.float64) - np.asarray(value_b, np.float64)
-    finite = np.abs(apart[np.isfinite(apart)])
-    summary = Difference(elements=int(apart.size), differing=int(np.count_nonzero(finite)),
-                         nonfinite=int(apart.size - finite.size),
-                         greatest=float(finite.max(initial=0.0)), mean=float(finite.mean()) if finite.size else 0.0)
-    reach = float(finite.max(initial=0.0)) or 1.0
+    apart = operators().difference(value_a, value_b)
+    summary = Difference(**operators().difference_size(apart))
+    reach = summary.greatest or 1.0
     # The difference of two images is drawn as a grid: its sign matters. Its colours are centred on 0.
     difference = drawn("A − B", apart, "heatmap" if view == "image" else view,
                        None if view == "histogram" else (-reach, reach))
@@ -193,16 +190,6 @@ def _image_shape(shape) -> tuple[int, int, int] | None:
     return tuple(shape) if len(shape) == 3 and shape[0] in (1, 3, 4) else None
 
 
-def _finite_range(values: np.ndarray) -> tuple[float, float] | None:
-    finite = values[np.isfinite(values)]
-    return (float(finite.min()), float(finite.max())) if finite.size else None
-
-
-def _numbers(values) -> tuple:
-    """Values as plain numbers, None where not finite."""
-    return tuple(float(value) if math.isfinite(value) else None for value in np.asarray(values, np.float64).ravel())
-
-
 def _tensor(shown: RecordedValue, array: np.ndarray, at, bins: int, over, budget: Budget) -> RecordedValue:
     rank = array.ndim
     drawn = {"line": min(1, rank), "heatmap": min(2, rank)}.get(shown.view, rank)
@@ -222,7 +209,7 @@ def _tensor(shown: RecordedValue, array: np.ndarray, at, bins: int, over, budget
     grid = np.asarray(array, np.float64).reshape(rows, -1)[:budget.rows]
     return replace(shown, table=ValueTable(
         tuple(str(column) for column in range(grid.shape[1])) if rank == 2 else ("value",),
-        tuple(_numbers(row) for row in grid), rows),
+        tuple(numbers(row) for row in grid), rows),
         notes=(f"the first {budget.rows} of {rows} rows",) if rows > budget.rows else ())
 
 
@@ -231,7 +218,7 @@ def _line(name: str, values: np.ndarray, budget: Budget) -> tuple[ValueLine, tup
     buckets each keeping its first, lowest, highest and last value."""
     count = len(values)
     if count <= budget.points:
-        return ValueLine(name, tuple(float(index) for index in range(count)), _numbers(values)), ()
+        return ValueLine(name, tuple(float(index) for index in range(count)), numbers(values)), ()
     width = 2
     while math.ceil(count / width) > budget.points // 4:
         width *= 2
@@ -243,7 +230,7 @@ def _line(name: str, values: np.ndarray, budget: Budget) -> tuple[ValueLine, tup
     kept = np.unique(np.concatenate([buckets["first_iteration"], buckets["last_iteration"],
                                      buckets["low_iteration"][buckets["count"] > 0],
                                      buckets["high_iteration"][buckets["count"] > 0]])) - 1
-    return (ValueLine(name, tuple(float(index) for index in kept), _numbers(values[kept])),
+    return (ValueLine(name, tuple(float(index) for index in kept), numbers(values[kept])),
             (f"{count} values shown as {len(kept)}: the first, lowest, highest and last of every {width}",))
 
 
@@ -254,31 +241,22 @@ def _cells(grid: np.ndarray, over, budget: Budget) -> tuple[ValueCells, tuple[st
     notes: tuple[str, ...] = ()
     if rows * columns > budget.cells:
         block = math.ceil(math.sqrt(rows * columns / budget.cells))
-        finite = np.isfinite(grid)
-        pooled = lambda values: np.add.reduceat(np.add.reduceat(values, np.arange(0, rows, block), axis=0),      # noqa: E731
-                                                np.arange(0, columns, block), axis=1)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            grid = pooled(np.where(finite, grid, 0.0)) / pooled(finite.astype(np.float64))
+        grid = operators().block_means(grid, block)
         notes = (f"{rows} × {columns} cells shown as {grid.shape[0]} × {grid.shape[1]}: each the mean of a block "
                  f"of up to {block} × {block}",)
-    low, high = over or _finite_range(grid) or (0.0, 1.0)
-    return ValueCells(grid.shape[0], grid.shape[1], _numbers(grid), float(low), float(high)), notes
+    low, high = over or operators().finite_range(grid) or (0.0, 1.0)
+    return ValueCells(grid.shape[0], grid.shape[1], numbers(grid), float(low), float(high)), notes
 
 
 def _histogram(values: np.ndarray, bins: int, over) -> ValueHistogram:
     """`values` counted in `bins` equal bins over `over` (by default from
     their least to their greatest finite value); a value not finite, or
     outside, is left out and counted."""
-    span = over or _finite_range(values)
+    span = over or operators().finite_range(values)
     if span is None:
         return ValueHistogram((), (), int(values.size))
-    low, high = float(span[0]), float(span[1])
-    inside = values[np.isfinite(values) & (values >= low) & (values <= high)]
-    if high == low:
-        return ValueHistogram((low - 0.5, high + 0.5), (int(inside.size),), int(values.size - inside.size))
-    counts, edges = np.histogram(inside, bins=bins, range=(low, high))
-    return ValueHistogram(tuple(float(edge) for edge in edges), tuple(int(count) for count in counts),
-                          int(values.size - inside.size))
+    edges, counts, outside = operators().histogram(values, bins, float(span[0]), float(span[1]))
+    return ValueHistogram(tuple(float(edge) for edge in edges), tuple(int(count) for count in counts), outside)
 
 
 def _image(array: np.ndarray, over) -> ValueImage:
@@ -286,10 +264,8 @@ def _image(array: np.ndarray, over) -> ValueImage:
     least to its greatest finite value; a value not finite is drawn black."""
     channels, height, width = _image_shape(array.shape)
     planes = np.asarray(array, np.float64).reshape(channels, height, width)
-    low, high = over or ((0.0, 255.0) if array.dtype == np.uint8 else _finite_range(planes) or (0.0, 1.0))
-    with np.errstate(invalid="ignore"):
-        level = np.where(np.isfinite(planes), (planes - low) / ((high - low) or 1.0) * 255.0, 0.0)
-    level = np.clip(np.rint(level), 0, 255).astype(np.uint8)
+    low, high = over or ((0.0, 255.0) if array.dtype == np.uint8 else operators().finite_range(planes) or (0.0, 1.0))
+    level = operators().pixel_levels(planes, low, high)
     rgba = np.full((height, width, 4), 255, np.uint8)
     for channel in range(3):
         rgba[..., channel] = level[0 if channels == 1 else channel]
@@ -339,7 +315,7 @@ def _table(shown: RecordedValue, table, bins: int, across: str | None, columns, 
     x = list(range(len(rows))) if across is None else _column(table, across)
     notes = (f"the first {budget.points} of {len(rows)} rows",) if len(rows) > budget.points else ()
     return replace(shown, notes=notes, lines=tuple(
-        ValueLine(name, tuple(float(value) for value in x[:budget.points]), _numbers(_column(table, name)[:budget.points]))
+        ValueLine(name, tuple(float(value) for value in x[:budget.points]), numbers(_column(table, name)[:budget.points]))
         for name in wanted))
 
 
@@ -362,14 +338,19 @@ def _joined(a, b, budget: Budget) -> ComparedTable:
 
     by_a, by_b = keyed(header_a, rows_a), keyed(header_b, rows_b)
     keys = list(by_a) + [each for each in by_b if each not in by_a]
-    joined = []
-    for each in keys[:budget.rows]:
-        cells_a = tuple(None if each not in by_a else by_a[each][header_a.index(name)] for name in shared)
-        cells_b = tuple(None if each not in by_b else by_b[each][header_b.index(name)] for name in shared)
-        apart = tuple(_number(left) - _number(right) if numeric[name] and left is not None and right is not None
-                      else None for name, left, right in zip(shared, cells_a, cells_b))
-        joined.append((each, cells_a, cells_b, tuple(None if value is None or not math.isfinite(value) else value
-                                                     for value in apart)))
+    shown = keys[:budget.rows]
+    cells = {side: [tuple(None if each not in by else by[each][header.index(name)] for name in shared) for each in shown]
+             for side, by, header in (("a", by_a, header_a), ("b", by_b, header_b))}
+
+    def column(side: str, index: int) -> list[float]:
+        """A column of the rows shown as numbers: NaN where a row has no cell."""
+        return [math.nan if row[index] is None else _number(row[index]) for row in cells[side]]
+
+    # A − B of every column of numbers, cell by cell; nothing where either side has no number.
+    apart = [numbers(operators().difference(column("a", index), column("b", index))) if numeric[name]
+             else (None,) * len(shown) for index, name in enumerate(shared)]
+    joined = [(each, cells["a"][row], cells["b"][row], tuple(of_column[row] for of_column in apart))
+              for row, each in enumerate(shown)]
     return ComparedTable(key, tuple((name, numeric[name]) for name in shared), tuple(joined), len(keys),
                          tuple(name for name in header_a if name != key and name not in header_b),
                          tuple(name for name in header_b if name != key and name not in header_a))

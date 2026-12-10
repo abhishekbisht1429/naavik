@@ -21,13 +21,14 @@ A `Selection` says which sessions: those of launches, of recorded runs, or
 under directories. What cannot be presented raises `PresentationError`.
 """
 
-from naavik.presentation.building import across, apply_update, curves, curves_update
+from naavik.presentation.expressions import across, curves, curves_update
 from naavik.presentation.presentations import (DEFAULT_POINTS, VIEWS, Across, AcrossLine, AcrossPoint, Band,
                                                BandBucket, Budget, ComparedTable, Curves, CurvesUpdate, Difference,
                                                IterationRange, Line, LineBucket, MissingLaunch, NotFetched,
                                                PresentationError, RecordedSession, RecordedValue, Selection,
                                                ValueCells, ValueHistogram, ValueImage, ValueLine, ValuesCompared,
                                                ValueTable)
+from naavik.presentation.updates import apply_update
 from naavik.presentation.space import (Provenance, ProvenanceNode, Quantity, SessionsProvenance, provenance,
                                        quantities)
 from naavik.presentation.values import compared_values, recorded_value

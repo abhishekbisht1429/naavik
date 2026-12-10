@@ -91,6 +91,11 @@ class NumpyOperators(SummaryOperators):
             summaries[f"first_{part}"], summaries[f"last_{part}"] = columns[part][cut], columns[part][end]
         return summaries
 
+    def reference_for(self, values) -> float | None:
+        values = np.asarray(values, np.float64)
+        finite = values[np.isfinite(values)]
+        return float(finite[0]) if len(finite) else None
+
     def of_parts(self, parts: Mapping[str, Any]) -> np.ndarray:
         missing = [name for name, _ in PARTS if name not in parts]
         if missing:
@@ -194,6 +199,51 @@ class NumpyOperators(SummaryOperators):
             freedom = np.where(weight == count, count - 1, weight * (count - 1) / count)
             spread = np.maximum(summaries["squares"] - summaries["total"] ** 2 / weight, 0.0) / freedom
             return np.where(count > 1, np.sqrt(spread), np.nan)
+
+
+    def finite_range(self, values) -> tuple[float, float] | None:
+        values = np.asarray(values, np.float64)
+        finite = values[np.isfinite(values)]
+        return (float(finite.min()), float(finite.max())) if finite.size else None
+
+    def block_means(self, grid, block: int) -> np.ndarray:
+        grid = np.asarray(grid, np.float64)
+        rows, columns = grid.shape
+        finite = np.isfinite(grid)
+
+        def pooled(values: np.ndarray) -> np.ndarray:
+            return np.add.reduceat(np.add.reduceat(values, np.arange(0, rows, block), axis=0),
+                                   np.arange(0, columns, block), axis=1)
+
+        with np.errstate(invalid="ignore", divide="ignore"):
+            return pooled(np.where(finite, grid, 0.0)) / pooled(finite.astype(np.float64))
+
+    def histogram(self, values, bins: int, low: float, high: float) -> tuple[np.ndarray, np.ndarray, int]:
+        values = np.asarray(values, np.float64).ravel()
+        with np.errstate(invalid="ignore"):
+            inside = values[np.isfinite(values) & (values >= low) & (values <= high)]
+        outside = int(values.size - inside.size)
+        if high == low:
+            return np.array([low - 0.5, high + 0.5]), np.array([inside.size], np.int64), outside
+        counts, edges = np.histogram(inside, bins=bins, range=(low, high))
+        return edges, counts, outside
+
+    def pixel_levels(self, values, low: float, high: float) -> np.ndarray:
+        values = np.asarray(values, np.float64)
+        with np.errstate(invalid="ignore"):
+            level = np.where(np.isfinite(values), (values - low) / ((high - low) or 1.0) * 255.0, 0.0)
+        return np.clip(np.rint(level), 0, 255).astype(np.uint8)
+
+    def difference(self, a, b) -> np.ndarray:
+        with np.errstate(invalid="ignore"):
+            return np.asarray(a, np.float64) - np.asarray(b, np.float64)
+
+    def difference_size(self, apart) -> Mapping[str, float]:
+        apart = np.asarray(apart, np.float64)
+        finite = np.abs(apart[np.isfinite(apart)])
+        return {"elements": int(apart.size), "differing": int(np.count_nonzero(finite)),
+                "nonfinite": int(apart.size - finite.size), "greatest": float(finite.max(initial=0.0)),
+                "mean": float(finite.mean()) if finite.size else 0.0}
 
 
 __all__ = ["NumpyOperators", "SUMMARY"]

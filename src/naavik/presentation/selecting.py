@@ -10,17 +10,12 @@ package's `PresentationError`.
 
 from __future__ import annotations
 
-import math
 import os
 from dataclasses import dataclass
 from typing import Any
 
 from naavik.presentation.presentations import (MissingLaunch, NotFetched, PresentationError, RecordedSession,
                                                Selection)
-
-#: The value of a session taken of a scalar (`across`'s `field`): its last
-#: one, its best, the mean of its last points, or the mean of all of them.
-FIELDS = ("last", "best", "mean_last_n", "mean")
 
 
 @dataclass(frozen=True)
@@ -32,17 +27,6 @@ class Placed:
     mission_file: str | None
     launch: str | None
     experiment: str | None
-
-
-@dataclass(frozen=True)
-class Reported:
-    """One session's value of a scalar and its settings."""
-
-    session_id: str
-    #: The settings the sessions differ in, by column (seeds left out when grouped).
-    settings: dict[str, Any]
-    #: None: the session does not report it.
-    value: float | None
 
 
 def _summary(selection: Selection, metrics=(), last_n: int | None = None):
@@ -102,33 +86,13 @@ def placed(selection: Selection) -> list[Placed]:
     return found
 
 
-def reported(selection: Selection, quantity: str, field: str, *, best: str | None = None,
-             last_n: int | None = None) -> tuple[list[str], list[Reported]]:
+def settings_of(selection: Selection) -> tuple[list[str], list[tuple[RecordedSession, dict[str, Any]]]]:
     """(the settings the selected sessions differ in, seeds left out when they
-    are grouped; each session's `field` of `quantity` and its settings)."""
-    if field not in FIELDS:
-        raise PresentationError(f"a session's value is one of {', '.join(FIELDS)}; got {field!r}")
-    if field == "best" and best not in ("min", "max"):
-        raise PresentationError(f"the best value needs to know which way is best: best=\"min\" or \"max\"; got {best!r}")
-    if field == "mean_last_n" and last_n is None:
-        raise PresentationError("the mean of the last points needs how many: last_n")
-    metric = f"{quantity}:{best}" if field == "best" else quantity
-    summary, _ = _summary(selection, [metric], last_n if field == "mean_last_n" else None)
+    are grouped; each session with its value of every one of them)."""
+    summary, _ = _summary(selection)
     columns = [column.name for column in summary.columns if not column.seed]
-    rows = []
-    for item in summary.sessions:
-        told = item.metrics.get(quantity)
-        value = None if told is None else _mean(item.record.scalars[quantity]) if field == "mean" else getattr(told, field)
-        rows.append(Reported(item.session_id, {name: item.hyperparameters.get(name) for name in columns}, value))
-    return columns, rows
+    return columns, [(_session(item), {name: item.hyperparameters.get(name) for name in columns})
+                     for item in summary.sessions]
 
 
-def _mean(points) -> float:
-    """The mean of a session's finite values of a scalar (NaN without one):
-    for a session whose iterations are samples, not time (an analysis going
-    through its data), the one value that speaks for all of them."""
-    finite = [point.value for point in points if math.isfinite(point.value)]
-    return math.fsum(finite) / len(finite) if finite else math.nan
-
-
-__all__ = ["FIELDS", "Placed", "Reported", "placed", "reported", "sessions_of"]
+__all__ = ["Placed", "placed", "sessions_of", "settings_of"]

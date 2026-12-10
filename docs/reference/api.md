@@ -173,7 +173,10 @@ moments and counted), `of_runs(iteration, value, starts, ..., reference)`
 groups)`, `taken`, `joined`, `about(summaries, reference)`, `parts` /
 `of_parts` (a summary as plain arrays, to store or send), the readouts
 `mean` and `sample_deviation` (NaN where undefined), `groups_of(columns,
-entries)`, `check` and `size`. `summary_operators(name)` gives an
+entries)`, `check`, `size` and `reference_for(values)`; and, for the values
+of one tensor whole, `finite_range`, `block_means(grid, block)`,
+`histogram(values, bins, low, high)`, `pixel_levels(values, low, high)`,
+`difference(a, b)` and `difference_size(apart)`. `summary_operators(name)` gives an
 implementation by name (`SUMMARY_OPERATORS`: `numpy`); the caller says
 which, and `naavik.presentation` says it in one place
 (`presentation.computing.OPERATORS`). Merging is associative and

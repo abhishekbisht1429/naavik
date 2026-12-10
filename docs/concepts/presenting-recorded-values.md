@@ -129,7 +129,8 @@ shown = presentation.across(selection, "acc", "optimizer.optimizer.kwargs.lr", f
 
 `Across` takes one value per session (`field`: its `last` value, its `best`
 with `best="min"` or `"max"`, `mean_last_n` with `last_n`, or `mean`, the
-mean of all its finite values) and places it
+mean of all its finite values; a mean leaves out the values that are not
+finite and a note says how many) and places it
 at the session's value of `x`, a setting the sessions differ in: a
 hyperparameter by its config path, or `source iteration`, the training
 iteration of the checkpoint an analysis session analysed. There is a line
@@ -234,11 +235,35 @@ neutral zero for a difference.
 ## How it is put together
 
 A user of the package sees `naavik.presentation` and nothing behind it.
-Inside, each concern has one place: `selecting` is the only module that
-knows how sessions are found, compared and launched; `reading` the only
-one that knows how values are written to a session's events; `field` and
-`series` are the algebra and know nothing of naavik; `building` and `space`
-make presentations from them; `presentations` holds the types.
+Inside, each concern has one place, and each module uses only the ones
+before it:
+
+- `presentations` holds the types a presentation is given as: plain
+  numbers and texts, no arrays;
+- `reading` is the only module that knows how values are written to a
+  session's events, and reads a data file through the format its event
+  names (`naavik.data_files`);
+- `selecting` is the only one that knows how sessions are found, compared
+  and launched;
+- `computing` names the summary operators everything is computed with;
+- `field` is the algebra (where entries are, and how they are restricted,
+  pushed forward, merged, gathered and lifted) and `series` one session's
+  stream with its buckets; both know nothing of naavik;
+- `expressions` composes each presentation from them (curves, bands,
+  across), `values` the views of one tensor or table, `space` what was
+  recorded and where it comes from;
+- `updates` is the cursor of what was read and how an update is applied;
+- `decoding` is the one place summaries become the plain numbers a
+  presentation holds, so the one place that says an undefined statistic or
+  a value that is not finite as nothing, never as a number.
+
+Every statistic of recorded values -- a mean, a spread, an extreme, a
+pooled grid, a histogram, a difference -- is computed by the summary
+operators (`naavik.summaries`), an interface with more than one
+implementation; this package holds arrays and arranges them, and does no
+arithmetic on recorded values itself. A test keeps that so, and keeps
+recording and presenting from importing each other: they share
+`naavik.summaries` and `naavik.data_files`.
 
 
 A presentation is computed with a few operators over *fields*

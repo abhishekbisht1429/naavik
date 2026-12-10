@@ -96,6 +96,24 @@ def test_the_mean_of_all_of_a_sessions_values_is_a_value_it_can_be_placed_by(swe
     assert "mean of acc is not finite, left out: blank/" in " | ".join(again.notes)
 
 
+def test_a_mean_is_of_the_finite_values_and_says_how_many_it_left_out(tmp_path):
+    written(tmp_path, "a", 0.1, 1, 0.0, [0.2, math.nan, 0.6, 1.0])
+    written(tmp_path, "b", 0.5, 1, 0.0, [0.5, 0.7, 0.9, math.inf])
+    written(tmp_path, "c", 0.9, 1, 0.0, [math.nan, math.nan])
+    selection = Selection(directories=(str(tmp_path),))
+    # The last three of a: NaN, 0.6, 1.0: their mean is of the two numbers, and the NaN is said.
+    last = presentation.across(selection, "acc", LR, field="mean_last_n", last_n=3)
+    assert [(point.x, point.mean) for point in last.lines[0].points] == [(0.1, pytest.approx(0.8)), (0.5, pytest.approx(0.8))]
+    assert last.notes == ("a/session_20261031_120000: 1 values not finite left out of its mean",
+                          "b/session_20261031_120000: 1 values not finite left out of its mean",
+                          "mean_last_n of acc is not finite, left out: c/session_20261031_120000")
+    whole = presentation.across(selection, "acc", LR, field="mean")
+    assert [point.mean for point in whole.lines[0].points] == [pytest.approx(0.6), pytest.approx(0.7)]
+    # The last value itself is what it is: a session whose last value is not a number is left out.
+    assert presentation.across(selection, "acc", LR).notes == (
+        "last of acc is not finite, left out: b/session_20261031_120000, c/session_20261031_120000",)
+
+
 def test_what_cannot_be_placed_across_is_refused_with_why(sweep):
     selection = Selection(directories=(str(sweep),))
     for asked, why in ((dict(x="depth"), "'depth' is not a setting the sessions differ in; they differ in: "),

@@ -50,6 +50,11 @@ class SummaryOperators(ABC):
         merged run by run, with their moments about `reference`."""
 
     @abstractmethod
+    def reference_for(self, values) -> float | None:
+        """A value to take the moments of `values` about, so they lose no
+        precision: the first finite one; None without one."""
+
+    @abstractmethod
     def of_parts(self, parts: Mapping[str, Any]) -> Any:
         """The summaries whose parts (`layout.PARTS`, one array each) are `parts`."""
 
@@ -96,6 +101,39 @@ class SummaryOperators(ABC):
         """The sample standard deviation of each summary's counted values
         (n − 1; with weights, their weighted spread scaled the same way);
         NaN with fewer than two."""
+
+    # -- the values of one tensor, whole (what a view of it draws) ----------------------------
+
+    @abstractmethod
+    def finite_range(self, values) -> tuple[float, float] | None:
+        """The least and the greatest finite value; None without one."""
+
+    @abstractmethod
+    def block_means(self, grid, block: int) -> np.ndarray:
+        """A grid (rows × columns) pooled: the mean of the finite values of
+        each block of up to `block` × `block` cells; NaN for a block with none."""
+
+    @abstractmethod
+    def histogram(self, values, bins: int, low: float, high: float) -> tuple[np.ndarray, np.ndarray, int]:
+        """(the edges of `bins` equal bins from `low` to `high`, how many
+        values fall in each, how many are not finite or lie outside). With
+        `low == high`: one bin of width 1 about it."""
+
+    @abstractmethod
+    def pixel_levels(self, values, low: float, high: float) -> np.ndarray:
+        """The values as grey levels 0-255 (whole numbers, 8 bits): `low` at
+        0, `high` at 255, beyond them clipped, a value not finite at 0."""
+
+    @abstractmethod
+    def difference(self, a, b) -> np.ndarray:
+        """`a − b` entry by entry (of equal shapes); not finite where either is not."""
+
+    @abstractmethod
+    def difference_size(self, apart) -> Mapping[str, float]:
+        """How far apart a difference says two tensors are: its `elements`,
+        how many of them are `differing` (finite and not zero) and how many
+        `nonfinite`, and the `greatest` and the `mean` size of the finite
+        ones (0 without one)."""
 
     # -- grouping (the same for every implementation: it is about coordinates, not values) -----
 
