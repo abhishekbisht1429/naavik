@@ -196,3 +196,71 @@ def test_an_experiments_recorded_tensor_is_read_on_its_host_and_compared(on_a_cl
     assert compared["difference"]["cells"]["values"] == [-1.0] * 4 and compared["a"]["cells"]["high"] == 4.0
     refused = api.get("/api/v1/presentation/experiment/value", params={**asked, "quantity": "nothing"})
     assert (refused.status_code, refused.json()["code"]) == (422, "invalid")
+
+
+# Analyses of a training's checkpoints ---------------------------------------------------------
+
+
+@pytest.fixture
+def probed(tmp_path, receipts):  # noqa: F811
+    """An analysis mission that ran here: two seeds of one training setting analysed at checkpoints
+    10 and 20, each recording `acc` (a batch's mean weighed by its size `n`) and a norm per layer;
+    checkpoint 10 of the first seed analysed again, later."""
+    from tests.presentation.test_analyses import analysis
+
+    root = tmp_path / "here" / "probe-1"
+    declared = {"acc": {"weight": "n"}, "norm": {"family": "layer"}}
+    for index, (seed, checkpoint) in enumerate([(1, 10), (2, 10), (1, 20), (2, 20)]):
+        level = seed + checkpoint / 10
+        analysis(root, index, lr=0.1, seed=seed, checkpoint=checkpoint, declared=declared, values=[
+            {"acc": level, "n": 4, "norm/fc1": level, "norm/fc2": 2 * level}, {"acc": level + 5, "n": 1, "norm/fc1": level, "norm/fc2": 2 * level}])
+    analysis(root, 4, lr=0.1, seed=1, checkpoint=10, declared=declared, session="session_20261202_120000",
+             values=[{"acc": 100.0, "n": 2, "norm/fc1": 0.0, "norm/fc2": 0.0}])
+    receipt(receipts, "probe-1", root, this_machine())
+    return root
+
+
+def test_the_analyses_of_a_trainings_checkpoints_are_presented_by_checkpoint(api, probed):
+    asked = {"mission": "probe-1", "quantity": "acc"}
+    values = api.get("/api/v1/presentation/analysis/values", params=asked)
+    assert values.status_code == 200, values.text
+    said = values.json()
+    assert (said["field"], said["role"], said["repeats"], said["axis"], len(said["cells"])) == ("mean", "sample", "newest", None, 4)
+    again = next(cell for cell in said["cells"] if (cell["experiment"], cell["checkpoint"]) == ("cpu/sweep/000", 10))
+    assert (again["session_id"], again["repeats"], again["value"], again["samples"]) == ("eval/probe/004", 2, 100.0, 1)
+    other = next(cell for cell in said["cells"] if (cell["experiment"], cell["checkpoint"]) == ("cpu/sweep/001", 10))
+    assert (other["value"], other["low"], other["high"], other["missing_weight"]) == (4.0, 3.0, 8.0, 0)     # (4 * 3 + 8) / 5
+    assert said["notes"] == ["cpu/sweep/000 at 10: analysed 2 times; the newest is shown (eval/probe/004)"]
+    assert presentation.AnalysisValues.from_json(said).quantity == "acc"
+
+    pooled = api.get("/api/v1/presentation/analysis/values", params={**asked, "repeats": "pooled", "field": "max"}).json()
+    assert next(cell["value"] for cell in pooled["cells"] if cell["repeats"] == 2) == 100.0 and pooled["field"] == "max"
+
+    across = api.get("/api/v1/presentation/analysis/across-checkpoints", params=asked).json()
+    (line,) = across["lines"]
+    assert (across["x"], [(point["x"], point["sessions"]) for point in line["points"]]) == ("source iteration", [(10.0, 2), (20.0, 2)])
+    assert line["points"][1]["mean"] == 4.5                                                     # seeds 1 and 2 at 20: 4 and 5
+
+    grid = api.get("/api/v1/presentation/analysis/over-training", params={**asked, "quantity": "norm"}).json()
+    assert (grid["axis"], grid["entries"], grid["lines"][0]["checkpoints"], grid["lines"][0]["analyses"]) == ("layer", ["fc1", "fc2"], [10, 20], [2, 2])
+    assert grid["lines"][0]["values"] == [[1.5, 3.5], [3.0, 7.0]]                               # at 10: the repeat's 0 and seed 2's 3
+    assert presentation.ValueOverTraining.from_json(grid).axis == "layer"
+
+    change = api.get("/api/v1/presentation/analysis/change", params={**asked, "quantity": "norm", "against": "final"}).json()
+    assert change["field"] == "change from the last checkpoint (mean)" and [point["x"] for point in change["lines"][0]["points"]] == [10.0, 20.0]
+    assert change["lines"][0]["points"][1]["mean"] == 0.0
+
+
+def test_what_the_analyses_cannot_be_asked_is_refused_saying_why(api, probed, seeds):
+    for path, params, why in (
+            ("values", {"quantity": "acc", "field": "last"}, "acc of an analysis is one of mean, min, max; got 'last'"),
+            ("values", {"quantity": "acc", "repeats": "oldest"}, "repeats are taken as one of newest, pooled"),
+            ("values", {"quantity": "loss"}, "no analysis writes 'loss'"),
+            ("over-training", {"quantity": "acc"}, "acc is one value per analysis"),
+            ("change", {"quantity": "acc", "against": "first"}, "a change is measured against one of previous, final")):
+        refused = api.get(f"/api/v1/presentation/analysis/{path}", params={"mission": "probe-1", **params})
+        assert (refused.status_code, refused.json()["code"]) == (422, "invalid"), refused.text
+        assert why in refused.json()["message"]
+    none = api.get("/api/v1/presentation/analysis/values", params={"mission": "sweep-1", "quantity": "acc"})   # a training launch
+    assert none.status_code == 422 and "no selected session analysed a checkpoint" in none.json()["message"]
+    assert api.get("/api/v1/presentation/analysis/values", params={"mission": "probe-1"}).status_code == 422   # no quantity

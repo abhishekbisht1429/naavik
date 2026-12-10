@@ -77,6 +77,54 @@ chosen by sliders. Its **Files** tab lists the session's files on its host
 (not checkpoints) and previews pictures, text and tensors; any file can be
 downloaded, up to 50 MiB.
 
+### Saying what the numbers are
+
+An analysis usually goes through a test set batch by batch, and what it
+records at each iteration is one batch's result. The numbers alone do not
+say that, so the recorder's entries do; what you declare decides how the
+results are summarised across the checkpoints you analyse
+([Presenting recorded values](../concepts/presenting-recorded-values.md#analyses-of-a-trainings-checkpoints)):
+
+```yaml
+data_recorder:
+  scalars:
+    call_every: 1
+    values:
+      test/acc: {key: batch_accuracy, weight: batch_size}   # a batch's mean, weighed by its size
+      batch_size: batch_size
+      norm: {key: layer_norms, family: layer}               # a dict: one value per layer
+  summaries:
+    call_every: 1
+    values:
+      activations:                                          # [batch, layer, unit]: too large to keep whole
+        key: activations_per_sample
+        axes: [sample, layer, unit]
+        sample_axis: sample
+```
+
+- **`weight`**: a batch's mean stands for as many samples as the batch has.
+  Name the scalar holding that count, and the mean over the test set is
+  the samples' mean, whatever the size of the last batch. Without it every
+  batch counts alike.
+- **`family`**: a dict of numbers (a value per layer) is recorded as one
+  name per key; declared a family, it is one quantity with a `layer` axis,
+  shown as a grid of layers against checkpoints.
+- **`axes`, `labels`, `sample_axis`** (tensors): what a tensor's axes are
+  called, and which one holds the batch. Every sample then counts once, and
+  the other axes are what the charts are laid out by.
+- **`role: progress`**: an analysis's iterations are samples by default, so
+  its value over them is a mean (or its lowest or highest), never "the last
+  one". An analysis that fits something step by step (a probe trained on
+  the checkpoint) declares `role: progress` for that quantity, whose last
+  value is then its result.
+- **`summaries`** in place of `tensors`: the value is reduced over its
+  sample axis in the session, on its own device, and only a summary per
+  entry is written. Its mean, spread and extremes are presented exactly as
+  the samples' would be; the samples themselves are not kept.
+
+An analysis of a single iteration needs none of this: its one value is its
+result.
+
 ## Configuring the source checkpoint
 
 An analysis configuration is a session file like a training one. The shared
