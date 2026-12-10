@@ -13,11 +13,15 @@ a task name and matrix values.
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 import fnmatch
 import glob
 import json
 import math
 import os
+import threading
+from collections import OrderedDict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -25,10 +29,10 @@ from typing import Any
 import yaml
 
 from naavik.components.config import COMPONENT_GROUPS
-from naavik.file_stamps import parsed
+from naavik.file_stamps import changed, parsed, stamp
 from naavik.reporting.config_paths import format_path
 from naavik.components.optional import TENSORBOARD_MISSING, tensorboard_installed
-from naavik.reporting.events import Point, read_event_file
+from naavik.reporting.events import REMEMBERED_POINTS, Point, read_event_file
 from naavik.reporting.session_metrics import event_store_metrics
 from naavik.session.session_events import SESSION_EVENTS_FILE
 
@@ -344,7 +348,67 @@ def _recorded_code(missions: Iterable[str] = ()) -> dict[str, dict]:
     return found
 
 
+#: What discovery made of each session directory (newest asked last), with the stamps of the files it
+#: was made from: a process that discovers the same sessions for every request (the bridge) makes a
+#: record again only when one of them changed. Together they hold at most `REMEMBERED_POINTS` points
+#: (a record with none counts as one), the longest unasked forgotten first.
+_kept_records: OrderedDict[str, tuple[tuple, dict[str, list[int] | None], SessionRecord]] = OrderedDict()
+_kept_points = 0
+_keeping = threading.Lock()
+
+
 def _load(session_id: str, entry: _Located) -> SessionRecord:
+    """The record of a session directory: the one made before while none of
+    the files it was made from changed, else made now. Each caller gets its
+    own copy."""
+    global _kept_points
+    made_as = (session_id, entry.root, entry.task_dir, tuple(entry.event_files))
+    with _keeping:
+        kept = _kept_records.get(entry.session_dir)
+    if kept is not None and kept[0] == made_as and not changed(kept[1]):
+        with _keeping:
+            if entry.session_dir in _kept_records:
+                _kept_records.move_to_end(entry.session_dir)
+        return _copied(kept[2])
+    # Stamped before reading: a file changed while the record is made is made again next time.
+    files = {path: stamp(path) for path in _made_from(entry)}
+    record = _made(session_id, entry)
+    weight = max(1, sum(len(points) for points in record.scalars.values()))
+    with _keeping:
+        if (old := _kept_records.pop(entry.session_dir, None)) is not None:
+            _kept_points -= max(1, sum(len(points) for points in old[2].scalars.values()))
+        if weight <= REMEMBERED_POINTS:
+            _kept_records[entry.session_dir] = (made_as, files, record)
+            _kept_points += weight
+        while _kept_points > REMEMBERED_POINTS:
+            _, (_, _, forgotten) = _kept_records.popitem(last=False)
+            _kept_points -= max(1, sum(len(points) for points in forgotten.scalars.values()))
+    return _copied(record)
+
+
+def _made_from(entry: _Located) -> list[str]:
+    """Every file a session's record is made from: its config, its events and
+    TensorBoard files, its task's matrix values, and its directory (a file
+    added or removed there: an extension, the store's summary)."""
+    session_dir = entry.session_dir
+    files = [session_dir, os.path.join(session_dir, CONFIG_FILE), os.path.join(session_dir, SESSION_EVENTS_FILE),
+             *entry.event_files]
+    if entry.task_dir is not None:
+        files.append(os.path.join(entry.task_dir, VARIANT_FILE))
+    return files
+
+
+def _copied(record: SessionRecord) -> SessionRecord:
+    """A record of its own: changing it changes nothing kept (points are frozen, so shared)."""
+    return dataclasses.replace(
+        record, config=copy.deepcopy(record.config), variant=copy.deepcopy(record.variant),
+        variant_paths=dict(record.variant_paths), writers=list(record.writers),
+        attempts=[dataclasses.replace(attempt) for attempt in record.attempts],
+        scalars={tag: list(points) for tag, points in record.scalars.items()}, rewritten=dict(record.rewritten),
+        problems=list(record.problems), source=copy.deepcopy(record.source))
+
+
+def _made(session_id: str, entry: _Located) -> SessionRecord:
     session_dir = entry.session_dir
     problems: list[str] = []
     config = _load_config(session_dir, problems)

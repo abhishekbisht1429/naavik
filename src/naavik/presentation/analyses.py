@@ -28,9 +28,10 @@ the steps of one process.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 import numpy as np
@@ -65,6 +66,11 @@ class _Analysed:
     reduced: fields.Field
     axis: str | None
     role: str
+
+    @cached_property
+    def groups(self) -> tuple[tuple, ...]:
+        """Each placement's seed group (of the session shown for it)."""
+        return tuple(each.shown.group for each in self.found)
 
     def entries(self) -> list[tuple[linking.Placed, Any]]:
         """(the placement, the entry's label) of each entry of `reduced`, in its order."""
@@ -128,21 +134,20 @@ def across_checkpoints(selection: Selection, quantity: str, *, field: str | None
     training's -- each counting once: its spread is across those analyses,
     not over any one's samples. A quantity with an axis has a line per entry."""
     analysed, field, notes = _analysed(selection, quantity, field, repeats)
-    lines: dict[tuple, tuple[str, dict]] = {}
+    lines = _Lines(quantity)
     line, at, values, undefined = [], [], [], []
-    for (each, entry), value in zip(analysed.entries(), analysed.values(field)):
+    for placement, (each, entry), value in zip(analysed.reduced.coordinates["placement"], analysed.entries(),
+                                               analysed.values(field)):
         shown = each.shown
         if value is None:
             undefined.append(shown.session.session_id)
             continue
-        key = (shown.group, entry)
-        if key not in lines:
-            settings = {**shown.group_settings, **({} if entry is None else {analysed.axis: entry})}
-            lines[key] = (", ".join(f"{name}={setting}" for name, setting in settings.items()) or quantity, settings)
-        line.append(list(lines).index(key)); at.append(float(shown.checkpoint)); values.append(value)
+        line.append(lines.number((analysed.groups[placement], entry), lambda: {
+            **shown.group_settings, **({} if entry is None else {analysed.axis: entry})}))
+        at.append(float(shown.checkpoint)); values.append(value)
     if undefined:
         notes.append(f"no {field} of {quantity}, left out: {', '.join(dict.fromkeys(undefined))}")
-    return Across(quantity=quantity, field=field, x=SOURCE_ITERATION, lines=_lines(list(lines.values()), line, at, values),
+    return Across(quantity=quantity, field=field, x=SOURCE_ITERATION, lines=_lines(lines.named, line, at, values),
                   notes=tuple(notes))
 
 
@@ -159,17 +164,19 @@ def value_over_training(selection: Selection, quantity: str, *, field: str | Non
                                 "(it is drawn across checkpoints)")
     groups: dict[tuple, list[linking.Placed]] = {}
     for placement in dict.fromkeys(int(placement) for placement in analysed.reduced.coordinates["placement"]):
-        each = analysed.found[placement]
-        groups.setdefault(each.shown.group, []).append(each)
+        groups.setdefault(analysed.groups[placement], []).append(analysed.found[placement])
     number = {group: index for index, group in enumerate(groups)}
-    group, entry, checkpoint, values = [], [], [], []
-    for (each, label), value in zip(analysed.entries(), analysed.values(field)):
-        if value is not None:
-            group.append(number[each.shown.group]); entry.append(analysed.labels.index(label))
-            checkpoint.append(each.shown.checkpoint); values.append(value)
+    group_of = np.array([number.get(of_placement, -1) for of_placement in analysed.groups], np.int64)
+    checkpoint_of = np.array([each.shown.checkpoint for each in analysed.found], np.int64)
+    # Each placement's group and checkpoint, at every entry of it that has a value.
+    read = analysed.values(field)
+    defined = np.array([value is not None for value in read], bool)
+    placement = analysed.reduced.coordinates["placement"][defined]
+    group, entry, checkpoint = group_of[placement], analysed.reduced.coordinates["entry"][defined], checkpoint_of[placement]
+    values = [value for value in read if value is not None]
     # Each analysis's value is one value of its line's cell: lifted already, pushed forward onto the cells.
-    cells = fields.field_of_values({"group": np.array(group, np.int64), "entry": np.array(entry, np.int64),
-                                    "checkpoint": np.array(checkpoint, np.int64)}, np.ones(len(values), np.int64), values)
+    cells = fields.field_of_values({"group": group, "entry": entry, "checkpoint": checkpoint},
+                                   np.ones(len(values), np.int64), values)
     mean = decoding.numbers(fields.mean(cells.summaries))
     at = {(int(of_group), int(of_entry), int(of_checkpoint)): mean[index] for index, (of_group, of_entry, of_checkpoint)
           in enumerate(zip(cells.coordinates["group"], cells.coordinates["entry"], cells.coordinates["checkpoint"]))}
@@ -222,22 +229,39 @@ def change_between_checkpoints(selection: Selection, quantity: str, *, against: 
             now.append(row[placement])
             other.append(row[of_run[index - 1] if against == "previous" else of_run[-1]])
     distances = operators().distances(vectors[np.array(now, np.int64)], vectors[np.array(other, np.int64)])
-    lines: dict[tuple, tuple[str, dict]] = {}
+    lines = _Lines(quantity)
     line, at, values, apart = [], [], [], []
     for each, distance in zip(compared, decoding.numbers(distances)):
         shown = each.shown
         if distance is None:
             apart.append(f"{shown.trained[1]} at {shown.checkpoint}")
             continue
-        if shown.group not in lines:
-            settings = shown.group_settings
-            lines[shown.group] = (", ".join(f"{name}={setting}" for name, setting in settings.items()) or quantity, settings)
-        line.append(list(lines).index(shown.group)); at.append(float(shown.checkpoint)); values.append(distance)
+        line.append(lines.number(shown.group, lambda: shown.group_settings))
+        at.append(float(shown.checkpoint)); values.append(distance)
     if apart:
         notes.append(f"no value of {quantity} in common to compare, left out: {', '.join(apart)}")
     said = "change since the checkpoint before" if against == "previous" else "change from the last checkpoint"
     return Across(quantity=quantity, field=f"{said} ({field})", x=SOURCE_ITERATION,
-                  lines=_lines(list(lines.values()), line, at, values), notes=tuple(notes))
+                  lines=_lines(lines.named, line, at, values), notes=tuple(notes))
+
+
+class _Lines:
+    """The lines of a presentation, numbered in the order they are first met,
+    each with its name and settings (`named`, in that order)."""
+
+    def __init__(self, quantity: str) -> None:
+        self._quantity = quantity
+        self._numbers: dict[Any, int] = {}
+        self.named: list[tuple[str, dict]] = []
+
+    def number(self, key, settings: Callable[[], dict]) -> int:
+        """The number of the line `key` names; met first, it is named by `settings()`."""
+        found = self._numbers.get(key)
+        if found is None:
+            made = settings()
+            found = self._numbers[key] = len(self.named)
+            self.named.append((", ".join(f"{name}={setting}" for name, setting in made.items()) or self._quantity, made))
+        return found
 
 
 # -- from the selection to every placement's quantity, reduced over its samples, as one field --------

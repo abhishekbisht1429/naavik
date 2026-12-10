@@ -40,3 +40,22 @@ def test_a_config_that_cannot_be_read_is_said_every_time(tmp_path):
         record, = discover_sessions(str(tmp_path)).sessions
         assert record.config is None
         assert any(problem.startswith("config.yaml cannot be read") for problem in record.problems)
+
+
+def test_metrics_recorded_and_an_extension_added_between_discoveries_are_found(tmp_path):
+    from naavik import events
+    from naavik.components.builtin.observability import SessionMetrics
+    from naavik.session.session_events import SESSION_EVENTS_FILE
+
+    directory = session(tmp_path, "a", 0.1)
+    store = events.FileStore(directory / SESSION_EVENTS_FILE)
+    with events.EventWriter(store) as writer:
+        writer.emit(SessionMetrics(iteration=1, values={"acc": 0.5}))
+    record, = discover_sessions(str(tmp_path)).sessions
+    assert [point.value for point in record.scalars["acc"]] == [0.5] and record.extensions == 0
+    record.scalars["acc"].clear()                                # a caller's copy: nothing kept changes
+    with events.EventWriter(store) as writer:
+        writer.emit(SessionMetrics(iteration=2, values={"acc": 0.75}))
+    (directory / "config_extension_1.yaml").write_text("optimizer:\n  lr: 0.2\n", encoding="utf-8")
+    record, = discover_sessions(str(tmp_path)).sessions
+    assert [point.value for point in record.scalars["acc"]] == [0.5, 0.75] and record.extensions == 1
