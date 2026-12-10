@@ -28,7 +28,7 @@ export function pickedCount(picks: Picks): number {
   return Object.values(picks).reduce((count, iterations) => count + iterations.length, 0);
 }
 
-export function AnalyseCheckpoints({ mission, picks, host, matching, offerWhenItEnds = false }: {
+interface AnalyseWith {
   mission: string;
   picks: Picks;
   /** Also offer an analysis of the checkpoints this rule chooses. */
@@ -37,24 +37,17 @@ export function AnalyseCheckpoints({ mission, picks, host, matching, offerWhenIt
   host: string | null;
   /** Also offer an analysis run after the whole mission ends. */
   offerWhenItEnds?: boolean;
+}
+
+/** The ways to start an analysis of `mission` with `sessionFile` (null:
+ * none chosen yet, each disabled). */
+export function AnalyseLinks({ mission, picks, host, matching, offerWhenItEnds = false, sessionFile }: AnalyseWith & {
+  sessionFile: string | null;
 }) {
-  const [sessionFile, setSessionFile] = useState<string | null>(null);
-  const sessions = useDomain("/api/v1/configs", {});
   const count = pickedCount(picks);
   const onHost = host ? { host } : {};
   return (
     <>
-      <Select
-        size="xs"
-        label="Analyse with the session file"
-        placeholder="an analysis session file"
-        searchable
-        nothingFoundMessage="no analysis session file in the repository"
-        data={sessionFileChoices(sessions.data ?? [], "analysis")}
-        value={sessionFile}
-        onChange={setSessionFile}
-        w={320}
-      />
       {count > 0 && sessionFile ? (
         <ButtonLink to="/missions/new" search={{ from: sessionFile, analyse: mission, picks, ...onHost }} size="xs">
           Analyse picked ({count})
@@ -87,3 +80,23 @@ export function AnalyseCheckpoints({ mission, picks, host, matching, offerWhenIt
   );
 }
 
+export function AnalyseCheckpoints(props: AnalyseWith) {
+  const [sessionFile, setSessionFile] = useState<string | null>(null);
+  const sessions = useDomain("/api/v1/configs", {});
+  return (
+    <>
+      <Select
+        size="xs"
+        label="Analyse with the session file"
+        placeholder="an analysis session file"
+        searchable
+        nothingFoundMessage="no analysis session file in the repository"
+        data={sessionFileChoices(sessions.data ?? [], "analysis")}
+        value={sessionFile}
+        onChange={setSessionFile}
+        w={320}
+      />
+      <AnalyseLinks {...props} sessionFile={sessionFile} />
+    </>
+  );
+}

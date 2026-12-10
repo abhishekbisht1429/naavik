@@ -21,6 +21,7 @@ import { annotationFilters, AnnotationsPage } from "../features/annotations/Anno
 import { type CheckpointRule, type Picks, picksOrNull, ruleOrNull } from "../features/missions/draft";
 import { launchFilters } from "../features/launches/filters";
 import { LaunchPage } from "../features/launches/LaunchPage";
+import { LaunchAnalysisPage } from "../features/launches/LaunchAnalysisPage";
 import { LaunchesPage } from "../features/launches/LaunchesPage";
 import { OperationPage, OperationsPage } from "../features/operations/OperationsPage";
 import { MissionRunDiffPage, RunDiffPage } from "../features/runs/RunDiffPage";
@@ -96,6 +97,18 @@ const launch = createRoute({
     const { launch: name } = launch.useParams();
     const { setup, analyseExperiment } = launch.useSearch();
     return <LaunchPage key={name} mission={name} openSetup={setup} analyseExperiment={analyseExperiment} />;
+  },
+});
+
+const launchAnalysis = createRoute({
+  getParentRoute: () => root,
+  path: "/launches/$launch/analysis", staticData: { title: ({ params }) => `Analyse · ${params.launch}`, kind: "launch" },
+  validateSearch: (search: Record<string, unknown>): { experiment?: string } => ({
+    experiment: typeof search.experiment === "string" && search.experiment ? search.experiment : undefined,
+  }),
+  component: function LaunchAnalysis() {
+    const { launch: name } = launchAnalysis.useParams();
+    return <LaunchAnalysisPage key={name} launch={name} experiment={launchAnalysis.useSearch().experiment} />;
   },
 });
 
@@ -400,6 +413,7 @@ export const routeTree = root.addChildren([
   launches,
   annotated,
   launch,
+  launchAnalysis,
   experiment,
   launchRun, launchDiff,
   run,

@@ -1,6 +1,6 @@
 import {
   IconArrowBackUp, IconArrowForwardUp, IconArrowLeft, IconBell, IconHistory, IconClockPlus, IconDeviceFloppy, IconDownload, IconFilePlus, IconFileText,
-  IconGitCompare, IconPlayerPlay, IconPlayerStop, IconPlus, IconRefresh, IconRestore, IconRocket,
+  IconChartDots, IconGitCompare, IconPlayerPlay, IconPlayerStop, IconPlus, IconRefresh, IconRestore, IconRocket,
   IconSettings, type IconProps,
 } from "@tabler/icons-react";
 
@@ -16,6 +16,7 @@ export const actionIcons = {
   "fetch-datasets": IconDownload,
   sync: IconRefresh,
   compare: IconGitCompare,
+  analyse: IconChartDots,
   save: IconDeviceFloppy,
   undo: IconArrowBackUp,
   redo: IconArrowForwardUp,

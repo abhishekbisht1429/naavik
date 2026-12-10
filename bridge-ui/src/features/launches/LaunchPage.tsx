@@ -95,7 +95,7 @@ function useLaunchedFile(file: string | null) {
   return { there, generated };
 }
 
-function LaunchedFrom({ file, version }: { file: string | null; version: string | null }) {
+export function LaunchedFrom({ file, version }: { file: string | null; version: string | null }) {
   const { there, generated } = useLaunchedFile(file);
   if (file === null) return null;
   // The version of the file it ran: the ID Git gives its content, shortened as Git shortens it.
@@ -320,6 +320,13 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
         <LaunchRunEvents mission={mission} />
         {data.experiments.some(hasExperimentError) && <LaunchFailures mission={mission} />}
       </MissionPhase>
+      <Group gap="sm">
+        <ButtonLink to="/launches/$launch/analysis" params={{ launch: mission }} size="xs" variant="light"
+          leftSection={<ActionGlyph action="analyse" />}>
+          Analyse this launch
+        </ButtonLink>
+        <Text size="xs" c="dimmed">Pick its checkpoints, see what analysed them, and start an analysis.</Text>
+      </Group>
       <Accordion multiple variant="separated" transitionDuration={0} value={sections} onChange={setSections}>
         <MissionSection title="Usage"><LaunchUsage mission={mission} /></MissionSection>
         <MissionSection title="Checkpoints">

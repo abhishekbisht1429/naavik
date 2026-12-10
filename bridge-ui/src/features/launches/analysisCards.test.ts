@@ -1,0 +1,44 @@
+import { expect, test } from "vitest";
+
+import { analysesAt, analysisCards, coveredOf } from "./analysisCards";
+import type { AnalysisResult } from "./analysisResults";
+import { pickKey } from "./checkpointGrid";
+
+function result(mission: string, file: string, sourceExperiment: string, iteration: number): AnalysisResult {
+  return { mission, experiment: "eval/a/000", row: {} as AnalysisResult["row"], sourceExperiment, iteration, file, settings: "" };
+}
+
+const FILES = ["configs/analysis/probe.yaml", "configs/analysis/attention.yaml", "configs/analysis/unused.yaml"];
+
+test("every analysis session file is a card, those analysed with first, the most recently first", () => {
+  const cards = analysisCards(FILES, [
+    result("eval-old", "configs/analysis/attention.yaml", "lr1", 100),
+    result("eval-new", "configs/analysis/probe.yaml", "lr1", 100),
+    result("eval-old", "configs/analysis/probe.yaml", "lr2", 200),
+  ], ["eval-new", "eval-old"]);
+  expect(cards.map((card) => [card.file, card.runnable, card.launches, [...card.covered].sort()])).toEqual([
+    ["configs/analysis/probe.yaml", true, ["eval-new", "eval-old"], [pickKey("lr1", 100), pickKey("lr2", 200)]],
+    ["configs/analysis/attention.yaml", true, ["eval-old"], [pickKey("lr1", 100)]],
+    ["configs/analysis/unused.yaml", true, [], []],
+  ]);
+});
+
+test("an analysis whose file the repository no longer has as one is a card that cannot run again", () => {
+  const cards = analysisCards(["configs/analysis/probe.yaml"], [result("eval-old", "configs/gone.yaml", "lr1", 100)], ["eval-old"]);
+  expect(cards.map((card) => [card.file, card.runnable])).toEqual([
+    ["configs/gone.yaml", false],
+    ["configs/analysis/probe.yaml", true],
+  ]);
+});
+
+test("a card says how many of the picked checkpoints it analysed, and each checkpoint its analyses", () => {
+  const cards = analysisCards(FILES.slice(0, 2), [
+    result("eval-new", "configs/analysis/probe.yaml", "lr1", 100),
+    result("eval-new", "configs/analysis/attention.yaml", "lr1", 100),
+    result("eval-new", "configs/analysis/probe.yaml", "lr1", 200),
+  ], ["eval-new"]);
+  const probe = cards.find((card) => card.file === "configs/analysis/probe.yaml")!;
+  expect(coveredOf(probe, new Set([pickKey("lr1", 100), pickKey("lr1", 300)]))).toBe(1);
+  expect(analysesAt(cards).get(pickKey("lr1", 100))?.sort()).toEqual(["configs/analysis/attention.yaml", "configs/analysis/probe.yaml"]);
+  expect(analysesAt(cards).get(pickKey("lr1", 300))).toBeUndefined();
+});

@@ -97,9 +97,9 @@ function completed(choice: Choice, summary: Summary, placed: PlacedResults): Sho
   };
 }
 
-/** The analyses of `mission` with their controls, then `children` given
- * what the grid shows of them (null: nothing). */
-export function AnalysisResults({ mission, children }: { mission: string; children: (shown: ShownResults | null) => ReactNode }) {
+/** The launches analysing `mission` (newest first), those not ended yet,
+ * and their sessions compared and placed at the checkpoints they analysed. */
+export function useLaunchAnalyses(mission: string) {
   const analyses = useDomain("/api/v1/missions", { params: { query: { analysing: mission, limit: ANALYSES_READ } } });
   const newestFirst = useMemo(() => (analyses.data?.items ?? []).map((item) => item.mission), [analyses.data]);
   // Analyses still queued or running (one run after this mission waits for it to end): their
@@ -120,6 +120,13 @@ export function AnalysisResults({ mission, children }: { mission: string; childr
     const oneSessionFile = new Map((analyses.data?.items ?? []).map((item) => [item.mission, item.one_session_file ?? null]));
     return placeResults(summary.data, mission, (analysis) => oneSessionFile.get(analysis) ?? null);
   }, [summary.data, analyses.data, mission]);
+  return { analyses, newestFirst, running, pending, summary, placed };
+}
+
+/** The analyses of `mission` with their controls, then `children` given
+ * what the grid shows of them (null: nothing). */
+export function AnalysisResults({ mission, children }: { mission: string; children: (shown: ShownResults | null) => ReactNode }) {
+  const { analyses, newestFirst, running, pending, summary, placed } = useLaunchAnalyses(mission);
   const [choice, setChoice] = useState<Choice>({ file: null, settings: null, tag: null, field: null, best: "none" });
   const shown = summary.data && placed ? completed(choice, summary.data, placed) : null;
   const { file, settings, tag, field, best } = shown ?? {};
