@@ -43,7 +43,7 @@ test.afterEach(({ page }) => { expect(troubles.get(page), "nothing went wrong in
 
 interface Camera { azimuth: number; elevation: number; distance: number }
 interface Lab {
-  adapters: string[]; adapters3D: string[]; scenes: string[]; available: boolean;
+  adapters: string[]; adapters3D: string[]; scenes: string[]; solids: string[]; sheet: number; available: boolean;
   views: [{ first: number; last: number } & Camera, boolean][];
   pointers: ({ left: number; top: number; x?: number; y?: number } | null)[];
   mount: (adapter: string, three?: boolean) => Promise<void>;
@@ -225,5 +225,22 @@ test("on a 3-D adapter, the reader's drag turns the camera and is reported as th
     await expect.poll(async () => (await lab(page, (it) => it.views)).at(-1)?.[1], `${adapter} reports the drag as the reader's`).toBe(true);
     const camera = (await lab(page, (it) => it.drawing.shown()))!;
     expect([camera.azimuth, camera.elevation], `${adapter}: the drag turned it`).not.toEqual([0, 90]);
+  }
+});
+
+test("every 3-D adapter draws points in a box, and the pointer says the point under it", async ({ page }) => {
+  for (const adapter of await opened(page, true)) {
+    await lab(page, (it, name) => it.mount(name!, true), adapter);
+    const blank = await plot(page).screenshot();
+    await lab(page, (it) => it.draw("points in 3-D"));
+    await expect.poll(async () => (await plot(page).screenshot()).equals(blank), `${adapter} draws points`).toBe(false);
+    await lab(page, (it) => it.drawing.view.viewFrom!("above"));
+    const box = (await plot(page).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect.poll(async () => (await lab(page, (it) => it.pointers)).filter((at) => at !== null).at(-1)?.part, `${adapter} says the part under the pointer`).toBe("dots");
+    const at = (await lab(page, (it) => it.pointers)).filter((each) => each !== null).at(-1)! as { index: number };
+    expect(at.index, adapter).toBeGreaterThanOrEqual(0);
+    expect(at.index, adapter).toBeLessThan(await lab(page, (it) => it.sheet));
+    expect(await lab(page, (it) => it.dispose()), `${adapter} leaves its element as it was`).toBe(0);
   }
 });

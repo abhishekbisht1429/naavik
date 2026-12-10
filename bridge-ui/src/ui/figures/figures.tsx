@@ -3,16 +3,17 @@
  * knows nothing of how it is drawn. */
 
 import { Stack, Table, Text } from "@mantine/core";
-import { useCallback, useMemo } from "react";
+import { Button } from "@mantine/core";
+import { useCallback, useMemo, useState } from "react";
 
 import { valueText } from "../format";
 import type { Across, Curves, RecordedValue } from "../../api/presentation";
 import { withDetail } from "./data";
-import { GridFigure, ImageFigure, SceneFigure, useFigureTheme } from "./Figure";
+import { Figure3D, GridFigure, ImageFigure, SceneFigure, useFigureTheme } from "./Figure";
 import { FigureSettings } from "./FigureSettings";
 import { useFigurePreferences } from "./preferences";
 import type { ShownRange } from "./range";
-import { acrossScene, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene } from "./scenes";
+import { acrossScene, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, scatterScene, scattersComparedScene } from "./scenes";
 
 /** Curves: a line per session and a band per seed group over iterations.
  * `detail`: the same curves of the range zoomed into, drawn in place of
@@ -61,6 +62,25 @@ function Rows({ label, columns, rows, total }: { label: string; columns: string[
   );
 }
 
+type Scatter = NonNullable<RecordedValue["scatter"]>;
+
+/** Recorded points: 2-D drawn flat, 3-D in a box; "Join in order" draws each colour's points as a path.
+ * `compared`: B's points, drawn with these (A's) in one figure. */
+export function ScatterFigure({ scatter, compared, label, notes = [] }: { scatter: Scatter; compared?: Scatter; label: string; notes?: string[] }) {
+  const theme = useFigureTheme();
+  const [joined, setJoined] = useState(false);
+  const scene = useCallback((logY: boolean) => (compared ? scattersComparedScene(scatter, compared, { theme, logY }, joined)
+    : scatterScene(scatter, { theme, logY }, joined)), [scatter, compared, theme, joined]);
+  const join = (
+    <Button size="compact-xs" variant={joined ? "light" : "subtle"} color="gray" aria-pressed={joined} onClick={() => setJoined(!joined)}>
+      Join in order
+    </Button>
+  );
+  const said = [...notes, ...(scatter.colour_by ? [`coloured by ${scatter.colour_by}`] : [])];
+  if (scatter.z !== null) return <Figure3D label={label} scene={scene(false)} notes={said} firstControls={join} />;
+  return <SceneFigure label={label} scene={scene} notes={said} height={360} firstControls={join} />;
+}
+
 /** A recorded tensor or table as its view draws it. `diverging`: its
  * values are a difference, coloured by sign either side of zero. */
 export function ValueFigure({ value, label, diverging = false }: { value: RecordedValue; label: string; diverging?: boolean }) {
@@ -83,5 +103,6 @@ export function ValueFigure({ value, label, diverging = false }: { value: Record
     ...(lines.length > 0 && drawnAsPoints(lines) ? ["x is not in order: drawn as points"] : [])];
   // One figure per view: another view starts with its own axes, scales and zoom.
   if (cells) return <GridFigure key={value.view} label={named} scene={scene} notes={notes} />;
+  if (value.scatter) return <ScatterFigure key={value.view} scatter={value.scatter} label={named} notes={notes} />;
   return <SceneFigure key={value.view} label={named} scene={scene} notes={notes} height={cells ? 420 : 300} logScale={lines.length > 0} />;
 }

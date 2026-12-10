@@ -299,13 +299,21 @@ export function SceneFigure({ notes = [], height = 300, firstControls, ...props 
   return <Frame label={props.label} notes={notes} controls={<>{firstControls}{flat.controls}</>}>{flat.body}</Frame>;
 }
 
-/** A grid's scene drawn as a surface by the 3-D renderer (loaded once `scene` is given): its height and
- * colour the value. Dragging turns it, the wheel goes nearer or further; focused, the arrow keys turn it. */
-function useSurface(label: string, scene: Scene | null, height: number): FigureParts {
+/** A scene drawn by the 3-D renderer (loaded once `scene` is given): a grid as a surface, its height and
+ * colour the value, or points in a box. Dragging turns it, the wheel goes nearer or further; focused, the
+ * arrow keys turn it. `what` it is, as the reader is told ("surface", "points"). */
+function use3D(label: string, scene: Scene | null, height: number, what: string): FigureParts {
   const theme = useFigureTheme();
   const renderer = useRenderer3D(scene !== null);
   const drawable = renderer !== null && renderer.available();
   const view = useRef<View3D>(null);
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const drawn = useMemo(() => scene && withoutHidden(scene, hidden), [scene, hidden]);
+  const toggle = (key: string) => setHidden((now) => {
+    const next = new Set(now);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  });
   const turned = (event: KeyboardEvent) => {
     const by = ({ ArrowLeft: [-15, 0], ArrowRight: [15, 0], ArrowUp: [0, 10], ArrowDown: [0, -10] } as Record<string, [number, number]>)[event.key];
     if (!by) return;
@@ -326,15 +334,25 @@ function useSurface(label: string, scene: Scene | null, height: number): FigureP
         <Control label="Show everything" onClick={() => view.current?.reset()}><IconFocusCentered size={15} /></Control>
       </>
     ),
-    body: scene === null || renderer === null ? <div style={{ height }} /> : !drawable ? <Text size="sm" c="dimmed">this browser cannot draw 3-D figures</Text> : (
+    body: scene === null || drawn === null || renderer === null ? <div style={{ height }} />
+      : !drawable ? <Text size="sm" c="dimmed">this browser cannot draw 3-D figures</Text> : (
       <>
-        <div tabIndex={0} onKeyDown={turned} aria-label={`${label}: surface; the arrow keys turn it`} role="group">
-          <Drawn renderer={renderer} label={label} scene={scene} height={height} view={view} theme={theme} />
+        <Legend label={label} entries={scene.legend} hidden={hidden} onToggle={toggle} />
+        <div tabIndex={0} onKeyDown={turned} aria-label={`${label}: ${what} in 3-D; the arrow keys turn it`} role="group">
+          <Drawn renderer={renderer} label={label} scene={drawn} height={height} view={view} theme={theme} />
         </div>
         {scene.colourScale && <ColourScale label={label} scale={scene.colourScale} />}
       </>
     ),
   };
+}
+
+/** A figure of a scene drawn in 3-D (points of three coordinates). */
+export function Figure3D({ label, scene, notes = [], height = 420, firstControls }: {
+  label: string; scene: Scene; notes?: string[]; height?: number; firstControls?: ReactNode;
+}) {
+  const drawn = use3D(label, scene, height, "points");
+  return <Frame label={label} notes={notes} controls={<>{firstControls}{drawn.controls}</>}>{drawn.body}</Frame>;
 }
 
 /** A grid: drawn flat, as cells coloured by value, or as a surface whose height is the value. Switching
@@ -345,7 +363,7 @@ export function GridFigure({ label, scene, notes = [], height = 420 }: {
   const [drawnAs, setDrawnAs] = useState<"flat" | "surface">("flat");
   const flat = useFlat({ label, scene, height });
   const surfaceScene = useMemo(() => drawnAs === "surface" ? scene(false) : null, [drawnAs, scene]);
-  const surface = useSurface(label, surfaceScene, height);
+  const surface = use3D(label, surfaceScene, height, "surface");
   const shown = drawnAs === "surface" ? surface : flat;
   return (
     <Frame label={label} notes={notes} controls={(

@@ -350,7 +350,7 @@ data_recorder:
 | Section key | Default | Meaning |
 |---|---|---|
 | `call_every` | `10` | Record on the first iteration, every `call_every`-th, and the last |
-| `values` | `{}` | Name -> iteration_context key; under `tensors` and `tables` also name -> `{key, view}`, where `view` suggests a chart: `line`, `heatmap`, `histogram`, `image` or `table` |
+| `values` | `{}` | Name -> iteration_context key; under `tensors` and `tables` also name -> `{key, view}`, where `view` suggests a chart: `line`, `heatmap`, `histogram`, `image`, `scatter` or `table` |
 | `optimizer` (`scalars` only) | `true` | Also record the optimizer's learning rates, gradient norm, loss and completed steps, when it reports them |
 | `log_file` (`scalars` only) | stdout | File the printed lines are written to; its directory is created, and a resumed or extended run appends to it |
 

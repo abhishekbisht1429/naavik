@@ -2,7 +2,7 @@
  * reader's zoom and pan kept across scenes, and what the reader does
  * reported in the scene's terms. The only file that knows ECharts. */
 
-import { BarChart, CustomChart, HeatmapChart, LineChart } from "echarts/charts";
+import { BarChart, CustomChart, HeatmapChart, LineChart, ScatterChart } from "echarts/charts";
 import { DataZoomComponent, GridComponent, ToolboxComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
@@ -12,7 +12,7 @@ import { type Scene, type SceneAxis, type SceneLook, type ScenePart, xExtent } f
 import { canvasDrawn } from "../../canvas";
 import type { Drawing2D, PointerAt, Renderer2D, Shown2D } from "./renderer";
 
-echarts.use([BarChart, CustomChart, HeatmapChart, LineChart, DataZoomComponent, GridComponent, ToolboxComponent,
+echarts.use([BarChart, CustomChart, HeatmapChart, LineChart, ScatterChart, DataZoomComponent, GridComponent, ToolboxComponent,
   TooltipComponent, VisualMapComponent, CanvasRenderer]);
 
 function axis(given: SceneAxis, look: SceneLook) {
@@ -79,6 +79,17 @@ function series(part: ScenePart, look: SceneLook): object[] {
             style: { fill: part.colour }, emphasis: { style: { fill: faded(part.colour, 0.75) } },
           };
         },
+      }];
+    }
+    case "dots": {
+      const path = part.joined ? [{
+        id: `${part.id}:path`, name: part.name, type: "line", data: part.points, showSymbol: false, silent: true, z: 1,
+        lineStyle: { width: 1, color: part.colour, opacity: 0.5 }, emphasis: { disabled: true },
+      }] : [];
+      const data = part.colours ? part.points.map((point, index) => ({ value: point, itemStyle: { color: part.colours![index] } })) : part.points;
+      return [...path, {
+        id: part.id, name: part.name, type: "scatter", data, symbolSize: 6, z: 2, itemStyle: { color: part.colour, opacity: 0.85 },
+        large: !part.colours && part.points.length > 5000, emphasis: { scale: 1.6 },
       }];
     }
   }

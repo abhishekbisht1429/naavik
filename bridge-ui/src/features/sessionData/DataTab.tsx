@@ -42,7 +42,9 @@ export default function DataTab({ mission, experiment, saved }: { mission: strin
           )}
         </Stack>
       </Group>
-      <RecordedValueView key={shown.name} mission={mission} experiment={experiment} name={shown.name} iteration={file.iteration} />
+      <RecordedValueView key={shown.name} mission={mission} experiment={experiment} name={shown.name} iteration={file.iteration}
+        alongside={saved.filter((other) => other.iteration === file.iteration && other.name !== shown.name && other.kind === "tensor"
+          && other.shape.length === 1).map((other) => ({ name: other.name, length: other.shape[0]! }))} />
     </Stack>
   );
 }

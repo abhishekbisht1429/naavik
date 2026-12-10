@@ -77,7 +77,22 @@ export interface SceneBars extends Part {
   colour: string;
 }
 
-export type ScenePart = SceneLine | SceneBand | SceneGrid | SceneBars;
+/** Points, each drawn as a dot: `points[i]` its two or three coordinates (x, y and, in 3-D, z), `index[i]`
+ * which recorded point it is; coloured `colour` (its class, when it has a legend entry), or each its own
+ * `colours[i]`, standing for `shades[i]`. `joined`: a path runs
+ * through them in order. */
+export interface SceneDots extends Part {
+  kind: "dots";
+  points: number[][];
+  index: number[];
+  colour: string;
+  colours?: string[];
+  /** With `colours`: the number each colour stands for. */
+  shades?: number[];
+  joined: boolean;
+}
+
+export type ScenePart = SceneLine | SceneBand | SceneGrid | SceneBars | SceneDots;
 
 /** One entry of the legend: a key the parts name, and its colour. */
 export interface LegendEntry {
@@ -98,7 +113,8 @@ export interface SceneLook {
 
 export interface Scene {
   dimensions: 2;
-  axes: { x: SceneAxis; y: SceneAxis };
+  /** `z`: the third coordinate of points in 3-D (drawn by a 3-D renderer only). */
+  axes: { x: SceneAxis; y: SceneAxis; z?: SceneAxis };
   parts: ScenePart[];
   legend: LegendEntry[];
   /** How a value is read where the pointer is: the x of the nearest point of each line (`along x`), or the

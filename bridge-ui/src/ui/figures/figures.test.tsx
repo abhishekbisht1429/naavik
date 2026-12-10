@@ -4,13 +4,13 @@ import { afterEach, expect, test } from "vitest";
 
 import type { Across, Curves, LineBucket, RecordedValue, ValueLine } from "../../api/presentation";
 import { inOrder, linePoints, withDetail } from "./data";
-import { AcrossFigure, CurvesFigure, type ShownRange, SharedRange, ValueFigure } from "./index";
+import { AcrossFigure, CurvesFigure, ScatterFigure, type ShownRange, SharedRange, ValueFigure } from "./index";
 import { FIGURE_PREFERENCES_KEY, preferencesOf } from "./preferences";
-import { readOutAt } from "./readout";
+import { readOutAt, readOutOfPart } from "./readout";
 import { fakeRenderers } from "./renderers/fake";
 import { RenderersContext } from "./renderers/registry";
-import type { Scene, SceneBand, SceneLine } from "./scene";
-import { acrossScene, curveSlots, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene } from "./scenes";
+import type { Scene, SceneBand, SceneDots, SceneLine } from "./scene";
+import { acrossScene, curveSlots, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, scatterScene } from "./scenes";
 import { figureTheme, seriesColor, withAlpha } from "./theme";
 
 afterEach(cleanup);
@@ -214,7 +214,7 @@ test("a figure says so where the browser cannot draw, and offers no controls", a
 const VALUE: RecordedValue = {
   quantity: "weights", kind: "tensor", iteration: 3, iterations: [3], shape: [2, 2], dtype: "float32", columns: null,
   view: "heatmap", views: ["line", "heatmap", "histogram", "table"], at: [], lines: [],
-  cells: { rows: 2, columns: 2, values: [1, 2, 3, 4], low: 1, high: 4, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null }, histogram: null, image: null, table: null, notes: ["pooled"],
+  cells: { rows: 2, columns: 2, values: [1, 2, 3, 4], low: 1, high: 4, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null }, histogram: null, image: null, table: null, scatter: null, notes: ["pooled"],
 };
 
 test("a recorded value is drawn as its view: a grid with its colours, an image with its own controls", async () => {
@@ -252,7 +252,7 @@ test("a grid is drawn flat or as a surface, the surface turned and read from its
   const surface = fake.drawings[1]!;
   expect([flat.disposed, surface.scenes.at(-1)!.parts[0]!.kind]).toEqual([true, "grid"]);   // the same scene, drawn by the other renderer
   for (const name of ["above", "front", "side", "Taller", "Flatter", "Zoom in", "Show everything"]) fireEvent.click(within(figure).getByRole("button", { name }));
-  fireEvent.keyDown(within(figure).getByRole("group", { name: "weights as a heatmap: surface; the arrow keys turn it" }), { key: "ArrowLeft" });
+  fireEvent.keyDown(within(figure).getByRole("group", { name: "weights as a heatmap: surface in 3-D; the arrow keys turn it" }), { key: "ArrowLeft" });
   expect(surface.commands).toEqual(["viewFrom above", "viewFrom front", "viewFrom side", "heightBy 1.5", `heightBy ${1 / 1.5}`, "zoomBy 0.7", "reset", "turn -15 0"]);
   expect(within(figure).getByRole("img", { name: "weights as a heatmap: colours" })).toBeTruthy();
   act(() => surface.point({ left: 5, top: 5, part: "cells", index: 3 }));                     // the cell under the pointer: row 1, column 1
@@ -415,4 +415,56 @@ test("figures in one shared range move together; one shown later starts where th
   await screen.findByRole("group", { name: "learning rate: range" });
   expect([grad!.commands.at(-1), renderers.drawings[3]!.commands]).toEqual(["show 4001 5001", ["show 4001 5001"]]);
   expect(elsewhere!.commands).toEqual([]);                                                 // outside the shared range: alone
+});
+
+type Scatter = NonNullable<RecordedValue["scatter"]>;
+const SCATTER: Scatter = {
+  x_axis: "pc1", y_axis: "pc2", z_axis: null, x: [0, 1, 2, null], y: [0, 10, 20, 30], z: null,
+  colour_by: null, labels: null, label_order: [], shades: null, recorded: 4,
+};
+
+test("points are coloured by class, past eight classes the rest together, or along a scale by number", () => {
+  const plain = scatterScene(SCATTER, look);
+  expect([plain.parts.length, (plain.parts[0] as SceneDots).points, plain.legend, plain.colourScale]).toEqual([1, [[0, 0], [1, 10], [2, 20]], [], null]);
+  const classes = Array.from({ length: MOST_CLASSES + 2 }, (_, index) => `c${index}`);
+  const many = scatterScene({ ...SCATTER, x: classes.map((_, index) => index), y: classes.map(() => 0), colour_by: "class", labels: classes, label_order: classes }, look);
+  expect(many.legend.map((entry) => entry.name)).toEqual([...classes.slice(0, MOST_CLASSES), "other (2 more)"]);
+  expect((many.parts.at(-1) as SceneDots).index).toEqual([MOST_CLASSES, MOST_CLASSES + 1]);
+  const shaded = scatterScene({ ...SCATTER, colour_by: "loss", shades: [1, null, 3, 4] }, look);
+  const dots = shaded.parts[0] as SceneDots;
+  expect([dots.index, dots.shades, shaded.colourScale!.low, shaded.colourScale!.high]).toEqual([[0, 2], [1, 3], 1, 3]);
+  expect(dots.colours).toEqual([shaded.colourScale!.colours[0], shaded.colourScale!.colours.at(-1)]);
+  expect(readOutOfPart(shaded, dots.id, 1)).toEqual({ heading: "point 2", rows: [
+    { colour: null, value: "2", name: "pc1" }, { colour: null, value: "20", name: "pc2" }, { colour: dots.colours![1], value: "3", name: "loss" }] });
+  expect(readOutAt(many, 3.01, 0)!.rows.at(-1)!.value).toBe("c3");                            // the dot nearest the pointer, and its class
+  expect(readOutAt(many, 3.5, 0)).toBeNull();                                                   // none near
+  const solid = scatterScene({ ...SCATTER, z_axis: "pc3", z: [5, 6, 7, 8] }, look, true);
+  expect([solid.axes.z?.name, (solid.parts[0] as SceneDots).points[0], (solid.parts[0] as SceneDots).joined]).toEqual(["pc3", [0, 0, 5], true]);
+});
+
+test("a scatter is drawn flat or, with a third coordinate, in 3-D; joined in order on asking; A and B in one figure", async () => {
+  const fake = fakeRenderers();
+  const value: RecordedValue = { ...VALUE, view: "scatter", views: ["scatter"], cells: null, notes: ["4 points"],
+    scatter: { ...SCATTER, colour_by: "class", labels: ["a", "b", "a", "b"], label_order: ["a", "b"] } };
+  shown(<ValueFigure value={value} label="latent" />, fake);
+  const flat = screen.getByRole("figure", { name: "latent as a scatter" });
+  expect(within(flat).getByText("coloured by class")).toBeTruthy();
+  await within(flat).findByRole("button", { name: "Zoom in" });
+  fireEvent.click(within(flat).getByRole("button", { name: "Join in order" }));
+  expect((fake.drawings.at(-1)!.scenes.at(-1)!.parts as SceneDots[]).map((part) => [part.name, part.joined])).toEqual([["a", true], ["b", true]]);
+  cleanup();
+  shown(<ValueFigure value={{ ...value, scatter: { ...value.scatter!, z_axis: "pc3", z: [1, 2, 3, 4] } }} label="latent" />, fake);
+  const solid = screen.getByRole("figure", { name: "latent as a scatter" });
+  await within(solid).findByRole("button", { name: "Taller" });
+  const drawing = fake.drawings.at(-1)!;
+  fireEvent.click(within(within(solid).getByRole("group", { name: "latent as a scatter: legend" })).getByRole("button", { name: "a" }));  // a class hidden
+  expect(drawing.scenes.at(-1)!.parts.map((part) => part.name)).toEqual(["b"]);
+  act(() => drawing.point({ left: 5, top: 5, part: "dots:b", index: 0 }));
+  expect(within(solid).getByRole("status", { name: "latent as a scatter: read-out" }).textContent).toContain("point 1");
+  fireEvent.keyDown(within(solid).getByRole("group", { name: "latent as a scatter: points in 3-D; the arrow keys turn it" }), { key: "ArrowUp" });
+  expect(drawing.commands).toEqual(["turn 0 10"]);
+  cleanup();
+  shown(<ScatterFigure scatter={SCATTER} compared={{ ...SCATTER, x: [5, 6, 7, 8] }} label="A and B" />, fake);
+  await within(screen.getByRole("figure", { name: "A and B" })).findByRole("button", { name: "Zoom in" });
+  expect(fake.drawings.at(-1)!.scenes.at(-1)!.parts.map((part) => [part.name, (part as SceneDots).points.length])).toEqual([["A", 3], ["B", 4]]);
 });

@@ -3,7 +3,7 @@
 
 import type { Across, Curves, RecordedValue, ValueLine } from "../../api/presentation";
 import { inOrder, linePoints } from "./data";
-import type { LegendEntry, Scene, SceneAxis, ScenePart } from "./scene";
+import type { LegendEntry, Scene, SceneAxis, SceneDots, ScenePart } from "./scene";
 import type { FigureTheme } from "./theme";
 import { withAlpha } from "./theme";
 
@@ -160,6 +160,64 @@ export function gridScene(cells: NonNullable<RecordedValue["cells"]>, look: Look
     legend: [], readOut: "under", zoom: "both", overview: false,
     colourScale: { low: cells.low, high: cells.high, colours }, look: frame(look),
   };
+}
+
+/** The most classes a scatter colours apart; the rest are drawn together as "other". */
+export const MOST_CLASSES = 8;
+
+/** Recorded points: coloured by class (a legend entry each, past `MOST_CLASSES` the rest as one), by
+ * number (a colour scale), or alike; `joined`: each colour's points as a path in order. In 3-D (z given)
+ * only a 3-D renderer draws it. */
+export function scatterScene(scatter: NonNullable<RecordedValue["scatter"]>, look: Look, joined = false): Scene {
+  const { theme } = look;
+  const third = scatter.z !== null;
+  const kept: number[] = [];
+  scatter.x.forEach((x, index) => {
+    if (x !== null && scatter.y[index] !== null && (!third || scatter.z![index] !== null)) kept.push(index);
+  });
+  const point = (index: number) => third ? [scatter.x[index]!, scatter.y[index]!, scatter.z![index]!] : [scatter.x[index]!, scatter.y[index]!];
+  const dots = (id: string, name: string, colour: string, indices: number[], extra: Partial<SceneDots> = {}): SceneDots =>
+    ({ kind: "dots", id, name, colour, points: indices.map(point), index: indices, joined, ...extra });
+  let parts: SceneDots[];
+  let colourScale: Scene["colourScale"] = null;
+  if (scatter.labels) {
+    const named = scatter.label_order.slice(0, MOST_CLASSES);
+    parts = named.map((label, slot) => dots(`dots:${label}`, label, theme.series(slot), kept.filter((index) => scatter.labels![index] === label)));
+    const rest = kept.filter((index) => !named.includes(scatter.labels![index]!));
+    if (rest.length) parts.push(dots("dots:other", `other (${scatter.label_order.length - named.length} more)`, withAlpha(theme.text, 0.6), rest));
+    for (const part of parts) part.legend = part.id;
+  } else if (scatter.shades) {
+    const shaded = kept.filter((index) => scatter.shades![index] !== null);
+    const values = shaded.map((index) => scatter.shades![index]!);
+    const [low, high] = [Math.min(...values), Math.max(...values)];
+    const colours = theme.sequential;
+    const colourOf = (value: number) => colours[Math.round((high > low ? (value - low) / (high - low) : 0.5) * (colours.length - 1))]!;
+    parts = [dots("dots", scatter.colour_by ?? "points", colours[colours.length - 1]!, shaded, { colours: values.map(colourOf), shades: values })];
+    if (values.length) colourScale = { low, high, colours };
+  } else {
+    parts = [dots("dots", "points", theme.series(0), kept)];
+  }
+  const legend: LegendEntry[] = parts.filter((part) => part.legend).map((part) => ({ key: part.id, name: part.name, colour: part.colour }));
+  return {
+    dimensions: 2,
+    axes: {
+      x: { name: scatter.x_axis, scale: "linear" }, y: { name: scatter.y_axis, scale: "linear" },
+      ...(third ? { z: { name: scatter.z_axis ?? "z", scale: "linear" as const } } : {}),
+    },
+    parts, legend, readOut: "under", zoom: "both", overview: false, colourScale, look: frame(look),
+  };
+}
+
+/** Two sessions' points in one figure: A's and B's each one colour, named in the legend. */
+export function scattersComparedScene(a: NonNullable<RecordedValue["scatter"]>, b: NonNullable<RecordedValue["scatter"]>, look: Look,
+  joined = false): Scene {
+  const plain = { colour_by: null, labels: null, label_order: [], shades: null };
+  const [sceneA, sceneB] = [a, b].map((scatter) => scatterScene({ ...scatter, ...plain }, look, joined));
+  const parts = [sceneA!, sceneB!].map((scene, slot) => {
+    const name = slot === 0 ? "A" : "B";
+    return { ...(scene.parts[0] as SceneDots), id: `dots:${name}`, name, colour: look.theme.series(slot), legend: `dots:${name}` };
+  });
+  return { ...sceneA!, parts, legend: parts.map((part) => ({ key: part.id, name: part.name, colour: part.colour })) };
 }
 
 /** Counts in bins as bars on a value axis, each from its bin's lower edge

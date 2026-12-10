@@ -2,7 +2,7 @@
  * so every renderer's figure reads the same. */
 
 import { valueText } from "../format";
-import type { Scene, SceneGrid, SceneLine } from "./scene";
+import type { Scene, SceneDots, SceneGrid, SceneLine } from "./scene";
 
 export interface ReadOut {
   /** What the pointer is at (`iteration 120`, `row 2, column 3`). */
@@ -36,11 +36,51 @@ function cellReadOut(scene: Scene, grid: SceneGrid, row: number, column: number)
   };
 }
 
-/** The read-out of value `index` of the part `id` (a grid's cells counted row by row); null: nothing there. */
+/** The read-out of dot `at` of `dots`: which recorded point, its coordinates, and its class or number. */
+function dotReadOut(scene: Scene, dots: SceneDots, at: number): ReadOut | null {
+  const point = dots.points[at];
+  if (!point) return null;
+  const axes = [scene.axes.x, scene.axes.y, scene.axes.z].slice(0, point.length);
+  const coloured = dots.shades ? [{ colour: dots.colours![at]!, value: valueText(dots.shades[at]), name: dots.name }]
+    : dots.legend ? [{ colour: dots.colour, value: dots.name, name: "" }] : [];
+  return {
+    heading: `point ${dots.index[at]}`,
+    rows: [...axes.map((axis, coordinate) => ({ colour: null, value: valueText(point[coordinate]), name: axis!.name })), ...coloured],
+  };
+}
+
+/** The read-out of value `index` of the part `id` (a grid's cells counted row by row; a scatter's dots in
+ * the order of its points); null: nothing there. */
 export function readOutOfPart(scene: Scene, id: string, index: number): ReadOut | null {
   const part = scene.parts.find((each) => each.id === id);
-  if (part?.kind !== "grid" || !Number.isInteger(index)) return null;
+  if (!Number.isInteger(index)) return null;
+  if (part?.kind === "dots") return dotReadOut(scene, part, index);
+  if (part?.kind !== "grid") return null;
   return cellReadOut(scene, part, Math.floor(index / part.columns), index % part.columns);
+}
+
+/** How near (a share of each axis's span) the pointer must be to a dot to read it. */
+const NEAR_A_DOT = 0.02;
+
+/** The dot nearest `x`, `y` among the scene's, measured in shares of each axis's span; null: none near. */
+function nearestDot(scene: Scene, x: number, y: number): ReadOut | null {
+  const dots = scene.parts.filter((part): part is SceneDots => part.kind === "dots");
+  const all = dots.flatMap((part) => part.points);
+  if (all.length === 0) return null;
+  const span = (coordinate: number) => {
+    const values = all.map((point) => point[coordinate]!);
+    return Math.max(...values) - Math.min(...values) || 1;
+  };
+  const [across, up] = [span(0), span(1)];
+  let found: { part: SceneDots; at: number; distance: number } | null = null;
+  for (const part of dots) {
+    part.points.forEach((point, at) => {
+      const distance = Math.hypot((point[0]! - x) / across, (point[1]! - y) / up);
+      if (distance <= NEAR_A_DOT && (found === null || distance < found.distance)) found = { part, at, distance };
+    });
+  }
+  const nearest = found as { part: SceneDots; at: number } | null;
+  return nearest && dotReadOut(scene, nearest.part, nearest.at);
 }
 
 /** The read-out at `x`, `y` (values on the scene's axes; a category axis's: an index); null: nothing there. */
@@ -55,6 +95,7 @@ export function readOutAt(scene: Scene, x: number, y: number): ReadOut | null {
       rows: found.map(({ part, point }) => ({ colour: part.colour, value: valueText(point![1]), name: part.name })),
     };
   }
+  if (scene.parts.some((part) => part.kind === "dots")) return nearestDot(scene, x, y);
   for (const part of scene.parts) {
     if (part.kind === "grid") return cellReadOut(scene, part, Math.round(y), Math.round(x));
     if (part.kind === "bars") {

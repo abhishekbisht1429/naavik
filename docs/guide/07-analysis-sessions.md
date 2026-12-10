@@ -72,8 +72,18 @@ they are written: a recorded value at an iteration (the newest unless you
 pick another), drawn as its `view` or as its shape suggests (a 1-D tensor as
 a line, 2-D as a heatmap, CHW with 1, 3 or 4 channels as an image), and
 switchable to the other charts that can draw it (a histogram with your
-number of bins, a table); a tensor of more axes is sliced, its leading axes
-chosen by sliders. Its **Files** tab lists the session's files on its host
+number of bins, a table, a heatmap as a surface); a tensor of more axes is
+sliced, its leading axes chosen by sliders. Points -- a tensor of N × 2 or
+N × 3, or a table's two or three columns of numbers -- can be drawn as a
+scatter (three coordinates in 3-D), coloured by a column or by another
+value recorded at the same iteration with one value per point, such as
+class labels:
+
+```yaml
+    values:
+      latent/pca: {key: latent_2d, view: scatter}   # N x 2 or N x 3
+      latent/class: labels                          # N class ids, to colour by
+``` Its **Files** tab lists the session's files on its host
 (not checkpoints) and previews pictures, text and tensors; any file can be
 downloaded, up to 50 MiB.
 

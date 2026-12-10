@@ -7,7 +7,7 @@ import type { Curves } from "../src/api/presentation";
 import type { Camera3D, Drawing, PointerAt, Shown2D, View } from "../src/ui/figures/renderers/renderer";
 import { ADAPTERS_2D, ADAPTERS_3D } from "../src/ui/figures/renderers/registry";
 import type { Scene } from "../src/ui/figures/scene";
-import { curvesScene, gridScene, histogramScene, linesScene } from "../src/ui/figures/scenes";
+import { curvesScene, gridScene, histogramScene, linesScene, scatterScene } from "../src/ui/figures/scenes";
 import { figureTheme, type Scheme } from "../src/ui/figures/theme";
 
 function curves(last: number): Curves {
@@ -28,15 +28,46 @@ function curves(last: number): Curves {
   };
 }
 
+const ROWS = 12, COLUMNS = 16;
+
+/** The grid every adapter draws, 2-D flat and 3-D as a surface. */
+function grid(scheme: Scheme): Scene {
+  const values = Array.from({ length: ROWS * COLUMNS }, (_, index) => Math.sin((index % COLUMNS) / 3) * Math.cos(Math.floor(index / COLUMNS) / 4));
+  return gridScene({ rows: ROWS, columns: COLUMNS, values, low: -1, high: 1, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null },
+    { theme: figureTheme(scheme) }, true);
+}
+
+/** Points of three classes along a spiral, joined in order. */
+function spiral(scheme: Scheme): Scene {
+  const at = Array.from({ length: 120 }, (_, index) => index / 8);
+  const labels = at.map((_, index) => ["cat", "dog", "bird"][index % 3]!);
+  return scatterScene({ x_axis: "pc1", y_axis: "pc2", z_axis: null, x: at.map((t) => t * Math.cos(t)), y: at.map((t) => t * Math.sin(t)), z: null,
+    colour_by: "class", labels, label_order: ["cat", "dog", "bird"], shades: null, recorded: at.length }, { theme: figureTheme(scheme) }, true);
+}
+
+/** A sheet of 41 × 41 points rising and falling, coloured by height: one sits at the middle of its floor. */
+const SIDE = 41;
+function sheet(scheme: Scheme): Scene {
+  const x = Array.from({ length: SIDE * SIDE }, (_, index) => index % SIDE);
+  const y = x.map((_, index) => Math.floor(index / SIDE));
+  const z = x.map((each, index) => Math.sin(each / 6) * Math.cos(y[index]! / 6));
+  return scatterScene({ x_axis: "a", y_axis: "b", z_axis: "height", x, y, z, colour_by: "height", labels: null, label_order: [], shades: z, recorded: x.length },
+    { theme: figureTheme(scheme) });
+}
+
+/** What every 3-D adapter draws. */
+function solids(scheme: Scheme): Record<string, Scene> {
+  return { grid: grid(scheme), "points in 3-D": sheet(scheme) };
+}
+
 function scenes(scheme: Scheme): Record<string, Scene> {
   const look = { theme: figureTheme(scheme) };
-  const rows = 12, columns = 16;
-  const values = Array.from({ length: rows * columns }, (_, index) => Math.sin((index % columns) / 3) * Math.cos(Math.floor(index / columns) / 4));
   return {
     curves: curvesScene(curves(100), look),
     "more curves": curvesScene(curves(120), look),
     lines: linesScene([{ name: "y", x: [0, 1, 2, 3, 4, 5], y: [0, 1, 4, 9, null, 25] }], "index", look),
-    grid: gridScene({ rows, columns, values, low: -1, high: 1, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null }, look, true),
+    grid: grid(scheme),
+    dots: spiral(scheme),
     bars: histogramScene({ edges: [0, 1, 2, 3, 4, 5], counts: [2, 7, 11, 6, 1], nonfinite: 0 }, look),
   };
 }
@@ -62,12 +93,14 @@ if (gallery) {
     }
     for (const [name, load] of Object.entries(ADAPTERS_3D)) {
       const renderer = await load();
-      const heading = document.createElement("div");
-      heading.textContent = `${name}: grid as a surface`;
-      const element = document.createElement("div");
-      element.style.cssText = "width: 640px; height: 420px";
-      lab.append(heading, element);
-      renderer.mount(element).draw(scenes(gallery).grid!);
+      for (const [title, scene] of Object.entries(solids(gallery))) {
+        const heading = document.createElement("div");
+        heading.textContent = `${name}: ${title}`;
+        const element = document.createElement("div");
+        element.style.cssText = "width: 640px; height: 420px";
+        lab.append(heading, element);
+        renderer.mount(element).draw(scene);
+      }
     }
     document.body.dataset.drawn = "true";
   })();
@@ -78,6 +111,9 @@ const handle = {
   adapters: Object.keys(ADAPTERS_2D),
   adapters3D: Object.keys(ADAPTERS_3D),
   scenes: Object.keys(scenes("light")),
+  solids: Object.keys(solids("light")),
+  /** How many points the 3-D sheet has. */
+  sheet: SIDE * SIDE,
   available: false,
   drawing: null as Drawing<View, unknown> | null,
   element: null as HTMLElement | null,
@@ -99,7 +135,7 @@ const handle = {
     handle.drawing = drawing as Drawing<View, unknown>;
   },
   draw(name: string) {
-    handle.drawing!.draw(scenes("light")[name]!);
+    handle.drawing!.draw({ ...scenes("light"), ...solids("light") }[name]!);
   },
   dispose() {
     handle.drawing!.dispose();

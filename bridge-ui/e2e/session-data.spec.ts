@@ -52,7 +52,7 @@ test("recorded arrays are drawn, and a session's picture is previewed", async ({
   const flat = await attention.screenshot();
   await attention.getByText("Surface", { exact: true }).click();
   await expect(attention.getByRole("button", { name: "Taller" })).toBeVisible();
-  await expect.poll(async () => (await attention.getByRole("group", { name: /surface; the arrow keys turn it/ }).screenshot()).length).toBeGreaterThan(0);
+  await expect.poll(async () => (await attention.getByRole("group", { name: /surface in 3-D; the arrow keys turn it/ }).screenshot()).length).toBeGreaterThan(0);
   await expect.poll(async () => (await attention.screenshot()).equals(flat)).toBe(false);
   await attention.getByRole("button", { name: "above" }).click();
   await attention.getByText("Flat", { exact: true }).click();

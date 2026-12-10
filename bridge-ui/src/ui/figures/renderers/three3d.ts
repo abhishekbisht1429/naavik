@@ -1,6 +1,6 @@
 /** The 3-D renderer, wrapping three.js: a scene's grid drawn as a surface,
  * its height and colour the value, on a floor whose edges carry the axes'
- * labels; the camera turned by dragging and moved nearer by the wheel, kept
+ * labels, or its dots as points in a box (a path through them if joined); the camera turned by dragging and moved nearer by the wheel, kept
  * across scenes; the cell under the pointer found by a ray from it. The only
  * file that knows three.js.
  *
@@ -10,12 +10,12 @@
 
 import {
   BufferAttribute, BufferGeometry, Color, DoubleSide, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, PerspectiveCamera,
-  Raycaster, Scene as World, Vector2, Vector3, WebGLRenderer,
+  Line, Points, PointsMaterial, Raycaster, Scene as World, Vector2, Vector3, WebGLRenderer,
 } from "three";
 
 import { webglDrawn } from "../../canvas";
 import { valueText } from "../../format";
-import type { Scene, SceneGrid } from "../scene";
+import type { Scene, SceneDots, SceneGrid } from "../scene";
 import type { Camera3D, Drawing3D, PointerAt, Renderer3D } from "./renderer";
 
 /** Where the camera starts. */
@@ -46,6 +46,15 @@ interface Layout {
   depth: number;
   height: number;
   at: (row: number, column: number, value: number) => Vector3;
+}
+
+/** The side of the floor of a box of points. */
+const BOX = 90;
+
+/** A value on an edge of a box of points (an axis spanning `span`), to a thousandth of the span. */
+function shortText(value: number, span: number): string {
+  const step = 10 ** (Math.floor(Math.log10(span || 1)) - 2);
+  return valueText(Number((Math.round(value / step) * step).toPrecision(3)) + 0);
 }
 
 function layoutOf(grid: SceneGrid, height: number): Layout {
@@ -142,6 +151,8 @@ function mount(element: HTMLElement): Drawing3D {
   let height = HEIGHT;
   let scene: Scene | null = null;
   let surface: Mesh | null = null;
+  /** The dots drawn, each knowing its part. */
+  let dotted: Points[] = [];
   let grid: SceneGrid | null = null;
   let layout: Layout | null = null;
   let placed: { point: Vector3; span: HTMLSpanElement }[] = [];
@@ -187,9 +198,9 @@ function mount(element: HTMLElement): Drawing3D {
   const build = () => {
     for (const child of [...world.children]) {
       world.remove(child);
-      if (child instanceof Mesh || child instanceof LineSegments) {
+      if (child instanceof Mesh || child instanceof Line || child instanceof Points) {
         child.geometry.dispose();
-        (child.material as MeshBasicMaterial | LineBasicMaterial).dispose();
+        (child.material as MeshBasicMaterial | LineBasicMaterial | PointsMaterial).dispose();
       }
     }
     labels.replaceChildren();
@@ -197,18 +208,9 @@ function mount(element: HTMLElement): Drawing3D {
     upright = null;
     surface = null;
     grid = scene?.parts.find((part): part is SceneGrid => part.kind === "grid") ?? null;
-    if (!scene || !grid) return;
+    dotted = [];
+    if (!scene) return;
     const { look, axes } = scene;
-    layout = layoutOf(grid, height);
-    const columns = labelled(grid.columns);
-    const rows = labelled(grid.rows);
-    surface = new Mesh(surfaceOf(grid, layout), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
-    world.add(surface);
-    if (grid.gaps || grid.rows === 1 || grid.columns === 1) {
-      world.add(new LineSegments(wireframeOf(grid, layout), new LineBasicMaterial({ color: new Color(look.surface), transparent: true, opacity: 0.6 })));
-    }
-    world.add(new LineSegments(frameOf(grid, layout, columns, rows), new LineBasicMaterial({ color: new Color(look.grid) })));
-
     const spanOf = (text: string, name: boolean) => {
       const span = document.createElement("span");
       span.textContent = text;
@@ -218,19 +220,70 @@ function mount(element: HTMLElement): Drawing3D {
       return span;
     };
     const label = (text: string, point: Vector3, name = false) => { placed.push({ point, span: spanOf(text, name) }); };
+    const stand = (values: number[], at: (value: number) => number, name: string, span: number) => {
+      const line = new LineSegments(new BufferGeometry().setAttribute("position", new BufferAttribute(new Float32Array([0, 0, 0, 0, layout!.height, 0]), 3)),
+        new LineBasicMaterial({ color: new Color(look.grid) }));
+      world.add(line);
+      upright = { line, labels: [
+        ...values.map((value) => ({ from: new Vector3(0, at(value), 0), span: spanOf(shortText(value, span), false) })),
+        { from: new Vector3(0, layout!.height + 10, 0), span: spanOf(name, true) },
+      ] };
+    };
+
+    const dots = scene.parts.filter((part): part is SceneDots => part.kind === "dots");
+    if (!grid && dots.length) {
+      // Points in a box: x across, y deep, z up, each spread over the box from its least to its greatest.
+      const all = dots.flatMap((part) => part.points);
+      const extent = (coordinate: number): [number, number] => {
+        const values = all.map((point) => point[coordinate] ?? 0);
+        return [Math.min(...values), Math.max(...values)];
+      };
+      const [xs, ys, zs] = [extent(0), extent(1), extent(2)];
+      const share = ([low, high]: [number, number], value: number) => high > low ? (value - low) / (high - low) : 0.5;
+      // The box: as wide and deep as a square surface's floor, as tall as a surface.
+      const [side, half, tall] = [BOX, BOX / 2, height];
+      layout = { width: side, depth: side, height: tall, at: () => new Vector3() };
+      const placedAt = (point: number[]) => new Vector3(share(xs, point[0]!) * side - half, share(zs, point[2] ?? 0) * tall, half - share(ys, point[1]!) * side);
+      for (const part of dots) {
+        const positions = new Float32Array(part.points.flatMap((point) => placedAt(point).toArray()));
+        const colours = new Float32Array(part.points.flatMap((_, index) => new Color(part.colours?.[index] ?? part.colour).toArray()));
+        const geometry = new BufferGeometry().setAttribute("position", new BufferAttribute(positions, 3)).setAttribute("color", new BufferAttribute(colours, 3));
+        const points = new Points(geometry, new PointsMaterial({ size: 3, vertexColors: true, sizeAttenuation: true }));
+        points.userData = { part: part.id };
+        world.add(points);
+        dotted.push(points);
+        if (part.joined && part.points.length > 1) {
+          world.add(new Line(new BufferGeometry().setAttribute("position", new BufferAttribute(positions.slice(), 3)),
+            new LineBasicMaterial({ color: new Color(part.colour), transparent: true, opacity: 0.5 })));
+        }
+      }
+      const floor = [[-half, 0, -half, half, 0, -half], [half, 0, -half, half, 0, half], [half, 0, half, -half, 0, half], [-half, 0, half, -half, 0, -half]].flat();
+      world.add(new LineSegments(new BufferGeometry().setAttribute("position", new BufferAttribute(new Float32Array(floor), 3)),
+        new LineBasicMaterial({ color: new Color(look.grid) })));
+      for (const value of xs) label(shortText(value, xs[1] - xs[0]), new Vector3(share(xs, value) * side - half, 0, half + 6));
+      for (const value of ys) label(shortText(value, ys[1] - ys[0]), new Vector3(half + 6, 0, half - share(ys, value) * side));
+      label(axes.x.name, new Vector3(0, 0, half + 14), true);
+      label(axes.y.name, new Vector3(half + 16, 0, 0), true);
+      stand([zs[0], (zs[0] + zs[1]) / 2, zs[1]], (value) => share(zs, value) * tall, axes.z?.name ?? "z", zs[1] - zs[0]);
+      return;
+    }
+    if (!grid) return;
+    layout = layoutOf(grid, height);
+    const columns = labelled(grid.columns);
+    const rows = labelled(grid.rows);
+    surface = new Mesh(surfaceOf(grid, layout), new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }));
+    world.add(surface);
+    if (grid.gaps || grid.rows === 1 || grid.columns === 1) {
+      world.add(new LineSegments(wireframeOf(grid, layout), new LineBasicMaterial({ color: new Color(look.surface), transparent: true, opacity: 0.6 })));
+    }
+    world.add(new LineSegments(frameOf(grid, layout, columns, rows), new LineBasicMaterial({ color: new Color(look.grid) })));
     const { width, depth } = layout;
     for (const column of columns) label(axes.x.labels?.[column] ?? String(column), layout.at(0, column, grid.low).setZ(depth / 2 + 6).setY(0));
     for (const row of rows) label(axes.y.labels?.[row] ?? String(row), layout.at(row, 0, grid.low).setX(width / 2 + 6).setY(0));
     label(axes.x.name, new Vector3(0, 0, depth / 2 + 16), true);
     label(axes.y.name, new Vector3(width / 2 + 18, 0, 0), true);
-    const line = new LineSegments(new BufferGeometry().setAttribute("position", new BufferAttribute(new Float32Array([0, 0, 0, 0, layout.height, 0]), 3)),
-      new LineBasicMaterial({ color: new Color(look.grid) }));
-    world.add(line);
-    const tall = layout.height;
-    upright = { line, labels: [
-      ...[grid.low, (grid.low + grid.high) / 2, grid.high].map((value) => ({ from: new Vector3(0, layout!.at(0, 0, value).y, 0), span: spanOf(valueText(value), false) })),
-      { from: new Vector3(0, tall + 10, 0), span: spanOf(grid.name, true) },
-    ] };
+    const grown = layout;
+    stand([grid.low, (grid.low + grid.high) / 2, grid.high], (value) => grown.at(0, 0, value).y, grid.name, grid.high - grid.low);
   };
 
   /** The camera put where a command says: drawn, kept, reported as not the reader's. */
@@ -268,8 +321,13 @@ function mount(element: HTMLElement): Drawing3D {
       }
       const box = canvas.getBoundingClientRect();
       const [left, top] = [pointer.clientX - box.left, pointer.clientY - box.top];
-      if (!surface || !grid) return pointed({ left, top });
       ray.setFromCamera(new Vector2(left / box.width * 2 - 1, 1 - top / box.height * 2), eye);
+      if (dotted.length) {
+        ray.params.Points = { threshold: 1.5 };
+        const near = ray.intersectObjects(dotted)[0];
+        return pointed(near?.index === undefined ? { left, top } : { left, top, part: near.object.userData.part as string, index: near.index });
+      }
+      if (!surface || !grid) return pointed({ left, top });
       const hit = ray.intersectObject(surface)[0];
       if (!hit?.face) return pointed({ left, top });
       const positions = surface.geometry.getAttribute("position");
