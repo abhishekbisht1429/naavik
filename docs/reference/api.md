@@ -156,7 +156,29 @@ that event store (a session on another host), its files through `read_file`.
 `Across` go to JSON and back (`as_json`, `from_json`). What cannot be
 presented raises `PresentationError`; launches that ran elsewhere without a
 copy here, `NotFetched` (`missing`: `MissingLaunch`es). The operators the
-presentations are computed with are in `naavik.presentation.field`.
+presentations are computed with are in `naavik.presentation.field`: where
+a field's entries are, and how they are restricted, pushed forward, merged,
+gathered and lifted. What a summary is, and the arithmetic on recorded
+values, is `naavik.summaries`'.
+
+`naavik.summaries` is the summary of recorded values and the operators on
+it. `PARTS` names what a summary keeps (`count`, `weight`, the moments
+`reference` / `total` / `squares`, `nonfinite`, `missing_weight`, `low` and
+`high` with their iterations, the `first_*` and `last_*` value by stamp).
+`SummaryOperators` is the interface: `of_values(iteration, value, *,
+attempt, position, wall_time, weight)` (a summary per value; a weight that
+is not a positive finite number is missing: the value is left out of the
+moments and counted), `of_runs(iteration, value, starts, ..., reference)`
+(a summary per run of consecutive values), `merged(summaries, group,
+groups)`, `taken`, `joined`, `about(summaries, reference)`, `parts` /
+`of_parts` (a summary as plain arrays, to store or send), the readouts
+`mean` and `sample_deviation` (NaN where undefined), `groups_of(columns,
+entries)`, `check` and `size`. `summary_operators(name)` gives an
+implementation by name (`SUMMARY_OPERATORS`: `numpy`); the caller says
+which, and `naavik.presentation` says it in one place
+(`presentation.computing.OPERATORS`). Merging is associative and
+commutative, so values may be summarised where they are made and merged
+anywhere later with the same result.
 
 `naavik.data_files` is how a recorded tensor or table is laid out in a file,
 both ways: a `DataFileFormat` (`name`, `kind`, `extension`) has

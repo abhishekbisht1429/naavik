@@ -30,83 +30,65 @@ The operators, each giving a field:
 `restrict`, `push_forward` and `merge` commute with merging (pushing a
 merged field forward is merging the two pushed forward); `lift` does not,
 which is why an expression says where it lifts.
+
+A field says where its entries are; what a summary is and how summaries are
+made, merged and read is the summary operators' (`naavik.summaries`), and
+every function here asks them (`computing.operators`: the ones the
+presentation computes with). So this module does no arithmetic on recorded
+values, and holds for any implementation of the operators.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
-#: The summaries of a field's entries, one row each.
-SUMMARY = np.dtype([
-    ("count", np.int64), ("reference", np.float64), ("total", np.float64), ("squares", np.float64),
-    ("nonfinite", np.int64),
-    ("low", np.float64), ("low_iteration", np.int64),
-    ("high", np.float64), ("high_iteration", np.int64),
-    ("first_iteration", np.int64), ("first_attempt", np.int64), ("first_position", np.int64),
-    ("first_value", np.float64), ("first_wall_time", np.float64),
-    ("last_iteration", np.int64), ("last_attempt", np.int64), ("last_position", np.int64),
-    ("last_value", np.float64), ("last_wall_time", np.float64),
-])
-
-#: `low_iteration` / `high_iteration` of a summary without a finite value.
-NO_ITERATION = int(np.iinfo(np.int64).max)
+from naavik.presentation.computing import operators
+from naavik.summaries import NO_ITERATION
 
 
 @dataclass(frozen=True)
 class Field:
-    """Entries at coordinates: `coordinates[axis][entry]` and `summaries[entry]`.
-    No two entries share all their coordinates, and every entry summarises at
-    least one value."""
+    """Entries at coordinates: `coordinates[axis][entry]` and the summary of
+    each entry (`summaries`: the operators' own, one per entry). No two
+    entries share all their coordinates, and every entry summarises at least
+    one value."""
 
     coordinates: Mapping[str, np.ndarray]
-    summaries: np.ndarray
+    summaries: Any
 
     def __post_init__(self) -> None:
-        if self.summaries.dtype != SUMMARY:
-            raise TypeError(f"a field's summaries have dtype SUMMARY; got {self.summaries.dtype}")
+        operators().check(self.summaries)
+        entries = operators().size(self.summaries)
         for axis, column in self.coordinates.items():
-            if len(column) != len(self.summaries):
-                raise ValueError(f"axis {axis!r} has {len(column)} coordinates for {len(self.summaries)} entries")
+            if len(column) != entries:
+                raise ValueError(f"axis {axis!r} has {len(column)} coordinates for {entries} entries")
 
     def __len__(self) -> int:
-        return len(self.summaries)
+        return operators().size(self.summaries)
 
     @property
     def axes(self) -> tuple[str, ...]:
         return tuple(self.coordinates)
 
 
-def summaries_of_values(iteration, value, *, attempt=None, position=None, wall_time=None) -> np.ndarray:
+def summaries_of_values(iteration, value, *, attempt=None, position=None, wall_time=None, weight=None):
     """One summary per recorded value: `value[entry]` recorded at
-    `iteration[entry]` (attempt 1, position 0 and no wall time unless given)."""
-    value = np.asarray(value, dtype=np.float64)
-    iteration = np.asarray(iteration, dtype=np.int64)
-    attempt = np.ones(len(value), np.int64) if attempt is None else np.asarray(attempt, dtype=np.int64)
-    position = np.zeros(len(value), np.int64) if position is None else np.asarray(position, dtype=np.int64)
-    wall_time = np.full(len(value), np.nan) if wall_time is None else np.asarray(wall_time, dtype=np.float64)
-    finite = np.isfinite(value)
-    summaries = np.zeros(len(value), SUMMARY)
-    summaries["count"] = finite
-    summaries["reference"] = np.where(finite, value, 0.0)      # about itself: total and squares are 0
-    summaries["nonfinite"] = ~finite
-    summaries["low"] = np.where(finite, value, np.inf)
-    summaries["high"] = np.where(finite, value, -np.inf)
-    summaries["low_iteration"] = summaries["high_iteration"] = np.where(finite, iteration, NO_ITERATION)
-    for end in ("first", "last"):
-        summaries[f"{end}_iteration"], summaries[f"{end}_attempt"] = iteration, attempt
-        summaries[f"{end}_position"], summaries[f"{end}_value"] = position, value
-        summaries[f"{end}_wall_time"] = wall_time
-    return summaries
+    `iteration[entry]` (attempt 1, position 0, no wall time and weight 1
+    unless given)."""
+    return operators().of_values(iteration, value, attempt=attempt, position=position, wall_time=wall_time,
+                                 weight=weight)
 
 
 def field_of_values(coordinates: Mapping[str, object], iteration, value, *, attempt=None, position=None,
-                    wall_time=None) -> Field:
+                    wall_time=None, weight=None) -> Field:
     """The field of single recorded values at `coordinates`; values at the
     same coordinates are merged."""
-    summaries = summaries_of_values(iteration, value, attempt=attempt, position=position, wall_time=wall_time)
+    summaries = summaries_of_values(iteration, value, attempt=attempt, position=position, wall_time=wall_time,
+                                    weight=weight)
     columns = {axis: np.asarray(column) for axis, column in coordinates.items()}
     return push_forward(Field(columns, summaries), columns)
 
@@ -114,7 +96,8 @@ def field_of_values(coordinates: Mapping[str, object], iteration, value, *, atte
 def restrict(field: Field, keep) -> Field:
     """The entries `keep` (a mask, one flag per entry) selects."""
     keep = np.asarray(keep, dtype=bool)
-    return Field({axis: column[keep] for axis, column in field.coordinates.items()}, field.summaries[keep])
+    return Field({axis: column[keep] for axis, column in field.coordinates.items()},
+                 operators().taken(field.summaries, keep))
 
 
 def push_forward(field: Field, coordinates: Mapping[str, object]) -> Field:
@@ -125,9 +108,9 @@ def push_forward(field: Field, coordinates: Mapping[str, object]) -> Field:
     for axis, column in columns.items():
         if len(column) != len(field):
             raise ValueError(f"axis {axis!r} has {len(column)} coordinates for {len(field)} entries")
-    group, representative = _groups(list(columns.values()), len(field))
+    group, representative = operators().groups_of(list(columns.values()), len(field))
     return Field({axis: column[representative] for axis, column in columns.items()},
-                 _merged(field.summaries, group, len(representative)))
+                 operators().merged(field.summaries, group, len(representative)))
 
 
 def merge(field: Field, other: Field) -> Field:
@@ -135,7 +118,17 @@ def merge(field: Field, other: Field) -> Field:
     if set(field.axes) != set(other.axes):
         raise ValueError(f"fields over different axes cannot be merged: {field.axes} and {other.axes}")
     columns = {axis: np.concatenate([field.coordinates[axis], other.coordinates[axis]]) for axis in field.axes}
-    return push_forward(Field(columns, np.concatenate([field.summaries, other.summaries])), columns)
+    return push_forward(Field(columns, operators().joined([field.summaries, other.summaries])), columns)
+
+
+def gather(field: Field, sources, coordinates: Mapping[str, object]) -> Field:
+    """A pull-back: an entry at each of `coordinates[axis][n]` holding the
+    summary of `field`'s entry `sources[n]`. Unlike a restriction it may use
+    one entry at several coordinates, so it is for fields of single values
+    (a later merge would count an entry once per use)."""
+    sources = np.asarray(sources, dtype=np.int64)
+    columns = {axis: np.asarray(column) for axis, column in coordinates.items()}
+    return Field(columns, operators().taken(field.summaries, sources))
 
 
 def lift(field: Field, statistic, *, defined=None) -> Field:
@@ -144,96 +137,36 @@ def lift(field: Field, statistic, *, defined=None) -> Field:
     `defined` is false are left out (a mean of no finite value)."""
     statistic = np.asarray(statistic, dtype=np.float64)
     keep = np.ones(len(field), bool) if defined is None else np.asarray(defined, dtype=bool)
-    last = field.summaries[keep]
+    last = operators().parts(operators().taken(field.summaries, keep))
     summaries = summaries_of_values(last["last_iteration"], statistic[keep], attempt=last["last_attempt"],
                                     position=last["last_position"], wall_time=last["last_wall_time"])
     return Field({axis: column[keep] for axis, column in field.coordinates.items()}, summaries)
 
 
+def joined(several):
+    """The summaries of each of `several`, one after the other (none: no summaries)."""
+    return operators().joined(list(several))
+
+
 # -- readouts: partial, NaN where a summary does not define them ----------------------------
 
 
-def mean(summaries: np.ndarray) -> np.ndarray:
-    """The mean of each summary's finite values; NaN without one."""
-    count = summaries["count"]
-    with np.errstate(invalid="ignore", divide="ignore"):
-        return np.where(count > 0, summaries["reference"] + summaries["total"] / count, np.nan)
+def parts(summaries) -> Mapping[str, np.ndarray]:
+    """Every part of the summaries (`naavik.summaries.PARTS`) as an array."""
+    return operators().parts(summaries)
 
 
-def sample_deviation(summaries: np.ndarray) -> np.ndarray:
-    """The sample standard deviation (n − 1) of each summary's finite
+def mean(summaries) -> np.ndarray:
+    """The mean of each summary's counted values; NaN without one."""
+    return operators().mean(summaries)
+
+
+def sample_deviation(summaries) -> np.ndarray:
+    """The sample standard deviation (n − 1) of each summary's counted
     values; NaN with fewer than two."""
-    count = summaries["count"].astype(np.float64)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        spread = np.maximum(summaries["squares"] - summaries["total"] ** 2 / count, 0.0) / (count - 1)
-        return np.where(count > 1, np.sqrt(spread), np.nan)
+    return operators().sample_deviation(summaries)
 
 
-# -- merging ---------------------------------------------------------------------------------
-
-
-def _groups(columns: list[np.ndarray], entries: int) -> tuple[np.ndarray, np.ndarray]:
-    """Which group each entry falls in (entries with equal coordinates share
-    one; groups numbered in coordinate order) and one entry of each group."""
-    codes = np.zeros(entries, np.int64)
-    for column in columns:
-        _, inverse = np.unique(column, return_inverse=True)
-        inverse = inverse.reshape(-1)
-        _, codes = np.unique(codes * (int(inverse.max(initial=0)) + 1) + inverse, return_inverse=True)
-        codes = codes.reshape(-1)
-    _, representative = np.unique(codes, return_index=True)
-    return codes, representative
-
-
-def _value_order(value: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Keys ordering values as NaN < −inf < numbers < +inf (used only to
-    break a tie between equal stamps)."""
-    rank = np.where(np.isnan(value), 0, np.where(np.isneginf(value), 1, np.where(np.isposinf(value), 3, 2)))
-    return rank, np.where(rank == 2, value, 0.0)
-
-
-def _merged(summaries: np.ndarray, group: np.ndarray, groups: int) -> np.ndarray:
-    """The merge of the summaries of each group."""
-    merged = np.zeros(groups, SUMMARY)
-    if groups == 0:
-        return merged
-    count = summaries["count"].astype(np.float64)
-
-    # Moments, about the reference of the group's first entry that has a finite value.
-    holds = np.flatnonzero(summaries["count"] > 0)
-    first_holding = np.full(groups, len(summaries), np.int64)
-    np.minimum.at(first_holding, group[holds], holds)
-    reference = np.zeros(groups)
-    found = first_holding < len(summaries)
-    reference[found] = summaries["reference"][first_holding[found]]
-    moved = summaries["reference"] - reference[group]
-    merged["count"] = np.bincount(group, count, groups)
-    merged["reference"] = reference
-    merged["total"] = np.bincount(group, summaries["total"] + count * moved, groups)
-    merged["squares"] = np.bincount(group, summaries["squares"] + 2 * moved * summaries["total"]
-                                    + count * moved * moved, groups)
-    merged["nonfinite"] = np.bincount(group, summaries["nonfinite"], groups)
-
-    def chosen(keys: tuple, last: bool) -> np.ndarray:
-        """The entry of each group that is first (or last) by `keys`."""
-        order = np.lexsort(keys + (group,))
-        edge = np.searchsorted(group[order], np.arange(groups), "right" if last else "left")
-        return order[edge - 1 if last else edge]
-
-    lowest = chosen((summaries["low_iteration"], summaries["low"]), last=False)
-    merged["low"], merged["low_iteration"] = summaries["low"][lowest], summaries["low_iteration"][lowest]
-    highest = chosen((summaries["high_iteration"], -summaries["high"]), last=False)
-    merged["high"], merged["high_iteration"] = summaries["high"][highest], summaries["high_iteration"][highest]
-
-    for end, last in (("first", False), ("last", True)):
-        rank, number = _value_order(summaries[f"{end}_value"])
-        tie = (number, rank) if last else (-number, -rank)        # equal stamps: the larger value
-        pick = chosen(tie + (summaries[f"{end}_position"], summaries[f"{end}_attempt"],
-                             summaries[f"{end}_iteration"]), last=last)
-        for part in ("iteration", "attempt", "position", "value", "wall_time"):
-            merged[f"{end}_{part}"] = summaries[f"{end}_{part}"][pick]
-    return merged
-
-
-__all__ = ["Field", "NO_ITERATION", "SUMMARY", "field_of_values", "lift", "mean", "merge", "push_forward",
+__all__ = ["Field", "NO_ITERATION", "field_of_values", "gather", "joined", "lift", "mean", "merge", "parts",
+           "push_forward",
            "restrict", "sample_deviation", "summaries_of_values"]

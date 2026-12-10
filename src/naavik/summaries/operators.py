@@ -1,0 +1,132 @@
+"""The operators on summaries, as an interface.
+
+Everything that computes with recorded values -- making their summaries,
+merging summaries, reading a statistic out of them -- is one of these
+operators, and nothing else in the package does arithmetic on recorded
+values. So an implementation can be exchanged for another (`numpy`, `torch`)
+without the code written against the interface changing, and one set of
+laws (`tests/summaries`) holds every implementation to the same results.
+
+What crosses the interface: recorded values, iterations and group numbers
+come in as arrays (numpy's, the form records are read in); statistics come
+out as arrays of numbers, NaN where a summary does not define one. The
+summaries themselves are the implementation's own: whoever holds them asks
+the operators that made them for anything of them (`parts` gives them as
+plain arrays, by `layout.PARTS`, to store or to send).
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
+from typing import Any, ClassVar
+
+import numpy as np
+
+
+class SummaryOperators(ABC):
+    """Makes, merges and reads summaries (`naavik.summaries.layout`). The
+    summaries it gives are rows: `size` of them, one per value, run or group."""
+
+    #: Its name, as `summary_operators` takes it.
+    name: ClassVar[str]
+
+    # -- making ------------------------------------------------------------------------------
+
+    @abstractmethod
+    def of_values(self, iteration, value, *, attempt=None, position=None, wall_time=None, weight=None) -> Any:
+        """One summary per recorded value: `value[entry]` recorded at
+        `iteration[entry]` (attempt 1, position 0 and no wall time unless
+        given). `weight[entry]` is how much the value counts (None: 1 each);
+        a weight that is not a positive finite number is a *missing* weight:
+        the value is left out of the moments and counted as such."""
+
+    @abstractmethod
+    def of_runs(self, iteration, value, starts, *, attempt=None, position=None, wall_time=None, weight=None,
+                reference: float = 0.0) -> Any:
+        """One summary per run of consecutive values: run r is the entries
+        from `starts[r]` up to `starts[r + 1]` (the last: to the end), the
+        entries being in stamp order. The same summaries as `of_values`
+        merged run by run, with their moments about `reference`."""
+
+    @abstractmethod
+    def of_parts(self, parts: Mapping[str, Any]) -> Any:
+        """The summaries whose parts (`layout.PARTS`, one array each) are `parts`."""
+
+    # -- structure ---------------------------------------------------------------------------
+
+    @abstractmethod
+    def check(self, summaries: Any) -> None:
+        """Raise TypeError, saying what was given, unless `summaries` are
+        summaries of this implementation's."""
+
+    @abstractmethod
+    def size(self, summaries: Any) -> int:
+        """How many summaries there are."""
+
+    @abstractmethod
+    def taken(self, summaries: Any, entries) -> Any:
+        """The summaries `entries` (indices, or a flag per summary) selects, in that order."""
+
+    @abstractmethod
+    def joined(self, several: Sequence[Any]) -> Any:
+        """The summaries of each of `several`, one after the other."""
+
+    @abstractmethod
+    def merged(self, summaries: Any, group, groups: int) -> Any:
+        """`groups` summaries: the merge of those whose `group[entry]` is each
+        group's number. A group no entry names is a summary of nothing."""
+
+    @abstractmethod
+    def about(self, summaries: Any, reference: float) -> Any:
+        """The same summaries with their moments about `reference`."""
+
+    # -- reading -----------------------------------------------------------------------------
+
+    @abstractmethod
+    def parts(self, summaries: Any) -> Mapping[str, np.ndarray]:
+        """Every part of the summaries (`layout.PARTS`) as an array."""
+
+    @abstractmethod
+    def mean(self, summaries: Any) -> np.ndarray:
+        """The (weighted) mean of each summary's counted values; NaN without one."""
+
+    @abstractmethod
+    def sample_deviation(self, summaries: Any) -> np.ndarray:
+        """The sample standard deviation of each summary's counted values
+        (n − 1; with weights, their weighted spread scaled the same way);
+        NaN with fewer than two."""
+
+    # -- grouping (the same for every implementation: it is about coordinates, not values) -----
+
+    def groups_of(self, columns: Sequence[np.ndarray], entries: int) -> tuple[np.ndarray, np.ndarray]:
+        """Which group each of `entries` entries falls in -- entries equal in
+        every column share one; groups are numbered in the order of their
+        columns' values, the first column counting most -- and one entry of
+        each group."""
+        codes = np.zeros(entries, np.int64)
+        for column in columns:
+            _, inverse = np.unique(column, return_inverse=True)
+            inverse = inverse.reshape(-1)
+            _, codes = np.unique(codes * (int(inverse.max(initial=0)) + 1) + inverse, return_inverse=True)
+            codes = codes.reshape(-1)
+        _, representative = np.unique(codes, return_index=True)
+        return codes, representative
+
+
+#: The implementations there are, by name.
+SUMMARY_OPERATORS: tuple[str, ...] = ("numpy",)
+
+
+def summary_operators(name: str) -> SummaryOperators:
+    """The operators implemented with `name` (one of `SUMMARY_OPERATORS`).
+    The caller says which: an implementation is never picked for it."""
+    if name == "numpy":
+        from naavik.summaries.numpy_operators import NumpyOperators
+
+        return NumpyOperators()
+    raise ValueError(f"{name!r} is not an implementation of the summary operators; "
+                     f"there are: {', '.join(SUMMARY_OPERATORS)}")
+
+
+__all__ = ["SUMMARY_OPERATORS", "SummaryOperators", "summary_operators"]

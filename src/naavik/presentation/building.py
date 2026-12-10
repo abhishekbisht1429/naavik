@@ -134,14 +134,15 @@ def across(selection: Selection, quantity: str, x: str, *, field: str = "last", 
     merged = fields.field_of_values({"line": np.array(line, np.int64), "x": np.array(at, np.float64)},
                                     np.ones(len(values), np.int64), values)
     mean, deviation = fields.mean(merged.summaries), fields.sample_deviation(merged.summaries)
+    said = fields.parts(merged.summaries)
     lines = []
     for index, name in enumerate(names):
         of = np.flatnonzero(merged.coordinates["line"] == index)
         lines.append(AcrossLine(name or quantity, settings[index], tuple(
-            AcrossPoint(x=float(merged.coordinates["x"][entry]), sessions=int(merged.summaries["count"][entry]),
+            AcrossPoint(x=float(merged.coordinates["x"][entry]), sessions=int(said["count"][entry]),
                         mean=float(mean[entry]),
-                        deviation=float(deviation[entry]) if merged.summaries["count"][entry] > 1 else None,
-                        low=float(merged.summaries["low"][entry]), high=float(merged.summaries["high"][entry]))
+                        deviation=float(deviation[entry]) if said["count"][entry] > 1 else None,
+                        low=float(said["low"][entry]), high=float(said["high"][entry]))
             for entry in of)))
     return Across(quantity=quantity, field=field, x=x, lines=tuple(lines), notes=tuple(notes))
 
@@ -187,8 +188,9 @@ def _presented(sessions: list[RecordedSession], quantity: str, iterations: Itera
     if not buckets:
         notes.append(f"{quantity} is written by no session")
     for session in sessions:
-        starts, summaries = buckets.get(session.session_id, (np.empty(0, np.int64), np.empty(0, fields.SUMMARY)))
-        values, nonfinite = int(summaries["count"].sum()), int(summaries["nonfinite"].sum())
+        starts, summaries = buckets.get(session.session_id, (np.empty(0, np.int64), fields.joined([])))
+        said = fields.parts(summaries)
+        values, nonfinite = int(said["count"].sum()), int(said["nonfinite"].sum())
         reached = changed.get(session.session_id, np.empty(0, np.int64)) if continues else None
         keep = np.ones(len(starts), bool) if reached is None else np.isin(starts, reached)
         if reached is None or len(reached):
@@ -257,11 +259,12 @@ def _finite(value) -> float | None:
     return float(value) if math.isfinite(value) else None
 
 
-def _line_buckets(starts: np.ndarray, summaries: np.ndarray, keep: np.ndarray) -> tuple[LineBucket, ...]:
-    mean = fields.mean(summaries)
+def _line_buckets(starts: np.ndarray, summaries, keep: np.ndarray) -> tuple[LineBucket, ...]:
+    mean, said = fields.mean(summaries), fields.parts(summaries)
     made = []
     for index in np.flatnonzero(keep):
-        summary, holds = summaries[index], summaries[index]["count"] > 0
+        summary = {name: part[index] for name, part in said.items()}
+        holds = summary["count"] > 0
         made.append(LineBucket(
             start=int(starts[index]), count=int(summary["count"]), nonfinite=int(summary["nonfinite"]),
             mean=float(mean[index]) if holds else None,
@@ -288,8 +291,8 @@ def _bands(sessions: list[RecordedSession], buckets: dict, changed: dict | None)
             {"group": np.concatenate([np.full(len(starts), group) for group, _, starts, _ in of_group]),
              "member": np.concatenate([np.full(len(starts), member) for _, member, starts, _ in of_group]),
              "start": np.concatenate([starts for _, _, starts, _ in of_group])},
-            np.concatenate([summaries for _, _, _, summaries in of_group]))
-        holding = fields.restrict(every, every.summaries["count"] > 0)
+            fields.joined([summaries for _, _, _, summaries in of_group]))
+        holding = fields.restrict(every, fields.parts(every.summaries)["count"] > 0)
         onto = {"group": holding.coordinates["group"], "start": holding.coordinates["start"]}
         across = fields.push_forward(fields.lift(holding, fields.mean(holding.summaries)), onto)
         pooled = fields.push_forward(holding, onto)
@@ -309,13 +312,14 @@ def _bands(sessions: list[RecordedSession], buckets: dict, changed: dict | None)
             if reached is not None:
                 of &= np.isin(across.coordinates["start"], reached)
             mean, deviation = fields.mean(across.summaries), fields.sample_deviation(across.summaries)
+            of_means, of_all = fields.parts(across.summaries), fields.parts(pooled.summaries)
             for at in np.flatnonzero(of):
-                seeds = int(across.summaries["count"][at])
+                seeds = int(of_means["count"][at])
                 made.append(BandBucket(
                     start=int(across.coordinates["start"][at]), seeds=seeds, missing=members[group] - seeds,
                     mean=float(mean[at]), deviation=float(deviation[at]) if seeds > 1 else None,
-                    lowest_mean=float(across.summaries["low"][at]), highest_mean=float(across.summaries["high"][at]),
-                    low=float(pooled.summaries["low"][at]), high=float(pooled.summaries["high"][at])))
+                    lowest_mean=float(of_means["low"][at]), highest_mean=float(of_means["high"][at]),
+                    low=float(of_all["low"][at]), high=float(of_all["high"][at])))
         bands.append(Band(group, members[group], tuple(made), _emptied(reached, holding_starts)))
     return tuple(bands)
 

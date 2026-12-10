@@ -21,6 +21,7 @@ from dataclasses import replace
 import numpy as np
 
 from naavik.data_files import data_file_format
+from naavik.presentation.computing import operators
 from naavik.presentation.presentations import (VIEWS, Budget, ComparedTable, Difference, PresentationError,
                                                RecordedSession, RecordedValue, ValueCells, ValueHistogram,
                                                ValueImage, ValueLine, ValuesCompared, ValueTable)
@@ -237,7 +238,8 @@ def _line(name: str, values: np.ndarray, budget: Budget) -> tuple[ValueLine, tup
     series = Series()
     order = np.arange(1, count + 1)
     series.record(order, np.ones(count, np.int64), order, values, np.zeros(count))
-    _, buckets = series.buckets(width)
+    _, summaries = series.buckets(width)
+    buckets = operators().parts(summaries)
     kept = np.unique(np.concatenate([buckets["first_iteration"], buckets["last_iteration"],
                                      buckets["low_iteration"][buckets["count"] > 0],
                                      buckets["high_iteration"][buckets["count"] > 0]])) - 1

@@ -1,0 +1,233 @@
+"""The laws every implementation of the summary operators keeps (`naavik.summaries`): each is held
+against a plain reading of the definition, and against the others, on random recorded values.
+
+Values are multiples of 1/64 and weights small whole numbers, so sums are exact; statistics that
+divide are compared to within rounding."""
+
+from __future__ import annotations
+
+import math
+import random
+import statistics
+
+import numpy as np
+import pytest
+
+from naavik.summaries import NO_ITERATION, PARTS, SUMMARY_OPERATORS, SummaryOperators, summary_operators
+
+EXACT = [name for name, _ in PARTS if name not in ("reference", "total", "squares", "first_wall_time", "last_wall_time")]
+
+
+@pytest.fixture(params=SUMMARY_OPERATORS)
+def operators(request) -> SummaryOperators:
+    return summary_operators(request.param)
+
+
+def order_of(value: float) -> tuple:
+    """NaN < -inf < numbers < +inf: what breaks a tie between equal stamps."""
+    if math.isnan(value):
+        return (0, 0.0)
+    if math.isinf(value):
+        return (1, 0.0) if value < 0 else (3, 0.0)
+    return (2, value)
+
+
+def defined(records) -> dict:
+    """A summary of `records` -- (iteration, attempt, position, value, weight or None for a missing one)
+    -- read straight off the definition."""
+    finite = [r for r in records if math.isfinite(r[3])]
+    counted = [r for r in finite if r[4] is not None]
+    weight = sum(r[4] for r in counted)
+    mean = sum(r[4] * r[3] for r in counted) / weight if counted else math.nan
+    low = min((r[3] for r in finite), default=math.inf)
+    high = max((r[3] for r in finite), default=-math.inf)
+    first = min(records, key=lambda r: (r[0], r[1], r[2], tuple(-x for x in order_of(r[3]))))
+    last = max(records, key=lambda r: (r[0], r[1], r[2], order_of(r[3])))
+    spread = math.nan
+    if len(counted) > 1:
+        between = sum(r[4] * (r[3] - mean) ** 2 for r in counted)
+        spread = math.sqrt(between / (weight * (len(counted) - 1) / len(counted)))
+    return {
+        "count": len(counted), "weight": float(weight), "nonfinite": len(records) - len(finite),
+        "missing_weight": len(finite) - len(counted), "low": low, "high": high,
+        "low_iteration": min((r[0] for r in finite if r[3] == low), default=NO_ITERATION),
+        "high_iteration": min((r[0] for r in finite if r[3] == high), default=NO_ITERATION),
+        "first_iteration": first[0], "first_attempt": first[1], "first_position": first[2], "first_value": first[3],
+        "last_iteration": last[0], "last_attempt": last[1], "last_position": last[2], "last_value": last[3],
+        "mean": mean, "sample_deviation": spread,
+    }
+
+
+def read(operators: SummaryOperators, summaries) -> list[dict]:
+    """Each summary as what it says: its exact parts and its statistics."""
+    parts = operators.parts(summaries)
+    mean, deviation = operators.mean(summaries), operators.sample_deviation(summaries)
+    return [{**{name: parts[name][entry].item() for name in EXACT}, "mean": float(mean[entry]),
+             "sample_deviation": float(deviation[entry])} for entry in range(operators.size(summaries))]
+
+
+def same(a: dict, b: dict) -> bool:
+    def equal(x, y):
+        if isinstance(x, float) and isinstance(y, float) and (math.isnan(x) or math.isnan(y)):
+            return math.isnan(x) and math.isnan(y)
+        return x == y
+    return (a.keys() == b.keys() and all(equal(a[name], b[name]) for name in a if name not in ("mean", "sample_deviation"))
+            and all(math.isclose(a[name], b[name], rel_tol=1e-9, abs_tol=1e-9) or equal(a[name], b[name])
+                    for name in ("mean", "sample_deviation")))
+
+
+def random_records(rng: random.Random, count: int, weighted: bool) -> list[tuple]:
+    records = []
+    for position in range(count):
+        value = rng.choice([math.nan, math.inf, -math.inf]) if rng.random() < 0.08 else rng.randrange(-640, 640) / 64
+        weight = 1 if not weighted else None if rng.random() < 0.1 else rng.choice([1, 2, 4, 8])
+        records.append((rng.randrange(1, 12), rng.choice([1, 1, 2]), position, value, weight))
+    return records
+
+
+def made(operators: SummaryOperators, records, weighted: bool):
+    """`records` as single-value summaries."""
+    columns = list(zip(*records)) if records else [(), (), (), (), ()]
+    weight = None if not weighted else [math.nan if w is None else w for w in columns[4]]
+    return operators.of_values(columns[0], columns[3], attempt=columns[1], position=columns[2], weight=weight)
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_merging_single_values_gives_the_summary_the_definition_gives(operators, weighted):
+    rng = random.Random(3)
+    for _ in range(60):
+        records = random_records(rng, rng.randrange(1, 40), weighted)
+        groups = rng.randrange(1, 6)
+        group = [rng.randrange(groups) for _ in records]
+        merged = read(operators, operators.merged(made(operators, records, weighted), np.array(group), groups))
+        for number in range(groups):
+            members = [record for record, of in zip(records, group) if of == number]
+            if members:
+                assert same(merged[number], defined(members)), (number, members)
+            else:                                       # a group no entry names: a summary of nothing
+                assert (merged[number]["count"], merged[number]["nonfinite"], merged[number]["missing_weight"]) == (0, 0, 0)
+                assert math.isnan(merged[number]["mean"]) and merged[number]["low"] == math.inf
+
+
+def test_merging_in_steps_is_merging_at_once_and_a_summary_of_nothing_changes_nothing(operators):
+    rng = random.Random(5)
+    for _ in range(60):
+        records = random_records(rng, rng.randrange(2, 40), weighted=True)
+        fine = [rng.randrange(6) for _ in records]
+        coarse = [rng.randrange(3) for _ in range(6)]                       # where each fine group goes
+        single = made(operators, records, True)
+        in_steps = operators.merged(operators.merged(single, np.array(fine), 6), np.array(coarse), 3)
+        at_once = operators.merged(single, np.array([coarse[of] for of in fine]), 3)
+        assert all(same(a, b) for a, b in zip(read(operators, in_steps), read(operators, at_once)))
+        # In any order, and in two halves joined.
+        order = list(range(len(records)))
+        rng.shuffle(order)
+        shuffled = operators.merged(operators.taken(single, np.array(order)), np.array([coarse[fine[i]] for i in order]), 3)
+        assert all(same(a, b) for a, b in zip(read(operators, shuffled), read(operators, at_once)))
+        half = len(records) // 2
+        halves = operators.joined([operators.merged(operators.taken(single, np.arange(half)), np.array(fine[:half]), 6),
+                                   operators.merged(operators.taken(single, np.arange(half, len(records))), np.array(fine[half:]), 6)])
+        joined = operators.merged(halves, np.array([coarse[of] for of in range(6)] * 2), 3)
+        assert all(same(a, b) for a, b in zip(read(operators, joined), read(operators, at_once)))
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_runs_of_consecutive_values_are_those_values_merged_run_by_run(operators, weighted):
+    rng = random.Random(7)
+    for _ in range(60):
+        records = sorted(random_records(rng, rng.randrange(1, 40), weighted), key=lambda r: (r[0], r[1], r[2]))
+        starts = sorted({0, *rng.sample(range(len(records)), k=min(len(records), rng.randrange(1, 5)))})
+        run = np.repeat(np.arange(len(starts)), np.diff([*starts, len(records)]))
+        columns = list(zip(*records))
+        weight = None if not weighted else [math.nan if w is None else w for w in columns[4]]
+        by_runs = operators.of_runs(columns[0], columns[3], starts, attempt=columns[1], position=columns[2],
+                                    weight=weight, reference=rng.randrange(-64, 64) / 8)
+        merged = operators.merged(made(operators, records, weighted), run, len(starts))
+        assert all(same(a, b) for a, b in zip(read(operators, by_runs), read(operators, merged)))
+    assert operators.size(operators.of_runs([], [], [])) == 0
+
+
+def test_what_a_summary_says_does_not_depend_on_what_its_moments_are_taken_about(operators):
+    rng = random.Random(11)
+    records = random_records(rng, 30, weighted=True)
+    merged = operators.merged(made(operators, records, True), np.array([i % 4 for i in range(30)]), 4)
+    moved = operators.about(merged, 123.5)
+    assert all(same(a, b) for a, b in zip(read(operators, moved), read(operators, merged)))
+    assert set(operators.parts(moved)["reference"].tolist()) == {123.5}
+    # Summaries taken about different values are brought to one before they are added: {100} and {200}
+    # are each "one value, nothing about its own reference", and together are not that.
+    two = operators.merged(operators.of_values([1, 1], [100.0, 200.0]), np.array([0, 0]), 1)
+    assert float(operators.mean(two)[0]) == 150.0
+    assert math.isclose(float(operators.sample_deviation(two)[0]) ** 2, 5000.0)
+    # About a reference near the values, a large mean costs no precision.
+    values = [1e8 + step for step in (-1.0, 0.0, 1.0, 2.0)]
+    near = operators.merged(operators.of_values([1, 2, 3, 4], values), np.zeros(4, np.int64), 1)
+    assert math.isclose(float(operators.sample_deviation(near)[0]), statistics.stdev(values), rel_tol=1e-12)
+
+
+def test_a_weight_of_one_is_no_weight_and_a_missing_weight_is_left_out_and_counted(operators):
+    rng = random.Random(13)
+    records = random_records(rng, 40, weighted=False)
+    columns = list(zip(*records))
+    plain = operators.of_values(columns[0], columns[3], attempt=columns[1], position=columns[2])
+    ones = operators.of_values(columns[0], columns[3], attempt=columns[1], position=columns[2], weight=np.ones(40))
+    for name, _ in PARTS:
+        assert np.array_equal(operators.parts(plain)[name], operators.parts(ones)[name], equal_nan=True), name
+    # Batches of 4, 4 and 2 recorded by their means: weighted, the mean of the ten samples; unweighted, not.
+    batches = [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0]]
+    means, sizes = [sum(batch) / len(batch) for batch in batches], [len(batch) for batch in batches]
+    weighted = operators.merged(operators.of_values([1, 2, 3], means, weight=sizes), np.zeros(3, np.int64), 1)
+    unweighted = operators.merged(operators.of_values([1, 2, 3], means), np.zeros(3, np.int64), 1)
+    assert float(operators.mean(weighted)[0]) == 5.5 and float(operators.parts(weighted)["weight"][0]) == 10.0
+    assert math.isclose(float(operators.mean(unweighted)[0]), (2.5 + 6.5 + 9.5) / 3)
+    # A weight that is not a positive finite number is missing: the value is not counted, and it is said.
+    for missing in (math.nan, 0.0, -1.0, math.inf):
+        lone = read(operators, operators.of_values([1], [2.5], weight=[missing]))[0]
+        assert (lone["count"], lone["weight"], lone["missing_weight"], lone["nonfinite"]) == (0, 0.0, 1, 0)
+        assert math.isnan(lone["mean"]) and (lone["low"], lone["high"], lone["first_value"], lone["last_value"]) == (2.5,) * 4
+
+
+def test_one_value_is_every_statistic_of_itself_with_no_spread(operators):
+    (one,) = read(operators, operators.of_values([7], [2.25], attempt=[2], position=[5]))
+    assert (one["mean"], one["low"], one["high"], one["first_value"], one["last_value"]) == (2.25,) * 5
+    assert (one["count"], one["low_iteration"], one["high_iteration"], one["first_attempt"], one["last_position"]) == (1, 7, 7, 2, 5)
+    assert math.isnan(one["sample_deviation"])
+    (none,) = read(operators, operators.of_values([7], [math.nan]))
+    assert (none["count"], none["nonfinite"], none["low"], none["high"], none["low_iteration"]) == (0, 1, math.inf, -math.inf, NO_ITERATION)
+    assert math.isnan(none["mean"]) and math.isnan(none["last_value"])
+
+
+def test_summaries_are_taken_joined_and_given_as_their_parts(operators):
+    rng = random.Random(17)
+    single = made(operators, random_records(rng, 12, weighted=True), True)
+    assert operators.size(single) == 12 and operators.size(operators.joined([])) == 0
+    kept = np.arange(12) % 3 == 0
+    by_flag, by_index = operators.taken(single, kept), operators.taken(single, np.flatnonzero(kept))
+    alike = lambda some, others: len(some) == len(others) and all(same(a, b) for a, b in zip(some, others))  # noqa: E731
+    assert alike(read(operators, by_flag), read(operators, by_index))
+    assert alike(read(operators, by_flag), [read(operators, single)[i] for i in (0, 3, 6, 9)])
+    assert alike(read(operators, operators.joined([by_flag, by_flag])), read(operators, by_flag) * 2)
+    parts = operators.parts(single)
+    assert list(parts) == [name for name, _ in PARTS] and all(len(column) == 12 for column in parts.values())
+    again = operators.of_parts({name: column.tolist() for name, column in parts.items()})   # as stored, or sent
+    assert all(np.array_equal(operators.parts(again)[name], parts[name], equal_nan=True) for name in parts)
+    operators.check(single)
+    with pytest.raises(TypeError, match="summaries"):
+        operators.check([1.0, 2.0])                                       # not summaries at all
+    with pytest.raises(ValueError, match="missing: weight"):
+        operators.of_parts({name: column for name, column in parts.items() if name != "weight"})
+    with pytest.raises(ValueError, match="of one length"):
+        operators.of_parts({**parts, "count": parts["count"][:3]})
+
+
+def test_entries_equal_in_every_column_share_a_group_numbered_in_the_columns_order(operators):
+    codes, representative = operators.groups_of([np.array(["b", "a", "b", "a"]), np.array([2, 1, 2, 3])], 4)
+    assert codes.tolist() == [2, 0, 2, 1] and sorted(representative.tolist()) == [0, 1, 3]
+    codes, representative = operators.groups_of([], 3)                   # no column: one group
+    assert codes.tolist() == [0, 0, 0] and len(representative) == 1
+
+
+def test_an_implementation_is_asked_for_by_its_name():
+    assert "numpy" in SUMMARY_OPERATORS and all(summary_operators(name).name == name for name in SUMMARY_OPERATORS)
+    with pytest.raises(ValueError, match="'pandas' is not an implementation of the summary operators; there are: "):
+        summary_operators("pandas")
