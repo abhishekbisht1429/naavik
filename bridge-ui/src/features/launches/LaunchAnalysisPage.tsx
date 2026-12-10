@@ -14,7 +14,8 @@ import { useDomain, useDomainPost } from "../../api/hooks";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago } from "../../ui/format";
-import { AnchorLink, BackLink } from "../../ui/links";
+import { ActionGlyph } from "../../ui/actionIcons";
+import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
 import { campaignOf, newMissionPath } from "../campaigns/campaigns";
 import { NotFetched } from "../comparisons/FetchMetrics";
@@ -140,11 +141,15 @@ function Card({ card, open, onOpen, picked, campaign, ...analyse }: {
               + (picked.size > 0 ? `; ${covered} of the ${picked.size} picked.` : ".")}
         </Text>
         {open && card.runnable && <AnalysisCheck mission={analyse.mission} file={card.file} picks={analyse.picks} matching={analyse.matching} host={analyse.host} />}
-        {card.runnable && (
-          <Group gap="xs">
-            <AnalyseLinks {...analyse} sessionFile={card.file} />
-          </Group>
-        )}
+        <Group gap="xs">
+          {card.runnable && <AnalyseLinks {...analyse} sessionFile={card.file} />}
+          {card.launches.length > 0 && (
+            <ButtonLink to="/launches/$launch/analysis/results" params={{ launch: analyse.mission }} search={{ file: card.file }}
+              size="xs" variant="outline" leftSection={<ActionGlyph action="analyse" />}>
+              View results
+            </ButtonLink>
+          )}
+        </Group>
       </Stack>
     </Paper>
   );
@@ -224,6 +229,12 @@ function Analysing({ listed, host, campaign, experiment, active }: {
           rule's) as a launch would be; its buttons open the mission builder on a new analysis mission.
         </Text>
         {analyses.error && <Text size="xs" c="red">its analyses could not be listed: {analyses.error.message}</Text>}
+        {analyses.data && newestFirst.length === 0 && (
+          <Text size="xs" c="dimmed">
+            No analysis of these checkpoints found. Analyses launched before receipts named what they analyse are not found
+            here; compare them on the Comparisons page.
+          </Text>
+        )}
         {toFetch.length > 0 && <NotFetched missions={toFetch} />}
         {summary.error && toFetch.length === 0 && (
           <Text size="xs" c="red">its analyses could not be compared: {summary.error.message}</Text>

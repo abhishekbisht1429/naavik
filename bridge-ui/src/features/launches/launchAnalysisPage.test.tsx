@@ -46,12 +46,12 @@ function status(active = false) {
   };
 }
 
-function analysed(id: string, experiment: string, iteration: number, file: string | null): Model<"SummaryView">["sessions"][number] {
+function analysed(id: string, experiment: string, iteration: number, file: string | null, mission = "eval-1", acc = 0.5): Model<"SummaryView">["sessions"][number] {
   return {
     session_id: id, group: null, hyperparameters: {},
-    metrics: { acc: { tag: "acc", last: 0.5, last_step: 1, best: 0.5, best_step: 1, mean_last_n: null, points: 1, rewritten: 0, nonfinite: 0, duration_s: 1 } },
+    metrics: { acc: { tag: "acc", last: acc, last_step: 1, best: acc, best_step: 1, mean_last_n: null, points: 1, rewritten: 0, nonfinite: 0, duration_s: 1 } },
     record: {
-      session_dir: `/repo/hpc-results/eval-1/tasks/${id}`, task: id, variant: {}, extensions: 0, writers: [], attempts: [], rewritten: {},
+      session_dir: `/repo/hpc-results/${mission}/tasks/${id}`, task: id, variant: {}, extensions: 0, writers: [], attempts: [], rewritten: {},
       problems: [], code: null, config_file: file, note: null,
       source: { mission: SOURCE, experiment, iteration, checkpoint: `/runs/${experiment}/${iteration}` },
     },
@@ -85,14 +85,15 @@ interface Options {
   analyses?: { mission: string; one_session_file: string | null }[];
   preview?: (body: Record<string, unknown>) => unknown;
   active?: boolean;
+  summary?: Model<"SummaryView">;
 }
 
-function renderAt(path: string, { analyses = [], preview = () => PREVIEWED, active = false }: Options = {}) {
+function renderAt(path: string, { analyses = [], preview = () => PREVIEWED, active = false, summary = SUMMARY }: Options = {}) {
   const bridge = fakeBridge((url: URL, sent: Sent) => {
     if (url.pathname === "/api/v1/meta") return json(META);
     if (url.pathname === "/api/v1/missions" && url.searchParams.get("active") === "true") return json(NONE);
     if (url.pathname === "/api/v1/missions") return json({ ...NONE, items: analyses });
-    if (url.pathname === "/api/v1/comparisons/summary") return json(SUMMARY);
+    if (url.pathname === "/api/v1/comparisons/summary") return json(summary);
     if (url.pathname === `/api/v1/missions/${SOURCE}`) return json(status(active));
     if (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints`) return json(SWEEP);
     if (url.pathname === "/api/v1/campaigns") {
@@ -247,4 +248,71 @@ test("an ended launch is not offered an analysis when it ends", async () => {
   const probe = await screen.findByRole("region", { name: `Analysis ${PROBE}` });
   expect(within(probe).queryByRole("link", { name: "Analyse when it ends" })).toBeNull();
   expect(within(probe).queryByRole("button", { name: "Analyse when it ends" })).toBeNull();
+});
+
+const TWICE: Model<"SummaryView"> = {
+  ...SUMMARY,
+  sources: ["eval-1", "eval-2"].map((mission) => ({ mission, path: `/repo/hpc-results/${mission}`, fetched: true, host: null, fetched_at: null })),
+  sessions: [
+    analysed("eval/probe/000", "lr1/s1", 4, PROBE, "eval-1", 0.5),
+    analysed("eval/probe/001", "lr2/s1", 4, PROBE, "eval-1", 0.6),
+    analysed("eval/again/000", "lr1/s1", 4, PROBE, "eval-2", 0.9),
+    analysed("eval/other/000", "lr1/s1", 2, ATTENTION, "eval-2", 0.1),
+  ],
+};
+const TWO = { analyses: [{ mission: "eval-2", one_session_file: null }, { mission: "eval-1", one_session_file: null }], summary: TWICE };
+const results = `/launches/${SOURCE}/analysis/results?file=${encodeURIComponent(PROBE)}`;
+
+test("an analysed-with card opens its results: a checkpoint shows the newest launch's value, every launch that analysed with it listed", async () => {
+  const { router } = renderAt(`/launches/${SOURCE}/analysis`, TWO);
+  fireEvent.click(await within(await screen.findByRole("region", { name: `Analysis ${PROBE}` })).findByRole("link", { name: "View results" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/launches/${SOURCE}/analysis/results`));
+  expect(router.state.location.search).toEqual({ file: PROBE });
+  expect(await screen.findByRole("heading", { name: `Results of ${PROBE}` })).toBeTruthy();
+  const grid = await screen.findByRole("table", { name: "Checkpoints" });
+  expect(await within(grid).findByRole("link", { name: "0.9" })).toBeTruthy();          // lr1/s1 at 4: eval-2's, the newer
+  expect(within(grid).getByRole("link", { name: "0.6" })).toBeTruthy();
+  expect(within(grid).queryByRole("link", { name: "0.1" })).toBeNull();                  // another analysis's
+  const shown = screen.getByRole("group", { name: "Launches shown" });
+  expect(within(shown).getByText(/All 2 launches that analysed with it/)).toBeTruthy();
+});
+
+test("the launches shown are picked, kept in the address, and all shown again in one click", async () => {
+  const { router } = renderAt(results, TWO);
+  const grid = await screen.findByRole("table", { name: "Checkpoints" });
+  await within(grid).findByRole("link", { name: "0.9" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show eval-1" }));
+  await waitFor(() => expect(router.state.location.search).toEqual({ file: PROBE, launches: ["eval-1"] }));
+  expect(await within(grid).findByRole("link", { name: "0.5" })).toBeTruthy();          // eval-1's own, the newer hidden
+  expect(within(screen.getByRole("group", { name: "Launches shown" })).getByText(/1 launch of 2 shown/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+  await waitFor(() => expect(router.state.location.search).toEqual({ file: PROBE }));
+  expect(await within(grid).findByRole("link", { name: "0.9" })).toBeTruthy();
+});
+
+test("the results open on the Comparisons page as exactly the sessions of that analysis", async () => {
+  renderAt(results, TWO);
+  const link = await screen.findByRole("link", { name: "Open these sessions in Comparisons" });
+  const search = new URL(link.getAttribute("href")!, "http://x").searchParams;
+  expect(JSON.parse(search.get("mission")!)).toEqual(["eval-2", "eval-1"]);
+  expect(JSON.parse(search.get("experiment")!).sort()).toEqual(["eval-1/eval/probe/000", "eval-1/eval/probe/001", "eval-2/eval/again/000"]);
+});
+
+test("an analysis this launch has no results of says so", async () => {
+  renderAt(`/launches/${SOURCE}/analysis/results?file=configs/never.yaml`, TWO);
+  expect(await screen.findByText("No results of this analysis for this launch yet.")).toBeTruthy();
+});
+
+test("an analysis run with different settings shows one combination at a time, named as its settings", async () => {
+  const split = (session: Model<"SummaryView">["sessions"][number], value: string) => ({ ...session, hyperparameters: { "data.split": value } });
+  renderAt(results, { ...TWO, summary: {
+    ...TWICE,
+    columns: [{ name: "data.split", source: "config", seed: false }],
+    sessions: [split(TWICE.sessions[0]!, "val"), split(TWICE.sessions[1]!, "test"), split(TWICE.sessions[2]!, "test")],
+  } });
+  const grid = await screen.findByRole("table", { name: "Checkpoints" });
+  const settings = await screen.findByRole("combobox", { name: "Analysis settings" });
+  expect((settings as HTMLInputElement).value).toBe("data.split=test");
+  expect(await within(grid).findByRole("link", { name: "0.9" })).toBeTruthy();
+  expect(within(grid).queryByRole("link", { name: "0.5" })).toBeNull();                  // the val one
 });

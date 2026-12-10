@@ -1,18 +1,14 @@
-/** Starting a new analysis mission over a training mission's checkpoints:
- * the analysis session file to run (only analysis session files are
- * offered), then **Analyse picked** (the checkpoints `picks` names),
- * where offered **Analyse matching** (the checkpoints a rule chooses, the
- * rule kept in the mission file, so a later launch of it takes those that
- * match then) and **Analyse when it ends** (each experiment's newest
- * checkpoint, chosen when its analysis starts). Each opens the mission
- * builder on a draft; nothing is saved or launched here. */
+/** Starting a new analysis mission over a training launch's checkpoints
+ * with an analysis session file: **Analyse picked** (the checkpoints `picks`
+ * names), where offered **Analyse matching** (the checkpoints a rule
+ * chooses, the rule kept in the mission file, so a later launch of it takes
+ * those that match then) and **Analyse when it ends** (each experiment's
+ * newest checkpoint, chosen when its analysis starts). Each opens the
+ * mission builder on a draft; nothing is saved or launched here. */
 
-import { Button, Select } from "@mantine/core";
-import { useState } from "react";
+import { Button } from "@mantine/core";
 
-import { useDomain } from "../../api/hooks";
 import { ButtonLink } from "../../ui/links";
-import { sessionFileChoices } from "../configs/sessionFiles";
 import type { CheckpointRule, Picks } from "../missions/draft";
 
 /** A rule over a mission's checkpoints (of `experiments`; none: every one)
@@ -28,7 +24,7 @@ export function pickedCount(picks: Picks): number {
   return Object.values(picks).reduce((count, iterations) => count + iterations.length, 0);
 }
 
-interface AnalyseWith {
+export interface AnalyseWith {
   mission: string;
   picks: Picks;
   /** Also offer an analysis of the checkpoints this rule chooses. */
@@ -76,27 +72,6 @@ export function AnalyseLinks({ mission, picks, host, matching, offerWhenItEnds =
       ) : (
         <Button size="xs" variant="light" disabled>Analyse when it ends</Button>
       ))}
-    </>
-  );
-}
-
-export function AnalyseCheckpoints(props: AnalyseWith) {
-  const [sessionFile, setSessionFile] = useState<string | null>(null);
-  const sessions = useDomain("/api/v1/configs", {});
-  return (
-    <>
-      <Select
-        size="xs"
-        label="Analyse with the session file"
-        placeholder="an analysis session file"
-        searchable
-        nothingFoundMessage="no analysis session file in the repository"
-        data={sessionFileChoices(sessions.data ?? [], "analysis")}
-        value={sessionFile}
-        onChange={setSessionFile}
-        w={320}
-      />
-      <AnalyseLinks {...props} sessionFile={sessionFile} />
     </>
   );
 }

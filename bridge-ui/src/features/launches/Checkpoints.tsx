@@ -1,36 +1,26 @@
-/** A mission's checkpoints, read where it ran once they are first shown
- * (`naavik checkpoints`), as a grid: a row per training iteration, a column per
- * experiment (with what it varied), grouped by one varied setting when the
- * sweep varies several. Checkpoints are picked one by one, or a whole row,
- * column or group at once, or by a rule (every multiple of n, a range, the
- * newest few: `PickByRule`), and **Analyse picked** opens the sweep builder
- * on a new analysis mission over them, with the analysis session file
- * chosen here (only analysis session files are offered). The missions
- * analysing it so far put their results in the grid (`AnalysisResults`). */
+/** A launch's checkpoints, read where it ran once they are first shown
+ * (`naavik checkpoints`), as a grid (`CheckpointGrid`): a row per training
+ * iteration, a column per experiment (with what it varied), grouped by one
+ * varied setting when the sweep varies several; picked one by one, or a
+ * whole row, column or group at once, where the caller picks. The launch
+ * page shows them (`LaunchCheckpoints`); its analysis page picks them. */
 
 import { Button, Checkbox, Code, Group, Select, Stack, Switch, Table, Text } from "@mantine/core";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
 import { ago } from "../../ui/format";
+import type { ExperimentRef } from "../sessionData/compare";
 import { ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
-import { markOf, toggledMark, type ExperimentRef } from "../sessionData/compare";
-import { AnalyseCheckpoints } from "./AnalyseCheckpoints";
-import { AnalysisResults, ResultValue } from "./AnalysisResults";
-import { PickByRule, useRuleMatches } from "./PickByRule";
-import type { CheckpointRule } from "../missions/draft";
 import {
   checkpointGrid,
   type GridColumn,
   groupableSettings,
   keysIn,
-  latestOf,
-  latestOfEach,
   type Listed,
   pickedState,
   pickKey,
-  picksOf,
   toggled,
 } from "./checkpointGrid";
 
@@ -195,7 +185,7 @@ export function CheckpointGrid({ listed, pick, rows, cell, highlighted }: {
 }
 
 /** The results marked for comparison, and the way to compare them. */
-function MarkedBar({ marked, onMarked }: { marked: ExperimentRef[]; onMarked: (next: ExperimentRef[]) => void }) {
+export function MarkedBar({ marked, onMarked }: { marked: ExperimentRef[]; onMarked: (next: ExperimentRef[]) => void }) {
   const [a, b] = marked;
   return (
     <Group gap="sm" role="group" aria-label="Marked to compare">
@@ -216,55 +206,20 @@ function MarkedBar({ marked, onMarked }: { marked: ExperimentRef[]; onMarked: (n
   );
 }
 
-function Listing({ listed, host, analyseExperiment }: { listed: Listed; host: string | null; analyseExperiment?: string }) {
-  const [picked, setPicked] = useState<Set<string>>(() => (analyseExperiment ? latestOf(listed, analyseExperiment) : new Set()));
-  const [marked, setMarked] = useState<ExperimentRef[]>([]);
-  const [ruleShown, setRuleShown] = useState(false);
-  const [rule, setRule] = useState<CheckpointRule>({});
-  const [ruleExperiments, setRuleExperiments] = useState<string[]>([]);
-  const picks = useMemo(() => picksOf(picked), [picked]);
-  const matched = useRuleMatches(listed, rule, ruleExperiments);
+/** The checkpoints, shown; picked and analysed on the launch's analysis page. */
+function Listing({ listed }: { listed: Listed }) {
   const total = listed.experiments.reduce((count, item) => count + item.checkpoints.length, 0);
   return (
     <Stack gap="xs">
       <Text size="xs" c="dimmed">
         {total} checkpoint{total === 1 ? "" : "s"}, read {listed.where}
       </Text>
-      {analyseExperiment && latestOf(listed, analyseExperiment).size === 0 && (
-        <Text size="xs" c="yellow.8">{analyseExperiment} has no complete checkpoint listed here.</Text>
-      )}
-      <AnalysisResults mission={listed.mission}>
-        {(results) => (
-          <Stack gap="xs">
-            {marked.length > 0 && <MarkedBar marked={marked} onMarked={setMarked} />}
-            <CheckpointGrid listed={listed} pick={{ picked, onPicked: setPicked }} rows={results?.iterations}
-              cell={(key) => {
-                const result = results?.cells.get(key);
-                return result && (
-                  <ResultValue cell={result} mark={markOf(marked, result.result)}
-                    onMark={() => setMarked(toggledMark(marked, { mission: result.result.mission, experiment: result.result.experiment }))} />
-                );
-              }} />
-          </Stack>
-        )}
-      </AnalysisResults>
-      {ruleShown && (
-        <PickByRule listed={listed} rule={rule} experiments={ruleExperiments} matched={matched} onRule={setRule}
-          onExperiments={setRuleExperiments} onPick={setPicked} />
-      )}
-      <Group align="end">
-        <Button size="xs" variant="light" onClick={() => setPicked(latestOfEach(listed))}>
-          Pick the latest of each
-        </Button>
-        <Button size="xs" variant="light" aria-expanded={ruleShown} onClick={() => setRuleShown((shown) => !shown)}>
-          Pick by rule
-        </Button>
-        <Button size="xs" variant="subtle" onClick={() => setPicked(new Set())} disabled={picked.size === 0}>
-          Clear picks
-        </Button>
-        <AnalyseCheckpoints mission={listed.mission} picks={picks} host={host} offerWhenItEnds
-          matching={ruleShown && matched.problem === null
-            ? { rule, experiments: ruleExperiments, count: matched.matches.size } : undefined} />
+      <CheckpointGrid listed={listed} />
+      <Group gap="sm">
+        <ButtonLink to="/launches/$launch/analysis" params={{ launch: listed.mission }} size="xs" variant="light">
+          Analyse these checkpoints
+        </ButtonLink>
+        <Text size="xs" c="dimmed">Pick them, see what analysed them and their results on the launch's analysis page.</Text>
       </Group>
     </Stack>
   );
@@ -306,16 +261,11 @@ export function CheckpointsRead({ mission, shown = true, children }: {
   );
 }
 
-/** `host`: the hosts file's host the mission was launched with, for the
- * analysis to run on first. `shown`: whether they are in view
- * (`CheckpointsRead`). `analyseExperiment`: that experiment's newest
- * checkpoint picked. */
-export function LaunchCheckpoints({ mission, host, shown, analyseExperiment }: {
-  mission: string; host: string | null; shown: boolean; analyseExperiment?: string;
-}) {
+/** `shown`: whether they are in view (`CheckpointsRead`). */
+export function LaunchCheckpoints({ mission, shown }: { mission: string; shown: boolean }) {
   return (
     <CheckpointsRead mission={mission} shown={shown}>
-      {(data) => <Listing listed={data} host={host} analyseExperiment={analyseExperiment} />}
+      {(data) => <Listing listed={data} />}
     </CheckpointsRead>
   );
 }

@@ -2,7 +2,7 @@
  * (params, search) and hands it to its page, which knows nothing of the
  * router beyond its links. */
 
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Navigate, Outlet, redirect } from "@tanstack/react-router";
 import { Text } from "@mantine/core";
 import { lazy, Suspense, useContext } from "react";
 
@@ -22,6 +22,7 @@ import { type CheckpointRule, type Picks, picksOrNull, ruleOrNull } from "../fea
 import { launchFilters } from "../features/launches/filters";
 import { LaunchPage } from "../features/launches/LaunchPage";
 import { LaunchAnalysisPage } from "../features/launches/LaunchAnalysisPage";
+import { AnalysisResultsPage } from "../features/launches/AnalysisResultsPage";
 import { LaunchesPage } from "../features/launches/LaunchesPage";
 import { OperationPage, OperationsPage } from "../features/operations/OperationsPage";
 import { MissionRunDiffPage, RunDiffPage } from "../features/runs/RunDiffPage";
@@ -96,7 +97,11 @@ const launch = createRoute({
   component: function Launch() {
     const { launch: name } = launch.useParams();
     const { setup, analyseExperiment } = launch.useSearch();
-    return <LaunchPage key={name} mission={name} openSetup={setup} analyseExperiment={analyseExperiment} />;
+    // An address from before the analysis page: that experiment's analysis is there now.
+    if (analyseExperiment) {
+      return <Navigate to="/launches/$launch/analysis" params={{ launch: name }} search={{ experiment: analyseExperiment }} replace />;
+    }
+    return <LaunchPage key={name} mission={name} openSetup={setup} />;
   },
 });
 
@@ -109,6 +114,24 @@ const launchAnalysis = createRoute({
   component: function LaunchAnalysis() {
     const { launch: name } = launchAnalysis.useParams();
     return <LaunchAnalysisPage key={name} launch={name} experiment={launchAnalysis.useSearch().experiment} />;
+  },
+});
+
+const launchAnalysisResults = createRoute({
+  getParentRoute: () => root,
+  path: "/launches/$launch/analysis/results", staticData: { title: ({ params }) => `Analysis results · ${params.launch}`, kind: "launch" },
+  validateSearch: (search: Record<string, unknown>): { file: string; launches?: string[] } => {
+    const launches = Array.isArray(search.launches) ? search.launches.filter((item): item is string => typeof item === "string" && item !== "") : [];
+    return { file: typeof search.file === "string" ? search.file : "", ...(launches.length ? { launches } : {}) };
+  },
+  component: function LaunchAnalysisResults() {
+    const { launch: name } = launchAnalysisResults.useParams();
+    const { file, launches: shown } = launchAnalysisResults.useSearch();
+    const navigate = launchAnalysisResults.useNavigate();
+    return (
+      <AnalysisResultsPage key={`${name} ${file}`} launch={name} file={file} launches={shown}
+        onLaunches={(next) => void navigate({ search: { file, ...(next.length ? { launches: next } : {}) }, replace: true })} />
+    );
   },
 });
 
@@ -414,6 +437,7 @@ export const routeTree = root.addChildren([
   annotated,
   launch,
   launchAnalysis,
+  launchAnalysisResults,
   experiment,
   launchRun, launchDiff,
   run,

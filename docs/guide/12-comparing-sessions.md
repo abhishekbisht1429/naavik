@@ -222,7 +222,7 @@ problem and the code is not compared.
 
 **So is the config file**: a setting `config`, the session file each
 experiment was made from (every launched experiment records it; before
-2026-12-09, only those of launches whose recipes used more than one, with a
+2026-12-10, only those of launches whose recipes used more than one, with a
 recipe's `config_file:` or `config_files:`), under the same rules (`unknown`
 when not recorded, `--ignore-key config` to leave it out), except that
 sessions that did not record theirs are not parted by it from sessions that
