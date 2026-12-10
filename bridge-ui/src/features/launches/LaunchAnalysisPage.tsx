@@ -7,7 +7,7 @@
  * launch (the draft previewed as the mission builder previews it), with
  * the ways to start one (`AnalyseLinks`). */
 
-import { Badge, Button, Code, Group, List, Paper, Stack, Text, Title } from "@mantine/core";
+import { Badge, Box, Button, Code, Group, List, Paper, Stack, Text, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
 
 import { useDomain, useDomainPost } from "../../api/hooks";
@@ -30,6 +30,9 @@ import { latestOf, latestOfEach, type Listed, picksOf } from "./checkpointGrid";
 import { LaunchedFrom } from "./LaunchPage";
 import { PickByRule, useRuleMatches } from "./PickByRule";
 import { useMissionStatus } from "./status";
+
+/** The analyses' list's height at most: longer, it scrolls inside. */
+const CARDS_MAX_HEIGHT = "60vh";
 
 /** How long picking settles before the opened analysis is checked again (ms). */
 const CHECK_AFTER_MS = 600;
@@ -245,11 +248,19 @@ function Analysing({ listed, host, campaign, experiment, active }: {
         )}
         {sessions.isPending ? <Text size="xs" c="dimmed">Loading…</Text> : cards.length === 0 ? (
           <Text size="sm" c="dimmed">No analysis session file in the repository yet: make one under a campaign's sessions.</Text>
-        ) : ordered.map((card) => (
-          <Card key={card.file} card={card} open={open?.file === card.file} onOpen={() => setOpened(card.file)}
-            picked={picked} campaign={campaignNames.get(card.file) ?? null} mission={mission} picks={picks} matching={matching}
-            host={host} offerWhenItEnds={active} />
-        ))}
+        ) : (
+          <Box mah={CARDS_MAX_HEIGHT} style={{ overflowY: "auto" }}>
+            <Stack gap="xs" role="list" aria-label="Analysis session files">
+              {ordered.map((card) => (
+                <Box key={card.file} role="listitem">
+                  <Card card={card} open={open?.file === card.file} onOpen={() => setOpened(card.file)}
+                    picked={picked} campaign={campaignNames.get(card.file) ?? null} mission={mission} picks={picks}
+                    matching={matching} host={host} offerWhenItEnds={active} />
+                </Box>
+              ))}
+            </Stack>
+          </Box>
+        )}
       </Stack>
       {(pending.length > 0 || running.error) && (
         <Stack gap={4} aria-label="Analyses not ended">

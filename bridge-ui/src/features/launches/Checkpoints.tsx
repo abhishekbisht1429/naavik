@@ -5,7 +5,7 @@
  * whole row, column or group at once, where the caller picks. The launch
  * page shows them (`LaunchCheckpoints`); its analysis page picks them. */
 
-import { Button, Checkbox, Code, Group, Select, Stack, Switch, Table, Text } from "@mantine/core";
+import { Box, Button, Checkbox, Code, Group, Select, Stack, Switch, Table, Text } from "@mantine/core";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
@@ -40,6 +40,10 @@ function PickAll({ label, keys, picked, onPicked }: { label: string; keys: strin
 }
 
 const STICKY = { position: "sticky", left: 0, zIndex: 1, background: "var(--mantine-color-body)" } as const;
+
+/** The grid's height at most: taller, it scrolls inside, its header row and
+ * iteration column staying in view. */
+const GRID_MAX_HEIGHT = "60vh";
 
 function cellTitle(column: GridColumn, iteration: number): string {
   const checkpoint = column.at.get(iteration)!;
@@ -86,8 +90,8 @@ export function CheckpointGrid({ listed, pick, rows, cell, highlighted }: {
           w={320}
         />
       )}
-      <Table.ScrollContainer minWidth={160 + 150 * grid.columns.length} type="native">
-        <Table withTableBorder withColumnBorders aria-label="Checkpoints">
+      <Box mah={GRID_MAX_HEIGHT} style={{ overflow: "auto" }}>
+        <Table withTableBorder withColumnBorders stickyHeader miw={160 + 150 * grid.columns.length} aria-label="Checkpoints">
           <Table.Thead>
             {grid.groups.length > 0 && (
               <Table.Tr>
@@ -179,7 +183,7 @@ export function CheckpointGrid({ listed, pick, rows, cell, highlighted }: {
             )}
           </Table.Tbody>
         </Table>
-      </Table.ScrollContainer>
+      </Box>
     </Stack>
   );
 }
